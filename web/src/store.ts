@@ -30,6 +30,7 @@ import { api, reportTyping, type Bookmark, type HubRequest, type MachineRoutines
 // or while the chat was closed and it opened from the page the device kept. Never left for the
 // reader to load: an open chat loads it by itself, page by page (useMessageHistory.ts).
 export type Gap = { after: string; before: string }
+type BeforePrepend = (gap?: Gap) => Promise<void> | undefined
 // `staleFrom`: the newest message that was loaded when the event socket closed. Until the
 // newest page is fetched again (the catch-up), what lies between it and messages arriving live
 // is unknown: those wait in `waiting` and join the list with that page, after the gap if there
@@ -1580,7 +1581,10 @@ class Store {
       const saved = readable(scope) ? keptPage(channelId) : undefined
       const { state: account, viewerVersion } = this.data
       const through = older ? undefined : this.lasts[channelId]
-      const page = await api.messages(channelId, before, (catchUp ?? initial)?.signal)
+      const response = api.messages(channelId, before, (catchUp ?? initial)?.signal)
+      // Check the pan at arrival: another may have started since the request.
+      // Even a failed read removes the loading rows above the reader.
+      const page = await (older ? response.finally(() => this.beforePrepend(channelId, epoch)) : response)
       // Native transports may complete a cancelled request. It no longer
       // owns the page, its private replies, or the replacement's loading bit.
       if (retired()) return
@@ -1719,7 +1723,8 @@ class Store {
     this.setMessages(channelId, { ...current, loading: true, filling: after })
     const history = this.beginHistory(channelId)
     try {
-      const page = older ? await api.messages(channelId, gap.before) : await api.messagesAfter(channelId, after)
+      const response = older ? api.messages(channelId, gap.before) : api.messagesAfter(channelId, after)
+      const page = await response.finally(() => this.beforePrepend(channelId, epoch, gap))
       if (epoch !== this.accountEpoch) return
       const now = this.data.messages[channelId]!
       if (!history.valid())
@@ -2062,8 +2067,21 @@ class Store {
 
   // Long history scrolled back through costs memory in every view of it: a channel
   // nobody shows keeps only its newest messages, and loads older ones again on scroll.
-  private shown = new Map<string, number>()
+  private shown = new Map<string, Set<BeforePrepend>>()
   private hidden = new Set<string>()
+
+  // A page can come from another pane, a jump or a Workspace file lookup.
+  // Every open view gets to hold its own place before the shared rows change.
+  private async beforePrepend(channelId: string, epoch: number, gap?: Gap) {
+    // A different pane may start moving while the first one settles.
+    while (epoch === this.accountEpoch) {
+      const panes = this.shown.get(channelId)
+      if (!panes) return
+      const moving = [...panes].map(ready => ready(gap)).filter(Boolean)
+      if (!moving.length) return
+      await Promise.all(moving)
+    }
+  }
 
   // Bound closed histories by recency of use, not by the arrival of new messages.
   // Only evict a page we can load again. In particular, never discard an unfinished send.
@@ -2091,12 +2109,14 @@ class Store {
     this.readers.set(channelId, reader)
     return () => { if (this.readers.get(channelId) === reader) this.readers.delete(channelId) }
   }
-  show(channelId: string) {
+  show(channelId: string, beforePrepend?: BeforePrepend) {
     this.hidden.delete(channelId)
-    this.shown.set(channelId, (this.shown.get(channelId) ?? 0) + 1)
+    const ready: BeforePrepend = gap => beforePrepend?.(gap)
+    const panes = this.shown.get(channelId) ?? new Set<BeforePrepend>()
+    panes.add(ready)
+    this.shown.set(channelId, panes)
     return () => {
-      const left = (this.shown.get(channelId) ?? 1) - 1
-      if (left > 0) return void this.shown.set(channelId, left)
+      if (!panes.delete(ready) || panes.size) return
       this.shown.delete(channelId)
       this.cancelEarlier(channelId)
       // Gaps belong to the view that slept: opening the channel again starts from the newest.

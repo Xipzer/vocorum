@@ -11,10 +11,16 @@ export type Follow = 'end' | 'free' | { glide: 'end' | 'place' }
 // How far the list is from its end, and how close counts as being there.
 const bottom = (el: HTMLElement) => Math.max(0, el.scrollHeight - el.clientHeight)
 export const fromEnd = (el: HTMLElement) => bottom(el) - el.scrollTop
-export const isEnd = (el: HTMLElement) => fromEnd(el) <= 3
+const END_MARGIN = 3
 // A wheel, a key or a finger let go of moves the list for a moment after its event (a wheel's
 // smooth step, a fling's momentum); each scroll of that run carries it on by as much.
-const MOMENT = 200
+export const MOMENT = 200
+// On an iPhone or iPad the system runs every glide itself, on past the edge and back, and writes its
+// own offset over any the page sets meanwhile (his iPad's trackpad, 21 Dec: a page put in as the list
+// met its top was drawn for one frame, then the view stood at the top of that page, which asked for the
+// next: one stroke went through the whole chat). Nothing is placed there until the list has stopped.
+const SYSTEM_GLIDE = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-callout', 'none')
+const atEdge = (el: HTMLElement) => !SYSTEM_GLIDE && el.scrollTop <= 0
 // After Jump to present the end is the list's for this long, whatever moves the view, unless he
 // puts a hand to it again: what is left of a fling he made before the press is not him leaving.
 // While such moves keep coming it stays so, for no longer than TAKEN_MOST from the press.
@@ -25,6 +31,22 @@ const TAKEN_MOST = 3000
 // same reader as the chat's layout and ResizeObserver paths before doing so.
 const readers = new WeakMap<HTMLElement, Following>()
 export const readingList = (el: HTMLElement) => readers.get(el)?.reading(el) ?? false
+export const isEnd = (el: HTMLElement) => readers.get(el)?.atEnd(fromEnd(el)) ?? (fromEnd(el) <= END_MARGIN)
+
+// React also delivers wheels from portals and from scrollers inside a row.
+// Let the browser do any chaining at an edge. Only the list that can move in
+// this direction needs to interrupt its glide or prepare another page.
+export function wheelOn(list: HTMLElement, target: EventTarget, dy: number) {
+  if (!dy || !(target instanceof Element) || !list.contains(target)) return false
+  for (let el: Element | null = target; el && el !== list; el = el.parentElement) {
+    if (el.scrollHeight <= el.clientHeight) continue
+    const style = getComputedStyle(el)
+    if (!/auto|scroll/.test(style.overflowY)) continue
+    if (style.overscrollBehaviorY === 'contain' || style.overscrollBehaviorY === 'none') return false
+    if (dy < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight) return false
+  }
+  return true
+}
 
 export class Following {
   state: Follow = 'end'
@@ -47,6 +69,7 @@ export class Following {
     this.pane = el
     readers.set(el, this)
     return () => {
+      this.pending?.done()
       window.clearTimeout(this.correction)
       this.pressed = undefined
       this.pane = undefined
@@ -54,6 +77,9 @@ export class Following {
     }
   }
   private his = 0
+  private wheel: false | 'armed' | 'moving' = false
+  private panEnded = false
+  private pending?: { ready: Promise<void>; done: () => void; check: () => void }
   // Until when Jump to present has the list (TAKEN), and the frames for which it has switched the
   // list's own scrolling off to end a fling (toPresent).
   private taken = 0
@@ -86,6 +112,7 @@ export class Following {
     this.held = down
     this.finger = down && finger ? { x: finger.clientX, y: finger.clientY, dx: 0, dy: 0 } : null
     this.nudge()
+    if (!down) this.pending?.check()
     if (!down && this.pane && fromEnd(this.pane) < -1) this.correctAfterLift(this.pane)
   }
   // WebKit can leave the viewport past a shortened list without another resize.
@@ -114,21 +141,95 @@ export class Following {
     return f.moved
   }
   private upright = () => Boolean(this.finger && Math.abs(this.finger.dy) > Math.abs(this.finger.dx))
-  nudge() {
+  // His hand on the list now: a finger down, or a wheel, a trackpad's two fingers or a key within the
+  // moment (a trackpad's own glide goes on sending its wheel events, each a nudge). On iOS a write of the
+  // offset by script ends the native glide there, so no automatic write is made meanwhile.
+  handOn() {
+    return this.held || performance.now() < this.his
+  }
+  nudge(wheel = false) {
+    if (wheel) this.coasting = false
+    this.panEnded = false
+    this.wheel = wheel && (this.wheel === 'moving' && this.handOn() ? 'moving' : 'armed')
     this.his = performance.now() + MOMENT
     // His hand again (a wheel, a key, a finger; a scroll that carries one of them on): no longer Jump to present's.
     this.taken = 0
+  }
+
+  // A wheel can leave the reader a fraction of a pixel above the end.
+  // Keep that distinction when a later resize or keyboard move places the list.
+  atEnd(distance: number, moving = false) {
+    return distance <= (this.wheel && (moving || this.state === 'free') ? 0 : END_MARGIN)
+  }
+
+  // A wheel can open a gap without moving the list. A neighbour of a
+  // deleted row still needs to stay in place immediately in that case.
+  wheelMoved(el: HTMLElement) {
+    return this.pane === el && this.wheel && (this.wheel === 'moving' || el.scrollTop !== this.at)
+  }
+
+  // WebKit continues a trackpad pan or drag in the coordinates it started on.
+  // Fetch ahead, but insert rows only once the pan stops or, where the page may place
+  // the list under it, runs out of rows.
+  // A resting finger waits for lift. Wheel input and its momentum share the
+  // normal input lifetime, including when each step gets its own scrollend.
+  beforePrepend(el: HTMLElement) {
+    if (this.pane !== el || this.panEnded || atEdge(el)) return
+    // The loading rows and the real rows may arrive in the same pan.
+    if (this.pending) return this.pending.ready
+    const remaining = () => this.wheel || this.coasting ? this.his - performance.now() : 0
+    if (!this.finger && remaining() <= 0) return
+    let timer: number | undefined, release!: () => void
+    const ready = new Promise<void>(resolve => { release = resolve })
+    const done = () => {
+      window.clearTimeout(timer)
+      el.removeEventListener('scrollend', ended)
+      this.pending = undefined
+      release()
+    }
+    // A desktop wheel can end once per step. Releasing on that event lets
+    // the loading rows render between the next wheel and its native movement.
+    // A finger's fling, in contrast, has a definite end after lift.
+    const ended = () => {
+      if (this.finger || this.wheel) return
+      // The same end releases the page and lets its loading rows hold
+      // the view, even if the last native scroll was only a frame ago.
+      this.coasting = false
+      this.panEnded = true
+      done()
+    }
+    const check = () => {
+      window.clearTimeout(timer)
+      if (this.finger) return
+      const left = remaining()
+      if (left <= 0 || atEdge(el)) return done()
+      timer = window.setTimeout(check, left)
+    }
+    this.pending = { ready, done, check }
+    el.addEventListener('scrollend', ended)
+    check()
+    return ready
+  }
+
+  // A pressed mouse or finger, a fling and a selection keep their own place.
+  // A wheel also stops following, but a row that changes above the reader
+  // during a wheel can still be accounted for once the wheel has stopped.
+  holding(el: HTMLElement) {
+    const selection = el.ownerDocument?.getSelection()
+    return this.held || (this.coasting && this.handOn()) ||
+      Boolean(selection && !selection.isCollapsed && el.contains(selection.anchorNode)) || Boolean(el.parentElement?.classList.contains('picking'))
   }
 
   // A stream can grow without a scroll event. Yield before the first automatic
   // write, including a footer resize in the same frame. An ordinary tap with no
   // growth leaves follow intact. A selection can outlive the finger that made it.
   reading(el: HTMLElement) {
-    const selection = el.ownerDocument?.getSelection()
-    const busy = this.held || (this.coasting && performance.now() < this.his) ||
-      (selection && !selection.isCollapsed && el.contains(selection.anchorNode)) || el.parentElement?.classList.contains('picking')
-    if (busy && fromEnd(el) > 1) this.release()
-    return Boolean(busy)
+    // A wheel can have moved before its scroll event arrives. A wheel at the lower
+    // limit that did not move this list leaves it following the newest message.
+    const wheeled = this.wheel && (this.state === 'free' || el.scrollTop < this.at)
+    const busy = this.holding(el) || (wheeled && this.handOn())
+    if (busy && fromEnd(el) > (wheeled ? 0 : 1)) this.release()
+    return busy
   }
 
   // Every scroll the list makes itself goes through here.
@@ -181,7 +282,9 @@ export class Following {
     }
     if (this.state !== 'end') return
     const from = fromEnd(el)
-    if (from > 1 && this.reading(el)) return
+    // A resize can see even a fractional departure before the browser sends
+    // scroll. Never record that new position as our own before yielding it.
+    if (from > 0 && this.reading(el)) return
     if (from > 1) return this.scroll(el, bottom(el))
     if (from < -1 && !this.held) {
       // A jump can discard older pages while the previous scroll is still
@@ -208,18 +311,28 @@ export class Following {
     const drag = f && !f.done && !laid && el.scrollTop !== this.at && this.upright() ? f.moved : undefined
     if (drag) f!.done = true
     const hand = this.held || performance.now() < this.his
-    if (hand) this.nudge()
+    if (hand) {
+      if (this.wheel && el.scrollTop !== this.at) this.wheel = 'moving'
+      this.panEnded = false
+      this.his = performance.now() + MOMENT
+    }
+    if (atEdge(el)) this.pending?.done()
     const his = hand || !laid
     // Just after Jump to present, with no hand of his on the list: a move from the end is what a
     // fling of before the press still does (on an iPhone its deceleration goes on writing its own
     // offset), never him leaving. The end is put back.
     const taken = !hand && performance.now() < this.taken
     if (taken) this.taken = Math.min(this.takenMost, Math.max(this.taken, performance.now() + MOMENT))
+    // A wheel's first pixel and its last reversal are real movements. The usual
+    // tolerance for a resting finger would give them back to the next live edit.
+    // A later notification for our own history adjustment is still that same
+    // place. It cannot turn a wheel stopped just short of the end into an arrival.
+    const end = this.atEnd(fromEnd(el), hand)
     if (this.state === 'end') {
-      if (his && !taken && el.scrollTop < this.at && !isEnd(el)) this.state = 'free'
+      if (his && !taken && el.scrollTop < this.at && !end) this.state = 'free'
       else if (!his || taken) this.keep(el)
-    } else if ((this.state === 'free' || this.state.glide === 'end') && isEnd(el) && !(this.leaving && el.scrollTop <= this.at)) this.state = 'end'
-    if (!isEnd(el) || this.state === 'end') this.leaving = false
+    } else if ((this.state === 'free' || this.state.glide === 'end') && end && !(this.leaving && el.scrollTop <= this.at)) this.state = 'end'
+    if (!end || this.state === 'end') this.leaving = false
     this.at = el.scrollTop
     this.look(el)
     return drag
@@ -249,6 +362,8 @@ export class Following {
   // fingers, Switch Control) or find in page right after the press is his, as at any other time.
   toPresent(el: HTMLElement) {
     const flung = this.coasting && performance.now() < this.his
+    this.pending?.done()
+    this.wheel = false
     this.still(el)
     this.stop(el)
     this.coasting = false

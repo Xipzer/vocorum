@@ -116,10 +116,15 @@ for (const kind of ['channel', 'thread']) for (const contact of ['tap', 'swipe',
         await expect.poll(distance).toBeGreaterThan(40)
       }
       const pending = await distance()
+      const answered = p.waitForResponse(r => new URL(r.url()).searchParams.has('before'))
       gate.resolve()
-      await pane.locator(`#m-${rows[45]}`).waitFor({ state: 'attached', timeout: 2500 })
+      await answered
+      await p.waitForTimeout(250)
+      // The page is here and waits for the finger: a pan goes on in the coordinates it started in.
       const landed = await distance()
+      expect(await pane.locator(`#m-${rows[45]}`).count()).toBe(0)
       await touch.lift()
+      await pane.locator(`#m-${rows[45]}`).waitFor({ state: 'attached', timeout: 2500 })
       await p.waitForTimeout(260)
       const lifted = await distance()
       if (contact === 'stream') {

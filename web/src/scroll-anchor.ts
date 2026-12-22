@@ -12,6 +12,7 @@
 // Mutation and resize callbacks both run before the next paint, so a correction never shows.
 
 import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { MOMENT } from './follow.ts'
 import { listen } from './perf.ts'
 
 // A scrollTop correction cancels a native smooth scroll, even if it only
@@ -57,6 +58,10 @@ export function anchorScroll(el: HTMLElement): () => void {
   // Where the list stood when the room was last given: a scroll from anywhere else is the reader's.
   let heldAt = 0
   let rememberedAt = el.scrollTop
+  // A wheel or a trackpad moving the list, and the glide it goes on in. On an iPad a position written
+  // by script ends that glide at once, so while it moves the list is the system's, as in a chat (follow.ts).
+  let wheeled = 0
+  let moving = 0
   const keep = (next: number) => {
     if (next === room) return
     room = next
@@ -98,7 +103,7 @@ export function anchorScroll(el: HTMLElement): () => void {
     for (const child of el.children) sizes.observe(child)
   }
   const changed = () => {
-    if (travelling.has(el)) return remember()
+    if (travelling.has(el) || performance.now() < moving) return remember()
     // A mutation may run before the scroll event for a wheel, flick or jump.
     // Only a shorter list clamping the old position is ours to undo.
     if (el.scrollTop !== rememberedAt && rememberedAt <= el.scrollHeight - el.clientHeight) {
@@ -125,9 +130,15 @@ export function anchorScroll(el: HTMLElement): () => void {
   shape.observe(el, { childList: true, subtree: true, characterData: true })
   watchChildren()
   remember()
-  const offRemember = listen(el, 'scroll', remember, { passive: true })
+  const offWheel = listen(el, 'wheel', (e) => { if (!e.ctrlKey) wheeled = performance.now() + MOMENT }, { passive: true })
+  const offRemember = listen(el, 'scroll', () => {
+    const now = performance.now()
+    if (now < Math.max(wheeled, moving)) moving = now + MOMENT
+    remember()
+  }, { passive: true })
   return () => {
     travelling.get(el)?.()
+    offWheel()
     offRemember()
     sizes.disconnect()
     shape.disconnect()

@@ -9,7 +9,7 @@ import { appCan, appReady } from './native.ts'
 import { passDown } from './pass-down.ts'
 import { listen } from './perf.ts'
 import { sheetMotion } from './motion.ts'
-import { readingList } from './follow.ts'
+import { isEnd, readingList } from './follow.ts'
 
 const THRESHOLD = 120
 const WINDOW_MS = 900
@@ -311,7 +311,7 @@ export function installKeyboardOverlay() {
   const trade = (chat: HTMLElement, list: HTMLElement | null, from: number, to: number, spacer: number) => {
     const was = lifted(list)
     const top = list?.scrollTop ?? 0
-    const end = list && list.scrollHeight - list.clientHeight - top <= 3
+    const end = list && isEnd(list)
     for (const x of list?.getAnimations() ?? []) if (x.id === 'kb-move') x.cancel()
     if (list && readingList(list)) {
       place(chat, to, to)

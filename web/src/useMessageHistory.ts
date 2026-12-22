@@ -6,7 +6,7 @@ import { onBack } from './hub-away.ts'
 import { isEnd, type Following } from './follow.ts'
 
 // `gap`: held for a page loading into a gap, which can land above or below what is on screen.
-type Anchor = { rows: Array<{ node: HTMLElement; y: number }>; scroll?: number; gap?: true }
+type Anchor = { rows: Array<{ node: HTMLElement; y: number }>; scroll?: number; gap?: true; arrived?: true }
 
 // The first row after a page boundary can gain a date or lose its header.
 // Prefer a whole row beyond it. Keep neighbours at their own content offsets
@@ -93,6 +93,28 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry?.list])
 
+  useEffect(() => store.show(channel, gap => {
+    const el = scroller.current
+    if (!el) return
+    // Other callers (an unread jump, a saved place, the Workspace) can bring
+    // history into this pane without asking this hook to start the request.
+    if (!anchor.current) {
+      const first = gap?.before ?? store.data.messages[channel]?.list[0]?.id
+      if (!first) return
+      anchor.current = capture(el, first)
+      el.dataset.prepending = 'true'
+    }
+    anchor.current.arrived = true
+    // The store asks again after the last moving pane has settled. Save the
+    // actual offset here, including movement not yet reported by a scroll event.
+    anchor.current.scroll = el.scrollTop
+    if (gap) {
+      const mark = el.querySelector<HTMLElement>(`[data-gap="${CSS.escape(gap.after)}"]`)
+      if (!mark || mark.getBoundingClientRect().top >= el.getBoundingClientRect().bottom) return
+    }
+    return follow.beforePrepend(el)
+  }), [channel, scroller, follow])
+
   const reveal = () => {
     const el = scroller.current
     if (!el) return
@@ -117,7 +139,15 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     // The store ends a failed load, and the hold lets go, before the failure reaches the catch
     // below: a fill page is not asked again meanwhile, so a failure shows its line to try again.
     if (fill) fillRead.current = mine
-    anchor.current = capture(el, first); el.dataset.prepending = 'true'; setState('loading')
+    const held = capture(el, first)
+    anchor.current = held; el.dataset.prepending = 'true'
+    // The placeholder and its replacement both change the native scroll range.
+    // When the response is ready first there is no need to draw a placeholder.
+    const ready = !fill && !button ? follow.beforePrepend(el) : undefined
+    if (ready) void ready.then(() => {
+      if (!held.arrived && mine === asked.current && anchor.current === held && scroller.current === el) setState('loading')
+    })
+    else setState('loading')
     try { await store.loadMessages(channel, { older: true }) }
     catch {
       // The store ends its load before this runs, and the effect below has let go of the
@@ -134,9 +164,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   // skeleton appears and when the page lands. Under a finger keep() yields
   // instead of following new content. A prepend must not look like a move
   // away from the end, or swallow the reader's own scroll during the load.
-  useLayoutEffect(() => {
-    const a = anchor.current, el = scroller.current
-    if (!a || !el || !entry) return
+  const keepAnchor = (a: Anchor, el: HTMLDivElement, loading: boolean, adjust: boolean) => {
     // A deletion can land before the page. Correct that render too, using
     // the first surviving row, never total height (a reply may grow below).
     const offset = el.scrollTop - el.getBoundingClientRect().top
@@ -151,13 +179,38 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       delta ??= y - held.y
       held.y = y
     }
-    if (delta) {
+    if (delta && adjust) {
       // Removing the placeholder can clamp scrollTop inside this commit, in WebKit even when
       // the page that replaces it ends up taller. Correct from the offset before the commit.
       const top = Math.max(el.scrollTop, a.scroll ?? 0)
       follow.scroll(el, top + delta)
     }
-    if (entry.loading) { a.scroll = el.scrollTop; return }
+    if (loading) a.scroll = el.scrollTop
+  }
+  useLayoutEffect(() => {
+    const a = anchor.current, el = scroller.current
+    if (!a || !el || !entry) return
+    // Edits can move a held row before the page arrives. As with the page,
+    // let the wheel finish, then measure all changes once against the same
+    // row. The next layout or a new destination takes over this work.
+    const ready = entry.loading && follow.wheelMoved(el) && follow.beforePrepend(el)
+    if (ready) {
+      let current = true
+      const viewer = store.viewerGuard()
+      const settled = () => {
+        if (!current || !viewer() || anchor.current !== a || scroller.current !== el ||
+            !el.isConnected || store.data.messages[channel] !== entry || !entry.loading) return
+        const moving = follow.beforePrepend(el)
+        if (moving) return void moving.then(settled)
+        a.scroll = el.scrollTop
+        keepAnchor(a, el, true, follow.wheelMoved(el) && follow.state === 'free' && el.scrollTop > 0 &&
+          !follow.holding(el) && !el.closest('[aria-hidden="true"]') && document.visibilityState === 'visible')
+      }
+      void ready.then(settled)
+      return () => { current = false }
+    }
+    keepAnchor(a, el, entry.loading, !entry.loading || !follow.holding(el))
+    if (entry.loading) return
     anchor.current = null; delete el.dataset.prepending
     if (!a.gap) setState('ready')
   }, [entry, state, scroller, follow])
@@ -255,14 +308,17 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   // there): each time the messages change, a page lands or a retry is asked for.
   useEffect(() => nearGap.current(), [entry, failed])
 
-  const input = (up: boolean) => {
+  const input = (up: boolean, wheel = false) => {
     if (landing.current) {
       landing.current = false
       nearGap.current()
     }
     reveal()
     armed.current = up ? performance.now() + 650 : 0
-    if (up && !dragging.current && scroller.current && nearTop(scroller.current)) void older()
+    // A wheel arms paging. Its first native scroll gives the reader the view
+    // before any placeholder can move it. At the top there may be no scroll event.
+    const el = scroller.current
+    if (up && !dragging.current && el && (!wheel || el.scrollTop <= 0) && nearTop(el)) void older()
   }
   return {
     state,
@@ -288,9 +344,10 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     older: () => older(false, true),
     // The pane is still being filled: no "Load earlier messages" yet.
     filling: filling && Boolean(entry?.hasMore),
-    onWheel: (e: React.WheelEvent) => { if (e.deltaY) input(e.deltaY < 0) },
+    onWheel: (e: React.WheelEvent) => { if (e.deltaY) input(e.deltaY < 0, true) },
     onTouchStart: (e: React.TouchEvent) => { touchY.current = e.touches[0]?.clientY ?? 0 },
     onTouchMove: (e: React.TouchEvent) => {
+      if (e.touches.length !== 1) return
       const y = e.touches[0]?.clientY ?? touchY.current
       if (Math.abs(y - touchY.current) > 1) { input(y > touchY.current); touchY.current = y }
     },

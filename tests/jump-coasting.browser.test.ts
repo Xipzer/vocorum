@@ -9,12 +9,12 @@
 // has been drawn. And the same for every other way the app puts the view somewhere by itself while the list
 // still coasts: a jump to a message (a link, a search hit, a reply, a notification), the New messages bar,
 // the End key. The keyboard coming up places nothing while he coasts, by design. The browsers here have no
-// momentum of their own: the deceleration is modelled, an offset written every frame along its own path
-// after a finger's drag, which ends as iOS's does when the list's scrolling is switched off. Synthetic chats
-// on a test hub.
+// momentum of their own: the coast is modelled (fling-kit.ts), to its slow last half second, in which a
+// press is still one while the list moves. Synthetic chats on a test hub.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { appKeyboard, behaviour, startFold, type Fold } from './fold-kit.ts'
+import { coasted, fling as coast, slowing } from './fling-kit.ts'
 
 let f: Fold
 let n = 0
@@ -47,38 +47,7 @@ const film = (p: Page) => p.evaluate(() => {
 })
 const cut = (p: Page) => p.evaluate(() => { const w = window as unknown as { __film: Array<{ t: number; blank: boolean; atLast: boolean; fromEnd: number; arrow: boolean; rows: number }>; __filming: boolean }; w.__filming = false; return w.__film })
 
-// A finger drags the list by 90 px and lets go, and the list carries on by itself: its offset is written every
-// frame along the fling's own path (`far` px more over 900 ms, slowing), whatever else writes it. `far` over 0:
-// toward newer messages (the finger goes up); under 0: toward older ones. As on iOS, the deceleration ends
-// when the list's scrolling is switched off.
-const fling = (p: Page, far = 1400) => history(p).evaluate(async (el, far) => {
-  const way = Math.sign(far)
-  const row = [...el.querySelectorAll<HTMLElement>('.message')].find((r) => r.getBoundingClientRect().top > el.getBoundingClientRect().top + 200)!
-  const doc = document as unknown as { createTouch?: (...a: unknown[]) => Touch; createTouchList?: (...t: Touch[]) => TouchList }
-  const old = (() => { try { new Touch({ identifier: 7, target: row, clientX: 0, clientY: 0 }); return false } catch { return true } })()
-  const touch = (x: number, y: number) => (old ? doc.createTouch!(window, row, 7, x, y, x, y) : new Touch({ identifier: 7, target: row, clientX: x, clientY: y }))
-  const list = (t: Touch[]) => (old ? doc.createTouchList!(...t) : t) as unknown as Touch[]
-  const fire = (type: string, t: Touch[], c: Touch[]) => row.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: list(t), targetTouches: list(t), changedTouches: list(c) }))
-  const box = row.getBoundingClientRect(), x = box.left + 80, y = box.top + 20
-  fire('touchstart', [touch(x, y)], [touch(x, y)])
-  for (let i = 1; i <= 6; i++) {
-    await new Promise((r) => requestAnimationFrame(r))
-    fire('touchmove', [touch(x, y - way * 15 * i)], [touch(x, y - way * 15 * i)])
-    el.scrollTop += way * 15
-  }
-  fire('touchend', [], [touch(x, y - way * 90)])
-  const from = el.scrollTop, t0 = performance.now()
-  const step = (now: number) => {
-    if (getComputedStyle(el).overflowY === 'hidden') return
-    const t = Math.min(1, (now - t0) / 900)
-    const w = window as unknown as { __by?: string }
-    w.__by = 'fling'
-    el.scrollTop = from + far * (1 - (1 - t) * (1 - t))
-    w.__by = undefined
-    if (t < 1) requestAnimationFrame(step)
-  }
-  requestAnimationFrame(step)
-}, far)
+const fling = (p: Page, far?: number) => coast(history(p), far)
 
 test.skipIf(!behaviour)('a phone, as the app: the arrow pressed while the list still moves from his fling ends at the last message, every press, and stays there', async () => {
   const th = await f.demo.kimaki.threads.create({ name: `Coasting ${++n}` })
@@ -138,7 +107,7 @@ test.skipIf(!behaviour)('a phone, as the app: his film: the newest page alone, a
     await f.go(p, `#/c/${th.id}`)
     await p.locator(`#m-${sent.at(-1)!.id}`).waitFor()
     await p.waitForTimeout(600)
-    for (let press = 1; press <= 3; press++) {
+    for (let press = 1; press <= 4; press++) {
       // Two screens above the end, at rest, the arrow there.
       await history(p).evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 1500; el.dispatchEvent(new Event('scroll')) })
       const arrow = p.locator('.app > .chat .present-button')
@@ -147,7 +116,8 @@ test.skipIf(!behaviour)('a phone, as the app: his film: the newest page alone, a
       const rows = await history(p).locator('[id^="m-"]').count()
       await film(p)
       await fling(p, -1200)
-      await p.waitForTimeout(120)
+      // The last press in the slow end of the coast.
+      await (press === 4 ? slowing(history(p)) : p.waitForTimeout(120))
       await arrow.tap()
       await p.waitForTimeout(2600)
       const frames = await cut(p)
@@ -163,7 +133,7 @@ test.skipIf(!behaviour)('a phone, as the app: his film: the newest page alone, a
     await p.waitForTimeout(400)
     const before = await fromEnd(p)
     await fling(p, -600)
-    await p.waitForTimeout(1300)
+    await coasted(history(p))
     expect(await fromEnd(p)).toBeGreaterThan(before + 500)
   } finally { await p.context().close() }
 }, 300_000)
@@ -267,7 +237,8 @@ test.skipIf(!behaviour)('a phone, as the app: the New messages bar pressed while
 
 // (A list short enough not to be trimmed at its end: in a long one the old offset lies past the cut list's end,
 // where a browser here clamps it to the end and iOS draws nothing.)
-test.skipIf(!behaviour)('a phone, as the app: the End key while the list still moves from his fling ends at the last message and stays there', async () => {
+for (const slow of [false, true])
+test.skipIf(!behaviour)(`a phone, as the app: the End key while the list still moves from his fling${slow ? ', in its slow end,' : ''} ends at the last message and stays there`, async () => {
   const th = await f.demo.kimaki.threads.create({ name: `Coasting ${++n}` })
   const sent = []
   for (let i = 0; i < 160; i++) sent.push(await th.send(line(`Message ${i}`)))
@@ -282,7 +253,7 @@ test.skipIf(!behaviour)('a phone, as the app: the End key while the list still m
     await history(p).evaluate((el) => { const view = el.getBoundingClientRect(); [...el.querySelectorAll<HTMLElement>('.message[tabindex]')].find((r) => r.getBoundingClientRect().top > view.top + 100)?.focus({ preventScroll: true }) })
     await watch(p, `#m-${sent.at(-1)!.id}`)
     await fling(p, -1200)
-    await p.waitForTimeout(120)
+    await (slow ? slowing(history(p)) : p.waitForTimeout(120))
     await p.keyboard.press('End')
     await p.waitForTimeout(2600)
     expect(stayed(await watched(p))).toEqual({ blank: 0, came: true, left: 0 })

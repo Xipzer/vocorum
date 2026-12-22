@@ -52,9 +52,9 @@ import { useInboxAlerts } from './inbox-alerts.ts'
 import { renamer, renameThread } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
 import { clock, fullStamp, headTime, pageStep, plain, summary, topicText, wallHue, motion } from './text.ts'
-import { Following, fromEnd, isEnd } from './follow.ts'
+import { Following, fromEnd, isEnd, wheelOn } from './follow.ts'
 import { CollapseHere } from './CollapseHere.tsx'
-import { SLOP } from './gesture.ts'
+import { followTouch, SLOP } from './gesture.ts'
 import { frontScroller } from './status-tap.ts'
 import { shareOrigin } from './native.ts'
 import { remindSheet, remindTime } from './remind.ts'
@@ -431,20 +431,20 @@ const prose = (text: string) => text.split(/\n{2,}/).map((para, i) => (
 // newest line unless the reader scrolled up in it. It never moves the chat past that height.
 function LiveText({ text, live, className = 'step-text' }: { text: string; live?: boolean; className?: string }) {
   const box = useRef<HTMLDivElement>(null)
-  const pinned = useRef(true)
+  const [follow] = useState(() => new Following())
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
     // Grow to the text's height (the stylesheet caps it and eases the change), from where it was.
     el.style.height = `${el.offsetHeight}px`
     el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`
-    if (pinned.current) el.scrollTop = el.scrollHeight
-  }, [text])
+    follow.keep(el)
+  }, [text, follow])
   return (
-    <div ref={box} className={`${className}${live ? ' live' : ''}`} tabIndex={0} onScroll={handling('scroll', (e) => {
-      const el = e.currentTarget
-      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 4
-    })}>{className.includes('step-reasoning') ? prose(text) : text}</div>
+    <div ref={box} className={`${className}${live ? ' live' : ''}`} tabIndex={0}
+      onWheel={handling('wheel', e => { if (!e.ctrlKey && e.deltaY) follow.nudge(true) })}
+      onScroll={handling('scroll', e => { follow.scrolled(e.currentTarget) })}
+    >{className.includes('step-reasoning') ? prose(text) : text}</div>
   )
 }
 
@@ -2454,7 +2454,6 @@ export function Chat({
     fetching.current = 0
   }, [entry])
   useEffect(() => () => store.release(channel.id), [channel.id])
-  useEffect(() => store.show(channel.id), [channel.id])
   const parent = isThread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
   const project = parent ?? channel
   const topic = topicText(project.topic)
@@ -2728,14 +2727,14 @@ export function Chat({
   // so a finger is followed by its touches. Only a finger that went down on the list itself can drag
   // the keyboard away; one in a sheet drawn from inside it (a portal) is not on the list.
   const lift = useRef(() => {})
-  const hold = (by: 'finger' | 'mouse', finger?: { clientX: number; clientY: number }) => {
+  const hold = (touch?: React.TouchEvent<HTMLDivElement>) => {
     lift.current()
-    follow.hold(true, by === 'finger' ? finger : undefined)
-    const up = (e: Event) => {
-      if (!(by === 'finger' && (e as TouchEvent).touches.length)) lift.current()
-    }
-    const offs = by === 'finger'
-      ? [listen(window, 'touchend', up, true), listen(window, 'touchcancel', up, true)]
+    // A second finger interrupts the drag. Its lift can go to another row.
+    if (touch && touch.touches.length !== 1) return
+    follow.hold(true, touch?.currentTarget.contains(touch.target as Node) ? touch.touches[0] : undefined)
+    const up = () => lift.current()
+    const offs = touch
+      ? [followTouch(touch.nativeEvent, { end: up })]
       : ['pointerup', 'pointercancel'].map((type) => (window.addEventListener(type, up, true), () => window.removeEventListener(type, up, true)))
     lift.current = () => {
       for (const off of offs) off()
@@ -2876,7 +2875,7 @@ export function Chat({
     const was = heldView.current
     if (!was.height || el.clientHeight === was.height || typeof follow.state === 'object') return false
     if (follow.reading(el)) return true
-    if (follow.state === 'end' || was.fromEnd <= 3) {
+    if (follow.state === 'end' || follow.atEnd(was.fromEnd)) {
       follow.scroll(el, el.scrollHeight)
       follow.settle(el, 'end')
     } else if (window.matchMedia('(pointer: coarse)').matches) follow.scroll(el, el.scrollHeight - el.clientHeight - was.fromEnd)
@@ -3318,11 +3317,15 @@ export function Chat({
         {...focusHome}
         tabIndex={0}
         aria-label="Messages"
-        onWheelCapture={handling('wheel', () => { follow.nudge(); stopGlide() })}
-        onTouchStartCapture={handling('touchstart', (e) => { hold('finger', e.currentTarget.contains(e.target as Node) ? e.touches[0] : undefined); stopGlide(e.target) })}
+        onWheelCapture={handling('wheel', (e) => {
+          if (e.ctrlKey || !wheelOn(e.currentTarget, e.target, e.deltaY)) return
+          follow.nudge(true)
+          stopGlide()
+          history.onWheel(e)
+        })}
+        onTouchStartCapture={handling('touchstart', (e) => { hold(e); stopGlide(e.target) })}
         onTouchMoveCapture={handling('touchmove', (e) => dragged(e.currentTarget, follow.moved(e.currentTarget, e.nativeEvent)))}
-        onPointerDownCapture={(e) => { if (e.pointerType === 'mouse') hold('mouse'); stopGlide(e.target) }}
-        onWheel={handling('wheel', history.onWheel)}
+        onPointerDownCapture={(e) => { if (e.pointerType === 'mouse') hold(); stopGlide(e.target) }}
         onTouchStart={handling('touchstart', history.onTouchStart)}
         onTouchMove={handling('touchmove', history.onTouchMove)}
         onPointerDown={history.onPointerDown}

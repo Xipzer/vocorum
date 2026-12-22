@@ -184,7 +184,7 @@ export function dragging(end: (at: { timeStamp: number }) => void): () => void {
 export function followTouch(e: TouchEvent, { move, end }: { move?: (e: TouchEvent) => void; end: (at: { timeStamp: number }) => void }): () => void {
   const target = e.target instanceof Node ? e.target : document
   const unhear = () => {
-    offMove()
+    offMove?.()
     offEnd()
     offCancel()
   }
@@ -196,9 +196,10 @@ export function followTouch(e: TouchEvent, { move, end }: { move?: (e: TouchEven
     letGo()
     end(u)
   }
-  const offMove = listen(target, 'touchmove', (m) => move?.(m), { passive: false })
-  const offEnd = listen(target, 'touchend', ended)
-  const offCancel = listen(target, 'touchcancel', ended)
+  // A list tracking only the lift must leave its native pan non-blocking.
+  const offMove = move && listen(target, 'touchmove', move, { passive: false })
+  const offEnd = listen(target, 'touchend', ended, !move)
+  const offCancel = listen(target, 'touchcancel', ended, !move)
   const letGo = dragging((at) => {
     unhear()
     end(at)
