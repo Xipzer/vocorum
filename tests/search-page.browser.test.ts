@@ -475,19 +475,19 @@ const seen = (p: Page, last = 8) =>
 const fieldButtons = (p: Page) => p.locator('.search-page-field button:not([aria-label="Search options"])').count()
 const TYPED = 'flamingo migration notes 12345' // 30 characters
 
-for (const [name, size] of [['a phone', 'phone'], ['an iPad', IPAD]] as const)
+for (const [name, size] of [['a phone', 'phone'], ['the narrowest phone', { width: 320, height: 568 }], ['an iPad', IPAD]] as const)
   inBoth(`${name}, a long channel as the scope: Search shows whole, one ×, and 30 typed characters keep the caret and the last words in view`, async (app) => {
     const id = await longChannel()
     const p = await open('channel', { app, size, id })
     try {
       // An iPad's header searches the server (as a computer's): he picks the channel from Channels.
-      if (size !== 'phone') {
+      if (size === IPAD) {
         await p.getByRole('tab', { name: 'Channels' }).click()
         await field(p).fill('starlake')
         await p.locator('.search-place', { hasText: LONG }).click()
       }
       await p.locator('.search-chip', { hasText: LONG }).waitFor()
-      if (app.ios && size === 'phone') await appKeyboard(p, KEYBOARD)
+      if (app.ios && size !== IPAD) await appKeyboard(p, KEYBOARD)
       expect(await field(p).getAttribute('placeholder')).toBe('Search')
       await expect.poll(async () => (await seen(p)).placeholder, { message: 'the placeholder is drawn whole' }).toBe(true)
       expect(await fieldButtons(p), 'one × in the field').toBe(1)
