@@ -1,0 +1,25 @@
+/* The sign of a screen with nothing on it (Empty.tsx), lit and with sparks (Xipz, 22 Dec). It comes in once
+   and then stands still; with Reduce motion it is simply there. */
+.lit-icon {
+  --tone: var(--accent-mark);
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, color-mix(in srgb, var(--tone) 34%, transparent), color-mix(in srgb, var(--tone) 12%, transparent) 70%);
+  color: var(--tone);
+}
+.lit-icon[data-done] { --tone: var(--ok); }
+/* --from: where a spark flies out of, towards the disc's middle. */
+.lit-icon > i { position: absolute; box-sizing: border-box; border-radius: 50%; }
+.lit-icon > i:nth-of-type(1) { --from: 18px 16px; top: 0; left: -8px; width: 8px; height: 8px; background: var(--tone); }
+.lit-icon > i:nth-of-type(2) { --from: -18px 10px; top: 8px; right: -14px; width: 11px; height: 11px; border: 2.5px solid var(--warn); }
+.lit-icon > i:nth-of-type(3) { --from: -14px -18px; bottom: 2px; right: -6px; width: 6px; height: 6px; background: var(--ok); }
+@keyframes lit-sign { from { scale: 0.4; opacity: 0; } 60% { scale: 1.08; opacity: 1; } }
+@keyframes lit-spark { from { translate: var(--from); scale: 0; opacity: 0; } 70% { opacity: 1; } }
+:where(html:not([data-motion='reduce'])) .lit-icon > svg { animation: lit-sign var(--draw) var(--ease-out) var(--fast) backwards; }
+:where(html:not([data-motion='reduce'])) .lit-icon > i { animation: lit-spark var(--draw) var(--ease-out) var(--move) backwards; }

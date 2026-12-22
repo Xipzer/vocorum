@@ -12,7 +12,7 @@ import { useOffer } from './offer.ts'
 import { api, type SessionSummary } from './api.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
-import { Empty } from './Panels.tsx'
+import { Empty } from './Empty.tsx'
 import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
 import { nameVersion, snowflakeGt, store, useMachineName, useStore, sessionCounts } from './store.ts'
@@ -242,7 +242,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onl
         {undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`}
         <button className="link-button" onClick={() => { for (const done of [...undo].reverse()) undismiss(done); setUndo([]) }}>Undo</button>
       </div>}
-      {only ? !groups.find(g => g.state === only)?.items.length && <Empty icon="check" title={{busy: 'No agents running', waiting: 'Nothing waiting for you', failed: 'No failed runs', done: 'No new completed runs'}[only]} /> : groups.every((g) => g.items.length === 0) && more === 0 && <Empty icon="check" title="Nothing needs you">{running ? `${running} running.` : undefined}</Empty>}
+      {only ? !groups.find(g => g.state === only)?.items.length && <Empty done icon="check" title={{busy: 'No agents running', waiting: 'Nothing waiting for you', failed: 'No failed runs', done: 'No new completed runs'}[only]} /> : groups.every((g) => g.items.length === 0) && more === 0 && <Empty done icon="check" title="Nothing needs you">{running ? `${running} running.` : undefined}</Empty>}
       {groups.filter(g => !only || g.state === only).map((group) => (
         <Fragment key={group.state}>
           {group.items.length > 0 && (

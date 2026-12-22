@@ -21,7 +21,7 @@
   border-radius: 8px;
   background: var(--fill-hover);
 }
-/* Empty states: centred, an icon in a soft disc, a short title, one line. */
+/* Empty states: centred, the lit sign (empty.css), a short title, one line. */
 .empty {
   display: flex;
   flex-direction: column;
@@ -47,16 +47,6 @@
     min-height: 44px;
   }
 }
-.empty-icon {
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  margin-bottom: 8px;
-  border-radius: 50%;
-  background: var(--fill-hover);
-  color: var(--text-muted);
-}
 .panel-note {
   margin: 0;
   padding: 8px 16px;
@@ -71,7 +61,7 @@
   color: var(--text-muted);
 }
 /* Empty copy wraps evenly instead of leaving one word alone. */
-.empty span {
+.empty > span {
   text-wrap: balance;
 }
 .empty {

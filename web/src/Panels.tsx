@@ -60,6 +60,7 @@ import { clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, 
 import { queuedOf, sleepOf } from './busy-contract.ts'
 import { failureLine, waitsToRetry } from './retrying.ts'
 import { bellSheet, effective } from './notify.ts'
+import { Empty } from './Empty.tsx'
 import { LoadingMark, LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { W } from './menu-words.ts'
 import { haptic } from './haptics.ts'
@@ -136,19 +137,6 @@ export function Snippet({ text, source, userName, channelName }: { text: string;
     <span className="snippet">
       {parts.map(render)}
     </span>
-  )
-}
-
-// An empty panel: one icon, a short title, one line. No paragraphs.
-export function Empty({ icon, title, children }: { icon: IconName; title: string; children?: ReactNode }) {
-  return (
-    <div className="empty">
-      <span className="empty-icon">
-        <Icon name={icon} size={20} />
-      </span>
-      <b>{title}</b>
-      {children && <span>{children}</span>}
-    </div>
   )
 }
 
@@ -1386,7 +1374,7 @@ function MentionCards({ list, onJump, unread, onDismiss }: { list: Mention[]; on
 }
 
 function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
-  if (!chats.length) return <Empty icon="check" title="No unread messages">Chats with messages you have not read show here.</Empty>
+  if (!chats.length) return <Empty done icon="check" title="No unread messages">Chats with messages you have not read show here.</Empty>
   return (
     <>
       {chats.slice(0, UNREAD_CHATS).map((c) => (
@@ -1729,7 +1717,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       {!!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
       {failed && listStatus(failed)}
       {!failed && !error && due.length === 0 && requests.length === 0 && activity.length === 0 && !list?.length && (
-        list && !pending && !alerts.loading ? <Empty icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
+        list && !pending && !alerts.loading ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
       )}
     </div>
   )
@@ -1864,7 +1852,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         ))}
         {failed && listStatus(failed)}
         {!failed && !error && reminders.length === 0 && requests.length === 0 && needs.length === 0 && more === 0 && !list?.length && bookmarks.length === 0 && (
-          list && !pending && !alerts.loading ? <Empty icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
+          list && !pending && !alerts.loading ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
         )}
       </div>
       )}

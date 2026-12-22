@@ -16,6 +16,7 @@ import { can, canSend, P } from './perms.ts'
 import { answersOf, answersText, carryPicks, checkBriefing, checkPicks, NEWEST_ONLY, type Picks, type Sent } from '../../src/briefing.ts'
 import { Dialog } from './Dialog.tsx'
 import { highlight } from './highlight.tsx'
+import { LitIcon } from './Empty.tsx'
 import { Icon } from './icons.tsx'
 import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native } from './native.ts'
@@ -390,7 +391,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         </div>
       ) : !frames ? (
         <div className="wsp-empty">
-          <Icon name="download" size={28} />
+          <LitIcon icon="download" />
           <p>This version of the app cannot show pages.</p>
           <p className="ws-meta">Update the app to see it here, or download the page and open it in a browser.</p>
           <WorkspaceLink file={from} className="button medium success wsp-download" href={version.url} download={version.filename}>
@@ -401,7 +402,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         <iframe key={identity} ref={frame} className="wsp-frame" src={src} sandbox={SANDBOX} referrerPolicy="no-referrer" title={item.title} />
       ) : (
         <div className="wsp-empty">
-          <Icon name="file" size={28} />
+          <LitIcon icon="file" />
           <p>This version has no page to show.</p>
         </div>
       )}

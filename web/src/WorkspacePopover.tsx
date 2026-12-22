@@ -14,6 +14,7 @@ import type { Attachment, Channel, Message } from './api.ts'
 import { setWorkspaceItem, workspaceDepth, workspaceItem } from './board-route.ts'
 import { drawerPull } from './gesture.ts'
 import { Failsafe } from './Failsafe.tsx'
+import { LitIcon } from './Empty.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { focusBack, focusNow, openerNow, useLayer } from './layers.ts'
@@ -610,7 +611,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
         <>
           {head(null)}
           <div className="wsp-empty">
-            <Icon name="file" size={28} />
+            <LitIcon icon="file" />
             <p>{v < 0 ? 'That version is no longer available.' : missing ? (searchHistory && (more || loading) ? 'Looking for that file in older messages…' : 'That file is no longer in this thread.') : 'Nothing to show yet.'}</p>
             <p className="ws-meta">Pages, documents and live sites the agent publishes open here, and so do Markdown, PDF, pictures and tables posted in this thread: use “Open in Workspace” on a file.</p>
           </div>

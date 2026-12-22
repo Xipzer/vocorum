@@ -5,6 +5,7 @@
 // it is drawn at and Open in the browser; a site that stopped says so and offers to ask the agent.
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { LitIcon } from './Empty.tsx'
 import { Icon } from './icons.tsx'
 import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native, siteFrame } from './native.ts'
@@ -162,7 +163,7 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
   const body =
     site.status === 'stopped' ? (
       <div className="wsp-empty">
-        <Icon name="stop" size={28} />
+        <LitIcon icon="stop" />
         <p>The site has stopped.</p>
         <p className="ws-meta">Nothing answers on port {site.port} on the agent's machine. Ask the agent to start it again; the words go into your message box for you to send.</p>
         <button className="button medium wsp-download" onClick={ask}>
@@ -171,7 +172,7 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
       </div>
     ) : !frames ? (
       <div className="wsp-empty">
-        <Icon name="external" size={28} />
+        <LitIcon icon="external" />
         <p>This version of the app cannot show live sites.</p>
         <p className="ws-meta">Update the app to see it here, or open it in the browser.</p>
         <WorkspaceLink file={endpoint} className="button medium success wsp-download" href={site.url} target="_blank" rel="noopener noreferrer">
@@ -185,7 +186,7 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
       </div>
     ) : !frameable(start) ? (
       <div className="wsp-empty">
-        <Icon name="warn" size={28} />
+        <LitIcon icon="warn" />
         <p>This site cannot be shown here.</p>
         <p className="ws-meta">The hub gave it no address of its own.</p>
       </div>

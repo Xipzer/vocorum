@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AuthorAvatar } from './Avatar.tsx'
 import { api, type Channel, type ForumTag, type HubState } from './api.ts'
-import { Empty } from './Panels.tsx'
+import { Empty } from './Empty.tsx'
 import { SearchField } from './Chat.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
