@@ -65,6 +65,25 @@ function beginLogAgain(db: DatabaseSync): boolean {
   }
 }
 
+// What an earlier run left in the log, written once more as it stands. A disk that refused it may have
+// dropped bytes Linux still shows: a flush alone then proves nothing, and a power cut would take them
+// and every commit after them.
+function writeLeftAgain(db: DatabaseSync, file: string) {
+  db.exec('BEGIN IMMEDIATE') // Nobody else adds to the log, or begins it again, meanwhile.
+  try {
+    const fd = fs.openSync(`${file}-wal`, 'r+')
+    try {
+      const left = fs.readFileSync(fd)
+      for (let at = 0; at < left.length;) at += fs.writeSync(fd, left, at, left.length - at, at)
+      fs.fdatasyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+  } finally {
+    db.exec('ROLLBACK')
+  }
+}
+
 export class LogSync {
   private made = 0
   private kept = 0
@@ -84,7 +103,7 @@ export class LogSync {
   // here: SQLite then goes on waiting for the disk in every commit, as it does by itself.
   // A copy of the hub reads the file for a second or two at a time: the start does not wait for it,
   // and `later` is given the log as soon as nobody reads.
-  static start(db: DatabaseSync, file: string, later: (log: LogSync) => void): LogSync | null {
+  static start(db: DatabaseSync, file: string, later: (log: LogSync) => void, first = true): LogSync | null {
     if (!file || file === ':memory:' || busy.has(db)) return null
     if ((db.prepare('PRAGMA journal_mode').get() as { journal_mode?: string } | undefined)?.journal_mode !== 'wal') return null
     let fd: number | null = null
@@ -92,10 +111,11 @@ export class LogSync {
       // What an earlier run left in the log, read and checked by SQLite just now, goes into the
       // database and onto the disk; the log begins again. Nothing at all after an ordinary stop.
       if (!beginLogAgain(db)) {
+        if (first) writeLeftAgain(db, file)
         busy.add(db)
         setTimeout(() => {
           busy.delete(db)
-          const log = db.isOpen ? LogSync.start(db, file, later) : null
+          const log = db.isOpen ? LogSync.start(db, file, later, false) : null
           if (log) later(log)
         }, BUSY_AGAIN_MS).unref()
         return null
