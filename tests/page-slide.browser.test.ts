@@ -1,0 +1,201 @@
+// Notifications, Search and what else has a Back of its own are Discord's second kind of page (his iPad
+// film of 22 Dec and its iPhone films): what a page was opened from goes with it, from 30% of the screen
+// to the left, under a finger and by itself, and it lands softly over 370 ms. Ours came in 180 ms over a
+// list that lay still, and on an iPad a page was there at once and no swipe took it off.
+
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import { ready, startFold, type Fold } from './fold-kit.ts'
+import { liftOff, settle, stroke } from './touch-kit.ts'
+
+let f: Fold
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  for (let i = 0; i < 12; i++) await f.demo.kimaki.send(`<@${f.owner}> note ${i}`)
+  await f.hub.events.flush()
+}, 120_000)
+afterAll(async () => { if (ready) await f.stop() })
+
+const IPAD = { width: 1376, height: 1032 }
+const pages = [
+  { name: 'a phone, Notifications from the list', size: 'phone', page: '.inbox-panel', beneath: ['.sidebar.open'], open: async (p: Page) => {
+    if (!(await p.locator('.sidebar.open').count())) await p.locator('.chat-header .menu').first().tap()
+    await settle(p)
+    await p.locator('.user-panel > .inbox-button').tap()
+  } },
+  { name: 'an iPad, Notifications', size: IPAD, page: '.inbox-panel', beneath: ['.app > .sidebar', '.app > .chat'], open: (p: Page) => p.locator('.user-panel .inbox-button').tap() },
+  { name: "an iPad, a chat's page", size: IPAD, page: '.channel-panel', beneath: ['.app > .sidebar', '.app > .chat'], open: (p: Page) => p.locator('.chat-header .chat-title').tap() },
+] as const
+type Kind = (typeof pages)[number]
+
+const start = async (kind: Kind) => {
+  const p = await f.page(kind.size as { width: number; height: number }, { theme: 'dark' }, { touch: true, ios: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  return p
+}
+/** How far the page is off to the right, and how far each part beneath is to the left, in screens. `share`:
+ *  of the slide's time, with every move held there. */
+const look = (p: Page, kind: Kind, share?: number) => p.evaluate(({ page, beneath, share }) => {
+  const top = document.querySelector<HTMLElement>(page)!
+  if (share !== undefined) {
+    const moves = document.getAnimations().filter((a) => Number.isFinite(a.effect!.getComputedTiming().endTime))
+    for (const a of moves) { a.pause(); a.currentTime = (a.effect!.getComputedTiming().endTime as number) * share }
+  }
+  const x = (el: Element) => new DOMMatrix(getComputedStyle(el).transform).m41 / innerWidth
+  return { off: x(top), under: beneath.map((s) => x(document.querySelector(s)!)), light: beneath.map((s) => Number(/brightness\(([\d.]+)\)/.exec(getComputedStyle(document.querySelector(s)!).filter)?.[1] ?? 1)), shadow: getComputedStyle(top, '::after').boxShadow }
+}, { page: kind.page, beneath: [...kind.beneath], share })
+const play = (p: Page) => p.evaluate(() => { for (const a of document.getAnimations()) a.play() })
+/** The page and all beneath it keep to one rule: the lower lies 30% of what the page still covers to the left, and
+ *  is an eighth darker where the page covers it whole. The page casts no shadow. */
+const asOne = (now: Awaited<ReturnType<typeof look>>, when: string) => {
+  for (const u of now.under) expect(Math.abs(u - (now.off - 1) * 0.3), `${when}: beneath at ${u.toFixed(3)}, the page at ${now.off.toFixed(3)}`).toBeLessThan(0.004)
+  for (const l of now.light) expect(Math.abs(l - 0.88 - 0.12 * now.off), `${when}: beneath at ${l} of its light, the page at ${now.off.toFixed(3)}`).toBeLessThan(0.004)
+  expect(now.shadow, when).toBe('none')
+}
+/** The page's own slide, caught in its first frame and held. */
+const caught = (p: Page, act: () => Promise<unknown>) => Promise.all([
+  p.evaluate(async () => {
+    for (;;) {
+      const move = document.getAnimations().find((a) => a.id === 'page-move')
+      if (move) { for (const a of document.getAnimations()) a.pause(); return move.effect!.getComputedTiming().duration as number }
+      await new Promise(requestAnimationFrame)
+    }
+  }),
+  act(),
+]).then(([ms]) => ms)
+const gone = async (p: Page, kind: Kind) => {
+  await p.locator(kind.page).waitFor({ state: 'detached' })
+  await settle(p)
+  expect(await p.evaluate((all) => all.map((s) => { const el = document.querySelector<HTMLElement>(s)!; return [new DOMMatrix(getComputedStyle(el).transform).m41, el.style.transform, el.style.filter, el.style.willChange, el.inert] }), [...kind.beneath])).toEqual(kind.beneath.map(() => [0, '', '', '', false]))
+}
+const swipe = (p: Page, share: number, from = 0.2) => p.evaluate(() => [innerWidth, innerHeight]).then(([w, h]) =>
+  stroke(p, { x: w! * from, y: h! * 0.55 }, 'right', [0.05, 0.3, 0.7, 1, 1].map((k, i) => [w! * share * k, 80 * (i + 1) + (i === 4 ? 200 : 0)] as const), true))
+
+for (const kind of pages) {
+  test.skipIf(!ready)(`${kind.name}: what it was opened from goes with it, in, under a finger and off`, async () => {
+    const p = await start(kind)
+    try {
+      expect(await caught(p, () => kind.open(p))).toBe(370)
+      // Discord's: three quarters of the way at 133 ms, 94% at 233.
+      const way = []
+      for (const share of [0, 133 / 370, 233 / 370, 1]) {
+        const now = await look(p, kind, share)
+        asOne(now, `coming, ${share.toFixed(2)}`)
+        way.push(1 - now.off)
+      }
+      expect(way[0]).toBeCloseTo(0, 2)
+      expect(Math.abs(way[1]! - 0.75)).toBeLessThan(0.04)
+      expect(Math.abs(way[2]! - 0.94)).toBeLessThan(0.03)
+      expect(way[3]).toBeCloseTo(1, 2)
+      await play(p); await settle(p)
+      // A short pull comes back, a long one takes it off, and every place between is one place for both.
+      await swipe(p, 0.12)
+      const little = await look(p, kind)
+      expect(little.off).toBeGreaterThan(0.1)
+      asOne(little, 'drawn a little')
+      await liftOff(p)
+      asOne(await look(p, kind, 0.4), 'going back')
+      await play(p); await settle(p)
+      expect((await look(p, kind)).off).toBe(0)
+      await swipe(p, 0.6)
+      asOne(await look(p, kind), 'drawn far')
+      await liftOff(p)
+      for (const share of [0, 0.4, 0.8]) asOne(await look(p, kind, share), `going off, ${share}`)
+      await play(p)
+      await gone(p, kind)
+      // Back plays the same the other way.
+      await kind.open(p)
+      await p.locator(kind.page).waitFor()
+      await settle(p)
+      expect(await caught(p, () => p.locator(kind.page).locator('.panel-back').first().tap())).toBe(370)
+      for (const share of [0, 0.4, 0.8]) asOne(await look(p, kind, share), `Back, ${share}`)
+      await play(p)
+      await gone(p, kind)
+    } finally { await p.context().close() }
+  }, 90_000)
+
+  test.skipIf(!ready)(`${kind.name}: a finger takes it over on its way in, where it is`, async () => {
+    const p = await start(kind)
+    try {
+      await caught(p, () => kind.open(p))
+      const at = (await look(p, kind, 0.3)).off
+      expect(at).toBeGreaterThan(0.2)
+      await swipe(p, 0.1, 0.6)
+      const now = await look(p, kind)
+      expect(Math.abs(now.off - at - 0.1), `${now.off} from ${at}`).toBeLessThan(0.02)
+      asOne(now, 'taken over')
+      await liftOff(p)
+      await play(p)
+      await gone(p, kind)
+    } finally { await p.context().close() }
+  }, 60_000)
+}
+
+// A page opened from a page lies over that one, not over the app: it is seen giving way, and coming back.
+const children = [
+  { name: 'a phone, Bookmarks from Notifications', of: pages[0], button: 'Bookmarks', title: 'Notifications' },
+  { name: 'an iPad, Bookmarks from Notifications', of: pages[1], button: 'Bookmarks', title: 'Notifications' },
+  { name: "an iPad, Search from a chat's page", of: pages[2], button: 'Search', title: null },
+] as const
+for (const child of children) {
+  test.skipIf(!ready)(`${child.name}: over the page it was opened from, in and Back`, async () => {
+    const p = await start(child.of)
+    try {
+      await child.of.open(p)
+      const parent = p.locator(child.of.page)
+      await parent.waitFor()
+      await settle(p)
+      const words = (await parent.locator('.panel-body').innerText()).trim()
+      const over = { page: '.app > .side-panel:not([inert])', beneath: ['.app > .side-panel[inert]'] } as unknown as Kind
+      expect(await caught(p, () => parent.getByRole('button', { name: child.button, exact: true }).tap())).toBe(370)
+      for (const share of [0, 0.4, 0.8]) asOne(await look(p, over, share), `coming, ${share}`)
+      expect(await p.locator('.app > .side-panel[inert] .panel-body').evaluate((el) => (el as HTMLElement).innerText.trim()), 'what it was opened from, as it was').toBe(words)
+      await play(p); await settle(p)
+      expect(await p.locator('.app > .side-panel').count()).toBe(1)
+      await swipe(p, 0.12)
+      asOne(await look(p, over), 'drawn a little')
+      await liftOff(p)
+      await play(p); await settle(p)
+      expect(await p.locator('.app > .side-panel').count()).toBe(1)
+      expect(await caught(p, () => p.locator('.app > .side-panel .panel-back').tap())).toBe(370)
+      for (const share of [0, 0.4, 0.8]) asOne(await look(p, over, share), `Back, ${share}`)
+      // Until the page itself is back, what it was is seen, never the app beneath both.
+      await p.evaluate(() => {
+        const w = window as unknown as { bare: number }
+        w.bare = 0
+        const tick = () => { if (!document.querySelector('.app > .side-panel') || [...document.querySelectorAll('.app > .side-panel')].every((el) => el.getBoundingClientRect().left > 1)) w.bare++; requestAnimationFrame(tick) }
+        tick()
+      })
+      await play(p)
+      await expect.poll(() => p.locator('.app > .side-panel').count()).toBe(1)
+      await p.locator('.app > .side-panel:not([inert])').waitFor()
+      if (child.title) expect((await p.locator('.app > .side-panel .panel-title').innerText()).trim()).toContain(child.title)
+      await settle(p)
+      expect(await p.evaluate(() => [(window as unknown as { bare: number }).bare, new DOMMatrix(getComputedStyle(document.querySelector('.app > .side-panel')!).transform).m41])).toEqual([0, 0])
+    } finally { await p.context().close() }
+  }, 60_000)
+}
+
+test.skipIf(!ready)('an iPad: a swipe where no page is moves nothing', async () => {
+  const p = await start(pages[1])
+  try {
+    await swipe(p, 0.5)
+    expect(await p.evaluate(() => [...document.querySelectorAll('.app > *')].filter((el) => new DOMMatrix(getComputedStyle(el).transform).m41).length)).toBe(0)
+    await liftOff(p)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('with reduced motion a page is there, and gone, at once', async () => {
+  const p = await start(pages[1])
+  try {
+    await p.emulateMedia({ reducedMotion: 'reduce' })
+    await pages[1].open(p)
+    await p.locator('.inbox-panel').waitFor()
+    expect(await p.evaluate(() => document.getAnimations().filter((a) => a.id === 'page-move').length)).toBe(0)
+    await p.locator('.inbox-panel .panel-back').first().tap()
+    await expect.poll(() => p.locator('.inbox-panel').count()).toBe(0)
+    await gone(p, pages[1])
+  } finally { await p.context().close() }
+}, 60_000)

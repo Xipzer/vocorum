@@ -126,6 +126,7 @@ html[data-motion='reduce'] {
   --move: 0ms;
   --nav: 0ms;
   --nav-back: 0ms;
+  --page: 0ms;
   --backdrop-in: 0ms;
   --backdrop-out: 0ms;
   --card-in: 0ms;

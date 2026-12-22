@@ -1,5 +1,5 @@
-// The shadow a layer casts from its edge as it slides over another (a chat over the list or the
-// chat before, a panel over the chat, the member list): its own ::after (11-phone-stack.css), so
+// The shadow a chat casts from its edge as it slides over the list or the chat before (a page has
+// none, nav-motion.ts pageFrame): its own ::after (11-phone-stack.css), so
 // it moves with the layer in the same frame, and its strength is the layer's place (edgeFrames in
 // nav-motion.ts), never a clock of its own. It was worn for the whole slide and taken off only
 // once the page had caught up after it: the last of a chat's way out (the slow end of the curve,

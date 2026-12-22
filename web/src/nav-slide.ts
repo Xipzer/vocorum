@@ -1,0 +1,187 @@
+// The slides of a phone's list, chats and pages, and of an iPad's whole pages: one runs at a time, a
+// finger or a second tap takes it over where it is, and what the hub sends waits until it is over.
+
+import { castEdge } from './edge.ts'
+import { navFrame, navTiming, pageFrame } from './nav-motion.ts'
+import { store } from './store.ts'
+import { isPhone } from './viewport.ts'
+
+// What a finger moves gets a layer of its own for as long as it is moved: the compositor then only
+// slides what is already drawn. Without one, each move of the finger has the whole chat (or the
+// list) drawn again before it can be shown where it now is, which is what made a swipe stutter
+// where a tap on Back, which the compositor runs by itself, did not.
+const LIFTED = 'transform, filter'
+export const lift = (...els: Array<HTMLElement | null | undefined>) => { for (const el of els) if (el && el.style.willChange !== LIFTED) el.style.willChange = LIFTED }
+export const lower = (...els: Array<HTMLElement | null | undefined>) => { for (const el of els) if (el) el.style.willChange = '' }
+// The --nav token in ms (the build may write it in seconds).
+const navMs = (name = '--nav') => {
+  const token = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
+}
+let navRun: { to: number; from: number; anims: Animation[]; /** The page of the second kind it moves; none for a chat. */ page?: Element; end?: () => void; held?: boolean; release?: () => void; then?: () => void } | null = null
+/** Whether a slide is under way. */
+export const navSliding = () => Boolean(navRun)
+// Where a running slide is now; it stops there and hands its place back.
+export function navStop(): number | null {
+  const run = navRun
+  if (!run) return null
+  navRun = null
+  const eased = run.anims[0]?.effect?.getComputedTiming().progress
+  run.release?.()
+  run.end?.()
+  for (const a of run.anims) a.cancel()
+  delete document.documentElement.dataset['stack']
+  delete document.documentElement.dataset['navPop']
+  return run.from + (run.to - run.from) * (eased ?? 1)
+}
+// `end` runs when the slide finishes or is cut short by another one. `pair` moves another two
+// the same way: a chat over the one before it (chat-stack.ts).
+// `then`: what the slide shows is only said once it is over (the end of a swipe). Said at the
+// start, the page drew the list or the chat again while the slide was setting off, the slide's
+// first frame came after that and was most of the way there: on the iPhone a let-go moved
+// 150 to 250 pt in one frame. The slide holds its last frame until the page has caught up
+// (the next slide asked for to the same place lets it go, or a second passes).
+export function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTMLElement; under: HTMLElement }, then?: () => void, velocity = 0) {
+  if (navRun?.to === to && !navRun.page && !end) {
+    if (navRun.held) navStop()
+    return
+  }
+  // A page on its way is another place: a chat's slide does not go on from it.
+  const was = navRun?.page, at = navStop()
+  if (!was) from = at ?? from
+  const root = document.documentElement
+  const list = pair?.under ?? document.querySelector<HTMLElement>('.sidebar')
+  const page = pair?.top ?? document.querySelector<HTMLElement>('.app > .chat')
+  const style = getComputedStyle(root)
+  // The end of a swipe has less of the way to go and takes less time, never under half, and sets
+  // off at the finger's speed (navTiming).
+  // A whole pop (Back to the list or the chat before, not a finger's let-go) on Discord's Back (--nav-back).
+  const back = from === 0 && to === 1 && !velocity && style.getPropertyValue('--nav-back').trim() !== ''
+  const { duration: ms, easing } = back
+    ? { duration: navMs('--nav-back'), easing: style.getPropertyValue('--nav-back-ease').trim() || 'ease-in-out' }
+    : navTiming(navMs(), style.getPropertyValue('--nav-ease').trim() || 'ease-out', from, to, velocity)
+  if (!list || !page || !(ms > 0) || from === to) {
+    end?.()
+    return void then?.()
+  }
+  const timing = { duration: ms, easing, fill: 'both' as const }
+  const [a, b] = [navFrame(from), navFrame(to)]
+  const run: NonNullable<typeof navRun> = { from, to, end, then, anims: [list.animate([a.list, b.list], timing), page.animate([a.page, b.page], timing), castEdge(page, from, to, timing)] }
+  // Taken over from a finger: it runs from the let-go, not from its first frame drawn, which would
+  // hold the chat still for a frame where the finger left it before it set off (item 40b).
+  if (velocity) for (const x of run.anims) x.startTime = document.timeline.currentTime
+  // What the hub sends meanwhile is told to the page once the slide is over (store.hold).
+  run.release = store.hold()
+  navRun = run
+  root.dataset['stack'] = ''
+  if (to > from && !pair) root.dataset['navPop'] = ''
+  rest(run)
+}
+// At its end a slide hands its place back, or holds it until the page has caught up (`then`).
+function rest(run: NonNullable<typeof navRun>) {
+  void Promise.all(run.anims.map((x) => x.finished)).then(() => {
+    if (navRun !== run) return
+    if (!run.then) return void navStop()
+    run.held = true
+    run.release?.()
+    run.then()
+    window.setTimeout(() => navRun === run && navStop(), 1000)
+  }, () => {})
+}
+
+// A slide that says where it went only once it is over (`then`: Back, or a let-go swipe, to the
+// list) overtaken by a choice made meanwhile: a row tapped while the list was still sliding in.
+// Its word is dropped and it turns back to the chat from where it is. Without this the list was
+// said open as the slide ended, over the chat just tapped, which then never showed.
+export function navTurn(to: number): boolean {
+  const run = navRun
+  if (!run?.then || run.held) return false
+  run.then = undefined
+  if (run.to !== to) navSlide(run.from, to)
+  return true
+}
+
+// Discord's second kind of page (Notifications, Search, Pinned messages: PanelFrame's `page` form). What it was
+// opened from goes with it (pageFrame), on --page both ways: a phone's list or chat, an iPad's whole app, or
+// the page it was opened from (Bookmarks from Notifications, Search from a chat's page). That one is no longer
+// in the app by then: it is kept as it was drawn, for the slide in and for the way back, until it is again.
+type Kept = { page: HTMLElement; scrolls: Array<[Element, number]> }
+const parents = new WeakMap<Element, Kept>()
+let leaving: Kept | null = null
+let shown: HTMLElement | null = null
+const unshow = () => { shown?.remove(); shown = null }
+/** A page is about to be taken away: the one drawn in its place in this moment may be its own, or what it was opened from. */
+export function pageLeaves(page: HTMLElement) {
+  const now = leaving = { page, scrolls: [...page.querySelectorAll('.panel-body')].map((el): [Element, number] => [el, el.scrollTop]) }
+  queueMicrotask(() => { if (leaving === now) leaving = null })
+}
+function beneath(page: HTMLElement): HTMLElement[] {
+  const parent = parents.get(page)
+  if (parent) {
+    if (shown !== parent.page) {
+      unshow()
+      shown = parent.page
+      shown.inert = true
+      shown.style.transform = shown.style.filter = ''
+      page.before(shown)
+      for (const [el, top] of parent.scrolls) el.scrollTop = top
+    }
+    return [parent.page]
+  }
+  if (isPhone()) return [document.querySelector<HTMLElement>('.sidebar.open') ?? document.querySelector<HTMLElement>('main > .chat, .app > .chat, section.chat')].filter((el) => el !== null)
+  return [...(page.parentElement?.children ?? [])].filter((el): el is HTMLElement => el instanceof HTMLElement && el !== page && el.getClientRects().length > 0)
+}
+/** A page under a finger: `at` puts it at a place from 0 (it fills the screen) to 1 (off to the right), with what is beneath. */
+export function pageHold(page: HTMLElement) {
+  let under: HTMLElement[] = []
+  return {
+    /** Takes it over from a slide: where it is now. */
+    take: () => {
+      const same = navRun?.page === page, at = navStop()
+      under = beneath(page)
+      return same ? (at ?? 0) : 0
+    },
+    at(p: number) {
+      const frame = pageFrame(Math.min(1, p))
+      lift(page, ...under)
+      page.style.transform = frame.page.transform
+      for (const el of under) Object.assign(el.style, frame.under)
+    },
+    /** Let go at `p`: on to `to`, setting off at the finger's speed (screen widths per ms). */
+    go: (p: number, to: 0 | 1, velocity: number, end?: () => void) => slidePage(page, under, p, to, velocity, end),
+  }
+}
+/** Puts a page still on its way in where it goes: something else moves it now. */
+export const pageRest = (page: Element) => { if (navRun?.page === page) navStop() }
+/** Brings a page in, or takes it off. Null where nothing moves: with reduced motion, and where the page takes the
+ *  place of another. `child`: it was opened from the page in whose place it is drawn. */
+export function pageSlide(page: HTMLElement, out: boolean, child = false): Promise<void> | null {
+  const was = out ? null : leaving
+  if (!out) unshow()
+  if (was && child) parents.set(page, was)
+  if (!(navMs('--page') > 0) || (was && !child)) return null
+  return new Promise((done) => slidePage(page, beneath(page), out ? 0 : 1, out ? 1 : 0, 0, done))
+}
+function slidePage(page: HTMLElement, under: HTMLElement[], from: number, to: 0 | 1, velocity: number, end?: () => void) {
+  const same = navRun?.page === page, at = navStop()
+  if (same) from = at ?? from
+  const settle = () => {
+    // A page that has gone stays off the screen until it is taken away, and what it was opened from until it is back.
+    page.style.transform = to && page.isConnected ? pageFrame(1).page.transform : ''
+    for (const el of under) el.style.transform = el.style.filter = ''
+    lower(page, ...under)
+    const was = shown
+    if (!to) unshow()
+    else if (was) window.setTimeout(() => shown === was && unshow(), 1000)
+    end?.()
+  }
+  const { duration, easing } = navTiming(navMs('--page'), getComputedStyle(document.documentElement).getPropertyValue('--page-ease').trim() || 'ease-out', from, to, velocity)
+  if (!(duration > 0) || from === to) return settle()
+  const timing = { duration, easing, fill: 'both' as const }
+  const [a, b] = [pageFrame(from), pageFrame(to)]
+  const run: NonNullable<typeof navRun> = { from, to, page, end: settle, anims: [page.animate([a.page, b.page], { ...timing, id: 'page-move' }), ...under.map((el) => el.animate([a.under, b.under], timing))] }
+  if (velocity) for (const x of run.anims) x.startTime = document.timeline.currentTime
+  run.release = store.hold()
+  navRun = run
+  rest(run)
+}

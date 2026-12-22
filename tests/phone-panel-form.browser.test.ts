@@ -31,7 +31,7 @@ async function phone() {
     w.entered = []
     const animate = Element.prototype.animate
     Element.prototype.animate = function (this: Element, frames, options) {
-      if (this.matches('aside.side-panel') && typeof options === 'object' && options?.id === 'panel-move' && Array.isArray(frames) && !w.entered.length) w.entered.push(String(frames[0]?.transform))
+      if (this.matches('aside.side-panel') && typeof options === 'object' && ['panel-move', 'page-move'].includes(options?.id ?? '') && Array.isArray(frames) && !w.entered.length) w.entered.push(String(frames[0]?.transform))
       return animate.call(this, frames, options)
     }
   })

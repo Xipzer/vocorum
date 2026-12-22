@@ -48,8 +48,7 @@ import { displayText } from '../../src/secret-patterns.ts'
 import { approveInApp, native } from './native.ts'
 import { approvalError } from './login.ts'
 import { CodeCard } from './SettingsPeople.tsx'
-import { navFrame } from './nav-motion.ts'
-import { castEdge } from './edge.ts'
+import { pageLeaves, pageRest, pageSlide } from './nav-slide.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
@@ -233,35 +232,25 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
 
 // Side panel shell: icon and title like Discord's popouts, a count only when there's something.
 // With an anchor (a CSS selector for its trigger) it floats as a popout on desktop.
-// Phones: a panel with Back pushes in from the right over the chat (or the list), which lies still
-// beneath it, as a chat does over the list (navFrame); a sheet (Threads, Agents, Machines) rises from the bottom.
+// Phones, and an iPad's whole pages: a panel with Back pushes in from the right, and what it was opened
+// from goes with it (nav-slide.ts); a phone's sheet (Threads, Agents, Machines) rises from the bottom.
 // Back plays it the other way. None of it with reduced motion.
-function panelMotion(el: HTMLElement, modal: boolean, out: boolean): Promise<void> | null {
+function panelMotion(el: HTMLElement, modal: boolean, out: boolean, child: boolean): Promise<void> | null {
+  if (!modal) return pageSlide(el, out, child)
   const style = getComputedStyle(document.documentElement)
   const token = style.getPropertyValue('--nav').trim()
   const ms = (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
   if (!(ms > 0)) return null
   const timing = { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'both' as const }
-  // Only transform, filter and opacity are animated, so the whole slide runs on the compositor.
-  // The edge shadow is the panel's own and goes with it, as strong as its place allows (castEdge).
-  const away = { transform: modal ? 'translateY(100%)' : 'translateX(100%)' }
+  const away = { transform: 'translateY(100%)' }
   const here = { transform: 'none' }
-  const anims = [el.animate(out ? [here, away] : [away, here], { ...timing, id: 'panel-move' })]
-  if (!modal) anims.push(castEdge(el, out ? 0 : 1, out ? 1 : 0, timing))
-  // Beneath it: the list when the panel was opened from there (Agents on the user bar), else the chat.
-  const chat = document.querySelector<HTMLElement>('.sidebar.open') ?? document.querySelector<HTMLElement>('.app > .chat')
-  if (chat && !modal) {
-    // Where what lies beneath stands, covered (0) and uncovered (1): the push's own (nav-motion.ts).
-    const front = navFrame(1).list
-    const back = navFrame(0).list
-    anims.push(chat.animate(out ? [back, front] : [front, back], timing))
-  }
-  return Promise.all(anims.map((a) => a.finished)).then(
+  const move = el.animate(out ? [here, away] : [away, here], { ...timing, id: 'panel-move' })
+  return move.finished.then(
     () => {
       // A close may take another frame to unmount. Cancelling the filled animation
       // used to put the entire panel back on screen in that gap.
       if (out) el.style.transform = away.transform
-      anims.forEach((a) => a.cancel())
+      move.cancel()
     },
     () => {},
   )
@@ -414,7 +403,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   // phone's page fills the screen and has its Back arrow; a computer's column or popout lies beside.
   const dialog = !desktop && (form === 'sheet' || form === 'form' || form === 'popover')
   const label = typeof title === 'string' ? title : kind ? kind[0]!.toUpperCase() + kind.slice(1) : 'Panel'
-  const moving = (out: boolean) => (box.current && !popout && isPhone() && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, modal, out) : null)
+  const moving = (out: boolean) => (box.current && !popout && (isPhone() || form === 'page') && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, modal, out, Boolean(pushed) || (kind === 'search' && Boolean(whole))) : null)
   const leaving = useRef(false)
   // Remember the actual trigger before a field can autofocus. Switching
   // dashboard tabs can reuse this frame with a different trigger.
@@ -468,6 +457,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     const gone = moving(true)
     if (!gone) return shut()
     leaving.current = true
+    if (box.current) panelShut.delete(box.current)
     going.current()
     // Another command can replace this panel while it is sliding out.
     void gone.then(() => { if (box.current) shut() })
@@ -510,7 +500,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   useEffect(() => () => anchored.current.forEach((stop) => stop()), [])
   useLayoutEffect(() => {
     const el = box.current
-    if (!el) return
+    if (!el || leaving.current) return
     panelShut.set(el, onClose)
     return () => void panelShut.delete(el)
   }, [onClose])
@@ -518,7 +508,10 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     const el = box.current
     if (!el || form === 'column' || form === 'popover') return
     covering.add(el)
-    return () => void covering.delete(el)
+    return () => {
+      covering.delete(el)
+      if (form === 'page') pageLeaves(el)
+    }
   }, [form])
   // Escape reaches a panel last. A dialog is a layer like any other over the app: Escape is its own
   // before anything behind it hears the key, and Tab stays inside it.
@@ -538,6 +531,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
         returning: el.getAnimations().find(a => a.id === 'panel-return'),
         move(dy, _, first) {
           if (first) {
+            pageRest(el)
             for (const animation of el.getAnimations()) if (animation.id === 'panel-move') {
               from = new DOMMatrix(getComputedStyle(el).transform).m42
               animation.cancel()

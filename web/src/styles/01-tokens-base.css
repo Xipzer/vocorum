@@ -419,6 +419,11 @@
      draws the first frame one step in), front-loaded. This one gives Discord's frames from its second. */
   --nav-back: 200ms;
   --nav-back-ease: linear(0, 0.05 8.3%, 0.12 16.7%, 0.2 25%, 0.3 33.3%, 0.41 41.7%, 0.52 50%, 0.63 58.3%, 0.73 66.7%, 0.82 75%, 0.9 83.3%, 0.96 91.7%, 1);
+  /* A page of the second kind (Notifications, Search, Pinned messages), in and out: Discord's, a spring that
+     sets off at once and lands softly. From its iPhone films (75% of the way at 133 ms, 94% at 233, home by
+     about 370) and his iPad film of 22 Dec, in and out alike. */
+  --page: 370ms;
+  --page-ease: linear(0, 0.108, 0.306, 0.498, 0.653, 0.767, 0.848, 0.903, 0.939, 0.963, 0.978, 0.988, 0.994, 0.998, 1);
   /* Phones: every drawer (the + and emoji drawers, the box riding over them) comes and goes on one
      motion; a pop-up sheet has its own (--popsheet-*, below). Measured from Discord's iPhone + drawer (three films at
      60 and 120 fps, 5-6 Dec): 440 ms on this curve fits every frame within 1.1%, and it never passes
@@ -645,6 +650,7 @@
     --move: 0ms;
     --nav: 0ms;
     --nav-back: 0ms;
+    --page: 0ms;
     --popsheet-out-whole: 0ms;
     --settings-fall: 0ms;
     --backdrop-in: 0ms;

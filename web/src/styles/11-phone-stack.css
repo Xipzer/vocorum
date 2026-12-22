@@ -112,11 +112,10 @@
   html[data-nav-pop] .app > .chat {
     pointer-events: none;
   }
-  /* The shadow a layer casts from its edge as it slides over another (a chat, a panel, the member
-     list) is its own, so it moves with it, and it is drawn only as strongly as the layer's place
-     allows: the slide or the finger sets its opacity (edge.ts). At rest, and once the layer has
-     gone, there is none. */
-  .app > :is(.chat, .side-panel)::after {
+  /* The shadow a chat casts from its edge as it slides over the list or another chat is its own, so
+     it moves with it, and it is drawn only as strongly as its place allows: the slide or the finger
+     sets its opacity (edge.ts). At rest, and once the chat has gone, there is none. */
+  .app > .chat::after {
     content: '';
     position: absolute;
     inset: 0;

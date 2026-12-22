@@ -70,8 +70,9 @@ import { inputOwner } from './input-owner.ts'
 import { DESKTOP, PHONE, dropKeyboard, isDesktop, isPhone, isTablet, useDesktop, useMediaQuery } from './viewport.ts'
 import { navScrollTo, navScrolls, onNavRest } from './nav-scroll.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
-import { navFrame, navTiming } from './nav-motion.ts'
-import { castEdge, holdEdge } from './edge.ts'
+import { navFrame } from './nav-motion.ts'
+import { lift, lower, navSlide, navSliding, navStop, navTurn, pageHold } from './nav-slide.ts'
+import { holdEdge } from './edge.ts'
 import { followSwipe, scrollsAcross } from './gesture.ts'
 import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill } from './list-pill.ts'
 import { LoadingMark } from './components.tsx'
@@ -632,93 +633,6 @@ function InboxButton({ desktop = false }: { desktop?: boolean }) {
   )
 }
 
-// What a finger moves gets a layer of its own for as long as it is moved: the compositor then only
-// slides what is already drawn. Without one, each move of the finger has the whole chat (or the
-// list) drawn again before it can be shown where it now is, which is what made a swipe stutter
-// where a tap on Back, which the compositor runs by itself, did not.
-const LIFTED = 'transform, filter'
-const lift = (...els: Array<HTMLElement | null | undefined>) => { for (const el of els) if (el && el.style.willChange !== LIFTED) el.style.willChange = LIFTED }
-const lower = (...els: Array<HTMLElement | null | undefined>) => { for (const el of els) if (el) el.style.willChange = '' }
-// The --nav token in ms (the build may write it in seconds).
-const navMs = (name = '--nav') => {
-  const token = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-  return (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
-}
-let navRun: { to: number; from: number; anims: Animation[]; end?: () => void; held?: boolean; release?: () => void; then?: () => void } | null = null
-// Where a running slide is now; it stops there and hands its place back.
-function navStop(): number | null {
-  const run = navRun
-  if (!run) return null
-  navRun = null
-  const eased = run.anims[0]?.effect?.getComputedTiming().progress
-  run.release?.()
-  run.end?.()
-  for (const a of run.anims) a.cancel()
-  delete document.documentElement.dataset['stack']
-  delete document.documentElement.dataset['navPop']
-  return run.from + (run.to - run.from) * (eased ?? 1)
-}
-// `end` runs when the slide finishes or is cut short by another one. `pair` moves another two
-// the same way: a chat over the one before it (chat-stack.ts).
-// `then`: what the slide shows is only said once it is over (the end of a swipe). Said at the
-// start, the page drew the list or the chat again while the slide was setting off, the slide's
-// first frame came after that and was most of the way there: on the iPhone a let-go moved
-// 150 to 250 pt in one frame. The slide holds its last frame until the page has caught up
-// (the next slide asked for to the same place lets it go, or a second passes).
-function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTMLElement; under: HTMLElement }, then?: () => void, velocity = 0) {
-  if (navRun?.to === to && !end) {
-    if (navRun.held) navStop()
-    return
-  }
-  from = navStop() ?? from
-  const root = document.documentElement
-  const list = pair?.under ?? document.querySelector<HTMLElement>('.sidebar')
-  const page = pair?.top ?? document.querySelector<HTMLElement>('.app > .chat')
-  const style = getComputedStyle(root)
-  // The end of a swipe has less of the way to go and takes less time, never under half, and sets
-  // off at the finger's speed (navTiming).
-  // A whole pop (Back to the list or the chat before, not a finger's let-go) on Discord's Back (--nav-back).
-  const back = from === 0 && to === 1 && !velocity && style.getPropertyValue('--nav-back').trim() !== ''
-  const { duration: ms, easing } = back
-    ? { duration: navMs('--nav-back'), easing: style.getPropertyValue('--nav-back-ease').trim() || 'ease-in-out' }
-    : navTiming(navMs(), style.getPropertyValue('--nav-ease').trim() || 'ease-out', from, to, velocity)
-  if (!list || !page || !(ms > 0) || from === to) {
-    end?.()
-    return void then?.()
-  }
-  const timing = { duration: ms, easing, fill: 'both' as const }
-  const [a, b] = [navFrame(from), navFrame(to)]
-  const run: NonNullable<typeof navRun> = { from, to, end, then, anims: [list.animate([a.list, b.list], timing), page.animate([a.page, b.page], timing), castEdge(page, from, to, timing)] }
-  // Taken over from a finger: it runs from the let-go, not from its first frame drawn, which would
-  // hold the chat still for a frame where the finger left it before it set off (item 40b).
-  if (velocity) for (const x of run.anims) x.startTime = document.timeline.currentTime
-  // What the hub sends meanwhile is told to the page once the slide is over (store.hold).
-  run.release = store.hold()
-  navRun = run
-  root.dataset['stack'] = ''
-  if (to > from && !pair) root.dataset['navPop'] = ''
-  void Promise.all(run.anims.map((x) => x.finished)).then(() => {
-    if (navRun !== run) return
-    if (!run.then) return void navStop()
-    run.held = true
-    run.release?.()
-    run.then()
-    window.setTimeout(() => navRun === run && navStop(), 1000)
-  }, () => {})
-}
-
-// A slide that says where it went only once it is over (`then`: Back, or a let-go swipe, to the
-// list) overtaken by a choice made meanwhile: a row tapped while the list was still sliding in.
-// Its word is dropped and it turns back to the chat from where it is. Without this the list was
-// said open as the slide ended, over the chat just tapped, which then never showed.
-export function navTurn(to: number): boolean {
-  const run = navRun
-  if (!run?.then || run.held) return false
-  run.then = undefined
-  if (run.to !== to) navSlide(run.from, to)
-  return true
-}
-
 // How much of the screen's width a page, a panel or the list has come when letting go takes it the rest of the way.
 const GOES = 0.3
 
@@ -780,9 +694,10 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
 // `stacked`: with chats on the stack (chat-stack.ts) the one before shows beneath instead of the
 // list, and letting go past the mark goes back to it.
 type Stacked = { under: () => HTMLElement | null; back: (under: HTMLElement) => void }
+// An iPad has columns, so there only its whole pages do.
 function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, stacked: { current: Stacked | null }) {
   useEffect(() => {
-    if (!enabled || !isPhone()) return
+    if (!enabled || !(isPhone() || isTablet())) return
     const root = document.documentElement
     const nav = () => document.querySelector<HTMLElement>('.sidebar')
     const page = () => document.querySelector<HTMLElement>('main > .chat, .app > .chat, section.chat')
@@ -793,47 +708,24 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
     const down = (e: TouchEvent) => {
       if (e.touches.length !== 1 || skip(e.target)) return
       const at = (e.target as Element).closest<HTMLElement>('.side-panel')
-      const pushed = at?.matches('.side-panel:not(.members-panel, .with-action, .dashboard-panel, .popout)') && panelShut.has(at)
-      if (at ? !pushed : listed) return
+      const pushed = at?.matches(isPhone() ? '.side-panel:not(.members-panel, .with-action, .dashboard-panel, .popout)' : '.whole-page') && panelShut.has(at)
+      if (at ? !pushed : listed || !isPhone()) return
       const width = window.innerWidth
       letGo = followSwipe(e, { way: 1, past: width * GOES, ...(at ? panelSwipe(at, width) : backSwipe(width)) })
     }
     type Moves = Pick<Parameters<typeof followSwipe>[1], 'take' | 'move' | 'end'>
-    // A panel with Back goes off to the right, over the chat, or the list when it is open.
+    // A page with Back goes off to the right, and what it was opened from comes back with it (nav-slide.ts).
     const panelSwipe = (side: HTMLElement, width: number): Moves => {
       const still = motion() === 'auto'
-      const under = () => document.querySelector<HTMLElement>('.sidebar.open') ?? page()
+      const held = pageHold(side)
       return {
-        take: () => 0,
-        move(dx) {
-          if (still) return
-          const below = under(), p = dx / width
-          lift(side, below)
-          side.style.transition = 'none'
-          side.style.transform = `translateX(${dx}px)`
-          holdEdge(side, p)
-          if (below) {
-            below.style.transition = 'none'
-            below.style.transform = navFrame(Math.min(1, p)).list.transform
-            below.style.filter = navFrame(Math.min(1, p)).list.filter
-          }
-        },
+        // Still on its way in: the finger takes it from there.
+        take: () => held.take() * width,
+        move: (dx) => void (still || held.at(dx / width)),
         end(dx, velocity, done) {
-          const shut = panelShut.get(side)
-          if (still) return void (done && shut?.())
-          // The rest of the way on the navigation curve, from where the finger let go.
-          const p = Math.min(1, dx / width)
-          const to = done ? 1 : 0
-          const timing = { ...navTiming(navMs(), getComputedStyle(root).getPropertyValue('--nav-ease').trim() || 'ease-out', p, to, velocity / width), fill: 'forwards' as const }
-          const below = under()
-          const moves = [side.animate([{ transform: `translateX(${p * 100}%)` }, { transform: `translateX(${to * 100}%)` }], timing), castEdge(side, p, to, timing)]
-          if (below) moves.push(below.animate([navFrame(p).list, navFrame(to).list], timing))
-          void Promise.all(moves.map((m) => m.finished)).then(() => {
-            // A shut panel stays off screen until it is gone; one let back keeps its place.
-            if (done && side.isConnected) shut?.()
-            for (const x of done ? [below] : [side, below]) if (x) x.style.transition = x.style.transform = x.style.filter = x.style.willChange = ''
-            for (const m of done ? moves.slice(1) : moves) m.cancel()
-          }, () => {})
+          const shut = () => void (done && side.isConnected && panelShut.get(side)?.())
+          if (still) return shut()
+          held.go(Math.min(1, dx / width), done ? 1 : 0, velocity / width, shut)
         },
       }
     }
@@ -3059,7 +2951,7 @@ function Main() {
     // Back to the list: the slide sets off at once with the page as it is, and the list is said
     // open once it is over (navSlide's then), so its first frame is not held up by the redraw.
     if (!to) {
-      if (isPhone() && motion() !== 'auto' && !navScrolls() && !navRun && document.querySelector('.app > .chat')) return navSlide(0, 1, undefined, undefined, () => setDrawer(true))
+      if (isPhone() && motion() !== 'auto' && !navScrolls() && !navSliding() && document.querySelector('.app > .chat')) return navSlide(0, 1, undefined, undefined, () => setDrawer(true))
       return setDrawer(true)
     }
     const chat = document.querySelector<HTMLElement>('.app > .chat')

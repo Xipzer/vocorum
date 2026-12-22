@@ -8,8 +8,17 @@ export const navFrame = (p: number) => ({
   page: { transform: `translateX(${p * 100}%)` },
 })
 
-// The shadow a layer casts from its left edge as it slides over another (a chat over the list or
-// the chat before, a panel over the chat, the member list) is as strong as the layer's place, 0 to
+// Discord's second kind of page: Notifications, Search and what else has a Back of its own, on an iPhone and
+// over the whole of an iPad. What it was opened from goes with it, from 30% of the screen's width to the left
+// (his iPad film of 22 Dec: 0.299 to 0.302 in every frame, under a finger and by itself), on one clock (--page),
+// and is a little darker the more of it is covered: an eighth at most, no shadow from the page's edge (both films).
+export const pageFrame = (p: number) => ({
+  under: { transform: `translateX(${(p - 1) * 30}vw)`, filter: `brightness(${0.88 + 0.12 * p})` },
+  page: { transform: `translateX(${p * 100}%)` },
+})
+
+// The shadow a chat casts from its left edge as it slides over the list or the chat before
+// is as strong as the layer's place, 0 to
 // 1 as in navFrame, allows (edge.ts draws it). It reaches EDGE px past the edge (-12px 0 32px):
 // whole while at least that much of the layer is on the screen, then down with what is left of
 // it, and none once the layer is gone.

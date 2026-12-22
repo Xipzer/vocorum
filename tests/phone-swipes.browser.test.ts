@@ -432,21 +432,21 @@ test.skipIf(!ready)('panels on a phone: Search pushes in from the right and Back
   await page.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
   await page.locator('.side-panel').waitFor()
   expect(await still()).toEqual([0, 0, 0])
-  // In place it wears no edge shadow: that is only for the slide.
+  // A page casts no edge shadow.
   expect(await page.locator('.side-panel').evaluate((el) => (el as HTMLElement).style.boxShadow)).toBe('')
   const pushed = slideOf(await slides(page), 'panel')
   // The slide animates only what the compositor runs by itself: nothing painted on each frame
-  // (the opacity is its edge shadow's, which goes with it: edge.ts).
-  expect(pushed.props).toEqual(['filter', 'opacity', 'transform'])
+  // (the filter is the light of what it covers: nav-motion.ts pageFrame).
+  expect(pushed.props).toEqual(['filter', 'transform'])
   const sliding = pushed.points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < w - 20)
   expect(sliding.length, 'points with Search on its way in').toBeGreaterThan(3)
-  // The chat beneath drifts a third as far the other way.
-  for (const { chat } of sliding) expect(Math.abs(chat)).toBeLessThanOrEqual(2)
+  // The chat beneath comes with it, from 30% of the screen to the left (page-slide.browser).
+  for (const { chat, panelX } of sliding) expect(Math.abs(chat - (panelX! - w) * 0.3)).toBeLessThanOrEqual(2)
   await page.locator('.side-panel .panel-back').tap()
   await page.locator('.side-panel').waitFor({ state: 'detached' })
   expect(await still()).toEqual([null, null, 0])
   const popped = slideOf(await slides(page), 'panel')
-  expect(popped.props).toEqual(['filter', 'opacity', 'transform'])
+  expect(popped.props).toEqual(['filter', 'transform'])
   expect(popped.points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < w - 20).length, 'points with Search on its way out').toBeGreaterThan(3)
   // In place again, the chat wears nothing from the slide.
   expect(await page.evaluate(() => { const s = document.querySelector<HTMLElement>('.app > .chat')!; return [s.style.boxShadow, getComputedStyle(s).filter, getComputedStyle(s).transform] })).toEqual(['', 'none', 'none'])
@@ -477,8 +477,8 @@ test.skipIf(!ready)('swipe right on a panel with Back: it follows the finger off
   const f = await finger(page, [60, 600])
   await f.to([260, 600])
   await expect.poll(async () => Math.round((await box(page, '.side-panel'))?.x ?? -1)).toBe(200)
-  // The chat beneath stays still, as it does under the list.
-  expect(Math.round((await box(page, '.app > .chat'))!.x)).toBe(0)
+  // The chat beneath comes back with it (page-slide.browser).
+  expect(Math.round((await box(page, '.app > .chat'))!.x)).toBe(Math.round((200 - 390) * 0.3))
   await page.screenshot({ path: path.join(shots, 'swipe-panel-mid.png') })
   await f.lift()
   await page.locator('.side-panel').waitFor({ state: 'detached' })
@@ -526,7 +526,7 @@ test.skipIf(!ready)('swipe left on the list brings the chat back in from the rig
   await page.context().close()
 })
 
-test.skipIf(!ready)('a panel opened from the list (Inbox from the user panel) pushes over the list, which lies still beneath it, and a swipe takes it off', async () => {
+test.skipIf(!ready)('a panel opened from the list (Inbox from the user panel) pushes over the list, which gives way beneath it, and a swipe takes it off', async () => {
   const page = await phone()
   await page.locator('.chat-header .menu').tap()
   await page.locator('.sidebar.open').waitFor()
@@ -538,7 +538,7 @@ test.skipIf(!ready)('a panel opened from the list (Inbox from the user panel) pu
   expect([Math.round((await box(page, '.side-panel'))!.x), Math.round((await box(page, '.sidebar'))!.x)]).toEqual([0, 0])
   const mid = slideOf(await slides(page), 'panel').points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < 370)
   expect(mid.length, 'points with the panel on its way in').toBeGreaterThan(3)
-  for (const { list } of mid) expect(Math.abs(list)).toBeLessThanOrEqual(2)
+  for (const { list, panelX } of mid) expect(Math.abs(list - (panelX! - 390) * 0.3)).toBeLessThanOrEqual(2)
   // A swipe right takes it off again, back to the list.
   await drag(page, [60, 600], [300, 600])
   await page.locator('.side-panel').waitFor({ state: 'detached' })

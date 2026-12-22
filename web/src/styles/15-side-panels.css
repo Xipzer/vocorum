@@ -315,6 +315,13 @@ mark {
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
   }
+  /* A page is round as the screen's own corners where it has them (a phone with no button under it): seen as it
+     slides, as Discord's, and hidden by the screen's at rest. */
+  .app > .side-panel:not(.sheet-panel) {
+    --page-r: clamp(0px, (env(safe-area-inset-top) - 24px) * 9, 55px);
+    border-radius: var(--page-r) 0 0 var(--page-r);
+    &::before { content: none; }
+  }
   .panel-head {
     height: calc(var(--header) + env(safe-area-inset-top));
     padding-top: env(safe-area-inset-top);
@@ -454,8 +461,10 @@ mark {
     width: auto;
     height: auto;
     border: 0;
-    border-radius: 0;
+    --page-r: clamp(0px, (env(safe-area-inset-top) - 20px) * 9, 24px);
+    border-radius: var(--page-r) 0 0 var(--page-r);
     box-shadow: none;
+    &::before { content: none; }
   }
   /* Its head is the chat header's row with the status bar's room above it (ipad-status-bar). */
   .side-panel.whole-page > .panel-head {
@@ -470,6 +479,8 @@ mark {
     display: none;
   }
 }
+.side-panel > .panel-head { border-top-left-radius: var(--page-r, 0); }
+.side-panel > .panel-body:last-child { border-bottom-left-radius: var(--page-r, 0); }
 /* A phone: the page, or the member list, in its drawer (Panels.tsx PanelDrawer, Discord's from his
    film): the panel lies in the sheet, which scrolls it whole, its head held at the sheet's top. The
    sheet's top is under the status bar, so the head has no room of its own for it. */
