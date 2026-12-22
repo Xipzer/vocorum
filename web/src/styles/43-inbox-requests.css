@@ -75,14 +75,14 @@
   overflow-wrap: anywhere;
 }
 /* A confirming menu keeps its question on desktop. An iPad's is a sheet from the foot, as a phone's: its head
-   is as wide as the sheet, and it slides. */
+   is as wide as the sheet, and it slides. Asked for in :where, or the way in outweighs the way out below. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  .sheet.confirm:not(.sheet-layer.phone .sheet) .sheet-head {
+  .sheet.confirm:not(:where(.sheet-layer.phone .sheet)) .sheet-head {
     display: flex;
     max-width: 280px;
   }
   /* Discord's delete confirmation: in as its modal card, out over ~120 ms shrinking to 0.9. */
-  .sheet.confirm:not(.sheet-layer.phone .sheet) {
+  .sheet.confirm:not(:where(.sheet-layer.phone .sheet)) {
     animation: card-in var(--card-in) var(--pop-ease);
   }
 }
