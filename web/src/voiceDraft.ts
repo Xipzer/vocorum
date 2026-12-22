@@ -1,4 +1,5 @@
 // Keep the original bytes until the hub acknowledges the message, not just the upload.
+import { appForget, appLeft, appLetGo } from './app-mic.ts'
 import type { Going } from './busy-contract.ts'
 import type { KeptFile } from './draft.ts'
 import { currentInput, inputGeneration, writer } from './input-owner.ts'
@@ -255,6 +256,7 @@ export async function saveVoice(key: string, d?: VoiceDraft, from?: string, frag
     tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error)
   }))
   if (!applied) return false
+  if (fragments) appLetGo(fragments, !d)
   if (d && next?.revision) d.revision = next.revision
   if (from) memory.delete(from)
   if (d) memory.set(key,d); else memory.delete(key)
@@ -291,6 +293,7 @@ export function recordVoice(box: string, nonce: string, warn: () => void) {
   let pending = Promise.resolve()
   return {
     nonce,
+    box,
     append(chunk: Blob) {
       pending = pending.then(() => failed ? undefined : write(chunk)).catch(failure)
     },
@@ -298,17 +301,59 @@ export function recordVoice(box: string, nonce: string, warn: () => void) {
       try {
         await pending
         if (session !== generation) return
-        if (save) await save()
-        else await write()
+        if (save) return void await save()
+        await write()
+        appLetGo(nonce, true)
       } catch { failure() }
       finally { active.delete(name); unlock() }
     },
   }
 }
 
+// What the app recorded and no page took: the page, or the app, was ended first (app-mic.ts). It is put with
+// that take's own pieces, and comes up as any interrupted take does. Another account's stays with the app.
+async function takeFromApp() {
+  const session = generation
+  for (const t of await appLeft()) {
+    const current = voiceOwner(t.box)
+    if (!current() || active.has(lockName(t.box, t.nonce))) continue
+    const db = await forBytes()
+    const { row, pieces } = await new Promise<{ row?: VoiceDraft; pieces: Blob[] }>((resolve, reject) => {
+      const tx = db.transaction(['drafts', 'audio']), drafts = tx.objectStore('drafts')
+      const held = drafts.get(heldKey(t.box, t.nonce)), sent = drafts.get(sentKey(t.box, t.nonce)), audio = tx.objectStore('audio').getAll(parts(t.box, t.nonce))
+      tx.oncomplete = () => resolve({ row: fromStored(held.result ?? sent.result), pieces: (audio.result as unknown[]).map(unpack).filter((b): b is Blob => Boolean(b)) })
+      tx.onabort = () => reject(tx.error)
+    })
+    const have = row ? row.blob.size : pieces.reduce((n, b) => n + b.size, 0)
+    if (have < t.bytes) {
+      // Sent without its end, for want of the app's answer: that comes up once the message is out.
+      if (row?.key === sentKey(t.box, t.nonce)) continue
+      const rest = await t.rest(have)
+      if (session !== generation || !current()) return
+      if (row) {
+        const blob = new Blob([await whole(row.blob), rest], { type: row.blob.type })
+        await saveVoice(row.key, { ...row, blob, revision: undefined })
+      } else await withBlobs(() => [rest], () => new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('audio', 'readwrite')
+        tx.objectStore('audio').add(storable(rest), [t.box, t.nonce, pieces.length])
+        tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error)
+      }))
+    }
+    appLetGo(t.nonce, true)
+  }
+}
+let taken: { by?: string; done: Promise<void> } | undefined
+/** Before this account's kept recordings are looked at: what the app has of them is here, or it does not answer. */
+export function fromApp(): Promise<void> {
+  const by = writer()
+  if (!taken || taken.by !== by) taken = { by, done: Promise.race([takeFromApp().catch(() => {}), new Promise<void>((resolve) => setTimeout(resolve, 5_000))]) }
+  return taken.done
+}
+
 /** Recover only this box's interrupted takes. A fragment is never permission to send. */
 export async function recoverVoice(box: string) {
   const current = voiceOwner(box)
+  await fromApp()
   const session = generation, db = await database()
   const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
     const r = db.transaction('audio').objectStore('audio').getAllKeys(IDBKeyRange.bound([box], [box, []]))
@@ -479,6 +524,7 @@ export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuar
 export async function forgetVoice() {
   generation++
   memory.clear()
+  void appForget()
   const db = await opened?.catch(() => undefined)
   opened = undefined
   db?.close()

@@ -23,6 +23,13 @@ export async function invoke<T = void>(cmd: string, args?: Record<string, unknow
   const { invoke } = await core()
   return invoke<T>(cmd, args)
 }
+/** A call whose news come as they happen, in order. */
+export async function invokeNews<T>(cmd: string, args: Record<string, unknown>, heard: (news: T) => void): Promise<void> {
+  const { Channel, invoke } = await core()
+  const news = new Channel<T>()
+  news.onmessage = heard
+  return invoke(cmd, { ...args, news })
+}
 
 let info: Info | null = null
 export async function appInfo(): Promise<Info> {

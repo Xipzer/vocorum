@@ -25,7 +25,7 @@ import { store, THREAD_TYPES } from './store.ts'
 import { sendFeedback } from './haptics.ts'
 import { HOLD_AFTER, heldChanged, holdsSends, holdsUnsent, ownsUnsent } from './unsent.ts'
 import { damagedHere, UnreadableFile } from './unreadable-file.ts'
-import { heldKey, listVoice, loadVoice, recoverVoice, saveVoice, sentKey, upgradeVoice, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
+import { fromApp, heldKey, listVoice, loadVoice, recoverVoice, saveVoice, sentKey, upgradeVoice, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
 import { waveformOf } from './waveform.ts'
 
 /** A kept recording and whether it is on its way now. */
@@ -598,7 +598,7 @@ if (typeof window !== 'undefined') {
     const upgrade = state.input_guild_id ? upgradeVoice(state.input_guild_id, state.me.id, inputHub(state)).catch(() => {
       if (current()) store.fail('Could not recover earlier recordings. Check device storage.')
     }) : Promise.resolve()
-    void upgrade.then(keptVoice).then((kept) => {
+    void upgrade.then(fromApp).then(keptVoice).then((kept) => {
       if (!current()) return
       for (const d of kept) {
         if (typeof d.key !== 'string' || !d.key.startsWith(mine) || notes.has(d.key)) continue

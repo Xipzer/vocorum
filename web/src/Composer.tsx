@@ -513,7 +513,7 @@ const WAVE_PITCH = 6
 const WAVE_STEP_MS = 100
 const STILL_SHAPE = [0.5, 0.8, 1, 0.8, 0.5]
 type WaveBar = { id: number; height: number }
-function Wave({ analyser }: { analyser: AnalyserNode | null }) {
+function Wave({ level }: { level: (() => number) | null }) {
   const track = useRef<HTMLSpanElement>(null)
   const row = useRef<HTMLSpanElement>(null)
   const [slots, setSlots] = useState(0)
@@ -530,22 +530,18 @@ function Wave({ analyser }: { analyser: AnalyserNode | null }) {
     return () => watch.disconnect()
   }, [])
   useEffect(() => {
-    if (!analyser) return
-    const data = new Float32Array(analyser.fftSize)
+    if (!level) return
     let serial = 0
     const sample = () => {
-      // Over about the last 100ms (recorder.ts sets the window), on the note's own loudness scale.
-      let sum = 0
-      analyser.getFloatTimeDomainData(data)
-      for (const v of data) sum += v * v
-      const bar = { id: ++serial, height: liveHeight(levelByte(Math.sqrt(sum / data.length))) }
+      // Over about the last 100ms (recorder.ts), on the note's own loudness scale.
+      const bar = { id: ++serial, height: liveHeight(levelByte(level())) }
       setSamples((s) => (still ? [bar] : [...s.slice(-255), bar]))
     }
     // Show the first real level without waiting a full meter interval.
     const first = requestAnimationFrame(sample)
     const id = window.setInterval(sample, WAVE_STEP_MS)
     return () => { cancelAnimationFrame(first); window.clearInterval(id) }
-  }, [analyser, still])
+  }, [level, still])
   // A new bar drawn moves the row one pitch left: in the same commit the row is put back one pitch
   // right, and the glide is timed from here. Timed from the reading instead, a frame drawn before
   // React's commit put the old row a pitch right and the next took it back: every bar stepped
@@ -570,14 +566,14 @@ function Wave({ analyser }: { analyser: AnalyserNode | null }) {
   // Heights in whole device pixels, as Discord's thirds of a point on the iPhone.
   const pixel = window.devicePixelRatio || 1
   const sized = (h: number) => (h > 2 ? { height: `${Math.round(h * pixel) / pixel}px` } : undefined)
-  const level = samples[0]?.height ?? 2
+  const tall = samples[0]?.height ?? 2
   return (
     <span ref={track} className={`rec-wave${still ? ' still' : ''}`} aria-hidden>
       <span ref={row} className="rec-wave-row">
         {still
           ? Array.from({ length: slots }, (_, i) => {
             const shape = i >= slots - STILL_SHAPE.length ? STILL_SHAPE[i - slots + STILL_SHAPE.length]! : 0
-            return <i key={i} style={shape ? sized(2 + (level - 2) * shape) : undefined} />
+            return <i key={i} style={shape ? sized(2 + (tall - 2) * shape) : undefined} />
           })
           // One more than fits: the newest is still coming in at the right edge.
           : samples.slice(-(slots + 1)).map((b) => <i key={b.id} style={sized(b.height)} />)}
@@ -1028,6 +1024,7 @@ export function Composer({
     // Not a send: kept as the unsent note, for the person to send, save or discard.
     onLost: (audio, reason, nonce) => {
       setSaid(`Recording stopped. ${reason} It is kept as an unsent voice note.`)
+      retireSending(heldKey(voiceKey, nonce), nonce)
       return keepVoice({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reason })
     },
     onDiscard: () => setSaid('Recording discarded.'),
@@ -2464,7 +2461,7 @@ export function Composer({
                 {/* Hold controls are immediate. The clock and meter wait for live input. */}
                 <span className="rec-dot" />
                 <span className="num">{clockSecs(rec.seconds)}</span>
-                {rec.phase === 'starting' ? <span className="subtext">Preparing…</span> : <Wave analyser={rec.analyser} />}
+                {rec.phase === 'starting' ? <span className="subtext">Preparing…</span> : <Wave level={rec.level} />}
               </div>
             )}
             {

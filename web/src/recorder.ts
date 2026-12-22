@@ -21,12 +21,17 @@
 // on the page's main thread, and asked for in the press's own task it held that frame (the bar) for
 // 750 ms, on every first hold after a pause (19 Dec, his device's stall log: one 753 ms frame, no
 // script). The device's log times each opening and each press to recording (mic-open, mic-live-*).
+//
+// The iPhone and iPad app can open it off the page's thread and record by itself (app-mic.ts). Then
+// there is no MediaRecorder and nothing to keep warm: a take is the app's, its pieces and its loudness
+// come from there, and everything else here is the same.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
+import { appRecords, appTake, type AppTake, type Ended } from './app-mic.ts'
 import { layerOpen } from './layers.ts'
 import { mark, timed } from './perf.ts'
-import { chosenInput } from './voice.ts'
+import { chosenInput, holdsMicrophone } from './voice.ts'
 import type { Going } from './busy-contract.ts'
 import type { recordVoice } from './voiceDraft.ts'
 
@@ -34,8 +39,9 @@ export type RecorderPhase = 'idle' | 'starting' | 'holding' | 'locked' | 'stoppi
 /** Where a holding finger is: on the bar, over the lock or over the bin. */
 export type HoldZone = 'hold' | 'lock' | 'trash'
 /** `held`: a finger holds the recording, from the first touch, whether or
- *  not the microphone has opened yet: the lock and the bin follow the holding finger. */
-export type RecorderView = { phase: RecorderPhase; zone: HoldZone; seconds: number; analyser: AnalyserNode | null; held: boolean }
+ *  not the microphone has opened yet: the lock and the bin follow the holding finger.
+ *  `level`: how loud about the last 100 ms were (RMS, 0 to 1). */
+export type RecorderView = { phase: RecorderPhase; zone: HoldZone; seconds: number; level: (() => number) | null; held: boolean }
 
 export type RecorderEvents = {
   /** Asked to send: the whole recording. */
@@ -66,17 +72,17 @@ type Press = { pointerId: number; pointerType: string; clientX: number; clientY:
 /** `line`: how far left of where the finger began a slide cancels (zone), set once from the bin as it is
  *  first drawn under this hold. */
 type Hold = { id: number; el: Element; at: number; from: Point; last: Point; line?: number }
-// An open microphone, its level meter with it.
-type Mic = { stream: MediaStream; audio: AudioContext | null; source: MediaStreamAudioSourceNode | null; analyser: AnalyserNode | null; dead: boolean }
+// An open microphone, its level meter with it. The app's is open for one take, whose journal it has from the start.
+type Mic = { stream?: MediaStream; audio: AudioContext | null; source: MediaStreamAudioSourceNode | null; level: (() => number) | null; dead: boolean; app?: { rec: AppTake; journal: ReturnType<typeof recordVoice>; take?: Take } }
 type Take = {
   mic: Mic; mime: string; chunks: Blob[]; media?: MediaRecorder; started: number
-  end?: 'send' | 'cancel' | 'lost'; reason?: string; settled?: boolean; wait?: number
+  end?: 'send' | 'cancel' | 'lost'; reason?: string; settled?: boolean; wait?: number; whole?: boolean
   journal?: ReturnType<typeof recordVoice>; events: RecorderEvents; going?: Going
   /** Where its sound goes when it is recorded from the sound graph (offGraph). */
   graph?: MediaStreamAudioDestinationNode
 }
 
-const IDLE: RecorderView = { phase: 'idle', zone: 'hold', seconds: 0, analyser: null, held: false }
+const IDLE: RecorderView = { phase: 'idle', zone: 'hold', seconds: 0, level: null, held: false }
 /** Reject accidental tap-to-send on release. Never delay feedback or microphone start. */
 export const HOLD_MS = 300
 // How long a finger has held, and how long a take is, are counted on the page's own clock
@@ -96,6 +102,8 @@ function trouble(e: unknown) {
   return e instanceof Error ? e.message : String(e)
 }
 const INTERRUPTED = 'Recording was interrupted.'
+const FAILED = 'The recording failed.'
+const endedBy = (why: Ended) => (why === 'call' || why === 'background' ? INTERRUPTED : why === 'failed' ? FAILED : STOPPED)
 /** How long the microphone stays open after a take, for the next press to record at once. */
 export const WARM_MS = 2500
 
@@ -128,7 +136,7 @@ const drawn = () => new Promise<void>((resolve) => {
 // WebKit on Linux, told by a microphone that names a sample rate of 0. Its recorder takes nothing from
 // such a microphone every other time, cannot play back the AAC it writes, and hands over whole seconds
 // only: there a take is recorded from the sound graph, as Opus, with a second of quiet after its last word.
-const offGraph = (mic: Mic) => navigator.platform.startsWith('Linux') && mic.stream.getAudioTracks()[0]?.getSettings().sampleRate === 0
+const offGraph = (mic: Mic) => navigator.platform.startsWith('Linux') && mic.stream?.getAudioTracks()[0]?.getSettings().sampleRate === 0
 const GRAPH_MIME = 'audio/mp4;codecs=opus'
 const QUIET_MS = 1100
 
@@ -355,6 +363,9 @@ export class Recorder {
           } else media.stop()
         }
       } catch { /* already stopping */ }
+      const app = take.mic.app?.rec
+      if (app && take.end === 'cancel') app.cancel()
+      else if (app) void app.stop().then((whole) => { take.whole = whole; void this.settle(take) })
     }
     if (hold?.el.hasPointerCapture(hold.id)) hold.el.releasePointerCapture(hold.id)
     if (warm) this.keepWarm()
@@ -363,7 +374,7 @@ export class Recorder {
 
   private keepWarm() {
     window.clearTimeout(this.cooling)
-    if (this.mic && !this.mic.dead) this.cooling = window.setTimeout(() => this.cool(), WARM_MS)
+    if (this.mic?.stream && !this.mic.dead) this.cooling = window.setTimeout(() => this.cool(), WARM_MS)
     else this.close()
   }
 
@@ -374,10 +385,15 @@ export class Recorder {
     this.mic = null
     if (!mic) return
     mic.dead = true
+    // The app's closes with its take. One that was still opening is not wanted any more.
+    if (mic.app && !mic.app.take) {
+      mic.app.rec.cancel()
+      void mic.app.journal.finish()
+    }
     // The meter first, then the microphone under it: nothing is left reading a stopped track.
     mic.source?.disconnect()
     void mic.audio?.close().catch(() => {})
-    for (const track of mic.stream.getTracks()) track.stop()
+    for (const track of mic.stream?.getTracks() ?? []) track.stop()
   }
 
   // The microphone went away (unplugged, taken by the system, permission withdrawn).
@@ -401,10 +417,10 @@ export class Recorder {
     this.release(!!take && end !== 'lost')
     if (end === 'cancel') void take?.journal?.finish()
     // Dropped, or the microphone never opened: nothing to wait for.
-    if (!take?.media || end === 'cancel') return this.show(IDLE)
+    if (!(take?.media || take?.mic.app) || end === 'cancel') return this.show(IDLE)
     this.show({ ...IDLE, phase: 'stopping' })
     // The recorder's `stop` event brings the last of the audio. Should it never come, use what arrived.
-    take.wait = window.setTimeout(() => this.settle(take), 3000)
+    if (take.media) take.wait = window.setTimeout(() => this.settle(take), 3000)
   }
 
   // The microphone went away (unplugged, taken by the system, permission withdrawn) or the
@@ -428,6 +444,17 @@ export class Recorder {
     this.show(IDLE)
     const audio = new Blob(take.chunks, { type: take.media?.mimeType || take.mime || 'audio/webm' })
     const { events, journal } = take
+    // The app has more of it than came here: it is not sent without its end. With next to nothing here, the
+    // app's copy brings it back at the next start.
+    if (take.mic.app && !take.whole) {
+      if (take.end === 'send') take.reason = STOPPED
+      take.end = 'lost'
+      if (audio.size < 1024) {
+        void journal!.finish(async () => {})
+        events.onEmpty(journal!.nonce)
+        return events.onError(STOPPED)
+      }
+    }
     // Stopped before the microphone delivered sound: only container framing. A microphone or
     // recorder that failed says so; a take that only ended before the first sound arrived (a
     // short hold on a microphone slow to open, an interruption) goes without a word, as on
@@ -452,6 +479,41 @@ export class Recorder {
     if (this.mic && !this.mic.dead) return this.whenLive(this.mic, attempt)
     this.show({ ...IDLE, phase: 'starting', held: !!hold })
     if (this.attempt !== attempt) return
+    // While a call holds the microphone the app's would cut it off, and one he picked is the page's to open.
+    if (appRecords() && !holdsMicrophone() && !chosenInput().deviceId && this.openApp(attempt)) return
+    await this.openHere(attempt)
+  }
+
+  // The app opens it: nothing of that runs on the page's thread, so the press is drawn meanwhile.
+  private openApp(attempt: object) {
+    const journal = this.events().journal?.()
+    if (!journal) return false
+    const asked = performance.now(), busy = pageHeld()
+    const app: Mic['app'] = { journal, rec: appTake(journal.nonce, journal.box, {
+      live: () => {
+        timed('mic-open', performance.now() - asked, 0)
+        timed('mic-open-busy', busy(), 0)
+        this.begin(mic)
+      },
+      piece: (sound) => { if (app!.take) this.heard(app!.take, sound) },
+      ended: (why) => {
+        if (app!.take) return this.lose(app!.take, endedBy(why))
+        busy()
+        if (this.mic !== mic) return
+        this.mic = null
+        void journal.finish()
+        // Not to be had this way: he is still pressing, so the page opens it.
+        if (why === 'busy' || why === 'failed' || why === 'silent') return void this.openHere(attempt)
+        this.stop('cancel')
+        if (why === 'denied' || why === 'none') this.unavailable(new DOMException('', why === 'denied' ? 'NotAllowedError' : 'NotFoundError'))
+        else this.events().onEmpty()
+      },
+    }) }
+    const mic: Mic = (this.mic = { audio: null, source: null, level: app.rec.level, dead: false, app })
+    return true
+  }
+
+  private async openHere(attempt: object) {
     // The press is drawn first (the bar, its dot): the opening may hold the main thread.
     await drawn()
     if (this.attempt !== attempt) return
@@ -474,7 +536,7 @@ export class Recorder {
       for (const track of stream.getTracks()) track.stop()
       return
     }
-    const mic: Mic = { stream, audio: null, source: null, analyser: null, dead: false }
+    const mic: Mic = { stream, audio: null, source: null, level: null, dead: false }
     this.mic = mic
     for (const track of stream.getAudioTracks()) track.addEventListener('ended', () => this.ended(mic))
     this.whenLive(mic, attempt)
@@ -483,7 +545,7 @@ export class Recorder {
   // Permission can arrive before the track supplies media. Recording muted
   // frames would start the clock early and could send a silent take on lift.
   private whenLive(mic: Mic, attempt: object) {
-    const track = mic.stream.getAudioTracks()[0]
+    const track = mic.stream?.getAudioTracks()[0]
     if (!track || track.readyState === 'ended') return this.ended(mic)
     if (!track.muted) return this.begin(mic)
     this.show({ phase: 'starting', held: !!this.hold })
@@ -501,22 +563,19 @@ export class Recorder {
     this.attempt = null
     if (this.pressed) timed(this.pressed.cold ? 'mic-live-cold' : 'mic-live-warm', performance.now() - this.pressed.at, 0)
     this.pressed = null
-    const take: Take = (this.take = { mic, mime: pickMime(), chunks: [], events: this.events(), started: clock() })
-    try {
+    const take: Take = (this.take = { mic, mime: mic.app ? 'audio/mp4' : pickMime(), chunks: [], events: this.events(), started: clock(), journal: mic.app?.journal })
+    if (mic.app) mic.app.take = take
+    else try {
       if (offGraph(mic)) {
         this.listen(mic)
         take.mime = GRAPH_MIME
         take.graph = mic.audio!.createMediaStreamDestination()
         mic.source!.connect(take.graph)
       }
-      const media = (take.media = new MediaRecorder(take.graph?.stream ?? mic.stream, take.mime ? { mimeType: take.mime } : undefined))
-      media.ondataavailable = (e) => {
-        if (!e.data.size || take.end === 'cancel' || take.settled) return
-        take.chunks.push(e.data)
-        take.journal?.append(e.data)
-      }
+      const media = (take.media = new MediaRecorder(take.graph?.stream ?? mic.stream!, take.mime ? { mimeType: take.mime } : undefined))
+      media.ondataavailable = (e) => this.heard(take, e.data)
       media.onstop = () => this.settle(take)
-      media.onerror = () => this.lose(take, 'The recording failed.')
+      media.onerror = () => this.lose(take, FAILED)
       media.start(250)
       // Data events are queued. Start capture before the journal's storage
       // work and attach the journal in this same turn, before the first event.
@@ -530,11 +589,18 @@ export class Recorder {
       const seconds = Math.floor((clock() - started) / 1000)
       if (seconds !== this.view.seconds) this.show({ seconds })
     }, 200)
-    this.show({ ...IDLE, phase: this.hold ? 'holding' : 'locked', zone: this.view.zone, analyser: mic.analyser, held: Boolean(this.hold) })
+    this.show({ ...IDLE, phase: this.hold ? 'holding' : 'locked', zone: this.view.zone, level: mic.level, held: Boolean(this.hold) })
     // Start capture and the journal immediately. Only the visual meter needs an AudioContext.
     // On a cold microphone its synchronous setup could steal the first frame of the slide.
     if (mic.audio) void mic.audio.resume().catch(() => {})
-    else requestAnimationFrame(() => requestAnimationFrame(() => this.startMeter(take)))
+    else if (mic.stream) requestAnimationFrame(() => requestAnimationFrame(() => this.startMeter(take)))
+  }
+
+  // A piece of the sound. Anything after the end belongs to nobody.
+  private heard(take: Take, sound: Blob) {
+    if (!sound.size || take.end === 'cancel' || take.settled) return
+    take.chunks.push(sound)
+    take.journal?.append(sound)
   }
 
   private startMeter(take: Take) {
@@ -544,9 +610,9 @@ export class Recorder {
     try {
       this.listen(mic)
       timed('mic-meter', performance.now() - at)
-      this.show({ analyser: mic.analyser })
+      this.show({ level: mic.level })
     } catch {
-      mic.analyser = null
+      mic.level = null
     }
   }
 
@@ -554,12 +620,17 @@ export class Recorder {
   private listen(mic: Mic) {
     if (mic.audio) return
     const audio = (mic.audio = new AudioContext())
-    mic.analyser = audio.createAnalyser()
+    const analyser = audio.createAnalyser()
     // About the last 100ms of sound (4096 samples at 44.1 or 48 kHz): the live strip takes one
     // level per 100ms, of all of it and not of a 5ms glimpse (Composer.tsx Wave).
-    mic.analyser.fftSize = 4096
-    mic.source = audio.createMediaStreamSource(mic.stream)
-    mic.source.connect(mic.analyser)
+    analyser.fftSize = 4096
+    mic.source = audio.createMediaStreamSource(mic.stream!)
+    mic.source.connect(analyser)
+    const data = new Float32Array(analyser.fftSize)
+    mic.level = () => {
+      analyser.getFloatTimeDomainData(data)
+      return Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length)
+    }
     void audio.resume().catch(() => {})
   }
 

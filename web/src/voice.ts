@@ -287,6 +287,8 @@ function background(title: string | null) {
 
 /** The microphone he chose, for calls and voice messages; the system's when that one is not there. */
 export const chosenInput = (): MediaTrackConstraints => ui.input ? { deviceId: ui.input } : {}
+/** The page has the microphone open for a call. */
+export const holdsMicrophone = () => Boolean(session?.stream)
 // `id`: that microphone or none. Without it the chosen one.
 const openInput = (id?: string) => navigator.mediaDevices.getUserMedia({ audio: {
   ...(id ? { deviceId: { exact: id } } : chosenInput()), noiseSuppression: ui.noise === 'standard', echoCancellation: true, autoGainControl: true, channelCount: 1,
