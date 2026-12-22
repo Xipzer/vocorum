@@ -255,6 +255,29 @@ test.skipIf(!ready)("the member list and a message's user and role menus show th
   }
 })
 
+// The app stood behind another window as the question came: his press on its menu brings the window to the front, and the
+// New line over it goes.
+test.skipIf(!ready)('the first new message is the same one, with its open menu, once the New line over it goes', async () => {
+  const room = await demo.website.threads.create({ name: 'Answers' })
+  for (let i = 0; i < 4; i++) await room.send(`Before ${i}`)
+  const p = await open(`#/c/${room.id}`)
+  try {
+    await p.getByText('Before 3').waitFor()
+    await p.evaluate(() => { const w = window as any; w.front = false; Object.defineProperty(document, 'hasFocus', { value: () => w.front }); window.dispatchEvent(new Event('blur')) })
+    const asked = await room.send({ content: 'Which one?', components: [{ type: 1, components: [{ type: 3, custom_id: 'one', placeholder: 'Pick one', options: [{ label: 'First', value: '1' }, { label: 'Second', value: '2' }] }] }] })
+    await p.locator('.new-divider').waitFor()
+    const row = p.locator(`#m-${asked.id}`)
+    await row.evaluate((el) => { (el as any).first = true })
+    await row.locator('.select-trigger').click()
+    const list = p.getByRole('listbox', { name: 'Pick one' })
+    await list.getByRole('option', { name: 'Second' }).waitFor()
+    await p.evaluate(() => { (window as any).front = true; window.dispatchEvent(new Event('focus')) })
+    await p.locator('.new-divider').waitFor({ state: 'detached' })
+    expect(await row.evaluate((el) => Boolean((el as any).first)), 'the same row').toBe(true)
+    expect(await list.getByRole('option').count(), 'its menu is open').toBe(2)
+  } finally { await p.context().close() }
+})
+
 test.skipIf(!ready)('a silent message raises no in-app notice; the next message does', async () => {
   const id = (await owner.json(`/client/guilds/${t.config.guildId}/channels`, { method: 'POST', json: { name: 'quiet-room' } })).id as string
   const room = (await demo.bot.channels.fetch(id)) as TextChannel

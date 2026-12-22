@@ -3951,7 +3951,8 @@ export function Chat({
               startedBy={owner && <b style={{ color: facts.nameColor(owner.id, owner.bot ? botName : null) ?? undefined }}>{authorName(state.machine_bots, owner, botName)}</b>} />
           )}
           {gapBars.get(-1)?.map(gapBar)}
-          {rows.map((item, at) => {
+          {/* One flat list: a row keeps its key, and so all it holds (an open menu, a sound), as the New line or a gap beside it comes and goes. */}
+          {rows.flatMap((item, at) => {
             const render = () => {
               const head = item.kind === 'retries' && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} color={facts.nameColor(item.messages[0]!.author.id, item.messages[0]!.author.bot ? botName : null)} /> : undefined
               if (item.kind === 'retries') return <Retries key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} head={head} />
