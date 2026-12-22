@@ -117,7 +117,8 @@ test.skipIf(!behaviour && !stills)('a live site runs as itself on its own addres
 
   // The items menu names it with its state.
   await pop(p).locator('.wsp-title').click()
-  expect(await shownText(p.locator('.sheet-item', { hasText: 'Importer' }))).toMatch(/Running · port 5173$/)
+  // A row's words are there once it is drawn (content-visibility).
+  await expect.poll(() => shownText(p.locator('.sheet-item', { hasText: 'Importer' }))).toMatch(/Running · port 5173$/)
   await p.context().close()
 }, 90_000)
 
