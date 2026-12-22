@@ -219,3 +219,58 @@ test('once used, the pinned certificate is the credential: a new address is take
   expect(await status(a.store.hello(dock, 'anything', { ...peer, dockKey: crypto.randomBytes(32).toString('base64url') }))).toBe(409)
   void read
 })
+
+test('only the inviting side sends the first Welcome: not the friend\'s device, not through the friend\'s hub', async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  const { dock } = await docked(a, b)
+  const his = env(dock, { kind: 'welcome', epoch: -1, alert: false, body: framed('from bob') })
+  expect(await status(b.store.submit(dock, his, { device: 'bob-laptop' }))).toBe(422)
+  expect(await status(a.store.submit(dock, his, 'peer'))).toBe(422)
+  expect((await a.store.list())[0]!.state).toBe('waiting for the code')
+  expect(await a.store.submit(dock, env(dock, { kind: 'welcome', epoch: -1, alert: false, body: framed('welcome bob') }), { device: 'alice-laptop' })).toMatchObject({ accepted: true })
+})
+
+test('the same attempt after its link was used is told so in words', async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  await docked(a, b)
+  await expect(a.store.invite('alice-laptop', 'attempt-1')).rejects.toMatchObject({ status: 409, message: 'This link was used' })
+})
+
+test('with docks, a dock key gone is never replaced without a word; without, it is made', async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  await docked(a, b)
+  for (const file of ['dock-sign.key', 'dock-tls.key']) {
+    const kept = fs.readFileSync(path.join(a.dir, file))
+    fs.rmSync(path.join(a.dir, file))
+    await expect(ensureDockTls(a.dir, false)).rejects.toThrow(`${file} missing while docks exist`)
+    fs.writeFileSync(path.join(a.dir, file), kept)
+  }
+  expect((await ensureDockTls(a.dir, false)).dockKey).toBe(a.tls.dockKey)
+})
+
+test('the first port is chosen outside the range outgoing connections take theirs from', async () => {
+  const a = await hub('a')
+  expect(a.listener.port).toBeGreaterThanOrEqual(20000)
+  expect(a.listener.port).toBeLessThanOrEqual(29999)
+  const port = a.listener.port
+  const second = new DockListener(a.store, a.tls)
+  await expect(second.listen('127.0.0.1', port)).rejects.toMatchObject({ code: 'EADDRINUSE' })
+  await a.store.keepPort(port)
+  await a.store.keepPort(port + 1)
+  expect(await a.store.listenPort()).toBe(port)
+  await a.store.keepPort(port + 1, true)
+  expect(await a.store.listenPort()).toBe(port + 1)
+})
+
+test('a dock.db from before the waiting column opens and gets it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-dock-old-'))
+  cleanup.push(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const { DatabaseSync } = await import('node:sqlite')
+  const old = new DatabaseSync(path.join(dir, 'dock.db'))
+  old.exec("CREATE TABLE docks (id TEXT PRIMARY KEY, peer_address TEXT, peer_dock_key TEXT, peer_ca TEXT, role TEXT NOT NULL, state TEXT NOT NULL, first_epoch INTEGER NOT NULL, created INTEGER NOT NULL, undocked INTEGER, fault TEXT, out_tries INTEGER NOT NULL DEFAULT 0, out_next INTEGER NOT NULL DEFAULT 0)")
+  old.exec("INSERT INTO docks (id, role, state, first_epoch, created) VALUES ('d-old', 'sequencer', 'open', 1, 1)")
+  old.close()
+  const store = await DockStore.open(path.join(dir, 'dock.db'))
+  cleanup.push(() => store.close())
+  expect(await store.list()).toEqual([{ id: 'd-old', role: 'sequencer', state: 'open', fault: null }])
+})

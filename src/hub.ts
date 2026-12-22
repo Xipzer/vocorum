@@ -160,6 +160,7 @@ export class Hub {
   // Its own listener for the other hubs, loopback only (dock-listener.ts); VOCORUM_DOCK_PORT, or any free port.
   dockListener: DockListener | null = null
   private dockSweep: NodeJS.Timeout | null = null
+  private dockRetry: NodeJS.Timeout | null = null
   readonly auth: HubAuth
   readonly attachments: AttachmentStore
   readonly boards: WorkspaceBoards
@@ -652,6 +653,7 @@ export class Hub {
     // Closes twin.db: Windows cannot move or delete a file that is still open.
     await this.twin.prisma.$disconnect()
     if (this.dockSweep) clearInterval(this.dockSweep)
+    if (this.dockRetry) clearInterval(this.dockRetry)
     await this.dockListener?.close()
     this.dock?.close()
     this.store.close()
@@ -673,20 +675,35 @@ export class Hub {
       console.warn(`vocorum: dock.db cannot be read (${String((error as Error).message)}). The docks are off.`)
       return
     }
-    try {
-      const listener = new DockListener(this.dock, await ensureDockTls(this.options.paths.root))
-      // The first port is kept: the links and the other hubs' kept addresses name it. Taken, the docks wait, never
-      // on another port.
-      const kept = await this.dock.listenPort()
-      await listener.listen('127.0.0.1', kept ?? Number(process.env['VOCORUM_DOCK_PORT'] ?? 0))
-      if (kept === null) await this.dock.keepPort(listener.port)
-      this.dockListener = listener
-    } catch (error) {
-      console.warn(`vocorum: the dock listener did not start (${String((error as Error).message)}). Nothing passes to the other hubs.`)
-    }
+    await this.startDockListener()
     // The 30 days of section 8: taken nonces go, and a device that took nothing for that long loses its place.
     this.dockSweep = setInterval(() => void this.dock?.sweep().catch((error: unknown) => console.warn(`vocorum: dock sweep (${String((error as Error).message)})`)), 3600_000)
     this.dockSweep.unref()
+  }
+
+  // The first port is kept: the links and the other hubs' kept addresses name it. VOCORUM_DOCK_PORT, set once he agreed
+  // to a port, wins and is kept. A kept port that is taken is tried again every 10 s, never another one.
+  private async startDockListener() {
+    if (!this.dock || this.dockListener) return
+    try {
+      const docks = (await this.dock.list()).length
+      const identity = await ensureDockTls(this.options.paths.root, docks === 0)
+      const kept = await this.dock.listenPort()
+      const said = process.env['VOCORUM_DOCK_PORT'] ? Number(process.env['VOCORUM_DOCK_PORT']) : null
+      if (said !== null && kept !== null && said !== kept) console.warn(`vocorum: the dock port is now ${said}; docks made before name ${kept}`)
+      const listener = new DockListener(this.dock, identity)
+      await listener.listen('127.0.0.1', said ?? kept ?? 0)
+      await this.dock.keepPort(listener.port, said !== null)
+      this.dockListener = listener
+      if (this.dockRetry) clearInterval(this.dockRetry)
+      this.dockRetry = null
+    } catch (error) {
+      if (!this.dockRetry) {
+        console.warn(`vocorum: the dock listener did not start (${String((error as Error).message)}). Nothing passes to the other hubs; tried again every 10 s.`)
+        this.dockRetry = setInterval(() => void this.startDockListener(), 10_000)
+        this.dockRetry.unref()
+      }
+    }
   }
 
   private async sweepDock() {

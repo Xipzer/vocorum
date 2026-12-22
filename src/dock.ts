@@ -66,6 +66,10 @@ export class DockError extends Error {
   }
 }
 
+const ADDED_COLUMNS: Array<[string, string, string]> = [
+  ['docks', 'waiting', 'INTEGER NOT NULL DEFAULT 0'],
+  ['dock_invites', 'wrong', 'INTEGER NOT NULL DEFAULT 0'],
+]
 const INVITE_MS = 24 * 3600_000
 const INVITES_OPEN = 5
 const HELLOS_A_MINUTE = 5
@@ -174,6 +178,12 @@ export class DockStore {
     await store.db.execute('PRAGMA busy_timeout = 5000')
     await store.db.execute('PRAGMA secure_delete = ON')
     for (const statement of SCHEMA) await store.db.execute(statement)
+    // Columns that came after a file could exist: added to an older dock.db (a state added to a CHECK needs a new
+    // table; none was needed before the first real dock).
+    for (const [table, column, type] of ADDED_COLUMNS) {
+      const has = (await store.db.execute(`PRAGMA table_info(${table})`)).rows.some((r) => r['name'] === column)
+      if (!has) await store.db.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+    }
     const row = (await store.db.execute("SELECT value FROM meta WHERE key = 'run'")).rows[0]
     store.runId = row ? String(row['value']) : await store.newRun()
     return store
@@ -227,6 +237,8 @@ export class DockStore {
         run({ sql: 'UPDATE dock_invites SET token_hash = ?, created = ?, expires = ?, hellos = 0, wrong = 0 WHERE dock = ?', args: [tokenHash(token), now, now + INVITE_MS, dock] })
         return { dock, token, expires: now + INVITE_MS }
       }
+      // Its link was used: the row stays to answer a lost hello the same, so this attempt is over.
+      if (run({ sql: 'SELECT 1 FROM dock_invites WHERE device = ? AND attempt = ? AND used IS NOT NULL', args: [device, attempt] }).rows[0]) throw new DockError(409, 'This link was used')
       const open = Number(run({ sql: 'SELECT COUNT(*) AS n FROM dock_invites WHERE used IS NULL AND expires > ?', args: [now] }).rows[0]!['n'])
       if (open >= INVITES_OPEN) throw new DockError(429, 'Five invites are open; withdraw one first')
       const dock = crypto.randomBytes(16).toString('base64url')
@@ -318,8 +330,9 @@ export class DockStore {
     return v === undefined ? null : Number(v)
   }
 
-  async keepPort(port: number) {
-    await this.db.execute({ sql: "INSERT INTO meta (key, value) VALUES ('port', ?) ON CONFLICT (key) DO NOTHING", args: [String(port)] })
+  // overwrite: only when he agreed to a port (VOCORUM_DOCK_PORT); otherwise the first one stays.
+  async keepPort(port: number, overwrite = false) {
+    await this.db.execute({ sql: `INSERT INTO meta (key, value) VALUES ('port', ?) ON CONFLICT (key) DO ${overwrite ? 'UPDATE SET value = excluded.value' : 'NOTHING'}`, args: [String(port)] })
   }
 
   // firstEpoch: the epoch of the first commit this dock will order (the inviting device's group is at it once the
@@ -544,6 +557,9 @@ export class DockStore {
       // The first Welcome (rule 7) only while the dock is open and has taken nothing: after a restore the list is
       // empty again, so a restored hub takes none, on either side.
       if (first && dockRow.state !== 'open') throw new DockError(409, 'Restored: comparing lists')
+      // Only the inviting person's device makes the first group: the ordering hub takes it from its own device only,
+      // the other hub never lets one of its own devices send it (Hub, 22 Dec).
+      if (first && (dockRow.role === 'sequencer') === (from === 'peer')) throw new DockError(422, 'The first Welcome comes from the inviting side')
       if (first && run({ sql: 'SELECT 1 FROM dock_epochs WHERE dock = ? AND NOT (repair = 0 AND epoch = -1)', args: [dock] }).rows[0]) throw new DockError(422, 'The dock has begun')
       // A device signed in but outside the dock could use up the next epoch with rubbish.
       if (from !== 'peer') this.inDock(run, dock, from.device)

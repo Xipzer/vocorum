@@ -28,6 +28,7 @@ const MAX_CONNECTIONS = 8
 const TIMEOUT_MS = 10_000
 const ANSWER_LIMIT = 4096
 const LOOP_MS = 1000
+const FIRST_PORTS = [20000, 29999] as const
 
 // dockKey: the public half of the hub's Ed25519 dock signing key (section 3), raw 32 bytes as base64url.
 export type DockTls = { key: string; cert: string; fingerprint: string; dockKey: string }
@@ -95,9 +96,13 @@ export function readLink(text: unknown): DockLink | null {
 }
 
 // The hub's dock certificate, made on first use. Only its fingerprint is ever told to the other hub.
-export async function ensureDockTls(root: string): Promise<DockTls> {
+// mayMake: only a hub with no docks makes new keys. With docks, a key gone (a backup without it, a disk fault) is
+// never replaced without a word: every other hub would refuse the new one as a stranger.
+export async function ensureDockTls(root: string, mayMake = true): Promise<DockTls> {
   const key = path.join(root, 'dock-tls.key')
   const cert = path.join(root, 'dock-tls.crt')
+  const missing = [key, cert, path.join(root, 'dock-sign.key')].filter((f) => !fs.existsSync(f))
+  if (missing.length > 0 && !mayMake) throw new Error(`${missing.map((f) => path.basename(f)).join(' and ')} missing while docks exist; put back the hub's own file`)
   if (!fs.existsSync(key) || !fs.existsSync(cert)) {
     // Made under other names and renamed, key last-but-one and certificate last, the key 0600 from its first byte: a
     // stop half-way leaves no new identity that the other hub would refuse beside an old one it pins.
@@ -161,10 +166,27 @@ export class DockListener {
     server.on('secureConnection', (socket: tls.TLSSocket) => {
       if (!socket.getPeerCertificate()?.fingerprint256) socket.destroy()
     })
-    await new Promise<void>((resolve, reject) => {
+    const bind = (at: number) => new Promise<void>((resolve, reject) => {
       server.once('error', reject)
-      server.listen(port, host, () => resolve())
+      server.listen(at, host, () => {
+        server.removeListener('error', reject)
+        resolve()
+      })
     })
+    if (port !== 0) await bind(port)
+    else {
+      // The first port is kept for good, so it is chosen outside the range every outgoing connection takes its port
+      // from (32768 to 60999 on Linux, 49152 up on Mac and Windows): 20000 to 29999 (Hub, 22 Dec).
+      for (let tries = 0; ; tries++) {
+        const at = FIRST_PORTS[0] + crypto.randomInt(FIRST_PORTS[1] - FIRST_PORTS[0] + 1)
+        try {
+          await bind(at)
+          break
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || tries >= 50) throw error
+        }
+      }
+    }
     this.server = server
     this.port = (server.address() as { port: number }).port
     this.timer = setInterval(() => this.kick(), LOOP_MS)
