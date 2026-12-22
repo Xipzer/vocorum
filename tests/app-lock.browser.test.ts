@@ -73,7 +73,7 @@ async function open(features: string[], by: string | null = 'Touch ID or your pa
 test.skipIf(!ready)('the time goes to the app, and a refused check leaves the choice as it was', async () => {
   const page = await open(['app-lock'])
   const time = page.getByRole('combobox', { name: 'Lock Vocorum' })
-  await page.getByText('Asks for Touch ID or your password when you come back.', { exact: false }).waitFor()
+  await page.getByText('Asks for Touch ID or your password when you come back', { exact: false }).waitFor()
   expect(await time.inputValue()).toBe('')
   await time.selectOption({ label: 'After 5 minutes' })
   await expect.poll(() => time.inputValue()).toBe('5')
@@ -87,7 +87,7 @@ test.skipIf(!ready)('the time goes to the app, and a refused check leaves the ch
 
 test.skipIf(!ready)('a device with nothing to ask for is told so, and an app that cannot lock has no row', async () => {
   const none = await open(['app-lock'], null)
-  await none.getByText('Set one up first.', { exact: false }).waitFor()
+  await none.getByText('Set up a passcode or Windows Hello on this device first.').waitFor()
   expect(await none.getByRole('combobox', { name: 'Lock Vocorum' }).isDisabled()).toBe(true)
   await none.context().close()
   const old = await open([])

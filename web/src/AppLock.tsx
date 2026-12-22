@@ -41,10 +41,10 @@ export function AppLock() {
   })
   if (!lock) return null
   return (
-    <Group title="App lock">
+    <Group>
       <Item label="Lock Vocorum" note={lock.by
-        ? `Asks for ${lock.by} when you come back. Only on this device.`
-        : 'This device has no passcode or Windows Hello to ask for. Set one up first.'}>
+        ? `Asks for ${lock.by} when you come back, on this device only.`
+        : 'Set up a passcode or Windows Hello on this device first.'}>
         <select className="settings-input settings-select" aria-label="Lock Vocorum" disabled={!lock.by} value={lock.minutes ?? ''} onChange={(e) => choose(e.target.value)}>
           {TIMES.map(([words, minutes]) => <option key={words} value={minutes ?? ''}>{words}</option>)}
         </select>
