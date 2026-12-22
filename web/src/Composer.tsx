@@ -25,6 +25,7 @@ import { useRecorder } from './recorder.ts'
 import { motion } from './text.ts'
 import { motionAt, popSheetMotion, reducedMotion, sheetMotion } from './motion.ts'
 import { ImageEditor, editable } from './ImageEditor.tsx'
+import { pictureFile } from './image-menu.tsx'
 import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
 import { below, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
@@ -725,6 +726,8 @@ export function Composer({
   replyPing,
   onReplyPing,
   onCancelReply,
+  drawing,
+  onDrawn,
   onResult,
   onError,
   target,
@@ -738,6 +741,9 @@ export function Composer({
   replyPing: boolean
   onReplyPing: (ping: boolean) => void
   onCancelReply: () => void
+  /** A picture from the chat being drawn on; Done attaches the drawing here. */
+  drawing?: { url: string; name: string } | null
+  onDrawn?: (done: boolean) => void
   onResult: (result: InteractionResult, name: string) => void
   onError: (message: string) => void
 }) {
@@ -2404,6 +2410,14 @@ export function Composer({
             />
           )
         })()}
+        {drawing && onDrawn && (
+          <ImageEditor
+            start="draw"
+            load={() => pictureFile(drawing.url, drawing.name)}
+            onClose={() => onDrawn(false)}
+            onDone={(file) => { addFiles([file]); onDrawn(true) }}
+          />
+        )}
         {dropping && <DropNotice to={/^Message (.+)$/.exec(placeholder)?.[1] ?? null} />}
           <div
             className={`composer${dragging ? ' dropping' : ''}${recorded && !recording ? ' rec-back' : ''}`}

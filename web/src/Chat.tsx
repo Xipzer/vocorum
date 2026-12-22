@@ -803,6 +803,7 @@ const MessageItem = memo(function MessageItem({
   channelId,
   reference,
   onReply,
+  onDraw,
   onJump,
   onPins,
   onResult,
@@ -839,6 +840,8 @@ const MessageItem = memo(function MessageItem({
   /** The message this one replies to, when it is loaded. */
   reference?: Message
   onReply: (m: Message, ping?: boolean) => void
+  /** Draw on a picture of a message and answer with it; none where nothing can be sent. */
+  onDraw?: (m: Message, picture: { url: string; name: string }) => void
   onJump: (id: string, fromReply?: string) => void
   onPins: () => void
   onResult: (result: InteractionResult, messageId: string) => void
@@ -1106,6 +1109,8 @@ const MessageItem = memo(function MessageItem({
   // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.
   const mentioned = !privateReply && !message.local && mentionsUser(message, me, myRoles) && !FOOTER.test(message.content)
   // For the image viewer: who posted this and when, as the row names them, and the message's own Forward.
+  const asIs = useRef(message)
+  asIs.current = message
   const posted = useMemo(
     () => (privateReply || message.local ? undefined : {
       name: authorName(bots, message.author, message.author.bot ? botName : null),
@@ -1113,8 +1118,9 @@ const MessageItem = memo(function MessageItem({
       at: message.timestamp,
       forward: () => setDialog('forward'),
       react: setPicker,
+      draw: onDraw && ((picture: { url: string; name: string }) => onDraw(asIs.current, picture)),
     }),
-    [privateReply, message.local, message.author, message.timestamp, bots, botName, users, icons],
+    [privateReply, message.local, message.author, message.timestamp, onDraw, bots, botName, users, icons],
   )
   // Kimaki's errors start with a cross: they read red, and an actionable one gets a red band.
   // A waiting line whose controls are gone says when the retry was set for.
@@ -2304,6 +2310,8 @@ export function Chat({
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   // Shift-clicking Reply starts the reply without pinging the author, as on Discord.
   const [replyPing, setReplyPing] = useState(true)
+  const [drawing, setDrawing] = useState<{ message: Message; url: string; name: string } | null>(null)
+  const setDrawingOn = useCallback((message: Message, picture: { url: string; name: string }) => setDrawing({ message, url: picture.url, name: picture.name }), [])
   const startReply = useCallback((m: Message, ping = true) => { setReplyTo(m); setReplyPing(ping) }, [])
   const [receipts, setReceipts] = useState<Array<{ id: string; name: string; channelId: string }>>([])
   const [said, setSaid] = useState('')
@@ -3211,7 +3219,7 @@ export function Chat({
   const lastRead = readRow?.kind === 'message' ? readRow.message.id : undefined
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
-    const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
+    const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
     const row = <Failsafe key={m.id} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, m.author.bot ? botName : null)} />}>{item}</Failsafe>
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
@@ -3613,6 +3621,8 @@ export function Chat({
                 replyPing={replyPing}
                 onReplyPing={setReplyPing}
                 onCancelReply={() => setReplyTo(null)}
+                drawing={drawing}
+                onDrawn={(done) => { if (done && drawing) startReply(drawing.message); setDrawing(null) }}
                 onResult={commandResult}
                 onError={fail}
               />

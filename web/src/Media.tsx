@@ -69,7 +69,7 @@ export { isSpoiler }
  *  saves when the picture is a view of a file (a PDF's page): the file itself, not the picture. */
 export type Viewable = { url: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string } }
 /** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
-export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void; react?: (at: DOMRect) => void }
+export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void; react?: (at: DOMRect) => void; /** Draw on a picture of it and answer with that. */ draw?: (picture: { url: string; name: string }) => void }
 
 // A separate button, never part of the picture's open or long-press target.
 // The description can be much longer than its tile, so give it a scrolling dialog.
@@ -192,7 +192,10 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
   // An iPad's is Discord's iPad app's: X, the picture's menu, and who posted it at the foot.
   const tablet = useTablet()
   const forward = posted?.forward && (() => { closed(current.current); posted.forward!() })
-  const image = useImageMenu(item.video ? null : item, tablet ? forward : undefined)
+  const image = useImageMenu(item.video ? null : item, {
+    forward: tablet ? forward : undefined,
+    draw: posted?.draw && !item.file ? () => { closed(current.current); posted.draw!(item) } : undefined,
+  })
   // The top layer while open: Esc closes, the arrows step, Tab stays inside, and focus goes
   // back to the picture's thumbnail afterwards.
   useModal(layer, () => onClose(), {
@@ -748,7 +751,7 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic }
   return <img ref={ref} src={intrinsic ? previewUrl(url, width, 550) : undefined} alt={alt} style={style} decoding="async" loading={intrinsic ? 'lazy' : undefined} onLoad={onLoad} onError={onError} />
 }
 
-function MediaCell({ item, onReveal, onOpen, fit, onWorkspace }: { item: Viewable; onReveal?: () => void; onOpen: () => void; fit?: { maxW: number; maxH: number }; onWorkspace?: () => void }) {
+function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDraw?: Posted['draw']; item: Viewable; onReveal?: () => void; onOpen: () => void; fit?: { maxW: number; maxH: number }; onWorkspace?: () => void }) {
   const shown = !onReveal
   const [failed, setFailed] = useFailed()
   // A lone image keeps its shape inside Discord's box; known sizes reserve the space.
@@ -762,7 +765,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace }: { item: Viewabl
   const [loaded, setLoaded] = useState<{ width: number; height: number } | null>(null)
   const own = item.width && item.height ? { width: item.width, height: item.height } : loaded
   const cap: CSSProperties | undefined = !fit && own ? { maxWidth: own.width, maxHeight: own.height } : undefined
-  const image = useImageMenu(shown && !item.video ? item : null, undefined, onWorkspace)
+  const image = useImageMenu(shown && !item.video ? item : null, { show: onWorkspace, draw: onDraw && (() => onDraw(item)) })
   const description = shown && !item.video ? item.alt?.trim() || undefined : undefined
   const actions = image.open && <button type="button" className="image-actions desk-only" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" size={18} /></button>
   if (failed && shown)
@@ -807,7 +810,7 @@ function rowsFor(n: number): number[] {
   return out
 }
 
-export function Mosaic({ items, spoilers, onOpen, single = { maxW: 550, maxH: 350 }, onWorkspace }: { items: Viewable[]; spoilers: boolean[]; onOpen: (index: number, visible: Viewable[]) => void; single?: { maxW: number; maxH: number }; /** "Open in Workspace" on the pictures that can. */ onWorkspace?: (index: number) => (() => void) | undefined }) {
+export function Mosaic({ items, spoilers, onOpen, single = { maxW: 550, maxH: 350 }, onWorkspace, onDraw }: { onDraw?: Posted['draw']; items: Viewable[]; spoilers: boolean[]; onOpen: (index: number, visible: Viewable[]) => void; single?: { maxW: number; maxH: number }; /** "Open in Workspace" on the pictures that can. */ onWorkspace?: (index: number) => (() => void) | undefined }) {
   // Paging from a neighbouring picture must not disclose a spoiler or its text.
   const [revealed, setRevealed] = useState<Record<number, string>>({})
   const visible = (item: Viewable, i: number) => !spoilers[i] || revealed[i] === item.url
@@ -819,7 +822,7 @@ export function Mosaic({ items, spoilers, onOpen, single = { maxW: 550, maxH: 35
     }
     return <MediaCell key={`${i}-${item.url}`} item={item} fit={items.length === 1 ? single : undefined}
       onReveal={visible(item, i) ? undefined : () => setRevealed(r => ({ ...r, [i]: item.url }))}
-      onOpen={open} onWorkspace={onWorkspace?.(i)} />
+      onOpen={open} onWorkspace={onWorkspace?.(i)} onDraw={onDraw} />
   }
   if (items.length === 1) return cell(0)
   if (items.length === 3)
@@ -1145,7 +1148,7 @@ function AttachmentSet({ attachments, flags, voice: Voice, ctx, single, posted, 
   const lone = media.length === 1 && gallery[0]!.video ? media[0]! : null
   return (
     <div className="attachments" ref={tiles}>
-      {lone ? <VideoAttachment a={lone} onOpen={inline => setView({ items: [{ ...gallery[0]!, inline }], index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index, items) => setView({ items, index })} onWorkspace={(index) => workspaceRun(media[index]!)} {...(single && { single })} />}
+      {lone ? <VideoAttachment a={lone} onOpen={inline => setView({ items: [{ ...gallery[0]!, inline }], index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index, items) => setView({ items, index })} onWorkspace={(index) => workspaceRun(media[index]!)} onDraw={posted?.draw} {...(single && { single })} />}
       {attachments.map((a, i) => {
         const kind = kinds[i]
         if (kind === 'audio' && voice && Voice) return <div key={a.id}>{Voice(a)}</div>

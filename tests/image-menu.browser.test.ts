@@ -1,5 +1,6 @@
 // A picture's own menu, in headless Chromium. Right click on an image, in a message or in the
-// viewer, opens Discord's image menu (Copy Image, Save Image, Copy Media Link, Open Media Link),
+// viewer, opens Discord's image menu (Copy Image, Save Image, Copy Media Link, Open Media Link)
+// and our Draw and Send Back,
 // never its message's menu. Copy Media Link copies the file's address; Open Media Link opens it.
 //
 // IMAGE_DIST       another build's web/dist, drawn with the same data for pairs (checks skipped)
@@ -42,7 +43,7 @@ function picture(width = 320, height = 200): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))])
 }
 
-const ITEMS = ['Copy Image', 'Save Image', 'Copy Media Link', 'Open Media Link']
+const ITEMS = ['Copy Image', 'Save Image', 'Draw and Send Back', 'Copy Media Link', 'Open Media Link']
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let browser: Browser, bot: Client
@@ -224,7 +225,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await shoot(p, 'message', width)
     if (other) { await p.context().close(); return }
     // On a computer Open in Workspace is a button on the picture.
-    await expect.poll(() => menu(p).allInnerTexts()).toEqual(width < 768 ? [...ITEMS.slice(0, 2), 'Open in Workspace', ...ITEMS.slice(2)] : ITEMS)
+    await expect.poll(() => menu(p).allInnerTexts()).toEqual(width < 768 ? [...ITEMS.slice(0, 3), 'Open in Workspace', ...ITEMS.slice(3)] : ITEMS)
     // Not the message's menu.
     expect(await p.locator('.sheet-item', { hasText: 'Reply' }).count()).toBe(0)
     // A narrow cell displays a sized preview. Copy Media Link still writes the original.

@@ -103,7 +103,7 @@ async function render(img: HTMLImageElement, shape: Shape, file: File): Promise<
   return new File([blob], name, { type, lastModified: Date.now() })
 }
 
-export function ImageEditor({ file: given, load, onDone, onClose }: { file?: File; load?: () => Promise<File>; onDone: (file: File) => void; onClose: () => void }) {
+export function ImageEditor({ file: given, load, start = 'crop', onDone, onClose }: { file?: File; start?: 'crop' | 'draw'; load?: () => Promise<File>; onDone: (file: File) => void; onClose: () => void }) {
   // A photo the app holds is fetched first, at an editing size (photos.ts edit).
   const [file, setFile] = useState<File | null>(given ?? null)
   useEffect(() => {
@@ -124,7 +124,7 @@ export function ImageEditor({ file: given, load, onDone, onClose }: { file?: Fil
   // What Undo took back, for Redo; a new change empties it.
   const [future, setFuture] = useState<Shape[]>([])
   const [pen, setPen] = useState(PEN_SIZES[1]!)
-  const [mode, setMode] = useState<'crop' | 'draw'>('crop')
+  const [mode, setMode] = useState<'crop' | 'draw'>(start)
   const [ratio, setRatio] = useState<Ratio>(RATIOS[0]!)
   const [colour, setColour] = useState(PEN_COLOURS.find((c) => c.label === 'Cyan')!.value)
   const [size, setSize] = useState({ w: 0, h: 0 })

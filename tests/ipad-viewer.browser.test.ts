@@ -81,7 +81,7 @@ for (const size of [{ width: 1032, height: 1376 }, { width: 1376, height: 1032 }
     await p.locator('.media-menu .sheet').waitFor()
     await p.waitForTimeout(400)
     if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/viewer-menu-${size.width}.png` })
-    expect(await p.locator('.media-menu .sheet button').evaluateAll((els) => els.map((el) => el.textContent?.trim()).filter(Boolean))).toEqual(['Copy Image', 'Save Image', 'Forward', 'Copy Media Link', 'Open Media Link'])
+    expect(await p.locator('.media-menu .sheet button').evaluateAll((els) => els.map((el) => el.textContent?.trim()).filter(Boolean))).toEqual(['Copy Image', 'Save Image', 'Forward', 'Draw and Send Back', 'Copy Media Link', 'Open Media Link'])
   } finally { await p.context().close() }
 }, 60_000)
 
