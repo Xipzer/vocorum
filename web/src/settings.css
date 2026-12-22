@@ -712,6 +712,8 @@ select.settings-input {
 /* Switch: the accent fill means on. Off is a field: dark fill, 1px line, white knob. Its size has a
    default here, so a switch outside Settings draws without its surface naming the size again. */
 .settings-switch {
+  --knob-near: calc((24px - var(--set-knob, 16px)) / 2);
+  --knob-far: calc(var(--set-switch, 48px) - var(--set-knob, 16px) - var(--knob-near));
   position: relative;
   width: var(--set-switch, 48px);
   height: 24px;
@@ -730,20 +732,23 @@ select.settings-input {
   content: '';
   position: absolute;
   top: calc((24px - var(--set-knob, 16px)) / 2);
-  left: calc((24px - var(--set-knob, 16px)) / 2);
-  width: var(--set-knob, 16px);
+  left: var(--knob-near);
+  right: var(--knob-far);
   height: var(--set-knob, 16px);
-  border-radius: 50%;
+  border-radius: calc(var(--set-knob, 16px) / 2);
   background: var(--switch-knob);
-  transition: transform var(--fast) var(--ease-out), background var(--fast);
+  /* The edge in front leaves first and the other follows, so the knob stretches on its way, as Discord's. */
+  transition: left var(--fast) var(--ease-out), right var(--move) var(--ease-out), background var(--fast);
 }
 .settings-switch.on {
   background: var(--accent-mark);
   box-shadow: none;
 }
 .settings-switch.on::after {
-  transform: translateX(calc(var(--set-switch, 48px) - 24px));
+  left: var(--knob-far);
+  right: var(--knob-near);
   background: var(--accent-ink);
+  transition: left var(--move) var(--ease-out), right var(--fast) var(--ease-out), background var(--fast);
 }
 .settings-switch:is(:disabled, [aria-disabled='true']) {
   cursor: not-allowed;

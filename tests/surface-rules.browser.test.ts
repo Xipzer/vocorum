@@ -208,3 +208,29 @@ test.skipIf(!classic)('the window of a server\'s settings: the page\'s title sta
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!classic)('a switch\'s knob stretches on its way, both ways, and is round at each end', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.user-audio').getByRole('button', { name: 'Open settings' }).click()
+    await p.locator('.settings-nav-item', { hasText: /^Accessibility$/ }).click()
+    const knob = p.locator('.settings-switch:not(:disabled)').first()
+    await knob.waitFor()
+    for (let way = 0; way < 2; way++) {
+      const got = await knob.evaluate(async (el: HTMLElement) => {
+        const at = () => { const s = getComputedStyle(el, '::after'); return { left: parseFloat(s.left), wide: el.offsetWidth - parseFloat(s.left) - parseFloat(s.right) } }
+        const from = at(); let widest = 0
+        el.click()
+        for (const end = performance.now() + 400; performance.now() < end;) { await new Promise(requestAnimationFrame); widest = Math.max(widest, at().wide) }
+        return { from, to: at(), widest }
+      })
+      expect(got.from.wide).toBe(16)
+      expect(got.to.wide).toBe(16)
+      expect(Math.abs(got.to.left - got.from.left)).toBe(24)
+      expect(got.widest).toBeGreaterThan(19)
+      expect(got.widest).toBeLessThan(34)
+    }
+  } finally { await p.context().close() }
+}, 60_000)
