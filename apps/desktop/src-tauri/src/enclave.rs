@@ -4,7 +4,7 @@
 use std::ffi::{c_char, CString};
 
 extern "C" {
-  fn vocorum_enclave_make(signs: bool, out: *mut u8, room: usize, count: *mut usize, point: *mut u8) -> i32;
+  fn vocorum_enclave_make(signs: bool, quiet: bool, out: *mut u8, room: usize, count: *mut usize, point: *mut u8) -> i32;
   fn vocorum_enclave_sign(piece: *const u8, length: usize, message: *const u8, size: usize, reason: *const c_char, quiet: bool, out: *mut u8, room: usize, count: *mut usize) -> i32;
   fn vocorum_enclave_seal(point: *const u8, secret: *const u8, out: *mut u8, room: usize, count: *mut usize) -> i32;
   fn vocorum_enclave_open(piece: *const u8, length: usize, sealed: *const u8, size: usize, reason: *const c_char, quiet: bool, secret: *mut u8) -> i32;
@@ -48,7 +48,7 @@ fn words(reason: &str) -> CString {
 /// A new key for signatures, or for sealing.
 pub fn make(signs: bool) -> Result<Made, No> {
   let mut point = [0u8; 65];
-  let piece = bytes(|out, room, count| unsafe { vocorum_enclave_make(signs, out, room, count, point.as_mut_ptr()) })?;
+  let piece = bytes(|out, room, count| unsafe { vocorum_enclave_make(signs, QUIET, out, room, count, point.as_mut_ptr()) })?;
   Ok(Made { piece, point })
 }
 

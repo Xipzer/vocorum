@@ -20,10 +20,12 @@ private func give(_ data: Data, _ out: UnsafeMutablePointer<UInt8>, _ room: Int,
   return done
 }
 
-private func access() throws -> SecAccessControl {
+// Used, and made, only while the Mac is unlocked (on a locked one it is "not now"). `quiet`: a test's key, which a
+// locked Mac makes too.
+private func access(_ quiet: Bool) throws -> SecAccessControl {
   var error: Unmanaged<CFError>?
   // "User presence", not one finger or this set of fingers: a finger added later, or the password, opens it too.
-  guard let made = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &error) else {
+  guard let made = SecAccessControlCreateWithFlags(nil, quiet ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly : kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &error) else {
     throw error!.takeRetainedValue() as Error
   }
   return made
@@ -40,8 +42,8 @@ private func asking<T>(_ reason: UnsafePointer<CChar>, _ quiet: Bool, _ use: (LA
 
 /// A new key. `signs`: P-256 for signatures, else for sealing. Its piece, and its public point (65 bytes).
 @_cdecl("vocorum_enclave_make")
-public func make(_ signs: Bool, _ out: UnsafeMutablePointer<UInt8>, _ room: Int, _ count: UnsafeMutablePointer<Int>, _ point: UnsafeMutablePointer<UInt8>) -> Int32 {
-  guard SecureEnclave.isAvailable, let access = try? access() else { return refused }
+public func make(_ signs: Bool, _ quiet: Bool, _ out: UnsafeMutablePointer<UInt8>, _ room: Int, _ count: UnsafeMutablePointer<Int>, _ point: UnsafeMutablePointer<UInt8>) -> Int32 {
+  guard SecureEnclave.isAvailable, let access = try? access(quiet) else { return refused }
   let made: (piece: Data, point: Data)?
   if signs {
     made = (try? SecureEnclave.P256.Signing.PrivateKey(accessControl: access)).map { ($0.dataRepresentation, $0.publicKey.x963Representation) }
