@@ -18,7 +18,7 @@ final class Push {
   static let shared = Push()
 
   private var token: String?
-  private var waiting = [(String?) -> Void]()
+  private var waiting: ((String?) -> Void)?
   private var ready = false
 
   // Which of Apple's two services knows the address: the sandbox for an app signed for development, which
@@ -35,7 +35,8 @@ final class Push {
     #endif
   }()
 
-  // The address and keys, or nil while Apple gives none (no network, say): the next connection asks again.
+  // The address and keys, or nil when Apple gives none. The first address of a device can take a minute, and
+  // without a network Apple says nothing until there is one: the answer waits as long, for the newest asker.
   func address(_ kept: Kept, done: @escaping (AlertAddress?) -> Void) {
     DispatchQueue.main.async {
       self.ask { token in
@@ -48,25 +49,24 @@ final class Push {
   func stop(_ kept: Kept) {
     DispatchQueue.main.async {
       UIApplication.shared.unregisterForRemoteNotifications()
-      self.token = nil
+      self.answer(nil)
       kept.forget()
     }
   }
 
   private func ask(_ done: @escaping (String?) -> Void) {
     if let token = token { return done(token) }
-    waiting.append(done)
-    guard waiting.count == 1 else { return }
+    waiting?(nil)
+    waiting = done
     guard hear() else { return answer(nil) }
     UIApplication.shared.registerForRemoteNotifications()
-    DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self.answer(self.token) }
   }
 
   private func answer(_ token: String?) {
     self.token = token
     let asked = waiting
-    waiting = []
-    asked.forEach { $0(token) }
+    waiting = nil
+    asked?(token)
   }
 
   // Apple gives the address to the app delegate only, and that is the window library's own object, which

@@ -67,8 +67,11 @@ const standing = () => ssh(`
 import plistlib, sys
 from pathlib import Path
 for f in Path(sys.argv[1]).glob("*/DeliveredNotifications.plist"):
-    for o in plistlib.loads(f.read_bytes()).get("$objects", []):
-        if isinstance(o, str): print(o)
+    all = plistlib.loads(f.read_bytes())["$objects"]
+    for o in all:
+        if isinstance(o, dict) and "NS.keys" in o:
+            for k, v in zip(o["NS.keys"], o["NS.objects"]):
+                if all[k.data] == "AppNotificationMessage": print(all[v.data])
 PY`)
 const count = (words: string) => standing().split('\n').filter((l) => l.includes(words)).length
 const pid = () => ssh(`xcrun simctl spawn "$udid" launchctl list | awk '/UIKitApplication:${BUNDLE}/ {print $1}'`).trim()
@@ -95,7 +98,7 @@ try {
   launch(`location.hash = '#/c/${hub.demo.kimaki.id}'`, `--pair "$(cat ${D}/link)"; rm -f ${D}/link`)
   await said()
 
-  const first = await until(address, 60_000)
+  const first = await until(address, 150_000)
   check('the app tells the hub where Apple reaches it', Boolean(first && /\/3\/device\/[0-9a-f]{64,}$/.test(first.endpoint) && Buffer.from(first.p256dh, 'base64url').length === 65 && Buffer.from(first.auth, 'base64url').length === 16), first ? `${first.endpoint.split('/').at(-1)!.length} characters` : 'no address')
   const device = await inFront()
   check('the app is in front', Boolean(device))
@@ -125,7 +128,6 @@ try {
   launch(`location.hash = '#/c/${hub.demo.kimaki.id}'`)
   await said()
   await inFront()
-  ssh('true')
   tell()
   await sleep(4000)
   check('after a new start the same alert is still not shown again', count('the same alert') === 1, `${count('the same alert')}`)
