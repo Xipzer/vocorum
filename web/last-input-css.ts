@@ -6,8 +6,11 @@
 // the first, once: an iPad says no though its trackpad hovers, and a computer with a touch screen says yes to
 // a finger, whose last tap stays under :hover until the next. So a rule for :hover inside that query is built
 // as one for :hover while html[data-hover] is on. Anything else in such a query (a thin scrollbar, a control
-// hidden until its row is hovered) is about the device, and stays as written. In a message the mark must say
-// `all`: an iPad's trackpad lights nothing there (last-input.ts).
+// hidden until its row is hovered) is about the device, and stays as written.
+//
+// On an iPad the trackpad only lights: what a rule paints follows the pointer there, what it brings up, takes
+// away or moves (a row's gear, its age giving way to buttons, a picture's menu) does not, and in a message
+// nothing does. For that the mark must say `all` (last-input.ts).
 //
 // `:focus-visible`: what has the focus, while html[data-keys] is on; a field he can type in, always.
 //
@@ -21,6 +24,9 @@ type Plugin = Extract<NonNullable<Exclude<NonNullable<CSSOptions['postcss']>, st
 
 const QUERY = /\(hover: hover\)/
 const ON = ':where([data-hover=all] *, [data-hover] :not(.message, .message *))'
+const OWN = ':where([data-hover=all] *)'
+/** What only paints: a light under the pointer. Every other property brings something up, or moves it. */
+const PAINT = /^(color|background(-color|-image)?|border-color|box-shadow|text-decoration|fill|stroke|filter|cursor)$/
 const RING = ':focus:where([data-keys] *, :read-write)'
 /** The selector with `one` changed outside every :has(), and each :has() that holds it by `within`. */
 const each = (selector: string, find: RegExp, one: string, within: (has: string) => string) => {
@@ -36,7 +42,7 @@ const each = (selector: string, find: RegExp, one: string, within: (has: string)
 }
 const ringed = (selector: string) => each(selector, /:focus-visible/g, RING, (has) =>
   `:is(${has.replaceAll(':focus-visible', ':focus')}:where([data-keys] *), ${has.replaceAll(':focus-visible', ':focus:where(:read-write)')})`)
-const lit = (selector: string) => each(selector, /:hover\b/g, `:hover${ON}`, (has) => has + ON)
+const lit = (selector: string, on: string) => each(selector, /:hover\b/g, `:hover${on}`, (has) => has + on)
 /** A selector the pointer lights: its :hover is not in a :not(), and not on a drawn part (a scrollbar's thumb). */
 const lights = (selector: string) => /:hover\b/.test(selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '')) && !/::[\w-]+:hover/.test(selector)
 /** The query without its pointer: `(hover: hover)`, and the `(pointer: fine)` said right after it. */
@@ -61,7 +67,12 @@ export const lastInput = (): Plugin => ({
         }
         if (node.type === 'rule' && shown.length) {
           const own = at.clone({ params: others(at.params), nodes: [] })
-          own.append(node.clone({ selectors: shown.map(lit) }))
+          const moves = node.nodes.some((d) => d.type === 'decl' && !d.variable && !PAINT.test(d.prop))
+          for (const [on, paints] of moves ? [[ON, true], [OWN, false]] as const : [[ON, true]] as const) {
+            const part = node.clone({ selectors: shown.map((s) => lit(s, on)) })
+            if (moves) part.each((d) => { if (d.type !== 'decl' || PAINT.test(d.prop) !== paints) d.remove() })
+            if (part.nodes.length) own.append(part)
+          }
           at.before(own)
         }
       }

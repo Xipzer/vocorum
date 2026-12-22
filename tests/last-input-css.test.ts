@@ -10,18 +10,26 @@ import { lastInput } from '../web/last-input-css.ts'
 const config = await resolveConfig({ configFile: false, css: { postcss: { plugins: [lastInput()] } } }, 'build')
 const built = async (css: string) => (await preprocessCSS(css, 'x.css', config)).code.replace(/\s+/g, ' ').trim()
 const ON = ':where([data-hover=all] *, [data-hover] :not(.message, .message *))'
+const OWN = ':where([data-hover=all] *)'
 
 test('a rule for :hover follows the pointer in use', async () => {
-  expect(await built('@media (hover: hover) { .a:hover { top: 0 } }')).toBe(`@media all { .a:hover${ON} { top: 0 } }`)
-  expect(await built('@media (hover: hover) and (pointer: fine) { .a:is(:hover, :focus-within) .b { top: 0 } }')).toBe(`@media all { .a:is(:hover${ON}, :focus-within) .b { top: 0 } }`)
-  expect(await built('@media (hover: hover) and (prefers-reduced-motion: no-preference) { .a:hover::before { top: 0 } }')).toBe(`@media (prefers-reduced-motion: no-preference) { .a:hover${ON}::before { top: 0 } }`)
+  expect(await built('@media (hover: hover) { .a:hover { color: red } }')).toBe(`@media all { .a:hover${ON} { color: red } }`)
+  expect(await built('@media (hover: hover) and (pointer: fine) { .a:is(:hover, :focus-within) .b { color: red } }')).toBe(`@media all { .a:is(:hover${ON}, :focus-within) .b { color: red } }`)
+  expect(await built('@media (hover: hover) and (prefers-reduced-motion: no-preference) { .a:hover::before { color: red } }')).toBe(`@media (prefers-reduced-motion: no-preference) { .a:hover${ON}::before { color: red } }`)
   // The size a layout begins at is not the pointer's: only the hover goes.
-  expect(await built('@media (min-width: 768px) and (hover: hover), (min-width: 768px) and (pointer: fine) and (hover: hover) { .a:hover { top: 0 } }')).toBe(`@media (min-width: 768px), (min-width: 768px) and (pointer: fine) { .a:hover${ON} { top: 0 } }`)
+  expect(await built('@media (min-width: 768px) and (hover: hover), (min-width: 768px) and (pointer: fine) and (hover: hover) { .a:hover { color: red } }')).toBe(`@media (min-width: 768px), (min-width: 768px) and (pointer: fine) { .a:hover${ON} { color: red } }`)
+})
+
+// On an iPad the trackpad lights a row and brings nothing up in it: no gear, no buttons in the place of its age.
+test("what a rule paints follows the pointer in use, what it brings up or moves is a computer's", async () => {
+  expect(await built('@media (hover: hover) { .a:hover .b { display: grid; color: red } }')).toBe(`@media all { .a:hover${ON} .b { color: red } .a:hover${OWN} .b { display: grid } }`)
+  expect(await built('@media (hover: hover) { .a:hover .b { --size: 2; opacity: 1 } }')).toBe(`@media all { .a:hover${OWN} .b { --size: 2; opacity: 1 } }`)
+  expect(await built('@media (hover: hover) { .a:hover { --fill: red; background: red } }')).toBe(`@media all { .a:hover${ON} { --fill: red; background: red } }`)
 })
 
 // In the :has() the mark's * would be any element, asked again for every row a chat adds.
 test('a :has() is marked after its bracket, never inside it', async () => {
-  expect(await built('@media (hover: hover) { .a:has(> .b:not(:disabled):hover) .c:hover { top: 0 } }')).toBe(`@media all { .a:has(> .b:not(:disabled):hover)${ON} .c:hover${ON} { top: 0 } }`)
+  expect(await built('@media (hover: hover) { .a:has(> .b:not(:disabled):hover) .c:hover { color: red } }')).toBe(`@media all { .a:has(> .b:not(:disabled):hover)${ON} .c:hover${ON} { color: red } }`)
   const dir = path.resolve(import.meta.dirname, '../web/src')
   for (const file of fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.css')))
     expect((await built(fs.readFileSync(path.join(dir, file), 'utf8'))).match(/:has\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\[data-(?:keys|hover)[^{]*/g), file).toBeNull()
@@ -35,7 +43,7 @@ test('what is about the device stays as written, in its place', async () => {
     '.a:hover { top: 0 }',
   ]) expect(await built(css)).toBe(css)
   expect(await built('@media (hover: hover) { .act { opacity: 0 } .on .act, .row:hover .act { opacity: 1 } }'))
-    .toBe(`@media (hover: hover) { .act { opacity: 0 } } @media (hover: hover) { .on .act { opacity: 1 } } @media all { .row:hover${ON} .act { opacity: 1 } }`)
+    .toBe(`@media (hover: hover) { .act { opacity: 0 } } @media (hover: hover) { .on .act { opacity: 1 } } @media all { .row:hover${OWN} .act { opacity: 1 } }`)
 })
 
 test("no rule the app ships for :hover is left to the device's first pointer", async () => {

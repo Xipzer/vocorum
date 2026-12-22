@@ -94,7 +94,7 @@ import { useFailed, whenHubAnswers } from './hub-away.ts'
 import { pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
-import { lights, ringed } from './last-input.ts'
+import { raises, ringed } from './last-input.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 
@@ -1011,7 +1011,7 @@ const MessageItem = memo(function MessageItem({
   const { hot, warm } = useMessageToolbar()
   const shiftBar = useShiftHeld(hot && isDesktop())
   const deleting = useDeleteState(message.id)
-  // Reactions toggle like Discord's: yours lights up; clicking it again (on the message or
+  // Reactions toggle like Discord's: yours raises up; clicking it again (on the message or
   // the toolbar) takes it off.
   const mineOn = (emoji: string) => Boolean(message.reactions_summary?.find((r) => r.emoji === emoji)?.me)
   const reactions = useMemo(() => reactionDrafts(channelId, message.id), [channelId, message.id, me])
@@ -1582,7 +1582,7 @@ function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList }: {
       onContextMenu={(e) => touch.current && (e.stopPropagation(), press.onContextMenu(e))}
       onPointerEnter={(e) => {
         const el = e.currentTarget
-        if (e.pointerType !== 'mouse' || !lights(el)) return
+        if (e.pointerType !== 'mouse' || !raises(el)) return
         timer.current = window.setTimeout(() => setTip(el.getBoundingClientRect()), 150)
       }}
       onPointerLeave={hide}

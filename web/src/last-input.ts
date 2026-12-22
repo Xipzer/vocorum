@@ -5,9 +5,10 @@
 //               finger or a pencil touches. No media query can say it: an iPad has one answer for its
 //               screen and its trackpad, and keeps the last thing tapped under :hover. (Its `click` after
 //               a tap calls itself a mouse's, so only a move or a press is asked.) It reads `all` where the
-//               device's own pointer is a mouse. On an iPad it does not, and there a message stays as it is
-//               under the trackpad: no light, no bar, no tip. It is read and scrolled under the pointer, and
-//               its actions are in its sheet, by a hold or a right click (Xipz, 22 Dec; Discord's iPad too).
+//               device's own pointer is a mouse. On an iPad it does not, and there the trackpad only lights:
+//               nothing comes up, goes or moves under it, and in a message there is no light either. Both are
+//               scrolled under the pointer, and what a row can do is in its sheet, by a hold or a right click
+//               (Xipz, 19 and 22 Dec; Discord's iPad too).
 //   data-keys   he moves with the keyboard, so the focus shows as a ring. On from Tab, the arrows and F6,
 //               off from the next touch, click, scroll or move of the pointer. The browser's own guess
 //               (:focus-visible) is not enough: a focus that code hands on after a tap counts there as the
@@ -21,10 +22,11 @@ const own = typeof matchMedia === 'undefined' ? null : matchMedia('(hover: hover
 const mark = (name: string, value: string | null) => { if (root && root.getAttribute(name) !== value) value === null ? root.removeAttribute(name) : root.setAttribute(name, value) }
 const hover = (on: boolean) => mark('data-hover', on ? (own?.matches ? 'all' : '') : null)
 const keys = (on: boolean) => mark('data-keys', on ? '' : null)
-/** Whether a pointer over `el` lights it and brings up what is its own: in a message, only a computer's. */
-export const lights = (el: Element) => Boolean(own?.matches) || !el.closest('.message')
-/** Whether the pointer in use hovers, and lights `el`. Ask as something happens, not as it is drawn. */
-export const hovers = (el: Element) => Boolean(root?.hasAttribute('data-hover')) && lights(el)
+/** Whether a pointer over `el` brings up what is its own (a bar, a tip, a card): in a chat and in the list of
+ *  channels, only a computer's. */
+export const raises = (el: Element) => Boolean(own?.matches) || !el.closest('.message, .channel-list')
+/** Whether the pointer in use hovers, and brings up what is `el`'s. Ask as something happens, not as it is drawn. */
+export const hovers = (el: Element) => Boolean(root?.hasAttribute('data-hover')) && raises(el)
 const typable = (el: EventTarget | null) => el instanceof Element && el.matches(':read-write')
 /** Whether `el` has the focus and shows it: the keyboard's place, or a field he can type in. For code what
  *  :focus-visible is in a stylesheet. */
