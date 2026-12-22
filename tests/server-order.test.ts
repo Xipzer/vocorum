@@ -25,6 +25,8 @@ test('one server on another makes a folder where that one stood; the last one ou
   const one = run([...made], { move: '1', side: 'before', of: '2', in: null })
   expect(one).toEqual(['1', '2', folder(F, '3')])
   expect(run([...one], { move: '3', side: 'before', of: '1', in: null })).toEqual(['3', '1', '2'])
+  expect(run(['1', folder(F, '3'), '2'], { move: '3', side: 'before', of: F, in: null })).toEqual(['1', '3', '2'])
+  expect(run([folder(F, '3')], { move: F, side: 'before', of: '3', in: null })).toEqual([folder(F, '3')])
   expect(run([...made], { folder: F, name: 'Machines', color: 0xff0000 })).toEqual(['2', { id: F, name: 'Machines', color: 0xff0000, servers: ['3', '1'] }])
 })
 

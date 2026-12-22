@@ -111,7 +111,8 @@ export function afterStep(items: readonly ServerItem[], step: ServerStep): reado
   }
   // Outside every folder: beside the server, or beside the folder it is in by now.
   const at = rest.findIndex((item) => keyOf(item) === step.of || (isFolder(item) && item.servers.includes(step.of)))
-  if (at < 0) return items
+  // The last server of a folder, put beside that folder: it stands where the folder stood.
+  if (at < 0) return isFolder(moving) ? items : items.map((item) => (keyOf(item) === step.of ? move : item))
   const next = [...rest]
   next.splice(at + Number(step.side === 'after'), 0, moving)
   return same(next)
