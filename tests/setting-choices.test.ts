@@ -43,7 +43,13 @@ afterEach(() => {
 test('Leave then Join reach the hub in the order clicked, so the hub ends on the last click', async () => {
   const leave = held<unknown>()
   const sent: boolean[] = []
-  vi.spyOn(api, 'threadMember').mockImplementation(async (_id, joined) => { sent.push(joined); if (!joined) await leave.promise; return {} })
+  // The order is kept where the writes go out (writes.ts), so the hub's answers are held here, not the api's.
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (!url.includes('/thread-members/')) return Response.json({})
+    sent.push(init?.method === 'PUT')
+    if (init?.method === 'DELETE') await leave.promise
+    return Response.json({})
+  }))
   const leaving = store.setThreadMember('81', false)
   const joining = store.setThreadMember('81', true)
   await new Promise((r) => setTimeout(r, 10))
