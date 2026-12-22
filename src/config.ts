@@ -59,7 +59,7 @@ export type HubConfig = {
   // With updates 'auto': install as soon as a version is ready, also while agents are working
   // (updates.ts installsNow). Absent: wait until none is.
   updatesWhileBusy?: true | null
-  // With updates 'auto': how many hours lie between two installs by itself (updates.ts keptUntil). Absent: three.
+  // With updates 'auto': how many hours lie between two installs by itself (updates.ts keptUntil); 0: none. Absent: three.
   updatesApart?: number | null
   // The thread that is told when a copy of this hub on another computer has stopped (copy-alarm.ts).
   // Absent: only Machines, Copies shows it.

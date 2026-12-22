@@ -310,6 +310,11 @@ test('installs by itself are three hours apart; the owner\'s own Update and a ch
     expect((await owner.json('/client/hub/update')).kept_until).toBe(installed + HOUR)
     installed = Date.now() - HOUR - 1000
     expect(await looked()).toBe(1)
+    // Or none at all: each as soon as it is ready.
+    t.hub.options.config.updatesApart = 0
+    installed = Date.now() - 60_000
+    expect(await looked()).toBe(1)
+    expect((await owner.json('/client/hub/update')).kept_until).toBeNull()
   } finally {
     updateSources.pop()
     begin.mockRestore()

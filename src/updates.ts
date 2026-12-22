@@ -529,7 +529,7 @@ export class Updates {
 
   private async readKept(checked: Checked | undefined) {
     const hours = this.hub.options.config.updatesApart
-    this.kept = checked?.supported && checked.target ? await keptUntil(source(this.repo), this.repo, checked.target, hours ? hours * HOUR : AUTO_APART) : null
+    this.kept = checked?.supported && checked.target ? await keptUntil(source(this.repo), this.repo, checked.target, hours == null ? AUTO_APART : hours * HOUR) : null
   }
 
   // What the hub installs next by itself, if anything. A version that failed is not tried again by

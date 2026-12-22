@@ -314,7 +314,7 @@ const CONFIG_KEYS: Record<string, (value: string) => unknown> = {
   },
   updatesApart: (v) => {
     const hours = Number(v)
-    if (!/^\d{1,2}$/.test(v) || hours < 1 || hours > 24) throw new Error('updatesApart: the hours between two automatic updates, 1 to 24 (3 is the default)')
+    if (!/^\d{1,2}$/.test(v) || hours > 24) throw new Error('updatesApart: the hours between two automatic updates, 0 (each as soon as it is ready) to 24 (3 is the default)')
     return hours === 3 ? null : hours
   },
   localAccess: (v) => {
