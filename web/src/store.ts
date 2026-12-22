@@ -755,6 +755,9 @@ class Store {
     }, this.heardAt, () => document.hidden, () => lastOwner() === owner)
   }
 
+  // The row made of each row of the hub's answer. A resumed answer brings the rows that did not change
+  // as the same objects (state-reader.ts), so there is nothing of them to compare.
+  private ownRows = new WeakMap<ChannelIn, Channel>()
   async loadState(resume = false, signal?: AbortSignal, kept?: KeptStart) {
     const connection = this.connection
     const pending = this.data.pendingAccess
@@ -797,11 +800,17 @@ class Store {
     const writers: Record<string, string> = {}
     const previews: Record<string, DmPreview> = {}
     const apart = (list: ChannelIn[]): Channel[] =>
-      list.map(({ last_message_id, last_author_id, last_message, ...c }) => {
-        if (last_message) previews[c.id] = last_message
-        if (last_message_id) lasts[c.id] = last_message_id
-        if (last_message_id && last_author_id) writers[c.id] = last_author_id
-        return c
+      list.map((row) => {
+        const { id, last_message_id, last_author_id, last_message } = row
+        if (last_message) previews[id] = last_message
+        if (last_message_id) lasts[id] = last_message_id
+        if (last_message_id && last_author_id) writers[id] = last_author_id
+        let own = this.ownRows.get(row)
+        if (!own) {
+          const { last_message_id: _, last_author_id: __, last_message: ___, ...rest } = row
+          this.ownRows.set(row, own = rest)
+        }
+        return own
       })
     state.channels = apart(state.channels)
     state.threads = apart(state.threads)

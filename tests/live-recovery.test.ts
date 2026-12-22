@@ -3,11 +3,11 @@ import { ApiError, type ThreadLive } from '../web/src/api.ts'
 import { applyLive, askLive, keepReasoning, keptReasoning, useLiveRun } from '../web/src/live-run.ts'
 import { receiveQueue, rereadQueue, useThreadQueue } from '../web/src/queue.ts'
 
-const { read, call, subscriptions, events, viewers, changes, data, hidden } = vi.hoisted(() => ({
+const { read, call, subscriptions, events, viewers, changes, snapshots, data, hidden } = vi.hoisted(() => ({
   read: vi.fn<(thread: string) => Promise<ThreadLive>>(),
   call: vi.fn(),
   events: new Set<(type: string, data: unknown) => void>(),
-  viewers: new Set<() => void>(), changes: new Set<() => void>(),
+  viewers: new Set<() => void>(), changes: new Set<() => void>(), snapshots: new Set<() => void>(),
   data: { sessions: {}, state: { device: { id: 'one' } }, pendingAccess: undefined as Set<string> | undefined }, hidden: new Set<string>(),
   subscriptions: [] as Array<() => void>,
 }))
@@ -19,6 +19,7 @@ vi.mock('../web/src/store.ts', () => ({ store: {
   onEvent: (fn: (type: string, data: unknown) => void) => events.add(fn),
   onViewerChange: (fn: () => void) => viewers.add(fn),
   subscribe: (fn: () => void) => { changes.add(fn); return () => changes.delete(fn) },
+  onSnapshot: (fn: () => void) => snapshots.add(fn),
   whenTold: (tell: () => void) => tell(),
 } }))
 vi.mock('react', () => ({
@@ -42,7 +43,7 @@ afterEach(() => {
 function event(type: string, body: unknown = null) { for (const fn of events) fn(type, body) }
 function snapshot() {
   data.state = structuredClone(data.state)
-  for (const tell of changes) tell()
+  for (const tell of [...snapshots, ...changes]) tell()
 }
 
 const view = (thread_id: string, run: string, seq: number, text: string, offset = 0): ThreadLive => ({
