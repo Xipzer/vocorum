@@ -467,11 +467,11 @@ fn notify(app: &AppHandle, d: Value) {
 
 // Where an alert stands in Windows' Action Center: its chat is the group, which opening the chat clears, as
 // Discord does. In it a question or mention has a place of its own, so a second never hides the first; an
-// ordinary message takes the place of the one before it.
+// ordinary message takes the place of the one before it, but not of "And 3 more", which has a tag of its own.
 #[cfg(any(windows, test))]
 fn toast_place(d: &Value) -> (String, String) {
   let text = |key: &str| d.get(key).and_then(Value::as_str).filter(|t| !t.is_empty()).map(|t| t.chars().take(64).collect::<String>());
-  let own = if text("kind").as_deref() == Some("message") { None } else { text("alert_id") };
+  let own = text(if text("kind").as_deref() == Some("message") { "tag" } else { "alert_id" });
   (text("channel_id").unwrap_or_else(|| "vocorum".into()), own.unwrap_or_else(|| "news".into()))
 }
 
@@ -560,6 +560,9 @@ mod tests {
     assert_ne!(place("message", "a", "1"), place("message", "b", "2"));
     // All of a chat's alerts are in its group, which opening the chat clears.
     assert_eq!(place("needs_you", "a", "1").0, place("message", "b", "1").0);
+    // What the hub has no room to tell one by one (src/owed-alerts.ts) is not hidden by the chat's news.
+    let news = json!({ "kind": "message", "alert_id": "a", "channel_id": "1", "tag": "1" });
+    assert_ne!(toast_place(&json!({ "kind": "message", "channel_id": "1", "tag": "more-1" })), toast_place(&news));
     // No chat (a security alert), and a hub from before alerts had ids.
     assert_eq!(place("security", "a", ""), ("vocorum".into(), "a".into()));
     assert_eq!(toast_place(&json!({ "kind": "mention", "channel_id": "1" })), ("1".into(), "news".into()));
