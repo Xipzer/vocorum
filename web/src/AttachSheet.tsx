@@ -501,7 +501,8 @@ export function AttachSheet({
       stands(at.current)
       return
     }
-    const top = fullAt(), now = at.current
+    // Caught below half on its way up there and drawn up: the way to half was its own, only the finger's is counted.
+    const top = fullAt(), now = d.p < -2 && at.current > d.p ? at.current - d.p : at.current
     const fresh = d.speed.at(e.timeStamp)
     const heights = tall ? [0, top] : [0]
     let to: number | 'close'

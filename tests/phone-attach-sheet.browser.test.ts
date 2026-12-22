@@ -961,6 +961,48 @@ test.skipIf(!ready)('two library files: only retry the failed item, then post bo
   } finally { await context.close() }
 })
 
+test.skipIf(!ready)('the iPhone app: a flick up while the drawer is still rising takes it to full, a small slow drag up leaves it open, a flick down closes it', async () => {
+  const id = await thread('Flicked as it opens')
+  const context = await phone({ width: 440, height: 956 }, true, ['keyboard', 'keyboard-overlay', 'keyboard-moving', 'viewport', 'photos'])
+  try {
+    const page = await open(context, id, 'Flicked as it opens')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    // The rise is held at its third part while the finger comes down and lets go, then runs on.
+    const rise = (how: 'hold' | 'run') => page.evaluate(async (how) => {
+      const moves = () => document.getAnimations().filter((a) => a.id === 'kb-move')
+      while (how === 'hold' && !moves().length) await new Promise(requestAnimationFrame)
+      for (const a of moves()) if (how === 'run') a.play(); else { a.pause(); a.currentTime = Number(a.effect!.getComputedTiming().endTime) * 0.15 }
+    }, how)
+    const early = async (dy: number, slow = false) => {
+      const held = rise('hold')
+      await plus(page).tap()
+      await held
+      const { x, y, w } = await rect(page, '.attach-sheet')
+      expect(y).toBeLessThan(956 - 40)
+      expect(y).toBeGreaterThan(956 - 336 + 40)
+      await pull(page, [x + w / 2, y + 12], dy, slow)
+      await rise('run')
+    }
+    const settled = () => sheet(page).evaluate(async (el) => { await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))) })
+    await early(-90)
+    await expect.poll(() => sheet(page).getAttribute('data-height')).toBe('full')
+    await settled()
+    await pull(page, [200, (await rect(page, '.attach-sheet')).y + 12], 100)
+    await expect.poll(() => sheet(page).getAttribute('data-height')).toBe('half')
+    await settled()
+    await pull(page, [200, (await rect(page, '.attach-sheet')).y + 12], 100)
+    await expect.poll(() => sheet(page).count()).toBe(0)
+    await early(-20, true)
+    await page.waitForTimeout(600)
+    expect(await sheet(page).getAttribute('data-height')).toBe('half')
+    await settled()
+    await pull(page, [200, (await rect(page, '.attach-sheet')).y + 12], 100)
+    await expect.poll(() => sheet(page).count()).toBe(0)
+    await early(90)
+    await expect.poll(() => sheet(page).count()).toBe(0)
+  } finally { await context.close() }
+}, 60_000)
+
 for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`full photo drawer: send the selected batch once, keep the next pick ${theme}`, async () => {
   const id = await thread('Full photos')
   const context = await phone({ width: theme === 'dark' ? 320 : 440, height: theme === 'dark' ? 640 : 956 }, true, ['keyboard', 'keyboard-overlay', 'keyboard-moving', 'viewport', 'photos'])
