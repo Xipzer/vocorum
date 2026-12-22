@@ -522,6 +522,8 @@ export const api = {
   schedule: (body: ScheduleRequest) => call<ScheduleReceipt>('/client/schedules', { method: 'POST', json: { kind: 'message', ...body } }, 200),
   remind: (body: { channel_id: string; message_id?: string | null; at: number; content?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'reminder', ...body } }),
   forget: (id: string, expectedStatus?: number, expect?: ScheduleOccurrence) => call('/client/schedules/' + id, { method: 'DELETE', ...(expect && { json: { expect } }) }, expectedStatus),
+  // A scheduled message that failed, sent now or at a time. again: he looked, and it may go although it may have been sent.
+  resend: (id: string, at: number | 'now', expect: ScheduleOccurrence, again: boolean) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at, expect, ...(again && { may_have_sent: true }) } }),
   snooze: (id: string, at: number, expectedStatus?: number, expect?: ScheduleOccurrence) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at, ...(expect && { expect }) } }, expectedStatus),
   dms: () => call<{ channels: ChannelIn[] }>('/client/dms'),
   machineProjects: (target: ProjectMachine) => projectRequest<MachineProjects>(target),

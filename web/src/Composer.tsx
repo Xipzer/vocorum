@@ -29,7 +29,7 @@ import { ImageEditor, editable } from './ImageEditor.tsx'
 import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
 import { below, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { cronLabel, remindTime, whenPicker } from './remind.ts'
+import { cronLabel, remindTime, timesSheet } from './remind.ts'
 import { ApiError, api, onAnswered, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { Lightbox } from './Media.tsx'
@@ -1666,23 +1666,7 @@ export function Composer({
       store.upsertScheduled(s)
       store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindTime(when.at)}.`)
     }
-    const now = new Date()
-    const nine = (days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 9).getTime()
-    const options = [
-      { label: 'In 1 hour', at: now.getTime() + 3_600_000 },
-      { label: 'Tomorrow', at: nine(1) },
-      { label: 'Next week', at: nine(((8 - now.getDay()) % 7) || 7) },
-    ]
-    const run = (when: { at: number }) => void schedule(when).catch((e: Error) => onError(e.message))
-    return {
-      at,
-      title: 'Schedule message',
-      groups: [
-        [{ label: 'Send now', icon: 'send', run: () => void send() }],
-        options.map((o) => ({ label: o.label, sub: remindTime(o.at).replace(/^Tomorrow /, ''), icon: 'clock' as const, run: () => run({ at: o.at }) })),
-        [{ label: 'Pick a time', icon: 'pencil', run: () => whenPicker.open?.({ title: 'Schedule message', action: 'Schedule', repeat: true, choice: scheduleChoice, onPick: schedule }) }],
-      ],
-    }
+    return timesSheet(at, { now: () => void send(), repeat: true, choice: scheduleChoice, pick: schedule, onError })
   }
   // A long press runs the callback of the render that saw its pointerdown,
   // about half a second later. Bind its origin to that same moment.

@@ -93,3 +93,23 @@ export function cronLabel(cron: string, nextAt: number | null): string {
 // can queue it: the dialog asks which (busy-contract.ts).
 export type WhenSpec = { title: string; action: string; repeat: boolean; choice?: boolean; onPick: (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => Promise<void> }
 export const whenPicker: { open?: (spec: WhenSpec) => void } = {}
+
+// When a message is to go: the box's Send held, and one in Scheduled that could not be sent.
+export function timesSheet(at: SheetAt, { now, repeat = false, choice, pick, onError }: { now?: () => void; repeat?: boolean; choice?: boolean; pick: WhenSpec['onPick']; onError: (text: string) => void }): SheetSpec {
+  const today = new Date()
+  const nine = (days: number) => at9(addDays(today, days)).getTime()
+  const options = [
+    { label: 'In 1 hour', at: today.getTime() + 3_600_000 },
+    { label: 'Tomorrow', at: nine(1) },
+    { label: 'Next week', at: nine(((8 - today.getDay()) % 7) || 7) },
+  ]
+  return {
+    at,
+    title: 'Schedule message',
+    groups: [
+      ...(now ? [[{ label: 'Send now', icon: 'send' as const, run: now }]] : []),
+      options.map((o) => ({ label: o.label, sub: remindTime(o.at).replace(/^Tomorrow /, ''), icon: 'clock' as const, run: () => void pick({ at: o.at }).catch((e: Error) => onError(e.message)) })),
+      [{ label: 'Pick a time', icon: 'pencil', run: () => whenPicker.open?.({ title: 'Schedule message', action: 'Schedule', repeat, choice, onPick: pick }) }],
+    ],
+  }
+}

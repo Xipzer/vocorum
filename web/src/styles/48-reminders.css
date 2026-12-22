@@ -64,12 +64,12 @@
     background: var(--hover);
   }
 }
-/* A due reminder's buttons sit under its text, so the time and place keep one line. */
-.reminder-row.due {
+/* The buttons of a due reminder, or of a message that failed, sit under its text, so the time and place keep one line. */
+:is(.reminder-row.due, .reminder-row.scheduled.failed) {
   flex-wrap: wrap;
   row-gap: 8px;
 }
-.reminder-row.due .reminder-actions {
+:is(.reminder-row.due, .reminder-row.scheduled.failed) .reminder-actions {
   flex-basis: 100%;
 }
 .reminder-actions .button {

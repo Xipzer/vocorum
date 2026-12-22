@@ -36,7 +36,7 @@ import { Attachments, Embeds } from './Media.tsx'
 import { authorName, type ListedChats, DM_GUILD, dmName, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, rolesHere, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { whenHubAnswers } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
-import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
+import { cronLabel, isDue, remindTime, remindSheet, timesSheet } from './remind.ts'
 import { authorColor, machineBotId, messageAuthorColor, nameColor, ownerOf, peopleIn, rolesOf } from './scope.ts'
 import { can, canInvite, P } from './perms.ts'
 import { shownFileName } from './spoiler-file.ts'
@@ -2042,6 +2042,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   const reminders = (useStore((d) => d.reminders) ?? []).filter((r) => !r.due && (!channelId || r.channel_id === channelId))
   const list = channelId ? all.filter((s) => s.channel_id === channelId) : all
   const cancellation = useScheduledCancellation()
+  const [times, setTimes] = useState<SheetSpec | null>(null)
   const routines = useStore((d) => d.routines)
     .map((m) => ({ ...m, routines: m.routines.filter((r) => !channelId || r.channel_id === channelId || r.thread_id === channelId) }))
     .filter((m) => m.routines.length)
@@ -2090,6 +2091,11 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
                 {action.error && <span className="reminder-error" role="alert">{action.error}</span>}
               </button>
             </NotificationRow>
+            {/* It goes again only when he says so; where it may be in the chat already, that opens first. */}
+            {s.status === 'failed' && store.channel(s.channel_id) && <span className="reminder-actions">
+              <button className="button" disabled={action.busy} onClick={() => void action.resend('now', () => onOpen(s.channel_id))}>{action.asked ? 'Send again' : 'Send now'}</button>
+              <button className="button" disabled={action.busy} onClick={(e) => setTimes(timesSheet(below(e.currentTarget), { pick: async ({ at }) => action.resend(at, () => onOpen(s.channel_id)), onError: () => {} }))}>Send later</button>
+            </span>}
           </div>
         })}
         {reminders.length > 0 && (
@@ -2140,6 +2146,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
             Right-click Send, or hold it on a phone, to post a message later.
           </Empty>
         )}
+        {times && <Sheet spec={times} onClose={() => setTimes(null)} />}
       </div>
     </Panel>
   )

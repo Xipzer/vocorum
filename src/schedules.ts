@@ -61,6 +61,10 @@ export class ScheduleChanged extends Error {
     super('This reminder changed before your action. Here is the latest.')
   }
 }
+// A failed message with no receipt kept either way: only its person can say it may go again.
+export class MayHaveSent extends Error {
+  constructor() { super('This message may have been sent.') }
+}
 // What its person can still act on: a pending one, a reminder that fired, and one that failed.
 const OPEN = "(status IN ('pending', 'failed') OR (kind = 'reminder' AND status = 'done'))"
 // Compared under the write lock: a row that is gone or finished is left to the write, which then
@@ -522,7 +526,8 @@ export class Schedules {
     // A new time: snoozes a fired reminder (back to pending), or moves a one-off that is pending or failed.
     if (params && method === 'PATCH') {
       const body = await readJson(req)
-      const at = typeof body['at'] === 'number' ? body['at'] : typeof body['at'] === 'string' ? Date.parse(body['at']) : NaN
+      // 'now' is by the hub's clock: a device's own can be ahead or behind.
+      const at = body['at'] === 'now' ? Date.now() : typeof body['at'] === 'number' ? body['at'] : typeof body['at'] === 'string' ? Date.parse(body['at']) : NaN
       if (!Number.isFinite(at) || at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')
       const id = params['id']!
       const expect = expectation(body['expect'])
@@ -534,7 +539,7 @@ export class Schedules {
         if (s?.kind === 'message' && s.status === 'failed') {
           const arrived = await this.arrived(s)
           if (arrived) throw new HttpError(409, 'This message has already been posted.')
-          if (arrived === null && body['may_have_sent'] !== true) throw new HttpError(409, 'This message may have been sent.')
+          if (arrived === null && body['may_have_sent'] !== true) throw new MayHaveSent()
         }
         await this.writePending(v.userId, { id, at, reminderOnly: false, expect })
         this.arm()

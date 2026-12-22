@@ -33,7 +33,7 @@ import { readable, P, THREAD_TYPES } from './access.ts'
 import { StateCheckpoints } from './state-checkpoints.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
-import { ScheduleChanged } from './schedules.ts'
+import { MayHaveSent, ScheduleChanged } from './schedules.ts'
 import { ChoiceRefused } from './workspace-board.ts'
 import { FEATURE, isDelivery, queueAnswer, QueueRefused, type Delivery } from './agent-queues.ts'
 import { DELIVERY_STATE_FEATURE } from './inbox.ts'
@@ -619,6 +619,7 @@ export class ClientApi {
       scheduled = await this.hub.schedules.handleClient(req, pathname, v)
     } catch (error) {
       if (error instanceof ScheduleChanged) return send(409, { error: error.message, schedule: error.schedule })
+      if (error instanceof MayHaveSent) return send(409, { error: error.message, reason: 'may_have_sent' })
       throw error
     }
     if (scheduled !== undefined) return send(200, scheduled)

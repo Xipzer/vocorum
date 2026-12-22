@@ -2,6 +2,12 @@ import { useSyncExternalStore } from 'react'
 import { api, ApiError, type Schedule } from './api.ts'
 import { store } from './store.ts'
 
+const UNSURE = 'This message may have been sent. Check the chat before you send it again.'
+// The failures (a row and the time it failed) the hub could not say arrived or not, and he was asked to
+// look for. Kept over a fresh copy of the list, so the next press is his answer.
+const unsure = new Set<string>()
+const failure = (row: Schedule) => `${row.id}:${row.last_run_at}`
+
 // Returning to a pending cancellation is distinct from a new scoped check.
 export function cancellingSchedule(row?: Schedule) {
   return row ? busy(row) : [...pending.values()].some(current => current())
@@ -138,10 +144,45 @@ async function cancel(row: Schedule, target: Target) {
   }
 }
 
+// A failed message goes again only by his press, now or at a time: never by itself, and never as a
+// repeat of a press whose answer was lost. Resolves when it is taken; a refusal stands on the row.
+async function resend(row: Schedule, target: Target, at: number | 'now', look: () => void) {
+  const viewer = store.viewerGuard()
+  const current = () => viewer() && store.data.scheduled.includes(row)
+  if (row.status !== 'failed' || !current() || targets.get(row) !== target || busy(row)) return
+  pending.set(row.id, viewer)
+  delete target.error
+  changed()
+  try {
+    const next = await api.resend(row.id, at, { status: row.status, next_at: row.next_at, last_run_at: row.last_run_at }, unsure.has(failure(row)))
+    // A newer event already told what became of it.
+    if (current() && next?.id === row.id) store.upsertScheduled(next)
+  } catch (error) {
+    if (!current()) return
+    const now = error instanceof ApiError && error.status === 409 ? (error.body as { schedule?: Schedule | null } | undefined)?.schedule : undefined
+    if (error instanceof ApiError && error.reason === 'may_have_sent') {
+      unsure.add(failure(row))
+      look()
+    } else if (now?.id === row.id) {
+      store.upsertScheduled(now)
+      const shown = targets.get(now)
+      if (shown) shown.error = 'This message changed. Here is the latest.'
+    } else target.error = error instanceof Error ? error.message : 'Could not send this message.'
+  } finally {
+    if (pending.get(row.id) === viewer) pending.delete(row.id)
+    changed()
+  }
+}
+
 export function useScheduledCancellation() {
   useSyncExternalStore(subscribe, () => revision)
   return (row: Schedule) => {
     const target = targets.get(row)!
-    return { key: target.key, busy: busy(row), error: target.error, cancel: () => void cancel(row, target) }
+    const asked = unsure.has(failure(row))
+    return {
+      key: target.key, busy: busy(row), error: target.error ?? (asked ? UNSURE : undefined), asked,
+      cancel: () => void cancel(row, target),
+      resend: (at: number | 'now', look: () => void) => resend(row, target, at, look),
+    }
   }
 }

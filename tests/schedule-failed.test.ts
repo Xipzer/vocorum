@@ -55,6 +55,17 @@ test('a failed message moved to a new time is sent once then', async () => {
   expect(await row(id)).toMatchObject({ status: 'done' })
 })
 
+test('a failed message is sent now by the hub\'s own clock, once however often it is asked', async () => {
+  const id = await failed('Now please')
+  const seen = (await row(id))!, expect_ = { status: seen.status, next_at: null, last_run_at: seen.last_run_at }
+  const now = (json = {}) => owner.fetch(`/client/schedules/${id}`, { method: 'PATCH', json: { at: 'now', expect: expect_, ...json } })
+  const answers = await Promise.all([now(), now(), now()])
+  expect(answers.map((r) => r.status).filter((s) => s === 200)).toHaveLength(1)
+  await vi.waitFor(async () => expect(await posted('Now please')).toBe(1), 5000)
+  await t.hub.schedules.runDue(Date.now() + HOUR)
+  expect(await posted('Now please')).toBe(1)
+})
+
 test('a send that reached the chat before something failed counts as sent, and cannot be moved', async () => {
   const s = await make({ kind: 'message', content: 'Arrived', at: Date.now() + HOUR })
   const spy = refuse(true)
@@ -90,7 +101,7 @@ test('a row an older hub marked failed may have been sent: only the person can s
   const id = await failed('Old failure')
   await t.hub.store.db.execute({ sql: 'UPDATE schedules SET due_at = NULL WHERE id = ?', args: [id] })
   const at = Date.now() + 2 * HOUR, res = await move(id, at)
-  expect([res.status, (await res.json() as { error: string }).error]).toEqual([409, 'This message may have been sent.'])
+  expect([res.status, await res.json()]).toEqual([409, { error: 'This message may have been sent.', reason: 'may_have_sent' }])
   expect(await row(id)).toMatchObject({ status: 'failed', next_at: null })
   expect((await move(id, at, { may_have_sent: true })).status).toBe(200)
   await t.hub.schedules.runDue(at)
