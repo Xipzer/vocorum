@@ -9,6 +9,7 @@ import { FormError } from '../ErrorNote.tsx'
 import { Icon, type IconName } from '../icons.tsx'
 import { LoadingMark } from '../LoadingRows.tsx'
 import { appPlatform } from '../native.ts'
+import { handling } from '../perf.ts'
 import { below, Sheet, usePress, type SheetAt, type SheetSpec } from '../Sheet.tsx'
 import { clock, dayTime, displayName, fullStamp, headDay, shortDate } from '../text.ts'
 import { useStore } from '../store.ts'
@@ -24,7 +25,7 @@ export function DockPage({ onMenu }: { onMenu: () => void }) {
   const title = !open ? 'Docked chats' : picked === OWN ? 'Your devices' : dock ? personOf(dock) : 'Docked chats'
   const menu = (e: React.MouseEvent<HTMLElement>) => dock && setSheet({ at: below(e.currentTarget, 'end'), title, groups: chatMenu(dock) })
   return (
-    <section className="chat dock-page" onPointerDown={stillHere} onKeyDown={stillHere} onWheel={stillHere}>
+    <section className="chat dock-page" onPointerDown={stillHere} onKeyDown={stillHere} onWheel={handling('wheel', stillHere)}>
       <header className="chat-header">
         <ChannelsButton onMenu={onMenu} />
         <div className="chat-titles"><span className="chat-title"><Icon name="shield" size={20} className="title-icon" />{title}</span></div>
@@ -256,12 +257,12 @@ function Messages({ dock, said, onSheet }: { dock: Dock; said: Said | undefined;
     }
   })
   return (
-    <div className="dock-messages" ref={scroller} role="log" aria-label={`Chat with ${person}`} tabIndex={0} onScroll={(e) => {
+    <div className="dock-messages" ref={scroller} role="log" aria-label={`Chat with ${person}`} tabIndex={0} onScroll={handling('scroll', (e) => {
       const el = e.currentTarget
       atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
       if (el.scrollTop < 400) void readOlder(dock.id)
       seen()
-    }}>
+    })}>
       {!said.more && <div className="dock-start"><span className="avatar panel">{person.slice(0, 1).toUpperCase()}</span><h1>{person}</h1><p>Only your devices and theirs can read this chat.</p></div>}
       {rows}
       {missing > 0 && <p className="dock-note" role="status">{missing === 1 ? 'A message is missing. It was asked for again.' : `${missing} messages are missing. They were asked for again.`}</p>}
