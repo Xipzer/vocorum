@@ -1,15 +1,16 @@
 // One external store for hub state, message caches and typing, fed by the
 // REST API and the event socket.
 
+import type { ItemForm, OpenForm } from '../../src/form-types.ts'
 import { keepSame } from './keep-same.ts'
 import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
-import { ApiError, resetWriting, stopWriting } from './api.ts'
+import { ApiError, call, resetWriting, stopWriting } from './api.ts'
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
 import { KEEP_CHATS, KEEP_DAYS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, lastOwner, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { hasStart, keepStart, keptStart, type KeptStart } from './kept-start.ts'
-import { bits, P } from './perms.ts'
+import { bits, canSend, P } from './perms.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_AUTO_OPEN } from './board-route.ts'
 import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Avatar.tsx'
@@ -3104,6 +3105,8 @@ class Store {
       case 'CHANNEL_UPDATE': {
         const c = d as Channel
         if (isDm(c)) this.addUsers(c.recipients ?? [])
+        // Opened again: a form left in it waits once more, and the hub says nothing of its own about that.
+        if (t === 'THREAD_UPDATE' && c.thread_metadata?.archived === false && this.data.state && byId(this.data.state.threads, c.id)?.thread_metadata?.archived !== false) void this.readForms(c.id)
         this.upsertChannel(isDm(c) ? { ...c, guild_id: DM_GUILD } : c)
         // The gateway's DM lacks the hub's own fields (machine, note): read them back.
         if (isDm(c) && !('machine' in c)) void this.refreshDms()
@@ -3126,6 +3129,7 @@ class Store {
           threads: state.threads.filter(c => c.id !== d.id),
           ...(state.notifications?.settings[d.id] && { notifications: { ...state.notifications, settings: Object.fromEntries(Object.entries(state.notifications.settings).filter(([id]) => id !== d.id)) } }),
           ...(state.general_agent?.channel_id === d.id && { general_agent: null }),
+          ...(state.forms?.some(f => f.thread_id === d.id) && { forms: state.forms.filter(f => f.thread_id !== d.id) }),
         } })
         if (this.data.sessions[d.id]) this.updateSession(d.id)
         this.newest.set(d.id, null)
@@ -3301,6 +3305,11 @@ class Store {
         this.updateSession(d.id, d.removed ? undefined : sampleRun(activitySummary(d as SessionSummary), this.data.online ? d.server_time_ms : undefined))
         break
       }
+      // A form began to wait for him, or was sent, closed or dismissed (open-forms.ts).
+      case 'WORKSPACE_FORM': {
+        this.receiveForm(d.thread_id, d.id, d.form)
+        break
+      }
       case 'VOICE_STATE_UPDATE': {
         const state = this.data.state
         if (!state) break
@@ -3442,6 +3451,22 @@ class Store {
     } finally { this.outputWrites.delete(key) }
   }
 
+  // The forms that wait in one thread, from its Workspace's list.
+  private async readForms(thread: string) {
+    if (!this.data.state?.features?.includes('workspace-forms')) return
+    const same = this.viewerGuard()
+    const { items } = await call<{ items: Array<{ id: string; title: string; machine: string; updated_at: string; form?: ItemForm }> }>(`/client/threads/${thread}/workspace`).catch(() => ({ items: [] }))
+    const channel = this.channel(thread)
+    if (!same() || !channel || !canSend(channel)) return
+    for (const { id, title, machine, updated_at: at, form } of items) if (form?.state === 'open' && form.owed && !form.dismissed) this.receiveForm(thread, id, { thread_id: thread, id, title, machine, v: form.v, asks: form.asks, owed: form.owed, at })
+  }
+  /** Whether this item's form waits for him: its row, or null. */
+  receiveForm(thread: string, id: string, form: OpenForm | null) {
+    const state = this.data.state
+    if (!state) return
+    const rest = (state.forms ?? []).filter((f) => f.thread_id !== thread || f.id !== id)
+    if (form || rest.length !== (state.forms?.length ?? 0)) this.set({ state: { ...state, forms: form ? [...rest, form].sort((a, b) => a.at.localeCompare(b.at)) : rest } })
+  }
   receiveInboxAlerts(receipt: { viewer: string; revision: number; keys: string[] }) {
     const state = this.data.state
     if (!state?.inbox_alerts || receipt.viewer !== `${state.bot.id}:${state.me.id}` || receipt.revision <= state.inbox_alerts.revision) return
@@ -3819,7 +3844,7 @@ export const onIncoming = (listener: (message: Message) => void) => {
   return () => void incoming.delete(listener)
 }
 
-const REPLAYED = new Set(['MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE'])
+const REPLAYED = new Set(['WORKSPACE_FORM', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE'])
 
 const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at)
 // A scheduled message still to post, or one that failed and should be seen.

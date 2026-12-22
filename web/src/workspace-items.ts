@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { ApiError, call, type Message } from './api.ts'
 import type { Answer, Picks } from '../../src/briefing.ts'
-import type { ItemForm } from '../../src/form-types.ts'
+import type { ItemForm, OpenForm } from '../../src/form-types.ts'
 import { markAsked } from './board-asks.ts'
 import { appReady, setWorkspaceOrigin, shareOrigin, workspaceUrl } from './native.ts'
 import { store } from './store.ts'
@@ -172,8 +172,17 @@ export function seen(thread: string, item: WorkspaceItem, v: number) {
 }
 
 /** He dismisses the form he has, for himself, or takes that back: it shows at once, and is as it was if the hub refuses. */
+// The rows he dismissed here, for taking it back.
+const dismissedForms = new Map<string, OpenForm>()
 export async function dismissForm(thread: string, item: { id: string; v: number }, dismissed: boolean) {
+  const key = `${thread}:${item.id}:${item.v}`
   const mark = (on: boolean) => {
+    // The counts and marks at once too, as the hub will say them.
+    const row = store.data.state?.forms?.find((f) => f.thread_id === thread && f.id === item.id && f.v === item.v)
+    if (on && row) {
+      dismissedForms.set(key, row)
+      store.receiveForm(thread, item.id, null)
+    } else if (!on && dismissedForms.has(key)) store.receiveForm(thread, item.id, dismissedForms.get(key)!)
     const list = lists.get(thread)
     if (!list?.some((i) => i.id === item.id && i.form?.v === item.v)) return
     lists.set(thread, list.map((i) => {

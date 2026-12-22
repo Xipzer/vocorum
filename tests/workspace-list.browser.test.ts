@@ -5,6 +5,7 @@ import { AttachmentBuilder, type ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
+import { pairedEvents } from './paired-events.ts'
 
 let f: Fold, work: ThreadChannel
 const put = async (id: string, kind: string, type: string, body: string, title = '') => {
@@ -62,11 +63,16 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
       // Few items: nothing to search in.
       expect(await list(p).locator('.search').count()).toBe(0)
       if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/list-${name}-${engine}.png` })
+      // The thread's row in the channel list says it too, while one waits.
+      const mark = () => p.locator('.sidebar [data-thread-row]', { hasText: 'Fence and gate' }).first().getAttribute('data-thread-activity')
+      expect(await mark()).toBe('waiting')
       await press(row(p, 'The gate').getByRole('button', { name: 'Dismiss: The gate' }))
       await expect.poll(() => row(p, 'The gate').innerText()).toContain('Dismissed')
+      await expect.poll(mark).toBe(null)
       expect(await waits.locator('.wsl-row').count()).toBe(1)
       await press(row(p, 'The gate').getByRole('button', { name: 'Undo dismiss: The gate' }))
       await expect.poll(() => row(p, 'The gate').innerText()).toContain('3 questions')
+      await expect.poll(mark).toBe('waiting')
       await press(row(p, 'The gate').locator('.wsl-item'))
       await list(p).waitFor({ state: 'detached' })
       await expect.poll(() => p.locator('.wsp-title .look-name').innerText()).toBe('The gate')
@@ -92,5 +98,45 @@ test.skipIf(!behaviour)('a long list: found by its words, narrowed to a kind, wa
     await list(p).getByRole('button', { name: 'Clear search' }).click()
     await list(p).getByRole('button', { name: 'Documents' }).click()
     await expect.poll(() => rows.count()).toBe(11)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a form its agent closes while the app is still loading does not stay marked', async () => {
+  const settle = async (body: object) => expect((await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/gate/form`, { method: 'POST', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status).toBe(200)
+  await settle({ state: 'open' })
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  try {
+    if (engine === 'webkit') await pairedEvents(f, p)
+    let first = true
+    await p.route('**/client/state', async (r) => {
+      const answer = await r.fetch()
+      if (first) {
+        first = false
+        expect(((await answer.json()) as { forms: unknown[] }).forms).toHaveLength(1)
+        await settle({ state: 'closed', why: 'replaced' })
+        await new Promise((resolve) => setTimeout(resolve, 500))
+      }
+      await r.fulfill({ response: answer })
+    })
+    await f.go(p, `#/c/${work.id}`)
+    const thread = p.locator('.sidebar [data-thread-row]', { hasText: 'Fence and gate' }).first()
+    await thread.waitFor()
+    await expect.poll(() => thread.getAttribute('data-thread-activity')).toBe(null)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a closed thread marks nothing; opened again, its form waits as before', async () => {
+  const settle = (body: object) => fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/gate/form`, { method: 'POST', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  expect((await settle({ state: 'open' })).status).toBe(200)
+  await work.setArchived(true)
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  try {
+    if (engine === 'webkit') await pairedEvents(f, p)
+    const first = p.waitForResponse('**/client/state')
+    await f.go(p, `#/c/${work.id}`)
+    expect(((await (await first).json()) as { forms: unknown[] }).forms).toEqual([])
+    await p.locator('.chat-header').waitFor()
+    await work.setArchived(false)
+    await expect.poll(() => p.locator('.sidebar [data-thread-row]', { hasText: 'Fence and gate' }).first().getAttribute('data-thread-activity').catch(() => null)).toBe('waiting')
   } finally { await p.context().close() }
 }, 60_000)

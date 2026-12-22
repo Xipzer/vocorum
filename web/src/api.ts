@@ -8,6 +8,7 @@ import type { DeviceLoaded, DeviceUi } from './device-ui.ts'
 import type { InboxReceipt } from './receipts.ts'
 import type { ReplicaReports } from '../../src/replica-health.ts'
 import type { ServerOrder, ServerStep } from '../../src/server-order.ts'
+import type { OpenForm } from '../../src/form-types.ts'
 import { StateReader } from './state-reader.ts'
 import { eventSequence } from './event-sequence.ts'
 import { whole } from './unreadable-file.ts'
@@ -183,6 +184,8 @@ export type HubState = {
   features?: string[]
   // Where Workspace pages and the kit are served from; empty for the hub's own origin.
   workspace_origin?: string
+  /** The forms agents put beside their threads that still wait for his answers, oldest first (open-forms.ts). */
+  forms?: OpenForm[]
   voice_states?: VoiceState[]
   // The Talk bot's user while one is live: a thread can be talked to aloud (the hub's talk rooms).
   talk?: string | null

@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react'
 import { useLiveActive } from './live-run.ts'
 import { activityState, isWorking } from './activity.ts'
 import type { SessionState } from './api.ts'
+import { useFormWaits } from './open-forms.ts'
 import { elapsedRun } from './run-clock.ts'
 import { authorName, machineOf, store, useAgentName, useStore, useTyping } from './store.ts'
 
@@ -128,5 +129,8 @@ export const useAgentBusy = (channelId: string) => useWork(channelId).busy
 export function useRowState(id: string, state: SessionState | undefined): SessionState {
   const active = useStore((d) => d.sessions[id]?.activity)
   const fallback = useWork(active?.source === 'agent' ? '' : id, true).busy
-  return activityState(state, active?.source === 'agent' ? active.working : fallback)
+  const form = useFormWaits(id)
+  const now = activityState(state, active?.source === 'agent' ? active.working : fallback)
+  // A form its agent left beside it waits for him as a question does; a run and a failure say more.
+  return form && now !== 'busy' && now !== 'failed' ? 'waiting' : now
 }

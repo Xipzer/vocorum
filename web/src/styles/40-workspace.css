@@ -796,6 +796,10 @@ html:not([data-desktop]) {
 .wsl-item[aria-checked='true'] {
   background: var(--fill-selected);
 }
+/* As under the pointer: on the fuller ground the second line steps up to stay 4.5:1. */
+.wsl-item[aria-checked='true'] .sheet-sub-label {
+  color: var(--text);
+}
 .wsl-row:has(.wsl-aside) .wsl-item {
   padding-right: 44px;
 }

@@ -19,6 +19,7 @@ import { perMessage } from './per-message.ts'
 import { listen } from './perf.ts'
 import { snowflakeGt, store, useStore } from './store.ts'
 import { useAsked } from './board-asks.ts'
+import { useFormWaits } from './open-forms.ts'
 import { useUnseenAsk } from './workspace-items.ts'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 
@@ -419,10 +420,11 @@ export function workspaceWaiting(list: Message[] | undefined, me: string | undef
 
 /** The Workspace's dot, wherever the way to it is drawn (its button, the phone's title, the channel
  *  page's More): something there waits on him, or the agent asked to show its board, on this page
- *  just now or by a card in the chat whose version he has not opened since. */
+ *  just now or by a card in the chat whose version he has not opened since, or a form there is not sent. */
 export function useWorkspaceWaiting(thread: string, list: Message[] | undefined, me: string | undefined) {
   const askedNow = useAsked(thread)
   const askedBefore = useUnseenAsk(thread, list)
   const asked = askedNow || askedBefore
-  return { asked, waiting: workspaceWaiting(list, me) || asked }
+  const form = useFormWaits(thread)
+  return { asked, waiting: workspaceWaiting(list, me) || asked || form }
 }
