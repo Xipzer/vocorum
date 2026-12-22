@@ -837,14 +837,36 @@ export function Composer({
   // drawn: its destination can take minutes to confirm, and there is nothing to do about it.
   const targetState = useTargetSending(voiceKey)
   const targetGoing = targetState?.going ? targetState : undefined, targetFailed = targetState?.failed
-  // He pressed Send on the next one meanwhile: it stays in the box, and the box says why.
-  const [nextWaits, setNextWaits] = useState(false)
+  // He pressed Send on the next one while the last was still being handed over: it goes when that is done, unless the
+  // last one failed or he has written on since. `late`: it takes long enough to say so.
+  const [press, setPress] = useState<{ box: string; way: Way | undefined; late?: true }>()
+  const inBox = () => JSON.stringify([draftKey, text, uploads.map((u) => u.key)])
+  // What is being handed over while it still stands in the box: Send pressed again on it is the same press.
+  const handing = useRef<string>(undefined)
+  const handOver = () => { sending.current = true; handing.current = inBox() }
+  const handedOver = (ok: boolean) => {
+    sending.current = false
+    handing.current = undefined
+    setPress((p) => (ok ? p && { ...p } : undefined))
+  }
+  useEffect(() => {
+    if (!press) return
+    if (press.box !== inBox()) return setPress(undefined)
+    const last = targetSending(voiceKey)
+    if (sending.current || last?.going || heldTarget?.during) return
+    setPress(undefined)
+    if (!last) void send(press.way)
+  })
+  useEffect(() => {
+    if (!press || press.late) return
+    const timer = setTimeout(() => setPress((p) => (p === press ? { ...p, late: true } : p)), 1500)
+    return () => clearTimeout(timer)
+  }, [press])
   const hasTarget = !!target, isGoing = !!targetGoing
   useEffect(() => setHeldTarget(undefined), [voiceKey, hasTarget])
   // Read as the page opens, and when a send ends: one begun before this page opened tells only the store.
   useEffect(() => {
     let current = true
-    setNextWaits(false)
     const revision = textRevision.current
     if (hasTarget) void targetDraft(voiceKey).then(d => {
       if (current && targetCurrent()) setHeldTarget(held => held && (isGoing || (held.id === d?.id && !held.during)) ? held : d && { ...d, revision, during: isGoing })
@@ -886,16 +908,18 @@ export function Composer({
     if (sent.length) draftFiles.remove(draftKey, sent.map(u => u.key))
   }
   const goTarget = async (d: TargetDraft, revision: number, first: boolean) => {
-    sending.current = true
     setTargetSending(voiceKey, { id: d.id, first, going: true, failed: first ? undefined : targetFailed })
     let failed: { why: unknown } | undefined
     try { await deliverTarget(d, revision) }
     catch (e) { failed = { why: e } }
-    sending.current = false
     setTargetSending(voiceKey, failed && { id: d.id, first, going: false, failed: failed.why })
     return !failed
   }
-  const retryTarget = (d: TargetDraft & { revision: number }) => sending.current || targetSending(voiceKey)?.going ? undefined : goTarget(d, d.revision, false)
+  const retryTarget = async (d: TargetDraft & { revision: number }) => {
+    if (sending.current || targetSending(voiceKey)?.going) return
+    sending.current = true
+    handedOver(await goTarget(d, d.revision, false))
+  }
   // The chat's kept voice note and its sending live in voice-outbox.ts: the box shows them.
   // A note he sent is a row in the chat from then on; the box keeps only a recording that was never
   // sent (the microphone cut it short) or one for an agent's page.
@@ -1244,7 +1268,8 @@ export function Composer({
         }
         const revision = textRevision.current
         const intent = { channelId, content: body, ...(sent.flags && { flags: sent.flags }), ...(sent.reply && { reply: sent.reply }), ...(sent.delivery && { delivery: sent.delivery }), ...(sent.attachments && { attachments: sent.attachments, descriptions: sent.descriptions }), ...(secretOk && { secretOk }) }
-        sending.current = true
+        handOver()
+        let ok = false
         try {
           const result = files.length ? await outbox.sendWithFiles(intent, files, undefined, changed) : outbox.send(intent)
           if (!current()) return
@@ -1256,8 +1281,9 @@ export function Composer({
           if (textRevision.current === revision) setText(t => t === content ? '' : t.startsWith(`${content}\n`) ? t.slice(content.length + 1) : t)
           if (sent.reply && replyIn(channelId)?.id === sent.reply.id) setReply(channelId, null)
           setGuard(null)
+          ok = true
           void result.answer.catch(() => {})
-        } finally { sending.current = false }
+        } finally { handedOver(ok) }
       },
     })
   }), [channelId])
@@ -1966,21 +1992,23 @@ export function Composer({
   ]
   // `way`: how this message reaches the thread's agent (KEYS in SendChoices.tsx).
   const startThread = async (body: string, choice: NewThreadChoice) => {
-    sending.current = true
+    handOver()
     const content = text, sentText = textRevision.current
+    let ok = false
     try {
       const prompt = await expandEmoji(body, guildId)
       if (!sameViewer()) return
       const result = await startWith(channelId, prompt, choice)
       if (!sameViewer()) return
       if (!result.acknowledged) return onError('/new-session may have run. Check the channel.')
+      ok = true
       if (textRevision.current === sentText) setText((t) => (t === content ? '' : t))
       setChoice(channelId, null)
       onResult(result, 'new-session')
     } catch (e) {
       if (sameViewer()) onError(e)
     } finally {
-      sending.current = false
+      handedOver(ok)
     }
   }
   const send = async (way?: Way) => {
@@ -2014,8 +2042,10 @@ export function Composer({
     const files = uploads
     const { body, flags } = quiet(text)
     if (!body.trim() && files.length === 0) return
-    if (target && targetGoing) return setNextWaits(true)
-    if (sending.current) return
+    if (sending.current || (target && targetGoing)) {
+      const same = handing.current === inBox() || (targetGoing && !targetGoing.first && heldTarget?.text === text)
+      return same ? undefined : setPress({ box: inBox(), way })
+    }
     if (checkingPhotos.current && files.some(u => u.library)) return onError('Checking photo access. Try sending again.')
     if (files.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
     // A new thread on a picked model starts with it, as /new-session; never a message and a switch after.
@@ -2044,7 +2074,8 @@ export function Composer({
       void result.answer.then((posted) => { if (going.delivery === 'fork') followFork(channelId, posted.id) }, () => {})
       return
     }
-    sending.current = true
+    handOver()
+    let ok = false
     try {
       // Photos ticked in the library go up now, and the message goes when they are all there; so
       // does a file waiting for the connection to come back.
@@ -2070,7 +2101,7 @@ export function Composer({
       try {
         if (!targetCurrent()) return
         // The words and files of a failed send, untouched since they came back: sending them is its Retry.
-        if (heldTarget && heldTarget.revision === sentText && heldTarget.text === content && heldTarget.files.length === files.length && files.every(u => heldTarget.files.some(f => sameUpload(f, u)))) return void await goTarget(heldTarget, sentText, false)
+        if (heldTarget && heldTarget.revision === sentText && heldTarget.text === content && heldTarget.files.length === files.length && files.every(u => heldTarget.files.some(f => sameUpload(f, u)))) return void (ok = await goTarget(heldTarget, sentText, false))
         if (heldTarget) throw new Error('Retry or discard the earlier message first.')
         const saved = await Promise.all(files.map(async (file, i) => {
           const a = attachments[i]!
@@ -2093,9 +2124,11 @@ export function Composer({
         // Kept: it leaves the box, as every message does at Send. One that fails comes back to it,
         // unless something newer is there.
         clear()
+        handing.current = undefined
         if (readDraft(draftKey) === content) writeDraft(draftKey, '')
         if (files.length) draftFiles.remove(draftKey, files.map(u => u.key))
-        if (await goTarget(d, -1, true) || !targetCurrent()) return
+        ok = await goTarget(d, -1, true)
+        if (ok || !targetCurrent()) return
         if (textarea.current?.value || readDraft(draftKey) || draftFiles.list(draftKey).length) return
         writeDraft(draftKey, content)
         setText(content)
@@ -2105,7 +2138,7 @@ export function Composer({
         if (targetCurrent()) onError(e)
       }
     } finally {
-      sending.current = false
+      handedOver(ok)
       setPosting(null)
     }
   }
@@ -2266,7 +2299,7 @@ export function Composer({
         )}
         {guard && <SecretGuard key={guard.nonce} text={guard.text} spans={guard.spans} channelId={channelId} onSend={guard.resend} onCancel={() => setGuard(null)} />}
         {!pausedForm && slash.header}
-        {nextWaits && <div className="footer-line" data-row-action="" role="status"><span>The last message is still being answered. Send this one after it.</span></div>}
+        {press?.late && <div className="footer-line" data-row-action="" role="status"><span>Sends after the message above</span></div>}
         {named && (
           <div className="footer-line" data-row-action="" role="status">
             <span>{named.why === 'loading' ? `Commands are loading. /${named.name} runs when they come.` : `No command is called /${named.name} here. Send again to post it as a message.`}</span>
