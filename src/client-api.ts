@@ -849,6 +849,7 @@ export class ClientApi {
       this.tips.keepOnly(new Set(everyChannel.flatMap((c) => c.lastMessageId ?? [])))
     }
     const read = await this.hub.store.readState(v.userId)
+    const links = this.hub.sessions.links.counts()
     const withPerms = (c: (typeof channels)[number]) => ({ ...channelToAPI(c), permission_overwrites: overwrites.get(c.id) ?? [], permissions: String(view.channels.get(c.id) ?? 0n) })
     const machines = await this.hub.sessions.machines()
     const categoryMachines = new Set(channels.filter((c) => c.type === ChannelType.GuildCategory).map((c) => this.hub.sessions.machineOf(c.name ?? '', c.guildId)?.toLowerCase()))
@@ -896,8 +897,9 @@ export class ClientApi {
         ? { channel_id: general.channelId, machine: general.machine } : null,
       read: Object.fromEntries(Object.entries(read).filter(([id]) => visible.has(id))),
       mentions: await this.hub.search.mentionCounts(v.userId, read, visible),
-      links: Object.fromEntries(Object.entries(await this.hub.sessions.links.counts()).filter(([id]) => visible.has(id))),
-      sessionThreads: (await this.hub.sessions.links.whenReady(), Object.fromEntries(Object.entries(this.hub.sessions.links.sessionThreads()).filter(([, thread]) => visible.has(thread)))),
+      // Absent for the seconds after a start in which they are not known yet: SESSION_LINKS follows.
+      ...(links && { links: Object.fromEntries(Object.entries(links).filter(([id]) => visible.has(id))) }),
+      sessionThreads: Object.fromEntries(Object.entries(await this.hub.sessions.links.sessionThreads()).filter(([, thread]) => visible.has(thread))),
       favourites: (await this.hub.store.favourites(v.userId)).filter((id) => visible.has(id)),
       closed_dms: Object.fromEntries(Object.entries(await this.hub.store.closedDms(v.userId)).filter(([id]) => visible.has(id))),
       // Threads this person left (hidden from their sidebar until they join again).

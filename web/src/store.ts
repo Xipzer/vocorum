@@ -855,7 +855,8 @@ class Store {
         state.inbox_alerts = current.inbox_alerts
       }
       this.acceptedStateRead = asked
-      this.set({ state, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? {}, output: state.output ?? {} })
+      // A hub that has just started leaves the links out and sends them when it knows them.
+      this.set({ state, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? (switched ? {} : this.data.links), output: state.output ?? {} })
       if (handoff) for (const reset of this.viewerCaches) reset()
       // The chats this device kept for this person on this hub (message-cache.ts): its bot is the hub's own.
       void openMessages(`${state.bot.id}:${state.me.id}`)

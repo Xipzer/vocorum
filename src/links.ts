@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { NoThread, readAside } from 'discord-digital-twin/src/aside'
 import { THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
 import { plainText } from './sessions.ts'
@@ -52,6 +53,10 @@ function kimakiDatabases(root: string): string[] {
   return dirs.flatMap((dir) => ['kimaki.db', 'discord-sessions.db'].map((f) => path.join(dir, f))).filter((f) => fs.existsSync(f))
 }
 
+// Every message that can hold a reference, in pages.
+const NAMING = `SELECT id, channelId, content, embeds, timestamp FROM Message WHERE id > ? AND (content LIKE '%ses!_%' ESCAPE '!' OR content LIKE '%/channels/%' OR content LIKE '%<#%'
+  OR content LIKE '%--thread%' OR content LIKE '%kimaki session%' OR embeds LIKE '%parentSessionId%') ORDER BY id LIMIT 1000`
+
 type Row = { from: string; to: string; parent: boolean; messageId: string; at: string }
 
 export class Links {
@@ -60,6 +65,10 @@ export class Links {
   private threads = new Set<string>()
   private refresh: NodeJS.Timeout | null = null
   private ready: Promise<void> | null = null
+  // Kimaki's list has been read: soon after the start, long before every message has.
+  private named: Promise<void> | null = null
+  private scanned = false
+  private scanning: Promise<void> | null = null
   // Sessions named in a message that no Kimaki here knows, for the next look; and those a look did
   // not find: they run on other machines, and the refresh below finds one that comes later.
   private unknown = new Set<string>()
@@ -80,11 +89,10 @@ export class Links {
     if (this.notify) return
     this.notify = setTimeout(() => {
       this.notify = null
-      void this.counts().then((counts) => {
-        const key = JSON.stringify(counts)
-        if (key !== this.lastCounts) this.emit(counts)
-        this.lastCounts = key
-      })
+      const counts = this.counts()
+      const key = JSON.stringify(counts)
+      if (counts && key !== this.lastCounts) this.emit(counts)
+      this.lastCounts = key
     }, 300)
     this.notify.unref()
   }
@@ -94,7 +102,8 @@ export class Links {
   }
 
   start() {
-    this.ready = this.load().catch(() => {})
+    this.named = this.loadNames().catch(() => {})
+    this.ready = this.named.then(() => this.reindex()).catch(() => {})
     this.refresh = setInterval(() => void this.loadSessions().catch(() => {}), 60_000)
     this.refresh.unref()
     return this.ready
@@ -110,8 +119,10 @@ export class Links {
   private kimakiLinks: Array<{ from: string; to: string; toThread?: string; at: string }> = []
 
   // One look at a time, so that an earlier one never replaces what a later one found.
-  private loadSessions() {
-    return (this.looking = this.looking.catch(() => {}).then(() => this.look()))
+  private async loadSessions() {
+    const look = this.looking.then(() => this.look())
+    this.looking = look.then(() => {}, () => {})
+    if ((await look) || !this.scanned) await this.reindex()
   }
 
   // A session Kimaki only just started is not in its database yet. One look for all that are
@@ -156,13 +167,12 @@ export class Links {
     this.sessionThread = map
     this.kimakiLinks = pairs
     for (const id of sought) if (!map.has(id)) this.elsewhere.add(id)
-    if (changed) await this.reindex()
+    return changed
   }
 
-  private async load() {
+  private async loadNames() {
     this.threads = new Set((await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, type: { in: [...THREAD_TYPES] } }, select: { id: true } })).map((c) => c.id))
-    await this.loadSessions()
-    await this.reindex()
+    await this.look()
   }
 
   // Messages with references: only the references are kept (from the text and
@@ -170,25 +180,7 @@ export class Links {
   private candidates = new Map<string, Candidate>()
 
   private async reindex() {
-    if (!this.candidates.size) {
-      // In pages: a large history must not be held in memory at once.
-      for (let cursor: string | undefined; ; ) {
-        const rows = await this.prisma.message.findMany({
-          where: { ...(cursor && { id: { gt: cursor } }), OR: [{ content: { contains: 'ses_' } }, { content: { contains: '/channels/' } }, { content: { contains: '<#' } }, { content: { contains: '--thread' } }, { content: { contains: 'kimaki session' } }, { embeds: { contains: 'parentSessionId' } }] },
-          select: { id: true, channelId: true, content: true, embeds: true, timestamp: true },
-          orderBy: { id: 'asc' },
-          take: 1000,
-        })
-        for (const r of rows) {
-          const candidate = { channelId: r.channelId, text: extractRefs(r.content, '[]'), embeds: extractRefs('', r.embeds), at: r.timestamp.toISOString() }
-          if (candidate.text.length || candidate.embeds.length) this.candidates.set(r.id, candidate)
-        }
-        if (rows.length < 1000) break
-        cursor = rows.at(-1)!.id
-        // Hundreds of thousands of messages: people's requests go in between the pages.
-        await new Promise((resolve) => setImmediate(resolve))
-      }
-    }
+    if (!this.scanned) await (this.scanning ??= this.scan().finally(() => (this.scanning = null)))
     this.byMessage.clear()
     for (const [id, m] of this.candidates) this.index(id, m)
     // Kimaki's own links ride along under a synthetic key: no message to jump to.
@@ -200,6 +192,31 @@ export class Links {
     }
     if (rows.length) this.byMessage.set('kimaki:session_links', rows)
     this.changed()
+  }
+
+  private async scan() {
+    for (let after = ''; ; ) {
+      const rows = await this.naming(after)
+      for (const r of rows) {
+        const candidate = { channelId: r.channelId, text: extractRefs(r.content, '[]'), embeds: extractRefs('', r.embeds), at: when(r.timestamp) }
+        // One that was seen meanwhile (observe) is newer than what this page read.
+        if ((candidate.text.length || candidate.embeds.length) && !this.candidates.has(r.id)) this.candidates.set(r.id, candidate)
+      }
+      if (rows.length < 1000) break
+      after = rows.at(-1)!.id
+    }
+    this.scanned = true
+  }
+
+  // It reads all there is, so it does so on the second thread, where nobody waits for it.
+  private async naming(after: string) {
+    type Named = { id: string; channelId: string; content: string; embeds: string; timestamp: string }
+    try {
+      return (await readAside(this.hub.options.paths.twinDb, NAMING, [after])) as Named[]
+    } catch (error) {
+      if (!(error instanceof NoThread)) throw error
+      return this.prisma.$queryRawUnsafe<Named[]>(NAMING, after)
+    }
   }
 
   private index(messageId: string, m: Candidate) {
@@ -218,7 +235,8 @@ export class Links {
   }
 
   // Every Kimaki session whose thread is on this hub, for session-ID chips.
-  sessionThreads(): Record<string, string> {
+  async sessionThreads(): Promise<Record<string, string>> {
+    await this.named
     return Object.fromEntries([...this.sessionThread].filter(([, thread]) => this.threads.has(thread)))
   }
 
@@ -286,9 +304,10 @@ export class Links {
     }
   }
 
-  // Every thread's link count, for the sidebar.
-  async counts(): Promise<Record<string, number>> {
-    await this.ready
+  // Every thread's link count, for the sidebar. Null until every message was read after a start: the
+  // app keeps what it has and is told then (changed), so its first page does not wait seconds for it.
+  counts(): Record<string, number> | null {
+    if (!this.scanned) return null
     const pairs = new Set<string>()
     for (const rows of this.byMessage.values()) for (const r of rows) pairs.add(r.from < r.to ? `${r.from}:${r.to}` : `${r.to}:${r.from}`)
     const counts: Record<string, number> = {}
