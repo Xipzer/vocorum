@@ -126,7 +126,8 @@ export function Select(props: SelectProps) {
   const control = useId()
   const { c } = props
   const options: Option[] = c['options'] ?? []
-  const page = JSON.stringify([c['custom_id'], c['placeholder'], c['min_values'], c['max_values'], c['disabled'], options.map(o => [o.value, o.default])])
+  // An edit that gives a value another label is another list: what was picked, or is on its way, belongs to the old one.
+  const page = JSON.stringify([c['custom_id'], c['placeholder'], c['min_values'], c['max_values'], c['disabled'], options.map(o => [o.value, o.label, o.default])])
   return <SelectPage key={page} {...props} control={control} />
 }
 
