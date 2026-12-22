@@ -46,7 +46,8 @@ const kit = `(() => {
       el.dispatchEvent(new Event('input', { bubbles: true }))
       return true
     },
-    enter() { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })) },
+    // Down and up: with the key still down, the page takes the next press on a menu for that key's (own-press.ts).
+    enter() { const on = document.activeElement; for (const type of ['keydown', 'keyup']) on.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', bubbles: true })) },
     says: (source) => new RegExp(source, 'm').test(document.body.innerText),
   }
 })()`
