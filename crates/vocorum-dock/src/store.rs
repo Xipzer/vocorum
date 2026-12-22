@@ -196,13 +196,17 @@ impl DockProvider {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// An undocked dock leaves nothing behind: its messages and its outbox go.
+    /// An undocked dock's groups and outbox go. Its messages stay until their person deletes them (`forget_history`).
     pub(crate) fn forget_dock(&self, dock: &str) -> Result<(), StoreError> {
         for key in [dock.to_string(), format!("{dock}#repair")] {
             self.db.execute("DELETE FROM dock_groups WHERE dock = ?1", [&key])?;
         }
-        self.db.execute("DELETE FROM dock_messages WHERE dock = ?1", [dock])?;
         self.db.execute("DELETE FROM dock_outbox WHERE dock = ?1", [dock])?;
+        Ok(())
+    }
+
+    pub(crate) fn forget_history(&self, dock: &str) -> Result<(), StoreError> {
+        self.db.execute("DELETE FROM dock_messages WHERE dock = ?1", [dock])?;
         Ok(())
     }
 

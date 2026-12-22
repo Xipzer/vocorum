@@ -1108,3 +1108,164 @@ fn an_entry_overtaken_by_a_change_is_asked_for_again_and_removal_goes_through_my
     let me = &a1.me;
     assert_eq!(a1.group.as_mut().unwrap().remove_own_devices(me, &a1.trust, &[a2.me.id().to_string()]).unwrap_err(), DockError::Refused("remove it from my own devices first"));
 }
+
+/// A third device of alice's, taken into her self group by the laptop; the phone takes the change.
+fn with_tablet(alice: &Person, bob: &Person, a1: &mut Device, a2: &mut Device, own1: &mut DockGroup, own2: &mut DockGroup) -> (Device, DockGroup) {
+    let mut a3 = Device::new(alice, alice, bob);
+    let v = own_verified(OWN, a3.me.signature_key(), alice);
+    a1.trust.pin_own_verified(&a1.me, &v).unwrap();
+    let epoch = own1.epoch();
+    let out = own1.add_own_device(&a1.me, &a1.trust, &v, &a3.me.key_package()).unwrap();
+    let conf = Confirmation { dock: OWN.into(), ..alice.confirm(&out, 0, epoch) };
+    own1.merge_pending(&a1.me, &mut a1.trust).unwrap();
+    assert!(matches!(own2.receive(&a2.me, &mut a2.trust, &frame(&out.commit).unwrap(), Some(&conf)).unwrap(), Event::Commit { .. }));
+    let own3 = DockGroup::join(&a3.me, &mut a3.trust, OWN, &out.welcome.unwrap(), JoinAs::OwnFirst { verified: &own_verified(OWN, a1.me.signature_key(), alice) }).unwrap();
+    (a3, own3)
+}
+
+/// The phone comes into the dock with bob, by its entry.
+fn phone_in_the_dock(alice: &Person, a1: &mut Device, a2: &mut Device, b1: &mut Device) {
+    told(a2, a1);
+    let epoch = a1.g().epoch();
+    let out = a1.group.as_mut().unwrap().add_own_devices(&a1.me, &a1.trust, &[a2.me.key_package()]).unwrap();
+    let conf = alice.confirm(&out, 0, epoch);
+    b1.receive(&frame(&out.commit).unwrap(), Some(&conf));
+    a1.merge();
+    a2.group = Some(DockGroup::join(&a2.me, &mut a2.trust, DOCK, &out.welcome.unwrap(), JoinAs::Added).unwrap());
+}
+
+#[test]
+fn a_device_added_to_my_self_group_later_misses_nothing_from_before_it_came() {
+    let (alice, bob, mut a1, _b1, mut a2, mut own1, mut own2) = with_phone();
+    let entry = a1.group.as_ref().unwrap().entry(&a1.trust, "Bob");
+    for _ in 0..3 {
+        let sealed = own1.send_entry(&a1.me, &entry).unwrap();
+        own2.receive(&a2.me, &mut a2.trust, &sealed, None).unwrap();
+    }
+    let (mut a3, mut own3) = with_tablet(&alice, &bob, &mut a1, &mut a2, &mut own1, &mut own2);
+    let sealed = own1.send_entry(&a1.me, &entry).unwrap();
+    assert!(matches!(own3.receive(&a3.me, &mut a3.trust, &sealed, None).unwrap(), Event::Entry { kept: true, .. }));
+    assert!(own3.missing().is_empty(), "asks again for what it cannot read: {:?}", own3.missing());
+}
+
+#[test]
+fn a_welcome_that_came_before_its_entry_joins_once_the_entry_is_here() {
+    let (_alice, _bob, mut a1, _b1, mut a2, _own1, _own2) = with_phone();
+    let entry = a1.group.as_ref().unwrap().entry(&a1.trust, "Bob");
+    let out = a1.group.as_mut().unwrap().add_own_devices(&a1.me, &a1.trust, &[a2.me.key_package()]).unwrap();
+    let welcome = out.welcome.unwrap();
+    assert!(DockGroup::join(&a2.me, &mut a2.trust, DOCK, &welcome, JoinAs::Added).is_err());
+    a2.me.provider.set_meta(&entry_key(DOCK), &serde_json::to_vec(&Held { from: a1.me.id().into(), entry }).unwrap()).unwrap();
+    assert!(DockGroup::join(&a2.me, &mut a2.trust, DOCK, &welcome, JoinAs::Added).is_ok());
+}
+
+#[test]
+fn who_a_repair_of_my_self_group_leaves_out_is_removed_on_every_device_of_mine_also_the_maker() {
+    let (alice, bob, mut a1, _b1, mut a2, mut own1, mut own2) = with_phone();
+    let (a3, _own3) = with_tablet(&alice, &bob, &mut a1, &mut a2, &mut own1, &mut own2);
+    let (mut next, out) = DockGroup::make_repair(&a1.me, &a1.trust, &own1, &[a2.me.key_package()]).unwrap();
+    let conf = Confirmation { dock: OWN.into(), ..alice.confirm(&out, 1, 0) };
+    DockGroup::join(&a2.me, &mut a2.trust, OWN, out.welcome.as_ref().unwrap(), JoinAs::Repair { previous: &own2, confirmation: &conf }).unwrap();
+    assert!(a2.trust.tombstones.contains(a3.me.id()));
+    assert!(!a1.trust.tombstones.contains(a3.me.id()), "not before the hub took it");
+    next.repair_taken(&a1.me, &mut a1.trust).unwrap();
+    assert!(a1.trust.tombstones.contains(a3.me.id()), "the device that made the repair goes on trusting it");
+    assert!(!a1.trust.tombstones.contains(a2.me.id()));
+}
+
+#[test]
+fn nothing_is_sent_to_a_dock_while_a_device_i_removed_is_still_in_it() {
+    let (alice, _bob, mut a1, mut b1, mut a2, mut own1, _own2) = with_phone();
+    phone_in_the_dock(&alice, &mut a1, &mut a2, &mut b1);
+    let phone = a2.me.id().to_string();
+    own1.remove_own_devices(&a1.me, &a1.trust, &[phone.clone()]).unwrap();
+    own1.merge_pending(&a1.me, &mut a1.trust).unwrap();
+    // My own devices know it is gone; the dock does not yet, so the phone could still read this.
+    assert_eq!(a1.group.as_mut().unwrap().send(&a1.me, "s1", "secret").err(), Some(DockError::Refused("a device of mine that was removed is still in this dock")));
+    a1.group.as_mut().unwrap().remove_own_devices(&a1.me, &a1.trust, &[phone]).unwrap();
+    a1.merge();
+    assert!(a1.group.as_mut().unwrap().send(&a1.me, "s1", "secret").is_ok());
+}
+
+#[test]
+fn undocking_one_friend_keeps_what_a_contest_in_another_dock_needs() {
+    let (alice, bob, mut a1, mut b1) = docked();
+    let (_c1, _with_carol) = alice_and_carol(&mut a1, &alice, &bob);
+    let mut b2 = Device::new(&bob, &alice, &bob);
+    b1.knows("bob", &b2);
+    b2.knows("alice", &a1);
+    b2.knows("bob", &b1);
+    told(&b2, &b1);
+    let out = b1.group.as_mut().unwrap().add_own_devices(&b1.me, &b1.trust, &[b2.me.key_package()]).unwrap();
+    let conf = bob.confirm(&out, 0, 1);
+    a1.receive(&frame(&out.commit).unwrap(), Some(&conf));
+    b1.merge();
+    b2.group = Some(DockGroup::join(&b2.me, &mut b2.trust, DOCK, &out.welcome.unwrap(), JoinAs::Added).unwrap());
+    // bob's two devices throw each other out; the hub took b1's.
+    let mine = b2.group.as_mut().unwrap().remove_own_devices(&b2.me, &b2.trust, &[b1.me.id().to_string()]).unwrap();
+    let mine_conf = bob.confirm(&mine, 0, 2);
+    let theirs = b1.group.as_mut().unwrap().remove_own_devices(&b1.me, &b1.trust, &[b2.me.id().to_string()]).unwrap();
+    let conf = bob.confirm(&theirs, 0, 2);
+    assert!(matches!(a1.receive(&frame(&theirs.commit).unwrap(), Some(&conf)), Event::Commit { .. }));
+    // alice undocks carol, which has nothing to do with bob. Then b2's contest comes.
+    undock(&a1.me, &mut a1.trust, "dock-2").unwrap();
+    assert!(!a1.trust.hub_keys.contains_key("carol"));
+    let entry = a1.group.as_ref().unwrap().entry(&a1.trust, "Bob");
+    assert!(entry.tombstones.contains(b2.me.id()), "a new device of mine is not told that bob removed it");
+    assert!(Contest::make(&b2.me, mine_conf).apply(&a1.me, &mut a1.trust).unwrap(), "the contest no longer holds");
+}
+
+#[test]
+fn a_device_thrown_out_of_my_self_group_can_still_contest_in_the_docks() {
+    let (alice, _bob, mut a1, mut b1, mut a2, mut own1, mut own2) = with_phone();
+    phone_in_the_dock(&alice, &mut a1, &mut a2, &mut b1);
+    // The stolen phone was first: it removes the laptop from my own devices, then from the dock.
+    let laptop = a1.me.id().to_string();
+    let phone = a2.me.id().to_string();
+    let out = own2.remove_own_devices(&a2.me, &a2.trust, &[laptop.clone()]).unwrap();
+    let conf = Confirmation { dock: OWN.into(), ..alice.confirm(&out, 0, 1) };
+    own2.merge_pending(&a2.me, &mut a2.trust).unwrap();
+    let theirs = a2.group.as_mut().unwrap().remove_own_devices(&a2.me, &a2.trust, &[laptop]).unwrap();
+    let their_conf = alice.confirm(&theirs, 0, 2);
+    // The laptop removes the phone in the same moment, in both; its own group tells it that it is out.
+    own1.remove_own_devices(&a1.me, &a1.trust, &[phone.clone()]).unwrap();
+    let before = a1.group.as_mut().unwrap().remove_own_devices(&a1.me, &a1.trust, &[phone.clone()]);
+    assert!(before.is_ok(), "made in my own group first, not taken yet: {before:?}");
+    a1.group.as_mut().unwrap().drop_pending(&a1.me).unwrap();
+    own1.drop_pending(&a1.me).unwrap();
+    own1.receive(&a1.me, &mut a1.trust, &frame(&out.commit).unwrap(), Some(&conf)).unwrap();
+    let mine = a1.group.as_mut().unwrap().remove_own_devices(&a1.me, &a1.trust, &[phone]);
+    let mine = mine.expect("a device that is out of my own group itself");
+    let my_conf = alice.confirm(&mine, 0, 2);
+    assert!(matches!(b1.receive(&frame(&theirs.commit).unwrap(), Some(&their_conf)), Event::Commit { .. }));
+    assert!(Contest::make(&a1.me, my_conf).apply(&b1.me, &mut b1.trust).unwrap());
+}
+
+#[test]
+fn into_my_self_group_only_from_my_own_hub_and_only_one() {
+    let (alice, bob, mut a1, _b1, mut a2, _own1, _own2) = with_phone();
+    let other = "self-other";
+    let mut a4 = Device::new(&alice, &alice, &bob);
+    let mut own4 = DockGroup::create(&a1.me, other, 0).unwrap();
+    let mut welcome = |d: &Device| {
+        let v = own_verified(other, d.me.signature_key(), &alice);
+        a1.trust.pin_own_verified(&a1.me, &v).unwrap();
+        let out = own4.add_own_device(&a1.me, &a1.trust, &v, &d.me.key_package()).unwrap();
+        own4.drop_pending(&a1.me).unwrap();
+        out.welcome.unwrap()
+    };
+    let (for_a4, for_a2) = (welcome(&a4), welcome(&a2));
+    assert_eq!(DockGroup::join(&a4.me, &mut a4.trust, other, &for_a4, JoinAs::OwnFirst { verified: &own_verified(other, a1.me.signature_key(), &bob) }).err(), Some(DockError::Refused("names another hub")));
+    assert_eq!(DockGroup::join(&a2.me, &mut a2.trust, other, &for_a2, JoinAs::OwnFirst { verified: &own_verified(other, a1.me.signature_key(), &alice) }).err(), Some(DockError::Refused("already with my own devices")));
+}
+
+#[test]
+fn undocking_keeps_what_was_read_until_its_person_deletes_it() {
+    let (_, _, mut a1, mut b1) = docked();
+    let m = b1.send("remember this");
+    text(a1.receive(&m, None));
+    undock(&a1.me, &mut a1.trust, DOCK).unwrap();
+    assert!(a1.me.provider.has_message(DOCK, "id-remember this").unwrap());
+    delete_history(&a1.me, DOCK).unwrap();
+    assert!(!a1.me.provider.has_message(DOCK, "id-remember this").unwrap());
+}

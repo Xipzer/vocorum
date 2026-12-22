@@ -228,16 +228,20 @@ impl Trust {
 
     /// Pins a device of my own after the safety code for my own devices (3.3): it must name my own hub's key.
     pub fn pin_own_verified(&mut self, me: &Identity, verified: &Verified) -> Result<DeviceId, DockError> {
+        let key = self.own_key(me, verified)?;
+        self.pin(&self.mine(me)?, &key)
+    }
+
+    /// The key a safety code for my own devices covered, if the device names my own hub's key.
+    fn own_key(&self, me: &Identity, verified: &Verified) -> Result<Vec<u8>, DockError> {
         if !is_own(&verified.dock) {
             return Err(DockError::Refused("not a safety code for my own devices"));
         }
-        let person = self.mine(me)?;
-        let mine = self.hub_keys.get(&person).and_then(|k| Ed25519PublicKey::from_base64(k).ok()).ok_or(DockError::Refused("no hub key of mine"))?;
+        let mine = self.hub_keys.get(&self.mine(me)?).and_then(|k| Ed25519PublicKey::from_base64(k).ok()).ok_or(DockError::Refused("no hub key of mine"))?;
         if Ed25519PublicKey::from_base64(&verified.peer.hub_key).ok() != Some(mine) {
             return Err(DockError::Refused("names another hub"));
         }
-        let key = B64.decode(&verified.peer.mls_key).map_err(|_| DockError::Malformed)?;
-        self.pin(&person, &key)
+        B64.decode(&verified.peer.mls_key).map_err(|_| DockError::Malformed)
     }
 
     fn mine(&self, me: &Identity) -> Result<String, DockError> {
@@ -688,9 +692,17 @@ impl DockGroup {
 
     /// Remove devices of my own person.
     fn remove_own_devices_inner(&mut self, me: &Identity, trust: &Trust, devices: &[DeviceId]) -> Result<Outgoing, DockError> {
-        // The self group first, then the docks: cut off half-way, the removed device gets no more entries.
-        if !is_own(&self.dock) && own_members(me)?.iter().any(|id| devices.contains(id)) {
-            return Err(DockError::Refused("remove it from my own devices first"));
+        // The self group first, then the docks: cut off half-way, the removed device gets no more entries. Made there
+        // is enough, and a device that is out of that group itself, or whose group a contest stopped, still removes
+        // here: without such a removal it could not contest in the dock (6.3).
+        if !is_own(&self.dock) {
+            if let Some(own) = own_group(me)? {
+                let leaving = own.pending.iter().filter(|(action, _)| action == "remove").flat_map(|(_, ids)| ids);
+                let staying: BTreeSet<DeviceId> = own.members().into_iter().filter(|id| !leaving.clone().any(|l| l == id)).collect();
+                if !trust.stopped.contains(&own.dock) && devices.iter().any(|id| staying.contains(id)) {
+                    return Err(DockError::Refused("remove it from my own devices first"));
+                }
+            }
         }
         let me_person = &trust.pins.get(me.id()).ok_or(DockError::Refused("this device is not pinned"))?.person;
         let mut leaves = vec![];
@@ -764,6 +776,7 @@ impl DockGroup {
             JoinAs::First { .. } | JoinAs::Added if is_own(dock) => return Err(DockError::Refused("into my own devices only by the safety code")),
             JoinAs::OwnFirst { .. } if !is_own(dock) => return Err(DockError::Refused("not a group of my own devices")),
             JoinAs::First { verified } | JoinAs::OwnFirst { verified } if verified.dock != dock => return Err(DockError::Refused("the safety code was for another dock")),
+            JoinAs::OwnFirst { .. } if own_group(me)?.is_some() => return Err(DockError::Refused("already with my own devices")),
             JoinAs::Repair { previous, confirmation } => {
                 let hash = hash_b64url(welcome_bytes);
                 let signed = trust.hub_keys.values().any(|key| confirmation.signed_by(key));
@@ -854,8 +867,7 @@ impl DockGroup {
         let mut left_out: Vec<DeviceId> = vec![];
         match how {
             JoinAs::OwnFirst { verified } => {
-                let key = B64.decode(&verified.peer.mls_key).map_err(|_| DockError::Refused("not the device the safety code covered"))?;
-                if sender.signature_key().as_slice() != key.as_slice() {
+                if sender.signature_key().as_slice() != trust.own_key(me, verified)?.as_slice() {
                     return Err(DockError::Refused("not the device the safety code covered"));
                 }
             }
@@ -908,7 +920,7 @@ impl DockGroup {
             }
         }
         let is_repair = matches!(how, JoinAs::Repair { .. });
-        let late = matches!(how, JoinAs::Added);
+        let late = matches!(how, JoinAs::Added | JoinAs::OwnFirst { .. });
         let group = staged.into_group(&me.provider).map_err(mls)?;
         for (person, key) in &pin_now {
             trust.pin(person, key)?;
@@ -973,6 +985,14 @@ impl DockGroup {
         me.provider.atomic(|| {
             me.provider.delete_group_state(&self.key())?;
             self.candidate = false;
+            // In my own devices, whom my repair left out is removed, as on the devices that join it.
+            if is_own(&self.dock) {
+                let members = self.members();
+                for id in Self::load(me, &self.dock)?.map(|g| g.members()).unwrap_or_default().into_iter().filter(|id| !members.contains(id)) {
+                    trust.removed_by.insert(id.clone(), me.id().into());
+                    trust.tombstones.insert(id);
+                }
+            }
             if let Some(hash) = self.pending_hash.take() {
                 self.record(-1, hash);
             }
@@ -1187,6 +1207,17 @@ impl DockGroup {
         if Trust::load(me)?.stopped.contains(&self.dock) { Err(STOPPED) } else { Ok(()) }
     }
 
+    /// Nothing goes out while a device that was removed from my own devices is still in this dock: it could read it
+    /// until the dock's own removal is taken (6.1, 6.2).
+    fn may_send(&self, me: &Identity) -> Result<(), DockError> {
+        self.not_stopped(me)?;
+        let removed = Trust::load(me)?.tombstones;
+        if self.members().iter().any(|id| removed.contains(id)) {
+            return Err(DockError::Refused("a device of mine that was removed is still in this dock"));
+        }
+        Ok(())
+    }
+
     /// A new group with this device alone in it.
     pub fn create(me: &Identity, dock: &str, repair: u64) -> Result<Self, DockError> {
         me.provider.atomic(|| {
@@ -1251,7 +1282,7 @@ impl DockGroup {
             return Err(DockError::Refused("entries go in my own group, with no change of mine waiting"));
         }
         me.provider.atomic(|| {
-            self.not_stopped(me)?;
+            self.may_send(me)?;
             me.provider.bump_turn()?;
             self.sent += 1;
             let payload = seal_payload(self.sent, self.before, "", "", &[], Some(entry))?;
@@ -1338,7 +1369,7 @@ impl DockGroup {
             return Err(DockError::Refused("this id was sent already: send it again from the outbox"));
         }
         me.provider.atomic(|| {
-            self.not_stopped(me)?;
+            self.may_send(me)?;
             me.provider.bump_turn()?;
             let body = self.send_inner(me, id, text)?;
             me.provider.save_message(&self.dock, id, me.id(), self.sent, text, now_ms())?;
@@ -1354,7 +1385,7 @@ impl DockGroup {
             return Err(DockError::Refused("nothing to confirm, or a change of mine waits"));
         }
         me.provider.atomic(|| {
-            self.not_stopped(me)?;
+            self.may_send(me)?;
             me.provider.bump_turn()?;
             self.sent += 1;
             let payload = seal_payload(self.sent, self.before, "", "", ids, None)?;
@@ -1399,22 +1430,26 @@ fn classify<E>(error: ProcessMessageError<E>, theirs: u64, ours: u64) -> Event {
     }
 }
 
-/// Undocking on this device: the group (and a repair of it), its messages and outbox go. The pins of devices of other
-/// people that are in no other dock go too, with their person's hub key once no pin is left, so docking again with a
-/// friend's new hub is not refused as "a device of another person" (Reviewer, 22 Dec). Tombstones stay, and so do my
-/// own person's pins.
-/// The devices in my self group, if this device is in one.
-pub fn own_members(me: &Identity) -> Result<BTreeSet<DeviceId>, DockError> {
-    for key in me.provider.group_keys()? {
-        if is_own(&key) && !key.ends_with("#repair") {
-            if let Some(g) = DockGroup::load(me, &key)? {
-                return Ok(g.members().into_iter().collect());
-            }
+/// My self group, if this device is in one.
+fn own_group(me: &Identity) -> Result<Option<DockGroup>, DockError> {
+    for key in me.provider.group_keys()?.into_iter().filter(|k| is_own(k) && !k.ends_with("#repair")) {
+        if let Some(g) = DockGroup::load(me, &key)?.filter(|g| g.group.is_active()) {
+            return Ok(Some(g));
         }
     }
-    Ok(BTreeSet::new())
+    Ok(None)
 }
 
+/// The devices in my self group, if this device is in one.
+pub fn own_members(me: &Identity) -> Result<BTreeSet<DeviceId>, DockError> {
+    Ok(own_group(me)?.map(|g| g.members().into_iter().collect()).unwrap_or_default())
+}
+
+/// Undocking on this device: the group (and a repair of it) and its outbox go. What was already read stays until this
+/// person deletes it (`delete_history`): the friend can undock too. The pins and the hub key of
+/// people who are in no other dock go too, so docking again with a friend's new hub is not refused as "a device of
+/// another person" (Reviewer, 22 Dec). By person, not by device: a contest needs the pin of a device that was removed,
+/// and an entry its tombstone. Tombstones stay, and so do my own person's pins.
 pub fn undock(me: &Identity, trust: &mut Trust, dock: &str) -> Result<(), DockError> {
     me.provider.atomic(|| {
         for (key, candidate) in [(dock.to_string(), false), (format!("{dock}#repair"), true)] {
@@ -1424,23 +1459,26 @@ pub fn undock(me: &Identity, trust: &mut Trust, dock: &str) -> Result<(), DockEr
             }
         }
         me.provider.forget_dock(dock)?;
-        let mut in_use = BTreeSet::new();
+        let mut people = BTreeSet::from([trust.mine(me)?]);
         for key in me.provider.group_keys()? {
             let (other, candidate) = match key.strip_suffix("#repair") {
                 Some(d) => (d.to_string(), true),
                 None => (key.clone(), false),
             };
             if let Some(g) = DockGroup::load_key(me, &other, &key, candidate)? {
-                in_use.extend(g.members());
+                people.extend(g.members().iter().filter_map(|id| trust.pins.get(id)).map(|p| p.person.clone()));
             }
         }
-        let mine = trust.pins.get(me.id()).map(|p| p.person.clone()).ok_or(DockError::Refused("this device is not pinned"))?;
-        trust.pins.retain(|id, pin| pin.person == mine || in_use.contains(id));
-        let people: BTreeSet<String> = trust.pins.values().map(|p| p.person.clone()).collect();
+        trust.pins.retain(|_, pin| people.contains(&pin.person));
         trust.hub_keys.retain(|person, _| people.contains(person));
         trust.stopped.remove(dock);
         trust.save(me)
     })
+}
+
+/// "Delete our history on my devices", a choice of its own beside undocking.
+pub fn delete_history(me: &Identity, dock: &str) -> Result<(), DockError> {
+    me.provider.atomic(|| Ok(me.provider.forget_history(dock)?))
 }
 
 pub fn b64(bytes: &[u8]) -> String {
