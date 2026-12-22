@@ -230,6 +230,8 @@ async function analyse(blob: Blob): Promise<{ durationSecs: number; waveform: st
 const ending = new Map<string, string>()
 const ended = (nonce: string) => { if (ending.delete(nonce)) turnsMoved() }
 const passed = new Set<string>()
+// Which time the hub is in reach. A try begun before that is no word of the hub's: it fails as the connection comes back.
+let reached = 0
 let reading = false
 takesTurns('note', (channelId) => reading ? ['0'] : !keepsNonces() ? [] : [
   ...[...ending].flatMap(([nonce, chat]) => (chat === channelId ? [nonce] : [])),
@@ -266,6 +268,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
   // Storage kept less of it than was written. An upload the hub already has can still go.
   const cut = given.revision?.size !== undefined && given.revision.size !== given.blob.size
   let d: VoiceDraft = { ...again, key, nonce, wanted: bySelf }
+  const inReach = store.data.online && reached
   const quiet = Boolean(how.quiet)
   // Tried again by itself, it still holds nothing back: a line that swallows it would hold the words at each try.
   if (!quiet) passed.delete(key)
@@ -480,7 +483,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       if (seen.has(key)) return done()
       if (kept === false) return superseded()
       if (!waiting) sendFeedback(nonce, 'error')
-      if (waiting && store.data.online) passed.add(key)
+      if (waiting && store.data.online && inReach === reached) passed.add(key)
       set(key, { ...NONE, draft: d })
       if (!current()) return waiting ? 'waiting' : 'unsent'
       if (!how.via) mark(d)
@@ -657,6 +660,7 @@ if (typeof window !== 'undefined') {
       turnsMoved()
     }
     reading = true
+    reached++
     passed.clear()
     window.setTimeout(known, 2_000) // A device that does not answer holds nothing back.
     const upgrade = state.input_guild_id ? upgradeVoice(state.input_guild_id, state.me.id, inputHub(state)).catch(() => {
