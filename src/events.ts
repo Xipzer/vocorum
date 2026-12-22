@@ -398,13 +398,15 @@ export class ClientEvents {
   // A reconnect can briefly leave two sockets for one app: the newest is the one it reads. A
   // revoked socket can also be closing while it is still in this map. owed: the alert's id, which
   // the app answers for; one that shows the chat, and every one when payload is null, only says that
-  // it is awake. viaApple: these get it from Apple.
-  notifyApps(payload: object | null, only: { userId?: string; deviceId?: string }, quiet: ReadonlySet<string>, owed: string | null = null, viaApple: ReadonlySet<string> = new Set()) {
+  // it is awake. viaApple: these get it from Apple. Its session is looked up here, with no await
+  // before the frame: one that ended, or is another person's by now, gets nothing.
+  notifyApps(payload: object | null, only: { userId?: string; devices: ReadonlySet<string> }, quiet: ReadonlySet<string>, owed: string | null = null, viaApple: ReadonlySet<string> = new Set()) {
     const notified = new Set<string>()
     const seen = new Set<string>()
     for (const [ws, c] of [...this.sockets].reverse()) {
-      if (c.kind !== 'app' || (only.userId && c.userId !== only.userId) || (only.deviceId && c.deviceId !== only.deviceId)) continue
+      if (c.kind !== 'app' || (only.userId && c.userId !== only.userId) || !only.devices.has(c.deviceId)) continue
       if (ws.readyState !== WebSocket.OPEN || seen.has(c.deviceId) || viaApple.has(c.deviceId)) continue
+      if (!this.hub.store.currentAppSession(c.deviceId, c.userId, this.hub.options.config.ownerUserId, c.session)) continue
       seen.add(c.deviceId)
       if (payload && !quiet.has(c.deviceId)) {
         ws.send(JSON.stringify({ t: 'NOTIFY', d: payload }))

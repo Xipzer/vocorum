@@ -27,11 +27,17 @@ async function notices(levels: Levels, gap: number) {
   const hub = {
     options: { config: { ownerUserId: viewers[0] } }, guildIds: new Set([guild.id]), guilds: [guild],
     boards: { isCarrier: async () => false }, dms: { get: () => null },
-    access: { can: async () => true, listed: async () => true }, presence: { doNotDisturb: () => false },
-    store: { notificationSettings: async (id: string) => settings(levels, id), pushSubscriptions: async () => [], listDevices: async () => [], db: { execute: async () => ({}) } },
+    access: { can: async () => true, listed: async () => true, isCurrent: () => true,
+      view: async () => ({ listed: new Map([[channel.id, 1n]]) }) }, presence: { doNotDisturb: () => false },
+    store: { notificationSettings: async (id: string) => settings(levels, id), notificationSettingsNow: (id: string) => settings(levels, id),
+      currentAppSession: () => true, pushSubscriptions: async () => [], listDevices: async () => viewers.map((id) => ({ id: `local-${id}`, userId: id, kind: 'app', createdAt: Date.now() })), db: { batch: async () => ({}) } }, userOf: (d: { userId: string }) => d.userId,
     twin: { prisma: {
       channel: { findUnique: async () => ({ id: channel.id, name: channel.name, guildId: guild.id, parentId: null }) },
       guildMember: { findMany: async () => members },
+      message: { findUnique: async ({ where }: { where: { id: string } }) => ({
+        channelId: channel.id, authorId: '103', components: '[]', type: 0, flags: 0,
+        content: where.id === '201' ? '<@101> <@102>' : '<@&130>',
+      }) },
     } },
   } as unknown as Hub
   const events = new ClientEvents(hub)
@@ -54,9 +60,11 @@ async function notices(levels: Levels, gap: number) {
   const now = performance.now()
   const clock = vi.spyOn(performance, 'now').mockReturnValue(now)
   try {
-    await delivery['onMessage']({ ...base, id: '201', content: '<@101> <@102>', mentions: viewers.map(id => ({ id })) })
+    delivery['queueMessage']({ ...base, id: '201', content: '<@101> <@102>', mentions: viewers.map(id => ({ id })) })
+    await delivery.flush()
     clock.mockReturnValue(now + gap)
-    await delivery['onMessage']({ ...base, id: '202', content: '<@&130>', mention_roles: ['130'] })
+    delivery['queueMessage']({ ...base, id: '202', content: '<@&130>', mention_roles: ['130'] })
+    await delivery.flush()
   } finally { clock.mockRestore() }
   for (const id of viewers) {
     expect(effectiveSetting(where!.chain, settings(levels, id))).toEqual({ level: levels[id], muted: false })

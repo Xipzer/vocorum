@@ -534,6 +534,14 @@ export class Sessions {
     return sessions
   }
 
+  // An answer may already be in history while its state change is still being
+  // derived. Let the running read and one coalesced follow-up publish first: they
+  // saw everything written before this was asked, also when a third is running by now.
+  async questionSettled(id: string) {
+    for (let i = 0; i < 2; i++) await this.pending.get(id)
+    return true
+  }
+
   // Coalesces bursts (a streaming agent edits its message many times a second):
   // one run at a time per thread, and one more after it if anything arrived meanwhile.
   recompute(channelId: string, { quiet = false } = {}): Promise<void> {

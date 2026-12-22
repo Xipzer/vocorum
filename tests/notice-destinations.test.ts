@@ -10,25 +10,29 @@ vi.mock('../src/push.ts', () => ({ loadVapidKeys: () => ({}), sendPush: adapter,
 function fixture() {
   adapter.mockClear()
   const subscriptions: Array<{ deviceId: string; userId: string; endpoint: string }> = []
+  const listed: Array<{ id: string; userId: string; kind: string; createdAt: number }> = []
   const hub = {
-    options: { config: { ownerUserId: 'one' } }, guilds: [],
-    access: { listed: vi.fn(async () => true) },
-    store: { notificationSettings: async () => ({}), pushSubscriptions: async () => subscriptions, listDevices: async () => [], db: { execute: async () => ({}) },
-      currentSubscription: (s: typeof subscriptions[number]) => subscriptions.includes(s) },
+    options: { config: { ownerUserId: 'one' } }, guilds: [], userOf: (d: typeof listed[number]) => d.userId,
+    access: { listed: vi.fn(async () => true), view: async () => ({ listed: new Map([['101', 1n]]) }), isCurrent: () => true },
+    store: { notificationSettings: async () => ({}), notificationSettingsNow: () => ({}),
+      currentAppSession: () => true, currentSubscription: (s: typeof subscriptions[number]) => subscriptions.includes(s),
+      pushSubscriptions: async () => subscriptions, listDevices: async () => listed, db: { execute: async () => ({}), batch: async () => ({}) } },
   } as unknown as Hub
   const events = new ClientEvents(hub)
   const presence = new Presence(hub)
   vi.spyOn(presence, 'doNotDisturb').mockReturnValue(false)
   Object.assign(hub, { events, presence })
   const delivery = new Notifications(hub, 'unused')
+  vi.spyOn(delivery, 'chain').mockResolvedValue({ chain: ['101'], name: 'synthetic', guildId: null, guildName: null })
   const alerts: string[] = []
   function add(deviceId: string, channelId: string | null, visible: boolean, userId = 'one', kind = 'app') {
     const socket = { readyState: 1, send: (text: string) => { if (JSON.parse(text).t === 'NOTIFY') alerts.push(deviceId) }, close: () => { socket.readyState = 2 } }
     const sockets = events['sockets'] as unknown as Map<object, object>
     sockets.set(socket, {deviceId, channelId, userId, kind, visible})
     if (kind === 'web') subscriptions.push({ deviceId, userId, endpoint: 'https://notify.invalid/' })
+    else listed.push({ id: deviceId, userId, kind, createdAt: Date.now() })
   }
-  const deliver = (id = '900') => delivery.deliver('one', { chain: ['101'], name: 'synthetic', guildId: null, guildName: null }, { kind: 'mention', title: 'Example', body: 'Synthetic', message_id: id })
+  const deliver = (id = '900') => delivery.deliver('one', { chain: ['101'], name: 'synthetic', guildId: null, guildName: null }, { kind: 'mention', title: 'Example', body: 'Synthetic', message_id: id, source: { current: () => true } })
   return {hub, events, alerts, add, deliver, delivery, presence}
 }
 

@@ -34,10 +34,16 @@ const THINKING_TTL_MS = 15 * 60_000
 
 export type PushKind = 'message' | 'mention' | 'needs_you' | 'reminder' | 'security'
 export type PushPayload = { kind: PushKind; title: string; body: string; tag: string; url: string; channel_id: string; guild_id: string | null; message_id: string | null; alert_id?: string }
-// Who an alert is for, and what its words can be made from again (owed-alerts.ts): without that an
-// app that does not answer is not told later. quietly: the chat buzzed a moment ago, so this one is
-// only kept for the apps that are asleep.
-export type PushAudience = { userId?: string; deviceId?: string; unlessReading?: string; reminderExcerpt?: boolean; about?: string; quietly?: boolean }
+// What a notice tells of: whether it still stands, asked just before it is handed over.
+export type NoticeSource = { current: () => boolean; check?: () => Promise<boolean> }
+// Who an alert is for: one device, the readers of a chat, or the person who set a reminder. about:
+// what its words can be made from again (owed-alerts.ts); without it an app that does not answer is
+// not told later.
+type Audience = { about?: string } & (
+  | { deviceId: string; userId?: never; unlessReading?: never }
+  | { userId: string; deviceId?: never; unlessReading: string; source: NoticeSource }
+  | { userId: string; deviceId?: never; unlessReading?: never; reminderExcerpt: boolean; refreshExcerpt?: () => Promise<string | undefined> }
+)
 type Where = NonNullable<Awaited<ReturnType<Notifications['chain']>>>
 type News = { kind: PushKind; title: string; body: string; message_id: string | null }
 
@@ -57,13 +63,62 @@ export function shouldNotify(kind: PushKind, { level, muted }: { level: Notifica
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
 
+// What waits to be told, each under the id of what it tells, as it now is: a change replaces it, and
+// what is gone or settled is told to nobody. A notice dropped for a mere change would never come.
+export class Waiting<T> {
+  private readonly entries = new Map<string, { value: T }>()
+
+  get(id: string) {
+    return this.entries.get(id)?.value
+  }
+
+  ids() {
+    return [...this.entries.keys()]
+  }
+
+  change(id: string, value: T | null) {
+    const entry = this.entries.get(id)
+    if (entry && value !== null) entry.value = value
+    else this.entries.delete(id)
+  }
+
+  clear() {
+    this.entries.clear()
+  }
+
+  // The job for its turn. `current` ends with every change, also while another notice is being sent;
+  // the job then runs again with what is there now, for whoever is not in `told` yet.
+  add(id: string, value: T, tell: (value: T, current: () => boolean, told: Set<string>) => Promise<void>): () => Promise<void> {
+    const entry = { value }
+    const told = new Set<string>()
+    const waits = () => this.entries.get(id) === entry
+    this.entries.set(id, entry)
+    return async () => {
+      try {
+        for (let round = 0; round < 10 && waits(); round++) {
+          const now = entry.value
+          await tell(now, () => waits() && entry.value === now, told)
+          if (entry.value === now) break
+        }
+      } finally {
+        if (waits()) this.entries.delete(id)
+      }
+    }
+  }
+}
+
 export class Notifications {
   readonly keys: VapidKeys
   readonly owed: OwedAlerts
   readonly apple: ApplePush
   private unobserve: (() => void) | null = null
-  // Who waits on the owner, and the newest question each has asked ('' when its bot named none).
-  private waiting = new Map<string, string>()
+  // Who waits on the owner, the newest question each has asked ('' when its bot named none), and
+  // the id its notice has among the questions that wait to be told.
+  private waiting = new Map<string, { asks: string; notice: string }>()
+  private questions = new Waiting<SessionSummary>()
+  private messages = new Waiting<MessageData>()
+  // Messages whose words a reminder is being given just now; an edit takes one out.
+  private excerpts = new Set<{ id: string }>()
   private started = Date.now()
   // Deferred replies ("is thinking…"): they notify once, when the reply lands, and are
   // forgotten when deleted or when their interaction token expires unanswered.
@@ -97,14 +152,17 @@ export class Notifications {
 
   async start() {
     this.started = Date.now()
-    for (const s of this.hub.sessions.list()) if (s.state === 'waiting') this.waiting.set(s.id, s.ask?.messageId ?? '')
+    for (const s of this.hub.sessions.list()) if (s.state === 'waiting') this.asks(s)
     const ttl = this.options.thinkingTtlMs ?? THINKING_TTL_MS
     const think = (id: string, since = Date.now()) => this.thinking.set(id, setTimeout(() => this.thinking.delete(id), since + ttl - Date.now()).unref())
     this.unobserve = this.hub.twin.observeDispatches((event, data) => {
       const message = data as MessageData
+      if (event === 'MESSAGE_UPDATE') this.messageChanged(message.id, message)
+      if (event === 'MESSAGE_DELETE') this.messageChanged(message.id, null)
+      if (event === 'MESSAGE_DELETE_BULK') for (const id of (data as { ids: string[] }).ids) this.messageChanged(id, null)
       if (event === 'MESSAGE_CREATE' && (message.flags ?? 0) & LOADING) think(message.id)
       else if (event === 'MESSAGE_DELETE') this.answered(message.id)
-      else if (event === 'MESSAGE_CREATE' || (event === 'MESSAGE_UPDATE' && !((message.flags ?? 0) & LOADING) && this.answered(message.id))) this.enqueue(() => this.onMessage(message))
+      else if (event === 'MESSAGE_CREATE' || (event === 'MESSAGE_UPDATE' && !((message.flags ?? 0) & LOADING) && this.answered(message.id))) this.queueMessage(message)
     })
     // Deferrals from before this start (a restart) that are stored as still thinking: their answer notifies too.
     const prisma = this.hub.twin.prisma
@@ -120,6 +178,17 @@ export class Notifications {
     this.apple.close()
     for (const timer of this.thinking.values()) clearTimeout(timer)
     this.thinking.clear()
+    this.messages.clear()
+    this.questions.clear()
+    this.excerpts.clear()
+  }
+
+  // An edit, a pin or a thread started from it: its notice still goes out, with the message as it is
+  // now. Only a message that is gone is told to nobody. A question in it follows its session's state.
+  private messageChanged(id: string, now: Partial<MessageData> | null) {
+    for (const excerpt of this.excerpts) if (excerpt.id === id) this.excerpts.delete(excerpt)
+    const waiting = this.messages.get(id)
+    if (waiting) this.messages.change(id, now && { ...waiting, ...now })
   }
 
   // Deferred replies still waiting for their answer (tests).
@@ -144,20 +213,50 @@ export class Notifications {
   hubEvent(event: string, data: unknown) {
     if (event !== 'SESSION_STATE') return
     const summary = data as SessionSummary & { removed?: boolean }
-    const was = this.waiting.get(summary.id)
     if (summary.removed || summary.state !== 'waiting') {
       this.waiting.delete(summary.id)
+      for (const id of this.questions.ids()) if (id.startsWith(`${summary.id}:`)) this.questions.change(id, null)
       return
     }
+    const was = this.waiting.get(summary.id)
     const asks = summary.ask?.messageId ?? ''
     // An earlier question that is open again behind an answered one was told before.
-    const news = was === undefined || (was !== '' && asks !== '' && compareSnowflakes(asks, was) > 0)
-    if (news || was === '') this.waiting.set(summary.id, asks)
-    if (news && !(Date.parse(summary.since) < this.started)) this.enqueue(() => this.onWaiting(summary))
+    if (!was || (was.asks !== '' && asks !== '' && compareSnowflakes(asks, was.asks) > 0)) {
+      const notice = this.asks(summary)
+      if (!(Date.parse(summary.since) < this.started)) this.enqueue(this.questions.add(notice, summary, (s, current, told) => this.onWaiting(s, current, told)))
+      return
+    }
+    if (was.asks === '') was.asks = asks
+    // Still to be told: its words, its buttons or the thread's name came later, and it is told with
+    // them. When an earlier question is the open one, the newest was answered.
+    const asked = this.questions.get(was.notice)
+    const shown = (s: SessionSummary) => JSON.stringify([s.title, s.machine, s.ask?.text, s.ask?.messageId ?? s.lastMessageId])
+    if (asks !== '' && asks !== was.asks) this.questions.change(was.notice, null)
+    else if (asked && shown(asked) !== shown(summary)) this.questions.change(was.notice, summary)
   }
 
+  private asks(summary: SessionSummary) {
+    const asks = summary.ask?.messageId ?? ''
+    const notice = `${summary.id}:${asks}`
+    this.waiting.set(summary.id, { asks, notice })
+    return notice
+  }
+
+  // The newest question follows its session's state (hubEvent). An earlier one, still to be told when
+  // the next was asked, is looked up.
+  private async stillAsked(summary: SessionSummary) {
+    await this.hub.sessions.questionSettled(summary.id)
+    const asks = summary.ask?.messageId
+    return !asks || asks === this.waiting.get(summary.id)?.asks || (await this.hub.sessions.question(summary.id, asks)) !== null
+  }
+
+  private queueMessage(message: MessageData) {
+    this.enqueue(this.messages.add(message.id, message, (m, current, told) => this.onMessage(m, current, told)))
+  }
+
+  // Where it failed, not what it said: an error of a push service can name the device's address.
   private enqueue(job: () => Promise<void>) {
-    this.queue = this.queue.then(job).catch((error) => console.error('[push]', error))
+    this.queue = this.queue.then(job).catch((error: unknown) => console.error('[push] A notice failed', error instanceof Error ? error.stack?.match(/^ +at .+$/gm)?.slice(0, 4).join('\n') : ''))
   }
 
   // thread, channel, category, guild
@@ -198,7 +297,18 @@ export class Notifications {
     return members.filter((m) => (JSON.parse(m.roles) as string[]).some((id) => roleIds.includes(id))).map((m) => m.userId)
   }
 
-  private async onMessage(message: MessageData) {
+  // An edit is in the database before its event arrives, and some changes send none.
+  private async sameMessage(m: MessageData) {
+    const row = await this.hub.twin.prisma.message.findUnique({ where: { id: m.id },
+      select: { channelId: true, authorId: true, content: true, components: true, editedTimestamp: true, flags: true, type: true } })
+    if (!row || row.channelId !== m.channel_id || row.authorId !== m.author?.id || row.type !== (m.type ?? 0) || row.flags & (SUPPRESS_NOTIFICATIONS | LOADING)) return false
+    const edited = row.editedTimestamp?.getTime() ?? null
+    if (edited === (m.edited_timestamp ? Date.parse(m.edited_timestamp) : null) && row.content === (m.content ?? '') && row.components === JSON.stringify(m.components ?? [])) return true
+    this.messageChanged(m.id, { content: row.content, components: JSON.parse(row.components) as unknown[], edited_timestamp: row.editedTimestamp?.toISOString() ?? null })
+    return false
+  }
+
+  private async onMessage(message: MessageData, current: () => boolean, told: Set<string>) {
     // Mirrored from Discord: the Discord app already notified about it.
     if (!message.author || message.origin === 'discord') return
     // @silent (SUPPRESS_NOTIFICATIONS): unread and mention badges only, never a push, like Discord.
@@ -209,8 +319,10 @@ export class Notifications {
     if (!where) return
     const news = await this.news(message, where)
     for (const userId of await this.readers(message.channel_id)) {
-      const n = news(userId)
-      if (n) await this.deliver(userId, where, n)
+      const n = told.has(userId) ? null : news(userId)
+      if (!n) continue
+      const { sent, failed } = await this.deliver(userId, where, { ...n, source: { current, check: () => this.sameMessage(message) } })
+      if (sent + failed) told.add(userId)
     }
   }
 
@@ -232,19 +344,20 @@ export class Notifications {
   }
 
   private question(summary: Pick<SessionSummary, 'title' | 'machine' | 'ask' | 'lastMessageId'>): News {
-    const body = clip((summary.ask?.text ?? 'Waiting for you').replace(/\s+/g, ' ').trim(), 180)
+    const body = clip(hideSpoilers(summary.ask?.text ?? 'Waiting for you').replace(/\s+/g, ' ').trim(), 180)
     return { kind: 'needs_you', title: `Needs you: ${summary.title}${summary.machine ? ` (${summary.machine})` : ''}`, body, message_id: summary.ask?.messageId ?? summary.lastMessageId }
   }
 
   // Whether this person's settings and access let an alert of this kind through, access last.
   private async wanted(userId: string, where: Where, kind: PushKind) {
-    const channelId = where.chain[0]!
-    const setting = effectiveSetting(where.chain, await this.hub.store.notificationSettings(userId))
-    if (!shouldNotify(kind, setting)) return false
-    // A direct message notifies like a mention, as on Discord, unless the person muted it.
-    if (kind === 'mention' && setting.muted && this.hub.dms.get(channelId) !== null) return false
     // Never about a test fixture (fixtures.ts): a rig's typing is nobody's news.
-    return this.hub.access.listed(userId, channelId)
+    return this.lets(userId, where, kind) && (await this.hub.access.listed(userId, where.chain[0]!))
+  }
+
+  private lets(userId: string, where: Where, kind: PushKind) {
+    const setting = effectiveSetting(where.chain, this.hub.store.notificationSettingsNow(userId))
+    // A direct message notifies like a mention, as on Discord, unless the person muted it.
+    return shouldNotify(kind, setting) && !(where.guildId === null && setting.muted)
   }
 
   private payloadOf(where: Where, n: News): PushPayload {
@@ -318,66 +431,115 @@ export class Notifications {
   }
 
   // The owner, and whoever started the thread, if they can see it.
-  private async onWaiting(summary: SessionSummary) {
+  private async onWaiting(summary: SessionSummary, current: () => boolean, told: Set<string>) {
     const where = await this.chain(summary.id)
     if (!where) return
     const thread = await this.hub.twin.prisma.channel.findUnique({ where: { id: summary.id } })
     const starter = thread?.ownerId ? await this.hub.twin.prisma.user.findUnique({ where: { id: thread.ownerId } }) : null
     const people = new Set([this.owner, ...(starter && !starter.bot ? [starter.id] : [])])
     for (const userId of people) {
-      if (!(await this.hub.access.can(userId, summary.id, 0n))) continue
-      await this.deliver(userId, where, this.question(summary))
+      if (told.has(userId) || !(await this.hub.access.can(userId, summary.id, 0n))) continue
+      const { sent, failed } = await this.deliver(userId, where, { ...this.question(summary), source: { current, check: () => this.stillAsked(summary) } })
+      if (sent + failed) told.add(userId)
     }
   }
 
   // One notice per eligible device, subject to the person's settings.
-  async deliver(userId: string, where: Where, n: News) {
-    const channelId = where.chain[0]!
-    if (!(await this.wanted(userId, where, n.kind))) return
-    const key = `${userId}:${channelId}`
+  async deliver(userId: string, where: Where, { source, ...n }: News & { source: NoticeSource }) {
+    if (!(await this.wanted(userId, where, n.kind))) return { sent: 0, failed: 0 }
+    return this.pushAll(this.payloadOf(where, n), { userId, unlessReading: where.chain[0]!, about: n.message_id ?? '', source })
+  }
+
+  // An extension's own page, never a substitute for a channel. The caller
+  // cannot supply a destination URL, message reference or alternate recipient.
+  async pushOwnerPage(userId: string, { extension, title, body, tag, source }: { extension: string; title: string; body: string; tag: string; source: NoticeSource }) {
+    const skip = { sent: 0, failed: 0 }
+    const eligible = () => !!userId && userId === this.owner && this.hub.access.isHubOwner(userId) &&
+      !this.hub.presence.doNotDisturb(userId) && !this.hub.presence.visibleDevices(userId).size && source.current()
+    if (!/^[a-z][a-z0-9-]*$/.test(extension) || !eligible()) return skip
+    const routes = await this.routes({ userId })
+    if ((source.check && !(await source.check())) || !eligible()) return skip
+    return this.handoff({ kind: 'needs_you', title, body, tag, url: `/#/x/${extension}`, channel_id: '', guild_id: null, message_id: null }, { userId }, routes)
+  }
+
+  async pushAll(payload: PushPayload, only: Audience) {
+    const skip = { sent: 0, failed: 0 }
+    // Do Not Disturb: no notifications at all, like Discord on desktop.
+    if (only.userId && this.hub.presence.doNotDisturb(only.userId)) return skip
+    const routes = await this.routes(only)
+    // Any channel or role that changes on the hub ends the view: read again what this person may see.
+    for (let attempt = 0; only.userId; attempt++) {
+      const view = await this.hub.access.view(only.userId)
+      const now = await this.eligible(payload, only, view.listed.get(payload.channel_id))
+      if (!now) return skip
+      // No await between these last checks and the handoff to every route.
+      if (this.hub.access.isCurrent(view)) {
+        payload = now
+        break
+      }
+      if (attempt === 4) throw new Error('Channel permissions keep changing')
+    }
+    if (('source' in only && !only.source.current()) || (only.userId && this.hub.presence.doNotDisturb(only.userId))) return skip
+    if (!only.unlessReading) return this.handoff(payload, only, routes)
+    // Decide once for both adapters. One foreground tab quiets its own device, not another reader.
+    const quiet = this.hub.events.reading(only.userId, only.unlessReading)
+    const key = `${only.userId}:${only.unlessReading}`
     const previous = this.lastPush.get(key)
     // On the monotonic clock: a wall clock set forward must not let the same thing buzz twice.
+    const attempt = { at: performance.now(), kind: payload.kind, about: payload.message_id }
     // Another question is not the same thing.
-    const another = n.kind === 'needs_you' && n.message_id !== previous?.about
-    if (previous && performance.now() - previous.at < REPEAT_MS && RANK[n.kind] <= RANK[previous.kind] && !another) {
-      await this.pushAll(this.payloadOf(where, n), { userId, unlessReading: channelId, about: n.message_id ?? '', quietly: true })
-      return
-    }
-    const attempt = { at: performance.now(), kind: n.kind, about: n.message_id }
+    const another = payload.kind === 'needs_you' && payload.message_id !== previous?.about
+    // The chat buzzed a moment ago: this one is only kept for the apps that are asleep.
+    if (previous && attempt.at - previous.at < REPEAT_MS && RANK[attempt.kind] <= RANK[previous.kind] && !another) return this.handoff(payload, only, routes, { quiet, silent: true })
     this.lastPush.set(key, attempt)
-    const { sent, failed } = await this.pushAll(this.payloadOf(where, n), { userId, unlessReading: channelId, about: n.message_id ?? '' })
+    const result = await this.handoff(payload, only, routes, { quiet })
     // Suppressing every route must not mute the first notice after leaving the chat.
-    if (!sent && !failed && this.lastPush.get(key) === attempt) {
+    if (!result.sent && !result.failed && this.lastPush.get(key) === attempt) {
       if (previous) this.lastPush.set(key, previous)
       else this.lastPush.delete(key)
     }
+    return result
   }
 
-  async pushAll(payload: PushPayload, only: PushAudience) {
-    // Do Not Disturb: no notifications at all, like Discord on desktop.
-    if (only.userId && this.hub.presence.doNotDisturb(only.userId)) return { sent: 0, failed: 0 }
-    const subscriptions = await this.hub.store.pushSubscriptions()
-    const devices = only.about === undefined ? [] : await this.owed.devices(only)
-    // Access can change during the lookup. Check both routes together, before either sees the body.
-    if (only.userId && payload.kind === 'reminder') {
-      const seen = await this.reminderSeen(payload, only.userId, !!only.reminderExcerpt)
-      if (!seen) throw new Error('The channel is no longer visible')
-      payload = seen
-    } else if (only.userId && only.unlessReading && !await this.hub.access.listed(only.userId, payload.channel_id)) {
-      return { sent: 0, failed: 0 }
+  // The notice as this person may have it now, or null: not for them.
+  private async eligible(payload: PushPayload, only: Exclude<Audience, { deviceId: string }>, granted: bigint | undefined): Promise<PushPayload | null> {
+    if ('reminderExcerpt' in only) {
+      if (granted === undefined) throw new Error('The channel is no longer visible')
+      if (!only.reminderExcerpt) return payload
+      const revision = { id: payload.message_id ?? '' }
+      this.excerpts.add(revision)
+      try {
+        const excerpt = granted & P.READ_MESSAGE_HISTORY ? await only.refreshExcerpt?.() : undefined
+        return this.excerpts.has(revision) && excerpt === payload.body ? payload : { ...payload, body: 'Reminder' }
+      } finally {
+        this.excerpts.delete(revision)
+      }
     }
-    // Decide once for both adapters, after the lookup. One foreground tab quiets its
-    // own device, not another reader. Test alerts and reminders remain explicit.
-    const quiet = only.userId && only.unlessReading ? this.hub.events.reading(only.userId, only.unlessReading) : new Set<string>()
-    const owed = only.about === undefined ? null : this.owed.owe(payload, only.about, devices)
+    if (granted === undefined) return null
+    const where = await this.chain(payload.channel_id)
+    if (!where || where.guildId !== payload.guild_id || (only.source.check && !(await only.source.check()))) return null
+    return this.lets(only.userId, where, payload.kind) ? payload : null
+  }
+
+  // Where a notice can go, as it was when its last checks began. A device paired since does not
+  // inherit it; an app that connects again meanwhile is the same device and does.
+  private async routes(only: { userId?: string; deviceId?: string }) {
+    const devices = await this.owed.devices(only)
+    return { devices, subscriptions: await this.hub.store.pushSubscriptions() }
+  }
+
+  private async handoff(payload: PushPayload, only: { userId?: string; deviceId?: string; about?: string }, routes: Awaited<ReturnType<Notifications['routes']>>,
+    { quiet = new Set(), silent = false }: { quiet?: ReadonlySet<string>; silent?: boolean } = {}) {
+    const owed = only.about === undefined ? null : this.owed.owe(payload, only.about, routes.devices)
     if (owed) payload = { ...payload, alert_id: owed }
     // An app that is not in front is about to sleep, or asleep: Apple wakes it. One in front is told
     // directly, and through Apple after all when it does not answer.
-    const mine = subscriptions.filter((t) => (!only.deviceId || t.deviceId === only.deviceId) && (!only.userId || (t.userId ?? this.owner) === only.userId))
+    const mine = routes.subscriptions.filter((t) => (!only.deviceId || t.deviceId === only.deviceId) && (!only.userId || (t.userId ?? this.owner) === only.userId))
     const apple = mine.filter((t) => this.apple.serviceOf(t.endpoint)).map((t) => t.deviceId)
     const viaApple = new Set(apple.filter((id) => !this.hub.events.inFront(id)))
-    const apps = this.hub.events.notifyApps(only.quietly ? null : payload, only, quiet, owed, viaApple)
-    if (only.quietly) return { sent: 0, failed: 0 }
+    const devices = new Set(routes.devices.map((d) => d.id))
+    const apps = this.hub.events.notifyApps(silent ? null : payload, { userId: only.userId, devices }, quiet, owed, viaApple)
+    if (silent) return { sent: 0, failed: 0 }
     if (owed) for (const id of apple) if (!viaApple.has(id)) this.owed.throughApple(id, owed, this.options.answerMs ?? ANSWER_MS)
     const targets = mine.filter((t) =>
       !quiet.has(t.deviceId) && !apps.has(t.deviceId) &&
@@ -451,6 +613,7 @@ type MessageData = {
   channel_id: string
   type?: number
   content?: string
+  edited_timestamp?: string | null
   components?: unknown[]
   mention_everyone?: boolean
   mention_roles?: string[]

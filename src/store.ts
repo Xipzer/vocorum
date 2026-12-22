@@ -969,7 +969,11 @@ export class HubStore {
   // --- notifications
 
   async notificationSettings(userId: string): Promise<Record<string, NotificationSetting>> {
-    const rows = await this.rows('SELECT scope_id, level, muted_until FROM notification_settings WHERE user_id = ?', [userId])
+    return this.notificationSettingsNow(userId)
+  }
+
+  notificationSettingsNow(userId: string): Record<string, NotificationSetting> {
+    const rows = this.db.rowsNow('SELECT scope_id, level, muted_until FROM notification_settings WHERE user_id = ?', [userId])
     return Object.fromEntries(rows.map((row) => [String(row['scope_id']), { level: row['level'] == null ? null : (String(row['level']) as NotificationLevel), muted_until: row['muted_until'] == null ? null : Number(row['muted_until']) }]))
   }
 
@@ -1111,6 +1115,12 @@ export class HubStore {
   async dropGoneSubscription(t: PushSubscription) {
     const { sql, args } = this.subscriptionMatch(t)
     await this.db.execute({ sql: `DELETE FROM push_subscriptions WHERE device_id IN (${sql})`, args })
+  }
+
+  currentAppSession(deviceId: string, userId: string, ownerId: string, session?: { token: string; kind: SessionKind }) {
+    if (!session) return false
+    const device = this.sessionDeviceNow(session.token, session.kind)
+    return device?.kind === 'app' && device.id === deviceId && (device.userId ?? ownerId) === userId
   }
 
   // --- devices and pairing
@@ -1271,14 +1281,18 @@ export class HubStore {
     return { token, expiresAt }
   }
 
-  async sessionDevice(token: string, kind: SessionKind = 'cookie'): Promise<DeviceRow | null> {
-    const [row] = await this.rows(
+  private sessionDeviceNow(token: string, kind: SessionKind) {
+    const [row] = this.db.rowsNow(
       `SELECT devices.* FROM sessions JOIN devices ON devices.id = sessions.device_id
        WHERE sessions.token_hash = ? AND sessions.kind = ? AND sessions.expires_at > ? AND devices.revoked_at IS NULL`,
       [sha256(token), kind, Date.now()],
     )
-    if (!row) return null
-    const device = deviceFromRow(row)
+    return row ? deviceFromRow(row) : null
+  }
+
+  async sessionDevice(token: string, kind: SessionKind = 'cookie'): Promise<DeviceRow | null> {
+    const device = this.sessionDeviceNow(token, kind)
+    if (!device) return null
     if (!device.lastSeenAt || Date.now() - device.lastSeenAt > 60_000) {
       await this.db.execute({ sql: 'UPDATE devices SET last_seen_at = ? WHERE id = ?', args: [Date.now(), device.id] })
     }
