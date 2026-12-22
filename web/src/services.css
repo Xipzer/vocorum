@@ -26,7 +26,7 @@
 .service-row:focus-visible, .service-project:focus-visible, .service-agent:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-control); }
 .service-project { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; padding: 0 12px; text-align: left; font: 400 13px/18px var(--font); color: var(--text-muted); }
 .service-project > b { min-width: 0; font: 600 14px/20px var(--font); color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.service-project > svg { flex: none; transition: transform 0.15s; }
+.service-project > svg { flex: none; transition: transform var(--fast); }
 .service-project[aria-expanded='true'] > svg { transform: rotate(90deg); }
 .service-project-rows .service-row { padding-left: 34px; }
 .service-project-rows > * + *, .db-card > .service-hold + .service-hold { box-shadow: inset 0 1px 0 var(--line-raised); }
@@ -96,14 +96,14 @@
 .service-detail > .history:empty { display: none; }
 .service-detail > .history > li:last-child { border-bottom: 0; }
 /* On a phone: full-size buttons under what is broken, and rows a finger can take. */
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .service-search, .service-filter { height: 40px; }
   .service-filter { height: 34px; position: relative; }
   .service-filter::before { content: ''; position: absolute; inset: -5px -3px; }
   .service-project { min-height: 48px; }
   .service-row { min-height: 44px; padding-block: 11px; }
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .service-search { flex-basis: 100%; }
   .service-broken:not([data-only]) { flex-direction: column; align-items: stretch; gap: 0; padding: 0 12px 12px; }
   .service-broken:not([data-only]) > .service-row { padding: 11px 0 9px; }

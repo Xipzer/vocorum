@@ -47,7 +47,7 @@
 .dashboard-panel .logs-tab .log-frame { flex: 1; }
 .dashboard-panel .logs-tab .db-log-body { flex: 1 1 auto; height: min(56dvh, 480px); min-height: 120px; background: var(--dashboard-card); box-shadow: none; border: 1px solid var(--line-raised); border-radius: var(--r-group); }
 .dashboard-panel .logs-tab .log-row:first-child { border-top-left-radius: 2px; }
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .log-tools > .service-search { height: 40px; }
   .log-tools .icon-button { width: 34px; height: 34px; }
   .log-source-chip { height: 34px; }
@@ -57,7 +57,7 @@
   .log-picked > .icon-button { width: 36px; }
 }
 /* A phone has no room for the machine's name on every line: its colour, named above, says it. */
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .log-source { display: none; }
   .log-row { gap: 10px; padding-right: 10px; }
 }

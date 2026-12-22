@@ -3,6 +3,7 @@
 // open, its CPU, memory and disk; the sessions (OverviewBody) on the page's own ground; the owner's accounts and keys on the right; and the machines' Kimaki logs (Logs.tsx), read only.
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { motion } from './text.ts'
 import type { SessionSummary } from './api.ts'
 import { EmbeddedPanels, Empty, InboxRead, Panel, PanelTabs, ScheduledPanel, type Jump } from './Panels.tsx'
 import { useKeepTab } from './tab-memory.ts'
@@ -303,7 +304,7 @@ function ViewerDashboard({ onOpen: open }: { onOpen: (id: string) => void }) {
           {accounts && accounts.length > 0 && <Tile tone={accounts.some((a) => stateOf(a) === 'stopped' && a.active) ? 'warn' : 'ok'} value={accounts.filter(hasRoom).length} label={`of ${accounts.length} accounts with room`} />}
         </div>
       </header>
-      <Machines live={live} log={logs?.length === 1 ? logs[0]!.machine : null} onLog={(name) => { selectLogs([name]); document.querySelector('.chat.overview .db-log')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }} onOpen={onOpen} />
+      <Machines live={live} log={logs?.length === 1 ? logs[0]!.machine : null} onLog={(name) => { selectLogs([name]); document.querySelector('.chat.overview .db-log')?.scrollIntoView({ block: 'nearest', behavior: motion() }) }} onOpen={onOpen} />
       <div className="db-columns">
         <div className="db-main" {...liveRows}>
           <OverviewBody onOpen={onOpen} />
