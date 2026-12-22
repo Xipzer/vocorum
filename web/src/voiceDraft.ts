@@ -119,7 +119,10 @@ export async function targetDraft(box: string, action?: { keep: TargetDraft } | 
 // A Blob WebKit reads from storage is only the way to its row's file, which goes when the row is moved, deleted or
 // written again: a note sent after a restart could not be read any more once it had its place in the chat. So a
 // recording is read whole as it leaves storage; it is a few megabytes at most.
-const whole = async (blob: Blob) => new Blob([await blob.arrayBuffer()], { type: blob.type })
+const whole = async (blob: Blob) => {
+  const bytes = [await blob.arrayBuffer()], { type } = blob
+  return blob instanceof File ? new File(bytes, blob.name, { type, lastModified: blob.lastModified }) : new Blob(bytes, { type })
+}
 async function own(d: VoiceDraft): Promise<VoiceDraft> {
   if (!(d.blob instanceof Blob)) return d
   const db = await database(), identity = await keepsIdentity(db)
@@ -389,6 +392,11 @@ export async function loadFiles(key: string) {
     }
     tx.oncomplete = () => resolve(files); tx.onabort = () => reject(tx.error)
   })
+}
+/** The files of a row that is let go while the page goes on with them: read whole, as a recording is (own). */
+export async function takeFiles(key: string) {
+  const files = await loadFiles(key)
+  return files && Promise.all(files.map(async (f) => f.blob ? { ...f, blob: await whole(f.blob).catch(() => f.blob) } : f))
 }
 // A recovered command reviews the staged manifest independently of the
 // editable form. Adopt an installed manifest once, without fetching its bytes.

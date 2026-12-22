@@ -25,7 +25,8 @@ beforeAll(async () => {
   const bundle = await build({ bundle: true, write: false, format: 'iife', define: { 'process.env.NODE_ENV': '"production"' },
     stdin: { resolveDir: path.resolve(import.meta.dirname, '../web/src'), contents: `
       import { store } from './store.ts'
-      import { api } from './api.ts'
+      import { api, ApiError } from './api.ts'
+      import * as outbox from './outbox.ts'
       import { deliverVoice } from './voice-outbox.ts'
       import { createDraftFiles } from './draft.ts'
       import { bindInput, draftOf, inputHub } from './input-owner.ts'
@@ -93,6 +94,39 @@ beforeAll(async () => {
               files.resume()
               await pause(300); await files.flushed()
               return [...heard, files.list(draft)[0].attachment?.id, !!files.list(draft)[0].unsaved]
+            },
+          },
+          // A message with a file that waited for the hub, which then holds it back as a likely key: words and
+          // file come back into the box (Composer.tsx), the send's own copy goes, and he sends it once more.
+          heldBack: {
+            keep: async () => {
+              api.send = async () => { throw new ApiError(503, 'away') }
+              const attachment = { id: '9', filename: 'shot.txt', size: 14, url: '/attachments/9/shot.txt' }
+              await outbox.sendWithFiles({ channelId: channel, content: 'words', attachments: [attachment] }, [{ key: 'f1', name: 'shot.txt', description: '', spoiler: false, attachment, file: new File(['a file waiting'], 'shot.txt', { type: 'text/plain' }) }])
+              await pause(300)
+            },
+            use: async () => {
+              const files = createDraftFiles({ unreached: () => false, fetchBack: async () => undefined, keep: { load: loadFiles, save: (key, list, mine) => saveFiles(key, list, undefined, mine) }, upload: async () => { throw new Error('up already') } })
+              const back = new Promise((done) => outbox.onRefused(channel, (words, error, cause, was, list) => {
+                files.putBack(draft, list)
+                void files.flushed().then(() => outbox.returnedFiles(was.fileKey, draft, list)).then(done)
+              }))
+              api.send = async () => { throw new ApiError(409, 'Held back', 'looks_secret', { spans: [{ start: 0, end: 5, kind: 'jwt' }] }) }
+              window.dispatchEvent(new Event('online'))
+              await back; await pause(300)
+              const list = files.list(draft), heard = [list[0].file.name, await text(list[0].file)]
+              api.send = async () => { throw new ApiError(503, 'away') }
+              return [...heard, (await outbox.sendWithFiles({ channelId: channel, content: 'words', attachments: [list[0].attachment] }, list)).saved]
+            },
+          },
+          // A command that may have run, reviewed and run again: its file is used on after the kept run is let go.
+          command: {
+            keep: () => outbox.commandDrafts(channel).send({ id: '1', name: 'plan', text: '/plan', picked: {}, files: { doc: { name: 'plan.txt', id: '5', uploading: false, blob: new Blob(['a plan']) } } }, undefined, async () => {}, async () => ({ acknowledged: false })),
+            use: async () => {
+              const drafts = outbox.commandDrafts(channel), [{ saved, ...form }] = await drafts.read()
+              const { bytes } = await drafts.send(form, saved, async () => {}, async ({ sources }) => ({ acknowledged: true, bytes: sources[0].blob }))
+              const again = await drafts.send({ ...form, text: '/plan more', files: { doc: { name: 'plan.txt', id: '5', uploading: false, blob: bytes } } }, undefined, async () => {}, async ({ sources }) => ({ acknowledged: true, bytes: sources[0].blob }))
+              return [await text(bytes), await text(again.bytes)]
             },
           },
         },
@@ -163,6 +197,7 @@ for (const engine of ['chromium', 'webkit'] as const) {
   const whole = {
     held: ['cut short', true, '9', 'cut short'], waiting: [true, 'older', true, 'newer'],
     recovered: ['first piece, second piece', 'first piece, second piece'], file: ['a file waiting', 'a file waiting', '9', false],
+    heldBack: ['shot.txt', 'a file waiting', true], command: ['a plan', 'a plan'],
   }
   for (const [kind, heard] of Object.entries(whole)) test.skipIf(!engines[engine])(`${kind}: used after a restart, it can be read at every step: ${engine}`, async () => {
     const profile = fs.mkdtempSync(path.join(profiles, `${engine}-`))

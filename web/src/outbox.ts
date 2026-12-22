@@ -25,7 +25,7 @@ import { ApiError, api, within, type Attachment, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Going } from './busy-contract.ts'
 import { writeDraft, readDraft, type DraftFile } from './draft.ts'
 import { withEmoji } from './emoji.tsx'
-import { FileGuardRefused, fileRevision, loadFiles, saveFiles } from './voiceDraft.ts'
+import { FileGuardRefused, fileRevision, loadFiles, saveFiles, takeFiles } from './voiceDraft.ts'
 import { photoLibrary } from './photos.ts'
 import { bits, P } from './perms.ts'
 import { heldSpans } from './SecretGuard.tsx'
@@ -421,7 +421,7 @@ export function commandDrafts(channel: string) {
     const original: CommandForm | undefined = previous && JSON.parse(previous.raw)
     if (original && (original.id !== form.id || original.name !== form.name)) throw stale()
     if (previous) await check(previous)
-    const originals = previous?.stage ? await loadFiles(previous.key) : undefined
+    const originals = previous?.stage ? await takeFiles(previous.key) : undefined
     if (previous) await check(previous)
     if (!current()) throw refusal()
     const sources = Object.entries(form.files).flatMap(([option, file]) => {
@@ -900,7 +900,7 @@ export const stands = (error: unknown) => error instanceof ApiError && [400, 403
 
 async function recoverAttachments(o: Outgoing): Promise<DraftFile[]> {
   if (!o.fileKey || !o.attachments) return []
-  const files = await loadFiles(o.fileKey)
+  const files = await takeFiles(o.fileKey)
   if (files?.length !== o.attachments.length) return []
   const library = files.some((f) => f.library) ? await photoLibrary() : null
   return files.map(({ key, name, spoiler, description, blob, library: item }, i) => ({
