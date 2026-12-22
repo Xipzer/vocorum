@@ -188,6 +188,7 @@ Good to know:
 - `vocorum config set updates off` stops the checks; `notify` turns them back on; `auto` is the same as the switch in the app. Restart the hub afterwards.
 - `vocorum config set updatesApart 1` lets automatic updates follow each other after one hour instead of three; `0` installs each as soon as it is ready (0 to 24). Restart the hub afterwards.
 - If you changed files in the checkout, or added your own commits, the hub does not update itself. [Give the job to your agent](update-with-an-agent.md): a ready task that takes over the newest version, keeps your changes, tests both and restarts the hub after your yes.
+- If the app connected this computer's agent for you, the Kimaki and OpenCode it downloaded move with the hub. After an update the hub gets their new versions and starts the agent with them once it has no work and no open question (the page says since when that waits, and **Update now** does it at once); if they do not run, it goes back to the ones it had. `vocorum kimaki update` does it at once. A Kimaki or OpenCode you installed yourself is left alone.
 - The desktop app updates separately, from your hub: **Settings > Updates > This app**.
 
 ## When something goes wrong

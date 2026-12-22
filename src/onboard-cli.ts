@@ -13,6 +13,7 @@
 //   discord purge --execute <plan id> [--detach]
 //   discord report
 //   kimaki connect [machine]     an agent on this computer in one go: gets Kimaki and OpenCode if needed, sets it up, points it at #general
+//   kimaki update                the hub's own Kimaki and OpenCode to the versions this Vocorum names (the hub does it by itself)
 //   kimaki setup <machine> [--guild ID|NAME,...] [--kimaki PATH] [--lock-port N] [--peer-data-dir DIR] [--no-service] [-- kimaki args]
 //                 a Kimaki on this machine that lives on the hub, beside any Kimaki on Discord
 //   admin setup [--kimaki PATH] [--model M] [--no-service] | admin status     a private Admin server with your own admin agent
@@ -260,7 +261,7 @@ function help(key: string) {
   console.log(HELP[key] ?? Object.values(HELP).map((h) => h.split('\n')[0]).join('\n'))
 }
 
-const BOOLEAN = new Set(['help', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'no-service', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep'])
+const BOOLEAN = new Set(['help', 'download', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'no-service', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep'])
 
 const str = (v: string | true | undefined) => (typeof v === 'string' ? v : undefined)
 
@@ -743,6 +744,12 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const { connectMachine } = await import('./connect-machine.ts')
     const result = await connectMachine(requireConfig(), paths, { machine: rest[0], log: (line) => { if (!json) console.log(line) } })
     await emit(result, () => console.log(`${result.machine} is connected. Open #general, connect your AI plan with /login, pick a model with /model, then ask it anything.`))
+    return true
+  }
+  if (command === 'kimaki' && sub === 'update') {
+    const { updateAgent } = await import('./agent-update.ts')
+    const done = await updateAgent(requireConfig(), paths, { download: flags['download'] === true, log: (line) => { if (!json) console.log(line) } })
+    await emit({ updated: done }, () => console.log(!done ? 'The hub\'s own Kimaki and OpenCode are the versions this Vocorum names, or it has none of its own.' : flags['download'] === true ? 'Downloaded. The agent gets them when it is not working.' : 'The agent runs with the new versions.'))
     return true
   }
   if (command === 'kimaki' && sub === 'general') {

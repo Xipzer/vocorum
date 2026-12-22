@@ -175,6 +175,23 @@ check('one status for current, offered, running, failed, blocked and manually up
   p = await open({ checked: checked([]), run: run('done', 'restart') })
   await expect.poll(() => status(p)).toContain('Updated 1 min ago.')
   await p.context().close()
+  for (const [agent, says, button] of [
+    [{ state: 'waiting' }, 'Getting its new version.', null],
+    [{ state: 'waiting', since: NOW - 3 * 86_400_000 }, 'It goes in when the agent has no work and no open question.', 'Update now'],
+    [{ state: 'working' }, 'It is away for a moment', null],
+    [{ state: 'failed' }, 'could not be updated and runs the version it had', 'Try again'],
+  ] as const) {
+    p = await open({ checked: checked([]), agent: { machine: 'studio-pc', ...agent } })
+    await p.getByText(says).waitFor()
+    const row = p.locator('.settings-item', { hasText: 'Agent on studio-pc' })
+    expect(await row.getByRole('button').allInnerTexts()).toEqual(button ? [button] : [])
+    if (button) {
+      const pressed = p.waitForRequest((r) => r.url().endsWith('/client/hub/update/agent') && r.method() === 'POST')
+      await row.getByRole('button').click()
+      await pressed
+    }
+    await p.context().close()
+  }
   p = await open({ checked: checked(MIXED, { blocked: 'Local edits' }) })
   await expect.poll(() => status(p)).toContain('Update blocked')
   expect(await actions(p)).toEqual(['Check now'])

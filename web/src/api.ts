@@ -313,6 +313,9 @@ export type HubUpdate = {
   kept_until?: number | null
   checked: { supported: false; reason: string } | { supported: true; current: HubRelease; target?: string | null; checked_at: number; available: HubRelease[]; blocked: string | null } | null
   run: { to?: string; status: 'running' | 'done' | 'failed'; step: string; error: string | null; started_at: number; finished_at: number | null } | null
+  // The agent on the hub's computer still runs the programs of the version before; null or absent: it does not.
+  // since: they are downloaded and wait until the agent works on nothing (wall time, ms).
+  agent?: { machine: string; state: 'waiting' | 'working' | 'failed'; since?: number } | null
   // Where an update's new screens show: browser pages at once; the apps with their own next
   // update, or the next time they open when this hub serves signed UI bundles.
   reach?: { pages: true; apps: 'bundles' | 'next-app-update'; ui?: { seq: number; commit: string } }
@@ -495,6 +498,7 @@ export const api = {
   hubUpdate: () => call<HubUpdate>('/client/hub/update'),
   hubUpdateCheck: () => call<HubUpdate>('/client/hub/update/check', { method: 'POST', json: {}, limit: 180_000 }),
   hubUpdateInstall: () => call<{ started: boolean }>('/client/hub/update', { method: 'POST', json: {} }),
+  agentUpdateNow: () => call<HubUpdate>('/client/hub/update/agent', { method: 'POST', json: {} }),
   hubUpdateMode: (mode: 'notify' | 'auto') => call<HubUpdate>('/client/hub/update', { method: 'PUT', json: { mode } }),
   hubUpdateWhileBusy: (whileBusy: boolean) => call<HubUpdate>('/client/hub/update', { method: 'PUT', json: { whileBusy } }),
   // A hub set up as open on this computer: no code or passkey.

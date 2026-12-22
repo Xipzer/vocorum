@@ -290,6 +290,32 @@ WantedBy=default.target
   return `in the background (pid ${pid}); it does not start after a reboot by itself`
 }
 
+// Stops it and waits until it has ended; its definition stays, so it starts again with startAgent or
+// with the computer. `port`: one it listens on, by which Windows finds it.
+export async function stopAgent(service: { name: string; pid: string; port: number }): Promise<void> {
+  const manager = await serviceManager()
+  const domain = `gui/${process.getuid?.()}`
+  if (manager === 'systemd' && fs.existsSync(systemdFile(service.name))) await run('systemctl', ['--user', 'stop', service.name], { timeout: 120_000 })
+  else if (manager === 'launchd') await out('launchctl', ['bootout', `${domain}/${launchdLabel(service.name)}`], 60_000)
+  else if (manager === 'task') {
+    await out('schtasks', ['/End', '/TN', taskName(service.name)])
+    const pid = await pidOnPort(service.port)
+    if (pid) await out('taskkill', ['/PID', String(pid), '/T', '/F'])
+  }
+  const gone = async (is: () => Promise<boolean>, ms: number) => {
+    const until = performance.now() + ms
+    while (!(await is()) && performance.now() < until) await new Promise((r) => setTimeout(r, 250))
+    return is()
+  }
+  if (manager === 'launchd') await gone(async () => (await launchdState(service.name)) === null, 20_000)
+  if (manager === 'task') await gone(async () => (await pidOnPort(service.port)) === null, 10_000)
+  const pid = runningPid(service.pid)
+  if (!pid) return
+  process.kill(pid)
+  if (!(await gone(async () => runningPid(service.pid) === null, 20_000))) process.kill(pid, 'SIGKILL')
+  fs.rmSync(service.pid, { force: true })
+}
+
 async function installAgentService(service: AgentService, root: string, keep: boolean): Promise<string> {
   if (process.platform === 'darwin') {
     const file = launchdFile(service.name)

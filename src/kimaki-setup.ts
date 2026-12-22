@@ -22,7 +22,7 @@ const run = promisify(execFile)
 const DEFAULT_ARGS = ['--coordinator', 'false']
 const COORDINATOR = /^--coordinator(=|$)/
 
-async function kimakiService(paths: HubPaths) {
+export async function kimakiService(paths: HubPaths) {
   const { serviceName } = await import('./setup.ts')
   const hubUnit = serviceName(paths)
   return hubUnit === 'vocorum' ? 'kimaki-hub' : `kimaki-${hubUnit}`
@@ -97,8 +97,8 @@ export function resolveKimaki(file: string): string {
 // run. They go into the hub's own folder, so no administrator is asked and nothing else on the
 // computer changes. Kimaki alone would fetch OpenCode with a script from the internet, and not at
 // all on Windows.
-const PROGRAMS = path.resolve(import.meta.dirname, '../src/agent-programs')
-const ownPrograms = (paths: HubPaths) => path.join(paths.root, 'kimaki')
+export const PROGRAMS = path.resolve(import.meta.dirname, '../src/agent-programs')
+export const ownPrograms = (paths: HubPaths) => path.join(paths.root, 'kimaki')
 /** Measured on Linux; the other computers differ by a few MB. */
 export const PROGRAMS_SIZE = { downloadMb: 190, diskMb: 600 }
 
@@ -117,15 +117,29 @@ async function findOpencode(paths: HubPaths): Promise<{ own: string | null } | n
     const version = await run(file, ['--version'], { timeout: 10_000, windowsHide: true }).then((r) => Number(/(\d+)\.\d+\.\d+/.exec(r.stdout)?.[1]), () => 0)
     if (version >= 2) return { own: null }
   }
-  const scope = path.join(ownPrograms(paths), 'node_modules/@opencode')
-  const own = fs.existsSync(scope) ? fs.readdirSync(scope).map((name) => path.join(scope, name, 'bin', exe)).find((file) => fs.existsSync(file)) : undefined
+  const own = ownOpencode(paths)
   return own ? { own } : null
+}
+
+/** The OpenCode in the hub's own folder. */
+export function ownOpencode(paths: HubPaths): string | null {
+  const scope = path.join(ownPrograms(paths), 'node_modules/@opencode')
+  return (fs.existsSync(scope) ? fs.readdirSync(scope).map((name) => path.join(scope, name, 'bin', WINDOWS ? 'opencode.exe' : 'opencode')).find((file) => fs.existsSync(file)) : undefined) ?? null
 }
 
 export const hasPrograms = async (paths: HubPaths) => (await findKimaki(paths)) !== null && (await findOpencode(paths)) !== null
 
 /** `got`: called as it downloads, with the megabytes so far. `cancelled`: asked meanwhile; it then stops and leaves nothing. */
 export async function installPrograms(paths: HubPaths, got: (mb: number) => void = () => {}, cancelled: () => boolean = () => false): Promise<void> {
+  const dir = await fetchPrograms(paths, got, cancelled)
+  fs.rmSync(ownPrograms(paths), { recursive: true, force: true })
+  fs.renameSync(dir, ownPrograms(paths))
+  flushNames(paths.root)
+  if (!(await hasPrograms(paths))) throw new Error(`Kimaki was downloaded to ${ownPrograms(paths)}, but does not run on this computer.`)
+}
+
+/** The same, up to a whole folder beside its place, which it returns. */
+export async function fetchPrograms(paths: HubPaths, got: (mb: number) => void = () => {}, cancelled: () => boolean = () => false): Promise<string> {
   // Beside its place until it is whole: a computer turned off half-way leaves no Kimaki that cannot run.
   const dir = `${ownPrograms(paths)}.part`
   const cache = path.join(dir, 'download')
@@ -154,11 +168,8 @@ export async function installPrograms(paths: HubPaths, got: (mb: number) => void
     }
     // Kept when it fails: the next try carries on with the files that have come in.
     fs.rmSync(cache, { recursive: true, force: true })
-    fs.rmSync(ownPrograms(paths), { recursive: true, force: true })
     await flushTree(dir)
-    fs.renameSync(dir, ownPrograms(paths))
-    flushNames(paths.root)
-    if (!(await hasPrograms(paths))) throw new Error(`Kimaki was downloaded to ${ownPrograms(paths)}, but does not run on this computer.`)
+    return dir
   } catch (error) {
     if (stop.signal.aborted) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     throw error

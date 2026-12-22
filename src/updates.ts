@@ -504,7 +504,7 @@ export class Updates {
     // at once; the desktop app draws the UI built into it, unless this hub serves signed UI bundles.
     const ui = this.hub.uiBundles.identity()
     const apps: 'bundles' | 'next-app-update' = ui ? 'bundles' : 'next-app-update'
-    return { mode: this.mode, whileBusy: this.hub.options.config.updatesWhileBusy === true, kept_until: this.next(saved) && this.kept !== null && this.kept > Date.now() ? this.kept : null, checked: saved.checked ?? null, run, reach: { pages: true, apps, ...(ui && { ui }) } }
+    return { mode: this.mode, whileBusy: this.hub.options.config.updatesWhileBusy === true, kept_until: this.next(saved) && this.kept !== null && this.kept > Date.now() ? this.kept : null, checked: saved.checked ?? null, run, agent: this.hub.agentUpdate.summary(), reach: { pages: true, apps, ...(ui && { ui }) } }
   }
 
   async check(): Promise<Checked> {
@@ -616,6 +616,10 @@ export class Updates {
       if (checked.blocked) throw new HttpError(409, checked.blocked)
       await this.begin()
       return { started: true }
+    }
+    if (pathname === '/client/hub/update/agent' && method === 'POST') {
+      await this.hub.agentUpdate.now()
+      return this.summary()
     }
     if (pathname === '/client/hub/update' && method === 'PUT') {
       // mode, whileBusy (automatic installs do not wait for agents), or both.

@@ -1,0 +1,187 @@
+// The hub's own Kimaki and OpenCode move to the versions a new Vocorum names: downloaded beside the
+// running ones, swapped when no agent works, and back if the new ones do not come online. Stand-ins
+// for both; no service manager, so nothing here touches this computer's own.
+
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { AgentUpdate, outdated, updateAgent } from '../src/agent-update.ts'
+import { loadConfig } from '../src/config.ts'
+import { kimakiSetup, PROGRAMS } from '../src/kimaki-setup.ts'
+import { readEnv, runningPid } from '../src/platform.ts'
+import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let own: string
+const saved = { PATH: process.env['PATH'], HOME: process.env['HOME'] }
+const linux = process.platform === 'linux'
+const config = () => ({ ...loadConfig(t.paths)!, port: Number(new URL(t.hub.localUrl).port) })
+const at = (name: string) => path.join(t.paths.root, name)
+const said = (name: string) => (fs.existsSync(at(name)) ? fs.readFileSync(at(name), 'utf8').trim().split('\n') : [])
+const saves = () => JSON.parse(fs.readFileSync(at('agent-update.json'), 'utf8'))
+
+// A Kimaki that connects its bot to the hub and notes its version, or one that ends at once.
+function programs(dir: string, version: string, { lock = '{}', works = true, opencode = 'cli-linux-x64-baseline' } = {}) {
+  const cli = path.join(dir, 'node_modules/kimaki/dist/cli.js')
+  const bin = path.join(dir, `node_modules/@opencode/${opencode}/bin/opencode`)
+  for (const file of [cli, bin]) fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'package-lock.json'), lock)
+  fs.writeFileSync(cli, `
+const fs = require('node:fs')
+fs.appendFileSync(${JSON.stringify(at('ran'))}, '${version} ' + process.env.OPENCODE_PATH + '\\n')
+${works ? '' : 'process.exit(1)'}
+const { Client } = require(${JSON.stringify(createRequire(import.meta.url).resolve('discord.js'))})
+new Client({ intents: [1], rest: { api: '${t.hub.localUrl}/api' } }).login(process.env.KIMAKI_BOT_TOKEN)
+`)
+  fs.writeFileSync(bin, `#!/bin/sh\necho "${version} $*" >> "${at('opencode-said')}"\necho "opencode v2.0.0"\n`, { mode: 0o755 })
+}
+const shipped = () => fs.readFileSync(path.join(PROGRAMS, 'package-lock.json'), 'utf8')
+
+beforeAll(async () => {
+  t = await startTestHub()
+  own = at('kimaki')
+  const bin = at('bin')
+  fs.mkdirSync(bin)
+  for (const none of ['systemctl', 'launchctl']) fs.writeFileSync(path.join(bin, none), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  Object.assign(process.env, { PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), HOME: t.paths.root })
+  if (!linux) return
+  programs(own, 'first')
+  await kimakiSetup(config(), t.paths, { machine: 'desk', guilds: [], kimaki: path.join(own, 'node_modules/kimaki/dist/cli.js'), service: true, extraArgs: [] })
+  await vi.waitFor(async () => expect((await t.hub.sessions.machines()).find((m) => m.name === 'desk')?.online).toBe(true), { timeout: 20_000 })
+}, 60_000)
+afterAll(async () => {
+  const pid = runningPid(at('kimaki.pid'))
+  if (pid) process.kill(pid)
+  Object.assign(process.env, saved)
+  await t?.cleanup()
+})
+
+// What the hub starts, without starting it.
+class Noted extends AgentUpdate {
+  begun: string[][] = []
+  protected override async begin(flags: string[]) { this.begun.push(flags) }
+}
+const look = async () => {
+  const hub = new Noted(t.hub)
+  hub.start()
+  await hub.tick()
+  hub.close()
+  return { begun: hub.begun, says: hub.summary() }
+}
+
+test.skipIf(!linux)('the hub gets the new versions first, and swaps them when no agent on this computer works or asks', async () => {
+  expect(outdated(t.paths)).toBe('desk')
+  expect(await look()).toEqual({ begun: [['--download']], says: { machine: 'desk', state: 'waiting' } })
+  programs(at('kimaki.next'), 'second', { lock: shipped() })
+  const list = vi.spyOn(t.hub.sessions, 'list')
+  try {
+    for (const state of ['busy', 'waiting']) {
+      list.mockReturnValue([{ machine: 'Desk', state }] as never)
+      expect((await look()).begun).toEqual([])
+    }
+    // Work on another computer does not hold it.
+    list.mockReturnValue([{ machine: 'laptop', state: 'busy' }, { machine: 'desk', state: 'done' }] as never)
+    expect((await look()).begun).toEqual([[]])
+  } finally { list.mockRestore() }
+})
+
+test.skipIf(!linux)('new versions that do not run: the agent is back with the ones it had, and it is not tried again', async () => {
+  programs(at('kimaki.next'), 'broken', { lock: shipped(), works: false })
+  await expect(updateAgent(config(), t.paths, { waitMs: 3000, steadyMs: 200 })).rejects.toThrow(/did not come online/)
+  await vi.waitFor(() => expect(said('ran').map((l) => l.split(' ')[0])).toEqual(['first', 'broken', 'first']), { timeout: 10_000 })
+  await vi.waitFor(async () => expect((await t.hub.sessions.machines()).find((m) => m.name === 'desk')?.online).toBe(true), { timeout: 20_000 })
+  expect(saves()).toMatchObject({ failed: 'switch' })
+  expect(await look()).toEqual({ begun: [], says: { machine: 'desk', state: 'failed' } })
+}, 60_000)
+
+test.skipIf(!linux)('new versions that run take their place; OpenCode is stopped too and found under a new name', async () => {
+  fs.rmSync(at('agent-update.json'))
+  fs.rmSync(at('kimaki.next'), { recursive: true, force: true })
+  programs(at('kimaki.next'), 'second', { lock: shipped(), opencode: 'cli-linux-x64' })
+  expect(await updateAgent(config(), t.paths, { steadyMs: 200 })).toBe(true)
+  const opencode = path.join(own, 'node_modules/@opencode/cli-linux-x64/bin/opencode')
+  expect(said('ran').at(-1)).toBe(`second ${opencode}`)
+  expect(readEnv(at('desk.env'))['OPENCODE_PATH']).toBe(opencode)
+  expect(said('opencode-said')).toContain('first service stop')
+  expect(fs.readdirSync(t.paths.root).filter((f) => /^(kimaki\.(part|next|old)|agent-update)/.test(f))).toEqual([])
+  expect(outdated(t.paths)).toBeNull()
+  expect(await updateAgent(config(), t.paths)).toBe(false)
+  expect(await look()).toEqual({ begun: [], says: null })
+}, 60_000)
+
+test.skipIf(!linux)('a computer turned off during the swap has one whole copy when the hub starts', async () => {
+  const cli = path.join(own, 'node_modules/kimaki/dist/cli.js')
+  // Between the two moves.
+  fs.renameSync(own, at('kimaki.old'))
+  expect(await look()).toEqual({ begun: [], says: null })
+  expect(fs.existsSync(cli)).toBe(true)
+  // While copies that did not run were taken away again: part of them is still there.
+  fs.cpSync(own, at('kimaki.old'), { recursive: true })
+  fs.rmSync(path.join(own, 'package-lock.json'))
+  fs.rmSync(cli)
+  expect(await look()).toEqual({ begun: [], says: null })
+  expect(fs.existsSync(cli)).toBe(true)
+  // While the earlier copy was thrown away.
+  fs.mkdirSync(at('kimaki.old/node_modules'), { recursive: true })
+  expect(await look()).toEqual({ begun: [], says: null })
+  expect(fs.existsSync(at('kimaki.old'))).toBe(false)
+})
+
+test.skipIf(!linux)('turned off after the moves: new versions nobody saw come online are looked at, and go back if they do not', async () => {
+  programs(at('kimaki.old'), 'first')
+  programs(own, 'second', { lock: shipped() })
+  expect(await look()).toEqual({ begun: [[]], says: { machine: 'desk', state: 'waiting' } })
+  expect(await updateAgent(config(), t.paths, { steadyMs: 200 })).toBe(true)
+  expect(fs.existsSync(at('kimaki.old'))).toBe(false)
+  expect(outdated(t.paths)).toBeNull()
+
+  process.kill(runningPid(at('kimaki.pid'))!)
+  await vi.waitFor(() => expect(runningPid(at('kimaki.pid'))).toBeNull(), { timeout: 10_000 })
+  programs(at('kimaki.old'), 'first')
+  programs(own, 'broken', { lock: shipped(), works: false })
+  await expect(updateAgent(config(), t.paths, { waitMs: 3000, steadyMs: 200 })).rejects.toThrow(/did not come online/)
+  await vi.waitFor(() => expect(said('ran').at(-1)).toMatch(/^first /), { timeout: 10_000 })
+  expect(await look()).toEqual({ begun: [], says: { machine: 'desk', state: 'failed' } })
+
+  // Turned off as it was about to go back: that is finished, and they are not tried again.
+  fs.renameSync(own, at('kimaki.old'))
+  programs(own, 'broken', { lock: shipped(), works: false })
+  expect((await look()).begun).toEqual([[]])
+  const tries = said('ran').length
+  await expect(updateAgent(config(), t.paths, { waitMs: 3000, steadyMs: 200 })).rejects.toThrow(/had not come online/)
+  await vi.waitFor(() => expect(said('ran').length).toBeGreaterThan(tries), { timeout: 10_000 })
+  expect(said('ran').slice(tries).every((line) => line.startsWith('first '))).toBe(true)
+  expect(await look()).toEqual({ begun: [], says: { machine: 'desk', state: 'failed' } })
+}, 60_000)
+
+test.skipIf(!linux)('one that waits for an agent that is never idle says since when; the owner can do it now, and try a failed one again', async () => {
+  const since = Date.now() - 3 * 86_400_000
+  const hub = new Noted(t.hub)
+  const owner = await pairedDevice(t.hub, 'laptop')
+  const { device: friend } = await memberDevice(t.hub, 'robin')
+  const list = vi.spyOn(t.hub.sessions, 'list').mockReturnValue([{ machine: 'desk', state: 'waiting' }] as never)
+  try {
+    fs.renameSync(at('agent-update.json'), at('failed.json'))
+    programs(at('kimaki.next'), 'second', { lock: shipped() })
+    fs.writeFileSync(at('agent-update.json'), JSON.stringify({ version: JSON.parse(fs.readFileSync(at('failed.json'), 'utf8')).version, at: new Date(since).toISOString() }))
+    hub.start()
+    await hub.tick()
+    expect({ begun: hub.begun, says: hub.summary() }).toEqual({ begun: [], says: { machine: 'desk', state: 'waiting', since } })
+    Object.assign(t.hub, { agentUpdate: hub })
+    await expect(friend.json('/client/hub/update/agent', { method: 'POST', json: {} })).rejects.toThrow(/403/)
+    await owner.json('/client/hub/update/agent', { method: 'POST', json: {} })
+    fs.renameSync(at('failed.json'), at('agent-update.json'))
+    await owner.json('/client/hub/update/agent', { method: 'POST', json: {} })
+    expect(hub.begun).toEqual([[], []])
+  } finally { list.mockRestore(); hub.close() }
+}, 60_000)
+
+test.skipIf(!linux)('a Kimaki and an OpenCode of his own are left alone', async () => {
+  const env = fs.readFileSync(at('desk.env'), 'utf8')
+  fs.writeFileSync(path.join(own, 'package-lock.json'), '{}')
+  try {
+    fs.writeFileSync(at('desk.env'), env.replace(/^OPENCODE_PATH=.*\n/m, '').replace(/^# kimaki: .*$/m, '# kimaki: /usr/local/bin/kimaki'))
+    expect(outdated(t.paths)).toBeNull()
+  } finally { fs.writeFileSync(at('desk.env'), env) }
+})

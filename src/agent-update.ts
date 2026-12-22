@@ -1,0 +1,307 @@
+// The hub's own copy of Kimaki and OpenCode (kimaki-setup.ts, installPrograms) moves with the hub: a
+// version of Vocorum names the versions it was tried with (agent-programs/), so after an update,
+// however it was installed, the copy is brought to them. A Kimaki or OpenCode the person installed
+// is never touched.
+//
+//   hub ─▶ job `kimaki update --download`  gets them into kimaki.next, beside the running ones
+//       ─▶ waits until no agent on this computer works or asks something: OpenCode ends their turns
+//       ─▶ job `kimaki update`             stops the agent, swaps the folders, starts it
+//
+// One that does not come back online within two minutes gets the version it had, and that version
+// of Vocorum does not try again by itself. The jobs outlive a hub that restarts meanwhile. A computer
+// that was turned off during the swap is brought to one whole copy when the hub starts; a job then
+// looks at new versions nobody saw online yet, or finishes going back.
+//
+// Each step is on the disk before the next begins, so a power cut leaves what a killed job leaves:
+// the new copy's files before it is kimaki.next, agent-update.json before the agent is stopped, each
+// of the two moves, that these versions failed before going back, and the lock before the files.
+//
+// An agent that is never idle, or a question left open for days, holds the swap for as long as it
+// lasts: Settings says since when, and the owner can do it at once.
+
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { ADMIN_MACHINE } from './admin.ts'
+import { HttpError } from './auth.ts'
+import { loadConfig, type HubConfig, type HubPaths } from './config.ts'
+import { connecting, runs } from './connect-machine.ts'
+import { stillRuns, thisProcess } from './folder-owner.ts'
+import type { Hub } from './hub.ts'
+import { fetchPrograms, keptCommand, kimakiService, kimakiSetup, ownOpencode, ownPrograms, PROGRAMS } from './kimaki-setup.ts'
+import { readEnv, stopAgent } from './platform.ts'
+import { TALK_MACHINE } from './talk-post.ts'
+import { updating } from './updates.ts'
+import { flushNames, writeWhole } from './whole-file.ts'
+
+const JOB = 'update-agent'
+type Step = 'download' | 'switch'
+type Saved = { version: string; at: string; step?: Step; by?: ReturnType<typeof thisProcess>; failed?: Step }
+/** For the owner's Updates page; null: nothing to say. `since`: the new versions are here and wait for the agent (wall time, ms). */
+export type AgentUpdateState = { machine: string; state: 'waiting' | 'working' | 'failed'; since?: number } | null
+
+const file = (paths: HubPaths) => path.join(paths.root, 'agent-update.json')
+const nextTo = (paths: HubPaths, what: 'next' | 'old') => `${ownPrograms(paths)}.${what}`
+const read = (paths: HubPaths): Saved | null => {
+  try { return JSON.parse(fs.readFileSync(file(paths), 'utf8')) as Saved } catch { return null }
+}
+const write = (paths: HubPaths, saved: Saved) => writeWhole(file(paths), JSON.stringify(saved))
+// The versions in a folder, by their lock: npm ci never writes in it.
+const versionIn = (dir: string) => {
+  try { return crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, 'package-lock.json'))).digest('hex').slice(0, 16) } catch { return null }
+}
+// Its lock goes first, on the disk too: a folder with a lock is whole, also after a power cut here.
+const drop = (dir: string) => {
+  if (fs.existsSync(dir)) {
+    fs.rmSync(path.join(dir, 'package-lock.json'), { force: true })
+    flushNames(dir)
+  }
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 })
+}
+/** One of the jobs works now: nothing else starts or stops the agent. */
+export const agentUpdating = (paths: HubPaths) => {
+  const by = read(paths)?.by
+  return by !== undefined && stillRuns(by)
+}
+
+// The machine that runs from the hub's own copy, by its Kimaki or its OpenCode.
+function user(paths: HubPaths): { machine: string; envFile: string; kimaki: string } | null {
+  const inside = (at: string | undefined) => at?.startsWith(ownPrograms(paths) + path.sep) === true
+  for (const name of fs.readdirSync(paths.root).filter((f) => f.endsWith('.env') && f !== `${ADMIN_MACHINE}.env` && f !== `${TALK_MACHINE}.env`)) {
+    const envFile = path.join(paths.root, name)
+    const kimaki = keptCommand(fs.readFileSync(envFile, 'utf8'))?.at(-1)
+    if (kimaki && (inside(kimaki) || inside(readEnv(envFile)['OPENCODE_PATH']))) return { machine: name.slice(0, -4), envFile, kimaki }
+  }
+  return null
+}
+
+// A computer that was turned off between the two moves, or while the new copy was taken away again,
+// has the old one whole beside its place.
+function recover(paths: HubPaths) {
+  const [own, old] = [ownPrograms(paths), nextTo(paths, 'old')]
+  if (!fs.existsSync(old)) return
+  if (versionIn(old) === null) return drop(old)
+  if (versionIn(own) !== null) return
+  drop(own)
+  fs.renameSync(old, own)
+  flushNames(paths.root)
+}
+// Turned off after the moves: the new versions are in place, and nobody saw them come online, or
+// they did not and going back had not begun.
+const unseen = (paths: HubPaths) => versionIn(nextTo(paths, 'old')) !== null && versionIn(ownPrograms(paths)) === versionIn(PROGRAMS)
+
+/** The machine whose copy is of another version than this Vocorum names, or not known to run; or null. */
+export function outdated(paths: HubPaths): string | null {
+  const has = versionIn(ownPrograms(paths))
+  return has !== null && (has !== versionIn(PROGRAMS) || unseen(paths)) ? (user(paths)?.machine ?? null) : null
+}
+const downloaded = (paths: HubPaths) => versionIn(nextTo(paths, 'next')) === versionIn(PROGRAMS)
+
+// Windows keeps a folder in its place for a moment after the last program in it has ended.
+async function move(from: string, to: string) {
+  for (let left = 40; ; left--) {
+    try {
+      fs.renameSync(from, to)
+      return flushNames(path.dirname(to))
+    } catch (error) {
+      if (left === 0 || !['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    }
+  }
+}
+
+/** `vocorum kimaki update`. False: it has the versions this Vocorum names. */
+export async function updateAgent(config: HubConfig, paths: HubPaths, { download = false, log = () => {}, waitMs = 120_000, steadyMs = 20_000 }: { /** Only gets the new versions. */ download?: boolean; log?: (line: string) => void; waitMs?: number; steadyMs?: number } = {}): Promise<boolean> {
+  if (agentUpdating(paths)) throw new Error('The agent is being updated already.')
+  if (connecting(paths)) throw new Error('This computer is being connected. Try again in a moment.')
+  recover(paths)
+  if (!outdated(paths)) return false
+  const version = versionIn(PROGRAMS)!
+  const before = read(paths)
+  const goBack = unseen(paths) && before?.version === version && before.failed === 'switch'
+  const say = (step: Step) => write(paths, { version, at: new Date().toISOString(), step, by: thisProcess() })
+  const failed = (step: Step, goingBack = false) => write(paths, { version, at: new Date().toISOString(), failed: step, ...(goingBack && { by: thisProcess() }) })
+  if (!unseen(paths) && !downloaded(paths)) {
+    say('download')
+    log('Getting the new versions of Kimaki and OpenCode...')
+    try {
+      const got = await fetchPrograms(paths)
+      drop(nextTo(paths, 'next'))
+      await move(got, nextTo(paths, 'next'))
+    } catch (error) {
+      failed('download')
+      throw error
+    }
+  }
+  if (download) {
+    write(paths, { version, at: new Date().toISOString() })
+    return true
+  }
+  if (!goBack) say('switch')
+  try {
+    await swap(config, paths, { log, waitMs, steadyMs, goBack, failed: () => failed('switch', true) })
+  } catch (error) {
+    failed('switch')
+    throw error
+  }
+  fs.rmSync(file(paths), { force: true })
+  return true
+}
+
+async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs, goBack, failed }: { log: (line: string) => void; waitMs: number; steadyMs: number; goBack: boolean; failed: () => void }) {
+  const { machine, envFile, kimaki } = user(paths)!
+  const [own, next, old] = [ownPrograms(paths), nextTo(paths, 'next'), nextTo(paths, 'old')]
+  const stop = async () => {
+    await stopAgent({ name: await kimakiService(paths), pid: path.join(paths.root, 'kimaki.pid'), port: Number(readEnv(envFile)['KIMAKI_LOCK_PORT']) })
+    // OpenCode runs on by itself. The hub's is only there when the person has none of his own.
+    const { execFile } = await import('node:child_process')
+    const opencode = readEnv(envFile)['OPENCODE_PATH']
+    if (opencode?.startsWith(own + path.sep) && fs.existsSync(opencode)) await new Promise<void>((resolve) => execFile(opencode, ['service', 'stop'], { timeout: 30_000, windowsHide: true }, () => resolve()))
+  }
+  const start = async () => {
+    // Its file may have another name in another version.
+    const now = ownOpencode(paths)
+    const env = fs.readFileSync(envFile, 'utf8')
+    if (now && !fs.existsSync(readEnv(envFile)['OPENCODE_PATH'] ?? now)) writeWhole(envFile, env.replace(/^OPENCODE_PATH=.*$/m, () => `OPENCODE_PATH=${now}`))
+    await kimakiSetup(config, paths, { machine, guilds: [], kimaki, service: true, extraArgs: [] })
+  }
+  const online = () => runs(config, paths, machine)
+  const inPlace = unseen(paths)
+  if (!goBack) log(`Starting the agent on ${machine} with the new versions...`)
+  try {
+    if (goBack) throw new Error('It had not come online with the new versions.')
+    if (!inPlace) {
+      drop(old)
+      await stop()
+      await move(own, old)
+      await move(next, own)
+    }
+    await start()
+    const until = performance.now() + waitMs
+    while (!(await online())) {
+      if (performance.now() > until) throw new Error('It did not come online with the new versions.')
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+    }
+    // One that ends again right away was online for a moment too.
+    await new Promise((resolve) => setTimeout(resolve, steadyMs))
+    if (!(await online())) throw new Error('It did not stay online with the new versions.')
+  } catch (error) {
+    log(`${(error as Error).message} Going back to the versions it had.`)
+    // Said first: a computer turned off now goes on with the old ones, and does not try these again.
+    failed()
+    await stop()
+    if (fs.existsSync(old)) {
+      drop(own)
+      await move(old, own)
+    }
+    await start()
+    throw error
+  }
+  drop(old)
+}
+
+const RETRY_DOWNLOAD_MS = 6 * 3_600_000
+
+// Inside the running hub: what the copy needs only changes when the hub starts with another version.
+export class AgentUpdate {
+  private timer: NodeJS.Timeout | null = null
+  private following: NodeJS.Timeout | null = null
+  private machine: string | null = null
+  private shown = 'null'
+
+  constructor(private readonly hub: Hub, private readonly everyMs = 60_000) {}
+
+  private get paths() {
+    return this.hub.options.paths
+  }
+
+  start() {
+    this.look()
+    if (this.machine) this.timer = setInterval(() => void this.tick().catch(() => {}), this.everyMs).unref()
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+  }
+
+  close() {
+    this.stop()
+    if (this.following) clearInterval(this.following)
+    this.following = null
+  }
+
+  private look() {
+    // While one of the jobs moves the folders, what is in place says nothing.
+    if (agentUpdating(this.paths)) return
+    recover(this.paths)
+    this.machine = outdated(this.paths)
+  }
+
+  summary(): AgentUpdateState {
+    if (!this.machine) return null
+    const saved = read(this.paths)
+    const ours = saved?.version === versionIn(PROGRAMS) ? saved : null
+    const works = agentUpdating(this.paths)
+    if (ours?.step === 'switch' && works) return { machine: this.machine, state: 'working' }
+    if (ours?.failed) return { machine: this.machine, state: 'failed' }
+    return { machine: this.machine, state: 'waiting', ...(ours && !ours.step && !works && { since: Date.parse(ours.at) }) }
+  }
+
+  private tell() {
+    const now = JSON.stringify(this.summary())
+    if (now === this.shown) return
+    this.shown = now
+    this.hub.events.send('HUB_UPDATE', this.hub.updates.summary(), { hubOwner: true })
+  }
+
+  async tick(): Promise<void> {
+    this.look()
+    this.tell()
+    if (!this.machine) return this.stop()
+    if (agentUpdating(this.paths) || connecting(this.paths) || updating(this.paths)) return
+    // Its agent may not even run: nothing to wait for.
+    if (unseen(this.paths)) return this.run([])
+    const saved = read(this.paths)
+    if (saved?.version === versionIn(PROGRAMS) && (saved.failed === 'switch' || (saved.failed === 'download' && Date.now() - Date.parse(saved.at) < RETRY_DOWNLOAD_MS))) return
+    if (!downloaded(this.paths)) return this.run(['--download'])
+    const machine = this.machine.toLowerCase()
+    // A question he has not answered is lost with its turn, so it counts as work.
+    if (this.hub.sessions.list().some((s) => s.machine?.toLowerCase() === machine && (s.state === 'busy' || s.state === 'waiting'))) return
+    return this.run([])
+  }
+
+  /** The owner does not want to wait, or tries again: what the agent works on ends. */
+  async now(): Promise<void> {
+    this.look()
+    if (!this.machine) throw new HttpError(409, 'The agent has its new version.')
+    if (agentUpdating(this.paths) || connecting(this.paths) || updating(this.paths)) throw new HttpError(409, 'An update is running already.')
+    await this.run([])
+    // The answer says what the job does: it writes that within moments.
+    for (let i = 0; i < 40 && !agentUpdating(this.paths); i++) await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+
+  // The owner's page hears how a job goes, and how it ended.
+  private async run(flags: string[]) {
+    await this.begin(flags)
+    if (this.following) clearInterval(this.following)
+    const began = performance.now()
+    this.following = setInterval(() => {
+      const over = !agentUpdating(this.paths) && performance.now() - began > 10_000
+      if (over) {
+        clearInterval(this.following!)
+        this.following = null
+        this.look()
+      }
+      this.tell()
+    }, 1000).unref()
+  }
+
+  protected async begin(flags: string[]) {
+    if (!loadConfig(this.paths)) return
+    const { detach } = await import('./discord/local.ts')
+    const { serviceManager } = await import('./platform.ts')
+    // As in startConnect: without a service manager the job starts Kimaki itself.
+    await detach(this.paths, JOB, ['kimaki', 'update', ...flags], { cli: path.resolve(import.meta.dirname, '../bin/vocorum.js'), unit: (await serviceManager()) !== null })
+  }
+}

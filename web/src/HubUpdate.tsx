@@ -9,7 +9,7 @@ import { deviceStatus, deviceUiRows } from './device-ui.ts'
 import { ago, Group, Item, message, Page, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { useStore } from './store.ts'
-import { clock } from './text.ts'
+import { clock, dateTime } from './text.ts'
 import { appInfo, invoke, native } from './native.ts'
 import { changeHub, checkUpdates, desktopUpdates, holdsApp, hubAsks, installDesktop, installingNow, runHolds, installHub, pending, useInterruption, useUpdates } from './updates.ts'
 
@@ -71,6 +71,28 @@ function ChangeList({ days }: { days: ChangeDay[] }) {
   )
 }
 
+// The agent the hub installed on its own computer follows the hub's version (src/agent-update.ts).
+function AgentVersion({ agent }: { agent: NonNullable<HubUpdate['agent']> }) {
+  const [asked, setAsked] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const { state, since } = agent
+  const now = () => {
+    setAsked(true)
+    setError(null)
+    changeHub(api.agentUpdateNow).catch((e) => setError(message(e))).finally(() => setAsked(false))
+  }
+  const note = state === 'working' || asked ? 'Updating. It is away for a moment.'
+    : state === 'failed' ? 'It could not be updated and runs the version it had.'
+    : since ? `Its new version has been ready since ${dateTime(since)}. It goes in when the agent has no work and no open question. Update now ends what it is doing.`
+    : 'Getting its new version.'
+  return <>
+    <Item label={`Agent on ${agent.machine}`} note={<span role="status">{note}</span>}>
+      {!asked && (state === 'failed' || (state === 'waiting' && since)) && <button className="button medium" onClick={now}>{state === 'failed' ? 'Try again' : 'Update now'}</button>}
+    </Item>
+    {error && <ErrorNote className="settings-feedback bad">{error}</ErrorNote>}
+  </>
+}
+
 function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   const { hub, app, checking, hubError, appError } = status
   const installing = installingNow(status)
@@ -129,6 +151,7 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
     {failed && !hubError && <ErrorNote className="settings-feedback bad">The hub kept its previous version. {run.error}</ErrorNote>}
     {hubError && <ErrorNote className="settings-feedback bad">{hubError}</ErrorNote>}
     {appError && <ErrorNote className="settings-feedback bad">{appError}</ErrorNote>}
+    {!installing && hub?.agent && <AgentVersion agent={hub.agent} />}
     {!installing && <ChangeList days={changes(status)} />}
   </Group>
 }

@@ -49,6 +49,9 @@ const readProgress = (paths: HubPaths): Progress | null => {
   try { return JSON.parse(fs.readFileSync(progressFile(paths), 'utf8')) as Progress } catch { return null }
 }
 
+/** This computer is being connected now. */
+export const connecting = (paths: HubPaths): boolean => going(readProgress(paths))
+
 /** The machine this computer becomes, while a try is going on or stopped half-way. Null: none, or it answers in Home since. */
 export function unfinished(paths: HubPaths, general: { machine: string } | null | undefined): string | null {
   const progress = readProgress(paths)
@@ -112,7 +115,7 @@ async function known(paths: HubPaths): Promise<{ here: string | null; byHand: bo
 const refuseByHand = (machine: string) => new HttpError(409, `This computer is already connected as ${machine}, with a Kimaki that was set up by hand. Start it the way it was set up.`)
 
 // Its agent answers the hub now: starting it again would make two with one login.
-const runs = (config: HubConfig, paths: HubPaths, machine: string) => fetch(`http://127.0.0.1:${config.port}/admin/machines`, { headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) })
+export const runs = (config: HubConfig, paths: HubPaths, machine: string) => fetch(`http://127.0.0.1:${config.port}/admin/machines`, { headers: { authorization: `Bearer ${readSecret(paths.adminToken)}` }, signal: AbortSignal.timeout(5000) })
   .then(async (r) => ((await r.json()) as { online: string[] }).online.includes(machine), () => false)
 
 export async function connectMachine(config: HubConfig, paths: HubPaths, options: { machine?: string; log?: (line: string) => void } = {}) {
@@ -211,6 +214,8 @@ export async function cancelConnect(paths: HubPaths): Promise<boolean> {
 export async function startConnect(paths: HubPaths, repo: string): Promise<void> {
   const { detach, readJson, writeJson } = await import('./discord/local.ts')
   if (!loadConfig(paths)) throw new Error('No hub is set up here')
+  const { agentUpdating } = await import('./agent-update.ts')
+  if (agentUpdating(paths)) throw new HttpError(409, 'The agent is being updated. It comes back by itself.')
   const { here, byHand, free } = await known(paths)
   if (byHand) throw refuseByHand(here!)
   const machine = here ?? free

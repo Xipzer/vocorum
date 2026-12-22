@@ -48,6 +48,7 @@ import { DiscordServers } from './discord-servers.ts'
 import { ModelCatalogues } from './model-catalogue.ts'
 import { Community } from './community.ts'
 import { Updates } from './updates.ts'
+import { AgentUpdate } from './agent-update.ts'
 import { UiBundles } from './ui-bundles.ts'
 import { CopyAlarm } from './copy-alarm.ts'
 import { Jobs } from './jobs.ts'
@@ -185,6 +186,7 @@ export class Hub {
   readonly mirror: Mirror
   readonly community: Community
   readonly updates: Updates
+  readonly agentUpdate: AgentUpdate
   readonly uiBundles: UiBundles
   readonly liveRuns: LiveRuns
   readonly jobs: Jobs
@@ -388,6 +390,7 @@ export class Hub {
     this.mirror = new Mirror(this)
     this.community = new Community(this)
     this.updates = new Updates(this)
+    this.agentUpdate = new AgentUpdate(this)
     this.liveRuns = new LiveRuns(this)
     this.jobs = new Jobs(this)
     this.stepUp = new StepUp(this)
@@ -556,6 +559,7 @@ export class Hub {
       if (owed) console.log(`[hub] ${owed} message${owed === 1 ? '' : 's'} taken before the last stop given out now`)
     })
     this.updates.start()
+    this.agentUpdate.start()
     this.uiBundles.start()
     this.liveRuns.start()
     // Voice notes recorded before Discord's loudness scale get its waveform, once (voice-waveforms.ts).
@@ -622,6 +626,7 @@ export class Hub {
     this.unobserveForwards?.()
     this.linkPreviews.stop()
     this.updates.close()
+    this.agentUpdate.close()
     this.presence.stop()
     this.sessions.stop()
     this.queues.stop()

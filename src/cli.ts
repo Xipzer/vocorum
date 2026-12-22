@@ -220,6 +220,9 @@ Add --help to each for its options, for example: vocorum discord import --help`,
   kimaki: `vocorum kimaki connect [machine] [--no-service]
   Gives this computer an agent: finds Kimaki or installs it in the hub's folder, makes its bot, starts
   it and points it at Home #general. Run it again after a failure: it carries on where it stopped.
+vocorum kimaki update
+  Brings the Kimaki and OpenCode the hub installed for itself to the versions this Vocorum names. The
+  hub does this by itself after an update, when the agent is not working; this does it at once.
 vocorum kimaki setup <machine> [--guild ID|NAME,...] [--kimaki PATH] [--lock-port N] [--peer-data-dir DIR] [--no-service] [-- kimaki args]
 
 Runs a Kimaki on this machine that lives on the hub, beside any Kimaki on Discord.`,
