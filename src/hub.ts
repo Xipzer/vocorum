@@ -19,6 +19,7 @@ import { AttachmentStore } from './attachments.ts'
 import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
 import { HttpError, HubAuth } from './auth.ts'
 import { ClientApi } from './client-api.ts'
+import { reopenOnMessage } from './thread-touched.ts'
 import { ThreadCounts } from './thread-counts.ts'
 import { ClientEvents, type Audience } from './events.ts'
 import { RESUME, Sessions } from './sessions.ts'
@@ -523,6 +524,7 @@ export class Hub {
     await timed('telemetry', () => this.telemetry.start())
     this.unobserveForwards = this.twin.observeDispatches((event, data) => {
       if (event === 'MESSAGE_CREATE') void this.noteForward(data as Parameters<Hub['noteForward']>[0]).catch((error) => console.error('[forwards]', error))
+      if (event === 'MESSAGE_CREATE') void reopenOnMessage(this.twin, data as Parameters<typeof reopenOnMessage>[1]).catch((error) => console.error('[threads]', error))
     })
     // A message taken in before the last stop and never given out (the hub stopped in between) is
     // given now: everything that listens for messages does by this line, and an agent that is not

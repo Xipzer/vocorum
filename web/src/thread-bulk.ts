@@ -15,6 +15,31 @@ const manages = (id: string) => {
   return Boolean(t && (can(P.MANAGE_THREADS, t) || t.owner_id === store.data.state?.me.id))
 }
 
+export const threadsOf = (n: number) => `${n} ${n === 1 ? 'thread' : 'threads'}`
+
+/** Closes them all, and says how many with an Undo that opens those again, as old as they were. Each
+ *  waits for the hub as the row's own Close does (hub-away.ts). */
+export async function closeThreads(ids: string[]) {
+  ids = ids.filter((id) => !thread(id)?.thread_metadata?.archived)
+  const { done, why } = await each(ids, (id) => api.patchThread(id, { archived: true }), 'The thread was not closed.')
+  const action = { label: 'Undo', run: () => void reopen(done) }
+  if (why === undefined) store.notice(`${threadsOf(done.length)} closed`, action)
+  else store.fail(`${threadsOf(ids.length - done.length)} not closed. ${why}`, done.length ? { action } : {})
+}
+
+async function reopen(ids: string[]) {
+  const { done, why } = await each(ids, (id) => api.patchThread(id, { archived: false, undo: true }), 'The thread was not opened.')
+  if (why === undefined) store.notice(`${threadsOf(done.length)} opened again`)
+  else store.fail(`${threadsOf(ids.length - done.length)} not opened. ${why}`, { action: { label: 'Try again', run: () => void reopen(ids.filter((id) => !done.includes(id))) } })
+}
+
+async function each(ids: string[], run: (id: string) => Promise<Channel>, lost: string) {
+  const done: string[] = []
+  let why: string | undefined
+  await Promise.all(ids.map((id) => whenHubAnswers(() => run(id), lost).then(() => void done.push(id), (e: Error) => { why ??= e.message })))
+  return { done, why }
+}
+
 registerBulk('threads', [
   { id: 'model', label: 'Change model and reasoning', icon: 'bolt', primary: true, when: (ids) => ids.some(switchesDirect), run: (ids) => openBulkModel(ids) },
   { id: 'read', label: W.markAsRead, icon: 'eye', primary: true, run: (ids) => store.markAllSeen(ids) },
@@ -32,8 +57,7 @@ registerBulk('threads', [
     icon: 'archive',
     when: (ids) => ids.every(manages) && ids.some((id) => !thread(id)?.thread_metadata?.archived),
     run: (ids) => {
-      // Each waits for the hub as the row's own Archive does (hub-away.ts).
-      void Promise.all(ids.map((id) => whenHubAnswers(() => api.patchThread(id, { archived: true }), 'The thread was not archived.'))).then(() => store.notice(`${ids.length} ${ids.length === 1 ? 'thread' : 'threads'} archived`), store.failed)
+      void closeThreads(ids)
       selection.clear()
     },
   },

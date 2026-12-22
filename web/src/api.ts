@@ -508,7 +508,10 @@ export const api = {
   reactors: (channelId: string, messageId: string, emoji: string, after?: string, limit = 100) =>
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),
-  patchThread: (channelId: string, body: { name?: string; archived?: boolean; locked?: boolean; role_line?: string | null }) => call<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }),
+  /** Each open thread's newest message that is not a bot's line about its own state. */
+  threadsTouched: () => call<Record<string, string | null>>('/client/threads/touched'),
+  /** `undo`: opened again as old as it was, not as if something happened in it now. */
+  patchThread: (channelId: string, body: { name?: string; archived?: boolean; undo?: boolean; locked?: boolean; role_line?: string | null }) => call<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }),
   /** `progress`: told the part sent so far, 0 to 1, as it goes. `stop`: ends it early. One that has stopped moving
    *  ends by itself, as a hub not reached: never two uploads of one file at once. */
   upload: (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, stop?: AbortController) => within(unseen(file.size), async (signal, wait) => {

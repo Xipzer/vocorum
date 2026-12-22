@@ -8,6 +8,7 @@
 import { JOB_CANCEL_FEATURE, JOBS_FEATURE } from './jobs.ts'
 import { LOG_FEATURE, STATS_FEATURE } from './machine-live.ts'
 import { TERMINAL_FEATURE } from './terminal.ts'
+import { threadsTouched } from './thread-touched.ts'
 import { LINK_PREVIEWS_FEATURE } from './link-previews.ts'
 import { TELEMETRY_FEATURE } from './telemetry.ts'
 import { checkForSecrets, SecretRefused } from './vault.ts'
@@ -217,6 +218,7 @@ export class ClientApi {
       return send(200, typeof since === 'string' && /^v[12](?:-|$)/.test(since)
         ? this.checkpoints.reply(state, v.userId, v.device.id, since) : state)
     }
+    if (method === 'GET' && pathname === '/client/threads/touched') return send(200, await this.threadsTouched(v))
     if (method === 'GET' && (params = match('/client/threads/:id/panels', pathname))) {
       const id = params['id']!
       if (!await this.hub.boards.canRead(v.userId, id)) throw new HttpError(404, 'Unknown thread')
@@ -888,7 +890,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, 'suppress-embeds', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
+      features: [FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, 'suppress-embeds', 'threads-touched', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -1271,6 +1273,12 @@ export class ClientApi {
     const thread = THREAD_TYPES.has(c.type)
     const [row] = await this.hub.boards.withoutCarriers([{ ...channelToAPI(c), permission_overwrites: overwrites, permissions, ...(thread && { last_message_id: c.lastMessageId, ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) }) }])
     return row!
+  }
+
+  // Manage Threads: when somebody last wrote in each open thread he sees (thread-touched.ts).
+  async threadsTouched(v: Viewer): Promise<Record<string, string | null>> {
+    const { listed } = await this.hub.access.view(v.userId)
+    return Object.fromEntries((await threadsTouched(this.prisma)).filter((t) => listed.has(t.id)).map((t) => [t.id, t.touched]))
   }
 
   private channel(v: Viewer, channelId: string, perm = 0n) {
@@ -1692,7 +1700,7 @@ export class ClientApi {
     if (typeof body['name'] === 'string' && body['name'].trim()) {
       await this.hub.twin.simulateThreadRename({ channelId, userId: v.userId, name: body['name'].trim().slice(0, 100) })
     }
-    if (typeof body['archived'] === 'boolean') await this.hub.twin.simulateThreadArchive({ channelId, archived: body['archived'] })
+    if (typeof body['archived'] === 'boolean') await this.hub.twin.simulateThreadArchive({ channelId, archived: body['archived'], undo: !body['archived'] && body['undo'] === true })
     if (typeof body['locked'] === 'boolean') await this.hub.twin.simulateThreadLock({ channelId, locked: body['locked'] })
     if (body['role_line'] === null || typeof body['role_line'] === 'string') await this.hub.threadNames.setRole(channelId, body['role_line'] as string | null)
     const updated = await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } })

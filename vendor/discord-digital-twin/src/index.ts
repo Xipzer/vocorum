@@ -907,11 +907,12 @@ export class DigitalDiscord {
   }
 
   // A user archives or unarchives a thread in the Discord UI.
-  async simulateThreadArchive({ channelId, archived }: { channelId: string; archived: boolean }): Promise<APIChannel> {
+  // `undo`: closed by mistake and opened again. It is as old as it was: reopening counts as activity, this does not.
+  async simulateThreadArchive({ channelId, archived, undo }: { channelId: string; archived: boolean; undo?: boolean }): Promise<APIChannel> {
     if (!this.server) throw new Error('Server not started')
     const updated = await this.prisma.channel.update({
       where: { id: channelId },
-      data: { archived, archiveTimestamp: new Date() },
+      data: { archived, archiveTimestamp: undo ? null : new Date() },
     })
     const apiChannel = channelToAPI(updated)
     this.server.gateway.broadcast(GatewayDispatchEvents.ThreadUpdate, apiChannel)

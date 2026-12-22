@@ -51,7 +51,7 @@ for (const size of [{ width: 1376, height: 1032 }, { width: 1032, height: 1376 }
     expect(await card(p)).toEqual(shape)
     expect(await sheet.locator('.sheet-title').innerText()).toBe('#kimaki')
     expect(await sheet.locator('.sheet-badge .sheet-guild').evaluate((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)] })).toEqual([48, 48])
-    expect(await sheet.getByRole('menuitem', { name: 'Threads' }).count()).toBe(1)
+    expect(await sheet.getByRole('menuitem', { name: 'Threads', exact: true }).count()).toBe(1)
     await p.keyboard.press('Escape')
     await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
     // A thread's row. Read and idle, it is behind #kimaki's "N older" (LIST-009): unfolded first.

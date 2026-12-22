@@ -61,6 +61,8 @@ import { BOARD_AUTO_OPEN, WORKSPACE_OPEN, boardForLocation, setBoardLocation } f
 import { clearAsked, markAsked } from './board-asks.ts'
 import { copyUserId, profileSheet, selfSheet, userMenu } from './Profile.tsx'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
+import { ManageThreads } from './ManageThreads.tsx'
+import { canManageMany, MANY, type Scope } from './pick-threads.ts'
 import { CreateChannelDialog, type Creating } from './CreateChannel.tsx'
 import { ProjectDialogs } from './NewProject.tsx'
 import { liveFleet, offersProjects } from './home-machine.ts'
@@ -1103,7 +1105,7 @@ function readAction(id: string, threads: Channel[] = []): SheetAction {
 // A channel row's glyph sizes, so each draws as tall as the # beside it.
 const LIST_GLYPH: Partial<Record<IconName, number>> = { threads: 16, 'threads-lock': 16, megaphone: 18, 'megaphone-lock': 18 }
 
-function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, drag, onOpen, onSheet, onCreate }: { channel: Channel; current: boolean; unread: boolean; muted: boolean; threads: Channel[]; mentions: number; pin?: Pin; drag?: React.HTMLAttributes<HTMLElement>; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void; onCreate: (spec: Creating) => void }) {
+function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, drag, onOpen, onSheet, onCreate, onMany }: { channel: Channel; current: boolean; unread: boolean; muted: boolean; threads: Channel[]; mentions: number; pin?: Pin; drag?: React.HTMLAttributes<HTMLElement>; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void; onCreate: (spec: Creating) => void; onMany: (scope: Scope) => void }) {
   const guildId = channel.guild_id ?? store.data.state?.guild.id
   const manage = can(P.MANAGE_CHANNELS, channel)
   const parentCategory = channel.parent_id ? store.channel(channel.parent_id) ?? undefined : undefined
@@ -1133,7 +1135,10 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
         ],
         [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }],
         // Its threads, as Discord's sheet ends (not for a voice channel, which has none).
-        channel.type === 2 ? [] : [{ label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } }],
+        channel.type === 2 ? [] : [
+          { label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } },
+          ...(guildId && threads.length && canManageMany() ? [{ label: MANY, icon: 'threads' as const, run: () => onMany({ guildId, channelId: channel.id }) }] : []),
+        ],
         // Asks first, on the channel's own Delete page: it cannot be undone.
         manage ? [{ label: W.deleteChannel, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(channel.id, 'delete') }] : [],
         idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(channel.id) }),
@@ -1864,6 +1869,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const [sheet, setSheet] = useState<(SheetSpec & { signal?: AbortSignal }) | null>(null)
   // Discord's Create Channel dialog, from the server menu.
   const [creating, setCreating] = useState<Creating | null>(null)
+  const [many, setMany] = useState<Scope | null>(null)
   // New project on a machine, from its category's "+" (Rails from #general to projects).
   const [project, setProject] = useState<string | null>(null)
   const [mask, changeMask] = useThreadFilter(state.me.id,guild)
@@ -2158,6 +2164,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
           { label: W.notificationSettings, icon: 'bell', run: () => show(notifications()), more: notifications },
           { label: W.privacySettings, icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) },
           { label: W.markAsRead, icon: 'check', run: () => store.markAllSeen(ids) },
+          ...(canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads' as const, run: () => setMany({ guildId: gid }) }] : []),
         ],
         [
           { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) },
@@ -2283,7 +2290,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
             if (hidden && !needsRow(channel) && visible.length === 0) return []
             if (!kept(channel) && visible.length === 0) return []
             const unfolded = !hidden && foldable.length > 0 && showOlder[channel.id]
-            const heading = active(channel, threads, <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} pin={channelPin(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} onCreate={setCreating} />)
+            const heading = active(channel, threads, <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} pin={channelPin(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} onCreate={setCreating} onMany={setMany} />)
             const fold = (e: React.MouseEvent) => {
               const button = e.currentTarget, list = listRef.current
               const block = button.closest<HTMLElement>('[data-unfolded]')
@@ -2407,6 +2414,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
           inside it would cover the list only and a click in the chat would not close the menu. */}
       {sheet && createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)}
       {project && <ProjectDialogs machine={project} onClose={() => setProject(null)} />}
+      {many && <ManageThreads scope={many} name={many.channelId ? `#${state.channels.find((c) => c.id === many.channelId)?.name ?? ''}` : guilds.find((g) => g.id === many.guildId)?.name ?? state.guild.name} title={title} current={current} onClose={() => setMany(null)} />}
       {creating && <CreateChannelDialog guildId={creating.guildId} category={creating.category} parent={creating.parent} copy={creating.copy} onClose={() => setCreating(null)} />}
     </nav>
   )

@@ -232,7 +232,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
   )
 }
 
-function Check({ label, note, checked, disabled, onChange }: { label: string; note?: string; checked: boolean; disabled?: boolean; onChange: () => void }) {
+export function Check({ label, note, checked, disabled, onChange }: { label: string; note?: string; checked: boolean; disabled?: boolean; onChange: () => void }) {
   return (
     <label className={`settings-radio modal-check${checked ? ' on' : ''}${disabled ? ' disabled' : ''}`}>
       <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} />
