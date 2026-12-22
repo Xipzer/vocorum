@@ -3943,6 +3943,29 @@ export function useStore<T>(select: (data: Data) => T, same?: (a: T, b: T) => bo
     return kept.current.value
   })
 }
+// A thread's message count comes with every message, stamped with the Hub's order for it. Two states
+// that differ in nothing else are the same to every part that shows no count.
+const COUNT_KEYS = new Set<string>(['message_count', 'count_epoch', 'count_revision'] satisfies Array<keyof Channel>)
+function sameRows(before: Channel[], after: Channel[]) {
+  if (before === after) return true
+  if (before.length !== after.length) return false
+  for (let i = 0; i < after.length; i++) {
+    const x = before[i]!, y = after[i]!
+    if (x === y) continue
+    if (x.id !== y.id) return false
+    for (const key of Object.keys(y) as Array<keyof Channel>) if (!COUNT_KEYS.has(key) && x[key] !== y[key]) return false
+    for (const key in x) if (!(key in y)) return false
+  }
+  return true
+}
+export function sameButCounts(a: HubState | null, b: HubState | null) {
+  if (a === b) return true
+  if (!a || !b) return false
+  for (const key of Object.keys(b) as Array<keyof HubState>) if (key !== 'channels' && key !== 'threads' && a[key] !== b[key]) return false
+  for (const key in a) if (!(key in b)) return false
+  return sameRows(a.channels, b.channels) && sameRows(a.threads, b.threads)
+}
+export const useMessageCount = (threadId: string) => useStore((d) => (d.state && byId(d.state.threads, threadId)?.message_count) ?? 0)
 // One thread's session, drawn again only when it changes, and asked about only then.
 export function useSession(threadId: string): SessionSummary | undefined {
   const subscribe = useCallback((listener: () => void) => store.onSession(threadId, listener), [threadId])

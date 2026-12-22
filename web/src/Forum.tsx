@@ -16,7 +16,7 @@ import { Switch } from './Switch.tsx'
 import { ago } from './SettingsKit.tsx'
 import { can, P } from './perms.ts'
 import { topicText } from './text.ts'
-import { snowflakeGt, store, useLasts, useStore } from './store.ts'
+import { snowflakeGt, store, useLasts, useMessageCount, useStore } from './store.ts'
 import { focusHome } from './live-rows.ts'
 
 const snowflakeTime = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
@@ -91,6 +91,8 @@ function usePostAccess(forum: Channel) {
   const pending = useStore(d => d.pendingAccess?.has('*') || d.pendingAccess?.has(forum.guild_id ?? d.state?.guild.id ?? ''))
   return pending || !forum.permissions ? null : can(P.SEND_MESSAGES, forum)
 }
+
+const PostCount = ({ id }: { id: string }) => useMessageCount(id)
 
 export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: Channel; state: HubState; onMenu: () => void; onOpen: (id: string) => void; onSearch: () => void }) {
   const seen = useStore((d) => d.seen)
@@ -186,7 +188,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
                   )}
                   <span className="forum-post-count num">
                     <Icon name="chat" size={14} />
-                    {post.message_count ?? 0}
+                    <PostCount id={post.id} />
                   </span>
                   <span className="num">{ago(snowflakeTime(last))}</span>
                   {post.thread_metadata?.archived && <span>Archived</span>}

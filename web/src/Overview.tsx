@@ -15,6 +15,7 @@ import { Empty } from './Panels.tsx'
 import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
 import { nameVersion, snowflakeGt, store, useMachineName, useStore, sessionCounts } from './store.ts'
+import { useNeeds } from './inbox-alerts.ts'
 import { drawn } from './perf.ts'
 import { DashboardBody } from './Dashboard.tsx'
 import { useScrollAnchor } from './scroll-anchor.ts'
@@ -64,11 +65,10 @@ function undismiss(done: Dismissal) {
 }
 
 export function useWaiting() {
-  const sessions = useStore(d => d.sessions)
+  const needs = useNeeds()
   const hidden = useSyncExternalStore(subscribe, () => dismissed)
-  return useMemo(() => Array.from(sessionCounts(sessions).needs, id => sessions[id]!)
-    .filter(s => s.state === 'waiting' && visible(s))
-    .sort((a, b) => a.since.localeCompare(b.since)), [sessions, hidden])
+  return useMemo(() => needs.filter(s => s.state === 'waiting' && visible(s))
+    .sort((a, b) => a.since.localeCompare(b.since)), [needs, hidden])
 }
 
 // Memoised: the Overview is drawn again for every message anywhere, and a row changes only with

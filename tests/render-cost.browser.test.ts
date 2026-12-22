@@ -188,6 +188,22 @@ test.skipIf(!ready)('a message elsewhere does not draw the app: the newest messa
   expect((await draws('sidebar')) - before.list).toBe(0)
 }, 60_000)
 
+test.skipIf(!ready)('a message in another thread does not draw the app or the channel list: its count moves alone', async () => {
+  const other = await demo.kimaki.threads.create({ name: 'Counted elsewhere' })
+  await other.send('Unread from here on')
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
+  await page.locator('.sidebar .channel.unread', { hasText: 'Counted elsewhere' }).waitFor()
+  await quiet()
+  const before = { app: await draws('app'), list: await draws('sidebar'), heard: await heard('THREAD_COUNT') }
+  for (let i = 0; i < 3; i++) {
+    await other.send(`Counted ${i}`)
+    // One frame can tell several messages: each is waited for, so that three are told.
+    await expect.poll(async () => (await heard('THREAD_COUNT')) - before.heard).toBeGreaterThan(i)
+  }
+  await quiet()
+  expect({ app: (await draws('app')) - before.app, list: (await draws('sidebar')) - before.list }).toEqual({ app: 0, list: 0 })
+}, 60_000)
+
 test.skipIf(!ready)('someone else\'s presence does not draw the app or the channel list: presence is kept apart from the state', async () => {
   await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()

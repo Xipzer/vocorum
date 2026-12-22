@@ -39,7 +39,7 @@ import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { signOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
-import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
+import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -1712,9 +1712,7 @@ function sameSidebar(a: SidebarProps, b: SidebarProps) {
   if (a.current !== b.current || a.open !== b.open || a.ctx !== b.ctx || a.guild !== b.guild || a.railPick !== b.railPick) return false
   if (b.guild === DM_GUILD) return a.state === b.state && a.seen === b.seen && a.lasts === b.lasts // the direct messages are ordered by their last message
   if ((a.seen !== b.seen || a.lasts !== b.lasts) && !sameMarks(a, b)) return false
-  if (a.state === b.state) return true
-  for (const key of Object.keys(b.state) as Array<keyof HubState>) if (key !== 'channels' && key !== 'threads' && a.state[key] !== b.state[key]) return false
-  return sameRows(a.state.channels, b.state.channels) && sameRows(a.state.threads, b.state.threads)
+  return sameButCounts(a.state, b.state)
 }
 // The marks a read position or a newest message decides: whether a row is unread, and whether a
 // thread is recent; both decide whether it is in the list. Only the ids that moved are asked about.
@@ -1733,17 +1731,6 @@ function sameMarks(a: SidebarProps, b: SidebarProps) {
       if (thread && recentUntil(thread, a.lasts[id]) > now !== recentUntil(thread, b.lasts[id]) > now) return false
     }
     for (const id in a.lasts) if (!(id in b.lasts) && unread(a, id)) return false
-  }
-  return true
-}
-function sameRows(before: Channel[], after: Channel[]) {
-  if (before === after) return true
-  if (before.length !== after.length) return false
-  for (let i = 0; i < after.length; i++) {
-    const x = before[i]!, y = after[i]!
-    if (x === y) continue
-    if (x.id !== y.id) return false
-    for (const key of Object.keys(y) as Array<keyof Channel>) if (key !== 'message_count' && x[key] !== y[key]) return false
   }
   return true
 }
@@ -2727,7 +2714,8 @@ function DeleteNotices() {
 
 function Main() {
   drawn('app')
-  const state = useStore((d) => d.state)
+  // Without the threads' counts, which move with every message: what shows one reads it itself.
+  const state = useStore((d) => d.state, sameButCounts)
   const opened = useStore((d) => d.opened)
   const [current, setCurrent] = useRoute()
   const [drawer, setDrawer] = useState(() => (!location.hash || location.hash === '#/channels') && isPhone())

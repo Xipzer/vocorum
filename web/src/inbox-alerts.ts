@@ -32,11 +32,13 @@ function inboxSessions(sessions: Record<string, SessionSummary>) {
   return rows
 }
 
+// The sessions that wait or failed, drawn again only when one of those changes.
+export const useNeeds = () => useStore(d => inboxSessions(d.sessions), (a, b) => a.length === b.length && a.every((s, i) => s === b[i]))
+
 // The bell, phone back badge and panel must all use the same filtered rows.
 // Agent state, the Overview and unresolved requests still describe live work.
 export function useInboxAlerts() {
-  const sessions = useStore(d => inboxSessions(d.sessions),
-    (a, b) => a.length === b.length && a.every((s, i) => s === b[i]))
+  const sessions = useNeeds()
   const snapshot = useStore(d => d.state?.inbox_alerts)
   const viewer = useStore(d => d.state ? `${d.state.bot.id}:${d.state.me.id}` : '')
   const needs = useMemo(() => sessions.map(session => ({ session, identity: occurrence(session) })), [sessions])
