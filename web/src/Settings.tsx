@@ -7,6 +7,7 @@
 import { SecretsPage } from './SettingsSecrets.tsx'
 import { SetupHealthPage, takeSetupReturn } from './SettingsHealth.tsx'
 import { developerMode, setDeveloperMode } from './developer.ts'
+import { useKept } from './kept.ts'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
@@ -1531,10 +1532,7 @@ function ServerPage({ state }: { state: HubState }) {
 function CreateChannel({ guildId, categories, category, onDone }: { guildId: string; categories: Channel[]; category: boolean; onDone: () => void }) {
   const [busy, setBusy] = useState(false)
   const allowed = can(P.MANAGE_CHANNELS, null, guildId)
-  const [name, setName] = useState('')
-  const [type, setType] = useState<0 | 2 | 5 | 15>(0)
-  const [parent, setParent] = useState('')
-  const [secret, setSecret] = useState(false)
+  const { value: { name, type, parent, secret }, change, send, cancel } = useKept(`settings-${category ? 'category' : 'channel'}:${guildId}`, () => ({ name: '', type: 0 as 0 | 2 | 5 | 15, parent: '', secret: false }))
   const feedback = useFeedback()
   const me = store.data.state?.me.id ?? ''
   // Private: @everyone can't view it, you can; add roles or members in its Permissions.
@@ -1543,7 +1541,7 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
     if (busy || !allowed || !name.trim() || (parent && !categories.some(c => c.id === parent))) return
     setBusy(true)
     void feedback.run(async () => {
-      const channel = await api.createChannel(guildId, category ? { name: name.trim(), type: 4, permission_overwrites } : { name: name.trim(), type, parent_id: parent || null, permission_overwrites })
+      const channel = await send(api.createChannel(guildId, category ? { name: name.trim(), type: 4, permission_overwrites } : { name: name.trim(), type, parent_id: parent || null, permission_overwrites }), `The ${category ? 'category' : 'channel'} was not created.`)
       if (store.data.state?.me.id !== me || !can(P.MANAGE_CHANNELS, null, guildId)) return
       store.apply('CHANNEL_CREATE', channel)
       onDone()
@@ -1561,14 +1559,14 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
       <div className="settings-heading">{category ? 'Create category' : 'Create channel'}</div>
       <label className="settings-field">
         <span className="settings-label">{category ? 'Category name' : 'Channel name'}</span>
-        <input className="settings-input" disabled={busy} value={name} maxLength={100} autoFocus placeholder={category ? 'New category' : 'new-channel'} onChange={(e) => setName(e.target.value)} />
+        <input className="settings-input" disabled={busy} value={name} maxLength={100} autoFocus placeholder={category ? 'New category' : 'new-channel'} onChange={(e) => change({ name: e.target.value })} />
         {!category && <span className="settings-item-note">Lower case with dashes: “My Project” becomes my-project.</span>}
       </label>
       {!category && (
         <div className="settings-two">
           <label className="settings-field">
             <span className="settings-label">Type</span>
-            <select className="settings-input" disabled={busy} value={type} onChange={(e) => setType(Number(e.target.value) as 0 | 2 | 5 | 15)}>
+            <select className="settings-input" disabled={busy} value={type} onChange={(e) => change({ type: Number(e.target.value) as 0 | 2 | 5 | 15 })}>
               {CHANNEL_TYPES.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.label}
@@ -1578,7 +1576,7 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
           </label>
           <label className="settings-field">
             <span className="settings-label">Category</span>
-            <select className="settings-input" disabled={busy} value={parent} onChange={(e) => setParent(e.target.value)}>
+            <select className="settings-input" disabled={busy} value={parent} onChange={(e) => change({ parent: e.target.value })}>
               <option value="">No category</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -1590,11 +1588,11 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
         </div>
       )}
       <Item label={category ? 'Private category' : 'Private channel'} note="Only you can see it at first. Add roles or members in its Permissions.">
-        <Switch label={category ? 'Private category' : 'Private channel'} checked={secret} disabled={busy} onChange={setSecret} />
+        <Switch label={category ? 'Private category' : 'Private channel'} checked={secret} disabled={busy} onChange={(secret) => change({ secret })} />
       </Item>
       <Feedback text={feedback.text} />
       <div className="settings-actions">
-        <button type="button" className="button medium" onClick={onDone}>
+        <button type="button" className="button medium" onClick={() => { cancel(); onDone() }}>
           Cancel
         </button>
         <button type="submit" className="button medium success" disabled={busy || !allowed || !name.trim() || Boolean(parent && !categories.some(c => c.id === parent))}>

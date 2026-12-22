@@ -8,6 +8,7 @@ import { api, ApiError } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { extensions, type RenameSuggester } from './extensions.tsx'
 import { reasonFor } from './failure.ts'
+import { keptAt } from './kept.ts'
 import { isHubOwner } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
 import { store } from './store.ts'
@@ -17,16 +18,15 @@ export const SUGGEST_MS = 50_000
 
 // Typed names the hub did not save, by person and thread, until saved or cancelled. In memory only:
 // signing out reloads the page, and they go with it.
-const unsaved = new Map<string, { name: string; offered?: boolean }>()
+const unsaved = (id: string) => keptAt<{ name: string; offered?: boolean }>(`thread-name:${id}`)
 const saving = new Map<string, symbol>()
-const nameKey = (id: string) => `${store.settingsViewer()}:${id}`
-export const unsavedName = (id: string) => unsaved.get(nameKey(id))?.name || undefined
+export const unsavedName = (id: string) => unsaved(id).get()?.name || undefined
 /** The name to open the thread's field with by itself: once, then it waits there for him to choose Rename. */
-export const offeredName = (id: string) => (unsaved.get(nameKey(id))?.offered ? undefined : unsavedName(id))
-export const nameOffered = (id: string) => { const kept = unsaved.get(nameKey(id)); if (kept) kept.offered = true }
+export const offeredName = (id: string) => (unsaved(id).get()?.offered ? undefined : unsavedName(id))
+export const nameOffered = (id: string) => { const kept = unsaved(id).get(); if (kept) kept.offered = true }
 /** He edits a name given back to him: what is kept follows it. */
-export const editUnsavedName = (id: string, name: string) => { const kept = unsaved.get(nameKey(id)); if (kept) kept.name = name }
-export const dropUnsavedName = (id: string) => void unsaved.delete(nameKey(id))
+export const editUnsavedName = (id: string, name: string) => { const kept = unsaved(id).get(); if (kept) kept.name = name }
+export const dropUnsavedName = (id: string) => unsaved(id).drop()
 
 // The open chats' header fields, by thread: given a name that was not saved, and why, or told it is saved.
 type Header = (name: string | null, why?: string) => void
@@ -40,19 +40,19 @@ export function nameHeader(id: string, header: Header) {
 // thread not open, said by the thread's name with the way back to it. `shown` is a dialog still open
 // that says it itself and holds the name.
 export async function saveName(id: string, title: string, name: string, save: () => Promise<unknown> = () => api.patchThread(id, { name }), shown?: (e: Error) => boolean) {
-  const key = nameKey(id), mine = Symbol()
-  unsaved.delete(key)
-  saving.set(key, mine)
+  const kept = unsaved(id), mine = Symbol()
+  kept.drop()
+  saving.set(kept.key, mine)
   try {
     await save()
-    if (saving.get(key) === mine && key === nameKey(id)) headers.get(id)?.(null)
+    if (saving.get(kept.key) === mine && kept.mine()) headers.get(id)?.(null)
     return true
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e))
     // A later save of this thread's name decides.
-    if (saving.get(key) !== mine || shown?.(err)) return false
-    unsaved.set(key, { name })
-    if (key !== nameKey(id)) return false
+    if (saving.get(kept.key) !== mine || shown?.(err)) return false
+    kept.set({ name })
+    if (!kept.mine()) return false
     // Refused: the hub's own sentence says why (permissions, a bad name). Unreached: the app's words.
     const why = (err instanceof ApiError && err.status > 0 ? err.message.trim() : reasonFor(err.message)) ?? ''
     const header = headers.get(id)
@@ -60,7 +60,7 @@ export async function saveName(id: string, title: string, name: string, save: ()
     else store.fail(`“${title}” not renamed. ${why}`.trim(), { action: { label: 'Open', run: () => sessionActions.openThread?.(id) } })
     return false
   } finally {
-    if (saving.get(key) === mine) saving.delete(key)
+    if (saving.get(kept.key) === mine) saving.delete(kept.key)
   }
 }
 

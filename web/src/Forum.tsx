@@ -11,6 +11,7 @@ import { ChannelsButton } from './ChannelsButton.tsx'
 import { CustomEmoji, E, Emoji } from './emoji.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
 import { Icon } from './icons.tsx'
+import { useKept } from './kept.ts'
 import { Switch } from './Switch.tsx'
 import { ago } from './SettingsKit.tsx'
 import { can, P } from './perms.ts'
@@ -201,9 +202,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
 
 // Discord's "New post": a title, tags and a first message; posting opens the new post.
 function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: string) => void; onClose: () => void }) {
-  const [name, setName] = useState('')
-  const [content, setContent] = useState('')
-  const [tags, setTags] = useState<string[]>([])
+  const { value: { name, content, tags }, change, send, cancel } = useKept(`post:${forum.id}`, () => ({ name: '', content: '', tags: [] as string[] }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Still on the forum when the hub answers: only then does the new post open. A reader who
@@ -217,7 +216,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
   // its author removes it or regains access, including across a refusal.
   if (canPost !== null && available) {
     const retained = tags.filter(id => available.some(t => t.id === id))
-    if (retained.length !== tags.length) setTags(retained)
+    if (retained.length !== tags.length) change({ tags: retained })
   }
   const selected = available?.filter(t => tags.includes(t.id)) ?? []
   const restricted = canPost !== null && !can(P.MANAGE_THREADS, forum) ? selected.filter(t => t.moderated) : []
@@ -227,8 +226,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
     const viewer = store.viewerGuard()
     setBusy(true)
     setError(null)
-    api
-      .newPost(forum.id, { name: name.trim(), content: content.trim(), ...(tags.length && { applied_tags: tags }) })
+    send(api.newPost(forum.id, { name: name.trim(), content: content.trim(), ...(tags.length && { applied_tags: tags }) }), 'The post was not made.')
       .then(({ thread }) => {
         if (!viewer()) return
         store.apply('THREAD_CREATE', thread)
@@ -250,15 +248,15 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
       }}
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
-      <input className="settings-input forum-new-title" readOnly={busy} autoFocus maxLength={100} placeholder="Post title" aria-label="Post title" value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="settings-input forum-new-title" readOnly={busy} autoFocus maxLength={100} placeholder="Post title" aria-label="Post title" value={name} onChange={(e) => change({ name: e.target.value })} />
       {!forum.permissions ? (
         <div className="forum-tags">{selected.map(tag => <TagChip key={tag.id} tag={tag} />)}</div>
-      ) : <TagPicker forum={forum} picked={tags} disabled={busy || !canPost} onChange={setTags} />}
+      ) : <TagPicker forum={forum} picked={tags} disabled={busy || !canPost} onChange={(tags) => change({ tags })} />}
       {restricted.length > 0 && (
         <div role="status" data-row-action="">
           Only moderators can apply {restricted.map(t => t.name).join(', ')}.{' '}
           {restricted.map(t => <button key={t.id} type="button" className="link-button" disabled={busy || !canPost}
-            onClick={() => setTags(ids => ids.filter(id => id !== t.id))}>Remove {t.name}</button>)}
+            onClick={() => change({ tags: tags.filter(id => id !== t.id) })}>Remove {t.name}</button>)}
         </div>
       )}
       <textarea
@@ -268,7 +266,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
         placeholder="Write the first message"
         aria-label="First message"
         value={content}
-        onChange={(e) => setContent(e.target.value)}
+        onChange={(e) => change({ content: e.target.value })}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); post() } }}
       />
       {canPost === null ? <div role="status">Posting permissions are not confirmed.</div>
@@ -276,7 +274,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
         : missingList && <div role="status">Selected tags are unavailable.</div>}
       {error && <div className="error" role="alert">{error}</div>}
       <div className="forum-new-actions">
-        <button type="button" className="button" onClick={onClose}>
+        <button type="button" className="button" onClick={() => { cancel(); onClose() }}>
           Cancel
         </button>
         <button type="submit" className="button success" disabled={!ready}>

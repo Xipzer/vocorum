@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api.ts'
 import { Dialog } from './Dialog.tsx'
+import { useKept } from './kept.ts'
 import { P } from './perms.ts'
 import { Item, Radios } from './SettingsKit.tsx'
 import { Switch } from './Switch.tsx'
@@ -25,9 +26,9 @@ const TYPES = [
 type TypeId = (typeof TYPES)[number]['id']
 
 export function CreateChannelDialog({ guildId, category = false, parent, copy, onClose }: { guildId: string; category?: boolean; /** The category the new channel goes in: its "+" opened this. */ parent?: { id: string; name?: string | null }; copy?: Channel; onClose: () => void }) {
-  const [name, setName] = useState(copy?.name ?? '')
-  const [type, setType] = useState<TypeId>(TYPES.find((t) => Number(t.id) === copy?.type)?.id ?? '0')
-  const [secret, setSecret] = useState(false)
+  const { value: { name, type, secret }, change, send, cancel } = useKept(`${category ? 'category' : 'channel'}:${guildId}:${parent?.id ?? ''}:${copy?.id ?? ''}`, () => ({
+    name: copy?.name ?? '', type: TYPES.find((t) => Number(t.id) === copy?.type)?.id ?? ('0' as TypeId), secret: false,
+  }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Cancelled while the hub was still creating it: it exists, but nobody is taken there.
@@ -42,7 +43,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, o
     const me = store.data.state?.me.id ?? ''
     // Private: @everyone can't view it, you can; roles and members are added in its Permissions.
     const permission_overwrites = copy ? copy.permission_overwrites : secret ? [{ id: guildId, type: 0 as const, allow: '0', deny: String(P.VIEW_CHANNEL) }, { id: me, type: 1 as const, allow: String(P.VIEW_CHANNEL), deny: '0' }] : undefined
-    api.createChannel(guildId, { name: name.trim(), type: category ? 4 : (Number(type) as 0 | 2 | 5 | 15), ...(parent && !category && { parent_id: parent.id }), ...(copy && { topic: copy.topic ?? null }), permission_overwrites }).then(
+    send(api.createChannel(guildId, { name: name.trim(), type: category ? 4 : (Number(type) as 0 | 2 | 5 | 15), ...(parent && !category && { parent_id: parent.id }), ...(copy && { topic: copy.topic ?? null }), permission_overwrites }), `The ${what.toLowerCase()} was not created.`).then(
       (channel) => {
         store.apply('CHANNEL_CREATE', channel)
         if (!open.current) return
@@ -60,7 +61,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, o
       title={`Create ${what}`}
       sub={parent && !category ? `in ${parent.name ?? ''}` : undefined}
       className="create-channel"
-      onClose={onClose}
+      onClose={() => { cancel(); onClose() }}
       onSubmit={create}
       footer={(close) => (
         <>
@@ -76,15 +77,15 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, o
       {!category && !copy && (
         <div className="field">
           <span className="field-label">Channel Type</span>
-          <Radios name="create-channel-type" label="Channel Type" value={type} options={[...TYPES]} onChange={setType} />
+          <Radios name="create-channel-type" label="Channel Type" value={type} options={[...TYPES]} onChange={(type) => change({ type })} />
         </div>
       )}
       <label className="field">
         <span className="field-label">{what} Name</span>
-        <input value={name} maxLength={100} autoFocus placeholder={category ? 'New Category' : 'new-channel'} onChange={(e) => setName(e.target.value)} />
+        <input value={name} maxLength={100} autoFocus placeholder={category ? 'New Category' : 'new-channel'} onChange={(e) => change({ name: e.target.value })} />
       </label>
       {!copy && <Item label={`Private ${what}`} note={`Only selected members and roles will be able to view this ${what.toLowerCase()}.`}>
-        <Switch label={`Private ${what}`} checked={secret} onChange={setSecret} />
+        <Switch label={`Private ${what}`} checked={secret} onChange={(secret) => change({ secret })} />
       </Item>}
       {error && <div className="error">{error}</div>}
     </Dialog>

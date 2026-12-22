@@ -7,6 +7,7 @@ import { DmAvatar } from './Avatar.tsx'
 import { useDestinations } from './destinations.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
+import { useKept } from './kept.ts'
 import type { MarkdownContext } from './markdown.tsx'
 import { can, P } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
@@ -34,7 +35,7 @@ export function canStartThread(message: Message, channel: Channel | undefined) {
 
 export function CreateThreadDialog({ message, name, ctx, onClose }: { message: Message; name: string; ctx: MarkdownContext; onClose: () => void }) {
   // As Discord: the message's text names the thread until you change it.
-  const [title, setTitle] = useState(() => plain(message.content.trim().split('\n')[0]!, ctx.userName, ctx.channelName).trim().slice(0, 100))
+  const { value: { title }, change, send, cancel } = useKept(`thread:${message.id}`, () => ({ title: plain(message.content.trim().split('\n')[0]!, ctx.userName, ctx.channelName).trim().slice(0, 100) }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Cancelled while the hub was still creating it: the thread exists, but nobody is taken there.
@@ -45,7 +46,7 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
     if (!ready) return
     setBusy(true)
     setError(null)
-    api.startThread(message.channel_id, message.id, title.trim()).then(
+    send(api.startThread(message.channel_id, message.id, title.trim()), 'The thread was not created.').then(
       (thread) => {
         store.apply('THREAD_CREATE', thread)
         if (!open.current) return
@@ -61,7 +62,7 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
   return (
     <Dialog
       title="Create Thread"
-      onClose={onClose}
+      onClose={() => { cancel(); onClose() }}
       onSubmit={create}
       footer={(close) => (
         <>
@@ -77,7 +78,7 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
       <Quote message={message} name={name} ctx={ctx} />
       <label className="field">
         <span className="field-label">Thread Name</span>
-        <input value={title} maxLength={100} autoFocus placeholder="New Thread" onFocus={(e) => e.target.select()} onChange={(e) => setTitle(e.target.value)} />
+        <input value={title} maxLength={100} autoFocus placeholder="New Thread" onFocus={(e) => e.target.select()} onChange={(e) => change({ title: e.target.value })} />
       </label>
       {error && <div className="error">{error}</div>}
     </Dialog>

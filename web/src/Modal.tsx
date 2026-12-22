@@ -6,6 +6,7 @@ import { useRef, useState } from 'react'
 import { api, type Component } from './api.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Dialog } from './Dialog.tsx'
+import { useKept } from './kept.ts'
 import { Tick } from './icons.tsx'
 import { SelectMenu, type Option } from './components.tsx'
 import { Radios } from './SettingsKit.tsx'
@@ -85,19 +86,22 @@ export function ModalDialog(props: Props) {
 
 function ModalForm({ modal, ctx, onClose, onResult }: Props) {
   const [list] = useState(() => fields(numbered(modal.data.components)))
-  const [values, setValues] = useState<Record<string, string>>(Object.fromEntries(list.flatMap((f) => (f.kind === 'text' ? [[f.customId, f.value]] : []))))
-  const [picks, setPicks] = useState<Record<string, string[]>>(Object.fromEntries(list.flatMap((f) => ('picked' in f ? [[f.customId, f.picked]] : []))))
-  const [checks, setChecks] = useState<Record<string, boolean>>(Object.fromEntries(list.flatMap((f) => (f.kind === 'checkbox' ? [[f.customId, f.checked]] : []))))
+  // The same form on the same message: a bot may give each opening its own id, and one that asks something else gets a fresh form.
+  const { value: { values, picks, checks }, change, send, cancel } = useKept(`form:${modal.channelId}:${modal.messageId}:${JSON.stringify([modal.data.title, modal.data.components])}`, () => ({
+    values: Object.fromEntries(list.flatMap((f) => (f.kind === 'text' ? [[f.customId, f.value]] : []))) as Record<string, string>,
+    picks: Object.fromEntries(list.flatMap((f) => ('picked' in f ? [[f.customId, f.picked]] : []))) as Record<string, string[]>,
+    checks: Object.fromEntries(list.flatMap((f) => (f.kind === 'checkbox' ? [[f.customId, f.checked]] : []))) as Record<string, boolean>,
+  }))
   const [files, setFiles] = useState<Record<string, File[]>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const firstText = list.find((f) => f.kind === 'text')
-  const pick = (customId: string, next: string[]) => setPicks({ ...picks, [customId]: next })
+  const pick = (customId: string, next: string[]) => change({ picks: { ...picks, [customId]: next } })
 
   const submit = async () => {
     setBusy(true)
     setError(null)
-    try {
+    const answer = async () => {
       const components = []
       for (const f of list) {
         if (f.kind === 'display') {
@@ -117,7 +121,11 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
       }
       const result = await api.interaction({ type: 'modal', channelId: modal.channelId, messageId: modal.messageId, customId: modal.data.custom_id, components })
       // Nobody took the answers (the bot is down or slow): they stay here to send again.
-      if (!result.acknowledged) return setError("The bot didn't answer. Try again.")
+      if (!result.acknowledged) throw new Error("The bot didn't answer. Try again.")
+      return result
+    }
+    try {
+      const result = await send(answer(), 'The form was not sent.')
       onClose()
       onResult(result)
     } catch (e) {
@@ -150,7 +158,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
   return (
     <Dialog
       title={modal.data.title}
-      onClose={onClose}
+      onClose={() => { cancel(); onClose() }}
       onSubmit={() => void submit()}
       footer={(close) => (
         <>
@@ -205,16 +213,16 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
         if (field.kind === 'checkbox')
           return (
             <div key={field.customId} className="field">
-              <Check label={field.label} note={field.description} checked={Boolean(checks[field.customId])} onChange={() => setChecks({ ...checks, [field.customId]: !checks[field.customId] })} />
+              <Check label={field.label} note={field.description} checked={Boolean(checks[field.customId])} onChange={() => change({ checks: { ...checks, [field.customId]: !checks[field.customId] } })} />
             </div>
           )
         return (
           <label key={field.customId} className="field">
             {head(field)}
             {field.style === 2 ? (
-              <textarea rows={4} value={values[field.customId] ?? ''} placeholder={field.placeholder} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => setValues({ ...values, [field.customId]: e.target.value })} />
+              <textarea rows={4} value={values[field.customId] ?? ''} placeholder={field.placeholder} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
             ) : (
-              <input value={values[field.customId] ?? ''} placeholder={field.placeholder} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => setValues({ ...values, [field.customId]: e.target.value })} />
+              <input value={values[field.customId] ?? ''} placeholder={field.placeholder} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => change({ values: { ...values, [field.customId]: e.target.value } })} />
             )}
           </label>
         )
