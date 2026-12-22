@@ -4,6 +4,7 @@
 // what is still to come, is in the coordination notes (slash-catalogue.md).
 
 import { useCallback, useEffect, useState, type ReactNode, type SyntheticEvent } from 'react'
+import { LoadingMark } from './LoadingRows.tsx'
 import { applyTheme, savedTheme, themeId, themes, type Theme } from './themes.ts'
 import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { api, type Command, type Message } from './api.ts'
@@ -137,7 +138,7 @@ function PinsCard({ channelId, close }: Ctx) {
   // A bot is named as the chat names it: by its machine.
   const name = (m: Message) => authorName(state?.machine_bots, m.author, machineOf(state, store.channel(channelId)))
   if (error) return <p className="vcard-line">Could not load pinned messages.</p>
-  if (!pins) return <p className="vcard-line">Loading…</p>
+  if (!pins) return <p className="vcard-line"><LoadingMark size={20} label="Loading pinned messages" /></p>
   if (!pins.length) return <p className="vcard-line">Nothing is pinned here.</p>
   return (
     <ul className="vcard-list">
@@ -399,7 +400,7 @@ function LinksCard({ channelId, close }: Ctx) {
   const links = useStore((d) => d.linked[channelId])
   const sessions = useLinkedSessions(channelId)
   useEffect(() => void store.loadLinks(channelId).catch(store.failed), [channelId])
-  if (!links) return <p className="vcard-line">Loading…</p>
+  if (!links) return <p className="vcard-line"><LoadingMark size={20} label="Loading linked sessions" /></p>
   return (
     <>
       {links.length ? (

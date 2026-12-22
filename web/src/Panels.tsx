@@ -59,7 +59,7 @@ import { clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, 
 import { queuedOf, sleepOf } from './busy-contract.ts'
 import { failureLine, waitsToRetry } from './retrying.ts'
 import { bellSheet, effective } from './notify.ts'
-import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
+import { LoadingMark, LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { W } from './menu-words.ts'
 import { haptic } from './haptics.ts'
 import { pressControl } from './press.ts'
@@ -587,7 +587,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
     <Panel title="Pinned messages" icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor=".chat-header [aria-label='Pinned messages']">
       <div ref={body} className="panel-body" {...liveRows}>
         {error && <div className="error panel-pad" data-row-action="" role="alert">{error} <button className="link-button" onClick={retry}>Retry</button></div>}
-        {!error && !pins && <p className="ws-meta panel-pad" role="status">Loading pinned messages…</p>}
+        {!error && !pins && <LoadingRows label="Loading pinned messages" rows={INBOX_ROWS} />}
         {pins?.length === 0 && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
         {pins?.map((m) => {
           const author = shownAuthor(state, channelId, m.author)
@@ -904,7 +904,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
 export function ChatMentions({ channelId, onClose, onJump }: { channelId: string; onClose: () => void; onJump: Jump }) {
   const { list, error, unread } = useMentions(undefined, channelId)
   return <Panel title="Mentions here" icon="at" count={list?.length} onClose={onClose}>
-    <div className="panel-body">{error ? <p className="error panel-pad">{error}</p> : !list ? <p className="ws-meta panel-pad" role="status">Loading mentions…</p> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
+    <div className="panel-body">{error ? <p className="error panel-pad">{error}</p> : !list ? <LoadingRows label="Loading mentions" rows={INBOX_ROWS} /> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
   </Panel>
 }
 
@@ -2048,9 +2048,9 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
         {status === 'failed' ? <InboxRead
           error={`Could not load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}
           retry={() => { if (store.data.inboxReads?.reminders === 'failed') refresh() }}
-        /> : status !== 'ready' && <div role="status" className="panel-note">
-          {cached ? 'Updating scheduled messages and reminders…' : 'Loading scheduled messages and reminders…'}
-        </div>}
+        /> : status !== 'ready' && (cached
+          ? <div role="status" className="panel-note">Updating scheduled messages and reminders…</div>
+          : <LoadingRows label="Loading scheduled messages and reminders" rows={INBOX_ROWS} />)}
         {list.length > 0 && (
           <div className="panel-section">
             Messages <span className="num">{list.length}</span>
@@ -3211,10 +3211,10 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
         {/* Most threads: one he has not joined shows no roster. The line stands where the rows would, in their card. */}
         {cards ? (
           <div className="member-card">
-            <p className="member-empty">{left || participants ? 'Member list unavailable' : 'Loading members…'}</p>
+            <p className="member-empty">{left || participants ? 'Member list unavailable' : <LoadingMark size={20} label="Loading members" />}</p>
           </div>
         ) : (
-          <p className="member-empty">{left || participants ? 'Member list unavailable' : 'Loading members…'}</p>
+          <p className="member-empty">{left || participants ? 'Member list unavailable' : <LoadingMark size={20} label="Loading members" />}</p>
         )}
       </div>
     </Panel>

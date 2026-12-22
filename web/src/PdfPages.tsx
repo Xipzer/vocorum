@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from './icons.tsx'
 import { Lightbox, type Viewable } from './Media.tsx'
-import { LoadingMark } from './components.tsx'
+import { LoadingMark } from './LoadingRows.tsx'
 import { onBack } from './hub-away.ts'
 import { openPdf, type PdfDoc } from './pdf.ts'
 import { listen } from './perf.ts'

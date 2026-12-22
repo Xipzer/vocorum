@@ -131,7 +131,7 @@ export function Running({ items, known, ...row }: Props) {
     act: (kind: RunAction, runs: SessionSummary[], anchor: Element) => {
       if (!runs.length || lock.current) return
       if (kind === 'Stop') return void apply(runs, kind, stopRun)
-      const spec: SheetSpec = { title: kind, at: below(anchor), tablet: true, groups: [[info('Loading…')]] }
+      const spec: SheetSpec = { title: kind, at: below(anchor), tablet: true, groups: [[{ ...info('Loading'), loading: true }]] }
       setMenu(spec)
       const show = (list: SheetAction[]) => setMenu(open => open === spec ? { ...spec, groups: [list] } : open)
       void choices(kind, runs, execute => void apply(runs, kind, execute)).then(show, e => show([info(message(e))]))

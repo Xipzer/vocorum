@@ -1,6 +1,7 @@
 // Action sheet: a bottom sheet on phones (long press), a menu at the pointer on
 // desktop (right click). One history entry, so phone Back closes it; Esc too.
 
+import { LoadingMark } from './LoadingRows.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -26,7 +27,7 @@ import { keepPlace } from './sheet-place.ts'
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
  *  beside the item and keeps this one open (null: none now, so a click runs `run`); phones run `run`. */
-export type SheetAction = { /** Same label, different target: never inherit a held key or mouse press. */ itemKey?: string; label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean | 'mixed'; /** The menu stays when it is pressed: one of several he sets in a row (a filter's). */ stays?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean }
+export type SheetAction = { /** Same label, different target: never inherit a held key or mouse press. */ itemKey?: string; label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean | 'mixed'; /** The menu stays when it is pressed: one of several he sets in a row (a filter's). */ stays?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean; /** What the menu is waiting for: the loading mark in the row's place, its label only heard. */ loading?: boolean }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null; /** What it does not cover while there is room over the control. */ floor?: () => number | undefined } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }) & {
@@ -230,8 +231,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     }
     const sub = submenu(action)
     if (!sub) return false
-    const info = (label: string): SheetSpec => ({ title: action.label, groups: [[{ label, disabled: true, run: () => {} }]] })
-    const branch = { label: action.label, spec: sub instanceof Promise ? info('Loading…') : sub, item, keyed }
+    const info = (label: string, loading = false): SheetSpec => ({ title: action.label, groups: [[{ label, loading, disabled: true, run: () => {} }]] })
+    const branch = { label: action.label, spec: sub instanceof Promise ? info('Loading', true) : sub, item, keyed }
     setPath([...path.slice(0, depth), branch])
     const settle = (spec: SheetSpec | null) => setPath(open => open[depth] !== branch ? open :
       spec ? [...open.slice(0, depth), { ...branch, spec }] : open.slice(0, depth))
@@ -555,7 +556,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       >
         {action.art ?? (action.icon && <Icon name={action.icon} size={isPhone ? 22 : 18} solid={isPhone && spec.messageActions} />)}
         <span className="sheet-item-text">
-          {action.label}
+          {action.loading ? <LoadingMark size={20} label={action.label} /> : action.label}
           {action.sub && <span className="sheet-sub-label">{action.sub}</span>}
         </span>
         {action.radio && <i className={`sheet-radio${action.checked ? ' on' : ''}`} />}

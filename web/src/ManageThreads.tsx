@@ -5,7 +5,8 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { api, type Channel } from './api.ts'
-import { LoadingMark, SelectMenu } from './components.tsx'
+import { SelectMenu } from './components.tsx'
+import { LoadingMark } from './LoadingRows.tsx'
 import { Dialog } from './Dialog.tsx'
 import { ErrorNote } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'

@@ -21,3 +21,16 @@ export function LoadingRows({ rows, label, className = '' }: { rows: readonly Ou
     </div>
   )
 }
+
+// The loading mark: Vocorum's V draws itself, then flips left and right. The one sign that something small
+// is on its way (tests/loading-words.test.ts): `label` is only heard, as LoadingRows' is.
+export function LoadingMark({ size = 56, label = 'Loading' }: { size?: number; label?: string }) {
+  return (
+    <span className="loading-mark" role="status" aria-label={label} style={{ width: size, height: size }}>
+      <span className="visually-hidden">{label}</span>
+      <svg className="mark" viewBox="0 0 48 48" aria-hidden="true">
+        <path className="mark-v" d="M12 14 24 34 36 14" />
+      </svg>
+    </span>
+  )
+}

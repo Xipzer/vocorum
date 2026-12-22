@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { LoadingMark } from './LoadingRows.tsx'
 import { useBackEntry, useModal } from './layers.ts'
 import { fromHub } from './preview-info.tsx'
 import { linksOf, type FoundLink } from './text.ts'
@@ -118,7 +119,7 @@ export function SearchPaging({ found }: { found: ReturnType<typeof useFinds> }) 
     </div>
   )
   if (total === null || offset + results.length >= total) return null
-  return <button className="button more" disabled={busy} onClick={more}>{busy ? 'Loading…' : 'Load more'}</button>
+  return <button className="button more" disabled={busy} onClick={more}>{busy ? <LoadingMark size={20} label="Loading more" /> : 'Load more'}</button>
 }
 
 type Open = (r: SearchResult) => void

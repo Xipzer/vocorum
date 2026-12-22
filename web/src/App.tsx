@@ -77,7 +77,7 @@ import { lift, lower, navSlide, navSliding, navStop, navTurn, pageHold } from '.
 import { holdEdge } from './edge.ts'
 import { followSwipe, scrollsAcross } from './gesture.ts'
 import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill } from './list-pill.ts'
-import { LoadingMark } from './components.tsx'
+import { LoadingMark } from './LoadingRows.tsx'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
 
 initColumns()

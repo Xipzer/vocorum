@@ -8,7 +8,7 @@
 import { createContext, memo, type KeyboardEvent, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { copyText } from './clipboard.tsx'
-import { LoadingMark } from './components.tsx'
+import { LoadingMark } from './LoadingRows.tsx'
 import { Icon } from './icons.tsx'
 import { CustomEmoji, customName, customParts, customTag, emojify, serverEmoji } from './emoji.tsx'
 import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'

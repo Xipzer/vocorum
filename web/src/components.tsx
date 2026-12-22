@@ -404,14 +404,3 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
       return null
   }
 }
-
-// The loading mark: Vocorum's V draws itself, then flips left and right. No words.
-export function LoadingMark({ size = 56, label = 'Loading' }: { size?: number; label?: string }) {
-  return (
-    <span className="loading-mark" role="status" aria-label={label} style={{ width: size, height: size }}>
-      <svg className="mark" viewBox="0 0 48 48" aria-hidden="true">
-        <path className="mark-v" d="M12 14 24 34 36 14" />
-      </svg>
-    </span>
-  )
-}

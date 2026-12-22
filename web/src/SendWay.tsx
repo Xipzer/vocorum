@@ -9,6 +9,7 @@
 // elsewhere there is nothing of this and the message box is as it always was.
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { LoadingMark } from './LoadingRows.tsx'
 import type { HubState, Message, SessionSummary } from './api.ts'
 import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type QueueAction, type QueueItem, type QueueMerge, type QueuePart } from './busy-contract.ts'
 import { ACTION_FAILED_MS } from '../../src/board-blocks.ts'
@@ -510,7 +511,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
                         {fork && <span className="queue-label">fork</span>}
                         {item.add && <span className="queue-label">after this step</span>}
                         {phone && <span className="queue-ago num">{ago(item.queuedAt)}</span>}
-                        {text === null ? <span className="queue-text queue-loading">Loading this message…</span> : <span className="queue-text">{text}</span>}
+                        {text === null ? <LoadingMark size={16} label="Loading this message" /> : <span className="queue-text">{text}</span>}
                         {!phone && <span className="queue-ago num">{ago(item.queuedAt)}</span>}
                       </span>
                       {item.undelivered && !n && <span className="queue-why">Not delivered: {item.undelivered}</span>}

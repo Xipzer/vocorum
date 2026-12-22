@@ -160,7 +160,7 @@ for (const height of [900, 560]) check(`desktop at 1280x${height}: the model chi
     const chip = p.locator('.model-badge .model-name').last()
     await chip.click()
     const menu = p.locator('.sheet-layer .sheet').first()
-    await menu.getByText('Loading models…').waitFor()
+    await menu.getByRole('status', { name: 'Loading models' }).waitFor()
     const name = await box(chip)
     const opened = await box(menu)
     expect(opened.y + opened.height, 'over the chip from the start').toBeCloseTo(name.y - 8, 0)

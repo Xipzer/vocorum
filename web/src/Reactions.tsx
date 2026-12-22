@@ -1,6 +1,7 @@
 // Who reacted, as Discord shows it: a reaction's tooltip names the first few people, and the
 // Reactions list (a dialog on desktop, a sheet on phones) lists everyone under each emoji.
 
+import { LoadingMark } from './LoadingRows.tsx'
 import { BotTag } from './BotTag.tsx'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -164,8 +165,8 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
           </li>
         ) : (
           current && !list && (
-            <li className="reactions-user" role="status">
-              <span className="reactions-username">Loading…</span>
+            <li className="reactions-user">
+              <LoadingMark size={20} label="Loading reactions" />
             </li>
           )
         )}
