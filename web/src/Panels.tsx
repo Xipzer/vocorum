@@ -1572,6 +1572,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     onJump(channelId, id)
   }
   const returning = useRef<ListPlace | undefined | null>(null)
+  const [placed, setPlaced] = useState(false)
   if (returning.current === null) returning.current = takePlace('mentions')
   // A key or a press before the list is back is him moving on: the anchor goes.
   useEffect(() => {
@@ -1590,13 +1591,16 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     if (page ? tab !== 'you' : tab !== 'mentions' || compact) { returning.current = undefined; return }
     const body = placeBody.current
     if (!body || !list) return
+    // A list kept from last time is here before the panel has its place: hidden until then, it has not its
+    // height yet and takes no focus. The panel is placed in the pass that follows this one.
+    if (!placed && getComputedStyle(body).visibility === 'hidden') return setPlaced(true)
     returning.current = undefined
     if (at.access !== store.data.accessVersion) return
     const row = body.querySelector(`[data-mention="${CSS.escape(at.id)}"]`)
     restorePlace(body, at, row)
     if (!row) return
     row.querySelector<HTMLElement>('.cm-jump, .cm-main[tabindex], .notif-open')?.focus({ preventScroll: true })
-  }, [tab, compact, list])
+  }, [tab, compact, list, placed])
   const messageTab = tab === 'you' || tab === 'unreads' || tab === 'mentions'
   // A disappearing card (or an access refresh replacing the entire list)
   // must not give the next Enter to another action or typing to the chat.

@@ -50,6 +50,9 @@ test.skipIf(!ready)('a list that arrives after he moved on does not take his foc
       await held
       await r.fulfill({ response })
     }, { times: 1 })
+    // A new mention: what was kept of the list lacks it, so this opening waits for the hub.
+    await (await f.demo.website.threads.create({ name: 'Parcel 7' })).send(`<@${f.owner}> Parcel 7 ready`)
+    await p.waitForTimeout(500)
     await p.keyboard.press('Control+i')
     await expect.poll(() => holding).toBe(true)
     // He moves on with the keyboard while the list is still on its way.
