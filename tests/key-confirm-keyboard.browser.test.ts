@@ -43,7 +43,7 @@ test.skipIf(!ready)('an iPad with a keyboard: the key question opens on its card
     await f.go(p, '#/overview')
     await p.locator('.machines-button').first().click()
     await p.getByRole('tab', { name: 'Usage' }).click()
-    const chip = p.locator('.machines-panel .db-using-row', { has: p.locator('.db-using-machine', { hasText: 'beta' }) }).getByRole('button', { name: 'Anthropic on beta: avery@example.test' })
+    const chip = p.locator('.machines-panel .db-runs[aria-label="beta"]').getByRole('button', { name: 'Anthropic on beta: avery@example.test' })
     await chip.waitFor()
     // The keyboard opens beta's list: it starts on its first choice, the usable key.
     await chip.focus()
@@ -80,7 +80,7 @@ test.skipIf(!ready)('an iPad with a keyboard: Escape leaves the key question, an
     await f.go(p, '#/overview')
     await p.locator('.machines-button').first().click()
     await p.getByRole('tab', { name: 'Usage' }).click()
-    const chip = p.locator('.machines-panel .db-using-row', { has: p.locator('.db-using-machine', { hasText: 'beta' }) }).getByRole('button', { name: 'Anthropic on beta: avery@example.test' })
+    const chip = p.locator('.machines-panel .db-runs[aria-label="beta"]').getByRole('button', { name: 'Anthropic on beta: avery@example.test' })
     await chip.waitFor()
     await chip.focus()
     await p.keyboard.press('Enter')

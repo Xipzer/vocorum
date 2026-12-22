@@ -49,8 +49,11 @@
 .db-meter.warn { --state: var(--warn-text); }
 .db-meter.bad { --state: var(--danger-text); }
 .db-meter-value { color: var(--text-strong); font-weight: 600; text-align: right; }
-.db-meter-track, .db-limit-track { position: relative; height: 4px; border-radius: 2px; background: var(--fill-control-hover); overflow: hidden; }
-.db-meter-track i, .db-limit-track i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--state); }
+.db-meter-track, .usage-bar { position: relative; height: 4px; border-radius: 2px; background: var(--fill-control-hover); overflow: hidden; }
+.usage-bar { --state: var(--text-muted); display: block; }
+.usage-bar.close { --state: var(--warn-text); }
+.usage-bar.stopped { --state: var(--danger-text); }
+.db-meter-track i, .usage-bar i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--state); }
 .db-meter-detail { white-space: nowrap; color: var(--text-faint); }
 .db-spark { width: 100%; height: 20px; overflow: visible; }
 .db-spark-line { fill: none; stroke: var(--state); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
@@ -76,65 +79,58 @@
 
 /* The right column. */
 .db-side { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
-.db-accts { list-style: none; margin: 0; padding: 0; }
-/* Above the accounts: each machine, then what its agents use now. */
-.db-using { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 12px; }
-/* A machine, then per provider the one in use: a control a finger can take (32 drawn, 44 with the row gap). */
-.db-using-row { display: flex; align-items: center; gap: 6px; min-width: 0; font: 500 13px/18px var(--font); color: var(--text-muted); }
-.db-using-machine { display: inline-flex; align-items: center; gap: 6px; flex: none; width: 84px; min-width: 0; color: var(--text); }
-.db-using-machine-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.db-using-machine > svg { flex: none; color: var(--text-faint); }
-.db-using-acct { position: relative; display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; height: 32px; padding: 0 10px; border-radius: 16px; background: var(--fill-hover); color: var(--text-strong); font: inherit; }
-.db-using-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.db-using-acct .provider-mark, .db-using-open { flex: none; }
-.db-using-open { color: var(--text-faint); margin-right: -2px; }
-.db-using-acct.close .db-using-name { color: var(--warn-text); }
-.db-using-acct.stopped .db-using-name { color: var(--danger-text); }
-.db-using-acct.none .db-using-name { color: var(--text-faint); }
-button.db-using-acct[aria-expanded='true'], button.db-using-acct:focus-visible { background: var(--fill-press); }
-@media (hover: hover) { button.db-using-acct:hover { background: var(--fill-press); } }
-@media (pointer: coarse) { button.db-using-acct::before { content: ''; position: absolute; inset: -6px 0; } }
-/* Under a machine: one to switch to when the one in use is out, and what a pick did. */
-.db-using-more { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -4px 0 0 18px; min-width: 0; font: 500 12px/16px var(--font); color: var(--text-muted); }
-.db-using-said { min-width: 0; }
-.db-acct { --state: var(--text-muted); padding: 12px 0; min-height: 84px; }
-.db-acct + .db-acct { box-shadow: 0 -1px 0 var(--line); }
-.db-acct.close { --state: var(--warn-text); }
-.db-acct.stopped { --state: var(--danger-text); }
-.db-acct-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
-.db-acct-mark { display: grid; place-items: center; width: 20px; height: 20px; flex: none; color: var(--text-faint); }
-.db-acct-name { flex: 1; min-width: 0; font: 600 14px/20px var(--font); color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The machine a login is saved on, when the accounts span machines: a quiet tag beside the name. */
-.db-acct-state { flex: none; font: 500 12px/16px var(--font); color: var(--text-muted); }
-.db-acct-state.close { color: var(--warn-text); }
-.db-acct-state.stopped { color: var(--danger-text); }
-.db-acct-kind { margin: 0 0 2px 28px; font: 400 12px/16px var(--font); color: var(--text-faint); }
-/* Where it is active, said in words (Xipz 19 Dec: every card read "in use"). */
-.db-acct-where { margin: 0 0 6px 28px; font: 400 12px/16px var(--font); color: var(--text-faint); }
-.db-acct-where.on { color: var(--text); }
-.db-acct-said { margin: -2px 0 6px 28px; font: 500 12px/16px var(--font); color: var(--text-muted); }
-/* More: brought up where a pointer hovers the row or it has the keyboard; always shown to a finger (a hold opens it too). */
-.db-acct-more { flex: none; width: 24px; height: 24px; margin: -2px -4px -2px 0; color: var(--text-muted); opacity: 0; }
-.db-acct-more:focus-visible { opacity: 1; }
-@media (hover: hover) {
-  .db-acct:is(:hover, :focus-within) .db-acct-more { opacity: 1; }
+/* A list on a card, its rows divided by hairlines, under a quiet heading with a word at its right end. */
+.db-list-head { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 0 2px; font: 600 13px/18px var(--font); color: var(--text-muted); }
+.db-list-head > .num { font-weight: 400; }
+.db-list-says { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.db-card + .db-list-head { margin-top: 20px; }
+.db-card { list-style: none; margin: 0; padding: 0; background: var(--dashboard-card, var(--group)); border: 1px solid var(--line-raised); border-radius: var(--r-group); overflow: hidden; }
+.db-card > * + * { box-shadow: inset 0 1px 0 var(--line-raised); }
+/* A machine by its picture; a little over each other where there are several. */
+.db-face { display: block; flex: none; width: 18px; height: 18px; border-radius: 50%; }
+.db-face .avatar.inline { display: grid; width: 100%; height: 100%; border-radius: 50%; font-size: 10px; }
+.db-faces { display: inline-flex; }
+.db-faces .db-face + .db-face { margin-left: -3px; box-shadow: 0 0 0 2px var(--dashboard-card, var(--group)); }
+/* The accounts (Accounts.tsx): a machine, then a line for each account it runs on. */
+.db-accounts { container-type: inline-size; }
+.machines-panel .db-accounts { padding-top: 8px; }
+.db-runs { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
+.db-runs ul { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.db-runs > .db-face { width: 24px; height: 24px; margin: 10px 0 0 12px; }
+.db-account-row { position: relative; }
+.db-account { --state: var(--text-muted); width: 100%; min-height: 44px; display: grid; align-items: center; column-gap: 8px; padding: 0 12px; text-align: left; font: 500 13px/18px var(--font); color: var(--text-muted);
+  grid-template-columns: 18px minmax(0, 1fr) auto 56px 40px 92px 14px; grid-template-areas: 'mark name faces track num when open'; }
+.db-runs .db-account { padding-left: 4px; }
+.db-account.close { --state: var(--warn-text); }
+.db-account.stopped { --state: var(--danger-text); }
+.db-account-mark { grid-area: mark; display: grid; place-items: center; color: var(--text); }
+.db-account-name { grid-area: name; min-width: 0; font: 600 14px/20px var(--font); color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-account .db-faces { grid-area: faces; }
+.db-account-track { grid-area: track; }
+/* A little used is seen as a little; none is an empty bar. */
+.usage-bar i:not([style*=' 0%']) { min-width: 4px; }
+.db-account-num { grid-area: num; min-width: 0; text-align: right; color: var(--text-strong); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Nothing beside it: an amount without a bar, a state without a number. */
+.db-account-num.wide { grid-column: track / num; }
+.db-account-when { grid-area: when; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-account-when.wide { grid-column: track / when; }
+.db-account:is(.close, .stopped) .db-account-when { color: var(--state); }
+.db-account-open { grid-area: open; color: var(--text-faint); justify-self: end; }
+button.db-account:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-group); }
+button.db-account[data-pressing] { background: var(--fill-press); }
+@media (hover: hover) { button.db-account:hover { background: var(--fill-hover); } }
+.db-account-facts { flex: 1; max-width: 264px; margin: 0; padding: 0 10px; font: 400 12px/18px var(--font); color: var(--text-muted); overflow-wrap: anywhere; }
+.db-account-facts > b { display: block; font: 600 13px/18px var(--font); color: var(--text-strong); }
+.sheet-layer.phone .db-account-facts { max-width: none; margin: -14px 0 16px; padding: 0; font-size: 13px; text-align: center; }
+.sheet-layer.phone .db-account-facts > b { display: none; }
+.db-account-said { position: absolute; inset: 0 12px 0 38px; display: flex; align-items: center; font: 500 13px/18px var(--font); color: var(--text); overflow-wrap: anywhere; pointer-events: none; }
+.db-runs .db-account-said { left: 30px; }
+.db-account-row[data-said] .db-account > :not(.db-account-mark) { visibility: hidden; }
+.db-switch { margin: 0 12px 10px 30px; }
+@container (max-width: 440px) {
+  .db-account { grid-template-columns: 18px minmax(0, 1fr) auto 32px 40px 70px 14px; column-gap: 6px; }
+  .db-account-back { display: none; }
 }
-@media (hover: none) {
-  .db-acct-more { position: relative; width: 32px; height: 32px; margin: -4px -8px -4px 0; opacity: 1; }
-  .db-acct-more::before { content: ''; position: absolute; inset: -6px; }
-}
-.db-limit { --state: var(--text-muted); display: grid; grid-template-columns: 86px minmax(0,1fr) minmax(44px,auto) 95px; grid-template-areas: 'label track num when'; align-items: center; column-gap: 8px; margin-left: 28px; font: 400 12px/18px var(--font); color: var(--text-muted); }
-.db-limit + .db-limit { margin-top: 6px; }
-.db-limit.warn { --state: var(--warn-text); }
-.db-limit.bad { --state: var(--warn-text); }
-.db-limit-label { grid-area: label; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.db-limit-track { grid-area: track; }
-.db-limit-num { grid-area: num; text-align: right; overflow-wrap: anywhere; }
-.db-limit-num b { color: var(--text-strong); font-weight: 600; }
-.db-limit-when { grid-area: when; text-align: right; color: var(--text-muted); }
-/* No number beside it: a limit that has reset since it was read. */
-.db-limit-when.alone { grid-column: num / when; white-space: nowrap; }
-.db-acct > .db-quiet { margin-left: 28px; }
 .db-side-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }
 .db-side-foot .link-button { display: inline-flex; align-items: center; gap: 2px; padding: 0; }
 
@@ -164,7 +160,6 @@ button.db-using-acct[aria-expanded='true'], button.db-using-acct:focus-visible {
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .db-hero { gap: 12px; }
-  .db-limit { margin-left: 0; grid-template-columns: 74px minmax(0,1fr) minmax(36px,auto) 88px; column-gap: 5px; }
   .db { --gap: 16px; padding: 16px 16px 32px; }
   .db-sentence { font: 600 20px/26px var(--font); }
   .db-sentence-sub { font-size: 14px; line-height: 20px; }

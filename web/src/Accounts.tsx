@@ -1,0 +1,205 @@
+// The logins and keys agents run on (Machines > Usage and the Dashboard), by machine, as Xipz chose on 22 Dec:
+// each machine by its picture with what it runs on, then what is saved and not in use. One line each: its maker's
+// mark, a short name, how much of its nearest limit is used and when that is back. A press opens the rest of it and
+// what can be done; on a machine's line that begins with what else that machine can run on.
+
+import { useMemo, type ReactNode } from 'react'
+import { accountGroups, accountScope, activate, PAID_KEY, pickerScope, slotScope, useAccountActions } from './account-actions.ts'
+import { Avatar, machinePicture } from './Avatar.tsx'
+import { extensions } from './extensions.tsx'
+import { Icon } from './icons.tsx'
+import { activeOn, byUse, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, named, partly, resets, share, shortMoment, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
+import { ProviderMark } from './providers.tsx'
+import { machineBotId } from './scope.ts'
+import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
+import { useMachineName, useStore } from './store.ts'
+import { explain } from './Tooltip.tsx'
+import { UsageBar } from './UsageBar.tsx'
+
+type Spend = { spend?: { today?: number; month?: number; unit?: string }; spend_limit?: { month: number; unit?: string } }
+type Account = PlanAccount & Spend
+const money = (n: number, unit = 'USD') => (unit === 'USD' ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: n < 100 ? 2 : 0 })}` : `${n} ${unit}`)
+
+const actionNeeded = (a: PlanAccount) => a.status === 'credit' || (a.status === 'login' && (a.active || a.threads.length > 0))
+// Its tone: red where something must be done, amber while limited or near a limit.
+const toneOf = (a: PlanAccount) => (actionNeeded(a) ? 'stopped' : a.status === 'limited' || stateOf(a) === 'close' ? 'close' : 'ok')
+
+const measured = (l: PlanLimit | null): l is PlanLimit => !!l && l.last_read === undefined && Number.isFinite(l.used)
+
+/** The end of its line: what is wrong with it, else when its nearest limit starts again. `back` is that moment
+ *  for one that cannot be used until then. */
+function whenOf(a: Account, now: number): { text: string; back?: true } {
+  if (a.status === 'credit') return { text: 'Out of credit' }
+  if (a.status === 'login') return { text: actionNeeded(a) ? 'Sign in again' : 'Signed out' }
+  if (a.status === 'unreachable') return { text: 'Not reachable' }
+  if (partly(a)) return { text: `${a.limited_by!.model!.replace(/^claude-/i, '').split(/[- ]/)[0]!.replace(/^./, (c) => c.toUpperCase())} limited` }
+  if (a.status === 'limited') return a.until && a.until > now ? { text: shortMoment(a.until, now), back: true } : { text: 'Limited' }
+  if (a.kind === 'key') return { text: a.spend?.month === undefined ? '' : 'this month' }
+  const l = tightest(a)
+  if (!l) return { text: '' }
+  if (l.last_read !== undefined) return { text: 'Reset' }
+  if (share(l) >= 100 && l.resets_at && l.resets_at > now) return { text: shortMoment(l.resets_at, now), back: true }
+  return { text: resets(l, now)?.words.replace(/^resets in /, '').replace('not used yet', 'Unused') ?? '' }
+}
+
+const limitText = (l: PlanLimit, now: number) => {
+  const r = resets(l, now)
+  return l.last_read !== undefined ? `${l.label}: ${r!.words}` : !Number.isFinite(l.used) ? `${l.label}: unavailable` : [`${l.label} ${usedLeft(l).used.replace(/ used$/, '')}`, r?.words].filter(Boolean).join(', ')
+}
+const spendText = (a: Account) => (a.spend?.month === undefined ? '' : `${money(a.spend.month)}${a.spend_limit ? ` of ${money(a.spend_limit.month)}` : ''} this month${a.spend.today === undefined ? '' : `, ${money(a.spend.today)} today`}`)
+const stateWords = (a: Account, now: number) => (a.status === 'ok' ? '' : stateText(a, now))
+
+/** For a choice: what it is, its state, and its room or spend. */
+function brief(a: Account, now: number) {
+  const l = tightest(a)
+  return [a.kind === 'key' ? [PAID_KEY, a.hint].filter(Boolean).join(' · ') : kindLine(a), stateWords(a, now), a.kind === 'key' ? spendText(a) : l && limitText(l, now)].filter(Boolean).join(' · ')
+}
+/** In its menu: all there is to know that its line leaves out. */
+function details(a: Account, now: number, machine?: string) {
+  const also = a.machines.filter((m) => m !== machine)
+  return [kindLine(a), stateWords(a, now), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && `${machine ? 'Also saved' : 'Saved'} on ${also.join(', ')}`].filter(Boolean).join(' · ')
+}
+
+/** A machine by its picture; its name on hover, and on a tap where nothing hovers. */
+export function MachineFace({ machine, taps }: { machine: string; taps?: boolean }) {
+  const state = useStore((d) => d.state)
+  const name = useMachineName()(machine)
+  const bot = state && machineBotId(state, machine), picture = machinePicture(state, machine)
+  return (
+    <span className="db-face" role="img" aria-label={name} title={name} data-tip-wide="" onClick={taps ? (e) => { if (window.matchMedia('(hover: none)').matches) explain(e.currentTarget) } : undefined}>
+      {bot || picture ? <Avatar id={bot ?? `machine:${machine}`} name={name} size="inline" src={picture} /> : <span className="avatar inline">{name.slice(0, 1).toUpperCase()}</span>}
+    </span>
+  )
+}
+
+/** One account on one line, the same wherever an account stands in a list. `onOpen` makes it a control. */
+export function AccountLine({ a, name, label, now, open, aside, said, onOpen }: { a: Account; name: string; label: string; now: number; open: 'down' | 'more'; aside?: ReactNode; said?: string; onOpen?: (at: SheetAt) => void }) {
+  const press = usePress((at) => onOpen?.(at))
+  const l = a.kind === 'key' ? null : tightest(a)
+  const when = whenOf(a, now)
+  const cap = a.kind === 'key' && a.spend?.month !== undefined && a.spend_limit ? (a.spend.month / a.spend_limit.month) * 100 : null
+  const used = measured(l) ? share(l) : cap
+  const amount = a.kind === 'key' ? (a.spend?.month === undefined ? '' : money(a.spend.month)) : measured(l) ? `${Math.round(share(l))}%` : ''
+  const inner = (
+    <>
+      <span className="db-account-mark" aria-hidden="true"><ProviderMark model={{ id: a.provider.toLowerCase(), provider: a.provider.toLowerCase() }} size={16} /></span>
+      <span className="db-account-name">{name}</span>
+      {aside && <span className="db-faces">{aside}</span>}
+      <UsageBar value={used} tone={toneOf(a)} className="db-account-track" />
+      {amount && <span className={`db-account-num num${used === null ? ' wide' : ''}`}>{amount}</span>}
+      <span className={`db-account-when num${amount ? '' : ' wide'}`}>{when.back && <span className="db-account-back">Back </span>}{when.text}</span>
+      {onOpen && <Icon name={open} size={14} className="db-account-open" />}
+    </>
+  )
+  const row = `db-account ${toneOf(a)}`
+  return (
+    <div className="db-account-row" data-said={said ? '' : undefined}>
+      {onOpen
+        ? <button className={row} aria-label={label} aria-description={brief(a, now)} aria-haspopup="menu" onClick={(e) => onOpen(below(e.currentTarget, 'start'))} {...press}>{inner}</button>
+        : <div className={row} role="group" aria-label={label} title={brief(a, now)}>{inner}</div>}
+      {/* What a pick did takes the line's place for a moment, so nothing below it moves. */}
+      {said && <span className="db-account-said" role="status">{said}</span>}
+    </div>
+  )
+}
+
+export function AccountsHead({ name, count, children }: { name: string; count: number; children?: ReactNode }) {
+  return <h3 className="db-list-head">{name} <span className="num">{count}</span>{children && <span className="db-list-says num">{children}</span>}</h3>
+}
+
+// Activity is available to the owner even before any machine has reported limits.
+export function UsageLink({ onOpen }: { onOpen: (id: string) => void }) {
+  const owner = useStore((d) => d.state?.hub_owner === true)
+  if (!owner || !extensions.some((e) => e.id === 'usage' && e.Page)) return null
+  return (
+    <button className="link-button" onClick={() => onOpen('x:usage')}>
+      Usage page <Icon name="chevron" size={14} />
+    </button>
+  )
+}
+
+export function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; now: number; onOpen: (id: string) => void }) {
+  return accounts?.length ? <AccountList accounts={accounts} now={now} onOpen={onOpen} /> : null
+}
+
+function AccountList({ accounts, now, onOpen }: { accounts: Account[]; now: number; onOpen: (id: string) => void }) {
+  const { acts, begin, menu, close, said } = useAccountActions(accounts)
+  const machines = useMemo(() => slots(accounts).map(({ machine, slots }) => ({ machine, slots: slots.filter((s) => s.active) })).filter((m) => m.slots.length), [accounts])
+  const spare = byUse(accounts.filter((a) => !activeOn(a).length))
+  // Where the spare ones are is said once when that is one place.
+  const places = new Set(spare.map((a) => a.machines.join('\n')))
+  // An answer about an account in use on two machines stands on the first of its lines.
+  const told = new Set<string>()
+  const answer = (row: string, a: Account) => {
+    if (said[row]) return said[row]
+    if (told.has(a.id)) return undefined
+    told.add(a.id)
+    return said[a.id]
+  }
+  const act = (a: Account, at: SheetAt) => accountGroups({ ...a, name: named(a, accounts) }, at, () => begin(a.id, accountScope(a.id)))
+  // A key asks first (account-actions.ts activate); a login is made active at once.
+  const use = (row: string, a: Account, machine: string, at?: SheetAt) => {
+    const controls = begin(row, slotScope(machine, makerOfAccount(a), a.id))
+    if (controls) activate({ ...a, name: title(a) }, [machine], at, controls)
+  }
+  const pick = (row: string, machine: string, s: Slot, a: Account, at: SheetAt) => begin(row, pickerScope(machine, s.maker))?.ask({
+    at,
+    title: `${makerTitle(s.maker)} on ${machine}`,
+    groups: [
+      s.choices.map((c) => ({
+        label: title(c),
+        radio: true,
+        checked: s.using.includes(c),
+        art: <ProviderMark model={{ id: c.provider.toLowerCase(), provider: c.provider.toLowerCase() }} size={18} />,
+        // All there is to know of the one in use; of the others, what the choice needs.
+        sub: c === a ? details(c, now, machine) : brief(c, now),
+        disabled: c.status === 'login',
+        run: () => { if (!s.using.includes(c)) use(row, c, machine, at) },
+      })),
+      ...act(a, at),
+    ],
+  })
+  const more = (a: Account, at: SheetAt) => {
+    const controls = begin(a.id, accountScope(a.id))
+    const name = named(a, accounts)
+    controls?.ask({ at, title: name, lead: () => <p className="db-account-facts"><b>{name}</b>{details(a, now)}</p>, groups: accountGroups({ ...a, name }, at, () => controls) })
+  }
+  const room = accounts.filter(hasRoom).length
+  return (
+    <section className="db-side-block db-accounts" aria-label="Accounts">
+      <AccountsHead name="Accounts" count={accounts.length}>{room} with room</AccountsHead>
+      {machines.length > 0 && <div className="db-card">
+        {machines.map(({ machine, slots }) => (
+          <div key={machine} className="db-runs" role="group" aria-label={machine}>
+            <MachineFace machine={machine} taps />
+            <ul>
+              {slots.flatMap((s) => s.using.map((a, i) => {
+                const row = `${machine}\n${s.maker}${i || ''}`
+                const offer = i === 0 && acts ? s.switchTo : null
+                return (
+                  <li key={row}>
+                    <AccountLine a={a} name={lineName(a, accounts)} label={`${makerTitle(s.maker)} on ${machine}: ${title(a)}`} now={now} open="down" said={answer(row, a)} onOpen={acts ? (at) => pick(row, machine, s, a, at) : undefined} />
+                    {offer && <button className="button primary db-small db-switch" onClick={() => use(row, offer, machine)}>Switch {machine} to {title(offer)}</button>}
+                  </li>
+                )
+              }))}
+            </ul>
+          </div>
+        ))}
+      </div>}
+      {spare.length > 0 && <>
+        {machines.length > 0 && <AccountsHead name="Not in use" count={spare.length}>{places.size === 1 && <>on <span className="db-faces">{spare[0]!.machines.map((m) => <MachineFace key={m} machine={m} taps />)}</span></>}</AccountsHead>}
+        <ul className="db-card db-spare">
+          {spare.map((a) => (
+            <li key={a.id}>
+              <AccountLine a={a} name={lineName(a, accounts)} label={`${makerTitle(makerOfAccount(a))}: ${title(a)}`} now={now} open="more" said={answer(a.id, a)}
+                aside={places.size > 1 && a.machines.map((m) => <MachineFace key={m} machine={m} />)} onOpen={acts ? (at) => more(a, at) : undefined} />
+            </li>
+          ))}
+        </ul>
+      </>}
+      <div className="db-side-foot"><UsageLink onOpen={onOpen} /></div>
+      {menu && <Sheet spec={menu} onClose={close} />}
+    </section>
+  )
+}

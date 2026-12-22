@@ -104,7 +104,9 @@ export function stateOf(a: PlanAccount): PlanState {
 /** Known to have room: not at a limit when last read, whatever has reset since. */
 export const hasRoom = (a: PlanAccount) => stateOf(a) !== 'stopped' && !a.reset_since
 
-export const limitState = (l: PlanLimit): PlanState => (share(l) >= 100 ? 'stopped' : share(l) >= CLOSE ? 'close' : 'ok')
+/** What a share of 100 says by itself. */
+export const stateAt = (used: number): PlanState => (used >= 100 ? 'stopped' : used >= CLOSE ? 'close' : 'ok')
+export const limitState = (l: PlanLimit): PlanState => stateAt(share(l))
 
 const RANK: Record<PlanState, number> = { stopped: 0, close: 1, ok: 2 }
 
@@ -167,6 +169,13 @@ export function moment(t: number, now: number): string {
   const d = new Date(t)
   if (Math.abs(t - now) < 7 * 86_400_000) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock(t)}`
   return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+/** The same in the fewest letters, for a narrow column: "14:20" today, "Mon 09:00" within the week, "12 Dec". */
+export function shortMoment(t: number, now: number): string {
+  if (sameDay(t, now)) return clock(t)
+  const d = new Date(t)
+  return Math.abs(t - now) < 6 * 86_400_000 ? `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock(t)}` : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
 /** A limit counted afresh every minute has no reset worth telling, and no pace. */
@@ -299,6 +308,13 @@ export function named(a: PlanAccount, all: PlanAccount[]) {
   if (bare === name) return name
   const on = device(a, all)
   return on && !all.some((b) => b !== a && title(b).replace(COPY, '') === bare && device(b, all) === on) ? bare : name
+}
+/** Its name where a line has little room: a login's name before the @, and all of the address only beside another
+ *  login of that maker with the same one. */
+export function lineName(a: PlanAccount, all: PlanAccount[]) {
+  const full = named(a, all), login = (b: PlanAccount) => title(b).replace(COPY, '')
+  const other = all.some((b) => makerOfAccount(b) === makerOfAccount(a) && shortName(b) === shortName(a) && login(b) !== login(a))
+  return a.kind === 'key' || other ? full : shortName(a) + (COPY.exec(full)?.[0] ?? '')
 }
 /** Under the name: what kind of account it is. */
 export const kindLine = (a: PlanAccount) => (a.kind === 'key' ? `${a.provider} API key${a.hint ? ` · ${a.hint}` : ''}` : (a.account ?? a.hint) ? `${plain(a)} login` : 'Login')

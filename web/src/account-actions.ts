@@ -4,7 +4,7 @@
 // A key cannot be revoked from here (no provider takes that from the key itself): after removing it
 // the provider's own keys page is one tap away.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { call } from './api.ts'
 import { actionAccounts, guardAccountAction } from './dashboard-reports.ts'
 import { activeOn, makerOfAccount, type PlanAccount, type Slot } from './plans.ts'
@@ -72,6 +72,10 @@ export const pickerScope = (machine: string, maker: Slot['maker']): Scope => acc
   choices.sort((a, b) => a.id.localeCompare(b.id))
   return JSON.stringify(choices.map(a => [identity(a), a.machines.includes(machine), activeOn(a).includes(machine), a.status === 'login']))
 }
+// A choice made on a machine's line goes with that line: one asked where nothing is in use any more has no place to
+// stand, and must not come back with it.
+export const slotScope = (machine: string, maker: Slot['maker'], id: string): Scope => accounts =>
+  accounts.some(a => makerOfAccount(a) === maker && activeOn(a).includes(machine)) ? accountScope(id)(accounts) : undefined
 
 type Controls = {
   ask: (spec: SheetSpec) => void
@@ -92,49 +96,50 @@ function trackFeedback(a: PlanAccount, action: Action, machines: string[], signa
   signal.addEventListener('abort', () => feedback.delete(supersede), { once: true })
 }
 
+// The menus and answers of a list of accounts, each under its row's name (`row`): an account that moves in the
+// list keeps its answer, and two rows can each wait for their own.
 // A selection can run after Back has closed its sheet. Keep its signal until
 // the row changes or leaves, including through a second, confirming sheet.
-export function useAccountActions<T>(accounts: PlanAccount[]) {
+export function useAccountActions(accounts: PlanAccount[]) {
   const acts = useStore(allowed)
   const [menu, setMenu] = useState<(SheetSpec & { signal: AbortSignal }) | null>(null)
-  const [said, setSaid] = useState<T | null>(null)
-  const pending = useRef<AbortController | null>(null)
-  useLayoutEffect(() => () => pending.current?.abort(), [])
-  useEffect(() => {
-    if (!said) return
-    const open = pending.current
-    const timer = window.setTimeout(() => {
-      if (pending.current !== open) return
-      open?.abort()
-      pending.current = null
-      setSaid(null)
-    }, 8000)
-    return () => window.clearTimeout(timer)
-  }, [said])
+  const [said, setSaid] = useState<Readonly<Record<string, string>>>({})
+  const pending = useRef(new Map<string, AbortController>())
+  useLayoutEffect(() => {
+    const all = pending.current
+    return () => { for (const controller of all.values()) controller.abort() }
+  }, [])
 
   const viewer = store.viewerGuard()
-  function begin(scope: Scope, message: (text: string) => T): Controls | null {
+  function begin(row: string, scope: Scope): Controls | null {
     // The button can still show the previous report while Back holds renders.
     const rows = actionAccounts()
     const key = scope(accounts)
     if (!viewer() || !rows || !key || key !== scope(rows)) return null
-    pending.current?.abort()
-    setSaid(null)
+    const clear = () => setSaid(({ [row]: old, ...rest }) => rest)
+    pending.current.get(row)?.abort()
+    clear()
     const controller = new AbortController()
-    pending.current = controller
+    pending.current.set(row, controller)
     let matches = (rows: PlanAccount[]) => scope(rows) === key
     const retire = () => {
       controller.abort()
-      pending.current = null
-      setMenu(null)
-      setSaid(null)
+      if (pending.current.get(row) !== controller) return
+      pending.current.delete(row)
+      setMenu((open) => (open?.signal === controller.signal ? null : open))
+      clear()
     }
     guardAccountAction(() => {
       const next = actionAccounts()
       if (!viewer() || !next || !matches(next)) retire()
     }, controller.signal)
     const current = () => !controller.signal.aborted && viewer() && allowed()
-    const say = (text: string) => { if (current()) setSaid(message(text)) }
+    const say = (text: string) => {
+      if (!current()) return
+      setSaid((all) => ({ ...all, [row]: text }))
+      const timer = window.setTimeout(retire, 8000)
+      controller.signal.addEventListener('abort', () => window.clearTimeout(timer), { once: true })
+    }
     return {
       ask(spec) {
         if (current()) setMenu({ ...spec, signal: controller.signal })
@@ -211,25 +216,21 @@ export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, { run }: Co
   return { at, title: verb === 'Remove' ? `Remove ${a.name}?` : `Sign out of ${a.name}?`, subtitle: notes.join('. ') || undefined, confirm: true, groups: [where] }
 }
 
-// The row's menu: a right click or More on desktop, a hold or More on touch. Make active names the
-// machine where it is saved on more than one, and is offered only where it is not active yet.
-export function accountMenu(a: PlanAccount, at: SheetAt | undefined, controls: Controls): SheetSpec {
+// What can be done with an account besides choosing it for a machine: make it active where it is saved and not in
+// use, sign it out or remove it. `begin` gives the controls when one is picked.
+export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: () => Controls | null): SheetAction[][] {
   const page = a.kind === 'key' ? keyPage(a) : null
-  const usable = a.status !== 'login'
-  const off = a.machines.filter((m) => !activeOn(a).includes(m))
-  const making: SheetAction[] = !usable ? []
-    : off.map((m) => ({ label: a.machines.length === 1 ? 'Make active' : `Make active on ${m}`, icon: 'check', sub: a.kind === 'key' ? PAID_KEY : undefined, run: () => activate(a, [m], at, controls) }))
-  return {
-    at,
-    title: a.name,
-    subtitle: [hint(a), a.machines.join(', ')].filter(Boolean).join(' · ') || undefined,
-    groups: ([
-      making,
-      a.status === 'login' ? [{ label: 'Sign in again', icon: 'key', sub: `Run kimaki login on ${a.machines.join(' or ')}`, disabled: true, run: () => {} }] : [],
-      [
-        { label: a.kind === 'key' ? 'Remove key' : a.status === 'login' ? 'Remove login' : 'Sign out', icon: a.kind === 'key' ? 'trash' : 'signout', red: true, run: () => controls.ask(confirmSpec(a, at, controls)) },
-        ...(page ? [{ label: 'Revoke on provider\u2019s page', icon: 'external' as const, run: () => void window.open(page, '_blank', 'noopener') }] : []),
-      ],
-    ] as SheetAction[][]).filter((g) => g.length),
+  const off = a.status === 'login' ? [] : a.machines.filter((m) => !activeOn(a).includes(m))
+  const act = (what: (controls: Controls) => void) => () => {
+    const controls = begin()
+    if (controls) what(controls)
   }
+  return ([
+    off.map((m) => ({ label: a.machines.length === 1 ? 'Make active' : `Make active on ${m}`, icon: 'check', sub: a.kind === 'key' ? PAID_KEY : undefined, run: act((controls) => activate(a, [m], at, controls)) })),
+    a.status === 'login' ? [{ label: 'Sign in again', icon: 'key', sub: `Run kimaki login on ${a.machines.join(' or ')}`, disabled: true, run: () => {} }] : [],
+    [
+      { label: a.kind === 'key' ? 'Remove key' : a.status === 'login' ? 'Remove login' : 'Sign out', icon: a.kind === 'key' ? 'trash' : 'signout', red: true, run: act((controls) => controls.ask(confirmSpec(a, at, controls))) },
+      ...(page ? [{ label: 'Revoke on provider\u2019s page', icon: 'external' as const, run: () => void window.open(page, '_blank', 'noopener') }] : []),
+    ],
+  ] as SheetAction[][]).filter((g) => g.length)
 }

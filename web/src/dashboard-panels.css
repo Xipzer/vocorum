@@ -29,7 +29,7 @@
   & .ov-age { align-self: start; }
   & .db-panel { margin: 8px 0; padding: 0; box-shadow: none; }
   & .db-machines { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
-  & :is(.db-machine,.db-acct,.replica,.db-log-body) { background: var(--dashboard-card); border: 1px solid var(--line-raised); border-radius: var(--r-group); padding: 12px; box-shadow: none; }
+  & :is(.db-machine,.replica,.db-log-body) { background: var(--dashboard-card); border: 1px solid var(--line-raised); border-radius: var(--r-group); padding: 12px; box-shadow: none; }
   & .db-meters { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
   & .db-meter { display: flex; flex-wrap: wrap; gap: 4px 6px; }
   & .db-meter-track, & .db-meter-detail { flex-basis: 100%; }
@@ -41,7 +41,6 @@
   }
   & .db-log-body { max-height: none; }
   & .db-h { margin: 8px 0 12px; }
-  & .db-accts { display: grid; gap: 10px; }
 }
 @media (hover: hover) {
   .dashboard-panel .ov-item:hover { background: var(--fill-hover); }

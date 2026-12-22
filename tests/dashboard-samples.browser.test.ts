@@ -95,11 +95,11 @@ async function scene(slide = false, phone?: 'browser' | 'app', colours = false) 
     return r.fulfill({ json: { machines: current, sessions: [], requests: [], schedules: [], bookmarks: [], messages: [], items: [], links: [] } })
   })
   const page = p.locator('.chat.overview'), panel = p.locator('.machines-panel')
-  const meters = p.locator('.db-meter'), accounts = p.locator('.db-acct-name')
+  const meters = p.locator('.db-meter'), accounts = p.locator('.db-account-name')
   const history = () => p.locator('.db-spark-line').evaluateAll(rows => rows.map(el => el.getAttribute('points')!.split(' ').length))
   const shown = async (value: number) => {
     await page.locator(`.db-meter[aria-label="CPU"][aria-valuenow="${value}"]`).waitFor()
-    await page.locator('.db-acct-name').filter({ hasText: `Report${value}` }).waitFor()
+    await page.locator('.db-account-name').filter({ hasText: `Report${value}` }).waitFor()
     await frames()
     expect(errors).toEqual([])
   }
@@ -261,7 +261,7 @@ for (const phone of ['browser', 'app'] as const) {
             log: !!document.querySelector('.db-log-line')?.textContent?.includes('Log22'),
             cpu: !!document.querySelector('[aria-label="CPU"][aria-valuenow="22"]'),
             cedar: !!document.querySelector('[aria-label="CPU"][aria-valuenow="23"]'),
-            plan: document.querySelector('.db-acct-name')?.textContent === 'Report22',
+            plan: document.querySelector('.db-account-name')?.textContent === 'Report22',
           })
         }
         window.dispatchEvent(new Event('finish-slide'))
@@ -423,7 +423,7 @@ check('withdrawing one feature leaves the other report intact', async () => {
   expect.soft(await s.accounts.count()).toBe(0)
   expect(await s.history()).toEqual([2])
   await s.state('', ['plan-usage'])
-  await s.page.locator('.db-acct-name').filter({ hasText: 'Report44' }).waitFor()
+  await s.page.locator('.db-account-name').filter({ hasText: 'Report44' }).waitFor()
   expect(await s.meters.count()).toBe(0)
 })
 
@@ -438,12 +438,12 @@ check('Overview, Stats and Usage share samples and preserve counts through a tra
   expect.soft(s.reads.live - before.live).toBe(1)
   expect(await s.panel.locator('.db-machine-state').allTextContents()).toEqual(['2 running', 'Offline'])
   await s.open('Usage')
-  await s.panel.locator('.db-acct-name').waitFor()
+  await s.panel.locator('.db-account-name').waitFor()
   expect.soft(await s.accounts.allTextContents()).toEqual(['Report22', 'Report22'])
   await s.sampleBoth(44); await s.shown(44)
   expect(s.reads.plans - before.plans).toBe(2)
   expect(await s.accounts.allTextContents()).toEqual(['Report44', 'Report44'])
-  expect(await s.page.locator('[aria-label="Accounts"] .db-h').innerText()).toContain('1 of 1 with room')
+  expect(await s.page.locator('[aria-label="Accounts"] .db-list-head').innerText()).toContain('1 with room')
   expect(await s.history()).toEqual([3])
 })
 
@@ -492,9 +492,9 @@ async function controls(usage: boolean, phone?: 'browser' | 'app') {
     await s.frames()
   }
   const view = usage ? s.panel : s.page
-  const row = (name: string) => view.locator('.db-acct').filter({ has: p.locator('.db-acct-name', { hasText: name }) })
-  const more = (name: string) => row(name).locator('.db-acct-more').click()
-  const pick = () => view.locator('button.db-using-acct[aria-label*="on maple:"]').click()
+  const row = (name: string) => view.locator('.db-account-row').filter({ has: p.locator('.db-account-name', { hasText: name }) })
+  const more = (name: string) => row(name).locator('button').click()
+  const pick = () => view.locator('button.db-account[aria-label*="on maple:"]').click()
   const sheet = p.locator('.sheet-layer')
   const item = (hasText: string) => sheet.locator('.sheet-item', { hasText })
   const pay = item('Use this API key on maple')
@@ -536,7 +536,7 @@ for (const usage of [false, true]) {
     await s.signOut()
     s.rows[1]!.machines = ['cedar']
     await s.refresh()
-    expect(await s.row('Spare').locator('.db-acct-where').innerText()).not.toContain('maple')
+    expect(await s.row('Spare').locator('.db-face').evaluateAll(all => all.map(el => el.getAttribute('aria-label')!.toLowerCase()))).toEqual(['cedar'])
     await s.retired()
   })
   check(`account controls: ${where} drops a removed choice from the machine picker`, async () => {
@@ -564,7 +564,7 @@ for (const usage of [false, true]) {
     expect(s.writes).toEqual([])
     await s.pay.click()
     await expect.poll(() => s.writes).toEqual([['POST', '/client/usage/plans/Paid/activate', { machines: ['maple'], confirmed_paid: true }]])
-    await s.view.locator('.db-using-said', { hasText: 'Paid is now active on maple' }).waitFor()
+    await s.view.locator('.db-account-said', { hasText: 'Paid is now active on maple' }).waitFor()
   })
   check(`account controls: ${where} keeps a valid activation result when the report arrives first`, async () => {
     const s = await controls(usage)
@@ -587,7 +587,7 @@ for (const who of ['owner', 'device']) check(`account controls: ${who} handoff r
   const s = await controls(who === 'device')
   await s.paid()
   await s.state(who, s.actions)
-  await s.page.locator('.db-acct-more').first().waitFor()
+  await s.page.locator('button.db-account').first().waitFor()
   await s.retired()
 })
 
@@ -604,7 +604,7 @@ check('account controls: losing the last active machine cannot hide and later re
   s.rows[0]!.active_on = []
   s.rows[0]!.active = false
   await s.refresh()
-  expect(await s.view.locator('.db-using').count()).toBe(0)
+  expect(await s.view.locator('.db-runs').count()).toBe(0)
   s.rows[0]!.active_on = ['maple']
   s.rows[0]!.active = true
   await s.refresh()
@@ -724,7 +724,7 @@ for (const usage of [false, true]) {
       await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
       const finish = await accountSlide(s, loss)
       await s.release()
-      const answer = s.view.locator('.db-acct-said,.db-using-said')
+      const answer = s.view.locator('.db-account-said')
       expect.soft(await answer.count()).toBe(Number(loss === 'unchanged'))
       await finish()
       expect(await answer.count()).toBe(Number(loss === 'unchanged'))
@@ -734,7 +734,7 @@ for (const usage of [false, true]) {
       const s = await controls(usage, phone)
       if (usage) { await s.pick(); await s.item('Spare').click() }
       else { await s.more('Spare'); await s.item('Make active on maple').click() }
-      const answer = s.view.locator('.db-acct-said,.db-using-said')
+      const answer = s.view.locator('.db-account-said')
       await answer.filter({ hasText: 'Spare is now active on maple' }).waitFor()
       const stale = s.rows.map(a => a.id === 'Spare' ? { ...a, active: true, active_on: ['maple'] }
         : a.id === 'Current' ? { ...a, active: false, active_on: [] } : a)
@@ -746,15 +746,15 @@ for (const usage of [false, true]) {
       await finish()
       await s.release()
       expect(await answer.count()).toBe(Number(loss === 'unchanged'))
-      expect(await s.view.locator('.db-using-acct[aria-label*="on maple: Current"]').count()).toBe(1)
-      expect(await s.view.locator('.db-using-acct[aria-label*="on cedar: Other"]').count()).toBe(1)
+      expect(await s.view.locator('.db-account[aria-label*="on maple: Current"]').count()).toBe(1)
+      expect(await s.view.locator('.db-account[aria-label*="on cedar: Other"]').count()).toBe(1)
       expect(s.writes).toHaveLength(1)
     })
   }
   for (const loss of ['registration', 'omission'] as const) {
     check(`account slide: ${where} Cedar confirmation survives Maple ${loss}`, async () => {
       const s = await controls(usage, usage ? 'browser' : 'app')
-      const sibling = await s.view.locator('.db-using-row[aria-label^="cedar:"]').elementHandle()
+      const sibling = await s.view.locator('.db-runs[aria-label="cedar"]').elementHandle()
       const account = await s.row('Other').elementHandle()
       await s.more('Backup')
       await s.item('Make active').click()
@@ -777,7 +777,7 @@ for (const usage of [false, true]) {
       const finish = await accountSlide(s, loss)
       await s.release()
       // Back leaves the Dashboard mounted behind the open sidebar.
-      const answer = s.row('Backup').locator('.db-acct-said')
+      const answer = s.row('Backup').locator('.db-account-said')
       await answer.filter({ hasText: 'Backup is now active on cedar' }).waitFor()
       await finish()
       expect(await answer.innerText()).toContain('Backup is now active on cedar')
@@ -878,7 +878,7 @@ for (const usage of [false, true]) check(`account controls: late ${usage ? 'pick
   s.rows[1]!.machines = ['maple', 'cedar']
   await s.refresh()
   await s.release()
-  expect(await s.view.locator('.db-acct-said, .db-using-said').count()).toBe(0)
+  expect(await s.view.locator('.db-account-said').count()).toBe(0)
   expect(s.writes).toHaveLength(1)
 })
 
@@ -927,7 +927,7 @@ for (const [label, action, reply, expected] of [
   expect(sent).toEqual([remove ? ['DELETE', '/client/usage/plans/Spare', { machines: ['maple', 'cedar'] }]
     : ['POST', '/client/usage/plans/Spare/activate', { machines: ['maple'] }]])
   await s.release()
-  const text = await s.row('Spare').locator('.db-acct-said').allTextContents()
+  const text = await s.row('Spare').locator('.db-account-said').allTextContents()
   expect(text).toEqual([expected ?? expect.stringMatching(/^Could not confirm/)])
 })
 
@@ -948,7 +948,7 @@ for (const remove of [false, true]) check(`action feedback: an empty reply canno
   await expect.poll(() => sent).toHaveLength(1)
   expect(sent).toEqual([remove ? ['DELETE', '/client/usage/plans/Paid', { machines: ['maple'] }]
     : ['POST', '/client/usage/plans/Paid/activate', { machines: ['maple'], confirmed_paid: true }]])
-  const status = s.view.locator(remove ? '.db-acct-said' : '.db-using-said')
+  const status = s.view.locator('.db-account-said')
   await status.waitFor()
   expect(await status.innerText()).toMatch(/^Could not confirm/)
 })
@@ -967,13 +967,13 @@ for (const via of ['Usage', 'report']) check(`action feedback: a delayed success
   if (via === 'Usage') {
     await s.open('Usage')
     await s.p.route('**/client/usage/plans/Current/activate', r => r.fulfill({ json: { results: [maple] } }))
-    await s.panel.locator('button.db-using-acct[aria-label*="on maple: Spare"]').click()
+    await s.panel.locator('button.db-account[aria-label*="on maple: Spare"]').click()
     await s.item('Current').click()
-    await s.panel.locator('.db-using-said', { hasText: 'Current is now active on maple' }).waitFor()
+    await s.panel.locator('.db-account-said', { hasText: 'Current is now active on maple' }).waitFor()
   } else await active(0)
   await s.release()
-  expect(await s.row('Spare').locator('.db-acct-said').count()).toBe(0)
-  if (via === 'Usage') expect(await s.panel.locator('.db-using-said').innerText()).toBe('Current is now active on maple')
+  expect(await s.row('Spare').locator('.db-account-said').count()).toBe(0)
+  if (via === 'Usage') expect(await s.panel.locator('.db-account-said').innerText()).toBe('Current is now active on maple')
 })
 
 check('action feedback: a switch on another machine leaves the first answer alone', async () => {
@@ -983,17 +983,17 @@ check('action feedback: a switch on another machine leaves the first answer alon
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
   await s.open('Usage')
   await s.p.route('**/client/usage/plans/Spare/activate', r => r.fulfill({ json: { results: [cedar] } }))
-  await s.panel.locator('button.db-using-acct[aria-label*="on cedar:"]').click()
-  await s.item('Spare').click()
-  await s.panel.locator('.db-using-said', { hasText: 'Spare is now active on cedar' }).waitFor()
+  await s.panel.locator('.db-account-row', { hasText: 'Spare' }).locator('button').click()
+  await s.item('Make active on cedar').click()
+  await s.panel.locator('.db-account-said', { hasText: 'Spare is now active on cedar' }).waitFor()
   await s.release()
-  expect(await s.row('Spare').locator('.db-acct-said').textContent()).toBe('Spare is now active on maple')
+  expect(await s.row('Spare').locator('.db-account-said').textContent()).toBe('Spare is now active on maple')
 })
 
 check('action feedback: a later report clears a visible activation without reviving it', async () => {
   const s = await controls(true)
   await s.pick(); await s.item('Spare').click()
-  const said = s.panel.locator('.db-using-said')
+  const said = s.panel.locator('.db-account-said')
   await said.filter({ hasText: 'Spare is now active on maple' }).waitFor()
   for (const active of [1, 0, 1]) {
     s.rows.forEach((a, i) => { a.active = i === active; a.active_on = a.active ? ['maple'] : [] })

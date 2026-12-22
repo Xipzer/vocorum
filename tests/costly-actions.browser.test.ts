@@ -44,7 +44,7 @@ async function down(p: Page, words: string) {
 }
 const question = (p: Page, title: string | RegExp): Locator => p.locator('.sheet-layer', { has: p.locator('.sheet-title', { hasText: title }) })
 
-test.skipIf(!ready)('Usage: a held Enter on More presses nothing in its menu, and Sign out never opens under the keyboard', async () => {
+test.skipIf(!ready)('Usage: a held Enter on a line presses nothing in its menu, and Sign out never opens under the keyboard', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   try {
     const asked: string[] = []
@@ -56,18 +56,17 @@ test.skipIf(!ready)('Usage: a held Enter on More presses nothing in its menu, an
     await f.go(p, '#/overview')
     await p.locator('.machines-button').first().click()
     await p.getByRole('tab', { name: 'Usage' }).click()
-    // A Claude login active on alpha and only saved on beta: its menu starts with "Make active on beta".
-    const card = p.locator('.machines-panel .db-acct', { has: p.locator('.db-acct-kind', { hasText: 'Claude Ultra login' }) }).filter({ hasText: 'blake@example.test' })
-    const more = card.getByRole('button', { name: /^More for / })
+    // A Claude login in use on alpha and only saved on beta: its menu starts with what alpha can run on.
+    const more = p.locator('.machines-panel').getByRole('button', { name: 'Anthropic on alpha: blake@example.test' })
     await more.waitFor()
     await more.focus()
-    // Enter held on More: the menu opens on its first item, and the repeats do not press it.
+    // Enter held on it: the menu opens on its first item, and the repeats do not press it.
     await p.keyboard.down('Enter')
-    await expect.poll(() => focus(p)).toEqual({ card: false, item: 'Make active on beta' })
+    await expect.poll(() => focus(p)).toEqual({ card: false, item: 'blake@example.test' })
     await held(p)
     await p.keyboard.up('Enter')
     expect(asked).toEqual([])
-    expect(await focus(p)).toEqual({ card: false, item: 'Make active on beta' })
+    expect(await focus(p)).toEqual({ card: false, item: 'blake@example.test' })
 
     // Sign out asks first. Its answers are costly: the question starts on its card.
     await down(p, 'Sign out')

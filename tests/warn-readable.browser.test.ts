@@ -28,7 +28,7 @@ async function usage(size: Size, theme: string): Promise<Page> {
   if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().click()
   await p.locator('.user-panel > .machines-button').click()
   await p.getByRole('tab', { name: 'Usage' }).click()
-  await p.locator('.machines-panel .db-acct').nth(1).waitFor()
+  await p.locator('.machines-panel .db-account').nth(1).waitFor()
   return p
 }
 
@@ -48,12 +48,11 @@ const contrast = (l: Locator, of: 'color' | 'backgroundColor') => l.evaluate((el
 }, of)
 
 for (const theme of ['light', 'dark'])
-  test.skipIf(!behaviour)(`an account near its limit reads on its card, ${theme}`, async () => {
+  test.skipIf(!behaviour)(`an account near its limit reads on its line, ${theme}`, async () => {
     const p = await usage('desktop', theme)
-    const near = p.locator('.machines-panel .db-acct.close')
-    expect(await contrast(near.locator('.db-acct-state'), 'color')).toBeGreaterThanOrEqual(4.5)
-    expect(await contrast(p.locator('.machines-panel .db-using-acct.close .db-using-name'), 'color')).toBeGreaterThanOrEqual(4.5)
-    expect(await contrast(near.locator('.db-limit-track i'), 'backgroundColor')).toBeGreaterThanOrEqual(3)
+    const near = p.locator('.machines-panel .db-account.close')
+    expect(await contrast(near.locator('.db-account-when'), 'color')).toBeGreaterThanOrEqual(4.5)
+    expect(await contrast(near.locator('.db-account-track i'), 'backgroundColor')).toBeGreaterThanOrEqual(3)
     await p.context().close()
   }, 60_000)
 

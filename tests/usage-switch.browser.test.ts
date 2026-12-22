@@ -1,13 +1,12 @@
-// Machines > Usage on an iPhone, answering "how do you change the active account?". The
-// lines at the top are the control: each machine, per provider, the one login or key in use; a tap lists what
-// else that machine has for the provider, the one in use ticked, each with its room, and a pick makes it the one
-// there. A card says where it is active, and has a More button a finger can see. What cannot be used now goes
-// below what can, and when the one in use runs out a usable one saved there is offered.
-import type { Page } from 'playwright-core'
+// Machines > Usage by machine (Xipz, 22 Dec: B of upgrade-21dec/usage), on an iPhone: each machine by its picture with
+// a line for each login or key it runs on, then what is saved and not in use. A tap on a machine's line lists what else
+// that machine has for the provider, the one in use ticked, each with its room, and a pick makes it the one there. When
+// the one in use runs out a usable one saved there is offered.
+import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { hold, seedUsage, usageAccounts, type Seeded } from './usage-fixture.ts'
-import { shownText, shownTexts } from './helpers.ts'
+import { shownTexts } from './helpers.ts'
 
 let f: Fold, seeded: Seeded
 beforeAll(async () => {
@@ -33,11 +32,11 @@ async function usage(p: Page) {
   await p.locator('.chat-header .menu').first().tap()
   await p.locator('.user-panel > .machines-button').tap()
   await p.getByRole('tab', { name: 'Usage' }).tap()
-  await p.locator('.machines-panel .db-acct').first().waitFor()
+  await p.locator('.machines-panel .db-account').first().waitFor()
 }
 
 const panel = (p: Page) => p.locator('.machines-panel')
-const row = (p: Page, machine: string) => panel(p).locator('.db-using-row', { has: p.locator('.db-using-machine', { hasText: machine }) })
+const on = (p: Page, machine: string) => panel(p).locator(`.db-runs[aria-label="${machine}"]`)
 const items = (p: Page) => p.locator('.sheet-layer [role=menuitemradio]').evaluateAll((els) => els.map((el) => ({
   name: el.querySelector('.sheet-item-text')?.firstChild?.textContent?.trim() ?? '',
   checked: el.getAttribute('aria-checked') === 'true',
@@ -50,19 +49,15 @@ test.skipIf(!ready)('phone: each machine\'s login in use is a control; a pick ma
     const asked = await machinesAnswer(p)
     await usage(p)
     // Per machine, per provider, the one in use, each a button that says what it changes.
-    const chips = (machine: string) => row(p, machine).locator('button.db-using-acct').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
+    const chips = (machine: string) => on(p, machine).locator('button.db-account').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))
     expect(await chips('alpha')).toEqual(['Anthropic on alpha: blake@example.test'])
     expect(await chips('beta')).toEqual(['Anthropic on beta: avery@example.test', 'OpenAI on beta: casey@example.test'])
-    // Tidy at 390: each machine on one line, each chip a finger's 44 apart from the next row's.
-    for (const m of ['alpha', 'beta', 'gamma']) {
-      const tops = await row(p, m).locator('button.db-using-acct').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)))
-      expect(Math.max(...tops) - Math.min(...tops), m).toBe(0)
-    }
-    const pitch = await panel(p).locator('.db-using-row').evaluateAll((els) => els.slice(1).map((el, i) => Math.round(el.getBoundingClientRect().top - els[i]!.getBoundingClientRect().top)))
-    expect(Math.min(...pitch)).toBeGreaterThanOrEqual(44)
+    // Every line is a finger's 44, one under the other.
+    const lines = await panel(p).locator('.db-account').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+    expect(lines).toEqual(lines.map(() => 44))
 
     // Beta's Anthropic: what it has, usable first, the one in use ticked, each with its room.
-    await row(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' }).tap()
+    await on(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' }).tap()
     await p.locator('.sheet-layer', { hasText: 'Anthropic on beta' }).waitFor()
     const list = await items(p)
     expect(list.map((i) => [i.name, i.checked])).toEqual([['avery@example.test', true], ['blake@example.test', false], ['Anthropic', false], ['Anthropic 5', false]])
@@ -70,48 +65,49 @@ test.skipIf(!ready)('phone: each machine\'s login in use is a control; a pick ma
     expect(list[3]!.sub).toContain('Out of credit')
     await p.locator('.sheet-layer [role=menuitemradio]', { hasText: 'blake@example.test' }).tap()
     await expect.poll(() => asked).toEqual([{ path: '/client/usage/plans/claude:blake/activate', body: { machines: ['beta'] } }])
-    await row(p, 'beta').locator('xpath=following-sibling::*[1]').getByRole('status').filter({ hasText: 'blake@example.test is now active on beta' }).waitFor()
+    await on(p, 'beta').getByRole('status').filter({ hasText: 'blake@example.test is now active on beta' }).waitFor()
   } finally { await p.context().close() }
 }, 90_000)
 
-// A hold on a card: blake's Claude login is saved on alpha and beta and active on alpha
-// only (beta runs avery for Claude). Its card read "in use" and its hold menu had only Sign out, as Make
-// active was hidden while any machine used it. Active is per machine: the card says where, and the menu
-// offers it for beta.
-test.skipIf(!ready)('phone: a login active on one machine and saved on another offers Make active on the other', async () => {
+// blake's Claude login is saved on alpha and beta and in use on alpha only (beta runs avery for Claude): the menu of
+// its line offers it for beta, and says what the line leaves out.
+test.skipIf(!ready)('phone: a login in use on one machine and saved on another offers Make active on the other', async () => {
   const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { touch: true, ios: true })
   try {
     const asked = await machinesAnswer(p)
     await usage(p)
-    const card = panel(p).locator('.db-acct', { has: p.locator('.db-acct-kind', { hasText: 'Claude Ultra login' }) }).filter({ hasText: 'blake@example.test' })
-    await hold(p, card.locator('.db-acct-kind'))
+    await hold(p, on(p, 'alpha').locator('.db-account-name'))
     await p.locator('.sheet-layer .sheet-item').first().waitFor()
-    const items = await p.locator('.sheet-layer .sheet-item').allInnerTexts()
-    expect(items.map((t) => t.split('\n')[0]!.trim())).toEqual(['Make active on beta', 'Sign out'])
+    const all = await p.locator('.sheet-layer .sheet-item').allInnerTexts()
+    expect(all.map((t) => t.trim().split('\n')[0]!.trim())).toEqual(['blake@example.test', 'Make active on beta', 'Sign out'])
+    expect(await p.locator('.sheet-layer .sheet-item .sheet-sub-label').first().innerText()).toMatch(/^Claude Ultra login · Weekly limit 0%, resets in 6d 1h · Also saved on beta$/)
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on beta' }).tap()
     await expect.poll(() => asked).toEqual([{ path: '/client/usage/plans/claude:blake/activate', body: { machines: ['beta'] } }])
-    await card.getByRole('status').filter({ hasText: 'blake@example.test is now active on beta' }).waitFor()
-    expect(await shownText(card.locator('.db-acct-where'))).toBe('Active on alpha · also saved on beta')
+    const before = await panel(p).locator('.db-accounts').evaluate((el) => el.scrollHeight)
+    await on(p, 'alpha').getByRole('status').filter({ hasText: 'blake@example.test is now active on beta' }).waitFor()
+    // The answer stands in the line's place: nothing under it moves.
+    expect(await panel(p).locator('.db-accounts').evaluate((el) => el.scrollHeight)).toBe(before)
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!ready)('phone: cards say where each is active, show More, and put what cannot be used below', async () => {
+test.skipIf(!ready)('phone: each machine with what it runs on, then what is not in use, one line each', async () => {
   const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { touch: true, ios: true })
   try {
     await usage(p)
-    const cards = panel(p).locator('.db-acct')
-    expect(await shownTexts(cards.locator('.db-acct-name'))).toEqual(['blake@example.test', 'blake@example.test', 'avery@example.test', 'Anthropic', 'casey@example.test', 'Anthropic 5'])
-    expect(await panel(p).innerText()).not.toContain('in use')
-    const where = await shownTexts(cards.locator('.db-acct-where'))
-    expect(where).toEqual(['Active on gamma', 'Active on alpha · also saved on beta', 'Active on beta, gamma', 'Saved on beta, not active', 'Active on beta', 'Saved on beta, not active'])
-    // A finger sees More on every card; the head is one line.
-    for (const card of await cards.all()) {
-      expect(await card.getByRole('button', { name: /^More for / }).isVisible()).toBe(true)
-      expect(await card.locator('.db-acct-head').evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(24)
-    }
-    // More opens the same menu as a hold.
-    await cards.nth(1).getByRole('button', { name: /^More for / }).tap()
-    await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on beta' }).waitFor()
+    const words = (within: Locator) => within.locator('.db-account').evaluateAll((els) => els.map((el) => ['.db-account-name', '.db-account-num', '.db-account-when'].map((part) => {
+      const at = el.querySelector<HTMLElement>(part)
+      return at?.innerText.trim() ?? ''
+    }).join(' | ')))
+    expect(await words(on(p, 'alpha'))).toEqual(['blake | 0% | 6d 1h'])
+    expect(await words(on(p, 'beta'))).toEqual(['avery | 54% | 6d 1h', expect.stringMatching(/^casey \| 100% \| \w{3} \d\d:\d\d$/)])
+    expect(await words(on(p, 'gamma'))).toEqual(['avery | 54% | 6d 1h', 'blake | 0% | 30d'])
+    expect(await words(panel(p).locator('.db-spare'))).toEqual(['Anthropic | $0.00 | this month', 'Anthropic 5 | $225.77 | Out of credit'])
+    // A tap on a machine's picture says which it is.
+    await on(p, 'beta').locator('> .db-face').tap()
+    await p.locator('.tip', { hasText: /^Beta$/i }).waitFor()
+    // Nothing is cut, and no words of where it is saved.
+    expect(await panel(p).locator('.db-account :is(.db-account-name, .db-account-num, .db-account-when)').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent))).toEqual([])
+    expect(await panel(p).innerText()).not.toMatch(/Active on|saved on|Saved on/)
   } finally { await p.context().close() }
 }, 90_000)
 
@@ -147,11 +143,11 @@ test.skipIf(!ready)('phone: an API key is never suggested, says it is pay per us
   try {
     const asked = await machinesAnswer(p)
     await usage(p)
-    await row(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' }).waitFor()
+    await on(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' }).waitFor()
     expect(await shownTexts(panel(p).locator('.db-switch'))).toEqual([])
 
     // The machine's list: each key says what it is; picking one asks first.
-    await row(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' }).tap()
+    await on(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' }).tap()
     await p.locator('.sheet-layer', { hasText: 'Anthropic on beta' }).waitFor()
     const list = await items(p)
     expect(list.map((i) => [i.name, i.sub.startsWith('API key, pay per use')])).toEqual([['Anthropic', true], ['avery@example.test', false], ['Anthropic 5', true]])
@@ -164,10 +160,9 @@ test.skipIf(!ready)('phone: an API key is never suggested, says it is pay per us
     // Only this question says the person confirmed a key billed by use; the hub makes none active without it.
     await expect.poll(() => asked).toEqual([{ path: '/client/usage/plans/anthropic:key:rqaa/activate', body: { machines: ['beta'], confirmed_paid: true } }])
 
-    // The key's own card: Make active says what it is and asks the same.
+    // The key's own line: Make active says what it is and asks the same.
     await p.locator('.sheet-layer').waitFor({ state: 'detached' })
-    const card = panel(p).locator('.db-acct', { has: p.locator('.db-acct-kind', { hasText: '...RQAA' }) })
-    await card.getByRole('button', { name: /^More for / }).tap()
+    await panel(p).locator('.db-spare .db-account', { has: p.locator('.db-account-name', { hasText: /^Anthropic$/ }) }).tap()
     const make = p.locator('.sheet-layer .sheet-item', { hasText: 'Make active' })
     await make.waitFor()
     expect(await make.innerText()).toContain('API key, pay per use')
@@ -195,7 +190,7 @@ test.skipIf(!ready)('desktop keyboard: Enter twice, or held, never makes an API 
     await f.go(p, '#/overview')
     await p.locator('.machines-button').first().click()
     await p.getByRole('tab', { name: 'Usage' }).click()
-    const chip = row(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' })
+    const chip = on(p, 'beta').getByRole('button', { name: 'Anthropic on beta: avery@example.test' })
     await chip.waitFor()
     await chip.focus()
     await p.keyboard.press('Enter')

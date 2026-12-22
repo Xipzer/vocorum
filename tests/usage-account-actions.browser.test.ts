@@ -1,6 +1,6 @@
 // The Usage rows are quick access to each account (account-actions.ts): make one the login in use,
 // sign a login out or remove a key, on every machine or one, asked first; a key's provider page is
-// one tap away. A right click or More on desktop, a hold or More on touch. Only masked hints are ever shown.
+// one tap away. A press, a right click or a hold on its line. Only masked hints are ever shown.
 // The hub's endpoints are Hub's patch: here they are answered by the page as the contract says.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -44,19 +44,20 @@ async function usage(p: Page) {
   await f.go(p, '#/overview')
   await p.locator('.machines-button').first().click()
   await p.getByRole('tab', { name: 'Usage' }).click()
-  await p.locator('.machines-panel .db-acct', { hasText: 'Agents key' }).waitFor()
+  await p.locator('.machines-panel .db-account-row', { hasText: 'Agents key' }).waitFor()
 }
 
 const items = (p: Page) => p.locator('.sheet-layer .sheet-item').allInnerTexts().then((all) => all.map((t) => t.split('\n')[0]!.trim()))
 
-test.skipIf(!ready)('desktop: a right click or More opens the row\'s actions; removing asks which machines first', async () => {
+test.skipIf(!ready)('desktop: a press or a right click opens the row\'s actions; removing asks which machines first', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
   try {
     const asked = await hub(p)
     await usage(p)
-    // Which machine uses what now: the key on desk; laptop has the login saved but active nowhere.
-    expect(await p.locator('.machines-panel .db-using-row').evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-label')))).toEqual(['desk: Agents key', 'laptop: none for Anthropic'])
-    const login = p.locator('.machines-panel .db-acct', { hasText: 'Max' })
+    // Which machine uses what now: the key on desk; laptop has the login saved but runs on none, so it is not in use.
+    expect(await p.locator('.machines-panel .db-runs button').evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-label')))).toEqual(['Anthropic on desk: Agents key'])
+    const login = p.locator('.machines-panel .db-spare .db-account-row')
+    expect(await login.locator('.db-account-name').innerText()).toBe('someone')
     await login.click({ button: 'right' })
     // Saved on two machines and active on neither: Make active names the machine.
     expect(await items(p)).toEqual(['Make active on desk', 'Make active on laptop', 'Sign out'])
@@ -69,14 +70,11 @@ test.skipIf(!ready)('desktop: a right click or More opens the row\'s actions; re
     await expect.poll(() => asked).toEqual([{ method: 'DELETE', path: '/client/usage/plans/claude:someone@example.test', body: { machines: ['desk'] } }])
     await login.getByRole('status').filter({ hasText: /^Signed out of someone@example.test$/ }).waitFor()
 
-    // More, brought up by hovering the row; the key in use has no Make active, and its provider's page.
-    const keyRow = p.locator('.machines-panel .db-acct', { hasText: 'Agents key' })
-    const more = keyRow.getByRole('button', { name: /^More for / })
-    expect(await more.evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
-    await keyRow.hover()
-    await expect.poll(() => more.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
-    await more.click()
-    expect(await items(p)).toEqual(['Remove key', 'Revoke on provider\u2019s page'])
+    // The line in use begins with what else desk can run on; then what its own row offers: no Make active, and its provider's page.
+    const keyRow = p.locator('.machines-panel .db-account-row', { hasText: 'Agents key' })
+    await keyRow.getByRole('button').click()
+    expect(await items(p)).toEqual(['Agents key', 'someone@example.test', 'Remove key', 'Revoke on provider\u2019s page'])
+    expect(await p.locator('.sheet-layer [role=menuitemradio][aria-checked=true]').innerText()).toContain('Agents key')
     await p.keyboard.press('Escape')
     await p.locator('.sheet-layer').waitFor({ state: 'detached' })
 
@@ -91,14 +89,12 @@ test.skipIf(!ready)('desktop: a right click or More opens the row\'s actions; re
   } finally { await p.context().close() }
 }, 90_000)
 
-test.skipIf(!ready)('touch: a hold on the row opens the same actions, and More is in sight', async () => {
+test.skipIf(!ready)('touch: a hold on the row opens the same actions', async () => {
   const p = await f.page({ width: 1024, height: 1366 }, { theme: 'dark' }, { touch: true, ios: true })
   try {
     const asked = await hub(p)
     await usage(p)
-    const keyRow = p.locator('.machines-panel .db-acct', { hasText: 'Agents key' })
-    expect(await keyRow.getByRole('button', { name: /^More for / }).isVisible()).toBe(true)
-    await hold(p, keyRow.locator('.db-acct-kind'))
+    await hold(p, p.locator('.machines-panel .db-account-row', { hasText: 'Agents key' }).locator('.db-account-name'))
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Remove key' }).waitFor()
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Remove key' }).tap()
     await p.locator('.sheet-layer', { hasText: 'Remove Agents key?' }).waitFor()

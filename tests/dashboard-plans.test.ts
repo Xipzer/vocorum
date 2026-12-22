@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { activeText, asOf, byUse, changesAt, device, hasRoom, headline, kindLine, named, shortName, resets, slots, stateOf, stateText, lastLimited, type PlanAccount } from '../web/src/plans.ts'
+import { activeText, asOf, byUse, changesAt, device, hasRoom, headline, kindLine, lineName, named, shortName, resets, slots, stateOf, stateText, lastLimited, type PlanAccount } from '../web/src/plans.ts'
 
 test('already branded plans and provider limit codes read naturally everywhere', () => {
   const a: PlanAccount = { id: 'a', provider: 'Claude', name: 'Claude Pro', account: 'demo@example.org', kind: 'plan', machines: [], status: 'limited', limits: [], threads: [], read_at: 0, limited_by: { limit: 'seven_day' }, last_limited: { at: 1, limit: 'five_hour' } }
@@ -17,6 +17,11 @@ test('a login numbered "(2)" by its store loses the number once its machine tell
   expect([here, there, twin, copy].map((a) => [named(a, all), device(a, all)])).toEqual([['pat@example.com', 'Studio'], ['pat@example.com', 'Mac'], ['kim@example.com', 'Mac'], ['kim@example.com (2)', 'Mac']])
   // One machine only: no tag, and nothing to tell the copies apart by, so the number stays.
   expect([named(there, [there]), device(there, [there])]).toEqual(['pat@example.com (2)', ''])
+  // On a line: the name before the @, however often that login is saved.
+  expect(all.map((a) => lineName(a, all))).toEqual(['pat', 'pat', 'kim', 'kim (2)'])
+  // Another login with the same name before the @: both in full.
+  const other = login('e', 'pat@example.org', ['Mac'])
+  expect([here, other, twin].map((a) => lineName(a, [here, other, twin]))).toEqual(['pat@example.com', 'pat@example.org', 'kim'])
 })
 
 test('each machine with what its agents use now: by the machines that say so, else only an account on one machine', () => {
