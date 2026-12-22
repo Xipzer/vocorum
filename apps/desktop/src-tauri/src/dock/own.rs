@@ -347,6 +347,9 @@ impl Shelf {
     }
     let contest = Contest::make(&self.me, removal);
     let body = frame(&serde_json::to_vec(&contest).map_err(say)?).map_err(say)?;
+    // Here as well: he can still end it from this device.
+    self.trust.stopped.insert(dock.to_owned());
+    self.trust.save(&self.me).map_err(say)?;
     set(&self.me, &format!("contest:{dock}"), Some(&envelope(dock, "contest", 0, 0, &body)))
   }
 

@@ -178,6 +178,13 @@ describe.skipIf(!built)('the app between two hubs', () => {
     await c.do('sync').catch(() => {})
     expect(await c.texts(dock)).not.toContain('without it')
     for (const x of [a, b]) expect(await x.dock(dock)).toMatchObject({ fault: null, behind: false, changing: false })
+    // On the one taken out he can delete the chat, and it stays away though the hub still names it; the others keep theirs.
+    await expect(a.do('forget', { dock })).rejects.toThrow('undock-first')
+    await c.do('forget', { dock })
+    for (let i = 0; i < 2; i++) await c.do('sync').catch(() => {})
+    expect((await c.list()).docks.find((d) => d.id === dock)).toBeUndefined()
+    await b.do('send', { dock, text: 'still here' })
+    await both(async () => (await a.texts(dock)).includes('still here'))
   }, 180_000)
 
   it('a dock made anew keeps the chat, and what waited is sent again and read once', async () => {
@@ -281,6 +288,9 @@ describe.skipIf(!built)('the app between two hubs', () => {
       return (await b.dock(dock) as any).stopped
     }, { timeout: 30_000 })
     expect(no).toEqual([])
+    // The one that was taken out can end it for all, and only so.
+    expect(await a.dock(dock)).toMatchObject({ stopped: true, removed: stolen })
+    await expect(a.do('forget', { dock })).rejects.toThrow('undock-first')
     await expect(b.do('send', { dock, text: 'to whom?' })).rejects.toThrow('ended')
     await expect(a.do('send', { dock, text: 'to whom?' })).rejects.toThrow('ended')
   }, 180_000)

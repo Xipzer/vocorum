@@ -300,6 +300,24 @@ impl Shelf {
     Ok(gaps)
   }
 
+  // This device's keys for a dock and all that was on its way there. What was said stays (`forget`).
+  fn left(&mut self, dock: &str) -> Result<(), String> {
+    for key in ["change", "ahead", "owed", "posted", "at", "fault", "runs", "fresh", "removal", "contest", "who", "hidden", "starts"] {
+      self.me.set_note(&format!("{key}:{dock}"), None).map_err(say)?;
+    }
+    for from in self.me.notes(&format!("gaps:{dock}:")).map_err(say)? {
+      self.me.set_note(&format!("gaps:{dock}:{from}"), None).map_err(say)?;
+    }
+    self.me.drop_verified(dock).map_err(say)?;
+    undock(&self.me, &mut self.trust, dock).map_err(say)
+  }
+
+  // Taken out of a dock and deleted here. The hub still names it to this person's devices, and one that was taken out
+  // never comes back under its id.
+  fn forgotten(&self, dock: &str) -> Result<bool, String> {
+    Ok(note::<String>(&self.me, &format!("out:{dock}"))?.is_some() && DockGroup::load(&self.me, dock).map_err(say)?.is_none() && note::<Value>(&self.me, &format!("lines:{dock}"))?.is_none())
+  }
+
   // The codes matched: no failed run counts any more.
   pub(super) fn passed(&self, key: &str) -> Result<(), String> {
     set::<u64>(&self.me, &format!("runs:{key}"), None)?;
@@ -566,7 +584,15 @@ impl<L: Line + 'static> Desk<L> {
     }
     for (dock, state) in docks {
       let known = (dock.clone(), json!(state));
-      self.shelves.run(move |s| set(&s.me, &format!("state:{}", known.0), Some(&known.1))).await?;
+      let forgotten = self.shelves.run(move |s| {
+        if s.forgotten(&known.0)? {
+          return Ok(true);
+        }
+        set(&s.me, &format!("state:{}", known.0), Some(&known.1)).map(|_| false)
+      }).await?;
+      if forgotten {
+        continue;
+      }
       // One dock that cannot go on holds up no other.
       if let Err(why) = self.dock(&dock).await {
         if !self.shelves.is_open() {
@@ -708,15 +734,8 @@ impl<L: Line + 'static> Desk<L> {
       let mut lost: Vec<String> = note(&s.me, &format!("lost:{dock}"))?.unwrap_or_default();
       lost.extend(s.me.store().outbox(&dock).map_err(say)?.into_iter().map(|q| q.id));
       set(&s.me, &format!("lost:{dock}"), Some(&lost).filter(|l| !l.is_empty()))?;
-      for key in ["change", "ahead", "owed", "posted", "at", "fault", "runs", "fresh", "removal", "contest", "who", "hidden", "starts"] {
-        s.me.set_note(&format!("{key}:{dock}"), None).map_err(say)?;
-      }
-      for from in s.me.notes(&format!("gaps:{dock}:")).map_err(say)? {
-        s.me.set_note(&format!("gaps:{dock}:{from}"), None).map_err(say)?;
-      }
       set(&s.me, &format!("state:{dock}"), Some(&"undocked"))?;
-      s.me.drop_verified(&dock).map_err(say)?;
-      undock(&s.me, &mut s.trust, &dock).map_err(say)
+      s.left(&dock)
     }).await
   }
 
@@ -1201,16 +1220,22 @@ impl<L: Line + 'static> Desk<L> {
     }).await
   }
 
-  /// A dock that ended leaves his list, with what was said in it on this device.
+  /// A dock that ended, or that this device was taken out of, leaves his list, with what was said in it on this device.
   async fn forget(&self, dock: String) -> Result<(), String> {
     let _one = self.one.lock().await;
+    // Its word against the removal goes first: after this it could not.
+    self.contest(&dock).await?;
     self.shelves.run(move |s| {
       if DockGroup::load(&s.me, &dock).map_err(say)?.is_some() {
-        return Err("undock-first".into());
+        // A dock that stopped for all is ended for all.
+        if s.trust.stopped.contains(&dock) || note::<String>(&s.me, &format!("out:{dock}"))?.is_none() {
+          return Err("undock-first".into());
+        }
+        s.left(&dock)?;
       }
       delete_history(&s.me, &dock).map_err(say)?;
       s.passed(&dock)?;
-      for key in ["state", "out", "label", "read", "lines", "unsent", "lost", "draft"] {
+      for key in ["state", "label", "read", "lines", "unsent", "lost", "draft"] {
         s.me.set_note(&format!("{key}:{dock}"), None).map_err(say)?;
       }
       Ok(())
