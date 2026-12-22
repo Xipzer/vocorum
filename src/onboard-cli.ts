@@ -315,6 +315,11 @@ const CONFIG_KEYS: Record<string, (value: string) => unknown> = {
     if (v !== 'open' && v !== 'off') throw new Error('localAccess: open (no code or passkey at http://localhost on this computer) or off (every browser pairs)')
     return v === 'open' ? 'open' : null
   },
+  copyAlerts: (v) => {
+    const id = /(?:^|\/)(\d{17,20})$/.exec(v)?.[1]
+    if (!id && v !== 'none') throw new Error('copyAlerts: the id or link of the thread that is told when a copy of this hub on another computer has stopped (docs/recovery.md), or none')
+    return id ?? null
+  },
   uiBundles: (v) => {
     if (v === 'none') return null
     if (!path.isAbsolute(v)) throw new Error('uiBundles: the absolute path of the folder your signer writes UI bundles to (docs/ui-bundles.md), or none')

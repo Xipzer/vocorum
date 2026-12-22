@@ -17,10 +17,10 @@ export function replicaStatus(input: unknown, now: number) {
   }))
 }
 
-export async function readReplicaStatus(root: string) {
+export async function readReplicaStatus(root: string, now = Date.now()) {
   try {
     const text = await fs.readFile(path.join(root, 'replicas.json'), 'utf8')
-    return replicaStatus(JSON.parse(text), Date.now())
+    return replicaStatus(JSON.parse(text), now)
   } catch {
     return undefined // A hub without an external backup monitor.
   }

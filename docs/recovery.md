@@ -28,6 +28,27 @@ tar -C ~ -cf /media/usb/vocorum-backup.tar vocorum-backup-2026-11-25
 
 The backup holds the hub's keys: keep it as private as the hub itself.
 
+### A copy that is always up to date
+
+If you run something that copies the hub's folder to another computer all the time, it can tell the hub about it. After each whole copy that the other computer has confirmed, it writes `~/.vocorum/replicas.json`:
+
+```json
+{ "attic": { "cutAt": 1797902505966, "stopped": null, "verify": { "ok": true, "at": 1797900000000, "seconds": 41 } } }
+```
+
+- `cutAt`: the moment the copy shows, in Unix milliseconds. Write it only once the other computer has confirmed all of it.
+- `stopped`: why none is made now, if you know: `off` (on purpose), `away` (it does not answer), `disk` (its disk is full), `limit` (your own size limit, with `"limit": <bytes>` beside it) or `failed`.
+- `verify`: the last test restore, if you make them.
+
+The app shows each copy and its age under Machines, Copies. To be told when one stops, name a thread, then restart the hub:
+
+```bash
+vocorum config set copyAlerts <thread id or link>
+vocorum restart
+```
+
+The hub then says there when the newest copy is six hours old, once more each day while that lasts, and when it is up to date again. It goes by the age alone, so it notices a copy program that has died too. A copy that is `off` says nothing. The message wakes no agent.
+
 ## Recover on another computer
 
 1. **Prepare the new computer.**

@@ -59,6 +59,9 @@ export type HubConfig = {
   // With updates 'auto': install as soon as a version is ready, also while agents are working
   // (updates.ts installsNow). Absent: wait until none is.
   updatesWhileBusy?: true | null
+  // The thread that is told when a copy of this hub on another computer has stopped (copy-alarm.ts).
+  // Absent: only Machines, Copies shows it.
+  copyAlerts?: string | null
   // Signed UI bundles for the desktop app (ui-bundles.ts): a folder the signer writes and the hub
   // only reads. Absent: none are offered.
   uiBundles?: string | null

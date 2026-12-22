@@ -28,11 +28,10 @@ function age(seconds: number | null) {
   return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds / 60) % 60}m ago`
 }
 
-const why = (stopped: Stopped) => stopped.why === 'off' ? 'Switched off'
-  : stopped.why === 'disk' ? 'Waiting, its disk is full'
-  : `Stopped, over its ${Math.round(stopped.bytes / 1e8) / 10} GB limit`
+const why = (stopped: Stopped) => stopped.why === 'limit' ? `Stopped, over its ${Math.round(stopped.bytes / 1e8) / 10} GB limit`
+  : { off: 'Switched off', disk: 'Waiting, its disk is full', away: 'Waiting, it does not answer', failed: 'Failing, tried again' }[stopped.why]
 
-function CopyLine({ name, copy, now, offline, details }: { name: string; copy: ReplicaSamples[string]; now: number; offline: boolean; details: boolean }) {
+function CopyLine({ name, copy, now, offline, details }: { name: string; copy: ReplicaSamples[string]; now: number; offline?: boolean; details: boolean }) {
   const { stopped, verify: proof } = copy
   const seconds = replicaAge(copy, now)
   const level = replicaLevel(seconds, copy.level === 'red', stopped)

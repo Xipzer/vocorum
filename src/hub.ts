@@ -45,6 +45,7 @@ import { ModelCatalogues } from './model-catalogue.ts'
 import { Community } from './community.ts'
 import { Updates } from './updates.ts'
 import { UiBundles } from './ui-bundles.ts'
+import { CopyAlarm } from './copy-alarm.ts'
 import { Jobs } from './jobs.ts'
 import { StepUp } from './step-up.ts'
 import { MachineLive } from './machine-live.ts'
@@ -177,6 +178,7 @@ export class Hub {
   readonly uiBundles: UiBundles
   readonly liveRuns: LiveRuns
   readonly jobs: Jobs
+  readonly copyAlarm = new CopyAlarm(this)
   readonly stepUp: StepUp
   readonly terminal: Terminal
   readonly machineLive: MachineLive
@@ -535,6 +537,7 @@ export class Hub {
     await timed('vault', () => this.vault.start())
     await timed('discord copy', () => this.discordCopy.start())
     await timed('jobs', () => this.jobs.start())
+    await timed('copy alarm', () => this.copyAlarm.start())
     await timed('terminal', () => this.terminal.start())
     // One that fails to start is left out; the hub runs without it.
     for (const extension of [...this.extensions]) {
@@ -579,6 +582,7 @@ export class Hub {
     this.uiBundles.stop()
     this.liveRuns.stop()
     this.jobs.stop()
+    this.copyAlarm.stop()
     this.terminal.stop()
     this.machineLive.stop()
     await this.files.stop()

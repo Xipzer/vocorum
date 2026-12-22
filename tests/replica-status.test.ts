@@ -50,6 +50,11 @@ test('a copy that is switched off, over our limit or waiting for a disk says so,
   // A disk without room is asked again: worse only once the copy has grown old.
   expect(status({ cutAt: now - 1000, stopped: 'disk' }).level).toBe('amber')
   expect(status({ cutAt: now - 3601000, stopped: 'disk' }).level).toBe('red')
+  // A computer that does not answer and a fault here are tried again too.
+  for (const why of ['away', 'failed']) {
+    expect(status({ cutAt: now - 1000, stopped: why })).toMatchObject({ level: 'amber', stopped: { why } })
+    expect(status({ cutAt: now - 3601000, stopped: why }).level).toBe('red')
+  }
   // On purpose, so not a fault, whatever its last restore said.
   expect(status({ cutAt: days, stopped: 'off', verify: { ok: false, at: days, seconds: 1 } }).level).toBe('off')
   // Written by hand or by a later sender: an ordinary copy with its age.

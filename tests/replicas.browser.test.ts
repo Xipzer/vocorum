@@ -123,6 +123,8 @@ test.skipIf(!behaviour)('a copy that is not made says why, in the same line', as
       studio: copy(days, 'red', { why: 'limit', bytes: 11500000000 }),
       basement: copy(1500, 'amber', { why: 'disk' }),
       attic: copy(2 * 3600, 'red', { why: 'disk' }),
+      barn: copy(2 * 3600, 'red', { why: 'away' }),
+      loft: copy(1500, 'amber', { why: 'failed' }),
       cellar: copy(47 * 3600 + 120, 'red'),
       shed: copy(48 * 3600, 'red'),
     }
@@ -135,6 +137,8 @@ test.skipIf(!behaviour)('a copy that is not made says why, in the same line', as
       'red * studio · Stopped, over its 11.5 GB limit · last copy 9d ago',
       'amber * basement · Waiting, its disk is full · last copy 25m ago',
       'red * attic · Waiting, its disk is full · last copy 2h ago',
+      'red * barn · Waiting, it does not answer · last copy 2h ago',
+      'amber * loft · Failing, tried again · last copy 25m ago',
       'red * cellar · 47h 2m ago',
       'red * shed · 2d ago',
     ])

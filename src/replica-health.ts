@@ -1,9 +1,12 @@
 // Why a sender makes no copies now: switched off on purpose, our own size limit of the archive (which
-// ends it), or a disk without room at the other end (it goes on asking).
-export type Stopped = { why: 'off' | 'disk' } | { why: 'limit'; bytes: number }
+// ends it), or, while it goes on trying, a disk without room at the other end, a computer that does
+// not answer, or a fault on this one.
+const REASONS = ['off', 'disk', 'away', 'failed'] as const
+export type Stopped = { why: (typeof REASONS)[number] } | { why: 'limit'; bytes: number }
 
 export function checkedStop(why: unknown, bytes: unknown): Stopped | null {
-  if (why === 'off' || why === 'disk') return { why }
+  const reason = REASONS.find((r) => r === why)
+  if (reason) return { why: reason }
   return why === 'limit' && Number.isSafeInteger(bytes) && Number(bytes) > 0 ? { why, bytes: Number(bytes) } : null
 }
 
