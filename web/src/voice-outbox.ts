@@ -18,12 +18,13 @@ import { appLetGo } from './app-mic.ts'
 import { inputHub, writer } from './input-owner.ts'
 import { ApiError, api, within, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Delivery } from './busy-contract.ts'
-import { RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
+import { drain, RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
 import { followFork } from './queue.ts'
 import { can, canSend, P } from './perms.ts'
 import { store, THREAD_TYPES } from './store.ts'
 import { sendFeedback } from './haptics.ts'
 import { HOLD_AFTER, heldChanged, holdsSends, holdsUnsent, ownsUnsent } from './unsent.ts'
+import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { damagedHere, UnreadableFile } from './unreadable-file.ts'
 import { fromApp, heldKey, listVoice, loadVoice, recoverVoice, saveVoice, sentKey, upgradeVoice, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
 import { waveformOf } from './waveform.ts'
@@ -44,6 +45,7 @@ const set = (key: string, note: VoiceNote) => {
   else notes.delete(key)
   for (const w of watchers) w()
   if (holdsUnsent()) heldChanged()
+  turnsMoved()
 }
 const watch = (w: () => void) => {
   watchers.add(w)
@@ -78,6 +80,8 @@ export function onVoiceOutcome(channelId: string, listener: (o: VoiceOutcome) =>
  *  at once, sending, under the nonce it goes with, with its reply and the way it goes, and without
  *  its recording until that is kept here (deliverVoice puts it in). Nothing is stored or sent by this. */
 export function showSending(d: { key: string; nonce: string; reply?: string; ping?: boolean; delivery?: Delivery; durationSecs: number }) {
+  ending.set(d.nonce, voiceChannel(d.key))
+  window.setTimeout(() => ended(d.nonce), 5_000)
   store.showNonce(voiceChannel(d.key), { nonce: d.nonce, content: '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: { url: '', duration_secs: d.durationSecs } })
 }
 // The hub replaces the temporary row with a new id. Carry just the confirmation
@@ -92,6 +96,7 @@ export const voiceJustSent = (id: string) => confirmed.has(id)
 
 /** The note shown sending had no sound after all (recorder.ts onEmpty): its row goes. */
 export function retireSending(key: string, nonce: string) {
+  ended(nonce)
   if (![...notes.values()].some((n) => n.draft?.nonce === nonce)) store.dropNonce(voiceChannel(key), nonce)
 }
 /** Kept in the box, not sent: one the microphone cut short waits for him to send, save or discard. */
@@ -218,6 +223,21 @@ async function analyse(blob: Blob): Promise<{ durationSecs: number; waveform: st
   }
 }
 
+// What the notes have on their way to a chat (turns.ts).
+// `ending`: sent, and its recording not whole on this device yet; it has a few seconds for that.
+// `passed`: the hub was in reach and did not take it: it goes again later, and what he sent after it need not wait.
+// `reading`: what the device keeps is not known yet after a start or a lost connection.
+const ending = new Map<string, string>()
+const ended = (nonce: string) => { if (ending.delete(nonce)) turnsMoved() }
+const passed = new Set<string>()
+let reading = false
+takesTurns('note', (channelId) => reading ? ['0'] : !keepsNonces() ? [] : [
+  ...[...ending].flatMap(([nonce, chat]) => (chat === channelId ? [nonce] : [])),
+  ...sentIn(channelId).flatMap((d) => (d.wanted && !passed.has(d.key) && (notes.get(d.key)?.sending || (goesAgain() && (!holdsUnsent() || fresh.has(d.key)))) ? [d.nonce!] : [])),
+])
+/** One that waits is tried again soon, by itself. */
+const goesAgain = () => resuming || timer !== undefined || parked.length > 0
+
 let timer: number | undefined
 let failures = 0
 // A request the hub never answers (a phone's web view put to sleep with it open) must not keep a
@@ -246,7 +266,9 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
   // Storage kept less of it than was written. An upload the hub already has can still go.
   const cut = given.revision?.size !== undefined && given.revision.size !== given.blob.size
   let d: VoiceDraft = { ...again, key, nonce, wanted: bySelf }
+  passed.delete(key)
   set(key, { draft: d, sending: true })
+  ended(nonce)
   const quiet = Boolean(how.quiet)
   const channelId = voiceChannel(key)
   // A post joins a public thread. A new press there can opt back in; an
@@ -272,6 +294,18 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       throw new ApiError(403, 'Thread access changed. Recording kept. Check the thread before retrying.')
     }
   }
+  // It is up already, or goes up meanwhile; the message itself comes after what he sent before it.
+  const turn = () => new Promise<void>((go) => {
+    const look = () => {
+      if (current() && !blocked && !seen.has(key) && waitsTurn('note', channelId, nonce)) return
+      stop()
+      leave()
+      go()
+    }
+    const stop = onTurns(look), leave = store.subscribe(() => { if (blocked || !current()) look() })
+    void drain() // One a closed window left behind is nobody's until somebody asks.
+    look()
+  })
   const run = async (): Promise<'sent' | 'waiting' | 'unsent'> => {
     let durable = false
     // Claim the reviewed revision inside the lock. Each later write, including
@@ -386,6 +420,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       // the recording itself and ask for the same receipt exactly once.
       const ready = how.via || !d.attachment ? await upload() : await persist()
       if (!ready) return superseded()
+      if (!how.via) await turn()
       let posted: Message | void
       try {
         checkDestination()
@@ -444,6 +479,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       if (seen.has(key)) return done()
       if (kept === false) return superseded()
       if (!waiting) sendFeedback(nonce, 'error')
+      if (waiting && store.data.online) passed.add(key)
       set(key, { ...NONE, draft: d })
       if (!current()) return waiting ? 'waiting' : 'unsent'
       if (!how.via) mark(d)
@@ -468,24 +504,34 @@ const later = () => {
   window.clearTimeout(timer)
   if (holdsUnsent() && failures >= HOLD_AFTER) {
     fresh.clear()
+    turnsMoved()
     return heldChanged()
   }
   timer = window.setTimeout(() => void resumeVoice(), RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)])
 }
 
 let resuming = false
+// Those behind a message that is not through yet: the notes of other chats do not wait for that one.
+let parked: VoiceDraft[] = []
+const behind = (d: VoiceDraft) => waitsTurn('note', voiceChannel(d.key), d.nonce!)
 /** Every note he sent that the hub has not answered goes again, in any chat, oldest first, until one cannot reach the hub. */
 export async function resumeVoice(all = !holdsUnsent()) {
   const state = store.data.state
   if (resuming || !state || !keepsNonces()) return
   resuming = true
+  parked = []
   window.clearTimeout(timer)
+  timer = undefined
   try {
     const mine = voiceKey(inputHub(state), state.me.id, '')
     const waiting = (await keptVoice()).filter((d) => (all || fresh.has(d.key)) && d.wanted === true && isSent(d) && d.key.startsWith(mine)).sort((a, b) => (BigInt(a.nonce!) < BigInt(b.nonce!) ? -1 : 1))
-    for (const d of waiting) if ((await deliverVoice(d, { quiet: true })) === 'waiting') return
+    for (const d of waiting) {
+      if (behind(d)) parked.push(d)
+      else if ((await deliverVoice(d, { quiet: true })) === 'waiting') return
+    }
   } finally {
     resuming = false
+    turnsMoved()
   }
 }
 
@@ -586,6 +632,14 @@ if (typeof window !== 'undefined') {
     const mine = voiceKey(inputHub(state), state.me.id, '')
     const current = voiceOwner(mine)
     if (!current()) return
+    const known = () => {
+      if (!reading) return
+      reading = false
+      turnsMoved()
+    }
+    reading = true
+    passed.clear()
+    window.setTimeout(known, 2_000) // A device that does not answer holds nothing back.
     const upgrade = state.input_guild_id ? upgradeVoice(state.input_guild_id, state.me.id, inputHub(state)).catch(() => {
       if (current()) store.fail('Could not recover earlier recordings. Check device storage.')
     }) : Promise.resolve()
@@ -597,7 +651,7 @@ if (typeof window !== 'undefined') {
         if (isSent(d)) store.showWaiting(voiceChannel(d.key))
       }
       void resumeVoice()
-    })
+    }).finally(known)
   }
   holdsSends({
     count: () => [...notes.values()].filter(({ draft: d, sending }) => d?.wanted && !sending && !fresh.has(d.key) && !seen.has(d.key) && isSent(d) && voiceOwner(d.key)()).length,
@@ -608,7 +662,11 @@ if (typeof window !== 'undefined') {
     hold: () => {
       window.clearTimeout(timer)
       fresh.clear()
+      turnsMoved()
     },
+  })
+  onTurns(() => {
+    if (!resuming && parked.some((d) => !behind(d))) void resumeVoice()
   })
   onBack(start)
   start()

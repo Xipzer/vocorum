@@ -100,6 +100,7 @@ import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { EditBox } from './EditBox.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
+import { waitsTurn } from './turns.ts'
 import { useAwaySaid, useFailed, orNotDone, useHubRestarting } from './hub-away.ts'
 import { because, failureText } from './failure.ts'
 import { pressControl } from './press.ts'
@@ -774,7 +775,8 @@ function UploadedState({ message, followed }: { message: Message; followed: bool
     const timer = window.setTimeout(() => over((n) => n + 1), Math.max(0, since + LINE_OUT_MS - performance.now()))
     return () => window.clearTimeout(timer)
   }, [since])
-  if (since !== undefined && performance.now() >= since + LINE_OUT_MS) return null
+  // Its files are up, and it waits for the message above it: BehindState says so in this line's place.
+  if (useBehind(message) || (since !== undefined && performance.now() >= since + LINE_OUT_MS)) return null
   return (
     <div ref={line} className={`send-waiting upload-state fitted${since === undefined ? '' : ` leaving${followed && receipts ? ' over' : ''}`}`} aria-hidden="true" style={{ '--since': `${Math.min(0, Math.round(delay))}ms` } as CSSProperties}>
       <span className="upload-lines">
@@ -786,10 +788,22 @@ function UploadedState({ message, followed }: { message: Message; followed: bool
 }
 const justUp = (message: Message) => !goingUp(message) && !reducedMotion() && message.attachments.some((a) => (upSince(a.id) ?? -Infinity) > performance.now() - (message.local ? Infinity : 10_000))
 
-// Sent while the files of the message above were still going up: it goes after that one.
+// Sent while the message above, with files or a voice note, was still on its way: it goes after that one.
+function useBehind(message: Message) {
+  const nonce = message.local ? message.nonce : undefined
+  const file = useStore(() => Boolean(nonce && waitsBehind(nonce)))
+  // A note is through in a moment as a rule: said only when it is not.
+  const turn = useStore(() => Boolean(nonce && waitsTurn(message.local_voice ? 'note' : 'typed', message.channel_id, nonce)))
+  const [long, setLong] = useState(false)
+  useEffect(() => {
+    if (!turn) return setLong(false)
+    const t = window.setTimeout(() => setLong(true), 1_500)
+    return () => window.clearTimeout(t)
+  }, [turn])
+  return file || (turn && long)
+}
 function BehindState({ message }: { message: Message }) {
-  const behind = useStore(() => Boolean(message.nonce && waitsBehind(message.nonce)))
-  return behind ? <div className="send-waiting" role="status"><Icon name="clock" size={14} /><span className="send-waiting-text">Sends after the message above</span></div> : null
+  return useBehind(message) ? <div className="send-waiting" role="status"><Icon name="clock" size={14} /><span className="send-waiting-text">Sends after the message above</span></div> : null
 }
 
 function SendState({ message, onSheet }: { message: Message; onSheet: (spec: SheetSpec) => void }) {
@@ -1636,7 +1650,7 @@ const MessageItem = memo(function MessageItem({
         {message.local && (message.local_failed !== undefined || waits) && <SendState message={message} onSheet={onSheet} />}
         {goingUp(message) && <UploadingState message={message} />}
         {mine && message.local_failed === undefined && !waits && justUp(message) && <UploadedState message={message} followed={Boolean(message.inbox)} />}
-        {message.local && !message.local_voice && message.local_failed === undefined && !waits && !goingUp(message) && <BehindState message={message} />}
+        {message.local && message.local_failed === undefined && !waits && !goingUp(message) && <BehindState message={message} />}
         {mine && !message.local && message.inbox && <InboxState message={message} inbox={message.inbox} />}
         {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {pressFailed && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}

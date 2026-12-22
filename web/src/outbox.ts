@@ -31,6 +31,7 @@ import { bits, P } from './perms.ts'
 import { heldSpans } from './SecretGuard.tsx'
 import { replyIn, setReply } from './reply.ts'
 import { store } from './store.ts'
+import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { sendFeedback } from './haptics.ts'
 import { keptPicture, pictureIs, uploadId } from './sent-files.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
@@ -165,6 +166,7 @@ const update = (nonce: string, change: (o: Outgoing) => Outgoing | null | undefi
     if (next) localStorage.setItem(key, JSON.stringify(next))
     else localStorage.removeItem(key)
     heldChanged()
+    turnsMoved()
     return true
   }
   const original = localStorage.getItem(LEGACY)
@@ -180,6 +182,7 @@ const update = (nonce: string, change: (o: Outgoing) => Outgoing | null | undefi
   next.splice(index, 1, ...(replacement ? [JSON.stringify(replacement)] : []))
   if (next.length) localStorage.setItem(LEGACY, `[${next.join(',')}]`)
   else localStorage.removeItem(LEGACY)
+  turnsMoved()
   return true
 }
 
@@ -740,6 +743,14 @@ const isHeld = (o: Outgoing) => Boolean(o.held) && !o.failed && holdsUnsent()
 const mine = () => read().filter((o) => o.author === store.data.state?.me.id && !o.failed && !o.back && !goingUp(o))
 // What he sends behind a message whose files are going up waits for it, in that chat.
 const behind = (o: Outgoing, rows: Outgoing[]) => rows.slice(0, rows.indexOf(o)).some((r) => r.channelId === o.channelId && r.author === o.author && goingUp(r) && !r.failed && !r.stalled)
+// And behind a voice note he sent before it (turns.ts). `parked`: some do, and nothing else is left to go.
+let parked = false
+takesTurns('typed', (channelId) => read().filter((o) => o.channelId === channelId && o.author === store.data.state?.me.id && o.owner === sender() && !o.failed && !o.back && !o.stalled && !isHeld(o)).map((o) => o.nonce))
+onTurns(() => {
+  if (!parked) return
+  parked = false
+  void drain()
+})
 /** Whether this one of his does. */
 export function waitsBehind(nonce: string) {
   const rows = read(), o = rows.find((r) => r.nonce === nonce)
@@ -806,8 +817,10 @@ async function sendAll() {
     if (!me) return
     const generation = inputGeneration()
     const rows = read()
-    const next = rows.find((o) => o.author === me && !o.failed && !o.back && !isHeld(o) && !goingUp(o) && !behind(o, rows))
+    const ready = rows.filter((o) => o.author === me && !o.failed && !o.back && !isHeld(o) && !goingUp(o) && !behind(o, rows))
+    const next = ready.find((o) => !waitsTurn('typed', o.channelId, o.nonce))
     if (!next) {
+      parked = ready.length > 0
       failures = 0
       return
     }
@@ -1157,9 +1170,11 @@ if (typeof window !== 'undefined') {
       if (goingUp(was) !== goingUp(now)) store.redrawNonce(now.channelId, shownRow(now), (r) => !r.local_voice)
       if (now.failed !== was.failed) store.failNonce(now.channelId, nonce, now.failed ?? null, now.final)
       if (now.held !== was.held) store.waitNonce(now.channelId, nonce, isHeld(now))
+      turnsMoved()
       return heldChanged()
     }
     heldChanged()
+    turnsMoved()
     const gone = () => {
       if (stored(e.key!)) return
       if (!store.data.online) return void window.setTimeout(gone, LET_GO_WAIT)
