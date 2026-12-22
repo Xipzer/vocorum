@@ -45,7 +45,9 @@ export async function markConfirmer(dock: DockStore, device: string, by: string 
 // another: the hub cannot tell whose it is, and must not show one for the other.
 export async function tellCrateId(dock: DockStore, device: string, id: unknown) {
   if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(id)) throw new DockError(400, 'id is required')
-  await dock.db.execute({ sql: 'INSERT INTO dock_ids (device, id) VALUES (?, ?) ON CONFLICT (device) DO UPDATE SET id = excluded.id', args: [device, id] })
+  const { rowsAffected } = await dock.db.execute({ sql: 'INSERT INTO dock_ids (device, id) VALUES (?, ?) ON CONFLICT (device) DO UPDATE SET id = excluded.id WHERE id != excluded.id', args: [device, id] })
+  // A device just set up: his others show it now, to be let in.
+  if (rowsAffected) dock.onNews()
   const other = (await dock.db.execute({ sql: 'SELECT 1 FROM dock_ids WHERE id = ? AND device != ?', args: [id, device] })).rows[0]
   if (other) throw new DockError(409, 'Another device says this id too')
 }

@@ -381,6 +381,7 @@ export class DockStore {
       run({ sql: 'UPDATE dock_invites SET used = ? WHERE dock = ?', args: [now, dock] })
       run({ sql: "INSERT INTO docks (id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created, waiting) VALUES (?, ?, ?, ?, 'sequencer', 'open', 1, ?, 1)", args: [dock, peer.address, peer.dockKey, peer.ca, now] })
       run({ sql: 'INSERT INTO dock_devices (dock, device, route) VALUES (?, ?, ?)', args: [dock, String(row['device']), crypto.randomBytes(16).toString('base64url')] })
+      this.onNews()
     }).catch(async (error: unknown) => {
       // The count of tries stays even when the try is refused; ten wrong tokens end the invite.
       if (!(error instanceof DockError)) throw error
