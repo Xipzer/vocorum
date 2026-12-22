@@ -194,7 +194,7 @@
 .nobody-answers > .connect-progress {
   flex: 0 0 100%;
 }
-@media (max-width: 767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .welcome-connect {
     flex-wrap: wrap;
   }
