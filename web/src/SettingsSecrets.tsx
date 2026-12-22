@@ -26,11 +26,12 @@ function Machines({ all, picked, onChange }: { all: string[]; picked: string[]; 
   if (all.length === 0) return <div className="settings-item-note">No machines yet: add one, then allow it here.</div>
   return (
     <>
-      {all.map((m) => (
-        <Item key={m} label={machineName(m)}>
-          <Switch label={`Agents on ${machineName(m)} may use it`} checked={picked.includes(m.toLowerCase())} onChange={(on) => onChange(on ? [...picked, m.toLowerCase()] : picked.filter((p) => p !== m.toLowerCase()))} />
+      {all.map((m) => {
+        const label = `Agents on ${machineName(m)} may use it`
+        return <Item key={m} label={label}>
+          <Switch label={label} checked={picked.includes(m.toLowerCase())} onChange={(on) => onChange(on ? [...picked, m.toLowerCase()] : picked.filter((p) => p !== m.toLowerCase()))} />
         </Item>
-      ))}
+      })}
     </>
   )
 }

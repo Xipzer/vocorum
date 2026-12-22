@@ -27,3 +27,18 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`a swi
     await p.context().close()
   }
 }, 60_000)
+
+test.skipIf(!behaviour)("Secrets says in words what each machine's switch gives", async () => {
+  const p = await f.page('phone', { theme: 'dark' })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await p.locator('.user-panel-me').tap()
+    await p.locator('.profile-dock button').tap()
+    await p.locator('.settings-phone-row', { hasText: /^Secrets$/ }).tap()
+    const rows = p.locator('.settings-secret-edit .settings-item')
+    await rows.first().waitFor()
+    const said = await rows.evaluateAll((all) => all.map((row) => [row.querySelector('.settings-label')!.textContent, row.querySelector('[role="switch"]')!.getAttribute('aria-label')]))
+    for (const [words, name] of said) expect([words, name]).toEqual([expect.stringMatching(/^Agents on .+ may use it$/), words])
+  } finally { await p.context().close() }
+}, 60_000)
