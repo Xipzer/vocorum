@@ -14,7 +14,7 @@ import { Icon } from './icons.tsx'
 import { extensions } from './extensions.tsx'
 import { can, canInvite, P } from './perms.ts'
 import { Sheet, below, sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
-import { inputRetries, join, leave, outputs, setDeaf, setMute, setNoise, setOutput, toggleDeaf, toggleMute, useVoice, type VoiceUi } from './voice.ts'
+import { inputRetries, inputs, join, leave, outputs, setDeaf, setInput, setMute, setNoise, setOutput, toggleDeaf, toggleMute, useVoice, type VoiceUi } from './voice.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { usePresence, useStore } from './store.ts'
 
@@ -95,27 +95,29 @@ function StateIcons({ v, tile }: { v: VoiceState; tile?: boolean }) {
   )
 }
 
-// The audio settings menu: deafen, noise suppression, where sound plays. Phones read as
-// Discord's: a heading over each group, a switch on Deafen, the choices by their own names.
-async function settingsSheet(at: SheetSpec['at'], voice: VoiceUi): Promise<SheetSpec> {
-  const [devices, retries] = await Promise.all([outputs(), inputRetries()])
-  const phone = isPhone()
-  const groups: SheetAction[][] = [
-    [{ label: 'Deafen', sub: 'Turns off all sound', icon: 'headphones-off', toggle: true, checked: voice.deaf, run: () => setDeaf(!voice.deaf) }],
-    [
-      { label: phone ? 'Standard' : 'Noise suppression: standard', radio: true, checked: voice.noise === 'standard', run: () => void setNoise('standard') },
-      { label: phone ? 'None' : 'Noise suppression: none', radio: true, checked: voice.noise === 'none', run: () => void setNoise('none') },
-    ],
-  ]
-  const headings = ['Voice & Video Settings', 'Noise Suppression']
-  if (retries.length) {
-    headings.push('Microphone')
-    groups.push(retries.map(({ label, retry }) => ({ label, duringTap: true, run: () => void retry() })))
+// The audio settings menu: deafen, noise suppression, which microphone, where sound plays; or the half of
+// it (`part`) that one of the bar's two buttons is about. Phones read as Discord's: a heading over each
+// group, a switch on Deafen, the choices by their own names.
+async function settingsSheet(at: SheetSpec['at'], voice: VoiceUi, part?: 'input' | 'output'): Promise<SheetSpec> {
+  const phone = isPhone(), hears = part !== 'output', plays = part !== 'input'
+  // A phone chooses its microphone itself, with the headset it plays to.
+  const [speakers, retries, mics] = await Promise.all([plays ? outputs() : [], hears ? inputRetries() : [], hears && !phone ? inputs() : []])
+  const groups: SheetAction[][] = [], headings: string[] = []
+  const add = (heading: string, group: SheetAction[]) => { headings.push(heading); groups.push(group) }
+  // One that is gone is not in the list: the system's is then in use.
+  const devices = (heading: string, list: Array<{ id: string; label: string }>, saved: string, pick: (id: string) => void) => {
+    const chosen = list.some(({ id }) => id === saved) ? saved : 'default'
+    // With both lists in one menu and no headings, each says which it is.
+    add(heading, list.map(({ id, label }) => ({ label: phone || part ? label : `${heading}: ${label}`, radio: true, checked: chosen === id, run: () => pick(id) })))
   }
-  if (devices.length > 1) {
-    headings.push('Audio Output')
-    groups.push(devices.map(({ id, label }) => ({ label, radio: true, checked: (voice.output || 'default') === id, run: () => void setOutput(id) })))
-  }
+  if (plays) add('Voice & Video Settings', [{ label: 'Deafen', sub: 'Turns off all sound', icon: 'headphones-off', toggle: true, checked: voice.deaf, run: () => setDeaf(!voice.deaf) }])
+  if (hears) add('Noise Suppression', [
+    { label: phone ? 'Standard' : 'Noise suppression: standard', radio: true, checked: voice.noise === 'standard', run: () => void setNoise('standard') },
+    { label: phone ? 'None' : 'Noise suppression: none', radio: true, checked: voice.noise === 'none', run: () => void setNoise('none') },
+  ])
+  if (retries.length) add('Microphone', retries.map(({ label, retry }) => ({ label, duringTap: true, run: () => void retry() })))
+  else if (mics.length > 1) devices('Microphone', mics, voice.input, (id) => void setInput(id))
+  if (speakers.length > 1) devices(phone ? 'Audio Output' : 'Speaker', speakers, voice.output, (id) => void setOutput(id))
   return { title: 'Voice settings', at, groups, headings }
 }
 
@@ -134,7 +136,7 @@ export function UserAudioControls() {
       <button type="button" aria-label={label} title={label} aria-pressed={off} disabled={input && voice.listenOnly} onClick={input ? toggleMute : toggleDeaf}>
         <Icon name={input ? off ? 'mic-off' : 'mic' : off ? 'headphones-off' : 'headphones'} />
       </button>
-      <button type="button" aria-label={menu} title={tip} aria-haspopup="menu" onClick={e => void settingsSheet(below(e.currentTarget), voice).then(setSheet)}>
+      <button type="button" aria-label={menu} title={tip} aria-haspopup="menu" onClick={e => void settingsSheet(below(e.currentTarget), voice, input ? 'input' : 'output').then(setSheet)}>
         <Icon name="down" size={16} />
       </button>
     </span>

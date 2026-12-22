@@ -19,6 +19,8 @@ export type VoiceUi = {
   speaking: Record<string, boolean>
   noise: NoiseMode
   output: string
+  // The microphone he chose on this device; empty is the system's own.
+  input: string
   // The microphone or its capture pipeline is unavailable for this call.
   listenOnly: boolean
   // When this device's call connected, for the elapsed time (ms since the epoch).
@@ -44,6 +46,7 @@ let ui: VoiceUi = {
   speaking: {},
   noise: saved('noise', 'standard') as NoiseMode,
   output: saved('output', ''),
+  input: saved('input', ''),
   listenOnly: false,
   since: null,
   talk: false,
@@ -183,14 +186,16 @@ export async function setOutput(deviceId: string) {
   await (session?.player as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | undefined)?.setSinkId?.(deviceId).catch(() => {})
 }
 export async function outputs() {
-  const devices = canPickOutput ? await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) : []
+  return canPickOutput ? devicesOf('audiooutput', 'Speaker') : [SYSTEM_DEVICE]
+}
+export const inputs = () => devicesOf('audioinput', 'Microphone')
+const SYSTEM_DEVICE = { id: 'default', label: 'System default' }
+async function devicesOf(kind: MediaDeviceKind, name: string) {
+  const devices = await navigator.mediaDevices?.enumerateDevices?.().catch(() => [])
   // Before permission the browser can report several anonymous devices.
-  // Never ask for microphone access just to populate the speaker list.
-  const speakers = (devices ?? []).filter(d => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default')
-  return [
-    { id: 'default', label: 'System default' },
-    ...speakers.map((d, i) => ({ id: d.deviceId, label: d.label || `Speaker ${i + 1}` })),
-  ]
+  // Never ask for microphone access just to populate a list.
+  const found = (devices ?? []).filter(d => d.kind === kind && d.deviceId && d.deviceId !== 'default')
+  return [SYSTEM_DEVICE, ...found.map((d, i) => ({ id: d.deviceId, label: d.label || `${name} ${i + 1}` }))]
 }
 
 function stopCapture(s: Session) {
@@ -277,8 +282,9 @@ function background(title: string | null) {
   document.addEventListener('visibilitychange', w.visible)
 }
 
+// `id`: that microphone or none. Without it the one he chose, or the system's when that one is not there.
 const openInput = (id?: string) => navigator.mediaDevices.getUserMedia({ audio: {
-  ...(id && { deviceId: { exact: id } }), noiseSuppression: ui.noise === 'standard', echoCancellation: true, autoGainControl: true, channelCount: 1,
+  ...(id ? { deviceId: { exact: id } } : ui.input && { deviceId: ui.input }), noiseSuppression: ui.noise === 'standard', echoCancellation: true, autoGainControl: true, channelCount: 1,
 } })
 
 const denied = 'No microphone access. You can still listen. Allow microphone access, then retry in Voice settings.'
@@ -317,6 +323,36 @@ async function retryInput(s: Session, id?: string) {
     if (session !== s) return
     if (s.stream) captureFailed(s)
     else set({ error: denied })
+  } finally { s.retrying = false }
+}
+
+/** The microphone for this call and the next. In a call it is changed over at once: the old one is let go
+ *  first (a phone gives one at a time), and mute stays as it is. */
+export async function setInput(id: string) {
+  const input = id === 'default' ? '' : id
+  if (input === ui.input) return
+  localStorage.setItem('voice:input', input)
+  set({ input })
+  const s = session
+  // Changing over already: that run ends on the last choice. Without a microphone, Retry opens it.
+  if (!s?.stream || s.retrying) return
+  s.retrying = true
+  try {
+    let opened: string
+    do {
+      opened = ui.input
+      stopCapture(s)
+      set({ speaking: { ...ui.speaking, [s.meId]: false } })
+      const stream = await openInput()
+      if (session !== s) return stream.getTracks().forEach(track => track.stop())
+      s.stream = stream
+      if (opened === ui.input) await startCapture(s, stream)
+    } while (session === s && opened !== ui.input)
+  } catch {
+    if (session !== s) return
+    stopCapture(s)
+    set({ listenOnly: true, error: denied })
+    sendState()
   } finally { s.retrying = false }
 }
 
