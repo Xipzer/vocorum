@@ -50,7 +50,7 @@ export async function saveName(id: string, title: string, name: string, save: ()
     return true
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e))
-    if (isCalledOff(err)) return false
+    if (isCalledOff(err)) return kept.mine() && store.fail(err), false
     // A later save of this thread's name decides.
     if (saving.get(kept.key) !== mine || shown?.(err)) return false
     kept.set({ name })

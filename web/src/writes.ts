@@ -26,9 +26,10 @@ const SHOWN_MS = 600
 /** The hub did not answer: the request never reached it (0), or a proxy in front answered for it while it restarted. */
 export const hubAway = (error: unknown) => error instanceof ApiError && [0, 502, 503, 504].includes(error.status)
 
-/** Not sent: he called it off or a later press took its place (nothing to say, no text), or `text` says why. */
+/** He called it off or a later press took its place (nothing to say, no text), or `text` says why it was not sent. */
 export const calledOff = (text = '') => new ApiError(0, text, 'called-off')
 export const isCalledOff = (error: unknown) => error instanceof ApiError && error.reason === 'called-off'
+export const UNSURE = 'The hub did not answer. The change may have been made: check it before you try again.'
 
 type Init = RequestInit & { json?: unknown }
 type Again = boolean | 'attempt'
@@ -43,7 +44,7 @@ type Asked = {
   /** Sent along by one that waited: what he saw as he pressed, for the hub to compare. */
   late?: () => object
 }
-export type Held = { again: Again; until: number; off: AbortSignal; gone?: () => string | undefined; waits: (on: boolean) => void }
+export type Held = { again: Again; until: number; off: AbortSignal; gone?: () => string | undefined; waits: (on: boolean) => void; unsure: () => void }
 type Hold = <T>(send: () => Promise<T>, held: Held) => Promise<T>
 // hub-away.ts, which knows when the hub is back.
 let hold: Hold = (send) => send()
@@ -85,11 +86,14 @@ function write<T>(again: Again, path: string, init: Init, { thing, sets, wait = 
   const line = lines.get(thing) ?? []
   const before = line.at(-1)?.done
   const replaced = sets === undefined ? [] : line.filter((p) => p.sets === sets && !p.sending)
-  let lost = false, waited = false
+  // unsure: tried while the page was connected, and not answered. The hub may have it, so nothing here says it was not
+  // sent: it goes again, and the hub, which knows an attempt and compares what he saw, says what became of it.
+  let lost = false, waited = false, unsure = false
+  const unwanted = gone && (() => (unsure ? undefined : gone()))
   const send = async () => {
     if (press.off.signal.aborted) throw calledOff()
     if (writer() !== owner) throw calledOff('This window belongs to a previous account. Reload to continue.')
-    const why = gone?.()
+    const why = unwanted?.()
     if (why !== undefined) throw calledOff(why)
     press.sending = true
     try {
@@ -103,7 +107,7 @@ function write<T>(again: Again, path: string, init: Init, { thing, sets, wait = 
       press.sending = false
     }
   }
-  const held: Held = { again, until, off: press.off.signal, gone, waits: (on) => { waited ||= on; press.waits(on) } }
+  const held: Held = { again, until, off: press.off.signal, gone: unwanted, waits: (on) => { waited ||= on; press.waits(on) }, unsure: () => { unsure = true } }
   const run = async () => {
     if (before) {
       press.waits(true)
@@ -111,7 +115,7 @@ function write<T>(again: Again, path: string, init: Init, { thing, sets, wait = 
     }
     return hold(send, held)
   }
-  const sent = run().finally(() => press.waits(false))
+  const sent = run().catch((error) => { throw unsure && isCalledOff(error) && !error.message && writer() === owner ? calledOff(UNSURE) : error }).finally(() => press.waits(false))
   press.done = sent.then(() => {}, () => {}).then(() => {
     line.splice(line.indexOf(press), 1)
     if (!line.length) lines.delete(thing)

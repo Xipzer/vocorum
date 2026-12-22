@@ -128,7 +128,7 @@ export const STOP_WAIT_MS = 10_000
  * here by themselves (writes.ts).
  */
 export async function whenHubAnswers<T>(act: () => Promise<T>, { again = true, within = WAIT_MS, ...held }: { again?: boolean; within?: number } & Partial<Held> = {}): Promise<T> {
-  const { off, gone, waits, until = Date.now() + within } = held
+  const { off, gone, waits, unsure, until = Date.now() + within } = held
   const back = async (since: number) => {
     waits?.(true)
     try { return await heard(since, { until, off: off!, gone }) } finally { waits?.(false) }
@@ -139,11 +139,12 @@ export async function whenHubAnswers<T>(act: () => Promise<T>, { again = true, w
     return act()
   }
   for (;;) {
-    const seen = hellos
+    const seen = hellos, connected = store.data.online
     if (Date.now() >= until) throw away()
     try {
       return await act()
     } catch (error) {
+      if (connected && hubAway(error) && !isCalledOff(error)) unsure?.()
       if (!hubAway(error) || isCalledOff(error) || !(await dropped(seen)) || !(await back(seen))) throw error
     }
   }

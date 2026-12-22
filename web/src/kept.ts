@@ -53,7 +53,7 @@ export function useKept<T extends object>(place: string, start: () => T, making:
       return answer
     } catch (error) {
       if (isCalledOff(error)) at.drop()
-      else if (!form.current.open && at.mine()) store.fail(`${notDone} ${(error as Error).message}`)
+      if (!form.current.open && at.mine()) store.fail(isCalledOff(error) ? error : `${notDone} ${(error as Error).message}`)
       throw error
     } finally {
       form.current.sending = false
@@ -61,6 +61,8 @@ export function useKept<T extends object>(place: string, start: () => T, making:
   }
   /** He cancelled it: what he typed goes, unless it is on its way to the hub. One that still waits for the hub is not sent. */
   const cancel = () => {
+    // It closes with this: a refusal is not for the form any more.
+    form.current.open = false
     if (making) callOff(making)
     if (!form.current.sending) at.drop()
   }
