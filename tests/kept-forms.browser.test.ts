@@ -95,6 +95,8 @@ for (const form of FORMS) {
     })
     expect(drawn).toEqual({ all: true, inside: true })
     expect(await place.locator('.error').count()).toBe(0)
+    // What he types has room at the field's edge.
+    for (const pad of await form.fields(p).evaluateAll((all) => all.map((el) => parseFloat(getComputedStyle(el).paddingLeft)))) expect(pad).toBeGreaterThanOrEqual(8)
     if (process.env['ERROR_SHOTS']) await p.screenshot({ path: `${process.env['ERROR_SHOTS']}/${form.name.replace(' ', '-')}-${size}.png` })
     expect(await values(p, form)).toEqual(words)
     // A hub that broke has nothing to tell him: the app says what was not done.

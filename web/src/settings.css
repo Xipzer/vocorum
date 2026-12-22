@@ -630,8 +630,9 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-input {
   flex: 1;
   min-width: 0;
-  height: var(--set-field);
-  padding: 0 var(--set-field-pad);
+  /* Used outside Settings too (a new forum post): there the layer's sizes are not set. */
+  height: var(--set-field, 40px);
+  padding: 0 var(--set-field-pad, 12px);
   border: 0;
   border-radius: var(--r-field);
   background-color: var(--field-bg, var(--bg-0));
@@ -646,7 +647,7 @@ html[data-chrome]:has(.settings-window) .titlebar {
 }
 textarea.settings-input {
   height: auto;
-  padding: var(--set-area-pad) var(--set-field-pad);
+  padding: var(--set-area-pad, 9px) var(--set-field-pad, 12px);
   resize: vertical;
 }
 .settings-input::placeholder {
