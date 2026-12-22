@@ -108,7 +108,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       const states = []
       for (const i of [0, 1]) {
         const line = row(i).locator('.clip, .system-rename').first()
-        const info = await line.evaluate(el => ({ text: (el as HTMLElement).innerText, clipped: el.scrollWidth > el.clientWidth + 1 }))
+        const info = await line.evaluate(el => ({ text: (el as HTMLElement).innerText.slice(0, -(el.querySelector<HTMLElement>('.message-time')?.innerText.length ?? 0) || undefined), clipped: el.scrollWidth > el.clientWidth + 1 }))
         const stamp = row(i).locator('.message-time')
         states.push({ ...info, time: await stamp.innerText(), full: await stamp.getAttribute('title') })
         expect.soft(info.clipped).toBe(false)
