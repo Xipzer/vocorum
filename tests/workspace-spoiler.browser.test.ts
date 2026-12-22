@@ -82,7 +82,7 @@ test.skipIf(!ready)('a spoilered newest file is covered until asked for: nothing
     expect.soft(await pop.locator('.wsp-title').getAttribute('aria-label')).toBe("heron-plan.md: the thread's files")
     const named = await rows(p)
     // (A row reads its name, then who sent it and when.)
-    expect.soft(named.map((t) => ['heron-plan.md', 'route-notes.md', 'Spoiler'].find((name) => t.startsWith(name)) ?? t), 'the menu once one is asked for').toEqual(['heron-plan.md', 'route-notes.md', 'Spoiler'])
+    expect.soft(named.map((t) => ['heron-plan.md', 'route-notes.md', 'Spoiler'].find((name) => t.startsWith(name)) ?? t), 'the menu once one is asked for').toEqual(['heron-plan.md', 'route-notes.md', 'Spoiler', 'Open on Another Device'])
     expect.soft(named.join(' ')).not.toMatch(/otter/i)
     // A file that is no spoiler opens as it did.
     await pop.locator('.wsp-title').click()
