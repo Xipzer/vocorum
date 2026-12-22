@@ -616,7 +616,6 @@ impl<L: Line + 'static> Desk<L> {
     self.found_own(dock).await?;
     self.change(dock).await?;
     self.mail(dock).await?;
-    self.contest(dock).await?;
     self.change(dock).await?;
     self.tell(dock).await?;
     self.missing(dock).await?;
@@ -664,7 +663,8 @@ impl<L: Line + 'static> Desk<L> {
     let waits = self.shelves.run(move |s| note::<Value>(&s.me, &format!("contest:{id}"))?.map(|c| s.turn().map(|t| (c, t))).transpose()).await?;
     let Some((envelope, turn)) = waits else { return Ok(()) };
     let (status, answer) = self.post(dock, envelope, turn, None).await?;
-    if status >= 500 || status == 409 {
+    // Only an answer about this word itself ends it: a hub that is busy, or does not know him right now, gets it again.
+    if !matches!(status, 200 | 400 | 404 | 410 | 413 | 422) {
       return Err(said(status, &answer));
     }
     let id = dock.to_owned();
@@ -824,6 +824,8 @@ impl<L: Line + 'static> Desk<L> {
         break;
       }
     }
+    // At once, also in the middle of an act of his: the other device goes on meanwhile.
+    self.contest(dock).await?;
     self.position(dock).await
   }
 

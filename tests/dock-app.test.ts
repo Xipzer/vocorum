@@ -359,12 +359,19 @@ describe.skipIf(!built)('the app between two hubs', () => {
     const removing = a.do('remove', { devices: [stolen] })
     await reached
     a.hold = { ...a.hold!, what: () => false }
+    // Its hub does not take that word at first.
+    const no = [503, 429, 0]
+    a.instead = (m) => (m.body?.envelope?.kind === 'contest' ? no.shift() : undefined)
     await c.do('sync')
     await c.do('remove', { devices: [mine] })
     await all([b, c], async () => (await b.dock(dock)).devices.length === 2)
     go()
     await removing.catch(() => {})
-    await both(async () => (await b.dock(dock) as any).stopped)
+    await waitFor(async () => {
+      for (const x of [a, b]) await x.do('sync').catch(() => {})
+      return (await b.dock(dock) as any).stopped
+    }, { timeout: 30_000 })
+    expect(no).toEqual([])
     await expect(b.do('send', { dock, text: 'to whom?' })).rejects.toThrow('ended')
     await expect(a.do('send', { dock, text: 'to whom?' })).rejects.toThrow('ended')
   }, 180_000)
