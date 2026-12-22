@@ -483,7 +483,7 @@ async fn pair_named(app: &AppHandle, state: &State, link: hub::PairLink, short: 
   };
   let config = hub::pair(&state.dir, &link, device).await?;
   if let Some(old) = state.hub() {
-    let_go(state, &old).await;
+    let_go(app, state, &old).await;
   }
   if let Ok(mut pending) = state.pending_link.lock() {
     *pending = None;
@@ -554,14 +554,13 @@ async fn forget_hub(app: AppHandle, state: tauri::State<'_, State>) -> Result<()
 /// logged out has nothing left that could sign it back in.
 pub(crate) async fn leave(app: &AppHandle, state: &State) -> Result<(), String> {
   if let Some(hub) = state.hub() {
-    let_go(state, &hub).await;
+    let_go(app, state, &hub).await;
   }
   HubConfig::remove(&state.dir);
   state.events.stop().await;
   // Also when the hub could not be told: Apple brings nothing more from it.
   #[cfg(target_os = "ios")]
   photos::alert_address(app, false).await;
-  let _ = app;
   *state.hub.write().map_err(|e| e.to_string())? = None;
   Ok(())
 }
@@ -569,11 +568,14 @@ pub(crate) async fn leave(app: &AppHandle, state: &State) -> Result<(), String> 
 // The one way the app lets go of a pairing (paired again, Log Out, Forget this hub): the hub revokes
 // the old device first, while its key still exists, then the keys go. Log Out once kept the key for
 // a one-click sign-in, and pairing again then left the old device listed and active beside the new.
-async fn let_go(state: &State, hub: &Hub) {
+async fn let_go(app: &AppHandle, state: &State, hub: &Hub) {
   if let Err(error) = hub.retire().await {
     eprintln!("[vocorum] the hub kept the old device {}: {}", hub.config.device_id, error.message());
   }
   forget_keys(state, &hub.config);
+  #[cfg(desktop)]
+  films::forget(app);
+  let _ = app;
 }
 
 fn forget_keys(state: &State, config: &HubConfig) {
@@ -1199,6 +1201,8 @@ pub fn run() {
       };
       app.manage(state);
       let handle = app.handle().clone();
+      #[cfg(desktop)]
+      films::tidy(&handle);
       // A saved hub that cannot be used (damaged record) must not stop the app from
       // opening: it starts unpaired and shows the pairing screen. The record stays on disk.
       if let Some(config) = HubConfig::load(&dir) {
