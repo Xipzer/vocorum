@@ -60,13 +60,22 @@ export function keepSelection(box: HTMLTextAreaElement | null) {
   }
 }
 
+// A quote or a page's text put into the box is no key he pressed, though WebKit says its input event is trusted.
+const inserting = new WeakSet<HTMLTextAreaElement>()
+export const insertedInput = (box: HTMLTextAreaElement) => inserting.has(box)
+
 /** Put text into the open chat's message box at its caret, as if typed; false when there is no box to take it. */
 export function typeIntoBox(text: string, box = messageBox()): boolean {
   if (!box || box.disabled || box.readOnly) return false
   focusBox(box)
-  if (!document.execCommand('insertText', false, text)) {
-    box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end')
-    box.dispatchEvent(new Event('input', { bubbles: true }))
+  inserting.add(box)
+  try {
+    if (!document.execCommand('insertText', false, text)) {
+      box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  } finally {
+    inserting.delete(box)
   }
   return true
 }

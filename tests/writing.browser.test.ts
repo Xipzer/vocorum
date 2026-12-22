@@ -1,0 +1,153 @@
+import { expect, test } from 'vitest'
+import { behaviour, engine, signedContext, startEmptyFold, watchSockets } from './fold-kit.ts'
+import { memberDevice, pairedDevice, waitFor } from './helpers.ts'
+
+// The default app fixture forwards incoming events only. Carry the actual
+// set_focus argument over its existing socket as the desktop shell does.
+const forwardFocus = `(() => {
+  let socket, focus, retained
+  const flush = () => {
+    if (socket?.readyState !== 1 || !focus) return
+    const frame = JSON.stringify({ op: 'focus', d: focus })
+    if (focus.writing?.pulse > 0) retained = frame
+    socket.send(frame)
+  }
+  window.replayFocus = () => socket.send(retained)
+  window.WebSocket = new Proxy(WebSocket, { construct(Target, args) {
+    const ws = new Target(...args)
+    if (ws.url.endsWith('/client/events')) { socket = ws; ws.addEventListener('open', flush) }
+    return ws
+  } })
+  const hook = bridge => {
+    const invoke = bridge.invoke
+    bridge.invoke = (cmd, args) => {
+      if (cmd !== 'set_focus') return invoke(cmd, args)
+      focus = args.focus
+      flush()
+      return Promise.resolve(null)
+    }
+    return bridge
+  }
+  let app = window.__TAURI_INTERNALS__ && hook(window.__TAURI_INTERNALS__)
+  Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, get: () => app, set: v => { app = hook(v) } })
+})()`
+
+for (const mode of ['browser', 'windows', 'ios']) test.skipIf(!behaviour)(`only direct input tells the other human in a DM, ${engine} ${mode}`, async () => {
+  const f = await startEmptyFold()
+  const { hub } = f
+  try {
+    const owner = await pairedDevice(hub)
+    const peer = await memberDevice(hub, 'robin')
+    const dm: string = (await owner.json('/client/dms', { method: 'POST', json: { user_id: peer.userId } })).id
+    await owner.json(`/client/channels/${dm}/messages`, { method: 'POST', json: { content: 'Quoted line' } })
+    const login = peer.device.tailscaleLogin
+    const context = await f.browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': login } })
+    await signedContext(context, peer.device.cookie!, peer.device.origin, login)
+    const reader = await context.newPage()
+    reader.setDefaultTimeout(10_000)
+    const phone = mode === 'ios'
+    const writer = await f.page(phone ? 'phone' : 'desktop', { theme: phone ? 'vocorum' : 'dark' }, { ios: phone, windows: mode === 'windows' })
+    if (mode !== 'browser') await writer.addInitScript(forwardFocus)
+    let starts = 0, stops = 0, messages = 0, requests = 0, ready = 0, leaked = false
+    const pulses = new Set<number>()
+    let clears = 0
+    watchSockets(reader, { received(frame, url) {
+      if (!url.endsWith('/client/events')) return
+      const { t, d } = JSON.parse(frame)
+      if (d?.channel_id !== dm) return
+      if (t === 'TYPING_START' && d.user_id === f.owner) starts++
+      if (t === 'TYPING_STOP' && d.user_id === f.owner) stops++
+      if (t === 'MESSAGE_CREATE' && d.author.id === f.owner) messages++
+    } })
+    watchSockets(writer, {
+      received(frame, url) {
+        if (url.endsWith('/client/events') && JSON.parse(frame).t === 'WRITING_READY') ready++
+      },
+      sent(frame, url) {
+        if (!url.endsWith('/client/events')) return
+        const { op, d } = JSON.parse(frame)
+        const signal = d?.writing
+        if (op !== 'focus' || /quoted|private|invite|候補|決定/i.test(frame)) leaked = true
+        if (!signal) return
+        if (Object.keys(signal).sort().join(',') !== 'pulse,scope') leaked = true
+        if (signal.pulse > 0) pulses.add(signal.pulse)
+        if (signal.pulse < 0) clears++
+      },
+    })
+    writer.on('request', req => { if (/typing/i.test(new URL(req.url()).pathname)) requests++ })
+    await Promise.all([f.go(reader, `#/c/${dm}`), f.go(writer, `#/c/${dm}`)])
+    await waitFor(() => ready > 0 && hub.events.connections().some(c => c.userId === peer.userId && c.typing?.has(dm)))
+    const box = writer.locator('.composer textarea')
+    const status = reader.locator('.footer-line').filter({ hasText: /is typing/i })
+    await box.waitFor()
+    await writer.locator('.messages .message[tabindex]').filter({ hasText: 'Quoted line' }).first().press('q')
+    await expect.poll(() => box.inputValue()).toContain('> Quoted line')
+    await box.fill('')
+    await box.pressSequentially('/invite local')
+    await box.fill('')
+    await box.blur()
+    expect([starts, pulses.size]).toEqual([0, 0])
+    // A short animation makes the app coalesce focus writes.
+    await writer.evaluate(() => document.body.animate([{ opacity: 1 }, { opacity: 1 }], 520).playState)
+    await box.pressSequentially('Private draft')
+    await status.waitFor()
+    expect([starts, pulses.size]).toEqual([1, 1])
+    await box.blur()
+    await status.waitFor({ state: 'detached' })
+    expect(stops).toBe(1)
+    if (mode !== 'browser') {
+      const previousClears = clears
+      await writer.evaluate(() => (window as unknown as { replayFocus(): void }).replayFocus())
+      // Stop while this input is still in the shell's coalescing window.
+      await writer.evaluate(() => document.body.animate([{ opacity: 1 }, { opacity: 1 }], 600).playState)
+      await box.press('x')
+      await box.press('Backspace')
+      await box.blur()
+      await waitFor(() => clears > previousClears)
+      expect([starts, pulses.size]).toEqual([1, 1])
+    }
+    const previous = ready
+    await writer.reload()
+    await waitFor(() => ready > previous)
+    await expect.poll(() => box.inputValue()).toBe('Private draft')
+    await box.focus()
+    expect(starts).toBe(1)
+    await box.pressSequentially(' continued')
+    await status.waitFor()
+    await box.fill('')
+    await status.waitFor({ state: 'detached' })
+    await box.pressSequentially('New line')
+    await status.waitFor()
+    await box.press('Enter')
+    await waitFor(() => messages === 1)
+    await status.waitFor({ state: 'detached' })
+    expect([starts, stops, requests, leaked]).toEqual([3, 3, 0, false])
+    if (engine === 'chromium' && mode === 'browser') {
+      await expect.poll(() => box.inputValue()).toBe('')
+      await box.focus()
+      const cdp = await writer.context().newCDPSession(writer)
+      const mark = (text: string) => cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+      const before = pulses.size
+      await box.evaluate((el: HTMLTextAreaElement) => {
+        el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+        el.setRangeText('候補', 0, 0, 'end')
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, data: '候補', inputType: 'insertCompositionText', isComposing: true }))
+        el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '候補' }))
+      })
+      expect(await box.inputValue()).toBe('候補')
+      await box.fill('')
+      await mark('候補')
+      expect(await box.inputValue()).toBe('候補')
+      await mark('')
+      expect(await box.inputValue()).toBe('')
+      await mark('候補')
+      expect([starts, pulses.size]).toEqual([3, before])
+      await cdp.send('Input.insertText', { text: '決定' })
+      expect(await box.inputValue()).toBe('決定')
+      await status.waitFor()
+      await box.blur()
+      await status.waitFor({ state: 'detached' })
+      expect([starts, stops, pulses.size, requests, leaked]).toEqual([4, 4, before + 1, 0, false])
+    }
+  } finally { await f.stop() }
+}, 60_000)

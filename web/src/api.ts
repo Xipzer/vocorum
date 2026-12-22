@@ -9,6 +9,7 @@ import type { InboxReceipt } from './receipts.ts'
 import type { ReplicaReports } from '../../src/replica-health.ts'
 import { StateReader } from './state-reader.ts'
 import { eventSequence } from './event-sequence.ts'
+import { WritingOut } from './writing.ts'
 
 // pending: on the hub (imported from Discord) but no device paired yet.
 export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; pending?: boolean; /** Pending, and brought from Discord by a mirror: their presence is not known here. */ discord?: boolean }
@@ -668,10 +669,21 @@ let openNow: (() => void) | null = null
 export const reconnectNow = () => openNow?.()
 // takes: the smaller forms of events this page reads (the hub sends the whole form to a page that does not say).
 // pulse: a browser's page wants to hear every 15 seconds that the hub is there; the apps ask for themselves (events.rs).
-let focus: { channel_id: string | null; visible: boolean; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, live: [], typing: [], takes: native ? ['services-delta'] : ['services-delta', 'pulse'] }
+let focus: { channel_id: string | null; visible: boolean; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, live: [], typing: [], takes: native ? ['services-delta', 'writing'] : ['services-delta', 'pulse', 'writing'] }
+const writing = new WritingOut(() => sendFocus())
 const sendFocus = () => {
-  if (native) return sendNativeFocus(focus)
-  if (liveSocket?.readyState === WebSocket.OPEN) liveSocket.send(JSON.stringify({ op: 'focus', d: focus }))
+  const d = { ...focus, writing: writing.signal() }
+  if (native) return sendNativeFocus(d)
+  if (liveSocket?.readyState === WebSocket.OPEN) liveSocket.send(JSON.stringify({ op: 'focus', d }))
+}
+// He pressed keys in this chat's message box (writing.ts), and he stopped: sent, emptied or left it.
+export function reportWriting(channel: string, user: string) {
+  if (focus.visible && focus.channel_id === channel) writing.input(channel, user)
+}
+export const stopWriting = (channel: string) => writing.stop(channel)
+export function resetWriting() {
+  writing.reset()
+  if (focus.channel_id) sendFocus()
 }
 // An edition's page says here which smaller forms of its own events it reads, once, as it loads.
 export function reportTakes(form: string) {
@@ -681,6 +693,7 @@ export function reportTakes(form: string) {
 }
 export function reportFocus(next: { channel_id: string | null; visible: boolean }) {
   if (next.channel_id === focus.channel_id && next.visible === focus.visible) return
+  writing.reset()
   focus = { ...focus, ...next }
   sendFocus()
 }
@@ -716,9 +729,18 @@ const LOOK_MS = 5_000
 // Reconnecting event socket. `onOpen` runs after every (re)connect so the app can resync; `focus`
 // when the hub has just accepted the connection and is answering this window's focus, live runs included.
 export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (focus?: boolean) => void, onStatus: (online: boolean) => void): () => void {
+  const receive = (t: string, d: any) => {
+    if (t !== 'WRITING_READY') return onEvent(t, d)
+    if (focus.visible && focus.channel_id === d?.channel_id && typeof d?.scope === 'string') writing.accept(d)
+  }
+  const status = (online: boolean) => {
+    writing.reset()
+    onStatus(online)
+  }
   if (native) {
     sendNativeFocus(focus)
-    return connectNativeEvents(onEvent, onOpen, onStatus)
+    const close = connectNativeEvents(receive, onOpen, status)
+    return () => { resetWriting(); close() }
   }
   let socket: WebSocket | null = null
   let closed = false
@@ -749,18 +771,18 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
         if (!d?.pulse) heard = null
         liveSocket = ws
         ws.send(JSON.stringify({ op: 'focus', d: focus }))
-        onStatus(true)
+        status(true)
         onOpen(frame.s === 0)
         return
       }
       if (t === 'HUB_RESTARTING') restarting = performance.now() + RESTART_MS
-      onEvent(t, d)
+      receive(t, d)
     }
     ws.onclose = () => { if (socket === ws) ended() }
   }
   const ended = () => {
     socket = liveSocket = null
-    onStatus(false)
+    status(false)
     if (closed) return
     if (performance.now() < restarting) return void (retry = setTimeout(open, 300))
     retry = setTimeout(open, delay)

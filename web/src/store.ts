@@ -3,7 +3,7 @@
 
 import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
-import { ApiError } from './api.ts'
+import { ApiError, resetWriting, stopWriting } from './api.ts'
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
 import { KEEP_CHATS, editKeptMessage, keepPage, keptPage, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
@@ -539,6 +539,12 @@ class Store {
     this.data = { ...this.data, typing: { ...this.data.typing, [channelId]: users } }
     for (const listener of this.typingListeners.get(channelId) ?? []) listener()
   }
+  private stopTyping(channel: string, user: string) {
+    const typing = this.data.typing[channel]
+    if (!typing?.[user]) return
+    const { [user]: _, ...rest } = typing
+    this.setTyping(channel, rest)
+  }
 
   // The id of each channel's newest message: it moves with every message anywhere. Read it with
   // useLast (one channel), useLasts (a list that orders or marks its rows by it) or store.lasts.
@@ -800,6 +806,7 @@ class Store {
     else if (general !== this.generalRead) state.general_agent = null
     this.batch(() => {
       if (handoff) {
+        resetWriting()
         this.accountEpoch++
         this.dismissDmError?.()
         // A call (a voice channel, a thread's talk) is the viewer's who joined it: it ends with him,
@@ -2919,11 +2926,8 @@ class Store {
           else this.previews.set(channel.id, preview)
         }
         if (news && this.readers.get(message.channel_id)?.atEnd()) this.reached(message.channel_id, message.id)
-        const typing = this.data.typing[message.channel_id]
-        if (typing?.[message.author.id]) {
-          const { [message.author.id]: _, ...rest } = typing
-          this.setTyping(message.channel_id, rest)
-        }
+        this.stopTyping(message.channel_id, message.author.id)
+        if (me === message.author.id) stopWriting(message.channel_id)
         break
       }
       case 'MESSAGE_UPDATE':
@@ -3228,6 +3232,9 @@ class Store {
         break
       case 'MACHINES_UPDATE':
         if (this.ownsFleet()) this.setFleet(d as MachineSummary[])
+        break
+      case 'TYPING_STOP':
+        this.stopTyping(d.channel_id, d.user_id)
         break
       case 'TYPING_START': {
         // A notice lasts ten seconds; one from before this window showed the channel says what is left.

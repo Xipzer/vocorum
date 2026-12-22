@@ -30,7 +30,7 @@ import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
 import { below, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, timesSheet } from './remind.ts'
-import { ApiError, api, onAnswered, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
+import { ApiError, api, onAnswered, reportWriting, stopWriting, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { Lightbox } from './Media.tsx'
 import { SendMark } from './SendMark.tsx'
@@ -49,7 +49,7 @@ import { AttachSheet, warmPhotos, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, settleKeyboard, softwareReturn } from './keyboard.ts'
 import { useLayer } from './layers.ts'
-import { keepSelection } from './message-box.ts'
+import { insertedInput, keepSelection } from './message-box.ts'
 import { levelByte, liveHeight } from './waveform.ts'
 import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
 import { CommandPicker, noteUsed, pickerRows, revealChoice, useSlashCommand, withSubcommands, type Listed } from './SlashCommand.tsx'
@@ -765,7 +765,7 @@ export function Composer({
   const replaced = useRef<DraftRange | null>(null)
   // Preedit belongs only to this field. The committed value is still the
   // source for draft storage and command arguments until compositionend.
-  const composition = useRef<{ key: string; range: DraftRange; before: string; after: string } | null>(null)
+  const composition = useRef<{ key: string; range: DraftRange; before: string; after: string; trusted: boolean; typed?: string } | null>(null)
   const [preedit, setPreedit] = useState<string | null>(null)
   // Recovery updates the kept draft immediately, but the IME is still
   // editing its original field. Remember which side each addition belongs
@@ -782,7 +782,7 @@ export function Composer({
   // change the browser reports outside one when that end never came (the field or its keyboard went
   // mid-composition). Left open, every later change went to the preview alone: the draft, Send and
   // the box's height stayed as they were before it.
-  const endComposition = (el: HTMLTextAreaElement, data: string | null, missed = false) => {
+  const endComposition = (el: HTMLTextAreaElement, data: string | null, trusted: boolean, missed = false) => {
     const pending = composition.current
     composition.current = null
     delete el.dataset.composing
@@ -795,6 +795,8 @@ export function Composer({
     }
     beforeEdit.current = pending.range
     editText(el.value, value => {
+      // Chromium can end a composition with an event it does not call trusted: then the keys before it count.
+      if ((trusted || (!missed && value === pending.typed)) && value !== pending.range.value) typed(el, value)
       const { before, after } = pending
       if (!before && !after) return setText(value)
       // Only an ordinary commit replaces the draft. A local
@@ -1440,6 +1442,22 @@ export function Composer({
   const schedulesOn = useStore((d) => d.reminders !== null)
   const servicesOn = useStore((d) => Boolean(d.services?.length))
   const checkingAccess = useStore(d => !d.online || !!d.pendingAccess)
+  // Who else reads this chat sees that he types here (writing.ts): at his own keys only, never for a draft
+  // that comes back or words put in for him, and over as soon as he sends, empties or leaves the box.
+  const writer = !target && !recording && !editingInvite && !card && !command ? hub?.me.id : undefined
+  const typed = (box: HTMLTextAreaElement, value: string) => {
+    if (!writer || !sameViewer() || box !== textarea.current || box !== document.activeElement || insertedInput(box)) return
+    if (value.trim() && !value.trimStart().startsWith('/')) reportWriting(channelId, writer)
+  }
+  useLayoutEffect(() => {
+    if (!writer) return
+    const stop = () => stopWriting(channelId)
+    window.addEventListener('blur', stop)
+    return () => { window.removeEventListener('blur', stop); stop() }
+  }, [writer, channelId, draftKey])
+  useLayoutEffect(() => {
+    if (writer && (!text.trim() || text.trimStart().startsWith('/'))) stopWriting(channelId)
+  }, [writer, text, channelId])
   const own = useMemo(() => [...vocorumCommandsFor(channelId, !target), ...(target?.commands ?? [])], [channelId, hub, checkingAccess, schedulesOn, servicesOn, target])
   // The app a command is listed under: Vocorum, an edition's own, or the bot.
   const appOf = (c: Command) => (isVocorum(c) ? (c.app ?? 'Vocorum') : (app?.name ?? 'Bot'))
@@ -2040,6 +2058,7 @@ export function Composer({
     // A new thread on a picked model starts with it, as /new-session; never a message and a switch after.
     const startModel = startsHere && !target && !files.length && !replyTo && takesModel(channelId) ? choiceFor(channelId) : null
     if (startModel) return startThread(body, startModel)
+    if (writer) stopWriting(channelId)
     sending.current = true
     const going = goingNow(way)
     photoRequest.current = null
@@ -2451,7 +2470,7 @@ export function Composer({
                 aria-hidden={recording || undefined}
                 onCompositionStart={e => {
                   const { value, selectionStart: start, selectionEnd: end, selectionDirection: direction } = e.currentTarget
-                  composition.current = { key: draftKey, range: { value, start, end, direction }, before: '', after: '' }
+                  composition.current = { key: draftKey, range: { value, start, end, direction }, before: '', after: '', trusted: e.nativeEvent.isTrusted }
                   e.currentTarget.dataset.composing = ''
                   textRevision.current++
                   setGuard(null)
@@ -2459,7 +2478,7 @@ export function Composer({
                 }}
                 onCompositionEnd={e => {
                   const live = composition.current?.key === draftKey && textarea.current === e.currentTarget && Boolean(e.data)
-                  endComposition(e.currentTarget, e.data)
+                  endComposition(e.currentTarget, e.data, e.nativeEvent.isTrusted)
                   if (live) trackCaret()
                 }}
                 rows={1}
@@ -2476,20 +2495,28 @@ export function Composer({
                 onChange={(e) => {
                   // Under a recording it keeps the keyboard, not what is typed (the draft stays as it was).
                   if (recording) return
-                  if (composition.current) {
+                  const pending = composition.current
+                  if (pending) {
                     // The browser says of each change whether a composition is going on.
-                    if ((e.nativeEvent as InputEvent).isComposing !== false) return setPreedit(e.target.value)
-                    endComposition(e.currentTarget, e.target.value, true)
+                    const input = e.nativeEvent as InputEvent
+                    if (input.isComposing !== false) {
+                      pending.typed = pending.trusted && input.isTrusted && input.inputType === 'insertCompositionText' && !insertedInput(e.currentTarget) ? e.target.value : undefined
+                      return setPreedit(e.target.value)
+                    }
+                    endComposition(e.currentTarget, e.target.value, input.isTrusted, true)
                     return trackCaret()
                   }
                   const closed = (e.nativeEvent as InputEvent).data === ':' && closeEmoji(e.target.value, e.target.selectionStart)
-                  if (!closed) editText(e.target.value)
+                  if (!closed) editText(e.target.value, value => {
+                    setText(value)
+                    if (e.nativeEvent.isTrusted) typed(e.currentTarget, value)
+                  })
                   if (e.target.value) forkTyped(channelId)
                   if (!closed) setCaret({ start: e.target.selectionStart, end: e.target.selectionEnd })
                   setDismissed(null)
                 }}
                 onSelect={trackCaret}
-                onBlur={() => setBar(null)}
+                onBlur={() => { setBar(null); if (writer) stopWriting(channelId) }}
                 onFocus={() => {
                   trackCaret()
                   // WebKit (Safari, the Mac app, an iPad) puts a field's kept selection back only after

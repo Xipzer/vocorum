@@ -17,6 +17,7 @@ import type { DeviceUi } from './store.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { PLATFORMS } from './telemetry.ts'
 import { messagePreview } from './preview-text.ts'
+import { Writing } from './writing.ts'
 
 const LOG_LARGE = process.env['VOCORUM_DEBUG'] === '1'
 // With VOCORUM_DEBUG=1, as the request lines are: one line when a device's socket opens or closes,
@@ -255,7 +256,10 @@ export class ClientEvents {
     this.queue = this.queue.then(run).catch((error) => console.error('[events]', error))
   }
 
-  constructor(private readonly hub: Hub) {}
+  private writing: Writing
+  constructor(private readonly hub: Hub) {
+    this.writing = new Writing(hub, this.sockets, (socket, t, d) => this.write(socket, JSON.stringify({ t, d })))
+  }
 
   // With VOCORUM_DEBUG=1: once a minute, the frames of 8 KB and more sent to devices, by event
   // (how many, and their largest). Large frames are what a device pays for; small ones are free.
@@ -273,6 +277,7 @@ export class ClientEvents {
   }
 
   start() {
+    this.writing.start()
     // What each device said it is, the last time it connected: a socket is named by it at once.
     if (tracing()) void this.hub.store.deviceApps().then((apps) => {
       for (const [deviceId, app] of apps) if (app.platform && PLATFORMS.has(app.platform) && !this.platforms.has(deviceId)) this.platforms.set(deviceId, app.platform)
@@ -295,6 +300,7 @@ export class ClientEvents {
       }
       pending = undefined
       const id = (data as Data | null)?.channel_id
+      if (event === 'MESSAGE_CREATE' && id) this.writing.sent(id, (data as Data).author?.id ?? '')
       if (event.startsWith('MESSAGE_') && id) this.historyChanged(id)
       // The Twin broadcasts after its write commits: the one place a count's revision is raised.
       if (COUNTED.has(event) && id) this.hub.counts.raise(id)
@@ -324,6 +330,7 @@ export class ClientEvents {
   }
 
   stop() {
+    this.writing.stop()
     this.unobserve?.()
     if (this.check) clearInterval(this.check)
     // A line that was waiting is written now: the hub's last word on that message.
@@ -786,13 +793,14 @@ export class ClientEvents {
         this.hub.presence.changed()
         ws.on('close', (code) => {
           this.sockets.delete(ws)
+          this.writing.leave(connection)
           const whole = recorded !== null && this.hub.telemetry.enabled && this.hub.telemetry.generation === recorded
           this.traceSocket('close', connection, { code, ...(whole && { lasted: Math.round((performance.now() - opened) / 1000) }) })
           this.hub.presence.changed()
         })
         // {op: 'focus', d: {channel_id: string | null, visible: boolean, live?: string[], typing?: string[], app?: {version, build?, platform?}}}
         ws.on('message', (raw) => {
-          let message: { op?: unknown; d?: { channel_id?: unknown; visible?: unknown; live?: unknown; typing?: unknown; app?: unknown; takes?: unknown } }
+          let message: { op?: unknown; d?: { channel_id?: unknown; visible?: unknown; live?: unknown; typing?: unknown; writing?: unknown; app?: unknown; takes?: unknown } }
           try {
             message = JSON.parse(String(raw))
           } catch {
@@ -819,6 +827,7 @@ export class ClientEvents {
             // A channel it starts to show: who is typing there now, told before it looked.
             for (const channel of connection.typing) if (!before?.has(channel)) void this.sendTyping(ws, connection, channel).catch(() => {})
           }
+          this.writing.focus(ws, connection, message.d.writing)
           if (connection.channelId && previous !== connection.channelId) void this.hub.sessions.focused(connection.userId, connection.channelId).catch(() => {})
           this.hub.presence.changed()
           if (back) this.tellOwed(ws, connection)
