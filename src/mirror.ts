@@ -55,6 +55,15 @@ function keepCopies(stored: string, incoming: string) {
   return JSON.stringify((JSON.parse(incoming) as DiscordAttachment[]).map((a) => copies.get(a.id) ?? a))
 }
 
+// A restored file's mark without the copy: the size and type of the file that was lost.
+function asLost(file: MirrorFile): MirrorFile {
+  const { restored, ...rest } = file
+  if (!restored) return file
+  const was: MirrorFile = { ...rest, ...restored }
+  for (const key of ['size', 'content_type'] as const) if (!(key in restored)) delete was[key]
+  return was
+}
+
 // Discord only moves a message's edit time forward. A copy with an older edit time, or none, for a
 // message the hub has edited (on Discord, or in the hub) is stale for the edit: what an edit changes
 // (words, edit time, mentions, components) is not taken from it. The rest of it still is: a pin,
@@ -467,19 +476,16 @@ export class Mirror {
       if (put ? !file.gone : !file.restored) throw new HttpError(409, put ? 'This file is not lost' : 'This file is not a restored one')
       if (put) {
         const type = /^[a-z]+\/[\w.+-]+$/.exec(String(req.headers['x-file-type'] ?? ''))?.[0] ?? file.content_type ?? 'application/octet-stream'
+        const here = await this.hub.store.getAttachment(fileId)
+        if (here && here.uploadedBy !== 'restored') throw new HttpError(409, 'The hub has a file of its own under this id')
         const saved = await this.hub.attachments.saveStream(req, { id: fileId, filename: file.filename, contentType: type, uploadedBy: 'restored' })
         const { size, content_type } = file
         list[index] = { ...file, url: saved.url, proxy_url: saved.url, size: saved.size, content_type: type, restored: { ...(size !== undefined && { size }), ...(content_type !== undefined && { content_type }) } }
         delete list[index].missing
         delete list[index].gone
-      } else {
-        const was = { ...file, ...file.restored, url: '', proxy_url: '', missing: true, gone: true }
-        for (const key of ['size', 'content_type'] as const) if (!(key in file.restored!)) delete was[key]
-        delete was.restored
-        list[index] = was
-      }
+      } else list[index] = { ...asLost(file), url: '', proxy_url: '', missing: true, gone: true }
       await this.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(list) } })
-      if (!put) await this.hub.attachments.forget(fileId)
+      if (!put && (await this.hub.store.getAttachment(fileId))?.uploadedBy === 'restored') await this.hub.attachments.forget(fileId)
       this.hub.events.importedHistory(message.channelId)
       return { restored: put }
     })
@@ -631,11 +637,16 @@ export class Mirror {
     }
     // Files already copied to the hub keep their hub links.
     for (const r of changed) {
-      const attachments = keepCopies(existing.get(r.id)!.attachments, r.attachments)
       // A changed copy stays in the channel the hub has it in (a thread's first prompt sits in its thread).
       const { channelId: _channel, ...data } = r
-      const saved = await prisma.message.update({ where: { id: r.id }, data: { ...data, attachments, components: JSON.stringify(pointAtCopies(JSON.parse(r.components), JSON.parse(attachments))) } })
-      this.hub.events.importedHistory(saved.channelId)
+      // Its files as they are now: one may have come since this batch read the message.
+      await this.withMessage(r.id, async () => {
+        const now = await prisma.message.findUnique({ where: { id: r.id }, select: { attachments: true, channelId: true } })
+        if (!now) return
+        const attachments = keepCopies(now.attachments, r.attachments)
+        await prisma.message.update({ where: { id: r.id }, data: { ...data, attachments, components: JSON.stringify(pointAtCopies(JSON.parse(r.components), JSON.parse(attachments))) } })
+        this.hub.events.importedHistory(now.channelId)
+      })
     }
     await this.hub.search.writeMany([...fresh, ...changed].map((r) => ({ ...r, components: r.components, embeds: r.embeds, attachments: r.attachments })))
     return { messages: count, created: fresh.length + voiceCreated, updated: changed.length + voiceUpdated, ...(refused.length && { refused }), ...(notices.size && { left_out: [...notices.keys()] }) }
@@ -721,7 +732,10 @@ export class Mirror {
         const audio = isVoice(message.flags) ? storedVoiceFile(list, extra.voice_note) : undefined
         const index = list.findIndex((a) => a.id === sourceId || (audio === a && a.mirror_voice_source === sourceId))
         if (index < 0) throw new HttpError(404, 'Unknown attachment')
-        const original = list[index]!
+        // Discord saying again that it lost the file takes no restored copy away; the file itself is measured by what was lost.
+        if (missing && list[index]!.restored) return { missing: true }
+        const original = asLost(list[index]!)
+        list[index] = original
         if (audio === original) {
           // A voice note is read whole: it is converted here.
           const data = missing ? null : await readBody(req, Number.MAX_SAFE_INTEGER)
