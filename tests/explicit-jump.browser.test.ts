@@ -58,6 +58,8 @@ for (const feed of [false, true]) check(`an explicit jump reveals the exact load
     await p.locator(feed ? '.run-fold' : 'button.steps').first().waitFor()
     const id = feed ? run : step
     expect(await row(p, id).count()).toBe(0)
+    // Folded rows leave the pane short: it fills itself first.
+    await expect.poll(() => p.locator('.chat-history .history-skeleton').count()).toBe(0)
     const calls = reads(p)
     await jump(p, id)
     await expect.poll(() => row(p, id).locator('.job-card').count(), { timeout: 2000 }).toBe(1)
