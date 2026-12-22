@@ -56,8 +56,8 @@ test.skipIf(!behaviour)('a timer reads how often it runs and why its last run fa
   expect(await said()).toBe(`Runs every 2 hours · last run failed 24 min ago: ${REASON}`)
   expect(await line.getAttribute('class')).toContain('bad')
   expect(await panel(p).innerText()).not.toContain('since')
-  expect(await panel(p).locator('dt').allTextContents()).toEqual(['Next run', 'Boot'])
-  expect(await panel(p).locator('.service-actions button').allTextContents()).toEqual(['Run now', 'Pause schedule'])
+  expect(await panel(p).locator('dt').allTextContents()).toEqual(['Next run', 'Failed runs, 7 days'])
+  expect(await panel(p).locator('.service-actions button').allTextContents()).toEqual(['Run now', 'Pause schedule', ' Ask agent'])
   // History: one row per run's versions, the run's first commit to its last.
   const rows = (await panel(p).locator('.history li').allInnerTexts()).map((r) => r.trim())
   expect(rows.filter((r) => r.includes('new versions'))).toEqual([expect.stringMatching(/4 new versions · 5e6f7a8 → 9c0d1e2$/), expect.stringMatching(/4 new versions · 1a2b3c4 → 5e6f7a8$/)])

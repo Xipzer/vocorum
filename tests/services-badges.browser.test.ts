@@ -1,5 +1,5 @@
-// Machines carries the service alert. Its Services tab has the red attention count and the
-// quiet healthy count; each disappears at zero, including while the tab stays open.
+// Machines carries the service alert. Its Services tab counts what failed, is scheduled and is stopped, each a
+// filter that goes at zero, including while the tab stays open; what failed stands first, its action beside it.
 // FOLD_SHOTS=after takes stills of three states, in both themes.
 
 import { openDashboardTab } from './dashboard-tab.ts'
@@ -62,20 +62,21 @@ for (const size of ['desktop', 'phone'] as const) {
       expect(await p.locator('.services-button, .scheduled-button').count()).toBe(0)
       const tab = await openDashboardTab(p, 'Services', size === 'phone')
       const counts = tab.locator('.service-counts')
-      const red = counts.locator('.count-badge:not(.quiet)'), quiet = counts.locator('.count-badge.quiet')
-      expect(await red.innerText()).toBe('2')
-      expect(await quiet.innerText()).toBe('3')
-      expect(await red.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(await quiet.evaluate(el => getComputedStyle(el).backgroundColor))
+      const filters = async () => (await counts.locator('.service-filter').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())
+      expect(await filters()).toEqual(['2 failed'])
+      expect(await counts.getAttribute('aria-label')).toBe('Services: 2 failed, 3 healthy')
+      expect(await tab.locator('.service-broken .service-line > b').allInnerTexts()).toEqual(['backfill', 'price-feed'])
+      await scene('normal')
+      await expect.poll(filters).toEqual(['1 stopped'])
       await scene('healthy')
-      await expect.poll(() => quiet.innerText()).toBe('5')
-      expect(await red.count()).toBe(0)
+      await expect.poll(filters).toEqual([])
+      expect(await counts.getAttribute('aria-label')).toBe('Services: 5 healthy')
       expect(await alert.count()).toBe(0)
       fs.writeFileSync(state, JSON.stringify({ units: [failing('a.service')] }))
       await f.hub.sessions.services.poll()
-      await expect.poll(() => counts.locator('.count-badge').allInnerTexts()).toEqual(['1'])
-      expect(await quiet.count()).toBe(0)
+      await expect.poll(filters).toEqual(['1 failed'])
       expect(await alert.innerText()).toBe('1')
-      await tab.locator('.panel-section', { hasText: 'Needs attention' }).waitFor()
+      await tab.locator('.service-broken').waitFor()
     } finally { await p.context().close() }
   }, 90_000)
 }
@@ -91,7 +92,7 @@ test.skipIf(!stills)('stills: Machines and Services in three states, both themes
         for (const name of Object.keys(SCENES) as Scene[]) {
           await scene(name)
           const want = SCENES[name].filter((u) => u.SubState === 'running').length
-          await expect.poll(() => p.locator('.service-counts .num.quiet').textContent(), { timeout: 5000 }).toBe(String(want))
+          await expect.poll(() => p.locator('.service-counts').getAttribute('aria-label'), { timeout: 5000 }).toContain(`${want} healthy`)
           await p.waitForTimeout(300)
           await p.mouse.move(0, 0)
           await p.locator('.machines-panel').screenshot({ path: path.join(shots, `services-${name}-${size}-${theme}.png`), animations: 'disabled' })

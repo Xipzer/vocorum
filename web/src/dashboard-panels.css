@@ -68,12 +68,9 @@
 .inbox-panel .compact-scope { justify-content: flex-start; padding: 8px 16px; }
 .inbox-panel .mentions-page { margin: 0; padding: 0; width: 100%; }
 
-.dashboard-panel .service-counts, .dashboard-panel .service-counts span:not(.count-badge), .dashboard-panel .schedule-scope {
+.dashboard-panel .schedule-scope {
   display: flex; align-items: center; gap: 6px;
 }
-.dashboard-panel .service-counts { flex-wrap: wrap; padding: 10px 16px 4px; gap: 16px; color: var(--text-muted); font: 500 13px/18px var(--font); }
-/* The counts are the list's, not the one opened from it. */
-.dashboard-panel .service-counts:has(+ .panel-subhead) { display: none; }
 .dashboard-panel .schedule-scope { justify-content: space-between; overflow-wrap: anywhere; }
 .dashboard-panel .schedule-scope .link-button { flex: none; }
 .side-panel.dashboard-panel:not(.popout) .dashboard-tabs .panel-tabs { gap: 0; justify-content: space-evenly; }

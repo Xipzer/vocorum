@@ -29,7 +29,7 @@ const POLL_MS = 15_000
 const UNIT = /^[A-Za-z0-9@._:-]+\.(service|timer)$/
 // An agent's name as a page or a call gives it ("voice").
 const AGENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
-const PROPS = ['Id', 'Description', 'LoadState', 'ActiveState', 'SubState', 'Result', 'MainPID', 'NRestarts', 'FragmentPath', 'WorkingDirectory', 'UnitFileState', 'ActiveEnterTimestamp', 'InactiveEnterTimestamp', 'ExecMainStartTimestamp', 'ExecMainExitTimestamp', 'InvocationID', 'Triggers', 'TimersCalendar', 'TimersMonotonic']
+const PROPS = ['Id', 'Description', 'LoadState', 'ActiveState', 'SubState', 'Result', 'MainPID', 'NRestarts', 'FragmentPath', 'WorkingDirectory', 'UnitFileState', 'ActiveEnterTimestamp', 'InactiveEnterTimestamp', 'ExecMainStartTimestamp', 'ExecMainExitTimestamp', 'MemoryCurrent', 'CPUUsageNSec', 'InvocationID', 'Triggers', 'TimersCalendar', 'TimersMonotonic']
 
 export type ServiceStatus = 'running' | 'waiting' | 'stopped' | 'failed' | 'restarting' | 'starting'
 export type ServiceSummary = {
@@ -57,9 +57,17 @@ export type ServiceSummary = {
   // why, when it failed.
   schedule?: string | null
   lastRun?: { at: string; ok: boolean; error: string | null } | null
+  // The project its newest thread belongs to, by name: the list is folded by it.
+  project?: string | null
+  // Bytes it holds now, while it runs.
+  memory?: number | null
 }
+/** What an action did, by systemd's own times: when it went down and came up, and how long it had run before. */
+export type ServiceOutcome = { unit: string; verb: ServiceVerb; status: ServiceStatus | null; at: number; stopped: string | null; since: string | null; ran: number | null }
 export type ServiceEvent = { unit: string; at: number; kind: string; detail: string | null }
-export type ServiceVerb = 'start' | 'stop' | 'restart'
+// clear: a failed unit's mark goes (systemctl reset-failed); nothing is started or stopped.
+export const SERVICE_VERBS = ['start', 'stop', 'restart', 'clear'] as const
+export type ServiceVerb = (typeof SERVICE_VERBS)[number]
 
 function parseShow(text: string): Array<Record<string, string>> {
   return text
@@ -121,6 +129,10 @@ export function failingLine(log: string): string | null {
   const line = found?.replace(/^(?:FAIL(?:ED)?|[×✗✘])\s+/, '').replace(/^\S+\.(?:test|spec)\.[cm]?[jt]sx?\s*>\s*/, '')
   return line ? (line.length > 300 ? `${line.slice(0, 299)}…` : line) : null
 }
+
+// Memory moves with every look; a service is sent again for it only once it is a tenth, and 16 MB, off what was sent.
+export const steadyMemory = (sent: number | null | undefined, now: number | null) =>
+  sent == null || now === null || Math.abs(now - sent) > Math.max(16 << 20, sent / 10) ? now : sent
 
 export function statusOf(u: Record<string, string>): ServiceStatus {
   const active = u['ActiveState']
@@ -185,6 +197,8 @@ export class Services {
   private sent = new Map<string, string>()
   readonly available: Promise<boolean>
   private userDir = path.join(os.homedir(), '.config/systemd/user')
+  // Processor time used, as of the last two looks: what a service takes now (share of one core).
+  private cpu = new Map<string, { at: number; nsec: number; share: number | null }>()
   // Why a failed run failed, by its invocation: read from the journal once per run.
   private reasons = new Map<string, string | null>()
 
@@ -268,6 +282,9 @@ export class Services {
       try {
         fileMtime = u['FragmentPath'] ? fs.statSync(u['FragmentPath']).mtimeMs : null
       } catch {}
+      const threads = this.origins.get(unit.replace(/\.(service|timer)$/, '')) ?? []
+      const before = this.units.get(unit)
+      this.sampleCpu(unit, u['CPUUsageNSec'])
       const next: ServiceSummary & { fileMtime: number | null } = {
         unit,
         kind,
@@ -281,15 +298,16 @@ export class Services {
         transient,
         version: gitHead(u['WorkingDirectory']),
         next: timers.has(unit) ? new Date(timers.get(unit)!).toISOString() : null,
-        threads: this.origins.get(unit.replace(/\.(service|timer)$/, '')) ?? [],
+        threads,
         agents: this.agents.get(unit.replace(/\.(service|timer)$/, '')) ?? [],
         timer: triggeredBy.get(unit) ?? null,
         runs: kind === 'timer' ? (u['Triggers'] || null) : null,
         ...(kind === 'timer' && { schedule: scheduleOf(u) }),
         ...(kind === 'service' && triggeredBy.has(unit) && { lastRun: await this.lastRun(u, status) }),
+        project: threads.map((id) => this.hub.sessions.summaryOf(id)?.project).find(Boolean) ?? null,
+        memory: steadyMemory(before?.memory, status === 'running' && /^\d+$/.test(u['MemoryCurrent'] ?? '') ? Number(u['MemoryCurrent']) : null),
         fileMtime,
       }
-      const before = this.units.get(unit)
       this.units.set(unit, next)
       const events = this.diff(before, next, first)
       for (const e of events) await this.hub.store.addServiceEvent(e)
@@ -300,6 +318,7 @@ export class Services {
     }
     for (const unit of [...this.units.keys()].filter((unit) => !seen.has(unit))) {
       this.units.delete(unit)
+      this.cpu.delete(unit)
       await this.hub.store.addServiceEvent({ unit, at: now, kind: 'removed', detail: null })
       // Who said they set it up goes with it: the owners kept are of listed units only.
       await this.hub.store.dropServiceOwners(unit)
@@ -319,6 +338,26 @@ export class Services {
     // What the devices have now: only once it was sent (or, at the first look, is what they get on connecting).
     this.sent = seen
     this.replicaRevision = revision
+  }
+
+  private sampleCpu(unit: string, value: string | undefined) {
+    const nsec = /^\d+$/.test(value ?? '') ? Number(value) : null, at = performance.now()
+    if (nsec === null) return void this.cpu.delete(unit)
+    const last = this.cpu.get(unit)
+    // Asked again at once (an action's own look): the share stands, the time it is measured over is too short.
+    if (last && nsec >= last.nsec && at - last.at < 2000) return
+    this.cpu.set(unit, { at, nsec, share: last && nsec >= last.nsec ? (nsec - last.nsec) / ((at - last.at) * 1e6) : null })
+  }
+
+  /** What one service takes now: its memory, and its processor time as a share of one core. */
+  usage(unit: string) {
+    return { memory: this.units.get(unit)?.memory ?? null, cpu: this.cpu.get(unit)?.share ?? null }
+  }
+
+  /** The machine the services run on, by the name its bot said this computer has, and its memory. */
+  host() {
+    const here = os.hostname().toLowerCase()
+    return { machine: this.hub.queues.machineNodes().find((n) => n.hostname.toLowerCase() === here)?.machine ?? null, memory: os.totalmem() }
   }
 
   // A timer's job's last finished run: when, whether it passed, and if not, why.
@@ -460,10 +499,21 @@ export class Services {
     }, 500).unref()
   }
 
-  async control(unit: string, verb: ServiceVerb) {
-    if (!UNIT.test(unit) || !this.units.has(unit)) throw new Error('Unknown service')
-    await this.hub.store.addServiceEvent({ unit, at: Date.now(), kind: `${verb} requested`, detail: 'from the hub' })
-    await run('systemctl', ['--user', verb, unit], { timeout: 30_000 })
+  async control(unit: string, verb: ServiceVerb): Promise<ServiceOutcome> {
+    const before = this.units.get(unit)
+    if (!UNIT.test(unit) || !before) throw new Error('Unknown service')
+    if (verb === 'clear' && before.status !== 'failed') throw new HttpError(409, 'It has not failed')
+    const at = Date.now()
+    await this.hub.store.addServiceEvent({ unit, at, kind: `${verb} requested`, detail: 'from the hub' })
+    await run('systemctl', ['--user', verb === 'clear' ? 'reset-failed' : verb, unit], { timeout: 30_000 })
     await this.poll(false)
+    const after = this.units.get(unit)
+    const up = before.status === 'running' && before.since ? Date.parse(before.since) : null
+    return {
+      unit, verb, at, status: after?.status ?? null,
+      stopped: verb === 'stop' || (verb === 'restart' && up !== null) ? new Date(at).toISOString() : null,
+      since: after && after.status !== 'stopped' && after.status !== 'failed' ? after.since : null,
+      ran: verb !== 'start' && up !== null ? Math.max(0, at - up) : null,
+    }
   }
 }

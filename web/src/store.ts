@@ -23,7 +23,7 @@ import { goTo } from './layers.ts'
 import { leave as leaveCall } from './voice.ts'
 import { deliveryOf, forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './Sheet.tsx'
-import { api, reportTyping, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
+import { api, reportTyping, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 import { callOff } from './writes.ts'
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept,
@@ -137,6 +137,8 @@ type Data = {
   links: Record<string, number>
   output: Record<string, boolean>
   services: Service[] | null
+  /** Where they run, from a hub that says so (one that also takes Clear). */
+  servicesHost?: ServicesHost
   replicas?: ReplicaSamples
   // Changes agents asked for, waiting on the hub owner (owner only).
   requests: HubRequest[]
@@ -840,7 +842,7 @@ class Store {
         this.servicesHeard++
         this.replicasHeard++
         this.set({ accessVersion: (this.data.accessVersion ?? 0) + 1, viewerVersion: (this.data.viewerVersion ?? 0) + 1,
-          linked: {}, opened: {}, privateReplies: {}, sessions: {}, sessionsRead: false, machines: [], routines: [], services: null, replicas: undefined })
+          linked: {}, opened: {}, privateReplies: {}, sessions: {}, sessionsRead: false, machines: [], routines: [], services: null, servicesHost: undefined, replicas: undefined })
       }
       if (previous && (previous.me.id !== state.me.id || previous.device.id !== state.device.id || state.hub_owner === false)) {
         this.inboxLoads.delete('requests')
@@ -931,7 +933,7 @@ class Store {
       void this.loadInboxList('requests').catch(() => {})
     } else {
       this.inboxLoads.delete('requests')
-      this.set({ services: null, replicas: undefined, requests: [], inboxReads: { ...this.data.inboxReads, requests: 'ready' } })
+      this.set({ services: null, servicesHost: undefined, replicas: undefined, requests: [], inboxReads: { ...this.data.inboxReads, requests: 'ready' } })
     }
   }
 
@@ -2813,7 +2815,7 @@ class Store {
         }, 150)
         this.servicesHeard++
         this.replicasHeard++
-        this.set({ viewerVersion: (this.data.viewerVersion ?? 0) + 1, links: {}, sessions: {}, sessionsRead: false, machines: [], routines: [], services: null, replicas: undefined })
+        this.set({ viewerVersion: (this.data.viewerVersion ?? 0) + 1, links: {}, sessions: {}, sessionsRead: false, machines: [], routines: [], services: null, servicesHost: undefined, replicas: undefined })
       }
     }
     // A replay can carry a newer receipt, but must not undo an edit or
@@ -3563,24 +3565,26 @@ class Store {
       return
     }
     if (!current()) return
-    const { services, replicas } = reply
+    const { services, host, replicas } = reply
     this.serviceLanded = read
-    if (heard === this.servicesHeard) this.set(copies === this.replicasHeard
-      ? { services, replicas: sampleReplicas(this.data.replicas, replicas, performance.now()) } : { services })
+    if (heard === this.servicesHeard) this.set({ services, servicesHost: host, ...(copies === this.replicasHeard && { replicas: sampleReplicas(this.data.replicas, replicas, performance.now()) }) })
+    else this.set({ servicesHost: host })
   }
 
   // The action's answer is a list like any read's, ordered with them by when it was asked for: a read
   // sent before it is older, one sent after it (a reconnect) is newer. Neither the answer nor the read
   // outranks the other by arriving last.
-  async controlService(unit: string, verb: 'start' | 'stop' | 'restart') {
+  async controlService(unit: string, verb: ServiceVerb): Promise<ServiceOutcome | undefined> {
     if (!this.ownsFleet() || !this.data.services?.some(s => s.unit === unit)) return
     const viewer = this.data.viewerVersion
     const read = ++this.serviceRead
     const heard = this.servicesHeard
-    const { services } = await api.serviceControl(unit, verb)
-    if (viewer !== this.data.viewerVersion || !this.ownsFleet() || read < this.serviceLanded) return
+    const { services, outcome } = await api.serviceControl(unit, verb)
+    if (viewer !== this.data.viewerVersion || !this.ownsFleet()) return
+    if (read < this.serviceLanded) return outcome
     this.serviceLanded = read
     if (heard === this.servicesHeard) this.set({ services })
+    return outcome
   }
 
   private linkReads = new Map<string, symbol>()

@@ -238,7 +238,12 @@ export type LinkExchange = { messageId: string; channelId: string; authorId: str
 export type LinkWait = { side: 'here' | 'there'; text: string; since: string }
 export type SessionLink = { id: string; kind: LinkKind; count: number; last: string; messageId: string; messageChannelId: string; out?: string; in?: string; exchange?: LinkExchange; waits?: LinkWait[] }
 export type ServiceStatus = 'running' | 'waiting' | 'stopped' | 'failed' | 'restarting' | 'starting'
-export type Service = { unit: string; kind: 'service' | 'timer'; description: string; status: ServiceStatus; sub: string; pid: number | null; since: string | null; restarts: number; enabled: boolean; transient: boolean; version: string | null; next: string | null; threads: string[]; agents?: string[]; timer: string | null; runs: string | null; schedule?: string | null; lastRun?: { at: string; ok: boolean; error: string | null } | null }
+export type Service = { unit: string; kind: 'service' | 'timer'; description: string; status: ServiceStatus; sub: string; pid: number | null; since: string | null; restarts: number; enabled: boolean; transient: boolean; version: string | null; next: string | null; threads: string[]; agents?: string[]; timer: string | null; runs: string | null; schedule?: string | null; lastRun?: { at: string; ok: boolean; error: string | null } | null; project?: string | null; memory?: number | null }
+/** What an action on a service did (src/services.ts); a hub that says it also takes `clear`. */
+export type ServiceOutcome = { unit: string; verb: ServiceVerb; status: ServiceStatus | null; at: number; stopped: string | null; since: string | null; ran: number | null }
+export type ServiceVerb = 'start' | 'stop' | 'restart' | 'clear'
+/** Where the services run: the machine by name when its bot said it is this computer, and its memory. */
+export type ServicesHost = { machine: string | null; memory: number }
 // A server's own emoji, stored on the hub (imported from Discord).
 export type CustomEmojiInfo = { id: string; name: string; animated: boolean }
 export type HubRequest = { id: string; kind: string; summary: string; reason: string; origin: string; route?: string; status: 'pending' | 'approved' | 'denied' | 'failed' | 'expired'; created_at: number; expires_at: number; decided_at?: number | null; result: unknown; undoable?: boolean }
@@ -580,9 +585,9 @@ export const api = {
   }, stop),
   search: (q: string, offset = 0, order: SearchOrder = 'newest', within?: SearchWithin, context = false) => call<{ total: number; total_capped?: boolean; results: SearchResult[] }>(`/client/search?q=${encodeURIComponent(q)}&offset=${offset}&order=${order}${within ? '&' + new URLSearchParams(within) : ''}${context ? '&context=1' : ''}`),
   links: (channelId: string) => call<{ links: SessionLink[] }>(`/client/channels/${channelId}/links`),
-  services: () => call<{ available: boolean; services: Service[]; replicas?: ReplicaReports }>('/client/services'),
-  serviceEvents: (unit: string) => call<{ events: ServiceEvent[] }>(`/client/services/${encodeURIComponent(unit)}/events`),
-  serviceControl: (unit: string, verb: 'start' | 'stop' | 'restart') => call<{ services: Service[] }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST', limit: 120_000 }),
+  services: () => call<{ available: boolean; services: Service[]; host?: ServicesHost; replicas?: ReplicaReports }>('/client/services'),
+  serviceEvents: (unit: string) => call<{ events: ServiceEvent[]; usage?: { memory: number | null; cpu: number | null } }>(`/client/services/${encodeURIComponent(unit)}/events`),
+  serviceControl: (unit: string, verb: ServiceVerb) => call<{ services: Service[]; outcome?: ServiceOutcome }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST', limit: 120_000 }),
   inbox: (scope?: { channelId: string } | { guildId: string }) => call<{ mentions: Mention[] }>(`/client/inbox${scope ? '?' + new URLSearchParams('channelId' in scope ? { channel_id:scope.channelId } : { guild_id:scope.guildId }) : ''}`),
   // Mentions he dismissed leave his list and counts for good, on every device; restore brings them
   // back (Undo). The answer has the ids touched and the unread mention counts as they are now.

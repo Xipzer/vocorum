@@ -12,7 +12,14 @@ else if (cmd === 'list-units') console.log(JSON.stringify(state.units.map((u) =>
 else if (cmd === 'list-timers' && process.env.FAKE_SYSTEMCTL_SLOW) { fs.writeFileSync(process.env.FAKE_SYSTEMCTL_SLOW, ''); setTimeout(() => console.log('[]'), 3000) }
 else if (cmd === 'list-timers') console.log(JSON.stringify(state.units.filter((u) => u.Id.endsWith('.timer')).map((u) => ({ unit: u.Id, next: u.next ?? null, activates: u.Triggers }))))
 else if (cmd === 'show') console.log(state.units.filter((u) => rest.includes(u.Id)).map((u) => Object.entries(u).filter(([k]) => k !== 'next').map(([k, v]) => `${k}=${v}`).join('\n')).join('\n\n'))
-else if (['start', 'stop', 'restart'].includes(cmd)) {
+// reset-failed: a one-off (its file is in the transient folder) goes from the list, as systemd unloads it.
+else if (cmd === 'reset-failed') {
+  const u = state.units.find((x) => x.Id === rest[0])
+  if (!u) process.exit(5)
+  if (u.FragmentPath?.includes('/transient/')) state.units = state.units.filter((x) => x !== u)
+  else Object.assign(u, { ActiveState: 'inactive', SubState: 'dead' })
+  save()
+} else if (['start', 'stop', 'restart'].includes(cmd)) {
   const u = state.units.find((x) => x.Id === rest[0])
   if (!u) process.exit(5)
   Object.assign(u, cmd === 'stop' ? { ActiveState: 'inactive', SubState: 'dead', MainPID: 0, InactiveEnterTimestamp: new Date().toISOString() } : { ActiveState: 'active', SubState: 'running', MainPID: 4242 + Math.floor(Math.random() * 100), ActiveEnterTimestamp: new Date(Date.now() + 1000).toISOString() })

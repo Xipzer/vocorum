@@ -261,34 +261,6 @@
 .panel-section.fold[aria-expanded='true'] svg {
   transform: rotate(90deg);
 }
-.service-row {
-  padding: 8px;
-  gap: 2px;
-}
-.service-row + .service-row {
-  box-shadow: none;
-}
-.service-meta {
-  margin-left: auto;
-  flex: none;
-  font: 400 12px/16px var(--font);
-  color: var(--text-faint);
-}
-.service-row .result-where {
-  padding-left: 16px;
-}
-.service-detail {
-  padding: 8px 16px 24px;
-}
-/* Beside its dot the status may shrink to the drawer, and breaks there. */
-.service-detail .status-row > span {
-  min-width: 0;
-}
-.service-desc {
-  margin: 4px 0 10px;
-  color: var(--text-muted);
-  font-size: 13px;
-}
 /* The value's column is what the drawer has left, never as wide as its longest word. */
 .facts {
   display: grid;
@@ -303,18 +275,6 @@
 .facts dd {
   margin: 0;
   color: var(--text);
-}
-.service-actions {
-  display: flex;
-  gap: 8px;
-  margin: 4px 0 8px;
-}
-.service-detail .panel-section {
-  padding-left: 0;
-}
-.service-detail .channel.linked-row {
-  margin-left: 0;
-  width: 100%;
 }
 .history {
   list-style: none;

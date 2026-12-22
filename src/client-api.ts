@@ -55,6 +55,7 @@ import { messagePreview } from './preview-text.ts'
 import { ADMIN_MACHINE } from './admin.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { writeWhole } from './whole-file.ts'
+import { SERVICE_VERBS } from './services.ts'
 
 const PROJECTS_ROW_MS = 8_000
 
@@ -606,15 +607,18 @@ export class ClientApi {
     }
     // The hub machine's services are the hub owner's alone.
     if (pathname.startsWith('/client/services') && !this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner manages services')
-    if (method === 'GET' && pathname === '/client/services') return send(200, { available: await this.hub.sessions.services.available, services: this.hub.sessions.services.list(), replicas: await readReplicaStatus(this.hub.options.paths.root) })
-    if ((params = match('/client/services/:unit/events', pathname)) && method === 'GET') return send(200, { events: await this.hub.store.serviceEvents(decodeURIComponent(params['unit']!)) })
+    if (method === 'GET' && pathname === '/client/services') return send(200, { available: await this.hub.sessions.services.available, services: this.hub.sessions.services.list(), host: this.hub.sessions.services.host(), replicas: await readReplicaStatus(this.hub.options.paths.root) })
+    if ((params = match('/client/services/:unit/events', pathname)) && method === 'GET') {
+      const unit = decodeURIComponent(params['unit']!)
+      return send(200, { events: await this.hub.store.serviceEvents(unit), usage: this.hub.sessions.services.usage(unit) })
+    }
     if ((params = match('/client/services/:unit/:verb', pathname)) && method === 'POST') {
-      const verb = params['verb']
-      if (verb !== 'start' && verb !== 'stop' && verb !== 'restart') throw new HttpError(400, 'Bad action')
-      await this.hub.sessions.services.control(decodeURIComponent(params['unit']!), verb).catch((e: Error) => {
-        throw new HttpError(e.message === 'Unknown service' ? 404 : 500, e.message)
+      const verb = SERVICE_VERBS.find((v) => v === params!['verb'])
+      if (!verb) throw new HttpError(400, 'Bad action')
+      const outcome = await this.hub.sessions.services.control(decodeURIComponent(params['unit']!), verb).catch((e: Error) => {
+        throw e instanceof HttpError ? e : new HttpError(e.message === 'Unknown service' ? 404 : 500, e.message)
       })
-      return send(200, { services: this.hub.sessions.services.list() })
+      return send(200, { services: this.hub.sessions.services.list(), outcome })
     }
     if ((params = match('/client/channels/:id/links', pathname)) && method === 'GET') {
       await this.channel(v, params['id']!)

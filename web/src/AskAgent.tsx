@@ -53,7 +53,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
     const content = ask.read ? `${text.trim()}\n${ask.read}` : text.trim()
     const sent = send({ channelId: id, content, ...(queue && { delivery: 'queue' as const }) })
     if (!sent.saved) return setError(sent.error)
-    sent.answer.catch((e: Error) => { if (!unreached(e)) store.notice(`Not sent to ${name}: ${e.message}`, { label: 'Open', run: show(id) }) })
+    sent.answer.catch((e: Error) => { if (!unreached(e)) store.fail(`Not sent to ${name}: ${e.message}`, { action: { label: 'Open', run: show(id) } }) })
     finish(() => store.notice(queue ? `${name} gets it after its current run.` : `Sent to ${name}.`, { label: 'Open', run: show(id) }))
   }
   if (picking || !id) return (
@@ -89,18 +89,28 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
   )
 }
 
-/** The button and its card. `ask` is read as it opens, so an update behind the open card changes none of its words. */
-export function AskAgent({ ask, label = 'Ask agent' }: { ask: () => Ask; label?: string }) {
+/** What opens the card at a control, and the card itself. `ask` is what it held as it opened: an update behind the open card changes none of its words. */
+export function useAskAgent() {
   const [open, setOpen] = useState<{ at: SheetAt; ask: Ask } | null>(null)
+  return {
+    ask: (ask: Ask, from: Element) => setOpen({ at: below(from), ask }),
+    card: open && createPortal(
+      <Sheet onClose={() => setOpen(null)} spec={{ title: 'Ask an agent', at: open.at, tablet: true, groups: [], cardClass: 'ask-sheet', card: (finish) => (
+        <><DrawerClose onClick={() => finish(() => {})} /><AskCard ask={open.ask} finish={finish} /></>
+      ) }} />, document.body),
+  }
+}
+
+export function AskButton({ onAsk }: { onAsk: (from: Element) => void }) {
   return (
-    <>
-      <button type="button" className="button small ask-agent" aria-haspopup="dialog" onClick={(e) => setOpen({ at: below(e.currentTarget), ask: ask() })}>
-        <Icon name="robot" size={16} /> {label}
-      </button>
-      {open && createPortal(
-        <Sheet onClose={() => setOpen(null)} spec={{ title: 'Ask an agent', at: open.at, tablet: true, groups: [], cardClass: 'ask-sheet', card: (finish) => (
-          <><DrawerClose onClick={() => finish(() => {})} /><AskCard ask={open.ask} finish={finish} /></>
-        ) }} />, document.body)}
-    </>
+    <button type="button" className="button small ask-agent" aria-haspopup="dialog" onClick={(e) => onAsk(e.currentTarget)}>
+      <Icon name="robot" size={16} /> Ask agent
+    </button>
   )
+}
+
+/** The button and its card together. */
+export function AskAgent({ ask }: { ask: () => Ask }) {
+  const asking = useAskAgent()
+  return <><AskButton onAsk={(from) => asking.ask(ask(), from)} />{asking.card}</>
 }

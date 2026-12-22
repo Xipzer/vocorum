@@ -1,0 +1,282 @@
+// Services in Machines: what is broken first, with its reason and what can be done beside it; a search and three
+// filters; the rest folded by project with the memory it holds. An action asks first and the service's page says
+// what it did. FOLD_SHOTS=after takes stills.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import type { Service, ServiceEvent } from '../web/src/api.ts'
+import { openDashboardTab } from './dashboard-tab.ts'
+import { engine, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+
+let f: Fold
+beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
+afterAll(async () => { await f?.stop() })
+
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR, MB = 1e6
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+const one = (name: string, more: Partial<Service> = {}): Service => ({ unit: `${name}.service`, kind: 'service', description: '', status: 'running', sub: 'running', pid: 41, since: ago(5 * HOUR), restarts: 0, enabled: true, transient: false, version: null, next: null, threads: [], timer: null, runs: null, ...more })
+const timer = (name: string, more: Partial<Service> = {}, job: Partial<Service> = {}): Service[] => [
+  one(name, { unit: `${name}.timer`, kind: 'timer', status: 'waiting', next: new Date(Date.now() + 6 * MIN + 5000).toISOString(), runs: `${name}.service`, schedule: 'every 2 hours', ...more }),
+  one(name, { status: 'waiting', timer: `${name}.timer`, project: more.project, lastRun: { at: ago(HOUR), ok: true, error: null }, ...job }),
+]
+const LONG = 'nightly-inventory-export-and-reconciliation-worker-for-every-warehouse'
+function fleet(thread: string): Service[] {
+  return [
+    one('price-feed', { status: 'restarting', restarts: 14, project: 'trading', description: 'Prices from three exchanges', threads: [thread], lastRun: { at: ago(MIN), ok: false, error: 'connect ECONNREFUSED 127.0.0.1:5432' } }),
+    ...timer('site-nightly', { project: 'shop', description: 'Browser tests of the shop', threads: [thread] }, { status: 'failed', lastRun: { at: ago(18 * HOUR), ok: false, error: 'the search page keeps its filter after Back' } }),
+    one('bench-h102', { status: 'failed', transient: true, enabled: false, since: ago(9 * DAY) }),
+    one('shop-api', { project: 'shop', description: 'Orders and stock on :8787', memory: 412 * MB, since: ago(4 * DAY), version: 'a41f9c2', threads: [thread] }),
+    one('shop-web', { project: 'shop', description: 'The shop on :3000', memory: 230 * MB }),
+    one('shop-preview', { project: 'shop', status: 'stopped', since: null, description: 'Preview of the next release' }),
+    one(LONG, { project: 'shop', memory: 31 * MB, description: 'Counts every shelf once a night and writes what changed' }),
+    one('stt', { project: 'speech', description: 'Voice notes to text', memory: 1.5e9, since: ago(2 * DAY) }),
+    one('tts', { project: 'speech', description: 'Text to a voice', memory: 710 * MB, since: ago(2 * DAY) }),
+    ...timer('speech-tidy', { project: 'speech', description: 'Clears old recordings' }),
+    one('worker-a', { project: 'trading', memory: 91 * MB }), one('worker-b', { project: 'trading', memory: 88 * MB }),
+    one('notes-sync', { description: 'Notes from the phone', memory: 24 * MB }),
+    one('disk-watch', { description: 'Says when a disk is nearly full', memory: 11 * MB }),
+  ]
+}
+const history = (unit: string): ServiceEvent[] => unit !== 'shop-api.service' ? [] : [
+  { unit, at: Date.now() - 2 * HOUR, kind: 'version', detail: '9c1e0b7 → a41f9c2' },
+  { unit, at: Date.now() - 3 * DAY, kind: 'crashed', detail: null },
+  { unit, at: Date.now() - 3 * DAY - MIN, kind: 'crashed', detail: null },
+  { unit, at: Date.now() - 12 * DAY, kind: 'crashed', detail: null },
+]
+const panel = (p: Page) => p.locator('.machines-panel')
+const broken = (p: Page, name: string) => panel(p).locator('.service-broken', { hasText: name })
+const row = (p: Page, name: string) => panel(p).locator('.service-hold', { hasText: name })
+const words = async (l: ReturnType<Page['locator']>) => (await l.innerText()).replace(/\s+/g, ' ').trim()
+
+type Setup = { size?: 'desktop' | 'phone'; theme?: string; services?: Service[]; host?: object | null; fail?: string }
+async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62e9 }, fail }: Setup = {}) {
+  const p = await f.page(size, { theme })
+  const asked: string[] = []
+  let list = services
+  await p.route('**/client/services', (r) => r.fulfill({ json: { available: true, services: list, ...(host && { host }) } }))
+  await p.route('**/client/services/*/*', (r) => {
+    const [unit, verb] = new URL(r.request().url()).pathname.split('/').slice(3).map(decodeURIComponent) as [string, string]
+    if (r.request().method() === 'GET') return r.fulfill({ json: { events: history(unit), usage: { memory: null, cpu: unit === 'shop-api.service' ? 0.034 : 0 } } })
+    asked.push(`${verb} ${unit}`)
+    if (fail) return r.fulfill({ status: 500, json: { error: fail } })
+    const at = Date.now(), was = list.find((s) => s.unit === unit)!
+    if (verb === 'clear') list = list.filter((s) => s.unit !== unit)
+    if (verb === 'restart') list = list.map((s) => (s.unit === unit ? { ...s, status: 'running', restarts: 0, lastRun: null, since: new Date(at + 1000).toISOString() } : s))
+    if (verb === 'start') list = list.map((s) => (s.unit === unit ? { ...s, status: 'failed', lastRun: { at: new Date(at + 900).toISOString(), ok: false, error: 'the basket is empty after a reload' } } : s))
+    return r.fulfill({ json: { services: list, outcome: { unit, verb, at, status: 'running', stopped: verb === 'restart' ? new Date(at).toISOString() : null, since: verb === 'clear' ? null : new Date(at + 1000).toISOString(), ran: verb === 'restart' && was.status === 'running' ? at - Date.parse(was.since!) : null } } })
+  })
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  if (size === 'phone') await p.locator('.chat-header .menu').first().tap()
+  await openDashboardTab(p, 'Services', size === 'phone')
+  await panel(p).locator('.service-row').first().waitFor()
+  return { p, asked }
+}
+
+test.skipIf(!ready)('what is broken stands first with its reason; the rest is folded by project with the memory it holds', async () => {
+  const { p } = await open()
+  try {
+    expect(await panel(p).locator('.service-broken .service-line').evaluateAll((all) => all.map((el) => el.textContent))).toEqual(['price-feedcrashed 14 times', 'site-nightlyfailed 18 hours ago', 'bench-h102one-off, failed 9 days ago'])
+    expect(await panel(p).locator('.service-why').allInnerTexts()).toEqual(['connect ECONNREFUSED 127.0.0.1:5432', 'the search page keeps its filter after Back'])
+    expect(await words(panel(p).locator('.service-head'))).toBe('On Workstation 11 3.1 GB of 62 GB')
+    // The most memory first; what no project claims, last.
+    expect((await panel(p).locator('.service-project').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['speech 3 2.2 GB', 'shop 4 673 MB', 'trading 2 179 MB', 'Other 2 35 MB'])
+    expect(await panel(p).locator('.service-hold').count()).toBe(0)
+    const shop = panel(p).getByRole('button', { name: /^shop / })
+    await shop.click()
+    expect(await shop.getAttribute('aria-expanded')).toBe('true')
+    // Running ones, then what stopped.
+    expect(await panel(p).locator('.service-hold .service-line > b').allInnerTexts()).toEqual(['shop-api', 'shop-web', LONG, 'shop-preview'])
+    // Opened stays opened, on this device.
+    await p.reload()
+    await openDashboardTab(p, 'Services')
+    await row(p, 'shop-api').waitFor()
+    // One line each, whatever the name's length.
+    const heights = await panel(p).locator('.service-hold').evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().height)))
+    expect(new Set(heights).size).toBe(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('a few services stand open, and an older hub offers no Clear', async () => {
+  const { p } = await open({ services: fleet('').filter((s) => /shop-web|stt|bench/.test(s.unit)), host: null })
+  try {
+    expect(await panel(p).locator('.service-hold .service-line > b').allInnerTexts()).toEqual(['stt', 'shop-web'])
+    expect(await words(panel(p).locator('.service-head'))).toBe('Running and scheduled 2 1.7 GB')
+    expect(await broken(p, 'bench-h102').getByRole('button', { name: 'Clear' }).count()).toBe(0)
+    expect(await broken(p, 'bench-h102').getByRole('button', { name: 'Ask agent' }).count()).toBe(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('a search and the counts narrow the list, whatever is folded', async () => {
+  const { p } = await open()
+  try {
+    const shown = () => panel(p).locator('.service-line > b').allInnerTexts()
+    const count = (name: string) => panel(p).getByRole('button', { name, exact: true })
+    expect((await panel(p).locator('.service-filter').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['3 failed', '2 scheduled', '1 stopped'])
+    const search = panel(p).getByRole('textbox', { name: 'Find a service' })
+    // By name, description, project, and the agent's thread.
+    await search.fill('voice')
+    await expect.poll(shown).toEqual(['stt', 'tts'])
+    await search.fill('SPEECH')
+    await expect.poll(shown).toEqual(['stt', 'tts', 'speech-tidy'])
+    await search.fill(f.demo.thread.name)
+    await expect.poll(shown).toEqual(['price-feed', 'site-nightly', 'shop-api'])
+    await search.fill('nothing like it')
+    await panel(p).getByText('No service matches').waitFor()
+    // Escape empties the search and leaves the panel open.
+    await search.press('Escape')
+    expect(await search.inputValue()).toBe('')
+    await panel(p).locator('.service-project').first().waitFor()
+    // A job that failed is still a job.
+    await count('2 scheduled').click()
+    await expect.poll(shown).toEqual(['site-nightly', 'speech-tidy'])
+    expect(await count('2 scheduled').getAttribute('aria-pressed')).toBe('true')
+    await count('3 failed').click()
+    await expect.poll(shown).toEqual(['price-feed', 'site-nightly', 'bench-h102'])
+    await count('3 failed').click()
+    await panel(p).locator('.service-project').first().waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('Restart from the list asks first, and the service says what it did', async () => {
+  const { p, asked } = await open()
+  try {
+    await broken(p, 'price-feed').getByRole('button', { name: 'Restart: price-feed' }).click()
+    const question = p.locator('.sheet-layer')
+    expect(await words(question.locator('.sheet-head'))).toBe('Restart price-feed? It keeps crashing.')
+    expect(asked).toEqual([])
+    await question.getByRole('menuitem', { name: 'Restart' }).click()
+    const done = panel(p).locator('.service-outcome')
+    await done.waitFor()
+    expect(asked).toEqual(['restart price-feed.service'])
+    expect(await words(done)).toMatch(/^Restarted\. Stopped \d\d:\d\d:\d\d, up again \d\d:\d\d:\d\d\.$/)
+    expect(await panel(p).locator('.service-title b').innerText()).toBe('price-feed')
+    // Another service does not say it.
+    await panel(p).getByRole('button', { name: 'All services' }).click()
+    await panel(p).getByRole('button', { name: /^shop / }).click()
+    await row(p, 'shop-api').locator('.service-row').click()
+    await panel(p).locator('.service-facts').waitFor()
+    expect(await done.count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('a run that fails again says so, with why', async () => {
+  const { p, asked } = await open()
+  try {
+    await broken(p, 'site-nightly').getByRole('button', { name: 'Run now: site-nightly' }).click()
+    await p.locator('.sheet-layer').getByRole('menuitem', { name: 'Run now' }).click()
+    const done = panel(p).locator('.service-outcome.bad')
+    await done.waitFor()
+    expect(asked).toEqual(['start site-nightly.service'])
+    expect(await words(done)).toBe('It ran and failed. the basket is empty after a reload')
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('Clear takes a one-off that failed off the list; one that is refused says why and stays', async () => {
+  const { p, asked } = await open()
+  try {
+    await broken(p, 'bench-h102').getByRole('button', { name: 'Clear' }).click()
+    const question = p.locator('.sheet-layer')
+    expect(await words(question.locator('.sheet-head'))).toBe('Clear bench-h102? Takes its failure off this list. Nothing is started or stopped.')
+    await question.getByRole('menuitem', { name: 'Clear' }).click()
+    await broken(p, 'bench-h102').waitFor({ state: 'detached' })
+    expect(asked).toEqual(['clear bench-h102.service'])
+    expect(await panel(p).locator('.service-broken').count()).toBe(2)
+  } finally { await p.context().close() }
+  const no = await open({ fail: 'systemd said no' })
+  try {
+    await broken(no.p, 'bench-h102').getByRole('button', { name: 'Clear' }).click()
+    await no.p.locator('.sheet-layer').getByRole('menuitem', { name: 'Clear' }).click()
+    await no.p.getByText('systemd said no').waitFor()
+    expect(await broken(no.p, 'bench-h102').count()).toBe(1)
+  } finally { await no.p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('Ask agent holds what is wrong and where its log is, for the thread that looks after it', async () => {
+  const { p } = await open()
+  try {
+    await broken(p, 'price-feed').getByRole('button', { name: 'Ask agent' }).click()
+    const card = p.getByRole('dialog', { name: 'Ask an agent' })
+    expect(await card.locator('.ask-to b').innerText()).toBe(f.demo.thread.name)
+    expect(await card.getByRole('textbox', { name: 'Message' }).inputValue()).toBe('price-feed keeps crashing, 14 times so far: \u201cconnect ECONNREFUSED 127.0.0.1:5432\u201d. Find the cause and fix it, then check that it stays up.')
+    expect(await card.locator('.ask-read').innerText()).toBe('Its log: journalctl --user -u price-feed.service -n 200')
+    await p.keyboard.press('Escape')
+    // One nobody claims asks which agent first.
+    await panel(p).getByRole('button', { name: /^Other / }).click()
+    await row(p, 'disk-watch').hover()
+    await row(p, 'disk-watch').getByRole('button', { name: 'Ask agent about disk-watch' }).click()
+    await card.getByRole('textbox', { name: 'Find a thread' }).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('one service: what it takes, how often it crashed, how old its version is', async () => {
+  const { p } = await open()
+  try {
+    await panel(p).getByRole('button', { name: /^shop / }).click()
+    await row(p, 'shop-api').locator('.service-row').click()
+    const facts = panel(p).locator('.service-facts > div')
+    await expect.poll(() => facts.count()).toBe(4)
+    expect((await facts.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Memory 412 MB', 'CPU 3%', 'Crashes, 7 days 2', 'Version, 2h old a41f9c2'])
+    expect(await words(panel(p).locator('.service-title'))).toBe('shop-api up 4d')
+    expect((await panel(p).locator('.service-actions button').allInnerTexts()).map((t) => t.trim())).toEqual(['Restart', 'Stop', 'Ask agent'])
+    expect(await words(panel(p).locator('.service-agent'))).toBe(f.demo.thread.name)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready || engine === 'webkit')('phone: what is broken has its actions under it, and holding a row gives the rest', async () => {
+  const { p, asked } = await open({ size: 'phone', theme: 'dark' })
+  try {
+    const does = broken(p, 'price-feed').locator('.service-does button')
+    expect((await does.allInnerTexts()).map((t) => t.trim()).sort()).toEqual(['Ask agent', 'Restart'])
+    for (const b of await does.all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(36)
+    await panel(p).getByRole('button', { name: /^shop / }).tap()
+    const it = row(p, 'shop-web')
+    await it.scrollIntoViewIfNeeded()
+    const box = (await it.boundingBox())!
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    // Nothing is wider than the sheet.
+    expect(await panel(p).locator('.services-list').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    const touch = await p.context().newCDPSession(p)
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 120, y: box.y + 20 }] })
+    const sheet = p.locator('.sheet-layer .sheet-item')
+    await sheet.first().waitFor()
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    expect((await sheet.allInnerTexts()).map((t) => t.trim())).toEqual(['Restart', 'Ask agent', 'Stop'])
+    await sheet.filter({ hasText: 'Stop' }).tap()
+    await p.locator('.sheet-layer .sheet-head', { hasText: 'Stop shop-web?' }).waitFor()
+    expect(asked).toEqual([])
+    await p.goBack()
+    await p.locator('.sheet-layer').waitFor({ state: 'detached' })
+    // The message to the agent stands whole in the phone's width, however long the thread's name.
+    await does.filter({ hasText: 'Ask agent' }).tap()
+    const card = p.locator('.ask-sheet')
+    await card.getByRole('button', { name: 'Send' }).waitFor()
+    expect(await card.evaluate((el) => [...el.querySelectorAll('button, textarea')].filter((x) => x.getBoundingClientRect().right > el.getBoundingClientRect().right - 8).length)).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const theme of ['vocorum', 'dark', 'light'] as const) for (const size of ['desktop', 'phone'] as const)
+  test.skipIf(!stills)(`stills: Services, ${size}, ${theme}`, async () => {
+    const { p } = await open({ size, theme })
+    const press = (l: ReturnType<Page['locator']>) => (size === 'phone' ? l.tap() : l.click())
+    try {
+      await still(p, `services-list-${size}-${theme}`)
+      await press(panel(p).getByRole('button', { name: /^shop / }))
+      const it = row(p, 'shop-api')
+      await it.scrollIntoViewIfNeeded()
+      if (size === 'desktop') {
+        const b = (await it.boundingBox())!, at = { x: b.x + 200, y: b.y + 17 }
+        await p.mouse.move(at.x, at.y)
+        await still(p, `services-hover-${size}-${theme}`, undefined, { pointer: at })
+      } else await still(p, `services-open-${size}-${theme}`)
+      await press(it.locator('.service-row'))
+      await press(panel(p).locator('.service-actions').getByRole('button', { name: 'Restart' }))
+      await p.locator('.sheet-layer .sheet-item').first().waitFor()
+      await still(p, `services-question-${size}-${theme}`)
+      await press(p.locator('.sheet-layer').getByRole('menuitem', { name: 'Restart' }))
+      await panel(p).locator('.service-outcome').waitFor()
+      await still(p, `services-one-${size}-${theme}`)
+      await press(panel(p).getByRole('button', { name: 'All services' }))
+      await press(broken(p, 'price-feed').getByRole('button', { name: 'Ask agent' }))
+      await p.getByRole('dialog', { name: 'Ask an agent' }).waitFor()
+      await still(p, `services-ask-${size}-${theme}`)
+    } finally { await p.context().close() }
+  }, 60_000)

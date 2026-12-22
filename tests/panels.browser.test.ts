@@ -510,12 +510,12 @@ test.skipIf(!ready)('services: Machines flags a failure, the panel groups units,
     await visit(page, `${origin}/#/overview`)
     await page.locator('.machines-button .count-badge').waitFor()
     await openDashboardTab(page, 'Services')
-    await panel.locator('.panel-section', { hasText: 'Needs attention' }).waitFor()
+    await panel.locator('.service-broken', { hasText: 'crashy' }).waitFor()
     await expect(panel.locator('.service-row').allTextContents()).resolves.toEqual([expect.stringContaining('crashy'), expect.stringContaining('web-api'), expect.stringContaining('nightly')])
     await expect(panel.getByText('dbus').count()).resolves.toBe(0)
     await page.screenshot({ path: path.join(shots, 'services-panel.png') })
     await panel.locator('.service-row', { hasText: 'web-api' }).click()
-    await panel.getByText('4100').waitFor()
+    await panel.locator('.service-detail .service-facts').waitFor()
     await expect.poll(() => panel.locator('.linked-row', { hasText: 'Fix footer on short turns' }).count(), { timeout: 10_000 }).toBe(1)
     // The older answer, once it has landed and been drawn, leaves it there.
     await late
@@ -527,7 +527,7 @@ test.skipIf(!ready)('services: Machines flags a failure, the panel groups units,
     await page.unroute(list)
     await hub.sessions.services.start()
   }
-  await panel.getByRole('button', { name: 'Restart' }).click()
+  await panel.getByRole('button', { name: 'Restart', exact: true }).click()
   await page.locator('.sheet').getByRole('menuitem', { name: 'Restart' }).click()
   await panel.locator('.history li', { hasText: 'Restart requested' }).waitFor()
   await panel.locator('.history li', { hasText: 'Restarted' }).waitFor()

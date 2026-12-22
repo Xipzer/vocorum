@@ -31,7 +31,7 @@ async function open(size: 'desktop' | 'phone' = 'desktop', storage: Record<strin
   return p
 }
 const panel = (p: Page) => p.locator('.machines-panel')
-const names = (p: Page) => panel(p).locator('.service-row .result-name, .service-row strong').allInnerTexts()
+const names = (p: Page) => panel(p).locator('.service-row .service-line > b').allInnerTexts()
 const rows = (p: Page) => panel(p).locator('.service-row').count()
 const tab = (p: Page, name: string) => panel(p).getByRole('tab', { name })
 

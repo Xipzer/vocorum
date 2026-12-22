@@ -1,7 +1,27 @@
-# Services: who set one up
+# Services
 
-The hub owner's Services drawer lists the user services (`systemctl --user` units) on the hub's
-machine. With a thread open it offers **This thread**; on a page that belongs to an agent (a
+The hub owner's Services list has the user services (`systemctl --user` units) on the hub's machine
+that agents started. Source: `src/services.ts` (hub), `web/src/Services.tsx` (app).
+
+- What is broken stands first, with the reason of its last failed run and what can be done beside
+  it: Restart or Run now, and **Ask agent**, a filled-in message to the thread that looks after it.
+- The rest is folded by project (the project of the newest thread that worked on it), with the
+  memory each holds. With twelve or fewer services the projects start open.
+- A search finds a service by its name, description, project or agent; `failed`, `scheduled` and
+  `stopped` are counts and filters in one.
+- A row's actions come with the pointer or the keyboard, or by holding it on a phone. An action asks
+  first; the service's page then says what it did, by systemd's own times.
+- **Clear** (`systemctl --user reset-failed`) takes the mark off a unit that failed. It is refused for
+  any other, and it starts and stops nothing.
+
+`GET /client/services` gives `project` and `memory` with each service and `host` (the machine's name
+and its memory); `GET /client/services/<unit>/events` gives its history and what it takes now
+(`usage`: memory, and processor time as a share of one core). Memory moves with every look: a service
+is sent to open apps again for it only once it is a tenth, and 16 MB, off what they have.
+
+## Who set one up
+
+ With a thread open it offers **This thread**; on a page that belongs to an agent (a
 machine's direct messages, or an edition's page that names its agent) it offers **This agent**,
 when that agent owns at least one service. Source: `src/services.ts`.
 

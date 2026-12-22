@@ -84,6 +84,8 @@
 .db-card + .db-list-head { margin-top: 20px; }
 .db-card { list-style: none; margin: 0; padding: 0; background: var(--dashboard-card, var(--group)); border: 1px solid var(--line-raised); border-radius: var(--r-group); overflow: hidden; }
 .db-card > * + * { box-shadow: inset 0 1px 0 var(--line-raised); }
+/* In a card a row has no corners of its own: they would bend the line between two rows. */
+.db-card .hold-row[data-hold] { border-radius: 0; }
 /* A machine by its picture; a little over each other where there are several. */
 .db-face { display: block; flex: none; width: 18px; height: 18px; border-radius: 50%; }
 .db-face .avatar.inline { display: grid; width: 100%; height: 100%; border-radius: 50%; font-size: 10px; }

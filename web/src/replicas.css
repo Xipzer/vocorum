@@ -14,6 +14,8 @@
 .sheet.ask-sheet { padding: 16px; }
 .sheet-layer:not(.phone) .sheet.ask-sheet { width: 442px; max-width: calc(100vw - 16px); }
 .sheet-layer.phone .sheet.ask-sheet { padding-top: 0; }
+/* Beside its button the card has no grab to tap: Cancel and Escape put it away. */
+.sheet-layer:not(.phone) .ask-sheet .drawer-close { display: none; }
 .ask-title { margin-bottom: 12px; font: 600 16px/20px var(--font); color: var(--text-strong); }
 .ask-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .ask-form .ask-title { margin-bottom: 4px; }

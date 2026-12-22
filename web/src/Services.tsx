@@ -1,0 +1,574 @@
+// Services on the hub's machine that agents started. What is broken comes first, with why and what to do beside it;
+// then the web apps agents launched; then the rest, folded by the project whose thread looks after each.
+// With a thread open there are two tabs, This thread and All. The one chosen is kept on this device: with "This thread",
+// each thread opened shows its own, and a page with no thread shows them all until a thread is open again.
+
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { api, type Service, type ServiceEvent, type ServiceOutcome, type ServiceVerb } from './api.ts'
+import { AskButton, useAskAgent, type Ask } from './AskAgent.tsx'
+import { openSiteInWorkspace } from './board-route.ts'
+import { HoldRow, type RowAction } from './HoldRow.tsx'
+import { Icon } from './icons.tsx'
+import { liveRows } from './live-rows.ts'
+import { Empty, Panel, PanelTabs, since } from './Panels.tsx'
+import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { store, useMachineName, useStore } from './store.ts'
+import { clock, clockSeconds, dateTime, plain } from './text.ts'
+import { whileSeen } from './while-seen.ts'
+import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
+
+const SERVICE_LABEL: Record<Service['status'], string> = { running: 'Running', waiting: 'Waiting', stopped: 'Stopped', failed: 'Failed', restarting: 'Crash loop', starting: 'Starting' }
+const SERVICE_DOT: Record<Service['status'], string> = { running: 'ok', waiting: 'idle', stopped: 'idle', failed: 'failed', restarting: 'failed', starting: 'busy' }
+const short = (unit: string) => unit.replace(/\.(service|timer)$/, '')
+const broken = (status: Service['status']) => status === 'failed' || status === 'restarting'
+const room = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`
+const wholeGb = (bytes: number) => `${Math.round(bytes / 1e9)} GB`
+
+function until(iso: string | null): string {
+  if (!iso) return ''
+  const s = (Date.parse(iso) - Date.now()) / 1000
+  if (s < 60) return 'next in <1m'
+  if (s < 3600) return `next in ${Math.round(s / 60)}m`
+  return `next ${clock(iso)}`
+}
+
+function ago(iso: string): string {
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000)
+  if (s < 60) return 'just now'
+  const [n, word] = s < 3600 ? [Math.round(s / 60), 'min'] : s < 86_400 ? [Math.round(s / 3600), 'hour'] : [Math.round(s / 86_400), 'day']
+  return `${n} ${word}${n === 1 || word === 'min' ? '' : 's'} ago`
+}
+
+/** How long, in one unit: "4 days". */
+function lasted(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000))
+  const [n, word] = s < 60 ? [s, 'second'] : s < 3600 ? [Math.round(s / 60), 'minute'] : s < 86_400 ? [Math.round(s / 3600), 'hour'] : [Math.round(s / 86_400), 'day']
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+
+// A scheduled job in one line: how often, and how its last run went ("Runs every 2 hours · last
+// run failed 24 min ago: <why>"). An older hub sends neither the schedule nor the run, so the
+// job's own state stands in for the last run then, without a reason.
+function scheduleLine(timer: Service, job: Service | undefined) {
+  const head = timer.status === 'stopped' ? 'Schedule paused' : timer.schedule ? `Runs ${timer.schedule}` : 'Runs on a schedule'
+  if (job?.status === 'running' || job?.status === 'starting') return { tone: 'ok', text: `${head} · running now` }
+  const last = job?.lastRun ?? (job && job.since && (job.status === 'failed' || job.status === 'waiting' || job.status === 'stopped') ? { at: job.since, ok: job.status !== 'failed', error: null } : null)
+  if (!last) return { tone: timer.status === 'stopped' ? 'warn' : 'ok', text: `${head} · has not run yet` }
+  const tail = last.ok ? `last run passed ${ago(last.at)}` : `last run failed ${ago(last.at)}${last.error ? `: ${last.error}` : ''}`
+  return { tone: !last.ok ? 'bad' : timer.status === 'stopped' ? 'warn' : 'ok', text: `${head} · ${tail}` }
+}
+
+// Version changes come several to a run (each step of a sync moves the checkout): those of one
+// unit within half an hour of each other read as one row, "4 new versions · a → e".
+type HistoryRow = ServiceEvent & { count: number }
+function historyRows(events: ServiceEvent[]): HistoryRow[] {
+  const rows: HistoryRow[] = []
+  for (const e of events) {
+    const last = rows.at(-1)
+    if (last && e.kind === 'version' && last.kind === 'version' && last.unit === e.unit && last.at - e.at < 30 * 60_000) {
+      const from = e.detail?.split(' → ')[0], to = last.detail?.split(' → ').at(-1)
+      rows[rows.length - 1] = { ...last, count: last.count + 1, detail: from && to ? `${from} → ${to}` : last.detail }
+    } else rows.push({ ...e, count: 1 })
+  }
+  return rows
+}
+
+// A timer and the service it runs read as one scheduled job.
+function scheduled(timer: Service, all: Service[]): Service['status'] {
+  const job = all.find((s) => s.unit === timer.runs)
+  if (job && (job.status === 'failed' || job.status === 'restarting')) return job.status
+  if (job?.status === 'running' || job?.status === 'starting') return 'running'
+  return timer.status
+}
+
+// ---- what can be done with one ----
+
+// A service made for one run (systemd-run) that failed: there is nothing to start again, only its mark to take away.
+const oneOff = (s: Service) => s.transient && s.kind === 'service' && !s.timer
+const jobOf = (s: Service, all: readonly Service[]) => (s.runs ? all.find((x) => x.unit === s.runs) : undefined)
+const reasonOf = (s: Service, all: readonly Service[]) => (jobOf(s, all) ?? s).lastRun?.error ?? null
+
+/** What an action asks before it runs. A timer's own words: Run now starts its job once, Pause and Resume stop and start the timer. */
+function question(s: Service, verb: ServiceVerb, job: boolean): { title: string; label: string; subtitle: string; icon: 'pause' | 'stop' | 'play' | 'retry' | 'clear'; red: boolean } {
+  const name = short(s.unit)
+  if (s.kind === 'timer') return job
+    ? { title: `Run ${name} now?`, label: 'Run now', subtitle: 'Runs it once, now. The schedule stays as it is.', icon: 'play', red: false }
+    : verb === 'stop'
+      ? { title: `Pause the schedule of ${name}?`, label: 'Pause schedule', subtitle: 'It does not run again until you resume it. A run in progress finishes.', icon: 'pause', red: false }
+      : { title: `Resume the schedule of ${name}?`, label: 'Resume schedule', subtitle: 'It runs on its schedule again.', icon: 'play', red: false }
+  if (verb === 'clear') return { title: `Clear ${name}?`, label: 'Clear', subtitle: 'Takes its failure off this list. Nothing is started or stopped.', icon: 'clear', red: false }
+  const up = s.status === 'running' && s.since ? `Up for ${lasted(Date.now() - Date.parse(s.since))}.` : s.status === 'restarting' ? 'It keeps crashing.' : ''
+  const hub = s.unit === 'vocorum.service' && verb !== 'start' ? 'This is the hub itself: the app reconnects when it is back.' : ''
+  const label = verb === 'start' ? 'Start' : verb === 'stop' ? 'Stop' : 'Restart'
+  return { title: `${label} ${name}?`, label, subtitle: [up, hub].filter(Boolean).join(' ') || 'On the hub’s machine.', icon: verb === 'stop' ? 'stop' : verb === 'start' ? 'play' : 'retry', red: verb === 'stop' }
+}
+type Doing = { verb: ServiceVerb; target: string }
+function doings(s: Service, all: readonly Service[], clears: boolean): Array<Doing & { label: string; name: string; icon: 'pause' | 'stop' | 'play' | 'retry' | 'clear'; disabled?: boolean }> {
+  const make = (verb: ServiceVerb, target = s.unit) => {
+    const q = question(s, verb, target !== s.unit)
+    return { verb, target, label: q.label, name: `${q.label}: ${short(s.unit)}`, icon: q.icon }
+  }
+  if (s.kind === 'timer') {
+    const job = jobOf(s, all), runs = job?.status === 'running' || job?.status === 'starting'
+    return [...(job ? [{ ...make('start', job.unit), ...(runs && { label: 'Running', disabled: true }) }] : []), make(s.status === 'stopped' ? 'start' : 'stop')]
+  }
+  if (s.status === 'failed' && oneOff(s)) return clears ? [make('clear')] : []
+  if (['running', 'starting', 'restarting', 'waiting'].includes(s.status)) return [make('restart'), make('stop')]
+  return [make('start'), ...(s.status === 'failed' && clears ? [make('clear')] : [])]
+}
+
+/** The words an agent is asked with: what is wrong, since when, and where its log is. */
+function askOf(s: Service, all: readonly Service[], status: Service['status']): Ask {
+  const job = jobOf(s, all), name = short(s.unit), why = reasonOf(s, all), at = (job ?? s).lastRun?.at ?? (job ?? s).since
+  const cause = why ? `: \u201c${why}\u201d` : ''
+  return {
+    threads: s.threads.length ? s.threads : (job?.threads ?? []),
+    text: status === 'restarting' ? `${name} keeps crashing${s.restarts > 1 ? `, ${s.restarts} times so far` : ''}${cause}. Find the cause and fix it, then check that it stays up.`
+      : status === 'failed' ? `${name} failed${at ? ` ${dateTime(at)}` : ''}${cause}. Find the cause and fix it${oneOff(s) ? '' : ', then run it again'}.`
+        : `About ${name}: `,
+    read: `Its log: journalctl --user -u ${job?.unit ?? s.unit} -n 200`,
+  }
+}
+
+// A web app an agent launched: its state, where it is, and a click shows it in its thread's Workspace.
+function SiteRow({ site }: { site: LaunchedSite }) {
+  const state = site.site.status === 'running' ? 'Running' : site.site.status === 'stopped' ? 'Stopped' : 'Not checked'
+  return (
+    <button className="result service-row" onClick={() => openSiteInWorkspace(site.thread, site.id)}>
+      <span className="link-title">
+        <i className={`st ${site.site.status === 'running' ? 'ok' : 'idle'}`} role="img" aria-label={state} />
+        <b>{site.title}</b>
+        <span className="service-meta num">{state.toLowerCase()} · port {site.site.port}</span>
+      </span>
+      <span className="result-where">{[site.thread_name, site.machine].filter(Boolean).join(' · ')}</span>
+    </button>
+  )
+}
+
+const SERVICES_TAB = 'servicesTab'
+type ServicesTab = 'thread' | 'all'
+export const servicesTab = (): ServicesTab => (localStorage.getItem(SERVICES_TAB) === 'thread' ? 'thread' : 'all')
+export const chooseServicesTab = (tab: ServicesTab) => localStorage.setItem(SERVICES_TAB, tab)
+
+// What the open view narrows Services to: the thread open, or the agent (by machine) a page belongs
+// to (a machine's direct messages, an agent's own page).
+export type ServicesScope = { thread: string } | { agent: string }
+const inScope = (scope: ServicesScope, s: Service) => ('thread' in scope ? s.threads.includes(scope.thread) : Boolean(s.agents?.some((a) => a.toLowerCase() === scope.agent.toLowerCase())))
+
+// The facts behind the question and its two histories. A sibling's update
+// or a timer's next tick leaves the current question alone.
+function serviceTarget(all: Service[] | null, unit: string | null, scope?: ServicesScope) {
+  if (!all || !unit) return Boolean(all)
+  const row = all.find(s => s.unit === unit && (!scope || inScope(scope, s)))
+  const job = row?.runs ? all.find(s => s.unit === row.runs) : undefined
+  return JSON.stringify([unit, row?.kind, row?.status, row?.since, row?.runs,
+    job?.unit, job?.status, job?.since, job?.lastRun?.at])
+}
+
+// A question asked from the list. It is about the service as it was: once that changed, it goes and does nothing.
+function useQuestion(all: Service[] | null, act: (s: Service, d: Doing) => void) {
+  const [asked, setAsked] = useState<{ service: Service; doing: Doing; at: SheetAt; facts: string | boolean } | null>(null)
+  const stands = asked && serviceTarget(all, asked.service.unit) === asked.facts ? asked : null
+  useEffect(() => { if (asked && !stands) setAsked(null) }, [asked, stands])
+  const q = stands && question(stands.service, stands.doing.verb, stands.doing.target !== stands.service.unit)
+  return {
+    ask: (service: Service, doing: Doing, from: Element) => setAsked({ service, doing, at: below(from), facts: serviceTarget(all, service.unit) }),
+    sheet: stands && q && <Sheet onClose={() => setAsked(null)} spec={{ at: stands.at, title: q.title, subtitle: q.subtitle, confirm: true, groups: [[{ label: q.label, icon: q.icon, red: q.red, costly: true,
+      run: () => { if (serviceTarget(store.data.services, stands.service.unit) === stands.facts) act(stands.service, stands.doing) } }]] }} />,
+  }
+}
+
+// ---- the list ----
+type Tools = { all: readonly Service[]; clears: boolean; open: (unit: string) => void; ask: (s: Service, d: Doing, from: Element) => void; agent: (s: Service, from: Element) => void }
+
+function whenOf(s: Service, status: Service['status'], all: readonly Service[]): string {
+  if (status === 'restarting') return s.restarts > 1 ? `crashed ${s.restarts} times` : 'keeps crashing'
+  if (status === 'failed') {
+    const at = (jobOf(s, all) ?? s).lastRun?.at ?? (jobOf(s, all) ?? s).since
+    return `${oneOff(s) ? 'one-off, ' : ''}failed${at ? ` ${ago(at)}` : ''}`
+  }
+  if (s.kind === 'timer') return status === 'stopped' ? 'paused' : status === 'running' ? 'running now' : until(s.next)
+  return status === 'running' ? since(s.since) : SERVICE_LABEL[status].toLowerCase()
+}
+
+/** One that is broken: its reason, and what can be done in sight. */
+function BrokenService({ service: s, status, tools }: { service: Service; status: Service['status']; tools: Tools }) {
+  const why = reasonOf(s, tools.all)
+  const [first] = doings(s, tools.all, tools.clears)
+  return (
+    <div className="service-broken" data-only={oneOff(s) || undefined}>
+      <button type="button" className="service-row" onClick={() => tools.open(s.unit)}>
+        <span className="service-line"><i className="st failed" role="img" aria-label={SERVICE_LABEL[status]} /><b>{short(s.unit)}</b><span className="service-meta num">{whenOf(s, status, tools.all)}</span></span>
+        {(why ?? s.description) && <span className={why ? 'service-why' : 'service-about'}>{why ?? s.description}</span>}
+      </button>
+      <span className="service-does" data-row-action="">
+        {first && (oneOff(s)
+          ? <button type="button" className="button small" onClick={(e) => tools.ask(s, first, e.currentTarget)}>{first.label}</button>
+          : <button type="button" className="button small service-do" disabled={first.disabled} aria-label={first.name} title={first.label} onClick={(e) => tools.ask(s, first, e.currentTarget)}><Icon name={first.icon} size={18} /><span>{first.label}</span></button>)}
+        {!(oneOff(s) && first) && <AskButton onAsk={(from) => tools.agent(s, from)} />}
+      </span>
+    </div>
+  )
+}
+
+function ServiceRow({ service: s, status, tools }: { service: Service; status: Service['status']; tools: Tools }) {
+  const memory = (jobOf(s, tools.all) ?? s).memory
+  const actions: RowAction[] = [
+    ...doings(s, tools.all, tools.clears).map((d): RowAction => ({ id: `${d.verb}:${d.target}`, label: d.label, name: d.name, icon: d.icon, disabled: d.disabled, tone: d.icon === 'stop' ? 'destructive' : 'neutral', costly: true, run: (row) => tools.ask(s, d, row) })),
+    { id: 'ask', label: 'Ask agent', name: `Ask agent about ${short(s.unit)}`, icon: 'robot', run: (row) => tools.agent(s, row) },
+  ]
+  return (
+    <HoldRow className="service-hold" label={short(s.unit)} actions={actions}>
+      <button type="button" className="service-row" onClick={() => tools.open(s.unit)}>
+        <span className="service-line">
+          <i className={`st ${SERVICE_DOT[status]}`} role="img" aria-label={SERVICE_LABEL[status]} />
+          <b>{short(s.unit)}</b>
+          <span className="service-meta num">{whenOf(s, status, tools.all)}</span>
+          <span className="service-about">{s.description}</span>
+          {memory ? <span className="service-memory num">{room(memory)}</span> : null}
+        </span>
+      </button>
+    </HoldRow>
+  )
+}
+
+const OPENED = 'servicesProjects'
+const kept = (): Record<string, boolean> => { try { return JSON.parse(localStorage.getItem(OPENED) ?? '{}') as Record<string, boolean> } catch { return {} } }
+// Few enough to read at a glance: the projects stand open.
+const FEW = 12
+const REST = 'Other'
+const FILTERS = ['failed', 'scheduled', 'stopped'] as const
+type Filter = (typeof FILTERS)[number]
+
+export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void; onOpen: (id: string) => void; scope?: ServicesScope }) {
+  const [tab, setTab] = useState(servicesTab)
+  const pick = (next: ServicesTab) => { chooseServicesTab(next); setTab(next) }
+  const all = useStore((d) => d.services)
+  const host = useStore((d) => d.servicesHost)
+  const threadNames = useStore((d) => d.state?.threads)
+  const machineName = useMachineName()
+  // An agent's page offers its own only when that agent owns one; a thread always does.
+  const offered = scope && ('thread' in scope || Boolean(all?.some((s) => inScope(scope, s)))) ? scope : undefined
+  const narrowed = offered && tab === 'thread' ? offered : undefined
+  const services = narrowed && all ? all.filter((s) => inScope(narrowed, s) || all.some((t) => inScope(narrowed, t) && t.runs === s.unit)) : all
+  const threadId = narrowed && 'thread' in narrowed ? narrowed.thread : undefined
+  const [unit, setUnit] = useState<string | null>(null)
+  // Back from one service, the list stands where he left it.
+  const listBox = useRef<HTMLDivElement>(null), left = useRef(0)
+  useLayoutEffect(() => { if (!unit && listBox.current) listBox.current.scrollTop = left.current }, [unit])
+  const open = (next: string) => { left.current = listBox.current?.scrollTop ?? 0; setUnit(next) }
+  const [target, setTarget] = useState(() => new AbortController())
+  useLayoutEffect(() => {
+    const before = serviceTarget(all, unit, narrowed)
+    const check = () => {
+      const next = store.data.services
+      if (before === serviceTarget(next, unit, narrowed) || target.signal.aborted) return
+      target.abort()
+      if (!next) setUnit(null)
+      setTarget(new AbortController())
+    }
+    const off = store.onServices(check)
+    check()
+    return off
+  }, [all, unit, narrowed, target])
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<Filter | null>(null)
+  const [opened, setOpened] = useState(kept)
+  const [error, setError] = useState<string | null>(null)
+  // What the last action from here did, shown on that service's page.
+  const [outcome, setOutcome] = useState<{ unit: string; did: ServiceOutcome } | null>(null)
+  useEffect(() => {
+    store.loadServices().then(() => setError(null), (e: Error) => setError(e.message))
+  }, [])
+  const allSites = useLaunchedSites()
+  const sites = allSites && (threadId ? allSites.filter((x) => x.thread === threadId) : narrowed ? [] : allSites)
+  const asking = useAskAgent()
+  // An action from the list opens that service, where what came of it is said. A cleared one-off is gone: the list is where that shows.
+  const question = useQuestion(all, (s, d) => {
+    if (d.verb !== 'clear') open(s.unit)
+    setOutcome(null)
+    store.controlService(d.target, d.verb).then((did) => { if (did) setOutcome({ unit: s.unit, did }) }, (e: unknown) => store.fail(e))
+  })
+  const status = (s: Service) => (s.kind === 'timer' ? scheduled(s, services ?? []) : s.status)
+  const list = useMemo(() => (services ?? []).filter((s) => !s.timer), [services])
+  const selected = unit ? services?.find((s) => s.unit === unit) : undefined
+  if (unit && services) return <ServiceDetail unit={unit} signal={target.signal} service={selected} all={services} clears={Boolean(host)} outcome={outcome?.unit === unit ? outcome.did : null} onOutcome={(did) => setOutcome(did && { unit, did })} onBack={() => setUnit(null)} onClose={onClose} onOpen={onOpen} />
+
+  const tools: Tools = { all: services ?? [], clears: Boolean(host), open, ask: question.ask, agent: (s, from) => asking.ask(askOf(s, services ?? [], status(s)), from) }
+  const attention = list.filter((s) => broken(status(s)))
+  const rest = list.filter((s) => !broken(status(s)))
+  const is: Record<Filter, (s: Service) => boolean> = { failed: (s) => broken(status(s)), scheduled: (s) => s.kind === 'timer' && status(s) !== 'stopped', stopped: (s) => status(s) === 'stopped' }
+  const counts = { failed: attention.length, scheduled: list.filter(is.scheduled).length, stopped: list.filter(is.stopped).length }
+  const chosen = filter && counts[filter] ? filter : null
+  const words = query.trim().toLowerCase()
+  const matches = (s: Service) => !words || [short(s.unit), s.description, s.project, ...s.threads.map((id) => threadNames?.find((t) => t.id === id)?.name)].some((t) => t?.toLowerCase().includes(words))
+  const flat = words || chosen ? list.filter((s) => matches(s) && (!chosen || is[chosen](s))) : null
+  const order = (a: Service, b: Service) => Number(status(a) === 'stopped') - Number(status(b) === 'stopped') || Number(a.kind === 'timer') - Number(b.kind === 'timer')
+  const held = (items: Service[]) => items.reduce((sum, s) => sum + ((jobOf(s, services ?? []) ?? s).memory ?? 0), 0)
+  const projects = new Map<string, Service[]>()
+  for (const s of rest) { const name = s.project ?? jobOf(s, services ?? [])?.project ?? REST; projects.set(name, [...(projects.get(name) ?? []), s]) }
+  const groups = [...projects].map(([name, items]) => ({ name, items: items.sort(order), memory: held(items) }))
+    .sort((a, b) => Number(a.name === REST) - Number(b.name === REST) || b.memory - a.memory || b.items.length - a.items.length || a.name.localeCompare(b.name))
+  const folded = !narrowed && groups.length > 1
+  const fold = (name: string, now: boolean) => { const next = { ...kept(), [name]: !now }; localStorage.setItem(OPENED, JSON.stringify(next)); setOpened(next) }
+  const total = held(list)
+  const healthy = services?.filter((s) => s.status === 'running' || s.status === 'waiting').length ?? 0
+  const failing = services?.filter((s) => broken(s.status)).length ?? 0
+  const rows = (items: Service[]) => items.map((s) => <ServiceRow key={s.unit} service={s} status={status(s)} tools={tools} />)
+  const card = (items: Service[]) => (
+    <>
+      {items.filter((s) => broken(status(s))).map((s) => <BrokenService key={s.unit} service={s} status={status(s)} tools={tools} />)}
+      {items.some((s) => !broken(status(s))) && <div className="db-card">{rows(items.filter((s) => !broken(status(s))).sort(order))}</div>}
+    </>
+  )
+  return (
+    <Panel title="Services" icon="server" count={list.filter((s) => s.kind === 'service' && s.status === 'running').length} onClose={onClose}>
+      {offered && (
+        <div className="panel-meta services-tabs">
+          <PanelTabs label="Services" value={tab} onChange={pick} tabs={[{ id: 'thread', label: 'thread' in offered ? 'This thread' : 'This agent' }, { id: 'all', label: 'All' }]} />
+        </div>
+      )}
+      <div ref={listBox} className="panel-body services-list" {...liveRows}>
+        {error && <div className="error panel-pad">{error}</div>}
+        {list.length > 0 && (
+          <div className="service-find">
+            <label className="service-search"><Icon name="search" size={18} /><input value={query} placeholder="Find a service" aria-label="Find a service" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} /></label>
+            <div className="service-counts" role="group" aria-label={`Services: ${[failing && `${failing} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ') || 'none running'}`}>
+              {FILTERS.filter((f) => counts[f] > 0).map((f) => (
+                <button type="button" key={f} className={`service-filter ${f}`} aria-pressed={chosen === f} onClick={() => setFilter(chosen === f ? null : f)}><b className="num">{counts[f]}</b> {f}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {flat ? (flat.length ? card(flat) : <Empty icon="search" title="No service matches" />) : (
+          <>
+            {attention.map((s) => <BrokenService key={s.unit} service={s} status={status(s)} tools={tools} />)}
+            {sites && sites.length > 0 && (
+              <>
+                <h3 className="db-list-head service-head">Sites <span className="num">{sites.length}</span></h3>
+                <div className="db-card">{sites.map((x) => <SiteRow key={`${x.thread}:${x.id}`} site={x} />)}</div>
+              </>
+            )}
+            {services?.length === 0 && !sites?.length && (
+              <Empty icon="server" title="No services">{threadId ? 'Services this agent runs show here.' : 'User services on this machine show here.'}</Empty>
+            )}
+            {rest.length > 0 && (
+              <>
+                <h3 className="db-list-head service-head">
+                  {host?.machine ? `On ${machineName(host.machine)}` : 'Running and scheduled'} <span className="num">{rest.length}</span>
+                  {total > 0 && <span className="db-list-says num">{host ? `${room(total)} of ${wholeGb(host.memory)}` : room(total)}</span>}
+                </h3>
+                <div className="db-card">
+                  {!folded ? rows(rest.sort(order)) : groups.map(({ name, items, memory }) => {
+                    const shown = opened[name] ?? list.length <= FEW
+                    return (
+                      <Fragment key={name}>
+                        <button type="button" className="service-project" aria-expanded={shown} onClick={() => fold(name, shown)}>
+                          <Icon name="chevron" size={16} /><b>{name}</b><span className="num">{items.length}</span>{memory > 0 && <span className="service-memory num">{room(memory)}</span>}
+                        </button>
+                        {shown && <div className="service-project-rows">{rows(items)}</div>}
+                      </Fragment>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </div>
+      {question.sheet}
+      {asking.card}
+    </Panel>
+  )
+}
+
+// ---- one service ----
+// What an older hub put after "Failed": systemd's own word for it, the same thing said twice.
+const SYSTEMD_RESULT = /^(?:failed|exit-code|signal|core-dump|timeout|watchdog|resources|start-limit-hit|dead)$/
+const EVENT_TEXT: Record<string, string> = { started: 'Started', stopped: 'Stopped', failed: 'Failed', crashed: 'Crashed', restarted: 'Restarted', version: 'New version', appeared: 'First seen', removed: 'Removed', 'unit file changed': 'Unit file changed', 'start requested': 'Start requested', 'stop requested': 'Stop requested', 'restart requested': 'Restart requested', 'clear requested': 'Failure cleared' }
+
+const WEEK = 7 * 86_400_000
+
+/** What the action he took did, and, as the service goes on, whether it lasted. */
+function Outcome({ did, service, job }: { did: ServiceOutcome; service: Service; job?: Service }) {
+  const of = did.unit === job?.unit ? job : service
+  const at = (iso: string) => clockSeconds(iso)
+  const run = of === job, ended = run && job?.lastRun && Date.parse(job.lastRun.at) >= did.at - 1000 ? job.lastRun : null
+  const bad = ended ? !ended.ok : (did.verb === 'start' || did.verb === 'restart') && broken(of.status)
+  const title = did.verb === 'clear' ? 'Failure cleared.'
+    : ended ? (ended.ok ? 'It ran and passed.' : 'It ran and failed.')
+      : run ? (did.verb === 'start' ? 'It is running now.' : 'Done.')
+        : service.kind === 'timer' ? (did.verb === 'stop' ? 'Schedule paused.' : 'Schedule resumed.')
+          : did.verb === 'stop' ? 'Stopped.' : `${did.verb === 'restart' ? 'Restarted' : 'Started'}${bad ? ', but it did not stay up.' : '.'}`
+  const times = service.kind === 'timer' ? '' : [
+    did.stopped && did.since ? `Stopped ${at(did.stopped)}, up again ${at(did.since)}.` : did.stopped ? `Stopped ${at(did.stopped)}.` : did.since ? `Up since ${at(did.since)}.` : '',
+    did.ran ? `It had run for ${lasted(did.ran)}.` : '',
+  ].filter(Boolean).join(' ')
+  const detail = ended && !ended.ok ? ended.error : times
+  return (
+    <div className={`service-outcome${bad ? ' bad' : ''}`} role="status">
+      <Icon name={bad ? 'warn' : 'check'} size={18} />
+      <span><b>{title}</b>{detail && <small>{detail}</small>}</span>
+    </div>
+  )
+}
+
+type DetailProps = { unit: string; signal: AbortSignal; service?: Service; all: Service[]; clears: boolean; outcome: ServiceOutcome | null; onOutcome: (did: ServiceOutcome | null) => void; onBack: () => void; onClose: () => void; onOpen: (id: string) => void }
+function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome, onBack, onClose, onOpen }: DetailProps) {
+  const [events, setEvents] = useState<ServiceEvent[] | null>(null)
+  const [cpu, setCpu] = useState<number | null>(null)
+  const [sheet, setSheet] = useState<(SheetSpec & { signal: AbortSignal }) | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const threads = useStore((d) => d.state?.threads)
+  const asking = useAskAgent()
+  const job = service && jobOf(service, all)
+  const [refresh, setRefresh] = useState(0)
+  useLayoutEffect(() => {
+    setSheet(null)
+    setEvents(null)
+    setBusy(false)
+    setError(null)
+  }, [unit, signal, service?.runs, job?.unit])
+  useEffect(() => {
+    if (signal.aborted) return
+    let live = true
+    Promise.all([api.serviceEvents(unit), job ? api.serviceEvents(job.unit) : Promise.resolve({ events: [] })]).then(
+      ([a, b]) => {
+        if (!live || signal.aborted) return
+        setEvents([...a.events, ...b.events].sort((x, y) => y.at - x.at))
+        setCpu(a.usage?.cpu ?? null)
+      },
+      (e: Error) => { if (live && !signal.aborted) setError(e.message) },
+    )
+    return () => { live = false }
+  }, [unit, signal, job?.unit, refresh])
+  // What it takes now, again every 15 s while it is looked at.
+  const runs = service?.kind === 'service' && service.status === 'running'
+  useEffect(() => {
+    if (!runs) return
+    let live = true, first = true
+    const off = whileSeen(() => {
+      if (first) return void (first = false)
+      api.serviceEvents(unit).then((a) => { if (live) setCpu(a.usage?.cpu ?? null) }, () => {})
+    }, 15_000)
+    return () => { live = false; off() }
+  }, [unit, runs])
+  const act = (doing: Doing, at: SheetAt) => {
+    if (!service) return
+    const q = question(service, doing.verb, doing.target !== unit)
+    setSheet({
+      at,
+      signal,
+      title: q.title,
+      confirm: true,
+      subtitle: q.subtitle,
+      groups: [
+        [
+          {
+            label: q.label,
+            icon: q.icon,
+            red: q.red,
+            // It acts on the hub's machine (the hub itself among its services): never under the keyboard as it opens.
+            costly: true,
+            run: () => {
+              if (signal.aborted) return
+              setBusy(true)
+              setError(null)
+              onOutcome(null)
+              store
+                .controlService(doing.target, doing.verb)
+                // A quick job can finish with the same status. Its request
+                // still belongs in History, even without another list event.
+                .then((did) => { onOutcome(did ?? null); if (!signal.aborted) setRefresh(n => n + 1) })
+                .catch((e: Error) => { if (!signal.aborted) setError(e.message) })
+                .finally(() => { if (!signal.aborted) setBusy(false) })
+            },
+          },
+        ],
+      ],
+    })
+  }
+  const status = service ? (service.kind === 'timer' ? scheduled(service, all) : service.status) : null
+  const up = status === 'running' && service?.kind === 'service' && service.since ? `up ${since(service.since)}` : status && service ? whenOf(service, status, all) : ''
+  const crashes = events?.filter((e) => (e.kind === 'crashed' || e.kind === 'failed') && Date.now() - e.at < WEEK).length ?? null
+  const version = service?.version ?? job?.version
+  const newest = events?.find((e) => e.kind === 'version')
+  const memory = (job ?? service)?.memory
+  const facts: Array<[string, ReactNode] | false | null | undefined> = !service ? [] : [
+    service.kind === 'timer' && ['Next run', service.status === 'stopped' ? 'paused' : service.next ? dateTime(service.next) : 'none'],
+    memory ? ['Memory', room(memory)] : null,
+    runs && cpu !== null && ['CPU', `${cpu > 0 && cpu < 0.01 ? '<1' : Math.round(cpu * 100)}%`],
+    crashes !== null && [service.kind === 'timer' ? 'Failed runs, 7 days' : 'Crashes, 7 days', crashes],
+    !!version && [newest ? `Version, ${since(new Date(newest.at).toISOString())} old` : 'Version', version],
+  ]
+  const boot = service && (service.transient ? 'One-off.' : service.enabled ? 'Starts with the machine.' : service.kind === 'service' && !service.timer ? 'Started by hand.' : '')
+  return (
+    <Panel
+      title={service ? <span className="service-title"><i className={`st ${SERVICE_DOT[status!]}`} role="img" aria-label={SERVICE_LABEL[status!]} /><b title={short(unit)}>{short(unit)}</b><span className="service-meta num">{up}</span></span> : short(unit)}
+      back={{ label: 'All services', run: onBack }}
+      onClose={onClose}
+    >
+      <div className="panel-body service-detail">
+        {!service ? (
+          <Empty icon="server" title="Service removed">Its history is below.</Empty>
+        ) : (
+          <>
+            {outcome && <Outcome did={outcome} service={service} job={job} />}
+            {service.kind === 'timer' && (
+              <div className="status-rows">
+                <div className={`status-row ${scheduleLine(service, job).tone}`}>
+                  <i />
+                  <span>{scheduleLine(service, job).text}</span>
+                </div>
+              </div>
+            )}
+            {service.description && <p className="service-desc">{service.description}</p>}
+            <div className="service-actions">
+              {doings(service, all, clears).map((d) => (
+                <button key={d.verb + d.target} type="button" className={`button${d.verb === 'start' ? ' success' : ''}`} disabled={busy || d.disabled} onClick={(e) => act(d, below(e.currentTarget, 'start'))}>
+                  <Icon name={d.icon} size={16} />{d.label}
+                </button>
+              ))}
+              <AskButton onAsk={(from) => asking.ask(askOf(service, all, status!), from)} />
+            </div>
+            {error && <div className="error">{error}</div>}
+            <dl className="service-facts num" data-count={facts.filter(Boolean).length}>
+              {facts.filter((f): f is [string, ReactNode] => Boolean(f)).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+            </dl>
+            {boot && <p className="service-boot">{boot}</p>}
+            {service.threads.length > 0 && service.threads.map((id, i) => {
+              const thread = threads?.find((t) => t.id === id)
+              return (
+                <Fragment key={id}>
+                  {i < 2 && <h3 className="db-list-head service-head">{i === 0 ? 'Agent' : 'Also worked on it'}</h3>}
+                  <button type="button" className="service-agent linked-row" onClick={() => onOpen(id)} title={i === 0 ? 'The agent that last started, restarted or changed this service' : undefined}>
+                    <Icon name="thread" size={16} />
+                    <span className="channel-name">{thread ? plain(thread.name ?? '') : 'A thread that is not in your list'}</span>
+                    <Icon name="chevron" size={14} />
+                  </button>
+                </Fragment>
+              )
+            })}
+          </>
+        )}
+        <h3 className="db-list-head service-head">History</h3>
+        {events?.length === 0 && <p className="panel-note">Nothing recorded yet.</p>}
+        {(events === null || events.length > 0) && <ol className="history">
+          {events && historyRows(events).map((e, i) => (
+            <li key={i} className={e.kind === 'failed' || e.kind === 'crashed' ? 'bad' : ''}>
+              <span className="num">{dateTime(e.at)}</span>
+              <span>
+                {e.count > 1 ? `${e.count} new versions` : (EVENT_TEXT[e.kind] ?? e.kind)}
+                {e.unit !== unit && e.unit !== service?.runs ? ` (${short(e.unit)})` : ''}
+                {e.kind === 'failed' ? (e.detail && !SYSTEMD_RESULT.test(e.detail) ? `: ${e.detail}` : null) : e.detail ? <span className="muted"> · {e.detail}</span> : null}
+              </span>
+            </li>
+          ))}
+        </ol>}
+      </div>
+      {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
+      {asking.card}
+    </Panel>
+  )
+}
