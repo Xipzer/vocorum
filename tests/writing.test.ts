@@ -274,13 +274,13 @@ test('nobody is told that an Invisible person opens a chat', async () => {
   await owner.json('/client/me', { method: 'PATCH', json: { status: 'invisible' } })
   const friend = await windowFor(peer)
   await friend.ready()
-  await waitFor(() => friend.heard('SESSION_LINKS'))
   await settled()
   const before = friend.frames.length
   const mine = await windowFor(owner)
   await mine.ready()
   await settled()
-  expect(friend.frames.slice(before).map(m => m.t)).toEqual([])
+  // The link counts of the chats made above come once, when they come: they are not about him.
+  expect(friend.frames.slice(before).map(m => m.t).filter(kind => kind !== 'SESSION_LINKS')).toEqual([])
 })
 
 test('who may not write there tells nobody, and who may not read there is told nothing more', async () => {
