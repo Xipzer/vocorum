@@ -20,15 +20,17 @@ const FAILED: Record<string, string> = {
   start: 'Your agent did not finish its first start.',
 }
 
-/** `machine`: what this computer already is on the hub. `unfinished`: a try is going on, or stopped. `under`: the line under a message sent before there was one. */
-export type Connecting = { line: string; machine: string | null; unfinished: boolean; under: string; bar: ReactNode; button: ReactNode; question: ReactNode }
+/** `mends`: this computer's own agent needs it (a try goes on or stopped, or it does not run). `under`: the line under a message sent before there was one. */
+export type Connecting = { line: string; mends: boolean; under: string; bar: ReactNode; button: ReactNode; question: ReactNode }
 
-/** No agent has worked on this hub yet: nothing is connected, or the first one never got as far as Home. */
-export const noAgentYet = (d: typeof store.data) => d.state?.hub_owner === true && (d.state.machines.length === 0 ||
-  (d.sessionsRead && d.state.features?.includes('machine-setup') === true && !d.state.general_agent && !d.machines.some((m) => m.online !== false)))
+// The hub says it (its computers.ts): nobody here takes "none is online" for it.
+const none = (d: typeof store.data) => d.state?.agent === undefined ? d.state?.hub_owner === true && d.state.machines.length === 0 : d.state.agent === 'none' || d.state.agent === 'setup'
+
+/** To the hub's owner: it never had an agent, or the first one is not there yet. */
+export const noAgentYet = (d: typeof store.data) => d.state?.hub_owner === true && none(d)
 
 /** Why nobody answers is said under a first message in this channel: to the owner anywhere, to others in Home, where the agent will be. */
-export const nobodyAnswers = (guildId?: string) => (d: typeof store.data) => noAgentYet(d) || (d.state?.no_agent === true && guildId === d.state.input_guild_id)
+export const nobodyAnswers = (guildId?: string) => (d: typeof store.data) => none(d) && (d.state?.hub_owner === true || guildId === d.state?.input_guild_id)
 
 /** The app can connect the hub's computer: its owner, on a hub that has it. */
 export const connectOffered = (d: typeof store.data) => d.state?.hub_owner === true && d.state.features?.includes('machine-setup') === true
@@ -45,7 +47,9 @@ export function useConnectComputer(): Connecting | null {
     const viewer = store.viewerGuard()
     return api.localMachine().then((next) => { if (viewer()) setLocal(next) }, () => {})
   }, [])
-  useEffect(() => { if (offered && online) void read() }, [offered, online, read])
+  // Read again when this computer's agent, or the hub's first one, comes or goes.
+  const change = useStore((d) => `${d.state?.agent} ${d.machines.find((m) => m.name === local?.machine)?.online}`)
+  useEffect(() => { if (offered && online) void read() }, [offered, online, change, read])
   useEffect(() => {
     if (!working || !online) return
     const timer = setInterval(() => { if (document.visibilityState === 'visible') void read() }, 2_000)
@@ -53,10 +57,10 @@ export function useConnectComputer(): Connecting | null {
   }, [working, online, read])
   if (!offered) return null
   // Its place is kept while the hub is asked, so nothing under it moves.
-  if (!local) return { line: 'Checking the hub computer.', machine: null, unfinished: false, under: 'Your message is answered once an agent is connected.', bar: null, button: null, question: null }
+  if (!local) return { line: 'Checking the hub computer.', mends: false, under: 'Your message is answered once an agent is connected.', bar: null, button: null, question: null }
   const again = local.stage === 'failed'
   // It was connected before and is not running: the same press starts it.
-  const stopped = !working && !again && local.machine !== null
+  const stopped = !working && !again && local.state === 'away'
   const tell = (request: () => Promise<LocalMachine>) => {
     const viewer = store.viewerGuard()
     setFailed(false)
@@ -68,8 +72,7 @@ export function useConnectComputer(): Connecting | null {
       : again ? `${FAILED[local.failed ?? 'setup']!}${there || (local.failed === 'install' ? ' Check the internet connection, then try again.' : '')}`
       : `${stopped ? `The agent on ${local.machine} is not running.` : 'No agent is connected yet.'}${there}`
   return {
-    machine: local.machine,
-    unfinished: working || again,
+    mends: working || again || stopped,
     line,
     // The row above it says that there is none; here it is what becomes of the message.
     under: working ? `${line} Then it answers your message.` : again || failed || stopped ? line : `Your message is answered once an agent is connected.${there}`,
@@ -95,7 +98,7 @@ export function useConnectComputer(): Connecting | null {
 /** Under a first message on a hub with no agent: why nothing answers, and the way on. */
 export function NobodyAnswers() {
   const connect = useConnectComputer()
-  const told = useStore((d) => d.state?.no_agent === true)
+  const told = useStore((d) => d.state?.hub_owner !== true)
   if (told) return <div className="nobody-answers" role="status">No agent is connected yet. The owner can connect one.</div>
   if (!connect) return null
   return (

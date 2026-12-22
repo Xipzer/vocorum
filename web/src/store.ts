@@ -3223,8 +3223,8 @@ class Store {
       case 'GENERAL_AGENT_CHANGED':
         this.generalChanged()
         break
-      case 'HOME_ANSWERS':
-        if (this.data.state?.no_agent) this.set({ state: { ...this.data.state, no_agent: undefined } })
+      case 'HOME_AGENT':
+        if (this.data.state) this.set({ state: { ...this.data.state, agent: d.agent } })
         break
       case 'MACHINES_UPDATE':
         if (this.ownsFleet()) this.setFleet(d as MachineSummary[])

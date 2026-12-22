@@ -7,7 +7,7 @@
 
 import { useEffect, type ReactNode } from 'react'
 import { useCopyMark } from './clipboard.tsx'
-import { connectOffered, useConnectComputer } from './ConnectComputer.tsx'
+import { connectOffered, noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
 import { HubDiscordCopy } from './DiscordCopy.tsx'
 import { onlineHome } from './home-machine.ts'
 import { native } from './native.ts'
@@ -23,7 +23,7 @@ const DISCORD = 'Move my Discord history into my Vocorum hub. In the Vocorum fol
 export function AskInGeneral() {
   const general = useStore(d => onlineHome(d)?.channel_id)
   // Where the first step is Connect an agent, that says it.
-  const offered = useStore(connectOffered)
+  const offered = useStore((d) => connectOffered(d) && noAgentYet(d))
   if (!general) return offered ? null : <p>Once Home is set up, ask your agent in #general.</p>
   return (
     <p>
@@ -43,7 +43,10 @@ export function FirstSteps() {
   }, [joined])
   const owner = state?.hub_owner === true
   const health = owner && state.features?.includes('setup-health') === true
-  const connect = useConnectComputer()
+  // An empty server of a hub that has an agent needs no other.
+  const none = useStore(noAgentYet)
+  const computer = useConnectComputer()
+  const connect = none ? computer : null
   // Nothing answers before this is done, so it is first where the app can do it.
   const machine = health
     ? { icon: 'server' as const, title: 'Machine setup', note: 'Check status and see what you need', run: () => sessionActions.settings?.('health') }

@@ -148,10 +148,9 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   const connect = useConnectComputer()
   const checked = useMachineCheck()
   const none = useStore(noAgentYet)
-  const down = useStore(d => d.machines.some(m => m.name === connect?.machine && m.online === false))
   // Nothing is connected, or this computer's own agent is down: what this page can do about it, in
   // place of what to do elsewhere.
-  const mends = connect !== null && (none || down || connect.unfinished)
+  const mends = connect !== null && (none || connect.mends)
   const machine = mends ? { ...checked, line: connect.line } : checked
   const available = useStore(d => liveFleet(d) ? d.machines : null)
   const offered = (action: NonNullable<SetupHealthRow['run']>) =>

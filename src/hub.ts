@@ -654,7 +654,7 @@ export class Hub {
     if (before?.channelId !== after?.channelId || before?.machine !== after?.machine) {
       this.events.send('GENERAL_AGENT_CHANGED', {}, { hubOwner: true })
     }
-    if (!before && after) this.events.send('HOME_ANSWERS', {}, { guildId: this.options.config.guildId })
+    this.sessions.checkMachines()
     if (!before && after) void this.giveUnanswered(after).catch((error) => console.error('[home] what was asked before the first agent came was not given to it:', error))
   }
 

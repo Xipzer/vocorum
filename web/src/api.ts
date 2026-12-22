@@ -164,11 +164,13 @@ export type VoiceState = { guild_id?: string; channel_id: string | null; user_id
 // (store.presences, usePresence, usePresences), since it moves whenever anyone's does.
 export type HubStateIn = HubState & { presence?: Record<string, Presence> }
 export type InboxAlerts = { revision: number; keys: string[] }
+// none: it never had a computer. setup: its own is being connected, or that stopped half-way. away: none runs now.
+export type AgentState = 'none' | 'setup' | 'connected' | 'away'
 export type HubState = {
   // Home #general, where the first machine's agent answers (no channel of its own), and that machine.
   general_agent?: { channel_id: string; machine: string } | null
-  /** To someone who is not the hub's owner: no agent answers in Home yet. */
-  no_agent?: true
+  /** Whether this hub has an agent (the hub's computers.ts); a hub from before this does not say. */
+  agent?: AgentState
   inbox_alerts?: InboxAlerts
   input_guild_id?: string
   history?: { instance: string; versions: Record<string, number> }
@@ -450,7 +452,7 @@ export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines
 // serves signed in.
 export type AppDownload = { platform: string; file: string; url?: string; version?: string; size?: number }
 // The hub's own computer as a machine (src/connect-machine.ts).
-export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; ofMb: number; here: boolean; machine: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; failed: 'install' | 'setup' | 'start' | null }
+export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; ofMb: number; here: boolean; machine: string | null; state: AgentState; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; failed: 'install' | 'setup' | 'start' | null }
 export type SetupHealth = { checked_at: number; servers_checked_at: string | null; rows: SetupHealthRow[] }
 
 export const api = {

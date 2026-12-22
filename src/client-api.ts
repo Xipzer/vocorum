@@ -582,7 +582,7 @@ export class ClientApi {
       if (method === 'POST' && !setsUpHere()) throw new HttpError(404, 'Not on this computer yet')
       if (method === 'POST') await startConnect(this.hub.options.paths, path.resolve(import.meta.dirname, '..'))
       if (method === 'DELETE') await cancelConnect(this.hub.options.paths)
-      return send(method === 'POST' ? 202 : 200, await localMachine(this.hub.options.paths, here))
+      return send(method === 'POST' ? 202 : 200, await localMachine(this.hub.options.paths, here, await this.hub.sessions.computers()))
     }
     if (method === 'POST' && pathname === '/client/setup/health/ignore') {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner changes setup and health')
@@ -872,8 +872,8 @@ export class ClientApi {
       me: { id: v.userId },
       // True for the person who runs the hub: services, bots and guild registration.
       hub_owner: this.hub.access.isHubOwner(v.userId),
-      // Nothing answers in Home yet: said to the people who write there. (The owner's page knows its machines.)
-      ...(!this.hub.access.isHubOwner(v.userId) && !general && !machines.some((m) => m.online && ![ADMIN_MACHINE, TALK_MACHINE].includes(m.name.toLowerCase())) && { no_agent: true }),
+      // Whether anything answers here, for the first steps and the line under a message (computers.ts).
+      agent: (await this.hub.sessions.computers(machines)).agent,
       inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.

@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { loadConfig, type HubConfig, type HubPaths } from './config.ts'
 import { ADMIN_MACHINE } from './admin.ts'
+import type { AgentState, Computers } from './computers.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 
 export const MACHINE_SETUP_FEATURE = 'machine-setup'
@@ -20,7 +21,7 @@ export type ConnectStage = 'install' | 'setup' | 'start' | 'ready' | 'failed'
 /** `pid`: who is doing it; none yet while the hub starts its job. */
 type Progress = { machine: string; stage: ConnectStage; gotMb?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; at: string; pid?: number }
 /** What the owner's page shows. `needs`: what is downloaded first, null when it is all there. `here`: he is at that computer. */
-export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; stage: ConnectStage | null; failed: Progress['failed'] | null }
+export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; stage: ConnectStage | null; failed: Progress['failed'] | null }
 
 const progressFile = (paths: HubPaths) => path.join(paths.root, 'connect.json')
 // Written by the owner's Cancel while it downloads; the job, which sees it, ends and takes everything back.
@@ -40,6 +41,16 @@ function going(progress: Progress | null): boolean {
   } catch {
     return false
   }
+}
+
+const readProgress = (paths: HubPaths): Progress | null => {
+  try { return JSON.parse(fs.readFileSync(progressFile(paths), 'utf8')) as Progress } catch { return null }
+}
+
+/** The machine this computer becomes, while a try is going on or stopped half-way. Null: none, or it answers in Home since. */
+export function unfinished(paths: HubPaths, general: { machine: string } | null | undefined): string | null {
+  const progress = readProgress(paths)
+  return progress && progress.stage !== 'ready' && progress.machine !== general?.machine ? progress.machine : null
 }
 
 /** A machine name from the computer's: lower case letters, digits and dashes. */
@@ -116,11 +127,12 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
   }
 }
 
-export async function localMachine(paths: HubPaths, here: boolean): Promise<LocalMachine> {
+export async function localMachine(paths: HubPaths, here: boolean, { states }: Pick<Computers, 'states'>): Promise<LocalMachine> {
   const { hasPrograms, PROGRAMS_SIZE } = await import('./kimaki-setup.ts')
   const { readJson } = await import('./discord/local.ts')
   const progress = readJson<Progress | null>(progressFile(paths), null)
   const stopped = progress !== null && busy(progress.stage) && !going(progress)
+  const machine = progress && progress.stage !== 'ready' ? progress.machine : (await known(paths)).here
   return {
     computer: machineName(),
     // Not looked for at each look at a job that is going on.
@@ -129,7 +141,8 @@ export async function localMachine(paths: HubPaths, here: boolean): Promise<Loca
     gotMb: stopped || progress?.gotMb === undefined ? null : Math.min(progress.gotMb, PROGRAMS_SIZE.downloadMb),
     ofMb: PROGRAMS_SIZE.downloadMb,
     here,
-    machine: progress?.machine ?? (await known(paths)).here,
+    machine,
+    state: machine ? (states[machine] ?? 'away') : 'none',
     stage: stopped ? 'failed' : (progress?.stage ?? null),
     failed: stopped ? (progress.stage as Exclude<ConnectStage, 'ready' | 'failed'>) : (progress?.failed ?? null),
   }

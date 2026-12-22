@@ -13,6 +13,7 @@ import { RunJournal } from './run-journal.ts'
 import { ThreadActivity } from './thread-activity.ts'
 import { threadModel, type ThreadModel } from './thread-model.ts'
 import { P, THREAD_TYPES } from './access.ts'
+import { computers } from './computers.ts'
 import type { Hub } from './hub.ts'
 import { ownWords, speaksTo } from './own-words.ts'
 import { hideSpoilers } from './spoiler-text.ts'
@@ -710,16 +711,28 @@ export class Sessions {
     return listed
   }
 
+  /** How each computer is, and whether the hub has an agent at all. */
+  async computers(machines?: MachineSummary[]) {
+    const [list, general] = [machines ?? await this.machines(), this.hub.options.config.generalAgent]
+    // Home's agent with a name of its own is not listed until its Kimaki has said hello.
+    const unlisted = general && !list.some((m) => m.name === general.machine) && [...this.hub.botTokens.values()].includes(general.machine)
+    return computers(unlisted ? [...list, { name: general.machine, online: false }] : list, this.hub.options.paths, general)
+  }
+
+  private lastAgent: string | null = null
   private checkingMachines = false
   private machinesDirty = false
-  private checkMachines() {
+  checkMachines() {
     if (this.checkingMachines) {
       this.machinesDirty = true
       return
     }
     this.checkingMachines = true
-    void this.machines().then((machines) => {
+    void this.machines().then(async (machines) => {
+      const { agent } = await this.computers(machines)
       if (this.stopped) return
+      if (agent !== this.lastAgent) this.hub.events.send('HOME_AGENT', { agent }, { guildId: this.hub.options.config.guildId })
+      this.lastAgent = agent
       const key = JSON.stringify(machines)
       if (key === this.lastMachines) return
       this.lastMachines = key

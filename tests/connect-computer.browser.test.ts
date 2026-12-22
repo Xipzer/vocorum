@@ -11,7 +11,7 @@ import { initHub } from '../src/config.ts'
 import { memberDevice, rewriteState } from './helpers.ts'
 import { behaviour, ready, shots, signedContext, stage, startEmptyFold, stills } from './fold-kit.ts'
 
-type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; here: boolean; machine: string | null; stage: string | null; failed: string | null }
+type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; here: boolean; machine: string | null; state: string; stage: string | null; failed: string | null }
 let f: Awaited<ReturnType<typeof startEmptyFold>>
 let home = ''
 let casey: Awaited<ReturnType<typeof memberDevice>> | undefined
@@ -19,14 +19,16 @@ beforeAll(async () => {
   if (!ready) return
   f = await startEmptyFold()
   home = (await f.hub.twin.prisma.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })).id
+  // This hub's own first word on it, which would come over the ones these tests give their pages.
+  f.hub.sessions.checkMachines()
 }, 90_000)
 afterAll(async () => { await f?.stop() })
 
 const machine = async (p: Page, first: Partial<Local>) => {
-  const s = { local: { computer: 'studio-pc', needs: { downloadMb: 190, diskMb: 600 }, gotMb: null, ofMb: 190, here: true, machine: null, stage: null, failed: null, ...first } as Local, posts: 0, cancels: 0 }
+  const s = { local: { computer: 'studio-pc', needs: { downloadMb: 190, diskMb: 600 }, gotMb: null, ofMb: 190, here: true, machine: null, state: 'none', stage: null, failed: null, ...first } as Local, posts: 0, cancels: 0 }
   await p.route('**/client/setup/machine', (r) => {
-    if (r.request().method() === 'POST') { s.posts++; s.local = { ...s.local, stage: 'install', machine: 'studio-pc' } }
-    if (r.request().method() === 'DELETE') { s.cancels++; s.local = { ...s.local, stage: null, machine: null, gotMb: null } }
+    if (r.request().method() === 'POST') { s.posts++; s.local = { ...s.local, state: 'setup', stage: 'install', machine: 'studio-pc' } }
+    if (r.request().method() === 'DELETE') { s.cancels++; s.local = { ...s.local, state: 'none', stage: null, machine: null, gotMb: null } }
     return r.fulfill({ status: r.request().method() === 'POST' ? 202 : 200, json: s.local })
   })
   return s
@@ -74,13 +76,18 @@ test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be t
     s.local = { ...s.local, stage: 'failed', failed: 'start' }
     await expect.poll(() => card.innerText(), { timeout: 5_000 }).toContain('did not finish')
     // Its bot is made by then, so the hub knows a machine: the way on stays, after a reload too.
-    await rewriteState(p, (state) => ({ ...state, machines: ['studio-pc'] }))
+    let agent = 'setup'
+    await rewriteState(p, (state) => ({ ...state, machines: ['studio-pc'], agent }))
     await p.reload()
     await card.getByRole('button', { name: 'Try again' }).waitFor()
-    // Connected once and stopped since.
-    s.local = { ...s.local, stage: 'ready', failed: null }
+    // Connected once and stopped since: no first step any more, and started again from Setup and health.
+    agent = 'away'
+    s.local = { ...s.local, state: 'away', stage: 'ready', failed: null }
     await p.reload()
-    await card.getByRole('button', { name: 'Start it' }).waitFor()
+    await p.locator('.channel-start').waitFor()
+    await expect.poll(() => card.count()).toBe(0)
+    await p.goto(`${f.origin}/settings/setup`)
+    await p.locator('[data-check="bots"]').getByRole('button', { name: 'Start it' }).waitFor()
   } catch (error) { if (shots) await p.screenshot({ path: path.join(shots, 'fault.png') }); throw error
   } finally { await p.context().close() }
 }, 60_000)
@@ -177,6 +184,53 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
     await expect.poll(() => p.locator('.resume-row').innerText()).toContain('The owner can sign in to an AI plan')
     expect(await p.locator('.resume-row button').count()).toBe(0)
   } finally { await a?.bot.destroy(); await p.context().close(); await mine.context().close() }
+}, 90_000)
+
+// An agent on another computer; Home has none of its own.
+test.skipIf(!behaviour)('a hub that has an agent never says it has none: not while it is away for a moment, and not in an empty server', async () => {
+  const g = await startEmptyFold()
+  const general = (await g.hub.twin.prisma.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })).id
+  const minted = await g.hub.store.addBot('laptop')
+  await g.hub.reload()
+  const connect = async () => {
+    const bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${g.hub.localUrl}/api`, retries: 0 } })
+    const on = new Promise((resolve) => bot.once('clientReady', resolve))
+    await bot.login(`${minted.clientId}:${minted.secret}`)
+    await on
+    return bot
+  }
+  let bot = await connect()
+  const friend = await memberDevice(g.hub, 'casey')
+  const context = await g.browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { 'tailscale-user-login': 'casey@example.test' } })
+  await signedContext(context, friend.device.cookie!, g.origin, 'casey@example.test')
+  const [p, q] = [await g.page('desktop'), await context.newPage()]
+  try {
+    await bot.destroy()
+    await expect.poll(async () => (await g.hub.sessions.computers()).agent).toBe('away')
+    const say = async (page: Page, words: string) => {
+      await page.locator('.composer textarea').fill(words)
+      await page.locator('.composer textarea').press('Enter')
+      await page.locator('.message', { hasText: words }).waitFor()
+    }
+    for (const [page, words] of [[q, 'Can somebody help me?'], [p, 'Hello?']] as const) {
+      await page.goto(`${g.origin}/#/c/${general}`)
+      await page.locator('.composer textarea').waitFor()
+      await say(page, words)
+      await page.waitForTimeout(600)
+      expect(await page.locator('.nobody-answers').count()).toBe(0)
+    }
+    bot = await connect()
+    await p.evaluate((id) => fetch(`/client/channels/${id}`, { method: 'DELETE' }), general)
+    for (const [at, online] of [['connected', true], ['away', false]] as const) {
+      if (!online) await bot.destroy()
+      await expect.poll(async () => (await g.hub.sessions.computers()).agent).toBe(at)
+      await p.goto(`${g.origin}/#/`)
+      await p.reload()
+      await p.locator('.welcome-step').first().waitFor()
+      await p.waitForTimeout(400)
+      expect(await p.locator('.welcome').innerText()).not.toMatch(/Connect an agent|No agent is connected/)
+    }
+  } finally { await bot.destroy(); await context.close(); await p.context().close(); await g.stop() }
 }, 90_000)
 
 test.skipIf(!stills)('stills: the three places', async () => {

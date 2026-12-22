@@ -12,6 +12,8 @@ beforeAll(async () => {
   if (!behaviour) return
   f = await startEmptyFold()
   home = (await f.hub.twin.prisma.channel.findFirstOrThrow({ where: { name: 'general', type: 0 } })).id
+  // This hub's own first word on it, which would come over the ones these tests give their pages.
+  f.hub.sessions.checkMachines()
 }, 90_000)
 afterAll(async () => { await f?.stop() })
 
@@ -25,7 +27,7 @@ for (const phone of [false, true]) {
       const other = row('other', true)
       let machines = [other, row('desk', false)]
       let channel = home
-      await rewriteState(p, s => ({ ...s, features: [...(s.features ?? []), 'project-registration'], machines: ['desk', 'other'], general_agent: { channel_id: channel, machine: 'desk' } }))
+      await rewriteState(p, s => ({ ...s, features: [...(s.features ?? []), 'project-registration'], machines: ['desk', 'other'], agent: 'connected', general_agent: { channel_id: channel, machine: 'desk' } }))
       await p.route('**/client/overview', r => r.fulfill({ json: { machines, sessions: [] } }))
       await p.route('**/client/machines/desk/projects*', r => r.fulfill({ json: { registration_id: 'registered-desk', root: null, projects: [], candidates: [] } }))
       const entry = p.locator('.start-project button')
@@ -69,7 +71,7 @@ for (const phone of [false, true]) {
       await p.route('**/client/overview', r => r.fulfill({ json: { machines, sessions: [] } }))
       let registered = false
       let assigned = false
-      await rewriteState(p, state => ({ ...state, features: older(state.features), machines: machines.map(m => m.name),
+      await rewriteState(p, state => ({ ...state, features: older(state.features), machines: machines.map(m => m.name), agent: machines.length ? 'away' : 'none',
         general_agent: assigned ? { channel_id: home, machine: 'desk' } : null,
       }))
       await p.route('**/client/setup/health*', r => r.fulfill({ json: {

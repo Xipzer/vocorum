@@ -55,6 +55,7 @@ afterAll(async () => {
   await t?.cleanup()
 })
 
+const local = async (here = true) => localMachine(t.paths, here, await t.hub.sessions.computers())
 const starts = () => fs.readFileSync(path.join(t.paths.root, 'starts'), 'utf8').trim().split('\n')
 const config = () => ({ ...loadConfig(t.paths)!, port: Number(new URL(t.hub.localUrl).port) })
 
@@ -65,11 +66,11 @@ test('a computer\'s name becomes a machine name', () => {
 })
 
 test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki and Home #general; a failed try is carried on, not made twice', async () => {
-  expect(await localMachine(t.paths, true)).toMatchObject({ needs: null, here: true, machine: null, stage: null })
+  expect(await local()).toMatchObject({ needs: null, here: true, machine: null, state: 'none', stage: null })
   // It cannot be set up yet: the page says at which step.
   fs.mkdirSync(path.join(t.paths.root, 'desk.env'))
   await expect(connectMachine(config(), t.paths, { machine: 'desk' })).rejects.toThrow()
-  expect(await localMachine(t.paths, true)).toMatchObject({ machine: 'desk', stage: 'failed', failed: 'setup' })
+  expect(await local()).toMatchObject({ machine: 'desk', state: 'setup', stage: 'failed', failed: 'setup' })
   fs.rmdirSync(path.join(t.paths.root, 'desk.env'))
 
   // One that ends at its start is not waited for: he hears of it now, not in five minutes.
@@ -77,7 +78,7 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   const began = performance.now()
   await expect(connectMachine(config(), t.paths, { machine: 'desk' })).rejects.toThrow(/stopped/)
   expect(performance.now() - began).toBeLessThan(15_000)
-  expect(await localMachine(t.paths, true)).toMatchObject({ machine: 'desk', stage: 'failed', failed: 'start' })
+  expect(await local()).toMatchObject({ machine: 'desk', stage: 'failed', failed: 'start' })
   fs.rmSync(path.join(t.paths.root, 'break'))
 
   // What he asked in #general before it came is given to it, once it answers there.
@@ -89,7 +90,7 @@ test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki 
   await connectMachine(config(), t.paths, { machine: 'desk' })
   await expect.poll(() => given).toEqual([asked.id])
   give.mockRestore()
-  expect(await localMachine(t.paths, false)).toMatchObject({ machine: 'desk', stage: 'ready', failed: null, here: false })
+  expect(await local(false)).toMatchObject({ machine: 'desk', state: 'away', stage: 'ready', failed: null, here: false })
   const pid = runningPid(path.join(t.paths.root, 'kimaki.pid'))
   expect(pid).toBeGreaterThan(0)
   expect(starts()).toHaveLength(2)
@@ -120,7 +121,7 @@ test('a try that is going on is not started twice; one whose process is gone has
   try {
     put({ pid: process.ppid })
     const during = fs.readFileSync(file, 'utf8')
-    expect(await localMachine(t.paths, true)).toMatchObject({ stage: 'start', failed: null })
+    expect(await local()).toMatchObject({ stage: 'start', failed: null })
     await startConnect(t.paths, '/nowhere')
     await expect(connectMachine(config(), t.paths)).rejects.toThrow(/being connected already/)
     expect(fs.readFileSync(file, 'utf8')).toBe(during)
@@ -129,10 +130,10 @@ test('a try that is going on is not started twice; one whose process is gone has
     expect(fs.existsSync(path.join(t.paths.root, 'connect.cancel'))).toBe(false)
     // The computer was turned off half-way: it says so, and offers to go on.
     put({ pid: 2 ** 22 + 1 })
-    expect(await localMachine(t.paths, true)).toMatchObject({ stage: 'failed', failed: 'start' })
+    expect(await local()).toMatchObject({ stage: 'failed', failed: 'start' })
     // A process id that something else got since.
     put({ pid: process.ppid, at: new Date(Date.now() - 60 * 60_000).toISOString() })
-    expect(await localMachine(t.paths, true)).toMatchObject({ stage: 'failed', failed: 'start' })
+    expect(await local()).toMatchObject({ stage: 'failed', failed: 'start' })
   } finally { fs.writeFileSync(file, kept) }
 })
 
