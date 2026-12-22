@@ -48,7 +48,7 @@ const DISCORD = {
     threadCard: { height: 56, radius: 4 }, // cap 02-text-channel (455,326)-(952,381)
     switcherRow: { height: 34, radius: 4, size: 16, weight: 400 }, // cap 2026-11-25/g-05 (481,438)-(1119,471); names (515,444)-(640,500)
     dayDivider: { size: 12, weight: 600 }, // cap 02-text-channel (797,251)-(899,261)
-    panel: { height: 56, name: 16 }, // H15 .container_g6VwXp; name cap e-01 (16 on screen)
+    panel: { height: 58, name: 16 }, // As tall as the message box beside it (Xipz, 22 Dec); Discord's is 56, H15 .container_g6VwXp; name cap e-01 (16 on screen)
   },
   phone: {
     headerTitle: { size: 18 }, // 2130/002, chat header title 18 bold
