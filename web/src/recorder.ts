@@ -72,6 +72,8 @@ type Take = {
   mic: Mic; mime: string; chunks: Blob[]; media?: MediaRecorder; started: number
   end?: 'send' | 'cancel' | 'lost'; reason?: string; settled?: boolean; wait?: number
   journal?: ReturnType<typeof recordVoice>; events: RecorderEvents; going?: Going
+  /** Where its sound goes when it is recorded from the sound graph (offGraph). */
+  graph?: MediaStreamAudioDestinationNode
 }
 
 const IDLE: RecorderView = { phase: 'idle', zone: 'hold', seconds: 0, analyser: null, held: false }
@@ -122,6 +124,13 @@ const drawn = () => new Promise<void>((resolve) => {
   const late = window.setTimeout(go, 50)
   requestAnimationFrame(() => setTimeout(go, 0))
 })
+
+// WebKit on Linux, told by a microphone that names a sample rate of 0. Its recorder takes nothing from
+// such a microphone every other time, cannot play back the AAC it writes, and hands over whole seconds
+// only: there a take is recorded from the sound graph, as Opus, with a second of quiet after its last word.
+const offGraph = (mic: Mic) => navigator.platform.startsWith('Linux') && mic.stream.getAudioTracks()[0]?.getSettings().sampleRate === 0
+const GRAPH_MIME = 'audio/mp4;codecs=opus'
+const QUIET_MS = 1100
 
 function pickMime() {
   for (const type of ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4']) if (MediaRecorder.isTypeSupported(type)) return type
@@ -338,7 +347,13 @@ export class Recorder {
     this.take = this.hold = null
     if (take) {
       try {
-        if (take.media && take.media.state !== 'inactive') take.media.stop()
+        const media = take.media
+        if (media && media.state !== 'inactive') {
+          if (take.graph && warm && take.end !== 'cancel') {
+            take.mic.source?.disconnect(take.graph)
+            window.setTimeout(() => { if (media.state !== 'inactive') media.stop() }, QUIET_MS)
+          } else media.stop()
+        }
       } catch { /* already stopping */ }
     }
     if (hold?.el.hasPointerCapture(hold.id)) hold.el.releasePointerCapture(hold.id)
@@ -488,7 +503,13 @@ export class Recorder {
     this.pressed = null
     const take: Take = (this.take = { mic, mime: pickMime(), chunks: [], events: this.events(), started: clock() })
     try {
-      const media = (take.media = new MediaRecorder(mic.stream, take.mime ? { mimeType: take.mime } : undefined))
+      if (offGraph(mic)) {
+        this.listen(mic)
+        take.mime = GRAPH_MIME
+        take.graph = mic.audio!.createMediaStreamDestination()
+        mic.source!.connect(take.graph)
+      }
+      const media = (take.media = new MediaRecorder(take.graph?.stream ?? mic.stream, take.mime ? { mimeType: take.mime } : undefined))
       media.ondataavailable = (e) => {
         if (!e.data.size || take.end === 'cancel' || take.settled) return
         take.chunks.push(e.data)
@@ -521,19 +542,25 @@ export class Recorder {
     if (this.take !== take || mic.dead) return
     const at = performance.now()
     try {
-      const audio = (mic.audio = new AudioContext())
-      mic.analyser = audio.createAnalyser()
-      // About the last 100ms of sound (4096 samples at 44.1 or 48 kHz): the live strip takes one
-      // level per 100ms, of all of it and not of a 5ms glimpse (Composer.tsx Wave).
-      mic.analyser.fftSize = 4096
-      mic.source = audio.createMediaStreamSource(mic.stream)
-      mic.source.connect(mic.analyser)
-      void audio.resume().catch(() => {})
+      this.listen(mic)
       timed('mic-meter', performance.now() - at)
       this.show({ analyser: mic.analyser })
     } catch {
       mic.analyser = null
     }
+  }
+
+  // The microphone's sound graph: the meter, and what offGraph records.
+  private listen(mic: Mic) {
+    if (mic.audio) return
+    const audio = (mic.audio = new AudioContext())
+    mic.analyser = audio.createAnalyser()
+    // About the last 100ms of sound (4096 samples at 44.1 or 48 kHz): the live strip takes one
+    // level per 100ms, of all of it and not of a 5ms glimpse (Composer.tsx Wave).
+    mic.analyser.fftSize = 4096
+    mic.source = audio.createMediaStreamSource(mic.stream)
+    mic.source.connect(mic.analyser)
+    void audio.resume().catch(() => {})
   }
 
   private unavailable(e: unknown) {

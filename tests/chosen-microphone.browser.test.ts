@@ -36,3 +36,48 @@ test.skipIf(!behaviour)('a voice message opens the microphone chosen in Settings
     await expect.poll(asked).toEqual([null, 'desk'])
   } finally { await p.context().close() }
 }, 60_000)
+
+// WebKit on Linux names a rate of 0, and its MediaRecorder takes nothing from such a microphone every other time and
+// hands over whole seconds only. (Measured in the Linux app; here its answers are stood in for.)
+test.skipIf(!behaviour)('a microphone that names no sample rate is recorded from the sound graph, to the end of the last word', async () => {
+  const p = await f.page('desktop')
+  try {
+    await p.addInitScript(() => {
+      const takes: Array<{ direct: boolean; mime: string; from: number; long?: number }> = []
+      Object.assign(window, { takes })
+      let mic: MediaStream
+      navigator.mediaDevices.getUserMedia = async () => {
+        const audio = new AudioContext(), out = audio.createMediaStreamDestination(), tone = audio.createOscillator()
+        tone.connect(out)
+        tone.start()
+        out.stream.getAudioTracks()[0]!.getSettings = () => ({ sampleRate: 0 })
+        return (mic = out.stream)
+      }
+      const supported = MediaRecorder.isTypeSupported.bind(MediaRecorder)
+      MediaRecorder.isTypeSupported = (t) => t.startsWith('audio/mp4') && supported('audio/webm')
+      const { start, stop } = MediaRecorder.prototype
+      window.MediaRecorder = class extends MediaRecorder {
+        asked: string
+        constructor(stream: MediaStream, o?: MediaRecorderOptions) { super(stream); this.asked = o?.mimeType ?? '' }
+        override start(ms?: number) { takes.push({ direct: this.stream === mic, mime: this.asked, from: performance.now() }); start.call(this, ms) }
+        override stop() { const t = takes.at(-1)!; t.long ??= performance.now() - t.from; stop.call(this) }
+      }
+    })
+    const takes = () => p.evaluate(() => (window as unknown as { takes: Array<{ direct: boolean; mime: string; long?: number }> }).takes)
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    for (const n of [1, 2]) {
+      await p.getByRole('button', { name: 'Record a voice message' }).click()
+      await expect.poll(async () => (await takes()).length).toBe(n)
+      await p.waitForTimeout(700)
+      await p.getByRole('button', { name: 'Send voice message' }).click()
+      await expect.poll(async () => (await takes())[n - 1]!.long).toBeGreaterThan(1700)
+      await p.locator('.message .voice-play, .message .voice-message, .message .voice-wave').nth(n - 1).waitFor()
+    }
+    expect((await takes()).map(({ direct, mime }) => ({ direct, mime }))).toEqual([{ direct: false, mime: 'audio/mp4;codecs=opus' }, { direct: false, mime: 'audio/mp4;codecs=opus' }])
+    // Dropped: nothing to keep, so it ends at once.
+    await p.getByRole('button', { name: 'Record a voice message' }).click()
+    await expect.poll(async () => (await takes()).length).toBe(3)
+    await p.keyboard.press('Escape')
+    await expect.poll(async () => (await takes())[2]!.long).toBeLessThan(1000)
+  } finally { await p.context().close() }
+}, 60_000)
