@@ -164,10 +164,14 @@ impl DockGroup {
         self.heard = before.heard;
     }
 
-    /// Asks `of` for the numbers that did not come (rule 6), at most 64 at a time.
-    pub fn ask_again(&mut self, me: &Identity, of: &str) -> Result<Vec<u8>, DockError> {
-        let n: Vec<u64> = self.missing.get(of).into_iter().flatten().take(ASK_MAX).copied().collect();
-        if n.is_empty() {
+    /// The numbers a question to `of` would name: those that did not come, without the ones given up, at most 64.
+    pub fn askable(&self, of: &str, given_up: &BTreeSet<u64>) -> Vec<u64> {
+        self.missing.get(of).into_iter().flatten().filter(|n| !given_up.contains(n)).take(ASK_MAX).copied().collect()
+    }
+
+    /// Asks `of` for these numbers again (rule 6). How often is the app's to say.
+    pub fn ask_again(&mut self, me: &Identity, of: &str, n: Vec<u64>) -> Result<Vec<u8>, DockError> {
+        if n.is_empty() || n.len() > ASK_MAX || n.iter().any(|n| !self.missing.get(of).is_some_and(|m| m.contains(n))) {
             return Err(DockError::Refused("nothing is missing from that device"));
         }
         me.provider.atomic(|| {

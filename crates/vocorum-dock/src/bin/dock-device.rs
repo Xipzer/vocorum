@@ -366,7 +366,7 @@ impl Device {
             "askAgain" => {
                 let Device { me, groups, .. } = self;
                 let me = me.as_ref().ok_or("open first")?;
-                Ok(json!({"body": B64.encode(group(groups, me, v)?.ask_again(me, s(v, "of")?).map_err(err)?)}))
+                Ok(json!({"body": B64.encode({ let g = group(groups, me, v)?; let of = s(v, "of")?; let n = g.askable(of, &Default::default()); g.ask_again(me, of, n) }.map_err(err)?)}))
             }
             "answer" => {
                 let Device { me, groups, .. } = self;

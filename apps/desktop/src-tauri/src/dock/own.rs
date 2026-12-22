@@ -93,7 +93,7 @@ impl Shelf {
   pub fn own_shown(&self) -> Result<Value, String> {
     let job = self.job()?.map(|j| json!({ "action": j.action, "devices": j.devices, "left": j.left, "waits": j.waits, "why": j.why.as_deref().map(super::codes::told) }));
     let large: Vec<Value> = docks::copies_due(&self.me).map_err(say)?.into_iter().filter(|d| d.bytes > LARGE).map(|d| json!({ "dock": d.dock, "device": d.device, "bytes": d.bytes })).collect();
-    Ok(json!({ "compare": self.own_run.as_ref().map(|r| { let mut v = r.run.shown(); v["device"] = r.peer.clone().into(); v["starts"] = r.run.starts.into(); v }), "job": job, "large": large, "devices": self.own_devices()? }))
+    Ok(json!({ "compare": self.own_run.as_ref().map(|r| { let mut v = r.run.shown(); v["device"] = r.peer.clone().into(); v["starts"] = r.run.starts.into(); v }), "job": job, "large": large, "devices": self.own_devices()?, "absent": self.absent()?.into_iter().map(|(device, docks)| json!({ "device": device, "docks": docks })).collect::<Vec<_>>() }))
   }
 
   // My signed-in devices, as the hub names them. `dockId`: what this one has proven by a code, else what the device
@@ -337,7 +337,7 @@ impl Shelf {
 
   /// This device was taken out of a dock, or can no longer tell (`by` is None). By one it had itself removed: it says
   /// so, and the dock stops for all. Who gets it checks that it was so.
-  pub fn removed(&mut self, dock: &str, by: Option<&str>, after: &mut super::desk::After) -> Result<(), String> {
+  pub fn removed(&mut self, dock: &str, by: Option<&str>) -> Result<(), String> {
     if let Some(by) = by {
       set(&self.me, &format!("out:{dock}"), Some(&by))?;
     }
@@ -347,8 +347,44 @@ impl Shelf {
     }
     let contest = Contest::make(&self.me, removal);
     let body = frame(&serde_json::to_vec(&contest).map_err(say)?).map_err(say)?;
-    after.post.push((envelope(dock, "contest", 0, 0, &body), self.turn()?));
-    Ok(())
+    set(&self.me, &format!("contest:{dock}"), Some(&envelope(dock, "contest", 0, 0, &body)))
+  }
+
+  // A number of mine did not come in my own group. An entry that got lost is answered with nothing, so it is told anew.
+  pub fn tell_again(&mut self) -> Result<(), String> {
+    let Some(mut job) = self.job()?.filter(|j| j.entry.is_some()) else { return Ok(()) };
+    job.entry = None;
+    set(&self.me, "job", Some(&job))
+  }
+
+  // My devices in my own group that a dock of this one lacks: it was made after they came.
+  fn absent(&self) -> Result<Vec<(String, Vec<String>)>, String> {
+    let Ok(own) = self.own() else { return Ok(vec![]) };
+    let mut absent = vec![];
+    let docks: Vec<String> = self.mine(&own)?.into_iter().filter(|d| !is_own(d) && !self.trust.stopped.contains(d)).collect();
+    for device in here(&self.me, &own)?.members().into_iter().filter(|d| d != self.me.id() && !self.trust.tombstones.contains(d)) {
+      let mut lacks = vec![];
+      for dock in &docks {
+        let group = here(&self.me, dock)?;
+        // Not one that has only begun: the other person is not in it yet.
+        if group.members().len() > 1 && !group.members().contains(&device) {
+          lacks.push(dock.clone());
+        }
+      }
+      if !lacks.is_empty() {
+        absent.push((device, lacks));
+      }
+    }
+    Ok(absent)
+  }
+
+  // Which device at the hub that is: proven by the code, or else its own word there. A wrong one gets a Welcome it
+  // cannot open.
+  fn at_hub(&self, id: &str) -> Result<Option<String>, String> {
+    if let Some(hub) = note::<String>(&self.me, &format!("hub:{id}"))? {
+      return Ok(Some(hub));
+    }
+    Ok(self.devices.as_array().into_iter().flatten().find(|d| d["dock_id"] == id).and_then(|d| d["id"].as_str().map(str::to_owned)))
   }
 
   pub fn copy_ended(&mut self, dock: &str, device: &str) -> Result<(), String> {
@@ -456,6 +492,16 @@ impl<L: Line + 'static> Desk<L> {
   }
 
   // --- one press, then every dock
+
+  /// A device already in my own group comes into the docks made since.
+  pub async fn bring(&self, device: String) -> Result<(), String> {
+    self.sync().await?;
+    self.begin(move |s| {
+      let docks = s.absent()?.into_iter().find(|(id, _)| *id == device).ok_or("nothing-waits")?.1;
+      let hub = s.at_hub(&device)?.ok_or("not-in-own")?;
+      Ok(Job { action: "add".into(), left: docks.clone(), docks, devices: vec![device], waits: true, hub: Some(hub), key_package: None, entry: None, was: 0, tries: 0, why: None })
+    }).await
+  }
 
   /// The devices `devices` of mine go out of my group and every dock.
   pub async fn remove(&self, devices: Vec<String>) -> Result<(), String> {

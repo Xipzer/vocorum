@@ -180,13 +180,13 @@ pub fn shut(app: &AppHandle) {
 }
 
 /// Only the app's own page: never a Workspace page or a site in a window of its own.
-fn own_page(window: &WebviewWindow) -> Result<(), String> {
-  if window.label() == MAIN { Ok(()) } else { Err("not-from-here".into()) }
+fn own_page(window: &WebviewWindow) -> Result<(), Value> {
+  if window.label() == MAIN { Ok(()) } else { Err(codes::told("not-from-here")) }
 }
 
 /// The news of the docked chats, for as long as the page is there: `shut`, `digits`.
 #[tauri::command]
-pub async fn dock_watch(window: WebviewWindow, docks: tauri::State<'_, Docks>, channel: Channel<Value>) -> Result<(), String> {
+pub async fn dock_watch(window: WebviewWindow, docks: tauri::State<'_, Docks>, channel: Channel<Value>) -> Result<(), Value> {
   own_page(&window)?;
   *docks.page.lock().unwrap_or_else(|e| e.into_inner()) = Some(channel);
   Ok(())
@@ -194,18 +194,18 @@ pub async fn dock_watch(window: WebviewWindow, docks: tauri::State<'_, Docks>, c
 
 /// `open`; `store`: whether there is one on this device yet.
 #[tauri::command]
-pub async fn dock_state(window: WebviewWindow, docks: tauri::State<'_, Docks>) -> Result<Value, String> {
+pub async fn dock_state(window: WebviewWindow, docks: tauri::State<'_, Docks>) -> Result<Value, Value> {
   own_page(&window)?;
   Ok(json!({ "open": docks.shelves.is_open(), "store": docks.shelves.file().exists() }))
 }
 
 /// One question to him, then `open`, `refused` or `gone`.
 #[tauri::command]
-pub async fn dock_unlock(window: WebviewWindow, app: AppHandle, state: tauri::State<'_, State>, docks: tauri::State<'_, Docks>) -> Result<Unlocked, String> {
+pub async fn dock_unlock(window: WebviewWindow, app: AppHandle, state: tauri::State<'_, State>, docks: tauri::State<'_, Docks>) -> Result<Unlocked, Value> {
   own_page(&window)?;
-  let _one = docks.asking.try_lock().map_err(|_| "busy")?;
+  let _one = docks.asking.try_lock().map_err(|_| codes::told("busy"))?;
   let was = docks.shelves.is_open();
-  let answer = ask(&app, &state, &docks).await?;
+  let answer = ask(&app, &state, &docks).await.map_err(|why| codes::told(&why))?;
   if answer == Unlocked::Open && !was {
     attend(&app);
   }
@@ -215,14 +215,14 @@ pub async fn dock_unlock(window: WebviewWindow, app: AppHandle, state: tauri::St
 /// After `gone` and his word: the store that nothing opens goes, and a new one is made. This device is then new to
 /// every dock.
 #[tauri::command]
-pub async fn dock_start_anew(window: WebviewWindow, app: AppHandle, state: tauri::State<'_, State>, docks: tauri::State<'_, Docks>) -> Result<Unlocked, String> {
+pub async fn dock_start_anew(window: WebviewWindow, app: AppHandle, state: tauri::State<'_, State>, docks: tauri::State<'_, Docks>) -> Result<Unlocked, Value> {
   own_page(&window)?;
-  let _one = docks.asking.try_lock().map_err(|_| "busy")?;
+  let _one = docks.asking.try_lock().map_err(|_| codes::told("busy"))?;
   if !docks.gone.swap(false, std::sync::atomic::Ordering::SeqCst) {
-    return Err("busy: they can be opened".into());
+    return Err(codes::told("busy: they can be opened"));
   }
-  docks.shelves.remove()?;
-  let answer = ask(&app, &state, &docks).await?;
+  docks.shelves.remove().map_err(|why| codes::told(&why))?;
+  let answer = ask(&app, &state, &docks).await.map_err(|why| codes::told(&why))?;
   if answer == Unlocked::Open {
     attend(&app);
   }
@@ -237,11 +237,11 @@ pub async fn dock_do(window: WebviewWindow, app: AppHandle, what: String, with: 
   if !matches!(what.as_str(), "list" | "messages") {
     app.state::<Docks>().used();
   }
-  desk(&app)?.act(&what, &with.unwrap_or_default()).await.map_err(|why| codes::told(&why))
+  desk(&app).map_err(|why| codes::told(&why))?.act(&what, &with.unwrap_or_default()).await.map_err(|why| codes::told(&why))
 }
 
 #[tauri::command]
-pub async fn dock_shut(window: WebviewWindow, app: AppHandle) -> Result<(), String> {
+pub async fn dock_shut(window: WebviewWindow, app: AppHandle) -> Result<(), Value> {
   own_page(&window)?;
   shut(&app);
   Ok(())

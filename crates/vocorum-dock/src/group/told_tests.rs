@@ -25,6 +25,12 @@ fn write(d: &mut Device, text: &str) -> Result<Vec<u8>, DockError> {
     d.group.as_mut().unwrap().send(&d.me, &format!("id-{text}"), text)
 }
 
+fn ask_all(d: &mut Device, of: &str) -> Result<Vec<u8>, DockError> {
+    let group = d.group.as_mut().unwrap();
+    let n = group.askable(of, &Default::default());
+    group.ask_again(&d.me, of, n)
+}
+
 fn told(d: &mut Device, of: &str) -> (Option<String>, Kind) {
     let t = &d.g().told()[of];
     (t.name.clone(), t.kind)
@@ -97,7 +103,7 @@ fn what_was_told_and_got_lost_is_asked_for_again_and_comes() {
     assert_eq!(text(b1.receive(&m, None)), ("five".into(), 4));
     assert_eq!(write(&mut b1, "x").err(), Some(DockError::Refused("the other person's device has not told its name and type yet")));
     // Asking is no text: it goes also before the other device told.
-    let ask = b1.group.as_mut().unwrap().ask_again(&b1.me, &a).unwrap();
+    let ask = ask_all(&mut b1, &a).unwrap();
     assert_eq!(a1.receive(&ask, None), Event::Asked { from: b.clone(), numbers: vec![1, 2, 3, 4] });
     a1.group = DockGroup::load(&a1.me, DOCK).unwrap();
     let mut answers = (1..=4).map(|n| a1.group.as_mut().unwrap().answer(&a1.me, n).unwrap()).collect::<Vec<_>>().into_iter();
@@ -109,7 +115,7 @@ fn what_was_told_and_got_lost_is_asked_for_again_and_comes() {
     assert_eq!(told(&mut b1, &a), (Some("Alice's Mac".into()), Kind::Mac));
     write(&mut b1, "now it goes").unwrap();
     // Nothing is missing any more; and numbers that were never used are not answered.
-    assert!(b1.group.as_mut().unwrap().ask_again(&b1.me, &a).is_err());
+    assert!(ask_all(&mut b1, &a).is_err());
     for n in [0, 6] {
         assert_eq!(a1.group.as_mut().unwrap().answer(&a1.me, n).err(), Some(DockError::Refused("not a number of mine")));
     }
@@ -269,7 +275,7 @@ fn an_answer_to_another_device_leaves_no_gaps_on_one_that_heard_nothing_yet() {
     let (mut a1, mut a2, mut b1, old) = phone_came_after(5);
     a1.receive(&old[0], None);
     a1.receive(&old[4], None);
-    let ask = a1.group.as_mut().unwrap().ask_again(&a1.me, b1.me.id()).unwrap();
+    let ask = ask_all(&mut a1, b1.me.id()).unwrap();
     let Event::Asked { numbers, .. } = b1.receive(&ask, None) else { panic!() };
     assert_eq!(numbers, vec![2, 3, 4]);
     let answer = b1.group.as_mut().unwrap().answer(&b1.me, 2).unwrap();
@@ -294,4 +300,23 @@ fn what_could_not_be_sealed_uses_no_number() {
     a1.group.as_mut().unwrap().drop_pending(&a1.me).unwrap();
     let m = a1.send("first");
     assert_eq!(text(b1.receive(&m, None)), ("first".into(), 0));
+}
+
+/// One piece of mail and what the app notes of it are one write: an app that ends between them has neither.
+#[test]
+fn mail_the_app_did_not_finish_comes_again() {
+    let (_, _, mut a1, mut b1) = fresh();
+    let (a, b) = (tell(&mut a1), tell(&mut b1));
+    b1.receive(&a, None);
+    a1.receive(&b, None);
+    let body = write(&mut a1, "x").unwrap();
+    for keep in [false, true] {
+        b1.me.store().begin().unwrap();
+        assert!(matches!(b1.receive(&body, None), Event::Message { .. }));
+        b1.me.set_note("owed", Some(b"1")).unwrap();
+        b1.me.store().end(keep).unwrap();
+        b1.group = DockGroup::load(&b1.me, DOCK).unwrap();
+        assert_eq!(b1.me.store().messages(DOCK).unwrap().len(), keep as usize);
+        assert_eq!(b1.me.note("owed").unwrap().is_some(), keep);
+    }
 }

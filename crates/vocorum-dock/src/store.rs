@@ -142,18 +142,35 @@ impl DockProvider {
 
     /// Runs `f` as one transaction: openmls's writes and ours land together or not at all. After an error the
     /// caller loads the group again from the store, because the copy in memory may be ahead of it.
+    /// Inside `begin` it is a part of that one, and only what `f` wrote goes after an error.
     pub(crate) fn atomic<T, E: From<rusqlite::Error>>(&self, f: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
-        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        let (begin, keep, undo) = if self.db.is_autocommit() { ("BEGIN IMMEDIATE", "COMMIT", "ROLLBACK") } else { ("SAVEPOINT part", "RELEASE part", "ROLLBACK TO part; RELEASE part") };
+        self.db.execute_batch(begin)?;
         match f() {
             Ok(v) => {
-                self.db.execute_batch("COMMIT")?;
+                self.db.execute_batch(keep)?;
                 Ok(v)
             }
             Err(e) => {
-                self.db.execute_batch("ROLLBACK").ok();
+                self.db.execute_batch(undo).ok();
                 Err(e)
             }
         }
+    }
+
+    /// The app's own notes and what the crate does until `end` land together or not at all: one piece of mail with all
+    /// that follows from it.
+    pub fn begin(&self) -> Result<(), StoreError> {
+        Ok(self.db.execute_batch("BEGIN IMMEDIATE")?)
+    }
+
+    /// `keep` false: nothing since `begin` happened. The caller then loads what it holds in memory again.
+    pub fn end(&self, keep: bool) -> Result<(), StoreError> {
+        let done = self.db.execute_batch(if keep { "COMMIT" } else { "ROLLBACK" });
+        if done.is_err() && !self.db.is_autocommit() {
+            self.db.execute_batch("ROLLBACK").ok();
+        }
+        Ok(done?)
     }
 
     /// `turn`: one number for the whole store, raised in the same transaction as everything the device then tells

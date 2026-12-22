@@ -504,5 +504,48 @@ describe.skipIf(!built)('the app between two hubs', () => {
     expect((await a.list()).own.compare).toBeNull()
   }, 180_000)
 
-  it.todo('a dock made after my second device came reaches that one too')
+  it('a dock made after my second device came reaches that one too, with one press', async () => {
+    await docked()
+    const { c } = await second('Home desktop')
+    await a.do('goOn')
+    await all([a, b, c], async () => (await a.list()).own.job === null && (await c.list()).docks.filter((d) => !d.own && d.devices.length === 3).length === 1)
+    const dock = await docked()
+    await b.do('send', { dock, text: 'before it came' })
+    await both(async () => (await a.texts(dock)).length === 1)
+    const id = (await c.list()).me
+    expect((await a.list() as any).own.absent).toEqual([{ device: id, docks: [dock] }])
+    const presses = a.asked.length
+    await a.do('bring', { device: id })
+    await all([a, b, c], async () => (await c.dock(dock))?.devices.length === 3 && (await c.texts(dock)).length === 1 && (await b.dock(dock)).devices.length === 3)
+    expect(a.asked.length).toBe(presses + 1)
+    expect((await a.list() as any).own.absent).toEqual([])
+    await expect(a.do('bring', { device: id })).rejects.toThrow('nothing-waits')
+  }, 180_000)
+
+  it('a message that never comes is asked for three times and no more', async () => {
+    const dock = await docked()
+    // The hub loses all the friend writes but one line.
+    let pass = 0
+    const store = home.hub.dock!
+    const deliver = store.deliver.bind(store)
+    store.deliver = (async (d: string, e: any) => (e.kind === 'app' && d === dock && pass-- <= 0 ? { stored: 0 } : deliver(d, e))) as never
+    let asked = 0
+    a.instead = (m) => {
+      if (m.method === 'POST' && m.path.startsWith(`/client/docks/${dock}/`) && m.body?.envelope?.kind === 'app') asked++
+      return undefined
+    }
+    await b.do('send', { dock, text: 'lost' })
+    await b.do('sync')
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    pass = 1
+    await b.do('send', { dock, text: 'came' })
+    await both(async () => (await a.texts(dock)).includes('came'))
+    for (let i = 0; i < 6; i++) {
+      await a.do('sync')
+      await b.do('sync')
+      await new Promise((resolve) => setTimeout(resolve, 1100))
+    }
+    expect(asked).toBe(3)
+    expect((await a.dock(dock)).devices.find((d) => !d['mine'])!['missing']).toBe(1)
+  }, 120_000)
 })

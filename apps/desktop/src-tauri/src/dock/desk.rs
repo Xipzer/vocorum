@@ -9,7 +9,7 @@ use base64::{engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE_NO_PA
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use vocorum_dock::group::{copied, delete_history, entry_label, frame, is_own, undock, unframe, Confirmation, Contest, DockGroup, Event, Identity, JoinAs, Kind, Taken};
+use vocorum_dock::group::{copied, delete_history, entry_label, frame, is_own, undock, unframe, Confirmation, Contest, DockGroup, Event, Identity, JoinAs, Kind, Taken, Trust};
 use vocorum_dock::sas::DeviceInfo;
 
 use super::codes;
@@ -19,6 +19,8 @@ use super::verify::Run;
 
 const FAILS: u64 = 3;
 const AHEAD_KEPT: usize = 500;
+const ASK_TIMES: u32 = 3;
+const ASK_APART: u64 = if cfg!(test) { 1 } else { 600 };
 const LINES_KEPT: usize = 500;
 const LABEL: usize = 80;
 /// What a row of the list shows of the last message.
@@ -281,6 +283,14 @@ impl Shelf {
     undock(&self.me, &mut self.trust, dock).map_err(say)
   }
 
+  // How often each number of `from` that is still missing was asked for. A dock made anew counts anew.
+  fn gaps(&self, dock: &str, group: &DockGroup, from: &str) -> Result<HashMap<u64, u32>, String> {
+    let kept: Option<(u64, HashMap<u64, u32>)> = note(&self.me, &format!("gaps:{dock}:{from}"))?;
+    let mut gaps = kept.filter(|(repair, _)| *repair == group.repair()).map(|(_, gaps)| gaps).unwrap_or_default();
+    gaps.retain(|n, _| group.missing().get(from).is_some_and(|m| m.contains(n)));
+    Ok(gaps)
+  }
+
   // The codes matched: no failed run counts any more.
   pub(super) fn passed(&self, key: &str) -> Result<(), String> {
     set::<u64>(&self.me, &format!("runs:{key}"), None)?;
@@ -391,6 +401,9 @@ impl Shelf {
         }
       }
       Event::Asked { numbers, .. } => {
+        if is_own(dock) {
+          self.tell_again()?;
+        }
         for n in numbers {
           let sealed = group.answer(&self.me, n).map_err(say)?;
           after.post.push((envelope(dock, "app", group.repair(), group.epoch() as i64, &sealed), self.turn()?));
@@ -408,14 +421,14 @@ impl Shelf {
       Event::Commit { by, added, removed } => {
         self.moved(dock, &added, &removed, Some(&by), &names)?;
         if removed.iter().any(|id| id == self.me.id()) {
-          self.removed(dock, Some(&by), after)?;
+          self.removed(dock, Some(&by))?;
         }
         return Ok(true);
       }
       // The hubs took a change by a device that this one had taken out: from here on this one cannot follow.
       Event::FromRemoved if sealed_change => {
         set(&self.me, &format!("fault:{dock}"), Some(&codes::fault("changed by a removed device", None)))?;
-        self.removed(dock, None, after)?;
+        self.removed(dock, None)?;
       }
       Event::FromRemoved => {
         let key = format!("hidden:{dock}");
@@ -429,7 +442,18 @@ impl Shelf {
   }
 
   // One piece of mail, and where this device now is in it.
+  // In one write: an app that ends in the middle reads it again as if it had never come.
   fn take(&mut self, dock: &str, run: &str, item: &Item) -> Result<After, String> {
+    self.me.store().begin().map_err(say)?;
+    let after = self.take_one(dock, run, item);
+    let ended = self.me.store().end(after.is_ok()).map_err(say);
+    if after.is_err() || ended.is_err() {
+      self.trust = Trust::load(&self.me).map_err(say)?;
+    }
+    ended.and(after)
+  }
+
+  fn take_one(&mut self, dock: &str, run: &str, item: &Item) -> Result<After, String> {
     let mut after = After::default();
     let taken = decode(&item.body).and_then(|body| match item.kind.as_str() {
       "sas" => self.take_sas(dock, &body, &mut after),
@@ -592,6 +616,7 @@ impl<L: Line + 'static> Desk<L> {
     self.found_own(dock).await?;
     self.change(dock).await?;
     self.mail(dock).await?;
+    self.contest(dock).await?;
     self.change(dock).await?;
     self.tell(dock).await?;
     self.missing(dock).await?;
@@ -633,6 +658,19 @@ impl<L: Line + 'static> Desk<L> {
     }
   }
 
+  // This device's word that it was there first, until the hub has it.
+  async fn contest(&self, dock: &str) -> Result<(), String> {
+    let id = dock.to_owned();
+    let waits = self.shelves.run(move |s| note::<Value>(&s.me, &format!("contest:{id}"))?.map(|c| s.turn().map(|t| (c, t))).transpose()).await?;
+    let Some((envelope, turn)) = waits else { return Ok(()) };
+    let (status, answer) = self.post(dock, envelope, turn, None).await?;
+    if status >= 500 || status == 409 {
+      return Err(said(status, &answer));
+    }
+    let id = dock.to_owned();
+    self.shelves.run(move |s| set::<Value>(&s.me, &format!("contest:{id}"), None)).await
+  }
+
   // The other side undocked, or another device of mine did.
   async fn undocked(&self, dock: &str) -> Result<(), String> {
     self.over(dock, false).await
@@ -659,8 +697,11 @@ impl<L: Line + 'static> Desk<L> {
       let mut lost: Vec<String> = note(&s.me, &format!("lost:{dock}"))?.unwrap_or_default();
       lost.extend(s.me.store().outbox(&dock).map_err(say)?.into_iter().map(|q| q.id));
       set(&s.me, &format!("lost:{dock}"), Some(&lost).filter(|l| !l.is_empty()))?;
-      for key in ["change", "ahead", "owed", "posted", "at", "fault", "runs", "fresh", "removal", "who", "hidden"] {
+      for key in ["change", "ahead", "owed", "posted", "at", "fault", "runs", "fresh", "removal", "contest", "who", "hidden"] {
         s.me.set_note(&format!("{key}:{dock}"), None).map_err(say)?;
+      }
+      for from in s.me.notes(&format!("gaps:{dock}:")).map_err(say)? {
+        s.me.set_note(&format!("gaps:{dock}:{from}"), None).map_err(say)?;
       }
       set(&s.me, &format!("state:{dock}"), Some(&"undocked"))?;
       s.me.drop_verified(&dock).map_err(say)?;
@@ -853,7 +894,7 @@ impl<L: Line + 'static> Desk<L> {
     self.shelves.run(move |s| here(&s.me, &id)?.tell_sent(&s.me, n).map_err(say)).await
   }
 
-  // Numbers that did not come are asked for once, and again in ten minutes.
+  // Numbers that did not come are asked for once, and again in ten minutes, three times at most (6.4).
   async fn missing(&self, dock: &str) -> Result<(), String> {
     let id = dock.to_owned();
     let out = self.shelves.run(move |s| {
@@ -861,18 +902,33 @@ impl<L: Line + 'static> Desk<L> {
       let mut out = vec![];
       for from in group.missing().keys().cloned().collect::<Vec<_>>() {
         let key = (id.clone(), from.clone());
-        if s.asked.get(&key).is_some_and(|at| at.elapsed().as_secs() < 600) {
+        if s.asked.get(&key).is_some_and(|at| at.elapsed().as_secs() < ASK_APART) {
           continue;
         }
-        if let Ok(body) = group.ask_again(&s.me, &from) {
+        let gaps = s.gaps(&id, &group, &from)?;
+        let numbers = group.askable(&from, &gaps.iter().filter(|(_, times)| **times >= ASK_TIMES).map(|(n, _)| *n).collect());
+        if numbers.is_empty() {
+          continue;
+        }
+        if let Ok(body) = group.ask_again(&s.me, &from, numbers.clone()) {
           s.asked.insert(key, std::time::Instant::now());
-          out.push((envelope(&id, "app", group.repair(), group.epoch() as i64, &body), s.turn()?));
+          out.push((from, numbers, envelope(&id, "app", group.repair(), group.epoch() as i64, &body), s.turn()?));
         }
       }
       Ok(out)
     }).await?;
-    for (envelope, turn) in out {
+    for (from, numbers, envelope, turn) in out {
       self.posted(dock, envelope, turn).await?;
+      let id = dock.to_owned();
+      // Only a question that is out counts.
+      self.shelves.run(move |s| {
+        let group = here(&s.me, &id)?;
+        let mut gaps = s.gaps(&id, &group, &from)?;
+        for n in numbers {
+          *gaps.entry(n).or_default() += 1;
+        }
+        set(&s.me, &format!("gaps:{id}:{from}"), Some(&(group.repair(), gaps)))
+      }).await?;
     }
     Ok(())
   }
@@ -1220,6 +1276,7 @@ impl<L: Line + 'static> Desk<L> {
       "seen" => self.seen(text("of")?).await,
       "approve" => self.approve(text("device")?).await,
       "ownMatched" => self.own_matched(yes).await,
+      "bring" => self.bring(text("device")?).await,
       "goOn" => self.go_on().await,
       "giveUp" => self.give_up().await,
       "remove" => self.remove(list("devices")).await,
