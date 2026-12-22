@@ -790,8 +790,11 @@ select.settings-input {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-/* Off: a ring on the field colour. On: a filled accent disc with a dark centre, like the menu radio. */
+/* Off: a ring on the field colour. On: a filled accent disc with a dark centre, like the menu radio.
+   Chosen, the disc grows from the middle and the centre opens in it just after, as Discord's; the
+   one left goes at the quick speed. */
 .settings-dot {
+  position: relative;
   flex: none;
   width: 20px;
   height: 20px;
@@ -799,9 +802,30 @@ select.settings-input {
   background: var(--bg-0);
   box-shadow: inset 0 0 0 2px var(--text-faint);
 }
-.settings-radio.on .settings-dot {
+.settings-dot::before,
+.settings-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: scale(0);
+  transition: transform var(--fast) var(--ease-out);
+}
+.settings-dot::after {
+  inset: 6px;
   background: var(--accent-ink);
-  box-shadow: inset 0 0 0 6px var(--accent);
+}
+.settings-radio.on .settings-dot {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.settings-radio.on .settings-dot::before,
+.settings-radio.on .settings-dot::after {
+  transform: none;
+  transition-duration: var(--move);
+}
+.settings-radio.on .settings-dot::after {
+  transition-duration: var(--tick-in);
 }
 .settings-swatch {
   flex: none;
