@@ -22,6 +22,12 @@ final class AlertTaps: NSObject, UNUserNotificationCenterDelegate {
   // plugin sets the delegate first, this one ends up in front, with the other behind it.
   func install() {
     let center = UNUserNotificationCenter.current()
+    #if targetEnvironment(simulator)
+    // For tests (tests/apps-e2e/ios-alerts.ts): alerts allowed without the question, which no script can answer.
+    if ProcessInfo.processInfo.environment["VOCORUM_E2E_ALERTS"] != nil {
+      center.requestAuthorization(options: [.provisional, .alert, .sound]) { _, _ in }
+    }
+    #endif
     if center.delegate === self { return }
     next = center.delegate
     center.delegate = self
