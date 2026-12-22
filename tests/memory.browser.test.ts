@@ -36,7 +36,11 @@ let page: Page
 let origin: string
 
 const shown = () => page.locator('.messages .message').count()
-const scrollToTop = () => page.getByRole('button', { name: 'Load earlier messages' }).click()
+// By the wheel, as he does: a press on a list nobody has moved up is one at its end, and goes back there (follow.ts lifted).
+const scrollToTop = async () => {
+  await page.locator('.chat-history').hover()
+  await page.mouse.wheel(0, -100_000)
+}
 
 beforeAll(async () => {
   if (!ready) return
