@@ -30,10 +30,11 @@ const shut = (p: Page) => p.evaluate(async () => {
 // Where each part is at `ms`, 0 at rest and 1 gone; the profile, 0 stepped back and 1 forward.
 const at = (p: Page, ms: number) => p.evaluate((ms) => {
   for (const a of document.getAnimations()) a.currentTime = Math.min(ms, Number(a.effect!.getComputedTiming().endTime))
-  const layer = document.querySelector<HTMLElement>('.settings-layer')!, profile = document.querySelector('.sheet.self-sheet')!, dim = document.querySelector('.settings-dim')
+  const layer = document.querySelector<HTMLElement>('.settings-layer')!, profile = document.querySelector('.sheet.self-sheet')!
   return {
     sheet: new DOMMatrix(getComputedStyle(layer).transform).m42 / layer.clientHeight,
-    dim: 1 - Number(dim ? getComputedStyle(dim).opacity : 1),
+    // His profile dimmed is all the dark there is over it: 0 dimmed, 1 as it is by itself.
+    lit: (Number(/brightness\(([\d.]+)\)/.exec(getComputedStyle(profile).filter)?.[1] ?? 1) - 0.71) / 0.29,
     profile: (Number(getComputedStyle(profile).scale.replace('none', '1')) - 0.94) / 0.06,
   }
 }, ms)
@@ -41,13 +42,14 @@ const at = (p: Page, ms: number) => p.evaluate((ms) => {
 test.skipIf(!ready)('Settings closed falls fast and lands softly, and the profile comes forward with it', async () => {
   const p = await open('no-preference')
   try {
+    expect(await p.locator('.settings-dim').isVisible()).toBe(false)
     await shut(p)
     for (const [ms, gone] of [[0, 0], [100, 0.43], [167, 0.68], [317, 0.93], [430, 1]] as const) {
       const now = await at(p, ms)
       expect(now.sheet, `the sheet at ${ms} ms`).toBeGreaterThan(gone - 0.04)
       expect(now.sheet, `the sheet at ${ms} ms`).toBeLessThan(gone + 0.04)
-      expect(now.dim, `the dark behind it at ${ms} ms`).toBeCloseTo(now.sheet, 1)
       if (ms > 0) expect(now.profile, `the profile at ${ms} ms`).toBeGreaterThan(gone - 0.04)
+      expect(now.lit, `the profile's light at ${ms} ms`).toBeCloseTo(now.profile, 1)
     }
     await p.evaluate(() => { for (const a of document.getAnimations()) a.play() })
     await p.locator('.settings-layer').waitFor({ state: 'detached' })

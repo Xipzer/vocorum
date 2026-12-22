@@ -463,6 +463,9 @@
      member list, pulled down, is off the screen 217 ms after it sets off (film 1, row X050;
      drawn frames of one run 6/8/17/28/41/52/63/71/79/85/89% of the way, a second alike), where ours went in 160. */
   --popsheet-out-whole: 220ms;
+  /* How bright a card is under the card opened over it: Discord's iPhone app, his profile under
+     Settings (5 Dec), 175 of 247. */
+  --card-under: 0.71;
   /* A small menu beside what was held (.sheet-layer.pop), measured from Discord's iPhone app holding a
      server's icon (6 Dec): one spring both ways (critically damped, 26 a second), half its size to
      whole, its dark with it. Off its icon 21% of the way at 33 ms, 67% at 89, 88% at 139. */

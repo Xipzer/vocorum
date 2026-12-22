@@ -1455,6 +1455,7 @@ select.settings-input {
   pointer-events: none;
   animation: fade 460ms cubic-bezier(.2, .8, .2, 1);
 }
+.settings-layer[data-over] + .settings-dim { display: none; }
 .menu-drawer .settings-push.list:not(.under, .back) { animation: none; }
 /* The section it opened on rises with it (Settings.tsx, `rooted`): one way in, not up and across. */
 .menu-drawer > .settings-push.root { animation: none; }

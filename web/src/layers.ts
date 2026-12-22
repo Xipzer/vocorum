@@ -25,7 +25,10 @@ export type Card = { el: () => HTMLElement | null; /** Close it outright (not on
 // closing it comes back to the first, to what opened the one it replaced.
 function restack() {
   const cards = stack.filter((l) => l.card && !l.leaving)
-  cards.forEach((l, i) => l.card!.el()?.toggleAttribute('data-under', i < cards.length - 1))
+  cards.forEach((l, i) => {
+    l.card!.el()?.toggleAttribute('data-under', i < cards.length - 1)
+    l.card!.el()?.toggleAttribute('data-over', i > 0)
+  })
 }
 
 // A side panel or popout is `late`: it sits under every other layer whenever it opened, and

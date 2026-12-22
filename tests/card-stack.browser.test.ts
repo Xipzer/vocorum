@@ -3,6 +3,7 @@
 // Settings comes back to it with its scroll and focus. Two deep at most: a third takes the top
 // one's place, and closing it comes back to the first, to what opened the one it replaced.
 import fs from 'node:fs'
+import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { ready, startFold, type Fold } from './fold-kit.ts'
@@ -27,6 +28,16 @@ for (const theme of ['dark', 'vocorum'])
       const profile = p.locator('.sheet.self-sheet')
       await profile.waitFor()
       await settled(p)
+      // The strip of it that stays in view above Settings, seen on the screen: one flat tone.
+      const flat = (on: boolean) => profile.evaluate((el, on) => {
+        ;(el as HTMLElement).style.boxShadow = on ? 'inset 0 200px rgb(200 200 200)' : ''
+        for (const c of el.children) (c as HTMLElement).style.opacity = on ? '0' : ''
+      }, on)
+      await flat(true)
+      const strip = async (y: number) => (await sharp(await p.screenshot({ clip: { x: 195, y, width: 1, height: 1 } })).removeAlpha().raw().toBuffer())[0]!
+      const top = (sel: string) => p.locator(sel).evaluate((el) => el.getBoundingClientRect().top)
+      expect(await strip(await top('.sheet.self-sheet') + 4)).toBe(200)
+      await flat(false)
       await profile.evaluate((el) => { el.scrollTop = 120 })
       const kept = await profile.evaluate((el) => el.scrollTop)
       await p.locator('.profile-dock button').tap()
@@ -37,7 +48,13 @@ for (const theme of ['dark', 'vocorum'])
         fs.mkdirSync(process.env['SHOTS_TO'], { recursive: true })
         await p.screenshot({ path: `${process.env['SHOTS_TO']}/${process.env['STAGE'] ?? 'after'}-stack.png` })
       }
-      expect(await under(p, '.sheet.self-sheet')).toEqual({ under: true, scale: '0.94', dim: 'brightness(0.6)' })
+      expect(await under(p, '.sheet.self-sheet')).toEqual({ under: true, scale: '0.94', dim: 'brightness(0.71)' })
+      // Settings brings no dark of its own over it: the profile is as bright as Discord's, 71%.
+      await flat(true)
+      const [low, high] = [await top('.sheet.self-sheet'), await top('.settings-layer.phone')]
+      expect(high - low).toBeGreaterThan(3)
+      expect(Math.abs((await strip((low + high) / 2)) - 142)).toBeLessThanOrEqual(3)
+      await flat(false)
       // Settings, the top card, is drawn as it always is.
       expect((await under(p, '.settings-layer.phone')).under).toBe(false)
       // Back closes it (a touch sheet has no X: his grab, a pull or Back).

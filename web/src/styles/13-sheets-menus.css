@@ -134,8 +134,11 @@
 :is(.sheet-layer.phone .sheet, .settings-layer.phone)[data-under] {
   scale: 0.94;
   transform-origin: 50% -160px;
-  filter: brightness(0.6);
+  filter: brightness(var(--card-under));
 }
+/* That is all that dims it: the card over it brings no dark of its own, or his own profile would be all
+   but black under Settings. What is behind both is dark already. */
+.sheet-layer.phone:has(> .sheet[data-over])::before { content: none; }
 .settings-layer.phone {
   transition: scale var(--sheet-move) var(--sheet-ease), filter var(--sheet-move) var(--sheet-ease);
 }
