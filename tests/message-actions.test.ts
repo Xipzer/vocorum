@@ -348,6 +348,17 @@ test('a reply to a message deleted meanwhile is sent, as a plain message', async
   }
 })
 
+test('one who may not read what was said before learns nothing from a reply: not that a message is there, nor by whom', async () => {
+  const id = await chat('reply-no-history')
+  const asked = await post(owner, id, 'before sam came')
+  const answer = async () => await (await member.fetch(`/client/channels/${id}/messages`, { method: 'POST', json: { content: 'hello', message_reference: { message_id: asked }, allowed_mentions: { replied_user: true } } })).json() as any
+  expect(await answer()).toMatchObject({ type: 19, mentions: [{ id: t.config.ownerUserId }] })
+  await deny(id, P.READ_MESSAGE_HISTORY)
+  const blind = await answer()
+  expect(blind).toMatchObject({ content: 'hello', type: 0, mentions: [] })
+  expect(blind.message_reference ?? null).toBe(null)
+})
+
 test('a bot forwarding a forward passes on the message it carries and its file', async () => {
   const [from, middle, to] = [await chat('bot-twice-from'), await chat('bot-twice-middle'), await chat('bot-twice-to')]
   const file = await upload('bot-twice.txt')

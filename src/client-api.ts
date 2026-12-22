@@ -1521,7 +1521,8 @@ export class ClientApi {
     const replyTo = typeof reference?.['message_id'] === 'string' ? reference['message_id'] : typeof body['replyTo'] === 'string' ? body['replyTo'] : null
     const allowed = body['allowed_mentions'] as { replied_user?: unknown } | undefined
     // A message deleted meanwhile leaves nothing to answer: his words go without it (Discord's fail_if_not_exists: false).
-    const replied = replyTo ? await this.messageIn(v, channelId, replyTo).catch((error) => { if (error instanceof HttpError && error.status === 404) return null; throw error }) : null
+    // So do those of one who may not read here what was said before: a reply would name its author to him.
+    const replied = replyTo && await this.hub.access.can(v.userId, channelId, P.READ_MESSAGE_HISTORY) ? await this.messageIn(v, channelId, replyTo).catch((error) => { if (error instanceof HttpError && error.status === 404) return null; throw error }) : null
     const pinged = replied && replied.authorId !== v.userId && (allowed ? allowed.replied_user === true : true) ? await this.prisma.user.findUnique({ where: { id: replied.authorId } }) : null
     const delivery = chosen ?? (thread && body['join'] === true ? await this.joined(v, channelId, body['join_after']) : null)
     const message = await this.hub.twin.simulateUserMessage({
