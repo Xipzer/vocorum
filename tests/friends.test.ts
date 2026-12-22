@@ -29,6 +29,7 @@ beforeAll(async () => {
   ;(t.hub as unknown as { privateListener: unknown }).privateListener = {
     // Only human requests from the test's tailnet peers; the admin API stays local.
     owns: (req: http.IncomingMessage) => req.headers['tailscale-user-login'] !== undefined,
+    fromHere: () => false,
     config: { address: '127.0.0.1', names: [], port: 0 },
     port: 0,
     appOrigins: [],
