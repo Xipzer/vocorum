@@ -317,6 +317,8 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
         ref={audio}
         src={url || undefined}
         muted={muted}
+        // WebKit forgets a mute pressed before the first play as it loads the sound.
+        onVolumeChange={(e) => { if (e.currentTarget.muted !== muted) e.currentTarget.muted = muted }}
         onError={fail}
         preload="none"
         onPlaying={() => setListened(true)}

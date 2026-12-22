@@ -99,6 +99,8 @@ export function AudioPlayer({ url, name, media }: { url: string; name: string; /
         ref={audio}
         src={url}
         muted={muted}
+        // WebKit forgets a mute pressed before the first play as it loads the sound.
+        onVolumeChange={(e) => { if (e.currentTarget.muted !== muted) e.currentTarget.muted = muted }}
         preload="metadata"
         onError={() => { setPlaying(false); setFailed(true) }}
         onDurationChange={(e) => { setTotal(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0); draw() }}
