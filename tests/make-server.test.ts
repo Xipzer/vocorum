@@ -31,6 +31,9 @@ test('the owner makes a server once, with a #general and no machine in it', asyn
   expect((await t.hub.twin.prisma.channel.findMany({ where: { guildId: made.body.id } })).map((c) => c.name)).toEqual(['general'])
   const sees = async (guild: string) => (await fetch(`${t.hub.localUrl}/api/v10/guilds/${guild}/channels`, { headers: { authorization: `Bot ${bot.clientId}:${bot.secret}` } })).ok
   expect([await sees(t.config.guildId), await sees(made.body.id)]).toEqual([true, false])
+  // Machines are put into a server by its name: a second one of that name is refused.
+  expect(await ask(owner, 'POST', '/client/guilds', { name: 'gardeN', attempt: 'press-2' })).toMatchObject({ status: 409 })
+  expect((await t.hub.store.listGuilds()).filter((g) => g.name.toLowerCase() === 'garden')).toHaveLength(1)
   for (const name of ['', '   ', 5, 'x'.repeat(101)]) expect((await ask(owner, 'POST', '/client/guilds', { name })).status).toBe(400)
 })
 

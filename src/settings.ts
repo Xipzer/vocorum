@@ -116,7 +116,11 @@ export class Settings {
     if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, "Only the hub's owner can make a server")
     const name = text(body['name'], 'name', 100)
     return this.hub.attempts.make(v.userId, attemptOf(body['attempt']), ['guild', name], generateSnowflake(), async (id) => {
-      if (!(await this.hub.store.listGuilds()).some((g) => g.id === id)) await this.hub.store.addGuild(name, { id })
+      if (!(await this.hub.store.listGuilds()).some((g) => g.id === id)) {
+        // `vocorum bots guilds` and an invitation name a server by its name: two of one name would let a machine into the wrong one.
+        if (await this.hub.store.findGuild(name)) throw new HttpError(409, `There is already a server called ${name}`)
+        await this.hub.store.addGuild(name, { id })
+      }
       await this.hub.reload()
       return { id, name }
     })
