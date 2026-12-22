@@ -197,6 +197,13 @@ const shellState = <T,>(page: Page, read: (s: Shell) => T) => page.evaluate(`(${
 const overlayPhone = async (theme: string) => {
   const context = await phone({ width: 390, height: 844 }, true, ['keyboard', 'keyboard-overlay', 'keyboard-moving', 'viewport', 'photos'])
   await context.addInitScript(theme => localStorage.setItem('theme', theme), theme)
+  // A send can still be on its way through a test's route when the test is done: closing must not fail the run.
+  const close = context.close.bind(context)
+  context.close = async (options) => {
+    for (const p of context.pages()) await p.unrouteAll({ behavior: 'ignoreErrors' })
+    await context.unrouteAll({ behavior: 'ignoreErrors' })
+    await close(options)
+  }
   return context
 }
 const resume = (p: Page) => p.evaluate(() => window.dispatchEvent(new CustomEvent('vocorum:resumed', { detail: { hiddenMs: 1500 } })))
