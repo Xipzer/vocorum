@@ -412,14 +412,15 @@ const HOUR = 3_600_000
 // Automatic installs are this far apart. Each one restarts the hub, and what is pressed in those
 // seconds waits or is lost: a source that offers many versions a day had every one of them
 // installed the moment it was ready. The next install takes everything that is new by then at once.
+// The owner can choose another distance (config updatesApart, in hours).
 export const AUTO_APART = 3 * HOUR
 
 // Until when an install by itself leaves the version that runs in place (wall time, ms), or null: no longer.
-export async function keptUntil(from: Pick<UpdateSource, 'installedAt' | 'urgent'>, repo: string, target: string): Promise<number | null> {
+export async function keptUntil(from: Pick<UpdateSource, 'installedAt' | 'urgent'>, repo: string, target: string, apart = AUTO_APART): Promise<number | null> {
   const at = (await from.installedAt?.(repo).catch(() => null)) ?? null
   // A time ahead of the clock (it was set back) says nothing.
-  if (at === null || at > Date.now() || at + AUTO_APART <= Date.now()) return null
-  return (await from.urgent?.(repo, target).catch(() => false)) ? null : at + AUTO_APART
+  if (at === null || at > Date.now() || at + apart <= Date.now()) return null
+  return (await from.urgent?.(repo, target).catch(() => false)) ? null : at + apart
 }
 
 // How long automatic mode waits before it asks again, in milliseconds; 0: install now. The distance
@@ -527,7 +528,8 @@ export class Updates {
   }
 
   private async readKept(checked: Checked | undefined) {
-    this.kept = checked?.supported && checked.target ? await keptUntil(source(this.repo), this.repo, checked.target) : null
+    const hours = this.hub.options.config.updatesApart
+    this.kept = checked?.supported && checked.target ? await keptUntil(source(this.repo), this.repo, checked.target, hours ? hours * HOUR : AUTO_APART) : null
   }
 
   // What the hub installs next by itself, if anything. A version that failed is not tried again by

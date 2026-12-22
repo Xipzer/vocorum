@@ -312,6 +312,11 @@ const CONFIG_KEYS: Record<string, (value: string) => unknown> = {
     if (v !== 'on' && v !== 'off') throw new Error('updatesWhileBusy: on (automatic updates install as soon as they are ready, also while agents are working) or off (they wait until no agent is working, the default)')
     return v === 'on' ? true : null
   },
+  updatesApart: (v) => {
+    const hours = Number(v)
+    if (!/^\d{1,2}$/.test(v) || hours < 1 || hours > 24) throw new Error('updatesApart: the hours between two automatic updates, 1 to 24 (3 is the default)')
+    return hours === 3 ? null : hours
+  },
   localAccess: (v) => {
     if (v !== 'open' && v !== 'off') throw new Error('localAccess: open (no code or passkey at http://localhost on this computer) or off (every browser pairs)')
     return v === 'open' ? 'open' : null
