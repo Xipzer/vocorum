@@ -38,7 +38,7 @@ async function open(mode: Mode, storage: Record<string, string> = {}, virtualClo
     const seen: { at: number; text: string; alarm: boolean }[] = ((window as any).__pills = [])
     let last = ''
     const look = () => {
-      const pill = document.querySelector('.offline-notice:not(.share-again)')
+      const pill = document.querySelector('.offline-notice')
       const now = pill ? `${pill.classList.contains('restarting') ? 'quiet' : 'alarm'}:${pill.textContent}` : ''
       if (now === last) return
       last = now
@@ -50,7 +50,7 @@ async function open(mode: Mode, storage: Record<string, string> = {}, virtualClo
 }
 const pills = (p: Page) => p.evaluate(() => (window as any).__pills as { at: number; text: string; alarm: boolean }[])
 // Its words: the line of the shared error (ErrorNote) when it is one, without its Retry button.
-const pillText = (p: Page) => p.evaluate(() => { const el = document.querySelector('.offline-notice:not(.share-again)'); return (el?.querySelector('.error-note-text') ?? el)?.textContent ?? '' })
+const pillText = (p: Page) => p.evaluate(() => { const el = document.querySelector('.offline-notice'); return (el?.querySelector('.error-note-text') ?? el)?.textContent ?? '' })
 
 // Full-width phone pages place the same notice under the same header, including the status bar.
 for (const notifications of [false, true]) test.skipIf(!behaviour || Boolean(stage))(`phone notice clears the ${notifications ? 'Notifications' : 'chat'} header`, async () => {

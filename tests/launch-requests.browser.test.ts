@@ -41,7 +41,7 @@ for (const theme of ['vocorum', 'og']) {
       })
       await f.go(p, `#/c/${f.demo.thread.id}`)
       await p.locator('.chat-title', { hasText: 'Fix footer' }).waitFor()
-      const notice = p.locator('.offline-notice:not(.share-again)')
+      const notice = p.locator('.offline-notice')
       await notice.waitFor({ timeout: 8000 })
       expect(await notice.textContent()).toBe('Connecting to the hub…')
       release()

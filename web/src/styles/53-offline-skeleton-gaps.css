@@ -74,20 +74,9 @@ body:has(.offline-notice) .copy-notice { margin-top: 40px; }
 }
 
 /* Full-screen settings put a page's title where the pill would be: there it waits at the foot instead. */
-html:has(.settings-layer:not(.phone, .dialog)) .offline-notice:not(.share-again) {
+html:has(.settings-layer:not(.phone, .dialog)) .offline-notice {
   top: auto;
   bottom: calc(env(safe-area-inset-bottom) + 24px);
-}
-
-.offline-notice.share-again {
-  height: auto;
-  min-height: 32px;
-  width: max-content;
-  max-width: calc(100vw - 32px);
-  padding: 7px 14px;
-  white-space: normal;
-  background: var(--accent);
-  color: var(--accent-ink);
 }
 
 /* "Can't reach the hub" at launch (HubUnreachable.tsx): the sign-in card, as one layer over the

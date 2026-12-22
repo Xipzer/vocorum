@@ -3165,24 +3165,19 @@ function Main() {
   sessionActions.shortcuts = () => setSwitcher('shortcuts')
   // Opened by the service worker after another app shared to Vocorum (Web Share Target).
   const [shared, setShared] = useState<Shared | null>(null)
-  // The hub's answer when a share arrived without the service worker: nothing was kept.
-  const [shareAgain, setShareAgain] = useState(false)
-  useEffect(() => {
-    if (!shareAgain) return
-    const timer = window.setTimeout(() => setShareAgain(false), 8000)
-    return () => window.clearTimeout(timer)
-  }, [shareAgain])
   useEffect(() => {
     if (!state?.me.id) return
     let request = 0
+    const lost = () => store.fail("That share didn't arrive. Please share it again.")
     const onHash = (boot?: unknown) => {
       const read = ++request
       const at = location.hash
       if (at === '#/share' || at === '#/share-again') history.replaceState(null, '', location.pathname + location.search)
-      if (at === '#/share-again') setShareAgain(true)
+      // The hub's answer when a share arrived without the service worker: nothing was kept.
+      if (at === '#/share-again') lost()
       // A share kept on this device is offered until it is sent or cancelled: again on boot,
       // after a reload or a relaunch with the dialog open.
-      else if (at === '#/share' || boot === true) void readShare().then((s) => { if (read === request) setShared(s) }).catch(() => { if (read === request) setShareAgain(true) })
+      else if (at === '#/share' || boot === true) void readShare().then((s) => { if (read === request) setShared(s) }).catch(() => { if (read === request) lost() })
     }
     onHash(true)
     window.addEventListener('hashchange', onHash)
@@ -3574,12 +3569,6 @@ function Main() {
       <OfflineNotice />
       <Notices />
       <MediaExport />
-      {shareAgain && (
-        <div className="offline-notice share-again" role="status">
-          <Icon name="share" size={16} />
-          That share didn't arrive. Please share it again.
-        </div>
-      )}
       {/* Discord's first Tab stop: straight to the conversation. */}
       <button className="skip-link" onClick={() => (messageBox() ?? document.querySelector<HTMLElement>('.messages'))?.focus()}>
         Skip to the conversation
