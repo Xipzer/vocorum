@@ -49,6 +49,7 @@
 }
 .hold-way[data-way='interrupt'] .hold-way-icon { color: var(--text-strong); }
 .hold-way[data-over] .hold-way-face { background: var(--accent); }
+.hold-way[data-over] .hold-way-label { color: var(--accent-glyph); }
 .hold-way[data-over] .hold-way-sub { color: color-mix(in srgb, var(--accent-glyph) 80%, transparent); }
 .hold-way[data-over] .hold-way-icon { background: color-mix(in srgb, var(--accent-glyph) 18%, transparent); color: var(--accent-glyph); }
 .hold-way[aria-disabled='true'] { opacity: var(--disabled-opacity); }

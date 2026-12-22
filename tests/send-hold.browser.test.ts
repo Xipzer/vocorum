@@ -459,3 +459,17 @@ for (const theme of ['vocorum', 'dark']) {
     } finally { await f.close() }
   })
 }
+
+// Its name kept the colour it has on the sheet: dark on the accent, in a light theme.
+for (const theme of ['light', 'dark']) test.skipIf(!ready)(`${theme}: the way under the thumb has its name in the colour of its icon`, async () => {
+  const f = await phone(theme)
+  await f.down()
+  await f.menu.waitFor()
+  await f.move('queue')
+  const lit = f.menu.locator('[data-way=queue][data-over]')
+  await lit.waitFor()
+  const colour = (part: string) => lit.locator(part).evaluate((el) => getComputedStyle(el).color)
+  expect(await colour('.hold-way-label')).toBe(await colour('.hold-way-icon'))
+  await f.touch('touchCancel')
+  await f.close()
+})
