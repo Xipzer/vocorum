@@ -26,6 +26,7 @@ import { motion } from './text.ts'
 import { hasInvite, inviteOption, reservedInvite } from './invite-input.ts'
 import { isVocorum } from './vocorum-commands.tsx'
 import { because, failureText } from './failure.ts'
+import { WaitLine } from './WaitRing.tsx'
 
 const VALUE_TYPES = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11])
 function watchKeyboard(change: () => void) {
@@ -828,8 +829,7 @@ export function useSlashCommand({
   }, new Map<string, RecoveredCommand>()).values()]
   const recovery = !command && unanswered.length > 0 && unanswered.map(form => working(form) ? (
     <div key={`${form.id}:${form.name}`} className="send-waiting command-working" role="status">
-      <span className="working-dots" aria-hidden="true"><i /><i /><i /></span>
-      <span>/{form.name} is still working…</span>
+      <span><WaitLine>/{form.name} is still working</WaitLine></span>
       <button type="button" className="icon-button error-note-close" aria-label="Dismiss" onClick={() => dismissAll(form)}><Icon name="close" size={16} /></button>
     </div>
   ) : (
@@ -913,7 +913,7 @@ function SlashHeader({ command, app, options, focused, inBox, miss, uploading, e
       {o.name}
     </button>
   )
-  const line = miss ? miss.words : uploading ? `Uploading ${uploading}…` : (focused?.description ?? command.description)
+  const line = miss ? miss.words : uploading ? <WaitLine>Uploading {uploading}</WaitLine> : (focused?.description ?? command.description)
   return (
     <div className="slash-command" ref={wrap}>
       {choices}

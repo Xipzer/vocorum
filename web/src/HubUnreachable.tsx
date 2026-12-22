@@ -49,7 +49,7 @@ export function HubUnreachable({ state, left, whole, title = "Can't reach the hu
           <p>{note}</p>
           {/* The seconds are not read out one by one; that the hub is back is. */}
           <p className="retry-status" role={back ? 'status' : undefined} aria-hidden={back ? undefined : true}>
-            {back ? 'Connected' : state === 'trying' ? 'Trying now…' : `Trying again in ${left} s`}
+            {back ? 'Connected' : state === 'trying' ? 'Trying now' : `Trying again in ${left} s`}
           </p>
         </div>
         <button className="button wide" tabIndex={back ? -1 : undefined} onClick={onTry}>

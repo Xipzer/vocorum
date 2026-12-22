@@ -164,7 +164,7 @@ html[data-motion='reduce'] .message.highlight::before {
   animation-duration: var(--highlight-time) !important;
 }
 
-/* Motion that never ends (the working dots, the busy halos, spinners, the shimmer) is held still
+/* Motion that never ends (the working dots, the busy halos, spinners) is held still
    while the app's window is not the one in use, as Discord holds its animations. Each frame of
    such motion makes the screen draw again at its full rate: on his 3440 by 1440 screen beside
    other work, a few busy agents kept the GPU drawing all day. data-still is set by still.ts; each

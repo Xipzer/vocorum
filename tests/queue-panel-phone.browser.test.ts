@@ -575,7 +575,7 @@ for (const [mode, app] of MODES) test.skipIf(!ready)(`phone ${mode}: finish a jo
     await snapshot('mixed')
     const merge = panel.getByRole('button', { name: 'Merge 19', exact: true })
     await merge.tap()
-    await panel.getByText('Merging, waiting for the agent…').waitFor()
+    await panel.getByText('Merging, waiting for the agent').waitFor()
     expect(await merge.getAttribute('aria-disabled')).toBe('true')
     expect((await fromBot(job, 'PUT', { state: 'done', value: 3 })).status).toBe(200)
     await expect.poll(() => shownText(count)).toBe('19 waiting')

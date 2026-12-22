@@ -186,7 +186,6 @@ const CONTENT_WIDE: Record<string, string> = {
   'phone-list.css: html:not([data-desktop]) { .sidebar .side-title }': 'capped at the width of the header; the remaining space is a separate scroll-to-top target',
   'profile.css: .self-sheet .profile-bubble': 'capped at the card less 140px; its text gives way',
   'profile.css: .self-sheet .profile-dock': 'the profile sheet\'s own buttons',
-  'send-way.css: .queue-merge-note.shimmer': 'the app\'s own sentence, as wide as itself for the shimmer',
   'calm-lists.css: .cm-toast': 'capped at the page less its insets; the app\'s own words',
   'settings.css: .settings-phone-row[data-icon=\'palette\'][aria-description] > span': 'the row\'s own label, Appearance; the theme name after it gives way (::after)',
   'voice-note.css: .voice-words summary': 'the app\'s own word, Transcript; the transcript below wraps',

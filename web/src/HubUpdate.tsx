@@ -13,7 +13,7 @@ import { useStore } from './store.ts'
 import { clock, dateTime } from './text.ts'
 import { appInfo, invoke, native } from './native.ts'
 import { changeHub, checkUpdates, desktopUpdates, holdsApp, hubAsks, installDesktop, installingNow, runHolds, installHub, pending, useInterruption, useUpdates } from './updates.ts'
-import { Waits } from './WaitRing.tsx'
+import { WaitLine, Waits } from './WaitRing.tsx'
 
 type Status = ReturnType<typeof useUpdates>
 const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', check: 'Trying it on a copy of the hub’s data', restart: 'Restarting the hub', app: 'Putting the new app in place', rollback: 'Putting the previous version back' }
@@ -118,8 +118,8 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   // A hub on automatic updates keeps its installs apart, and says when the next one may start.
   const alone = hub?.mode === 'auto' && hub.kept_until && hub.kept_until > Date.now() ? clock(new Date(hub.kept_until)) : null
   const updated = run?.status === 'done' && run.finished_at && Date.now() - run.finished_at < 86_400_000 ? run.finished_at : null
-  const label = installing ? 'Updating Vocorum…'
-    : loading || checking ? 'Checking for updates…'
+  const label = installing ? 'Updating Vocorum'
+    : loading || checking ? 'Checking for updates'
     : waiting ? 'Vocorum update available'
     : error ? 'Update unsuccessful'
     : blocked ? 'Update blocked'
@@ -141,8 +141,10 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
     else void checkUpdates()
   }
   const action = first ? failed || hubError ? 'Try again' : 'Update now' : restart ? 'Restart to update' : error ? 'Try again' : 'Check now'
+  // One ring a row: its button has it while it checks, the bar shows an install.
+  const ringed = installing ? !step : loading || (checking && !waiting && !canCheck)
   return <Group>
-    <Item label={<span role="status">{label}</span>} note={note}>
+    <Item label={<span role="status">{ringed ? <WaitLine>{label}</WaitLine> : label}</span>} note={note}>
       {!installing && !loading && (waiting || canCheck) && <button className={`button medium${waiting ? ' success' : ''}`} disabled={checking || (waiting && Boolean(interrupted))} onClick={act}><Waits on={checking} failed={!!error}>{action}</Waits></button>}
     </Item>
     {step && <div className="update-progress" role="progressbar" aria-label={STEPS[step] ?? 'Updating'} aria-valuemin={0} aria-valuemax={ORDER.length} aria-valuenow={progress}>

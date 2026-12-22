@@ -15,6 +15,7 @@ import { TextWait, useText } from './Workspace.tsx'
 import { VersionStep } from './WorkspaceAction.tsx'
 import type { ListForm } from './WorkspaceList.tsx'
 import { answerTargetReady, decideMail, type MailDecision, type WorkspaceItem } from './workspace-items.ts'
+import { WaitLine, Waits } from './WaitRing.tsx'
 
 const nameOf = (mailbox: string) => mailbox.charAt(0).toUpperCase() + mailbox.slice(1)
 
@@ -67,10 +68,10 @@ function People({ people, wrote }: { people: MailPerson[]; /** Marks those who a
 const late = (m: ItemMail, now: number, after = LATE) => m.state === 'sending' && Boolean(m.pressed_at) && now - Date.parse(m.pressed_at!) > after
 
 // What the line over the draft says of one that is not simply waiting.
-function standing(m: ItemMail, mailbox: string, now: number): { words: string; tone?: 'warn' | 'good' } | null {
+function standing(m: ItemMail, mailbox: string, now: number): { words: string; tone?: 'warn' | 'good'; waits?: boolean } | null {
   switch (m.state) {
     case 'waiting': return m.note ? { words: m.note, tone: 'warn' } : null
-    case 'sending': return m.pressed_at && late(m, now) ? { words: `Not confirmed yet. Look in Sent in ${mailbox}. ${late(m, now, OVER) ? 'Then say here what you found.' : 'If it is there, say so here.'}`, tone: 'warn' } : { words: 'Being sent…' }
+    case 'sending': return m.pressed_at && late(m, now) ? { words: `Not confirmed yet. Look in Sent in ${mailbox}. ${late(m, now, OVER) ? 'Then say here what you found.' : 'If it is there, say so here.'}`, tone: 'warn' } : { words: 'Being sent', waits: true }
     case 'changing': return { words: `You asked for a change: ${m.words ?? ''}` }
     case 'unsure': return { words: `This may have been sent. Look in Sent in ${mailbox}, then say here what you found.${m.note ? ` ${m.note}` : ''}`, tone: 'warn' }
     case 'sent': return { words: `Handed to ${mailbox}. If it comes back, it says so here.`, tone: 'good' }
@@ -135,7 +136,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
     } finally { setBusy(null) }
   }
   const off = busy !== null || settling
-  const button = (what: MailDecision, label: string, kind = '') => <button key={`${seen}:${what}`} type="button" className={`button medium ${kind}${busy === what ? ' busy' : ''}`} disabled={off} onPointerDownCapture={press} onClick={() => void decide(what)}>{label}</button>
+  const button = (what: MailDecision, label: string, kind = '') => <button key={`${seen}:${what}`} type="button" className={`button medium ${kind}`} disabled={off} onPointerDownCapture={press} onClick={() => void decide(what)}><Waits on={busy === what} failed={!!problem}>{label}</Waits></button>
   const says = mail && standing(mail, mailbox || 'the mailbox', now)
   const files = mail?.files.map((x) => ({ id: /\/attachments\/(\d+)\//.exec(x.url)?.[1] ?? x.url, filename: x.name, url: x.url, size: x.size, content_type: x.content_type }) as Attachment) ?? []
   const pictures = files.filter((a) => a.content_type?.startsWith('image/'))
@@ -158,7 +159,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
             <VersionStep from={target(v)!} to={target(n - 1)} className="button small" onClick={() => onV(n - 1)}>Open the newest</VersionStep>
           </div>
         )}
-        {says && <p className={`wsm-says${says.tone ? ` is-${says.tone}` : ''}`} role="status">{says.words}</p>}
+        {says && <p className={`wsm-says${says.tone ? ` is-${says.tone}` : ''}`} role="status">{says.waits ? <WaitLine>{says.words}</WaitLine> : says.words}</p>}
         {!draft && reading.text === null ? <TextWait {...reading} /> : !draft ? <div className="look-nopdf"><Icon name="file" size={28} /><p role="status">This draft could not be read, so it cannot be sent.</p></div> : (
           <div className="wsm-scroll" tabIndex={0} role="region" aria-label="The email">
             {draft.why && mail?.state === 'waiting' && <p className="wsm-why"><b>Why it asks:</b> {draft.why}</p>}

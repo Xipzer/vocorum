@@ -163,7 +163,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a file 
     await p.keyboard.type('hello')
     await expect.poll(() => hint.textContent()).toBe('the note')
     await p.locator('.slash-command input[type=file][data-option="file"]').setInputFiles({ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from('x'.repeat(2000)) })
-    await expect.poll(() => hint.textContent()).toBe('Uploading big.txt…')
+    await expect.poll(() => hint.textContent()).toBe('Uploading big.txt')
     expect(await box.inputValue()).toBe('/send note: hello file: big.txt')
     // Enter does not run it without the file.
     await box.press('Enter')
@@ -241,7 +241,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('Run wai
     await start('note')
     const file = p.locator('.slash-command input[type=file][data-option="file"]')
     await file.setInputFiles({ name: 'first.txt', mimeType: 'text/plain', buffer: Buffer.from('one') })
-    await expect.poll(() => line.textContent()).toBe('Uploading first.txt…')
+    await expect.poll(() => line.textContent()).toBe('Uploading first.txt')
     await file.setInputFiles({ name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('two') })
     await expect.poll(() => box.inputValue()).toBe('/note file: second.txt')
     const settled = p.waitForResponse((r) => r.url().endsWith('/client/uploads') && (r.request().headers()['x-filename'] === 'first.txt' || r.request().postDataBuffer()?.includes('first.txt') === true))

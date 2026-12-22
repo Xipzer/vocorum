@@ -31,6 +31,7 @@ import { clock, plain, untilTime } from './text.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useAgentBusy } from './working.ts'
 import { isWorking } from './activity.ts'
+import { WaitLine } from './WaitRing.tsx'
 
 // The third way. `false` leaves Interrupt and Queue.
 export const FORK = true
@@ -363,7 +364,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
     // Off while the list is not vouched for: a press says why, on its row.
     if (stale) return void note(item.id, { kind: 'failed', text: `Not now. ${stale}`, item, index }, ACTION_FAILED_MS)
     if (notes[item.id]) return
-    note(item.id, { kind: 'waiting', text: 'Waiting for the agent…', item, index })
+    note(item.id, { kind: 'waiting', text: 'Waiting for the agent', item, index })
     try {
       const result = await queueAct(channelId, item.id, action, queue?.revision)
       if (result === 'done') note(item.id, null)
@@ -463,7 +464,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
         {/* A press on Merge waits for the agent, and says what went wrong, here in the title's
             place: a line added under the head grew the panel and moved its rows in one frame. */}
         {merging?.what === 'all'
-          ? <span className={`queue-merge-note${merging.failed ? ' failed' : ' shimmer'}`} role="status">{merging.failed ?? 'Merging, waiting for the agent…'}</span>
+          ? <span className={`queue-merge-note${merging.failed ? ' failed' : ''}`} role="status">{merging.failed ?? <WaitLine>Merging, waiting for the agent</WaitLine>}</span>
           : <>
               <span className="queue-title">Prompt Queue</span>
               <span className="queue-total num">{items.length}</span>
@@ -516,7 +517,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
                         {!phone && <span className="queue-ago num">{ago(item.queuedAt)}</span>}
                       </span>
                       {item.undelivered && !n && <span className="queue-why">Not delivered: {item.undelivered}</span>}
-                      {n && <span className={`queue-note${n.kind === 'waiting' ? ' shimmer' : ''}`} role="status">{n.text}</span>}
+                      {n && <span className="queue-note" role="status">{n.kind === 'waiting' ? <WaitLine>{n.text}</WaitLine> : n.text}</span>}
                     </div>
           )
           return (
@@ -545,7 +546,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
             {/* A press waits for the agent, and says what went wrong, here under the switch, in its
                 line's place: a line added under the head grew the panel and moved its rows in one frame. */}
             {switching
-              ? <span className={`queue-auto-sub${switching.failed ? ' failed' : ' shimmer'}`} role="status">{switching.failed ?? 'Waiting for the agent…'}</span>
+              ? <span className={`queue-auto-sub${switching.failed ? ' failed' : ''}`} role="status">{switching.failed ?? <WaitLine>Waiting for the agent</WaitLine>}</span>
               : <span className={`queue-auto-sub${stale && blockedAt ? ' flash' : ''}`} key={blockedAt}>{stale ? `Can't change now. ${stale}` : 'Messages that wait go to the agent as one'}</span>}
           </span>
           <Switch label="Merge by themselves" checked={merging?.what === 'auto-on' && !merging.failed ? true : merging?.what === 'auto-off' && !merging.failed ? false : mergeAuto} disabled={Boolean(stale) || Boolean(merging && !merging.failed)} why={stale ? `Can't change now. ${stale}` : merging && !merging.failed ? 'Waiting for the agent' : null} onBlocked={() => setBlockedAt(Date.now())} onChange={(on) => void merge(on ? 'auto-on' : 'auto-off')} />

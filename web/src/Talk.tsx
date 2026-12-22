@@ -20,6 +20,7 @@ import { Tail, VoiceFigure } from './VoiceFigure.tsx'
 import { endedTalk, holdTalk, join, leave, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
 import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
+import { WaitLine } from './WaitRing.tsx'
 
 const NONE: Message[] = []
 
@@ -227,7 +228,7 @@ function Words({ view, agent }: { view: TalkView; agent: string }) {
         <b>You</b>
         <Tail>{view.heard ?? ''}</Tail>
         <b>{agent}</b>
-        <Tail>{view.said ? <p className="talk-said">{view.said}</p> : <small>{view.phase === 'working' ? 'Working…' : 'Preparing a reply…'}</small>}</Tail>
+        <Tail>{view.said ? <p className="talk-said">{view.said}</p> : <small><WaitLine>{view.phase === 'working' ? 'Working' : 'Preparing a reply'}</WaitLine></small>}</Tail>
       </div>
     </div>
   )

@@ -92,7 +92,7 @@ function RetryIn({ at, short }: { at?: number; short?: boolean }) {
   const s = Math.ceil((at - now) / 1000)
   return (
     <span className="upload-retry-in num" role="timer" aria-live="off">
-      {s > 0 ? (short ? `${s}s` : `Trying again in ${s}s`) : short ? '…' : 'Trying again…'}
+      {s > 0 ? (short ? `${s}s` : `Trying again in ${s}s`) : <WaitLine>{!short && 'Trying again'}</WaitLine>}
     </span>
   )
 }
@@ -2447,7 +2447,7 @@ export function Composer({
                 {/* Hold controls are immediate. The clock and meter wait for live input. */}
                 <span className="rec-dot" />
                 <span className="num">{clockSecs(rec.seconds)}</span>
-                {rec.phase === 'starting' ? <span className="subtext">Preparing…</span> : <Wave level={rec.level} />}
+                {rec.phase === 'starting' ? <span className="subtext"><WaitLine>Preparing</WaitLine></span> : <Wave level={rec.level} />}
               </div>
             )}
             {

@@ -104,10 +104,13 @@ test.skipIf(!behaviour)('Check now ends with the green tick, and with Reduce mot
   } finally { await p.context().close() }
 }, 60_000)
 
-// "Saving…" in place of "Save" makes the button another width and takes the word he pressed.
-test('no button changes its words while it waits', () => {
+// "Saving…" in place of "Save" makes the button another width and takes the word he pressed; a line says what is under
+// way with the ring, not with dots.
+test('nothing that waits says so with dots of its own', () => {
   const root = path.resolve(import.meta.dirname, '../web/src')
+  // The tooltip of the server's name; Discord's own line for a bot that answers later.
+  const kept = ['Checking server access…']
   const own = fs.readdirSync(root).filter((n) => n.endsWith('.tsx')).flatMap((n) =>
-    [...fs.readFileSync(path.join(root, n), 'utf8').matchAll(/<button\b[^\n]*(?:\n[^\n]*){0,3}?['"`>][A-Z]\w+ing\b[^'"`<\n]*…/g)].map(() => n))
+    [...fs.readFileSync(path.join(root, n), 'utf8').matchAll(/['"`>]([A-Z][a-z]+ing\b[^'"`<>\n]*…)['"`<]/g)].map((m) => m[1]!).filter((w) => !kept.includes(w)).map((w) => `${n}: ${w}`))
   expect(own).toEqual([])
 })

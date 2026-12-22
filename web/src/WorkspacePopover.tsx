@@ -38,6 +38,7 @@ import { pickedHere, usePage } from './WorkspacePage.tsx'
 import { MailFrame, mailRow } from './WorkspaceMail.tsx'
 import { siteState, useSite } from './WorkspaceSite.tsx'
 import { dismissForm, pageSrc, seen, setShowing, unseen, useWorkspaceItems, type WorkspaceItem } from './workspace-items.ts'
+import { WaitLine } from './WaitRing.tsx'
 
 type Mode = 'panel' | 'cover' | 'full'
 // A file from the thread has its `output`; an agent's document too, read from the hub (`hub`);
@@ -400,7 +401,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     const before = depth > 0 ? [{ label: 'Back', icon: 'back' as const, ...choice(`back:${depth}`, () => history.back()) }] : []
     const after = [
       ...(place ? elsewhereRow(`#/c/${channelId}?w=${place}`, setOther, at).map((row) => ({ ...row, ...choice('elsewhere', row.run) })) : []),
-      ...(more ? [{ label: loading ? 'Reading older messages…' : 'Find earlier files', icon: 'search' as const, ...choice('earlier', loadEarlier) }] : []),
+      ...(more ? [{ label: loading ? 'Reading older messages' : 'Find earlier files', loading, icon: 'search' as const, ...choice('earlier', loadEarlier) }] : []),
     ]
     return { at, rows, before, after, ids }
   }
@@ -619,7 +620,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
           {head(null)}
           <div className="wsp-empty">
             <LitIcon icon="file" />
-            <p>{v < 0 ? 'That version is no longer available.' : missing ? (searchHistory && (more || loading) ? 'Looking for that file in older messages…' : 'That file is no longer in this thread.') : 'Nothing to show yet.'}</p>
+            <p>{v < 0 ? 'That version is no longer available.' : missing ? (searchHistory && (more || loading) ? <WaitLine>Looking for that file in older messages</WaitLine> : 'That file is no longer in this thread.') : 'Nothing to show yet.'}</p>
             <p className="ws-meta">Pages, documents and live sites the agent publishes open here, and so do Markdown, PDF, pictures and tables posted in this thread: use “Open in Workspace” on a file.</p>
           </div>
         </>

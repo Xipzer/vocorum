@@ -283,12 +283,8 @@
 .queue-why { color: var(--danger-text); }
 .queue-row[data-note='failed'] .queue-note { color: var(--danger-text); }
 .queue-row[data-note='started'] .queue-note { color: var(--warn-text); }
-@keyframes words-shimmer { to { background-position: -200% 0; } }
-.queue-note.shimmer, .queue-merge-note.shimmer, .queue-auto-sub.shimmer { background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-strong) 50%, var(--text-muted) 100%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: words-shimmer 1.6s linear infinite; animation-play-state: var(--ambient, running); align-self: flex-start; }
-.queue-merge-note.shimmer { width: fit-content; }
 /* Merge's waiting, in the title's place: in the middle of the head's row, as the title was. */
 .queue-head > .queue-merge-note { align-self: center; min-width: 0; }
-.queue-auto-sub.shimmer { justify-self: start; }
 .queue-auto-sub.failed { color: var(--danger-text); }
 .queue-row[data-note='started'] .queue-line { opacity: 0.6; }
 .queue-top:not([data-hold]) { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
@@ -357,7 +353,6 @@
 :is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-parts-more { position: relative; height: 28px; font-size: 13px; }
 :is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-parts-more::after { content: ''; position: absolute; inset: -8px 0; }
 
-:where([data-motion='reduce']) .queue-note.shimmer, :where([data-motion='reduce']) .queue-merge-note.shimmer, :where([data-motion='reduce']) .queue-auto-sub.shimmer { animation: none; color: var(--text-muted); background: none; }
 /* The list is there or not there: no growing, no turning. */
 
 /* A merged item's parts, under its head row: who, when and what, one line each, quieter. A row is

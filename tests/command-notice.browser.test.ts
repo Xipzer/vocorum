@@ -101,7 +101,7 @@ check('a run the bot answers late reads as still working, never failed, and its 
   try {
     slow = 4000
     const reply = await login(p)
-    await p.locator('.command-working', { hasText: '/login is still working…' }).waitFor({ timeout: 6000 })
+    await p.locator('.command-working', { hasText: '/login is still working' }).waitFor({ timeout: 6000 })
     expect(await p.locator('.error-note').count()).toBe(0)
     expect(await rawIds(p)).toEqual([])
     await p.getByText(reply).waitFor({ timeout: 15_000 })
@@ -117,7 +117,7 @@ check('Retry on the note asks again for the same run: the bot is not run twice, 
     await p.locator('.composer textarea').fill('/connect')
     await p.locator('.slash-item', { hasText: '/connect' }).click()
     // Still working first; no reply comes (the bot answered with a form), so after a while it may have run.
-    await p.locator('.command-working', { hasText: '/connect is still working…' }).waitFor({ timeout: 6000 })
+    await p.locator('.command-working', { hasText: '/connect is still working' }).waitFor({ timeout: 6000 })
     const note = p.locator('.error-note', { hasText: '/connect may have run. Check the thread.' })
     await note.waitFor({ timeout: 20_000 })
     expect(await note.getByRole('button').allInnerTexts()).toEqual(['Retry', 'Review /connect', 'Copy Run ID', ''])

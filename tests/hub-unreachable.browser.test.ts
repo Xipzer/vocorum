@@ -105,7 +105,7 @@ test.skipIf(!behaviour)('a try that is out turns the ring; when the hub answers 
   const release = await hold(p)
   await p.getByRole('button', { name: 'Try again' }).click()
   await p.locator('.retry-ring.trying .turn').waitFor()
-  expect(await status(p)).toBe('Trying now…')
+  expect(await status(p)).toBe('Trying now')
   expect(await p.locator('.retry-ring .num').count()).toBe(0)
   // What the page shows from the answer on: the card's layer with its tick over the app, then nothing of it.
   type Seen = { at: number; back: boolean; tick: boolean; app: boolean; words: string | null }

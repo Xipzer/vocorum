@@ -9,6 +9,7 @@ import { openPdf } from './pdf.ts'
 import { DrawerClose, type SheetAction } from './Sheet.tsx'
 import { clock, headDay } from './text.ts'
 import { BAR, barCount, barHeight, PITCH, waveBars } from './waveform.ts'
+import { WaitLine } from './WaitRing.tsx'
 
 export type ListKind = 'form' | 'email' | 'page' | 'site' | 'document' | 'picture' | 'video' | 'sound' | 'table' | 'code'
 /** How a form stands: `picked` of `asks` are answered here and not sent. */
@@ -200,7 +201,7 @@ export function WorkspaceList({ rows, before, after, finish }: { rows: ListRow[]
   }
   const other = (a: SheetAction): ReactNode => (
     <button key={a.itemKey ?? a.label} className="sheet-item wsl-more" role="menuitem" onClick={() => finish(a.run)}>
-      {a.icon && <Icon name={a.icon} size={18} />}<span className="sheet-item-text">{a.label}</span>
+      {a.loading ? <WaitLine /> : a.icon && <Icon name={a.icon} size={18} />}<span className="sheet-item-text">{a.label}</span>
     </button>
   )
   return (

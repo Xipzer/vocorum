@@ -4,6 +4,7 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { pressOn } from './api.ts'
 import { callOff, waits } from './writes.ts'
+import { WaitLine } from './WaitRing.tsx'
 
 // Things that say it themselves, by how many places they are drawn in.
 const here = new Map<string, number>()
@@ -32,7 +33,7 @@ export const callOffElsewhere = () => { for (const { thing } of elsewhere()) cal
 export const waitsText = (n: number) => `${n} ${n === 1 ? 'action' : 'actions'} waiting`
 
 export function WaitingLine({ thing }: { thing: string }) {
-  return useWaiting(thing) ? <div className="send-waiting" role="status">Waiting for the hub <button type="button" className="link-button" onClick={() => callOff(thing)}>Cancel</button></div> : null
+  return useWaiting(thing) ? <div className="send-waiting" role="status"><span><WaitLine>Waiting for the hub</WaitLine></span> <button type="button" className="link-button" onClick={() => callOff(thing)}>Cancel</button></div> : null
 }
 
 /** The same for any button or menu of one message. */
