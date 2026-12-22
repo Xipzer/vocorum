@@ -33,6 +33,7 @@ const machine = async (p: Page, first: Partial<Local>) => {
     if (r.request().method() === 'DELETE') { s.cancels++; s.local = { ...s.local, state: 'none', stage: null, machine: null, gotMb: null, saved: null } }
     return r.fulfill({ status: r.request().method() === 'POST' ? 202 : 200, json: s.local })
   })
+  await rewriteState(p, (state) => ({ ...state, local_machine: s.local }))
   return s
 }
 
@@ -104,31 +105,48 @@ test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be t
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('the chat does not move when the hub has answered: the line under it has its place from the start', async () => {
+test.skipIf(!behaviour)('a chat stands still from its first frame, before, while and after the hub is asked who answers', async () => {
   const owner = await pairedDevice(f.hub, 'laptop')
-  for (const [size, width, here] of [['phone', 440, false], ['phone', 390, false], ['phone', 360, false], ['desktop', 1280, true], ['desktop', 1440, false]] as const) {
+  const sent: string[] = []
+  for (const n of [1, 2, 3]) sent.push((await owner.json(`/client/channels/${home}/messages`, { method: 'POST', json: { content: `Note ${n}` } }) as { id: string }).id)
+  const said: Partial<Local>[] = [{ here: false, computer: 'desk' }, { here: false, computer: 'a-computer-with-a-long-name' }, { here: true }, { here: true, state: 'away', machine: 'studio-pc' }, { here: false, state: 'away', machine: 'pc', byHand: true }]
+  const cases = [...said.flatMap((local) => (['phone', 'desktop'] as const).flatMap((size) => (size === 'phone' ? [390, 440] : [390, 1280]).map((width) => ({ size, width, local, agent: 'none' })))),
+    { size: 'phone' as const, width: 390, local: {}, agent: 'connected' }]
+  for (const { size, width, local, agent } of cases) {
     const p = await f.page(size)
     try {
       await p.setViewportSize({ width, height: 844 })
-      await machine(p, { here })
-      let answer = () => {}
-      const held = new Promise<void>((r) => (answer = r))
-      await p.route('**/client/setup/machine', async (r) => { await held; await r.fallback() })
-      const { id } = await owner.json(`/client/channels/${home}/messages`, { method: 'POST', json: { content: 'Is anybody there?' } }) as { id: string }
+      const s = await machine(p, local)
+      if (agent !== 'none') await rewriteState(p, (state) => ({ ...state, agent, local_machine: undefined }))
+      await p.route('**/client/setup/machine', async (r) => { await new Promise((done) => setTimeout(done, 250)); await r.fallback() })
+      await p.addInitScript((id) => {
+        const tops: number[] = []
+        let since = 0
+        const look = () => {
+          const at = document.getElementById(`m-${id}`)
+          if (at) { since ||= performance.now(); tops.push(Math.round(at.getBoundingClientRect().top)) }
+          if (since && performance.now() - since > 1000) Object.assign(window, { tops })
+          else next()
+        }
+        // Once the frame is drawn: what the page puts right within it is never seen.
+        const drawn = new MessageChannel(), next = () => requestAnimationFrame(() => drawn.port2.postMessage(0))
+        drawn.port1.onmessage = look
+        next()
+      }, sent[2]!)
       await f.go(p, `#/c/${home}`)
-      const line = p.locator('.nobody-answers'), place = async () => ({ line: (await line.boundingBox())!.height, message: (await p.locator(`#m-${id}`).boundingBox())!.y })
-      await expect.poll(async () => (await line.innerText()).trim()).toBe('Checking the hub computer.')
-      await p.waitForTimeout(300)
-      const before = await place()
-      answer()
-      await expect.poll(() => line.innerText()).toContain('Your message is answered once an agent is connected.')
-      await p.waitForTimeout(300)
-      expect({ width, ...await place() }).toEqual({ width, ...before })
-    } finally { await p.context().close() }
+      await expect.poll(() => p.evaluate(() => (window as unknown as { tops?: number[] }).tops?.length ?? 0)).toBeGreaterThan(5)
+      const tops = await p.evaluate(() => [...new Set((window as unknown as { tops: number[] }).tops)])
+      expect({ size, width, ...local, agent, tops }).toEqual({ size, width, ...local, agent, tops: [tops[0]] })
+      expect(await p.locator('.nobody-answers').count()).toBe(agent === 'none' ? 1 : 0)
+      expect(s.posts).toBe(0)
+    } finally {
+      await p.unrouteAll({ behavior: 'ignoreErrors' })
+      await p.context().close()
+    }
   }
   await f.hub.twin.prisma.message.deleteMany({ where: { channelId: home } })
   fs.rmSync(path.join(f.hub.options.paths.root, 'promised.json'), { force: true })
-}, 90_000)
+}, 150_000)
 
 test.skipIf(!behaviour)('the line under a first message starts with what the welcome card was told, at the hub computer in a narrow window too', async () => {
   const p = await f.page('phone')

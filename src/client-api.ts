@@ -210,7 +210,7 @@ export class ClientApi {
     let params: Record<string, string> | null
     if (method === 'GET' && pathname === '/client/state') {
       const since = req.headers['x-vocorum-state']
-      const state = await this.state(v)
+      const state = await this.state(v, this.hub.atThisComputer(req))
       return send(200, typeof since === 'string' && /^v[12](?:-|$)/.test(since)
         ? this.checkpoints.reply(state, v.userId, v.device.id, since) : state)
     }
@@ -825,18 +825,18 @@ export class ClientApi {
 
   // --- reads
 
-  async state(v: Viewer) {
+  async state(v: Viewer, here = false) {
     // The reads below cross several stores. A permission change in between
     // invalidates the whole result, including history and per-chat settings.
     for (let attempt = 0; attempt < 3; attempt++) {
       const view = await this.hub.access.view(v.userId)
-      const state = await this.readState(v, view)
+      const state = await this.readState(v, view, here)
       if (this.hub.access.isCurrent(view)) return state
     }
     throw new HttpError(503, 'Channel access is changing. Try again.')
   }
 
-  private async readState(v: Viewer, view: Awaited<ReturnType<Hub['access']['view']>>) {
+  private async readState(v: Viewer, view: Awaited<ReturnType<Hub['access']['view']>>, here: boolean) {
     const { config } = this.hub.options
     const guilds = this.hub.guilds.filter((g) => view.guilds.has(g.id))
     // Before the first count is read (thread-counts.ts).
@@ -882,6 +882,7 @@ export class ClientApi {
     const links = this.hub.sessions.links.counts()
     const withPerms = (c: (typeof channels)[number]) => ({ ...channelToAPI(c), permission_overwrites: overwrites.get(c.id) ?? [], permissions: String(view.channels.get(c.id) ?? 0n) })
     const machines = await this.hub.sessions.machines()
+    const computers = await this.hub.sessions.computers(machines)
     const categoryMachines = new Set(channels.filter((c) => c.type === ChannelType.GuildCategory).map((c) => this.hub.sessions.machineOf(c.name ?? '', c.guildId)?.toLowerCase()))
     return {
       device: { id: v.device.id, name: v.device.name },
@@ -890,7 +891,12 @@ export class ClientApi {
       // True for the person who runs the hub: services, bots and guild registration.
       hub_owner: this.hub.access.isHubOwner(v.userId),
       // Whether anything answers here, for the first steps and the line under a message (computers.ts).
-      agent: (await this.hub.sessions.computers(machines)).agent,
+      agent: computers.agent,
+      // The hub's own computer, where it has no agent yet (GET /client/setup/machine): the app draws the line
+      // under a message right the first time. To the owner alone; where it cannot be read the app asks for it.
+      ...((computers.agent === 'none' || computers.agent === 'setup') && setsUpHere() && this.hub.access.isHubOwner(v.userId) && {
+        local_machine: await localMachine(this.hub.options.paths, here, computers, await this.hub.homeGeneral()).catch(() => undefined),
+      }),
       inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.

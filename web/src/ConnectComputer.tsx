@@ -44,7 +44,10 @@ let heard: { local: LocalMachine; viewer: () => boolean } | null = null
 export function useConnectComputer(): Connecting | null {
   const offered = useStore(connectOffered)
   const online = useStore((d) => d.online)
-  const [local, setLocal] = useState(() => heard?.viewer() ? heard.local : null)
+  const [said, setLocal] = useState(() => heard?.viewer() ? heard.local : null)
+  // Before it is asked, as it came with the state: the line stands in its place from the first frame.
+  const first = useStore((d) => d.state?.local_machine ?? null)
+  const local = said ?? first
   const hear = useCallback((next: LocalMachine, viewer: () => boolean) => {
     if (!viewer()) return
     heard = { local: next, viewer }
@@ -66,7 +69,7 @@ export function useConnectComputer(): Connecting | null {
     return () => clearInterval(timer)
   }, [working, online, read])
   if (!offered) return null
-  // Its place is kept while the hub is asked, so nothing under it moves.
+  // An older hub, or one that could not say it.
   if (!local) return { line: 'Checking the hub computer.', mends: false, under: null, general: null, longest: `${ANSWERED} Open Vocorum on your-computer to connect it.`, bar: null, button: null, question: null }
   const again = local.stage === 'failed'
   // It was connected before and is not running: the same press starts it.

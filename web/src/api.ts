@@ -215,6 +215,8 @@ export type HubState = {
   machines: string[]
   // Several people on one hub: who runs it, roles and members per guild, and this person's privacy.
   hub_owner?: boolean
+  /** To its owner, while it has no agent: the hub's computer as GET /client/setup/machine says it. */
+  local_machine?: LocalMachine
   /** The hub makes link previews for messages sent in Vocorum (feature link-previews). */
   link_previews?: boolean
   /** The owner's devices record how he uses the app (told to the owner alone). */

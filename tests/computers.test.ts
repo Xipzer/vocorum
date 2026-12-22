@@ -24,6 +24,10 @@ test('none until there is a computer; then connected or away, never none again',
     const send = t.hub.events.send.bind(t.hub.events)
     t.hub.events.send = (type, data, ...rest) => { if (type === 'HOME_AGENT') told.push((data as { agent: string }).agent); return send(type, data, ...rest) }
     expect(await says()).toBe('none')
+    // What the app asks for next comes with it, to the owner alone: nothing in a chat moves when it is asked.
+    const comes = async (d: typeof owner) => ((await d.json('/client/state')) as { local_machine?: unknown }).local_machine
+    if (process.platform === 'linux') expect(await comes(owner)).toEqual(await owner.json('/client/setup/machine'))
+    expect(await comes(friend)).toBeUndefined()
 
     // This computer is being connected, or that stopped half-way.
     const progress = path.join(t.paths.root, 'connect.json')
@@ -33,6 +37,7 @@ test('none until there is a computer; then connected or away, never none again',
     const minted = await t.hub.store.addBot('laptop')
     await t.hub.reload()
     expect(await says()).toBe('away')
+    expect(await comes(owner)).toBeUndefined()
     const connect = async () => {
       bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api`, retries: 0 } })
       const on = new Promise((resolve) => bot!.once('clientReady', resolve))
