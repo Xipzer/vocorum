@@ -188,3 +188,23 @@ for (const kind of ['computer', 'phone'] as const) {
     } finally { await p.context().close() }
   }, 90_000)
 }
+
+test.skipIf(!classic)('the window of a server\'s settings: the page\'s title stands over its sections, its opening words without a rule under them', async () => {
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.side-title').click()
+    await p.locator('.sheet-item', { hasText: 'Server Settings' }).first().click()
+    for (const page of ['Members', 'Permissions', 'Roles']) {
+      await p.locator('.settings-nav-item', { hasText: new RegExp(`^${page}$`) }).click()
+      await p.locator('.settings-title', { hasText: page }).waitFor()
+      const got = await p.locator('.settings-content').evaluate((el) => {
+        const size = (s: string) => { const at = el.querySelector(s); return at ? parseFloat(getComputedStyle(at).fontSize) : 0 }
+        const first = el.querySelector('.settings-title + .settings-group')!
+        return { title: size('.settings-title'), heading: size('.settings-heading'), words: ![...first.children].some((c) => !c.matches('.settings-note, .settings-group-head, .settings-said')), rule: getComputedStyle(first).borderBottomWidth }
+      })
+      expect(got.heading, page).toBeLessThan(got.title)
+      if (got.words && page !== 'Members') expect(got.rule, page).toBe('0px')
+    }
+  } finally { await p.context().close() }
+}, 60_000)

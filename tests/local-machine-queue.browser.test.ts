@@ -16,6 +16,7 @@ for (const gap of ['owner', 'machine', 'bot missing', 'bot replaced', 'new bot',
     const open = async () => {
       await p.locator('.user-audio').getByRole('button', { name: 'Open settings' }).click()
       await layer.locator('.settings-nav-item', { hasText: /^Devices$/ }).click()
+      await layer.getByRole('button', { name: 'Maple: change colour' }).click()
       await picker.waitFor()
     }
     const close = async () => {

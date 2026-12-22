@@ -51,6 +51,7 @@ for (const kind of ['role', 'machine']) for (const theme of ['vocorum', 'dark'])
       } else {
         await p.locator('.user-audio').getByRole('button', { name: 'Open settings' }).click()
         await p.locator('.settings-nav-item', { hasText: /^Devices$/ }).click()
+        await p.getByRole('button', { name: 'Workstation PC: change colour' }).click()
       }
       const choice = p.getByRole('group', { name: kind === 'role' ? 'Role colour' : 'Workstation PC colour', exact: true })
       const field = choice.getByLabel(/: hex$/)

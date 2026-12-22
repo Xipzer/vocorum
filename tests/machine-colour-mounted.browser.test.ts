@@ -31,6 +31,7 @@ for (const status of [200, 403]) {
       await (await ready).finished()
       await p.locator('.user-audio').getByRole('button', { name: 'Open settings' }).click()
       await p.locator('.settings-nav-item', { hasText: /^Devices$/ }).click()
+      await p.getByRole('button', { name: 'Maple: change colour' }).click()
       const original = await picker.elementHandle()
       await picker.getByRole('button', { name: '#9b59b6' }).click()
       await expect.poll(() => writes).toEqual([0x9b59b6])

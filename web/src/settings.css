@@ -42,6 +42,8 @@
 .settings-layer:not(.phone, .dialog) {
   --settings-top: env(safe-area-inset-top, 0px);
 }
+/* Its page's title (20) stands over the sections', which are smaller; in the dialog the title is in the bar. */
+.settings-layer:not(.phone, .dialog) { --settings-heading-font: var(--fw-semibold) 18px / 24px var(--font); }
 .settings-layer:not(.phone, .dialog) .settings-nav { padding-top: calc(26px + var(--settings-top)); }
 .settings-layer:not(.phone, .dialog) .settings-content { padding-top: calc(60px + var(--settings-top)); }
 .settings-layer:not(.phone, .dialog) .settings-tools { padding-top: calc(60px + var(--settings-top)); }
@@ -439,6 +441,12 @@ html[data-chrome]:has(.settings-window) .titlebar {
   border-bottom: 0;
   margin-bottom: 0;
 }
+/* A page's opening words, with nothing under them to set apart: no rule, and what they are about comes next. */
+.settings-title + .settings-group:not(:last-child, :has(> :not(.settings-note, .settings-group-head, .settings-said))) {
+  margin-bottom: 0;
+  padding-bottom: 24px;
+  border-bottom: 0;
+}
 .settings-heading {
   margin: 0 0 4px;
   font: var(--settings-heading-font);
@@ -493,7 +501,7 @@ html[data-chrome]:has(.settings-window) .titlebar {
   flex: none;
   flex-wrap: nowrap;
 }
-.settings-layer:not(.phone, .dialog) .settings-title + .settings-group > .settings-group-head:first-child {
+.settings-layer:not(.phone, .dialog) .settings-title + .settings-group > .settings-group-head:first-child:not(:has(.settings-heading)) {
   margin-top: -12px;
 }
 .settings-layer:not(.phone, .dialog) .settings-title + .settings-group > .settings-group-head:first-child .settings-note:first-child {
@@ -924,6 +932,14 @@ select.settings-input {
   background: var(--fill-control-press);
 }
 /* An app icon's tile: square, the icon itself (its SVG is full-bleed), rounded here. */
+/* The app's icons: columns of one width, as their names are not. */
+.settings-themes.icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 16px 12px;
+  text-align: center;
+}
+.settings-themes.icons .settings-theme-label { font: var(--fw-medium) var(--fs-meta) / var(--lh-meta) var(--font); }
 .settings-theme-tile.icon {
   width: auto;
   aspect-ratio: 1;
@@ -2235,6 +2251,27 @@ select.settings-input {
 }
 /* Discord's role colour choice: two big swatches (default, custom), twenty small ones in two rows of
    ten, and the hex. The swatches are the person's colours; the frame and the tick follow the theme. */
+.settings-machine-colour {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--button-h);
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  color: var(--text-muted);
+}
+.settings-machine-colour > span {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(var(--tint-rgb) / 0.14);
+}
+.settings-machine-colour > svg { transition: transform var(--fold-turn) ease; }
+.settings-machine-colour[aria-expanded='true'] > svg { transform: rotate(180deg); }
+@media (hover: hover) {
+  .settings-machine-colour:hover { background: var(--fill-hover); color: var(--text-strong); }
+}
+.settings-machine > [id]:not([hidden]) { container-type: inline-size; padding: 4px 0 12px; }
 .colour-choice {
   display: grid;
   grid-template-columns: auto auto;

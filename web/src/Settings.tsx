@@ -11,7 +11,7 @@ import { useKept } from './kept.ts'
 import { joiningOffered } from './busy-contract.ts'
 import { joinsSends, setJoinsSends } from './join.ts'
 import { holdsUnsent, sendHeld, setHoldsUnsent, useHeldCount } from './unsent.ts'
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './LoadingRows.tsx'
 import { createPortal } from 'react-dom'
 import { newChannelsIn, api, ApiError, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
@@ -754,6 +754,23 @@ function AccountPage({ state }: { state: HubState }) {
   )
 }
 
+// One machine: its name and the colour it has, with the colours to choose from folded under it.
+function MachineColour({ name, machine, colour, children }: { name: string; machine: string; colour: string | null; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const choice = useId()
+  return (
+    <div className="settings-machine">
+      <Item label={<span style={colour ? { color: colour } : undefined}>{name}</span>} note={machine}>
+        <button type="button" className="settings-machine-colour" aria-label={`${name}: change colour`} aria-expanded={open} aria-controls={choice} onClick={() => setOpen(!open)}>
+          <span style={{ background: colour ?? '#99aab5' }} />
+          <Icon name="down" size={16} />
+        </button>
+      </Item>
+      <div id={choice} hidden={!open}>{open && children}</div>
+    </div>
+  )
+}
+
 // The hub owner's machines: each one's name colour, as a role colours a person (Discord's colours a
 // bot by its role). Shown on its messages and its row in the member list.
 function MachineColours() {
@@ -783,9 +800,9 @@ function MachineColours() {
       {machines.map(([machine, bot]) => {
         const current = bot.color != null ? hex(bot.color) : null
         return (
-          <Item stack key={`${machine}:${bot.discord_user_id}`} label={bot.name} note={machine}>
+          <MachineColour key={`${machine}:${bot.discord_user_id}`} name={bot.name} machine={machine} colour={current}>
             <ColourChoice target={`machine:${machine}`} machine={{ name: machine, id: bot.discord_user_id }} label={`${bot.name} colour`} value={current} onSave={(color, active) => save(machine, bot.discord_user_id, color, active)} />
-          </Item>
+          </MachineColour>
         )
       })}
     </Group>
@@ -1080,14 +1097,14 @@ function AppIcons() {
   // An installed app offers only the icons its build carries: say so when that is fewer than the full set.
   const fewer = !inApp && device.scope !== null && device.offered.length > 0 && device.offered.length < APP_ICONS.length
   const note = inApp ? 'The Direct Messages button. Theme follows your current colours.' :
-    device.scope === 'home' ? 'The icon on your Home Screen. Saved on this device.' : device.scope === 'running' ? 'The icon in the Dock or taskbar while Vocorum is open. Saved on this device.' : native ? 'The device icon is unavailable in this app.' : 'The icon in this browser’s tab. Saved on this device.'
+    device.scope === 'home' ? 'The icon on your Home Screen.' : device.scope === 'running' ? 'The icon in the Dock or taskbar while Vocorum is open.' : native ? 'The device icon is unavailable in this app.' : 'The icon in this browser’s tab.'
   return (
     <Group title="App icon" note={note}>
       <div className="settings-icon-target" role="group" aria-label="Icon location">
         <button type="button" aria-pressed={inApp} onClick={() => setInApp(true)}>In app</button>
         <button type="button" aria-pressed={!inApp} onClick={() => setInApp(false)}>On device</button>
       </div>
-      <div className="settings-themes" role="radiogroup" aria-label="App icon">
+      <div className="settings-themes icons" role="radiogroup" aria-label="App icon">
         {offered.map((i) => (
           <label key={i.id} className={`settings-theme${current === i.id ? ' on' : ''}`}>
             <input type="radio" name="app-icon" value={i.id} checked={current === i.id} onChange={() => pick(i.id)} />
@@ -1198,7 +1215,7 @@ function AppearancePage() {
   const side = columns.side
   return (
     <Page title="Appearance">
-      <Group title="Themes" note="Vocorum’s own look, then Discord’s themes under their names. Saved on this device.">
+      <Group title="Themes" note="Vocorum’s own look, then Discord’s themes under their names.">
         {offered.some((t) => t.light) && (
           <Item label="Same as device theme" note="Light while your device is in its light mode; the theme picked below otherwise.">
             <Switch label="Same as device theme" checked={auto} onChange={(on) => { setAuto(on); setSameAsDevice(on); setGradient(savedGradient()) }} />
@@ -1210,7 +1227,7 @@ function AppearancePage() {
             items={[{ id: '', label: 'None', fill: 'var(--bg-2)' }, ...colourThemes.map((g) => ({ id: g.id, label: g.label, fill: g.base === 'light' ? `linear-gradient(rgb(255 255 255 / 0.49) 0 0), ${g.swatch}` : g.swatch }))]} />
         )}
       </Group>
-      <Group title="Accent colour" note={accent === null ? 'Used for the selection, focus and highlights. It follows the theme until you pick one; a pick holds in every theme. Saved on this device.' : 'Used for the selection, focus and highlights, in every theme. Saved on this device.'} action={accent !== null ? <button className="button small" onClick={() => (pick(null), setCustomOpen(false))}>Use the theme’s colour</button> : undefined}>
+      <Group title="Accent colour" note={accent === null ? 'Used for the selection, focus and highlights. It follows the theme until you pick one; a pick holds in every theme.' : 'Used for the selection, focus and highlights, in every theme.'} action={accent !== null ? <button className="button small" onClick={() => (pick(null), setCustomOpen(false))}>Use the theme’s colour</button> : undefined}>
         <div className="accent-swatches" role="radiogroup" aria-label="Accent colour">
           {ACCENT_SWATCHES.map(({ id, name, hex }) => (
             <button key={id} type="button" role="radio" aria-checked={ringed === id} aria-label={name} title={name} className={`accent-swatch${ringed === id ? ' on' : ''}`} style={{ '--swatch': hex } as CSSProperties} onClick={() => (pick(id), setCustomOpen(false))} />
@@ -1232,7 +1249,7 @@ function AppearancePage() {
           </div>
         )}
       </Group>
-      <Group title="Chat background" note="Behind the messages, in every theme. When both are on, the gradient sits over the dots. Saved on this device.">
+      <Group title="Chat background" note="Behind the messages, in every theme. When both are on, the gradient sits over the dots.">
         <Item label="Dot pattern" note="A faint grid of dots across the chat.">
           <Switch label="Dot pattern" checked={backdrop.dots} onChange={(dots) => setChatBackground({ dots })} />
         </Item>
@@ -1242,7 +1259,7 @@ function AppearancePage() {
         <Wallpaper />
       </Group>
       <AppIcons />
-      <Group title="Time format" note="Every time the app shows: messages, the new messages bar, schedules. Auto follows your device’s language. Saved on this device.">
+      <Group title="Time format" note="Every time the app shows: messages, the new messages bar, schedules. Auto follows your device’s language.">
         <Radios
           name="time-format"
           label="Time format"
@@ -1262,7 +1279,7 @@ function AppearancePage() {
             Reset
           </button>
         </Item>}
-        <Item stack label="Linked sessions in the channel list" note="Folded keeps them behind a count on the open thread’s row until you click it. Always shown lists them under the thread as it opens. Saved on this device.">
+        <Item stack label="Linked sessions in the channel list" note="Folded keeps them behind a count on the open thread’s row until you click it. Always shown lists them under the thread as it opens.">
           <Radios
             name="linked-list"
             label="Linked sessions in the channel list"
@@ -1330,7 +1347,7 @@ function AccessibilityPage({ state }: { state: HubState }) {
     <Page title="Accessibility">
       <div className="settings-preview-label">Preview</div>
       <Preview state={state} />
-      <Group title="Text readability" note="Saved on this device.">
+      <Group title="Text readability">
         <Item stack label="Text size in chat" note="Adjust the size of the chat font.">
           <Slider label="Text size in chat" value={display.chatFont} stops={CHAT_FONTS} onChange={(chatFont) => set({ chatFont })} />
         </Item>
@@ -1340,7 +1357,7 @@ function AccessibilityPage({ state }: { state: HubState }) {
       </Group>
       <ReduceMotion />
       <Haptics />
-      <Group title="Visual density" note="Saved on this device.">
+      <Group title="Visual density">
         <Item stack label="Chat message display" note="Change the appearance of chat messages. Compact puts the time and name on the line of the text and hides avatars.">
           <Radios
             name="message-display"
@@ -1769,7 +1786,7 @@ function ReduceMotion() {
   const [on, setOn] = useState(reduceMotionChosen)
   const system = useReducedMotion() && !on
   return (
-    <Group title="Motion" note="Saved on this device.">
+    <Group title="Motion">
       <Item label="Reduce motion" note={on ? 'Animations and glides are off.' : system ? 'Off here, but your system asks for reduced motion, so animations are off anyway.' : 'Follows your system setting, which allows animations.'}>
         <Switch label="Reduce motion" checked={on} onChange={(v) => { setReduceMotion(v); setOn(v) }} />
       </Item>
@@ -1782,7 +1799,7 @@ function Haptics() {
   const [on, setOn] = useState(hapticsOn)
   if (!canFeel()) return null
   return (
-    <Group title="Touch" note="Saved on this device.">
+    <Group title="Touch">
       <Item label="Haptics">
         <Switch label="Haptics" checked={on} onChange={(v) => { setHaptics(v); setOn(v) }} />
       </Item>
@@ -1814,7 +1831,7 @@ function VoiceSettingsPage() {
   }, [])
   return (
     <Page title="Voice & Video" stacked>
-      <Group title="Voice calls" note="Saved on this device.">
+      <Group title="Voice calls">
         <Item label="Mute microphone" note={voice.listenOnly ? 'You joined this call as a listener.' : undefined}>
           <Switch label="Mute microphone" checked={voice.mute || voice.listenOnly} disabled={voice.listenOnly} onChange={setMute} />
         </Item>
@@ -1861,7 +1878,7 @@ function AdvancedPage() {
   const joining = useStore((d) => joiningOffered(d.state))
   return (
     <Page title="Advanced">
-      <Group note="Saved on this device.">
+      <Group>
         <Item label="Send unsent messages when the hub is back" note={holds ? 'They wait in their chats until you press Retry or Send all.' : 'They go by themselves, in the order you wrote them.'}>
           <Switch label="Send unsent messages when the hub is back" checked={!holds} onChange={(v) => { setHoldsUnsent(!v); setHolds(!v) }} />
         </Item>

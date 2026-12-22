@@ -170,6 +170,8 @@ for (const loss of ['registration', 'disappearance'] as const) {
       await p.locator('.sidebar.open .user-panel-me').click()
       await p.locator('.profile-dock button').click()
       await p.locator('.settings-phone-row', { hasText: /^Devices$/ }).click()
+      await p.getByRole('button', { name: 'Maple: change colour' }).click()
+      await p.getByRole('button', { name: 'Cedar: change colour' }).click()
       await picker('Maple').waitFor()
     }
     try {
