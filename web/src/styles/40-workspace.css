@@ -715,7 +715,8 @@ html:not([data-desktop]) {
 .sheet-layer:not(.phone) .sheet.wsl-sheet {
   display: flex;
   flex-direction: column;
-  width: 440px;
+  /* In a panel narrower than this it stays between the panel's own edges. */
+  width: min(440px, var(--wsl-room, 440px));
   max-width: calc(100vw - 16px);
   max-height: min(680px, calc(100dvh - max(var(--window-top, 0px), env(safe-area-inset-top)) - env(safe-area-inset-bottom) - 16px));
 }

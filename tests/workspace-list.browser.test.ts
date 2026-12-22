@@ -53,9 +53,10 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
       await openList(p, touch)
       const waits = group(p, 'Waiting for your answer')
       await expect.poll(() => waits.locator('.wsl-row').count()).toBe(1)
-      expect(await waits.innerText()).toMatch(/The gate[\s\S]*3 questions[\s\S]*Form/)
+      // A row's words are there once it is drawn (content-visibility).
+      await expect.poll(() => waits.innerText()).toMatch(/The gate[\s\S]*3 questions[\s\S]*Form/)
       expect(await list(p).locator('h3').first().innerText()).toBe('Waiting for your answer')
-      expect(await row(p, 'The posts').innerText()).toMatch(/Sent .*1 skipped/)
+      await expect.poll(() => row(p, 'The posts').innerText()).toMatch(/Sent .*1 skipped/)
       // Small copies: the picture, the page itself, the document's first words.
       await expect.poll(() => row(p, 'garden').locator('img').evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true)
       await expect.poll(() => row(p, 'Fence board').locator('iframe').count()).toBe(1)
@@ -138,5 +139,18 @@ test.skipIf(!behaviour)('a closed thread marks nothing; opened again, its form w
     await p.locator('.chat-header').waitFor()
     await work.setArchived(false)
     await expect.poll(() => p.locator('.sidebar [data-thread-row]', { hasText: 'Fence and gate' }).first().getAttribute('data-thread-activity').catch(() => null)).toBe('waiting')
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('an iPad: the list stands between the edges of the panel it hangs in', async () => {
+  const p = await f.page({ width: 1180, height: 820 }, { theme: 'dark' }, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${work.id}?w=board`)
+    await openList(p, true)
+    const edges = (l: ReturnType<Page['locator']>) => l.evaluate(async (el) => { await Promise.allSettled(document.getAnimations().map((a) => a.finished)); const r = el.getBoundingClientRect(); return [r.left, r.right] })
+    const [panel, box] = [await edges(p.locator('.workspace-pop')), await edges(list(p))]
+    expect(box[0]!).toBeGreaterThanOrEqual(panel[0]!)
+    expect(box[1]!).toBeLessThanOrEqual(panel[1]!)
+    if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/list-ipad-${engine}.png` })
   } finally { await p.context().close() }
 }, 60_000)

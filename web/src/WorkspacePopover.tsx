@@ -560,7 +560,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       ? {}
       : mode === 'cover'
         ? { left: room.left + INSET, top: room.top + INSET, width: maxWidth, height: Math.max(0, room.bottom - room.top - 2 * INSET) }
-        : { left: room.right - INSET - panelWidth, top: room.top + INSET, width: panelWidth, height: Math.max(0, room.box - room.top - 2 * INSET) }
+        : { '--wsl-room': `${panelWidth - 2 * INSET - 2}px`, left: room.right - INSET - panelWidth, top: room.top + INSET, width: panelWidth, height: Math.max(0, room.box - room.top - 2 * INSET) } as CSSProperties
 
   const head = (tools: ReactNode) => (
     <div className="wsp-grab-area">
