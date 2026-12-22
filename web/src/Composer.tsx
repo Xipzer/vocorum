@@ -18,7 +18,7 @@ import { can, P } from './perms.ts'
 import { DropNotice, useFileDrop } from './drop-files.tsx'
 import { matchCommands } from './command-match.ts'
 import { heldKey, loadFiles, onFilesGone, recordVoice, saveFiles, targetDraft, tellFilesGone, voiceFile, voiceKey as voiceKeyOf, voiceOwner, type TargetDraft, type VoiceDraft } from './voiceDraft.ts'
-import { confirmedSend, type SendTarget } from './target-send.ts'
+import { confirmedSend, setTargetSending, targetSending, useTargetSending, type SendTarget } from './target-send.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
 import { clearScheduledDraft, createDraftFiles, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
@@ -874,23 +874,26 @@ export function Composer({
   const hub = useStore((d) => d.state)
   const voiceKey = voiceKeyOf(hub && inputHub(hub) || undefined, hub?.me.id, channelId)
   const targetCurrent = voiceOwner(voiceKey)
-  const [heldTarget, setHeldTarget] = useState<(TargetDraft & { revision: number })>()
+  // `during`: read while its send was on its way, so once that is over it says nothing until read again.
+  const [heldTarget, setHeldTarget] = useState<(TargetDraft & { revision: number; during?: boolean })>()
   // The kept send on its way, and why the last one stopped. On its way for the first time it is not
   // drawn: its destination can take minutes to confirm, and there is nothing to do about it.
-  const [targetGoing, setTargetGoing] = useState<{ id: string; first: boolean }>()
-  const [targetFailed, setTargetFailed] = useState<unknown>()
+  const targetState = useTargetSending(voiceKey)
+  const targetGoing = targetState?.going ? targetState : undefined, targetFailed = targetState?.failed
   // He pressed Send on the next one meanwhile: it stays in the box, and the box says why.
   const [nextWaits, setNextWaits] = useState(false)
-  const hasTarget = !!target
+  const hasTarget = !!target, isGoing = !!targetGoing
+  useEffect(() => setHeldTarget(undefined), [voiceKey, hasTarget])
+  // Read as the page opens, and when a send ends: one begun before this page opened tells only the store.
   useEffect(() => {
     let current = true
-    setHeldTarget(undefined)
+    setNextWaits(false)
     const revision = textRevision.current
     if (hasTarget) void targetDraft(voiceKey).then(d => {
-      if (current && targetCurrent() && d) setHeldTarget({ ...d, revision })
+      if (current && targetCurrent()) setHeldTarget(held => held && (isGoing || (held.id === d?.id && !held.during)) ? held : d && { ...d, revision, during: isGoing })
     }).catch(() => {})
     return () => { current = false }
-  }, [voiceKey, hasTarget])
+  }, [voiceKey, hasTarget, isGoing])
   const releaseTarget = async (id: string) => {
     if (!targetCurrent()) return false
     const kept = await targetDraft(voiceKey, { release: id })
@@ -928,19 +931,15 @@ export function Composer({
   }
   const goTarget = async (d: TargetDraft, revision: number, first: boolean) => {
     sending.current = true
-    setTargetGoing({ id: d.id, first })
+    setTargetSending(voiceKey, { id: d.id, first, going: true, failed: first ? undefined : targetFailed })
+    let failed: { why: unknown } | undefined
     try { await deliverTarget(d, revision) }
-    catch (e) {
-      if (targetCurrent()) setTargetFailed(e)
-      return false
-    } finally {
-      sending.current = false
-      setTargetGoing(undefined)
-      setNextWaits(false)
-    }
-    return true
+    catch (e) { failed = { why: e } }
+    sending.current = false
+    setTargetSending(voiceKey, failed && { id: d.id, first, going: false, failed: failed.why })
+    return !failed
   }
-  const retryTarget = (d: TargetDraft & { revision: number }) => sending.current ? undefined : goTarget(d, d.revision, false)
+  const retryTarget = (d: TargetDraft & { revision: number }) => sending.current || targetSending(voiceKey)?.going ? undefined : goTarget(d, d.revision, false)
   // The chat's kept voice note and its sending live in voice-outbox.ts: the box shows them.
   // A note he sent is a row in the chat from then on; the box keeps only a recording that was never
   // sent (the microphone cut it short) or one for an agent's page.
@@ -2120,7 +2119,6 @@ export function Composer({
           const d = await targetDraft(voiceKey, { keep: { id, body, text: content, files: saved } })
           if (!targetCurrent()) return
           if (!d) throw new Error('Could not save your message on this device.')
-          setTargetFailed(undefined)
           setHeldTarget({ ...d, revision: -1 })
           if (d.id !== id) throw new Error('Retry or discard the earlier message first.')
           // Kept: it leaves the box, as every message does at Send. One that fails comes back to it,
@@ -2257,11 +2255,11 @@ export function Composer({
           ))}
         </ul>
       )}
-      {target && heldTarget && !(targetGoing?.first && targetGoing.id === heldTarget.id) && (
+      {target && heldTarget && !(targetGoing ? targetGoing.first && targetGoing.id === heldTarget.id : heldTarget.during) && (
         <ErrorNote className="target-note" detail={targetFailed instanceof Error ? targetFailed.message : undefined} busy={!!targetGoing} retry={() => void retryTarget(heldTarget)}
           actions={[{ label: 'Discard', danger: true, disabled: !!targetGoing, run: e => setSheet({
             at: below(e.currentTarget), title: 'Discard the saved copy? This does not cancel a message already sent.', confirm: true,
-            groups: [[{ label: 'Discard', icon: 'trash', red: true, run: async () => { if (!sending.current) await releaseTarget(heldTarget.id) } }]],
+            groups: [[{ label: 'Discard', icon: 'trash', red: true, run: async () => { if (!sending.current && !targetSending(voiceKey)?.going) await releaseTarget(heldTarget.id) } }]],
           }) }]}>
           {outbox.stands(targetFailed) ? 'Message not sent' : 'Message not confirmed'}
           {text === heldTarget.text ? '.' : `: ${[heldTarget.text, ...heldTarget.files.map(f => f.name)].filter(Boolean).join(' · ').slice(0, 100)}`}
