@@ -284,6 +284,15 @@ try {
         probe.close()
       }
     })
+    // After everything else: the driver loses its page with it.
+    if (page.losePage) await check('the page comes back when its process ends', async () => {
+      const said = () => hub.hub.uiBundles.kept().map((r) => r.status)
+      const before = said().length
+      await page.losePage!()
+      await until('the page to be back', async () => said().slice(before).includes('page-recovered'), 40_000).catch((e) => {
+        throw new Error(`${(e as Error).message}; the hub heard ${said().slice(before).join(', ') || 'nothing'}`)
+      })
+    })
     await page.stop()
     run = null
   }

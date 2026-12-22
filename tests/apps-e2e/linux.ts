@@ -110,6 +110,21 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
         await post('frame', { id: null })
       }
     },
+    async losePage() {
+      const all = fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).flatMap((pid) => {
+        try {
+          const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
+          return [{ pid: Number(pid), parent: Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]), name: fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim() }]
+        } catch {
+          return []
+        }
+      })
+      const app = findPid(dataDir)
+      const within = (pid: number): boolean => pid === app || all.some((p) => p.pid === pid && p.parent > 1 && within(p.parent))
+      const pages = all.filter((p) => p.name.startsWith('WebKitWebProces') && within(p.pid))
+      if (!app || !pages.length) throw new Error("the page's process was not found")
+      for (const p of pages) process.kill(p.pid, 'SIGKILL')
+    },
     async measure(seconds: number) {
       const pid = findPid(dataDir)
       if (!pid) throw new Error('the app process is gone')

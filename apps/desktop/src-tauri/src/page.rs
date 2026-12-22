@@ -13,6 +13,7 @@
 //   Windows     ICoreWebView2::ProcessFailed, with the kind of process, the reason and the exit code. Only a
 //               page process that exited is loaded again; WebView2 starts a failed GPU or utility process
 //               again by itself, and those are only recorded (`process-failed`).
+//   Linux       WebKitGTK's web-process-terminated, with its reason
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -237,6 +238,22 @@ pub fn watch(window: &tauri::WebviewWindow) {
     if let Err(error) = core.add_ProcessFailed(&handler, &mut token) {
       eprintln!("[vocorum] the web view's process failures are not heard: {error}");
     }
+  });
+}
+
+#[cfg(target_os = "linux")]
+pub fn watch(window: &tauri::WebviewWindow) {
+  use webkit2gtk::{WebProcessTerminationReason, WebViewExt};
+  let of = window.clone();
+  let _ = window.with_webview(move |webview| {
+    webview.inner().connect_web_process_terminated(move |_, reason| {
+      let why = match reason {
+        WebProcessTerminationReason::Crashed => "crashed",
+        WebProcessTerminationReason::ExceededMemoryLimit => "out of memory",
+        _ => "terminated",
+      };
+      lost(of.as_ref(), format!("content process ended {why}"));
+    });
   });
 }
 

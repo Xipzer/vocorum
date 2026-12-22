@@ -19,5 +19,7 @@ export type AppRun = {
   screenshot?(size?: { width: number; height: number }): Promise<Buffer>
   // W3C WebDriver actions in the window's own coordinates (Linux): one sequence per input source, as /actions takes them.
   actions?(sources: unknown[]): Promise<void>
+  // Ends the page's process, as the system does when memory is short or it crashes (Linux).
+  losePage?(): Promise<void>
   stop(): Promise<void>
 }

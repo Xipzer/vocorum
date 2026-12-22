@@ -378,7 +378,7 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
       }
     });
   }
-  #[cfg(windows)]
+  #[cfg(any(windows, target_os = "linux"))]
   page::watch(&window);
   #[cfg(windows)]
   felt::watch(&window);
