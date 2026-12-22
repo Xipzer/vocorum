@@ -7,7 +7,7 @@ import { api, type ThreadModel } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { selection } from './bulk.ts'
-import { catalogueGuard, choiceName, commonLevels, commonModels, inUse, knownLevels, knownModels, levelsFor, menuModels, modelCategories, notePick, reasoningFor, switchesDirect, switchMany, switchModel, type Level, type ModelChoice } from './models.ts'
+import { catalogueGuard, choiceName, commonLevels, commonModels, inUse, knownLevels, knownModels, latestModels, levelsFor, menuModels, modelCategories, notePick, reasoningFor, switchesDirect, switchMany, switchModel, type Level, type ModelChoice } from './models.ts'
 import { ProviderMark, modelName } from './providers.tsx'
 import { sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
@@ -17,7 +17,8 @@ import { accessName } from './model-order.ts'
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1))
 
 const said = (text: string) => store.notice(text)
-const failed = (e: unknown) => store.fail(`Model not changed: ${e instanceof Error ? e.message : String(e)}`)
+const unchanged = (what: string) => (e: unknown) => void store.fail(`${what} not changed: ${e instanceof Error ? e.message : String(e)}`)
+const failed = unchanged('Model')
 
 // A new model keeps the thread's level when it has one of that name.
 async function pickModel(threadId: string, choice: ModelChoice, effort: string | undefined, valid: () => boolean) {
@@ -78,7 +79,7 @@ function listSpec(threadId: string, model: ThreadModel | undefined, openSheet: (
 
 export async function vouched(m: ModelChoice, fresh: Promise<ModelChoice[]> | null) {
   if (!fresh) return m
-  const now = (await fresh).find((o) => o.value === m.value)
+  const now = (await latestModels(fresh)).find((o) => o.value === m.value)
   if (!now || now.access !== m.access) throw new Error(`${m.name} changed. Open Model again.`)
   return now
 }
@@ -124,7 +125,7 @@ function levelSpec(threadId: string, { model, choice, levels, matches }: Reasoni
     const sure = fresh ? await fresh : { choice, levels, matches }
     if (fresh && (sure.choice?.value !== choice?.value || !sure.levels.some((l) => l.value === value))) throw new Error('The levels changed. Open Reasoning again.')
     const live = store.data.sessions[threadId]?.model
-    if (!sure.matches(live)) return said('The model changed. Pick a level again.')
+    if (!sure.matches(live)) throw new Error('The model changed. Pick a level again.')
     if (levelName(live?.effort) !== levelName(value)) await switchModel(threadId, { model: sure.choice?.value, variant: value }).then(() => said(`${levelName(value)} reasoning from the next step`))
   }
   return {
@@ -135,7 +136,7 @@ function levelSpec(threadId: string, { model, choice, levels, matches }: Reasoni
             label: levelName(l.value),
             radio: true,
             checked: l.value === current,
-            run: () => void pick(l.value).catch(failed),
+            run: () => void pick(l.value).catch(unchanged('Reasoning')),
           }))
         : [{ label: levels.length ? `${choice?.name ?? (model ? modelName(model) : 'This model')} has no levels` : 'Reasoning levels unavailable', disabled: true, run: () => {} }],
     ],

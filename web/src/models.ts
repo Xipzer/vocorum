@@ -29,7 +29,8 @@ const lists = new Map<string, Promise<ModelChoice[]>>()
 const known = new Map<string, ModelChoice[]>()
 // Only the latest open may replace this project's preview. A saved preview
 // never confirms discovery after a reload, an access refresh or a route change.
-type MenuRead = { route: string; first?: string; at: number; request?: AbortController }
+// `next`: the open that took this one's place.
+type MenuRead = { route: string; first?: string; at: number; request?: AbortController; read?: Promise<ModelChoice[]>; next?: MenuRead }
 const menus = new Map<string, MenuRead>()
 store.onViewerChange(() => {
   for (const menu of menus.values()) menu.request?.abort()
@@ -144,17 +145,30 @@ async function confirm<T>(start: number, parent: AbortSignal, read: (signal: Abo
   }
 }
 
+const CHANGED = 'The catalogue changed. Open Model again.'
+/** Opened again before the bot answered. A pick already made from the first list goes by the second's answer. */
+class Reopened extends Error {
+  constructor(readonly next: MenuRead) { super(CHANGED) }
+}
+export async function latestModels(read: Promise<ModelChoice[]>): Promise<ModelChoice[]> {
+  return read.catch((e) => {
+    if (e instanceof Reopened && e.next.read) return latestModels(e.next.read)
+    throw e
+  })
+}
+
 // A cold bot can answer before all its providers have registered. For a short
 // first page confirm the choices themselves; for a capped page confirm the
 // provider names before fetching their pages. A warm open needs no extra call.
-export async function menuModels(threadId: string, active?: ThreadModel) {
+export function menuModels(threadId: string, active?: ThreadModel) {
   const current = catalogueGuard([threadId]), key = keyOf(threadId)
   const previous = menus.get(key)
-  previous?.request?.abort()
   const request = new AbortController()
   const open: MenuRead = { route: catalogueKey(threadId), at: Date.now(), request }
+  if (previous) previous.next = open
+  previous?.request?.abort()
   menus.set(key, open)
-  const changed = () => new Error('The catalogue changed. Open Model again.')
+  const changed = () => (open.next?.route === open.route && current() ? new Reopened(open.next) : new Error(CHANGED))
   const check = () => {
     if (request.signal.aborted || !current() || menus.get(key) !== open) throw changed()
   }
@@ -162,13 +176,12 @@ export async function menuModels(threadId: string, active?: ThreadModel) {
   // account or route must neither block it nor populate its preview.
   const stop = store.subscribe(() => { if (!current()) request.abort() })
   const cancelled = new Promise<never>((_, reject) => request.signal.addEventListener('abort', () => reject(changed())))
-  try {
-    return await Promise.race([readMenu(threadId, active, open, previous, request.signal, check), cancelled])
-  } finally {
+  open.read = Promise.race([readMenu(threadId, active, open, previous, request.signal, check), cancelled]).finally(() => {
     stop()
     delete open.request
     request.abort()
-  }
+  })
+  return open.read
 }
 
 async function readMenu(threadId: string, active: ThreadModel | undefined, open: MenuRead, previous: MenuRead | undefined, signal: AbortSignal, check: () => void) {
@@ -279,7 +292,7 @@ export function modelsFor(threadId: string, query = '', signal?: AbortSignal): P
   const load = async () => {
     if (!valid()) throw new Error('Checking model access. Try again.')
     const r = await api.autocomplete(threadId, 'model', [{ name: 'model', type: 3, value: query }], 'model', signal)
-    if (!valid()) throw new Error('The catalogue changed. Open Model again.')
+    if (!valid()) throw new Error(CHANGED)
     return orderModels(r.choices.map(parseChoice), [])
   }
   if (query || signal) return load()
@@ -297,7 +310,7 @@ export async function levelsFor(threadId: string, model?: string): Promise<Level
   if (!current()) throw new Error('Checking model access. Try again.')
   const options = model ? [{ name: 'model', type: 3, value: model }] : []
   const r = await api.autocomplete(threadId, 'model', [...options, { name: 'variant', type: 3, value: '' }], 'variant')
-  if (!current()) throw new Error('The catalogue changed. Open Model again.')
+  if (!current()) throw new Error(CHANGED)
   const levels = r.choices.map((c) => ({ value: String(c.value), name: c.name }))
   if (model) knownLevelLists.set(`${keyOf(threadId)} ${model}`, levels)
   return levels

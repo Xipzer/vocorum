@@ -178,6 +178,25 @@ for (const size of ['desktop', 'phone'] as const)
     refuse = true
     go()
     await expect.poll(() => menu.innerText()).toContain('Could not load')
+    await p.keyboard.press('Escape')
+    await menu.waitFor({ state: 'detached' })
+
+    // He picks from the list at hand and opens the picker again before the bot has answered: the pick
+    // holds, and nothing says it failed (his iPhone, 22 Dec: "Model not changed: The catalogue changed").
+    refuse = false
+    hold = new Promise((r) => { go = r })
+    const open = async () => { await pill.click(); await menu.getByRole('menuitem', { name: /^Google/ }).waitFor({ timeout: 2000 }) }
+    await open()
+    await menu.getByRole('menuitem', { name: /^Google/ }).click()
+    const gemini = p.locator('.sheet-layer').getByRole('menuitemradio', { name: /Gemini/ }).first()
+    const picked = (await gemini.innerText()).split('\n')[0]!
+    await gemini.click()
+    await open()
+    await p.keyboard.press('Escape')
+    await open()
+    go()
+    await expect.poll(() => pill.innerText()).toContain(picked)
+    expect(await p.locator('.snackbar').count()).toBe(0)
     await p.context().close()
   }, 60_000)
 
