@@ -36,6 +36,7 @@ import { FormError, PanelError } from './ErrorNote.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { useVideoCopy } from './video-copy.ts'
 import { previewSize } from '../../src/preview-widths.ts'
+import { attachmentId, hasPreview, keepPreview, readPreview } from './kept-previews.ts'
 import { mediaType, SOUND } from '../../src/media-type.ts'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 
@@ -826,18 +827,57 @@ export function InlineVideo({ src, poster, autoPlay, firstFrame, ...props }: Vid
   return <video ref={ref} {...props} />
 }
 
+// The small copy of a picture for this place: the hub's address of it, and how wide it is. One small enough to be shown
+// itself has one too, by its id alone.
+const copyOf = (id: string, src: string, shown: number): [string, number] => {
+  const { width } = previewOf(src)
+  if (width < Infinity) return [src, width]
+  const want = previewSize(Math.ceil((shown || 550) * (window.devicePixelRatio || 1))) ?? 1920
+  return [`/attachments/${id}?width=${want}`, want]
+}
+/** The device's copy is drawn: with no hub in reach whatever it has, else one as good as the hub's own. */
+const standsIn = (id: string, src: string) => {
+  const { width } = previewOf(src)
+  return hasPreview(id, 1) && (!store.data.online || store.data.keptAt !== undefined || (width < Infinity && hasPreview(id, width)))
+}
+
 export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, draggable }: {
   url: string; width?: number | null; alt: string; style?: CSSProperties; intrinsic?: boolean; draggable?: boolean
   onLoad?: React.ReactEventHandler<HTMLImageElement>; onError?: () => void
 }) {
   const ref = useRef<HTMLImageElement>(null)
+  const redraw = useRef(() => {}), lost = useRef<() => boolean>(() => false)
   useLayoutEffect(() => {
-    const img = ref.current!
+    const img = ref.current!, id = attachmentId(url)
+    // The hub's address of what it shows, also when that is the device's own copy (kept-previews.ts).
+    let blob = '', wanted = ''
+    const letGo = () => { if (blob) URL.revokeObjectURL(blob); blob = '' }
+    const keep = (src: string) => { if (id) keepPreview(id, ...copyOf(id, src, img.clientWidth)) }
+    const fromDevice = (src: string) => readPreview(id!).then((kept) => {
+      if (wanted !== src) return void (kept && URL.revokeObjectURL(kept))
+      letGo()
+      if (kept) blob = kept
+      img.src = kept ? `${kept}#${src}` : src
+    })
+    const draw = (src: string) => {
+      wanted = src
+      if (id && standsIn(id, src)) return void fromDevice(src)
+      letGo()
+      if (img.getAttribute('src') !== src) img.src = src
+      img.addEventListener('load', () => { if (wanted === src) keep(src) }, { once: true })
+    }
+    // The hub is back: its own in place of a copy that only stood in for it.
+    redraw.current = () => { if (blob && wanted && !standsIn(id!, wanted)) draw(wanted) }
+    lost.current = () => {
+      if (!id || !wanted || blob || !hasPreview(id, 1)) return false
+      void fromDevice(wanted)
+      return true
+    }
     // A picture this device has just sent shows from its file until the hub's copy is there, never grey.
     let asked = ''
     const show = (src: string) => {
       const file = sentPicture(url)
-      if (!file) return void (img.src = src)
+      if (!file) return draw(src)
       if (!img.hasAttribute('src')) img.src = file
       if (asked === src) return
       asked = src
@@ -847,18 +887,20 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
         if (asked !== src) return
         img.src = src
         hubShown(url)
+        keep(src)
       }, () => { /* the file's stays */ })
     }
     fadeIn(img)
     if (intrinsic) {
       if (sentPicture(url)) show(previewUrl(url, width, 550))
-      return () => { asked = '' }
+      else draw(previewUrl(url, width, 550))
+      return () => { asked = wanted = ''; letGo() }
     }
     const resize = new ResizeObserver(() => {
       const w = img.clientWidth
       if (!w) return
       const src = previewUrl(url, width, w)
-      const now = img.getAttribute('src')
+      const now = wanted || img.getAttribute('src')
       if (now === src) return
       const next = previewOf(src)
       const had = now && !(img.complete && !img.naturalWidth) ? previewOf(now) : null
@@ -870,23 +912,27 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
     const unwatch = watch(img, visible => {
       if (visible) resize.observe(img)
       else {
-        asked = ''
+        asked = wanted = ''
         resize.disconnect()
         img.removeAttribute('src')
+        letGo()
       }
     }, true)
-    return () => { asked = ''; resize.disconnect(); unwatch() }
+    return () => { asked = wanted = ''; resize.disconnect(); unwatch(); letGo() }
   }, [url, width, intrinsic])
+  const online = useStore((d) => d.online)
+  useEffect(() => { if (online) redraw.current() }, [online])
   const failed = () => {
     // Its file cannot be read any more, or not drawn here: the hub's copy.
     const img = ref.current
-    if (!img || !sentPicture(url) || img.getAttribute('src') !== sentPicture(url)) return onError?.()
+    if (!img || !sentPicture(url) || img.getAttribute('src') !== sentPicture(url)) return lost.current() ? undefined : onError?.()
     pictureLost(url)
     img.src = previewUrl(url, width, img.clientWidth || 550)
   }
   // Unknown single-image sizes need an intrinsic size before they have a box to observe. The first address for
   // as long as `url` is the same: what it shows from then on is set above.
-  const first = useMemo(() => (url.startsWith('blob:') ? url : sentPicture(url) ?? (intrinsic ? previewUrl(url, width, 550) : undefined)), [url, intrinsic])
+  const id = attachmentId(url)
+  const first = useMemo(() => (url.startsWith('blob:') ? url : sentPicture(url) ?? (intrinsic && !(id && standsIn(id, previewUrl(url, width, 550))) ? previewUrl(url, width, 550) : undefined)), [url, intrinsic])
   return <img ref={ref} src={first} alt={alt} style={style} decoding="async" loading={intrinsic ? 'lazy' : undefined} draggable={draggable} onLoad={onLoad} onError={failed} />
 }
 

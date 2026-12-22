@@ -35,6 +35,14 @@ export async function onceRead<T>(read: () => Promise<T | undefined>): Promise<T
 /** Whether its bytes can be read now: storage that lost them refuses, or ends early without a word. */
 export const opens = (file: Blob) => file.slice(-1).arrayBuffer().then((last) => last.byteLength === Math.min(1, file.size), () => false)
 
+const givers = new Set<() => void>()
+/** The device would not store something for want of space: whoever keeps what can be fetched again lets go of it. */
+export const onSpaceShort = (give: () => void) => void givers.add(give)
+// A write refused ends its transaction, which says so to its database, whichever store it was for.
+const watchSpace = (db: IDBDatabase) => db.addEventListener('abort', (e) => {
+  if ((e.target as IDBTransaction | null)?.error?.name === 'QuotaExceededError') for (const give of givers) give()
+})
+
 async function ask<T>(request: (db: IDBFactory) => Promise<T>) {
   const was = way()
   try { return await request(was) } catch (e) {
@@ -55,7 +63,7 @@ async function ask<T>(request: (db: IDBFactory) => Promise<T>) {
 export const openDb = (name: string, version: number, upgrade: Upgrade) => ask((db) => new Promise<IDBDatabase>((resolve, reject) => {
   const r = db.open(name, version)
   r.onupgradeneeded = ({ oldVersion }) => upgrade(r, oldVersion)
-  r.onsuccess = () => resolve(r.result)
+  r.onsuccess = () => { watchSpace(r.result); resolve(r.result) }
   r.onerror = () => reject(r.error)
 }))
 

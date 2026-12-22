@@ -14,6 +14,7 @@ import type { Message } from './api.ts'
 import { keptDb } from './device-db.ts'
 import { forgetStart } from './kept-start.ts'
 import { forgetFaces, openFaces } from './kept-faces.ts'
+import { forgetPreviews, openPreviews, previewsChanged, previewsOf } from './kept-previews.ts'
 
 const DB = 'vocorum-messages'
 const STORE = 'pages'
@@ -52,6 +53,7 @@ export const lastOwner = () => { try { return localStorage.getItem(OWNER) } catc
 /** Signed in as `who` on this hub: this person's kept pages are read, and kept from now on. */
 export function openMessages(who: string) {
   if (!available() || owner === who) return ready
+  openPreviews(who)
   // Snapshot pending writes under their original owner before switching.
   if (timer) window.clearTimeout(timer)
   timer = 0
@@ -70,6 +72,32 @@ export function openMessages(who: string) {
     await done(tx)
   })().catch(() => {})
   return ready
+}
+
+// The pictures in the pages kept: their small copies are kept with them (kept-previews.ts).
+const picturesIn = new WeakMap<Message[], string[]>()
+previewsOf(() => {
+  const all = new Set<string>()
+  for (const page of pages.values()) {
+    let ids = picturesIn.get(page)
+    if (!ids) picturesIn.set(page, ids = [...JSON.stringify(page).matchAll(/"\/attachments\/(\d+)[/?"]/g)].map((m) => m[1]!))
+    for (const id of ids) all.add(id)
+  }
+  return all
+})
+
+/** The chats he may read now, by the hub's word: what is kept of any other goes. */
+export function keepOnly(who: string, readable: (channelId: string) => boolean) {
+  void ready.then(async () => {
+    if (owner !== who) return
+    const gone = [...pages.keys()].filter((id) => !readable(id))
+    if (!gone.length) return
+    for (const id of gone) { pages.delete(id); due.delete(id) }
+    previewsChanged()
+    const tx = (await database()).transaction(STORE, 'readwrite')
+    for (const id of gone) tx.objectStore(STORE).delete(`${who}:${id}`)
+    await done(tx)
+  }).catch(() => {})
 }
 
 /** The page this device kept for a chat, if any. */
@@ -156,6 +184,7 @@ function changeKept(channelId: string, current: () => boolean, update: (rows: Me
   if (!next) return
   if (due.has(channelId)) void write(channelId)
   pages.set(channelId, next)
+  previewsChanged()
   const valid = () => generation === target && owner === who && current()
   const edit = async () => {
     const db = await database()
@@ -205,6 +234,7 @@ export function removeKeptMessages(channelId: string, ids: readonly string[]) {
 }
 
 function savePage(channelId: string, page: Message[]) {
+  previewsChanged()
   const before = due.has(channelId) ? due.get(channelId)!.before : pages.get(channelId)
   pages.set(channelId, page)
   due.set(channelId, { before, messages: page })
@@ -248,6 +278,13 @@ async function write(only?: string) {
     await done(tx)
   } catch {
     // The device would not keep it (full, private browsing): the chat loads from the hub as before.
+    // What lies there is still what was there before: the chat's next change is written against that.
+    if (owner !== who) return
+    for (const [id, { before, messages }] of entries) {
+      const newer = due.get(id)
+      if (newer) newer.before = before
+      else if (pages.get(id) === messages) due.set(id, { before, messages })
+    }
   }
 }
 
@@ -278,7 +315,7 @@ function prune<T extends Omit<Entry, 'messages'>>(all: T[], store: IDBObjectStor
 
 /** Signed out, or no longer allowed in: everything this device kept of the chats goes. */
 export async function forgetMessages() {
-  const start = Promise.all([forgetStart(), forgetFaces()])
+  const start = Promise.all([forgetStart(), forgetFaces(), forgetPreviews()])
   generation++
   owner = null
   try {
@@ -297,4 +334,4 @@ export async function forgetMessages() {
 
 // The app loading: the pages of whoever was signed in here last are read now. The hub's state
 // then says who is signed in (store.ts), and another person's are not shown: they are put aside.
-if (available() && typeof window !== 'undefined') { const who = lastOwner(); if (who) { void openMessages(who); void openFaces(who) } }
+if (available() && typeof window !== 'undefined') { const who = lastOwner(); if (who) { void openMessages(who); void openFaces(who); openPreviews(who) } }

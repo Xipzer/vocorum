@@ -11,6 +11,7 @@ import { dmName, dmUser, machineOf, sameButCounts, store, usePresence, userById,
 import type { Channel, HubState, Presence, User } from './api.ts'
 import { machineBotId } from './scope.ts'
 import { LETTER_MS, usePicture } from './picture.ts'
+import { keepOnly } from './message-cache.ts'
 import { faceChanged, faceLost, keepFace, nameFaces, retryFaces, useFace } from './kept-faces.ts'
 
 // Pictures the hub said are not there (404), or that would not load however often they were asked
@@ -288,4 +289,9 @@ export function useNamedFaces() {
     ].filter((src) => src !== null))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state?.users, state?.machine_icons, state?.bot.id, state?.me.id, guilds])
+  // And the chats he may read, no others.
+  useEffect(() => {
+    if (state) keepOnly(`${state.bot.id}:${state.me.id}`, (id) => !!store.channel(id))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.channels, state?.threads])
 }
