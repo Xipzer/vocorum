@@ -45,13 +45,18 @@ function read(text: string | null): MailDraft | null {
   } catch { return null }
 }
 
-function People({ people }: { people: MailPerson[] }) {
+// Who wrote the mail this answers. A mail can ask for its answers at another address than its own.
+const writer = (d: MailDraft) => d.answers && (/<([^<>]+)>\s*$/.exec(d.answers.from)?.[1] ?? d.answers.from).trim().toLowerCase()
+
+function People({ people, wrote }: { people: MailPerson[]; /** Marks those who are not this address, if it is not among them. */ wrote?: string }) {
+  const elsewhere = wrote !== undefined && !people.some((p) => p.address.toLowerCase() === wrote)
   return (
     <ul className="wsm-people">
       {people.map((p, i) => (
         <li key={i}>
           <span className="wsm-address">{p.address}</span>
           {p.name && p.name !== p.address && <span className="wsm-name">{p.name}</span>}
+          {elsewhere && <span className="wsm-mark">Not the address that wrote to you</span>}
           {p.new && <span className="wsm-mark">New address</span>}
           {/[^\x21-\x7e]/.test(p.address) && <span className="wsm-mark">Unusual letters</span>}
         </li>
@@ -153,7 +158,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
           <div className="wsm-scroll" tabIndex={0} role="region" aria-label="The email">
             {draft.why && mail?.state === 'waiting' && <p className="wsm-why"><b>Why it asks:</b> {draft.why}</p>}
             <dl className="wsm-head">
-              <dt>To</dt><dd><People people={draft.to} /></dd>
+              <dt>To</dt><dd><People people={draft.to} wrote={writer(draft)} /></dd>
               {draft.cc.length > 0 && <><dt>Cc</dt><dd><People people={draft.cc} /></dd></>}
               <dt>From</dt><dd className="wsm-address">{draft.from}</dd>
               {draft.reply_to && draft.reply_to.toLowerCase() !== draft.from.toLowerCase() && <><dt>Replies go to</dt><dd><span className="wsm-address">{draft.reply_to}</span> <span className="wsm-mark">Not the sender</span></dd></>}

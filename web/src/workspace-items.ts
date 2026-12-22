@@ -206,9 +206,9 @@ export async function dismissForm(thread: string, item: { id: string; v: number 
 export type MailDecision = 'open' | 'send' | 'change' | 'refuse' | 'was-sent' | 'not-sent'
 /** His decision on the email on screen, for that very draft. Whether its machine took it; his no stands either way. */
 export async function decideMail(thread: string, item: WorkspaceItem, what: MailDecision, words?: string): Promise<boolean> {
-  const { v, hash } = item.mail!
+  const { v, hash, note } = item.mail!
   try {
-    const { result } = await call<{ result: string }>(`/client/threads/${thread}/workspace/${item.id}/email`, { method: 'POST', json: { v, hash, do: what, ...(words && { words }) } })
+    const { result } = await call<{ result: string }>(`/client/threads/${thread}/workspace/${item.id}/email`, { method: 'POST', json: { v, hash, do: what, ...(note && { note }), ...(words && { words }) } })
     return result === 'done' || what === 'refuse'
   } finally {
     // How it stands is the hub's to say, whatever became of this call.

@@ -23,8 +23,8 @@ const publish = async (thread: string, id: string, n: number, more: object = {})
   const response = await bots('PUT', thread, id, draft(n, more))
   expect([response.status, await response.json()]).toMatchObject([200, { state: 'waiting', hash: hash(n) }])
 }
-const press = async (thread: string, id: string, v: number, n: number, what: string, words?: string, device = owner) => {
-  const response = await device.fetch(`/client/threads/${thread}/workspace/${id}/email`, { method: 'POST', json: { v, hash: hash(n), do: what, words } })
+const press = async (thread: string, id: string, v: number, n: number, what: string, words?: string, note?: string) => {
+  const response = await owner.fetch(`/client/threads/${thread}/workspace/${id}/email`, { method: 'POST', json: { v, hash: hash(n), do: what, words, note } })
   return [response.status, await response.json()] as [number, { result?: string; error?: string }]
 }
 const claim = async (thread: string, id: string, v: number, n: number, claim: string, credential = token) => (await bots('POST', thread, `${id}/email/claim`, { v, hash: hash(n), claim }, credential)).status
@@ -115,7 +115,7 @@ test('a press its machine does not take in time is void, and nothing can claim i
   // Heard, but not claimed.
   answers = true
   t.hub.workspace.mail.claimMs = 700
-  expect(await press(thread.id, 'ann', 1, 1, 'send')).toMatchObject([200, { result: 'done' }])
+  expect(await press(thread.id, 'ann', 1, 1, 'send', undefined, `Not sent: ${machine} did not answer.`)).toMatchObject([200, { result: 'done' }])
   await waitFor(async () => (await mailOf(thread.id, 'ann'))!.mail!.state === 'waiting')
   expect(await claim(thread.id, 'ann', 1, 1, 'claim-one')).toBe(409)
   expect(await waiting(thread.id)).toHaveLength(1)
@@ -153,6 +153,9 @@ test('a changed draft needs a new press, and the press for the old one sends not
   // A newer reply came: not sent, and it says why.
   expect(await report(thread.id, 'ann', 2, 2, 'waiting', { note: 'Ann has written again' })).toBe(200)
   expect((await mailOf(thread.id, 'ann'))!.mail).toMatchObject({ state: 'waiting', note: 'Ann has written again' })
+  // A device that has not heard of it yet does not send past it.
+  expect((await press(thread.id, 'ann', 2, 2, 'send'))[0]).toBe(409)
+  expect((await press(thread.id, 'ann', 2, 2, 'send', undefined, 'Ann has written again'))[0]).toBe(200)
 })
 
 test('while it may have gone, nothing ends it but his answer', async () => {

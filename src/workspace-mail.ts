@@ -185,6 +185,8 @@ export class WorkspaceMail {
     if (what === 'open') return { data, back: async () => {} }
     const { from, to } = PRESS[what]
     if (!from.includes(row.state)) throw new HttpError(409, row.state === 'sending' ? 'This draft is on its way' : 'This draft was already decided')
+    // What the draft says of itself (a newer reply came) was on his screen too: a device can be behind.
+    if (what === 'send' && (maybe(body['note'], 'note') ?? null) !== row.note) throw new HttpError(409, 'There is something new about this draft. Read it here, then press again.')
     const pressed = Date.now()
     if (!(await this.move(row, to, { words, pressed }))) throw new HttpError(409, 'This draft has just changed')
     if (what === 'send') this.expire(thread, id, pressed)

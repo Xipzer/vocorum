@@ -53,6 +53,7 @@ for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, fal
       await expect.poll(() => text.innerText()).toContain('at home on Thursday')
       const all = await text.innerText()
       for (const part of ['orders@harbour-books.example', 'Harbour Books', 'New address', 'lee@example.test', 'sam@example.test', 'office@example.test', 'Not the sender', 'Order 4417, two copies missing', 'I am not sure of the day.', 'Outlook adds the earlier email below this.', 'delivery-note.pdf']) expect(all).toContain(part)
+      expect(all).not.toContain('Not the address that wrote')
       // Its words can be read where its Send stands, also in the phone's sheet.
       expect(await text.locator('.wsm-scroll').evaluate((el) => el.clientHeight)).toBeGreaterThan(300)
       if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/mail-${name}-${engine}.png` })
@@ -100,6 +101,23 @@ test.skipIf(!behaviour)('asked for a change, the draft cannot be sent; the new o
     await button(p, 'Do not send').click()
     await expect.poll(() => pane(p).innerText()).toContain('Not sent, as you decided.')
     expect((await mail(work.id)).state).toBe('refused')
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('an answer that goes to another address than the one that wrote is marked; a newer reply is read before the next press', async () => {
+  const work = await session('Elsewhere')
+  await publish(work.id, 1, { answers: { from: 'Harbour Books <shop@harbour-books.example>', at: '2026-12-20T10:00:00Z', subject: 'Your order' } })
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  try {
+    if (engine === 'webkit') await pairedEvents(f, p)
+    await f.go(p, `#/c/${work.id}?w=order`)
+    await expect.poll(() => pane(p).innerText()).toContain('Not the address that wrote to you')
+    await button(p, 'Send email').click()
+    await expect.poll(async () => (await mail(work.id)).state).toBe('sending')
+    await bots('POST', work.id, 'order/email', { v: 1, hash: hash(1), state: 'waiting', note: 'Harbour Books has written again.' })
+    await expect.poll(() => pane(p).innerText()).toContain('Harbour Books has written again.')
+    await button(p, 'Send email').click()
+    await expect.poll(async () => (await mail(work.id)).state).toBe('sending')
   } finally { await p.context().close() }
 }, 60_000)
 
