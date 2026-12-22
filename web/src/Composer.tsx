@@ -712,6 +712,12 @@ export type ComposerTarget = SendTarget & {
   voice?: boolean
 }
 
+// Restoring the field does not author a draft. The reader may have returned
+// unsaved words, a filtered preview or an empty fallback after a failed read.
+function restoredDraft(key: string) {
+  return { key, text: beforeInvite(readDraft(key)), revision: 0 }
+}
+
 export function Composer({
   channelId,
   placeholder,
@@ -743,7 +749,17 @@ export function Composer({
   const sameViewer = () => generation === inputGeneration() && viewer()
   // Keep local input out of the chat draft. Returned sends, replies, files and
   // interrupted recordings still belong to the chat, not to the invitation.
-  const [draft, setText] = useState(() => beforeInvite(readDraft(draftKey)))
+  const [entry, setEntry] = useState(() => restoredDraft(draftKey))
+  const draft = entry.text
+  const setText = useCallback((change: string | ((text: string) => string)) => {
+    setEntry(previous => {
+      if (previous.key !== draftKey) return previous
+      const text = typeof change === 'function' ? change(previous.text) : change
+      // A guarded clear that kept the old value has no write to make.
+      if (text === previous.text && (typeof change === 'function' || !text)) return previous
+      return { key: draftKey, text, revision: previous.revision + 1 }
+    })
+  }, [draftKey])
   useLayoutEffect(() => {
     const pending = fileSends.get(draftKey)
     if (!pending || pending.generation !== generation) return
@@ -929,7 +945,7 @@ export function Composer({
   const textRevision = useRef(0)
   const replyRevision = useRef(0)
   const voiceReply = useRef<{ nonce: string; revision: number } | null>(null)
-  useLayoutEffect(() => { textRevision.current++ }, [draftKey, text])
+  useLayoutEffect(() => { textRevision.current++ }, [draftKey, text, entry.revision])
   useLayoutEffect(() => { replyRevision.current++ }, [draftKey, replyTo?.id, replyPing])
   // Bind approval after the refused words have been put back. An edit,
   // even back to the same words, retires both the bar and any pending send.
@@ -939,7 +955,7 @@ export function Composer({
   }, [guard])
   useLayoutEffect(() => {
     if (guard && guardOwner.current?.revision !== textRevision.current) setGuard(null)
-  }, [guard, draftKey, text])
+  }, [guard, draftKey, text, entry.revision])
   const deliverVoice = (d: VoiceDraft) => {
     setSaid('Sending the voice message.')
     return sendVoice(d, { via: target ? (body, ids, id) => confirmedSend(target, body, ids, id) : undefined })
@@ -1192,15 +1208,19 @@ export function Composer({
   }, [uploads])
 
   useEffect(() => {
-    setText(beforeInvite(readDraft(draftKey)))
+    if (entry.key === draftKey) return
+    setEntry(restoredDraft(draftKey))
     replaced.current = beforeEdit.current = null
     composition.current = null
     setPreedit(null)
     setInviteInput(null)
     setEditing(null)
     setCommand(null)
-  }, [draftKey])
-  useEffect(() => writeDraft(draftKey, command ? '' : draft), [draftKey, draft, command])
+  }, [draftKey, entry.key])
+  useEffect(() => {
+    if (entry.key !== draftKey || !entry.revision) return
+    writeDraft(draftKey, command ? '' : entry.text)
+  }, [draftKey, entry, command])
   // A send held back as a likely secret (outbox.ts; any other refusal stays in the chat, failed):
   // its words come back into the box, ahead of what is typed since.
   useEffect(() => outbox.onRefused(channelId, (content, error, cause, sent, files) => {
@@ -2362,6 +2382,13 @@ export function Composer({
                 value={preedit ?? text}
                 placeholder={fittedPlaceholder}
                 aria-label={modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder}
+                onInput={e => {
+                  // React skips onChange when a selection is replaced by identical words.
+                  const event = e.nativeEvent as InputEvent
+                  if (beforeEdit.current && !recording && !composition.current && !event.isComposing &&
+                      !command && underInvite.current === null && event.inputType?.startsWith('insert') &&
+                      e.currentTarget.value === draft) editText(draft)
+                }}
                 onChange={(e) => {
                   // Under a recording it keeps the keyboard, not what is typed (the draft stays as it was).
                   if (recording) return
