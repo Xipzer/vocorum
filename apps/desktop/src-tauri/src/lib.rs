@@ -1314,11 +1314,12 @@ pub fn run() {
         app.state::<State>().place.unloaded();
         let events = app.state::<State>().events.clone();
         tauri::async_runtime::spawn(async move { events.set_hidden(true).await });
+        // Before the update below, which keeps for its restart whether he is away.
+        #[cfg(any(target_os = "macos", windows))]
+        lock::leave(app);
         // With "Update automatically" on, a waiting update installs now that nothing is open.
         #[cfg(desktop)]
         updates::install_if_automatic(app);
-        #[cfg(any(target_os = "macos", windows))]
-        lock::leave(app);
       }
       #[cfg(any(target_os = "macos", windows))]
       RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == lock::COVER => lock::in_front(app),
