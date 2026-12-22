@@ -90,6 +90,21 @@ An earlier version cannot ask. The app says so over the page ("An earlier versio
 Answers go from the newest version.", with Open the newest), and tells the page in its host
 context, `workspace: {v, newest}`, so a page drawn with the kit turns its buttons off.
 
+## Forms that wait for an answer
+
+`GET /client/state` lists `workspace-forms` in `features` on a hub that has this. A page with a Briefing that asks
+something is a form, whether published as `briefing` or as a page of the agent's own with the kit's `data-vk-briefing` in it.
+
+- `forms` in `/client/state`: the forms that wait for this person, oldest first, `{thread_id, id, title, machine, v, asks,
+  owed, at}`. `asks` is how many questions the newest version has, `owed` how many of them no earlier send of it answered
+  or skipped. A form with nothing owed, one that was sent, and one in an archived thread or where they may not answer do not wait.
+- The event `WORKSPACE_FORM` `{thread_id, id, form}` tells each reader when that changes: the row, or null.
+- An item in the list has `form: {v, briefing, asks, owed, state, why?, dismissed?}`; `state` is `open`, `sent`, `closed`
+  or `quiet` (published before 22 Dec 2026, so it waits for nobody).
+- `POST /client/threads/{id}/workspace/{item}/form {v, dismissed}` dismisses that version for this person alone, or takes it back.
+- `POST /hub/workspace/{thread}/items/{id}/form` (the item's machine) `{"state": "closed", "why": "replaced"}`, `"why": "not
+  needed"`, or `{"state": "open"}`. 409 once its answers were sent. A newer version is open again by itself.
+
 ## Pages are shown with no origin
 
 `GET /w/{file}/{name}?ex=&hm=` answers the page with `Content-Security-Policy: sandbox

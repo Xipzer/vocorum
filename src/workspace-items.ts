@@ -16,8 +16,9 @@ import type { Hub } from './hub.ts'
 import type { InStatement } from './sqlite.ts'
 import { encodedRuns, maskSecrets } from './mask-secrets.ts'
 import { WorkspaceSites, type SiteInfo } from './workspace-sites.ts'
+import { WorkspaceForms, type ItemForm } from './workspace-forms.ts'
 import { readJson } from './http.ts'
-import { BRIEFING_CAPS, briefingPage, checkBriefing, type Answer, type Picks } from './briefing.ts'
+import { askItems, BRIEFING_CAPS, briefingPage, checkBriefing, type Answer, type Picks } from './briefing.ts'
 
 export const WORKSPACE_FEATURE = 'workspace-items'
 export const SITES_FEATURE = 'workspace-sites'
@@ -38,7 +39,7 @@ export type SentAnswers = { v: number; briefing: string; picks: Picks; answers: 
 // page_url (pages only): the version shown live, for a sandboxed frame: a path on the hub's
 // workspace_origin. url: the file itself, as a download.
 export type ItemVersion = { v: number; at: string; size: number; content_type: string; filename: string; url: string; page_url?: string }
-export type WorkspaceItem = { id: string; kind: ItemKind; title: string; v: number; machine: string; updated_at: string; versions: ItemVersion[]; seen_v: number | null; site?: SiteInfo | null; answers?: SentAnswers[] }
+export type WorkspaceItem = { id: string; kind: ItemKind; title: string; v: number; machine: string; updated_at: string; versions: ItemVersion[]; seen_v: number | null; site?: SiteInfo | null; answers?: SentAnswers[]; form?: ItemForm }
 
 const ITEM_ID = /^[a-z0-9][a-z0-9-]{0,31}$/
 const ACTION_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/
@@ -73,9 +74,11 @@ export class WorkspaceItems {
   private sending = new Set<string>()
 
   readonly sites: WorkspaceSites
+  readonly forms: WorkspaceForms
 
   constructor(private readonly hub: Hub) {
     this.sites = new WorkspaceSites(hub)
+    this.forms = new WorkspaceForms(hub)
   }
 
   // The origin pages and the kit are served from, as a prefix for page_url and /kit/. Empty: the
@@ -95,6 +98,7 @@ export class WorkspaceItems {
     if (!(await this.db.execute('PRAGMA table_info(workspace_items)')).rows.some((r) => r['name'] === 'shown_v')) await this.db.execute('ALTER TABLE workspace_items ADD COLUMN shown_v INTEGER NOT NULL DEFAULT 0')
     // A Briefing's answers once its agent took them: one row per version and Briefing.
     await this.db.execute('CREATE TABLE IF NOT EXISTS workspace_briefing_answers (thread TEXT NOT NULL, id TEXT NOT NULL, v INTEGER NOT NULL, briefing TEXT NOT NULL, user TEXT NOT NULL, picks TEXT NOT NULL, answers TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (thread, id, v, briefing))')
+    await this.forms.init()
   }
 
   // A thread's items, newest change first, each with all its versions, for one device.
@@ -105,6 +109,7 @@ export class WorkspaceItems {
     const seen = new Map((await this.db.execute({ sql: 'SELECT id, v FROM workspace_seen WHERE device = ? AND thread = ?', args: [device, thread] })).rows.map((r) => [String(r['id']), Number(r['v'])]))
     const sent = viewer
       ? (await this.db.execute({ sql: 'SELECT id, v, briefing, user, picks, answers, text, at FROM workspace_briefing_answers WHERE thread = ? AND user = ? ORDER BY v, at', args: [thread, viewer] })).rows : []
+    const forms = viewer ? await this.forms.of(thread, viewer) : new Map<string, ItemForm>()
     const out: WorkspaceItem[] = []
     for (const item of items) {
       const id = String(item['id'])
@@ -115,7 +120,7 @@ export class WorkspaceItems {
         const url = this.hub.attachments.url(file.id, file.filename)
         list.push({ v: Number(version['v']), at: new Date(Number(version['at'])).toISOString(), size: file.size, content_type: file.contentType, filename: file.filename, url, ...(file.contentType === 'text/html' && { page_url: pageUrl(url.slice(url.indexOf('/attachments/'))) }) })
       }
-      out.push({ id, kind: String(item['kind']) as ItemKind, title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString(), versions: list, seen_v: seen.get(id) ?? null, ...(item['kind'] === 'site' && { site: await this.sites.of(thread, id) }), ...answersOf(sent, id) })
+      out.push({ id, kind: String(item['kind']) as ItemKind, title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString(), versions: list, seen_v: seen.get(id) ?? null, ...(item['kind'] === 'site' && { site: await this.sites.of(thread, id) }), ...answersOf(sent, id), ...(forms.has(id) && { form: forms.get(id)! }) })
     }
     if (viewer && !(await this.hub.access.can(viewer, thread, P.READ_MESSAGE_HISTORY))) throw new HttpError(403, 'Workspace no longer visible')
     return { thread_id: thread, items: out }
@@ -200,6 +205,7 @@ export class WorkspaceItems {
     const saved = await this.db.execute({ sql: 'INSERT OR IGNORE INTO workspace_briefing_answers (thread, id, v, briefing, user, picks, answers, text, at) SELECT thread,id,v,?,?,?,?,?,? FROM workspace_versions WHERE thread=? AND id=? AND v=? AND attachment=?', args: [answers.briefing, userId, JSON.stringify(answers.picks), JSON.stringify(answers.answers), answers.text, at, thread, id, v, attachment] })
     if (!saved.rowsAffected) throw new HttpError(409, 'Answers already sent or page closed')
     const item = (await this.db.execute({ sql: 'SELECT kind, title, machine, v, updated_at FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
+    this.forms.tell(thread, id)
     if (item) this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind: String(item['kind']), title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString() }, { channelId: thread, history: true })
     return { v, briefing: answers.briefing, picks: answers.picks, answers: answers.answers, text: answers.text, user_id: userId, at: new Date(at).toISOString() }
   }
@@ -239,6 +245,7 @@ export class WorkspaceItems {
     for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen', 'workspace_briefing_answers']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE thread = ?`, args: [thread] })
     for (const file of files) await this.drop(file)
     await this.sites.removed(thread)
+    await this.forms.gone(thread)
   }
 
   private async drop(attachment: string) {
@@ -279,6 +286,7 @@ export class WorkspaceItems {
     for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen', 'workspace_briefing_answers']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE thread = ? AND id = ?`, args: [thread, id] })
     for (const file of files) await this.drop(file)
     await this.sites.close(thread, id)
+    await this.forms.gone(thread, id)
     this.hub.events.send('WORKSPACE_ITEM_CLOSED', { thread_id: thread, id }, { channelId: thread, history: true })
   }
 
@@ -314,6 +322,15 @@ export class WorkspaceItems {
       const answers = await this.checkSend(thread, id, v, body)
       try { return await this.keepAnswers(thread, id, v, answers, userId, String(row['attachment'])) }
       finally { this.sending.delete(answers.key) }
+    }
+    // POST .../items/:id/form: its agent says the form in it is no longer needed, was replaced, or waits again.
+    const form = /^\/hub\/workspace\/(\d{1,20})\/items\/([^/]+)\/form$/.exec(pathname)
+    if (form) {
+      if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed')
+      const row = (await this.db.execute({ sql: 'SELECT machine FROM workspace_items WHERE thread = ? AND id = ?', args: [form[1]!, form[2]!] })).rows[0]
+      // Another machine's item is as unknown to this one as one that is not there.
+      if (!row || String(row['machine']).toLowerCase() !== machine.toLowerCase()) { req.resume(); throw new HttpError(404, 'Unknown item') }
+      return this.forms.settle(form[1]!, form[2]!, await readJson(req))
     }
     // POST .../items/:id/show: asks him to look at the version that is there, with no new version.
     const look = /^\/hub\/workspace\/(\d{1,20})\/items\/([^/]+)\/show$/.exec(pathname)
@@ -385,6 +402,7 @@ export class WorkspaceItems {
       { sql: 'INSERT INTO workspace_items (thread, id, kind, title, machine, v, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(thread, id) DO UPDATE SET title = excluded.title, v = excluded.v, updated_at = excluded.updated_at', args: [thread, id, kind, title, machine, v, at] },
       { sql: 'INSERT INTO workspace_versions (thread, id, v, attachment, at) VALUES (?, ?, ?, ?, ?)', args: [thread, id, v, file.id, at] },
     ], 'write')
+    if (kind === 'html') await this.forms.keep({ thread, id, v, at, form: briefing ? (askItems(briefing).length ? briefing : null) : await this.forms.read(file.id) })
     const show = req.headers['x-ws-show'] === '1'
     await this.announce({ thread, id, kind, title, v, machine, at, show })
     return { id, v, url: file.url, ...(kind === 'html' && { page_url: pageUrl(file.url) }) }

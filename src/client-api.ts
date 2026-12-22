@@ -46,6 +46,7 @@ import { ADD_FEATURE, FEATURE, isDelivery, queueAnswer, QueueRefused, type Deliv
 import { DELIVERY_STATE_FEATURE } from './inbox.ts'
 import { THREAD_NAMES_FEATURE } from './thread-names.ts'
 import { BRIEFING_FEATURE, SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
+import { FORMS_FEATURE } from './workspace-forms.ts'
 import { RETRYING_FEATURE } from './sessions.ts'
 import { SEARCH_MEDIA_FEATURE } from './search.ts'
 import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
@@ -284,6 +285,10 @@ export class ClientApi {
     if (method === 'POST' && (params = match('/client/threads/:id/workspace/:item/seen', pathname))) {
       await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
       return send(200, await this.hub.workspace.seen(params['id']!, params['item']!, v.device.id, (await readJson(req))['v']))
+    }
+    if (method === 'POST' && (params = match('/client/threads/:id/workspace/:item/form', pathname))) {
+      await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
+      return send(200, await this.hub.workspace.forms.dismiss(params['id']!, params['item']!, v.userId, await readJson(req)))
     }
     if (method === 'POST' && (params = match('/client/threads/:id/workspace/:item/actions', pathname))) return send(200, await this.workspaceAction(v, params['id']!, params['item']!, await readJson(req)))
     // What the thread's agent is doing right now (live-runs.ts): its reasoning and tools, whole.
@@ -945,7 +950,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, PROGRAMS_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
+      features: [FEATURE, PROGRAMS_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -1012,6 +1017,8 @@ export class ClientApi {
       // Where Workspace pages and the kit are served: a version's page_url and /kit/ are paths on it.
       // An empty string is this hub's own origin; frame a page from here, never from a guess.
       workspace_origin: this.hub.workspace.origin,
+      // The forms agents put beside their threads that still wait for this person's answers (workspace-forms.ts).
+      forms: await this.hub.workspace.forms.open(userId),
     }
     return { computers, state }
   }
