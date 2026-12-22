@@ -11,7 +11,6 @@ import { useKept } from './kept.ts'
 import { joiningOffered } from './busy-contract.ts'
 import { joinsSends, setJoinsSends } from './join.ts'
 import { holdsUnsent, sendHeld, setHoldsUnsent, useHeldCount } from './unsent.ts'
-import { useWaiting } from './Waits.tsx'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
@@ -1548,8 +1547,7 @@ function ServerPage({ state }: { state: HubState }) {
 function CreateChannel({ guildId, categories, category, onDone }: { guildId: string; categories: Channel[]; category: boolean; onDone: () => void }) {
   const [busy, setBusy] = useState(false)
   const allowed = can(P.MANAGE_CHANNELS, null, guildId)
-  const { value: { name, type, parent, secret }, change, send, cancel } = useKept(`settings-${category ? 'category' : 'channel'}:${guildId}`, () => ({ name: '', type: 0 as 0 | 2 | 5 | 15, parent: '', secret: false }), newChannelsIn(guildId))
-  const waiting = useWaiting(newChannelsIn(guildId))
+  const { value: { name, type, parent, secret }, change, send, cancel, waiting } = useKept(`settings-${category ? 'category' : 'channel'}:${guildId}`, () => ({ name: '', type: 0 as 0 | 2 | 5 | 15, parent: '', secret: false }), newChannelsIn(guildId))
   const feedback = useFeedback()
   const me = store.data.state?.me.id ?? ''
   // Private: @everyone can't view it, you can; add roles or members in its Permissions.

@@ -9,9 +9,10 @@ import { callOff, waits } from './writes.ts'
 const here = new Map<string, number>()
 
 /** Waiting for the hub, about `thing`. The caller draws it (WaitingLine, a form's button) while this is true. */
-export function useWaiting(thing: string) {
+export function useWaiting(thing: string | null) {
   const waiting = useSyncExternalStore(waits.watch, () => waits.now().some((p) => p.thing === thing))
   useLayoutEffect(() => {
+    if (thing === null) return
     here.set(thing, (here.get(thing) ?? 0) + 1)
     waits.changed()
     return () => {

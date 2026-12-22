@@ -12,7 +12,6 @@ import { store } from './store.ts'
 import { goTo } from './layers.ts'
 import type { Channel } from './api.ts'
 import { newChannelsIn } from './api.ts'
-import { useWaiting } from './Waits.tsx'
 
 /** What a create dialog is opened for. `copy`: Discord's Duplicate Channel, a new channel with the
  *  name, type, topic and permissions of this one (never its threads, messages or project folder). */
@@ -28,14 +27,13 @@ const TYPES = [
 type TypeId = (typeof TYPES)[number]['id']
 
 export function CreateChannelDialog({ guildId, category = false, parent, copy, onClose }: { guildId: string; category?: boolean; /** The category the new channel goes in: its "+" opened this. */ parent?: { id: string; name?: string | null }; copy?: Channel; onClose: () => void }) {
-  const { value: { name, type, secret }, change, send, cancel } = useKept(`${category ? 'category' : 'channel'}:${guildId}:${parent?.id ?? ''}:${copy?.id ?? ''}`, () => ({
+  const { value: { name, type, secret }, change, send, cancel, waiting } = useKept(`${category ? 'category' : 'channel'}:${guildId}:${parent?.id ?? ''}:${copy?.id ?? ''}`, () => ({
     name: copy?.name ?? '', type: TYPES.find((t) => Number(t.id) === copy?.type)?.id ?? ('0' as TypeId), secret: false,
-  }))
+  }), newChannelsIn(guildId))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Cancelled while the hub was still creating it: it exists, but nobody is taken there.
   const open = useRef(true)
-  const waiting = useWaiting(newChannelsIn(guildId))
   useEffect(() => () => void (open.current = false), [])
   const what = category ? 'Category' : 'Channel'
   const ready = name.trim().length > 0 && !busy

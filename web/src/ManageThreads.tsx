@@ -42,7 +42,7 @@ function Pick({ scope, name, title, current, onClose, onSend }: Props & { onSend
   // Ticked the other way than the view begins: a view that picks begins with all, all threads with none.
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set())
   const [writing, setWriting] = useState(false)
-  const draft = useKept(`many:${scope.channelId ?? scope.guildId}`, () => ({ text: '' }))
+  const draft = useKept(`many:${scope.channelId ?? scope.guildId}`, () => ({ text: '' }), null)
   const [now] = useState(Date.now)
   const channels = useStore((d) => d.state?.channels)
   // Drawn again as threads start to work, are read or are closed elsewhere.

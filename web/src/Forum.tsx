@@ -19,7 +19,6 @@ import { topicText } from './text.ts'
 import { snowflakeGt, store, useLasts, useMessageCount, useStore } from './store.ts'
 import { focusHome } from './live-rows.ts'
 import { newPostsIn } from './api.ts'
-import { useWaiting } from './Waits.tsx'
 
 const snowflakeTime = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
 
@@ -206,14 +205,13 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
 
 // Discord's "New post": a title, tags and a first message; posting opens the new post.
 function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: string) => void; onClose: () => void }) {
-  const { value: { name, content, tags }, change, send, cancel } = useKept(`post:${forum.id}`, () => ({ name: '', content: '', tags: [] as string[] }), newPostsIn(forum.id))
+  const { value: { name, content, tags }, change, send, cancel, waiting } = useKept(`post:${forum.id}`, () => ({ name: '', content: '', tags: [] as string[] }), newPostsIn(forum.id))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Still on the forum when the hub answers: only then does the new post open. A reader who
   // went elsewhere meanwhile stays there; the post is in the forum's list either way.
   const here = useRef(true)
   useEffect(() => () => void (here.current = false), [])
-  const waiting = useWaiting(newPostsIn(forum.id))
   const canPost = usePostAccess(forum)
   const available = forum.available_tags
   const missingList = tags.length > 0 && !available

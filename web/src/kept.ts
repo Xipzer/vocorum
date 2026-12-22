@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { writer } from './input-owner.ts'
 import { store } from './store.ts'
+import { useWaiting } from './Waits.tsx'
 import { callOff, isCalledOff } from './writes.ts'
 
 const kept = new Map<string, unknown>()
@@ -22,8 +23,12 @@ export function keptAt<T>(place: string) {
   }
 }
 
-/** The values of the form at `place`. `making`: what sending it makes, for one that waits for the hub (writes.ts). */
-export function useKept<T extends object>(place: string, start: () => T, making?: string) {
+/**
+ * The values of the form at `place`. `making`: what sending it makes (writes.ts), so that `waiting` says when that
+ * waits for the hub, and `cancel` calls it off; null for a form that sends another way.
+ */
+export function useKept<T extends object>(place: string, start: () => T, making: string | null) {
+  const waiting = useWaiting(making)
   const [at] = useState(() => keptAt<T>(place))
   const [value, setValue] = useState<T>(() => at.get() ?? start())
   const form = useRef({ open: false, sending: false })
@@ -59,5 +64,5 @@ export function useKept<T extends object>(place: string, start: () => T, making?
     if (making) callOff(making)
     if (!form.current.sending) at.drop()
   }
-  return { value, change, send, cancel }
+  return { value, change, send, cancel, waiting }
 }

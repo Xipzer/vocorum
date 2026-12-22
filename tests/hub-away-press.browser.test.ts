@@ -262,3 +262,19 @@ test.skipIf(!behaviour)("an agent's button that means something else when the hu
   expect(pressed.length).toBe(before)
   await p.context().close()
 }, 60_000)
+
+test.skipIf(!behaviour)('a channel called off while it waits for the hub is not made when the hub is back', async () => {
+  const c = PRESSES.find((c) => c.name === 'a new channel')!
+  const { p, away, back } = await open(c.at())
+  const before = await channel({})
+  await c.ready(p)
+  await away()
+  await c.press(p)
+  await p.getByRole('button', { name: 'Waiting for the hub' }).waitFor({ timeout: 4000 })
+  await p.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await p.getByRole('dialog').waitFor({ state: 'detached' })
+  await back()
+  await p.waitForTimeout(1500)
+  expect(await channel({})).toBe(before)
+  await p.context().close()
+}, 60_000)
