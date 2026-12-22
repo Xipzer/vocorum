@@ -1,3 +1,4 @@
+import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { rewriteState } from './helpers.ts'
@@ -44,6 +45,14 @@ async function fixture(theme: string) {
   return { p, box, home, target, action, menu, writes, refresh: () => refresh(), current: () => refresh(f.demo.kimaki.guildId), pending, release, finish }
 }
 
+// Back from the menu's first row, over its foot, to the one asked for.
+const reach = async (p: Page, action: Locator) => {
+  for (let i = 0; i < 9; i++) {
+    await p.keyboard.press('Shift+Tab')
+    if (await action.evaluate(el => el === document.activeElement)) return
+  }
+}
+
 for (const theme of ['vocorum', 'dark']) {
   test.skipIf(!behaviour || engine !== 'chromium')(`${theme}: the server title is actionable only after current access is known`, async () => {
     const { p, current, pending, menu, release, box, writes, finish } = await fixture(theme)
@@ -70,7 +79,7 @@ for (const theme of ['vocorum', 'dark']) {
     try {
       await target.press('Shift+F10')
       await action.waitFor()
-      await p.keyboard.press('Shift+Tab')
+      await reach(p, action)
       expect(await action.evaluate(el => el === document.activeElement)).toBe(true)
       await p.keyboard.press('Control+Alt+b')
       await p.waitForFunction(() => document.documentElement.dataset.railCollapsed === 'true')
@@ -113,7 +122,7 @@ for (const theme of ['vocorum', 'dark']) {
     } finally { await finish() }
   })
 
-  test.skipIf(!behaviour || engine !== 'chromium')(`${theme}: two competing server menus keep the bottom action, notification and Escape on the second icon`, async () => {
+  test.skipIf(!behaviour || engine !== 'chromium')(`${theme}: two competing server menus keep a lower action, notification and Escape on the second icon`, async () => {
     const { p, box, home, target, action, menu, writes, finish } = await fixture(theme)
     try {
       await home.press('Shift+F10')
@@ -123,7 +132,7 @@ for (const theme of ['vocorum', 'dark']) {
       await expect.poll(() => p.locator('.sheet-title').allTextContents()).toEqual(['Garden'])
       if (!(await p.locator('.sheet-item:focus').count())) await p.keyboard.press('Tab')
       await p.locator('.sheet-item:focus').waitFor()
-      await p.keyboard.press('Shift+Tab')
+      await reach(p, action)
       expect(await action.evaluate(el => {
         const b = el.getBoundingClientRect()
         return { focus: el === document.activeElement, inside: b.bottom <= innerHeight, hit: el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) }

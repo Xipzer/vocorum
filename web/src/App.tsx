@@ -2115,30 +2115,25 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     const server = { id: gid, type: -1 } as Channel
     const notifications = () => bellSheet(state, server, { x: r.left + 8, y: r.bottom + 8 }, show)
     const there = (run: () => void) => { if (gid !== guild) onGuild(gid); run() }
+    const invite: SheetAction[] = canInvite(gid) ? [{ label: W.inviteToServer, icon: 'invite', run: () => there(() => sessionActions.settings?.('invite')) }] : []
+    const settings: SheetAction[] = can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: W.serverSettings, icon: 'gear', run: () => there(() => sessionActions.settings?.('server')) }] : []
+    // As Discord's server menu, for people who can manage channels.
+    const create: SheetAction[] = can(P.MANAGE_CHANNELS, null, gid) ? [{ label: W.createChannel, icon: 'plus', run: () => setCreating({ guildId: gid, category: false }) }, { label: W.createCategory, icon: 'menu', run: () => setCreating({ guildId: gid, category: true }) }] : []
+    const alerts: SheetAction = { label: W.notificationSettings, icon: 'bell', run: () => show(notifications()), more: notifications }
+    const privacy: SheetAction = { label: W.privacySettings, icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) }
+    const read: SheetAction = { label: W.markAsRead, icon: 'check', run: () => store.markAllSeen(ids) }
+    const many: SheetAction[] = canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads', run: () => setMany({ guildId: gid }) }] : []
+    const collapse: SheetAction = { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) }
+    const copyId = idItems({ label: W.copyServerId, icon: 'copyId' as const, run: () => void copyText(gid) })
+    const hide: SheetAction = { label: W.hideMutedChannels, icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.failed) }
     return {
       at,
       plain: true,
       title: guilds.find((x) => x.id === gid)?.name ?? state.guild.name,
-      groups: [
-        [
-          ...(canInvite(gid) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => there(() => sessionActions.settings?.('invite')) }] : []),
-          ...(can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: W.serverSettings, icon: 'gear' as const, run: () => there(() => sessionActions.settings?.('server')) }] : []),
-          // As Discord's server menu, for people who can manage channels.
-          ...(can(P.MANAGE_CHANNELS, null, gid) ? [{ label: W.createChannel, icon: 'plus' as const, run: () => setCreating({ guildId: gid, category: false }) }, { label: W.createCategory, icon: 'menu' as const, run: () => setCreating({ guildId: gid, category: true }) }] : []),
-        ],
-        [
-          ...(fromIcon ? [serverMuteAction(state, gid, at, show)] : []),
-          { label: W.notificationSettings, icon: 'bell', run: () => show(notifications()), more: notifications },
-          { label: W.privacySettings, icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) },
-          { label: W.markAsRead, icon: 'check', run: () => store.markAllSeen(ids) },
-          ...(canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads' as const, run: () => setMany({ guildId: gid }) }] : []),
-        ],
-        [
-          { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) },
-          ...idItems({ label: W.copyServerId, icon: 'copyId' as const, run: () => void copyText(gid) }),
-        ],
-        [{ label: W.hideMutedChannels, icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.failed) }],
-      ],
+      // Discord has the two in orders of their own: its icon's begins with what one does to a server from outside.
+      groups: fromIcon
+        ? [[read], invite, [serverMuteAction(state, gid, at, show), alerts, hide], [...settings, privacy], [...create, ...many, collapse], copyId]
+        : [[...invite, ...settings, ...create], [alerts, privacy, read, ...many], [collapse, ...copyId], [hide]],
     }
   }
   // A long press on a server's icon (phone or tablet): its name over Mark As Read,

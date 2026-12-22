@@ -50,6 +50,8 @@ test.skipIf(!behaviour)('the server icon can mute and unmute that server without
     const url = `/client/notifications/${other}`
     await icon.click({ button: 'right' })
     await p.getByRole('menuitem', { name: 'Copy Server ID' }).waitFor()
+    // In the order of Discord's own on a server's icon, which is not that of the one under its name.
+    expect((await p.locator('.sheet-layer .sheet-item').allInnerTexts()).map((t) => t.split('\n')[0]!.trim())).toEqual(['Mark As Read', 'Invite to Server', 'Mute Server', 'Notification Settings', 'Hide Muted Channels', 'Server Settings', 'Privacy Settings', 'Create Channel', 'Create Category', 'Collapse All Categories', 'Copy Server ID'])
     const mute = p.getByRole('menuitem', { name: 'Mute Server', exact: true })
     expect(await mute.count()).toBe(1)
     await mute.hover()
