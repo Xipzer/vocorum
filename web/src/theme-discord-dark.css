@@ -147,7 +147,6 @@
   /* An overlay's colour over any surface, drawn at an alpha or mixed in: white lightens a dark theme. */
   --tint-rgb: 255 255 255;
   /* A code block's hovered copy button, one solid step up; a hidden spoiler's bar and its hover. */
-  --raised-hover: #23232a;
   --spoiler-bg: var(--bg-4);
   --spoiler-bg-hover: #23232a;
   /* The dim behind a dialog, a sheet and Settings, and words drawn on it (the quick switcher's title). */

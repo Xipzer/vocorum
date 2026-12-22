@@ -93,7 +93,6 @@
 .run-touch .run-pick { grid-area: 1/1/3/2; }
 /* The checkbox sits on the card's middle; the working dot stays beside the title. */
 .run-touch .run-pick > .st { align-self: start; margin-top: 6px; }
-.run-touch .ov-main { grid-area: 1/2/2/4; }
 .run-touch .ov-age { grid-area: 1/4; align-self: start; }
 .run-touch .run-model { grid-area: 2/2; min-width: 0; margin-left: -6px; }
 .run-touch .run-tools { display: flex; grid-area: 2/3; opacity: 1; pointer-events: auto; }

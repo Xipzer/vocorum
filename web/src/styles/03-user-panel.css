@@ -12,7 +12,6 @@
   height: var(--panel-h);
   padding: 4px;
   border-radius: var(--float-r);
-  background: var(--bg-3);
   border: 1px solid var(--line-card);
   display: flex;
   align-items: stretch;
@@ -193,11 +192,6 @@ html[data-desktop] .sidebar.with-rail::before {
     opacity: 0;
     scale: 0.1;
   }
-}
-.menu-pop .menu-label {
-  font: var(--fw-semibold) var(--fs-meta) / var(--lh-meta) var(--font);
-  color: var(--text-faint);
-  padding: 8px 8px 4px;
 }
 .menu-item {
   display: flex;

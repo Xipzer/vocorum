@@ -3,7 +3,6 @@
   --t-fast: 120ms var(--ease-out);
   /* Discord's colour change on a mention pill. */
   --t-snap: 50ms var(--ease-out);
-  --t-move: 220ms var(--ease-out);
 }
 /* A finger has no hover: a pressed row or button takes its colour at once, as in Discord's phone
    app. A colour fade is redrawn by the page on every frame (the browser cannot hand it to the

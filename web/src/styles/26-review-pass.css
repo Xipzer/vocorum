@@ -153,7 +153,6 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] :is(.chat, .chat > 
 }
 @media (hover: hover) {
   :is(.side-panel, .threads-modal) .thread-row:hover {
-    background: var(--bg-4);
   }
   .message:not(.needs):hover {
     background: var(--fill-row-hover);

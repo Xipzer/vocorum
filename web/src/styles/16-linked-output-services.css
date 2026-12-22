@@ -131,10 +131,6 @@
   white-space: nowrap;
   min-width: 0;
 }
-.link-kind {
-  font: 400 12px/16px var(--font);
-  color: var(--text-muted);
-}
 .link-jump {
   align-self: flex-start;
   margin: 0 8px 10px;

@@ -9,23 +9,6 @@
 .ov > .ov-section:first-child > h3 {
   margin-top: 0;
 }
-.ov-machines {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-  font: 400 13px/18px var(--font);
-  color: var(--text-muted);
-  margin: 8px 0 8px;
-}
-.ov-machines span {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.ov-machines b {
-  color: var(--text-strong);
-  font-weight: 500;
-}
 .dot {
   width: 6px;
   height: 6px;
@@ -156,11 +139,6 @@
     position: absolute;
     inset: -22px 0 -4px;
   }
-}
-.ov-empty {
-  margin: 24px 0;
-  color: var(--text-muted);
-  font-size: 14px;
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .ov-title {

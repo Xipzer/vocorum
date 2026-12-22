@@ -3,14 +3,12 @@
   :root {
     --gutter: 68px;
     --row-pad: 3px;
-    --group-gap: 13px;
   }
   .message {
     padding-left: var(--gutter);
     padding-right: 16px;
   }
   .message-head .avatar.inline {
-    left: 16px;
     width: 40px;
     height: 40px;
   }

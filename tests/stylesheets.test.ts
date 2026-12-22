@@ -284,3 +284,12 @@ test('every layer over other surfaces has its place in the one order', () => {
   const all = listed.map(css).join('')
   expect(order.filter(([name]) => !all.includes(`var(${name})`)).map(([name]) => name)).toEqual([])
 })
+
+// A name nobody sets draws nothing and fails without a word: Setup and health's error had no tint.
+test('every token a sheet reads is set somewhere, or has a fallback', () => {
+  const css = listed.map((f) => fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')).join('\n')
+  const code = files.filter((f) => /\.tsx?$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n')
+  const read = new Set([...css.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)].map((m) => m[1]!))
+  const set = (name: string) => new RegExp(`${name}\\s*:|@property ${name}\\b`).test(css) || code.includes(name)
+  expect([...read].filter((name) => !set(name))).toEqual([])
+})

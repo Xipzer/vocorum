@@ -35,7 +35,6 @@
 }
 @media (hover: hover) {
   .button.primary:hover:not(:disabled) {
-    background: rgb(var(--accent-rgb) / 0.86);
     box-shadow: none;
   }
 }

@@ -160,6 +160,5 @@ button.db-account[data-pressing] { background: var(--fill-press); }
   .db-machine + .db-machine { box-shadow: inset 0 1px 0 var(--line); }
   .db-tile { padding-left: 10px; }
   .button.db-small { height: 36px; }
-  .db-row-title { white-space: normal; }
 }
 

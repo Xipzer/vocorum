@@ -69,7 +69,6 @@
 }
 .message-time {
   color: var(--time-text, var(--text-faint));
-  font-variant-numeric: tabular-nums;
 }
 .silent-mark {
   display: inline-flex;

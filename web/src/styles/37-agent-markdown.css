@@ -118,7 +118,6 @@
 }
 .relay-toggle svg {
   /* Not the colour-fade time, which is nothing on a touch screen: the chevron turns there too. */
-  transition: transform var(--fast) var(--ease-out);
 }
 
 /* Discord markdown parity: headings 24/20/16 bold with 16px above, mentions as tinted

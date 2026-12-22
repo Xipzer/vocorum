@@ -150,7 +150,6 @@
   --tint-rgb: 0 0 0;
   /* A code block's hovered copy button, one solid step down; a hidden spoiler's bar and its hover
      (Discord's values for this theme). */
-  --raised-hover: #e4e4e6;
   --spoiler-bg: #8f9097;
   --spoiler-bg-hover: #70717a;
   /* The dim behind a dialog, a sheet and Settings: Discord's 52% in this theme (72% in its dark ones).

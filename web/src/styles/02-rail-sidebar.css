@@ -233,7 +233,6 @@ button img,
 .search {
   height: var(--control);
   border-radius: var(--r-control);
-  background: var(--bg-3);
   display: flex;
   align-items: center;
   gap: 6px;

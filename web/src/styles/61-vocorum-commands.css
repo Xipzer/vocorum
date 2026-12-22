@@ -1,16 +1,6 @@
 /* Vocorum's own slash commands: their group in the list and the card a command opens over the
    message box. Theme colours and size tokens only. */
 /* A group's name is the list's heading where both groups show: the same heading, repeated. */
-.command-glyph {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  width: var(--control);
-  height: var(--control);
-  border-radius: 50%;
-  background: var(--bg-2);
-  color: var(--accent-mark);
-}
 .vcard {
   border-bottom: 1px solid var(--line-strong);
   padding: var(--r-control) var(--control-pad);
