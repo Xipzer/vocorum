@@ -203,7 +203,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   // since who wrote here may have left.
   const left = Boolean(channel && state?.left_threads?.includes(channel.id))
   const roster = useThreadRoster(inThread && tab === 'members' ? channel!.id : undefined, left)
-  const matchedPeople = (state ? byAuthor(withMachines(state, inThread ? people.filter(u => roster?.has(u.id)) : people, presence, inThread)) : []).filter((r) => like(`${memberName(r, machineName)} ${r.user.global_name ?? ''} ${r.user.username}`))
+  const matchedPeople = (state ? byAuthor(withMachines(state, inThread ? people.filter(u => roster?.has(u.id)) : people, presence, inThread && channel ? channel : undefined)) : []).filter((r) => like(`${memberName(r, machineName)} ${r.user.global_name ?? ''} ${r.user.username}`))
   const memberCards = state && tab === 'members' && !desktop
     ? matchedPeople.slice(0, 100).map(r => ({ r, st: memberStatus(state, r, presence) }))
     : []

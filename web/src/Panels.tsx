@@ -2714,7 +2714,7 @@ const memberOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric:
 /** The name every list of people gives a row: a machine's own bot is that machine. */
 export const memberName = (r: MemberRow, machineName: (machine: string) => string) => (r.machine ? machineName(r.machine.machine) : (r.user.global_name ?? r.user.username))
 export function memberRows(state: HubState, channel: Channel | undefined, presence: Record<string, Presence>, participants?: ReadonlySet<string>) {
-  const rows = withMachines(state, peopleIn(state, channel).filter(u => !participants || participants.has(u.id)), presence, Boolean(participants))
+  const rows = withMachines(state, peopleIn(state, channel).filter(u => !participants || participants.has(u.id)), presence, participants && channel)
   const onDiscord = (r: MemberRow) => !r.machine && shownStatus(state, r.user, presence) === undefined
   const isOn = (r: MemberRow) => r.machine ? r.machine.online : memberGroup(shownStatus(state, r.user, presence)) === 'Online'
   return { rows, isOn, onDiscord }
@@ -2735,15 +2735,24 @@ export function memberStatus(state: HubState, r: MemberRow, presence: Record<str
   const status = ownId && presence[ownId]?.status
   return status && status !== 'offline' && status !== 'invisible' ? status : 'online'
 }
-/** These people as rows: a shared bot as each of its machines, a machine's own bot only as its machine. */
-export function withMachines(state: HubState, people: HubState['users'], presence: Record<string, Presence>, participants = false): MemberRow[] {
-  const expanded: MemberRow[] = people.flatMap((u) => {
-    // A shared bot's other machines are not additional thread members.
-    const machines = u.bot && !participants ? presence[u.id]?.machines : undefined
-    return machines?.length ? machines.map((m) => ({ key: `${u.id}:${m.machine}`, user: u, machine: m })) : [{ key: u.id, user: u }]
+/** These people as rows: a shared bot as each of its machines, a machine's own bot only as its machine. In a
+ *  `thread` either is the one machine that works there: its Discord bot is not online by itself, the machine is. */
+export function withMachines(state: HubState, people: HubState['users'], presence: Record<string, Presence>, thread?: Channel): MemberRow[] {
+  const asMachine = (shared: HubState['users'][number], m: NonNullable<Presence['machines']>[number]): MemberRow => ({ key: `${shared.id}:${m.machine}`, user: shared, machine: m })
+  const working = thread && machineOf(state, thread)?.toLowerCase()
+  const expanded: MemberRow[] = people.flatMap((u): MemberRow[] => {
+    const machines = u.bot ? presence[u.id]?.machines : undefined
+    if (machines?.length && !thread) return machines.map((m) => asMachine(u, m))
+    const here = machines?.find((m) => m.machine.toLowerCase() === working)
+    if (here) return [asMachine(u, here)]
+    const own = u.bot ? Object.keys(state.machine_bots ?? {}).find((machine) => machineBotId(state, machine) === u.id)?.toLowerCase() : undefined
+    for (const shared of own ? state.users : []) {
+      const m = presence[shared.id]?.machines?.find((m) => m.machine.toLowerCase() === own)
+      if (m) return [asMachine(shared, m)]
+    }
+    return [{ key: u.id, user: u }]
   })
-  const shownAsMachine = new Set(expanded.flatMap((r) => (r.machine ? [machineBotId(state, r.machine.machine)] : [])).filter(Boolean))
-  return expanded.filter((r) => r.machine || !shownAsMachine.has(r.user.id))
+  return [...new Map(expanded.map((r) => [r.key, r])).values()]
 }
 
 /** Where a thread's members would be listed, while they are read or cannot be. */
