@@ -98,6 +98,27 @@ describe('deriveState', () => {
     expect(result.state).toBe('busy')
   })
 
+  test('his press answers the question it was, also where it was asked before; another one still waits', () => {
+    const you = `<@${OWNER}>`, pressed = (label: string, minutes = 1) => bot(`-# clicked "${label}"`, {}, minutes)
+    const state = (...turn: LiteMessage[]) => deriveState([owner('go', 60), ...turn], OWNER, { now: NOW })
+    // Asked twice, answered once: the first one's buttons are still there, and wait for nothing.
+    expect(state(bot('All gone?', { components: buttons('All are gone', 'I saw one') }, 20), bot('Still asking.', {}, 15), pressed('All are gone')).state).not.toBe('waiting')
+    // The words that named him above the buttons went with them.
+    expect(state(bot(`${you} may I restart it?`, {}, 20), pressed('Restart')).state).not.toBe('waiting')
+    // A different question from before, and one asked since, are still open.
+    expect(state(bot('Which colour?', { components: buttons('Blue', 'Green') }, 20), pressed('Restart'))).toMatchObject({ state: 'waiting', ask: { text: 'Which colour?' } })
+    expect(state(pressed('Restart', 9), bot('Again?', { components: buttons('Restart', 'Not now') }, 2))).toMatchObject({ state: 'waiting', ask: { text: 'Again?' } })
+    // Only what a press leaves is one: not the agent's words about it.
+    expect(state(bot('Go on?', { components: buttons('Yes') }, 20), bot('You clicked "Yes" yesterday.', {}, 2)).state).toBe('waiting')
+  })
+
+  test('buttons sent under a message that asks nothing carry the last of what it said', () => {
+    const ask = (words: string) => deriveState([owner('go'), bot(words), bot('', { components: buttons('Known, let it in', 'Post it here') })], OWNER, { now: NOW }).ask
+    expect(ask('A login came from the new office.\n\n**Known** lets it in. Where should the link go?\n\nBoth are ready.')).toMatchObject({ text: '', before: 'Known lets it in. Where should the link go?' })
+    expect(ask('One login is new.\n\nBoth are ready.')).toMatchObject({ text: '', before: 'Both are ready.' })
+    expect(ask('-# ┣ read *a.ts*')).not.toHaveProperty('before')
+  })
+
   test('disabled buttons do not wait', () => {
     const disabled = [{ type: 1, components: [{ type: 2, style: 3, label: 'Commit', custom_id: 'c', disabled: true }] }]
     expect(deriveState([owner('go'), bot(`Done\n${FOOTER}`, { components: disabled })], OWNER, { now: NOW }).state).toBe('done')

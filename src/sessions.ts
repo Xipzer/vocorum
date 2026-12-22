@@ -37,7 +37,8 @@ export type SessionSummary = {
   runStartedAt?: number | null
   lastMessageId: string | null
   // saidIn: the message with its words, when the buttons were sent as one of their own.
-  ask?: { text: string; messageId: string; saidIn?: string; choices?: Choice[]; openOnly?: boolean }
+  // before: with no words at all, the last of what the agent said above its buttons.
+  ask?: { text: string; messageId: string; saidIn?: string; before?: string; choices?: Choice[]; openOnly?: boolean }
   lastStep?: string
   error?: string
   // A failed run that will be tried again by itself (its Resume control's cause is `wait`): still
@@ -233,6 +234,31 @@ function saidIn(turn: LiteMessage[], asking: LiteMessage, ownerId: string) {
   return said && asks(said, ownerId) ? said : asking
 }
 
+// What his press on a button leaves of the message: Kimaki takes the buttons off and writes which one it was.
+const PRESSED = /^-# clicked "([\s\S]+)"$/
+/** What he answered with a press: the question asked before with the same button, and every one in words alone that stood
+ *  above it. Other buttons still wait. */
+function answered(turn: LiteMessage[]): (m: LiteMessage) => boolean {
+  const presses = turn.flatMap((m, at) => { const label = !m.components.length && PRESSED.exec(m.content.trim())?.[1]; return label ? [{ at, label }] : [] })
+  if (!presses.length) return () => false
+  return (m) => {
+    const at = turn.indexOf(m), open = hasOpenComponents(m.components)
+    return presses.some((p) => {
+      if (p.at < at) return false
+      let same = !open
+      if (open) walk(m.components, (c) => { if (interactive(c) && c.label === p.label) same = true })
+      return same
+    })
+  }
+}
+
+// Buttons that came with no words of their own, under a message that puts no question: the last of what it said.
+function before(turn: LiteMessage[], asking: LiteMessage) {
+  const said = turn.slice(0, turn.indexOf(asking)).findLast((m) => !isToolOnly(m) && !m.components.length)
+  const parts = said?.content.replace(FOOTER, '').split(/\n\s*\n/).map(plainText).filter(Boolean) ?? []
+  return clip(parts.findLast((part) => part.includes('?')) ?? parts.at(-1) ?? '', 160)
+}
+
 // The rules, newest information first. `messages` is oldest first.
 export function deriveState(messages: LiteMessage[], ownerId: string, { typingUntil = 0, now = Date.now() }: { typingUntil?: number; now?: number } = {}): Pick<SessionSummary, 'retrying' | 'state' | 'since' | 'ask' | 'lastStep' | 'error'> {
   const { lastOwner, turn } = currentTurn(messages, ownerId)
@@ -240,18 +266,19 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
   const at = (m: LiteMessage | undefined) => m?.timestamp ?? messages.at(-1)?.timestamp ?? new Date(now).toISOString()
 
   // Waiting: any bot message in the current turn that still asks for the owner.
-  const asking = turn.findLast((m) => asks(m, ownerId))
+  const done = answered(turn)
+  const asking = turn.findLast((m) => asks(m, ownerId) && !done(m))
   const fresh = (iso: string, ttl: number) => now - new Date(iso).getTime() < ttl
   if (asking && fresh(asking.timestamp, ASK_TTL)) {
     const said = saidIn(turn, asking, ownerId)
     const whole = asked(said, ownerId)
     const body = plainText(whole)
-    const choices = choicesOf(asking)
+    const choices = choicesOf(asking), above = !body && choices ? before(turn, asking) : ''
     const draftInTurn = turn.some((m) => m.attachments.some((a) => /\.(md|eml)$/i.test(a.filename ?? '')))
     // A question too long to be read whole here is answered where it can be read.
     const openOnly = Boolean(choices && (draftInTurn || whole.length > PLAIN_MAX || /\bsudo\b/.test(body) || choices.some((c) => RISKY.test(c.label))))
     // Buttons not offered here are not sent along: with no words either, their labels are the question.
-    return { state: 'waiting', since: asking.timestamp, ask: { text: clip(body || (openOnly && askWords({ text: '', choices })) || '', 160), messageId: asking.id, ...(said !== asking && { saidIn: said.id }), ...(choices && !openOnly && { choices }), ...(openOnly && { openOnly }) } }
+    return { state: 'waiting', since: asking.timestamp, ask: { text: clip(body || (openOnly && askWords({ text: '', choices })) || '', 160), messageId: asking.id, ...(above && { before: above }), ...(said !== asking && { saidIn: said.id }), ...(choices && !openOnly && { choices }), ...(openOnly && { openOnly }) } }
   }
   if (asking) return { state: 'idle', since: asking.timestamp }
   if (last && fresh(last.timestamp, ASK_TTL) && (isErrorCallout(last.components) || canResume(last.components) || /^(\*\*)?(error\b|.*ended with an error)/i.test(plainText(last.content)))) {
@@ -608,7 +635,7 @@ export class Sessions {
   async question(channelId: string, messageId: string): Promise<string | null> {
     const { ownerUserId } = this.hub.options.config
     const { turn } = currentTurn(await this.recent(channelId), ownerUserId)
-    const open = turn.find((m) => m.id === messageId && asks(m, ownerUserId))
+    const open = turn.find((m) => m.id === messageId && asks(m, ownerUserId) && !answered(turn)(m))
     return open ? askWords({ text: clip(plainText(asked(saidIn(turn, open, ownerUserId), ownerUserId)), 160), choices: choicesOf(open) }) ?? '' : null
   }
 

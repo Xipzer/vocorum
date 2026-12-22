@@ -121,7 +121,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const [pressed, setPressed] = useState<string | null>(null)
-  const raw = session.state === 'waiting' ? session.ask?.text : session.state === 'failed' ? failureLine(session, session.error) : undefined
+  const raw = session.state === 'waiting' ? session.ask?.text || session.ask?.before : session.state === 'failed' ? failureLine(session, session.error) : undefined
   const line = raw && names(raw)
   const choose = async (customId: string) => {
     if (busy || !session.ask) return
