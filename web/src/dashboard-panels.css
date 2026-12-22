@@ -59,6 +59,8 @@
   &::before { content: ''; display: block; position: relative; inset: auto; flex: none; margin: 8px auto 0; width: 36px; height: 4px; border-radius: 4px; background: var(--fill-press); }
   & .dashboard-tabs .tab { font-size: 13px; }
   & :is(.panel-body, .panel-subhead) { padding-inline: 12px; }
+  /* Back's arrow stands where the words under it begin; its box stays inside the sheet. */
+  & .panel-subhead .panel-here { margin-left: -12px; }
   & .run-row { padding-bottom: 2px; }
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
