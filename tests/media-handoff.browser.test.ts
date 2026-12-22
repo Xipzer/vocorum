@@ -329,6 +329,7 @@ for (const theme of ['vocorum', 'dark']) {
     const { p, row, open, shot, check } = await scene('phone', theme, { attachments: [movie], embeds: [loop] })
     try {
       if (!await videoSource(p)) return ctx.skip()
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
       await open()
       const inline = row.locator('.video-attachment video'), gif = row.locator('.gifv')
       const read = async () => ({ clip: await inline.evaluate(playback), loop: await gif.evaluate(playback) })
@@ -381,6 +382,7 @@ for (const theme of ['vocorum', 'dark']) {
     const { p, row, open, shot, check } = await scene('desktop', theme, { attachments: [movie], embeds: [loop] })
     try {
       if (!await videoSource(p)) return ctx.skip()
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
       await open()
       const inline = row.locator('.video-attachment video'), gif = row.locator('.gifv')
       await expect.poll(() => gif.evaluate(playback).then(s => s.time)).toBeGreaterThan(0.1)
@@ -789,3 +791,38 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
     })
   }
 }
+
+// A GIF is motion that never ends: it holds as the rest of the app's does (still.ts).
+test.skipIf(!behaviour || engine !== 'chromium')('a GIF holds while the window is not in use, and waits for Play with reduced motion', async ctx => {
+  const { p, row, open } = await scene('desktop', 'dark', { attachments: [], embeds: [loop] })
+  try {
+    if (!await videoSource(p)) return ctx.skip()
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await open()
+    const gif = row.locator('.gifv'), at = () => gif.evaluate(playback)
+    const use = (on: boolean) => p.evaluate(on => {
+      Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => on })
+      window.dispatchEvent(new Event(on ? 'focus' : 'blur'))
+    }, on)
+    await use(true)
+    await expect.poll(async () => (await at()).time).toBeGreaterThan(0.1)
+    await use(false)
+    await expect.poll(async () => (await at()).paused).toBe(true)
+    const held = (await at()).time
+    await p.waitForTimeout(300)
+    expect((await at()).time).toBe(held)
+    await use(true)
+    await expect.poll(async () => (await at()).time).toBeGreaterThan(held)
+    // One he paused himself stays paused.
+    await gif.evaluate((v: HTMLVideoElement) => v.pause())
+    await use(false)
+    await use(true)
+    await p.waitForTimeout(200)
+    expect((await at()).paused).toBe(true)
+
+    await p.emulateMedia({ reducedMotion: 'reduce' })
+    await expect.poll(() => gif.evaluate((v: HTMLVideoElement) => [v.controls, v.paused])).toEqual([true, true])
+    await gif.evaluate((v: HTMLVideoElement) => v.play())
+    await expect.poll(async () => (await at()).paused).toBe(false)
+  } finally { await p.context().close() }
+}, 40_000)

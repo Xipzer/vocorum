@@ -618,11 +618,29 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
   const root = video.closest('#root')
   const lazy = video.preload === 'none'
   let start = autoPlay
+  // A GIF holds while the window is not the one in use, as the app's other endless motion does
+  // (still.ts), and goes on from there.
+  // `due`: it is to play and does not yet: held, or still loading as a chat comes and goes.
+  let due = false
+  const began = () => { if (!video.paused) due = false }
+  const unused = () => autoPlay && video.loop && !document.hasFocus()
+  const hold = () => {
+    if (!video.hasAttribute('src')) return
+    if (unused()) {
+      if (video.paused && !due) return
+      due = true
+      video.autoplay = false
+      video.pause()
+    } else if (due) {
+      void video.play().catch(() => {})
+    }
+  }
   const release = () => {
     if (!video.hasAttribute('src')) return
     if (video.readyState && !video.error) Object.assign(position, snapshot(video))
     // Returning to a row must not restart a recording, a paused animation or a dismissed viewer.
-    start = autoPlay && video.loop && !video.paused
+    start = autoPlay && video.loop && (!video.paused || due)
+    due = false
     if (!viewer && video.videoWidth && !video.style.aspectRatio) {
       video.width = video.videoWidth
       video.height = video.videoHeight
@@ -640,7 +658,8 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
     // Play in WebKit. Load the paused frame for a return, but only a still at first.
     if (lazy) video.preload = position.time ? 'metadata' : 'none'
     if (poster && !(lazy && position.time)) video.poster = poster
-    video.autoplay = start
+    due = start
+    video.autoplay = start && !unused()
     video.muted = position.muted
     video.volume = position.volume
     video.defaultPlaybackRate = video.playbackRate = position.rate
@@ -660,6 +679,8 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('pagehide', release)
     window.addEventListener('pageshow', refresh)
+    if (autoPlay) for (const e of ['focus', 'blur']) window.addEventListener(e, hold)
+    if (autoPlay) video.addEventListener('play', began)
     refresh()
   }
   const leave = () => {
@@ -669,6 +690,8 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
     document.removeEventListener('visibilitychange', refresh)
     window.removeEventListener('pagehide', release)
     window.removeEventListener('pageshow', refresh)
+    for (const e of ['focus', 'blur']) window.removeEventListener(e, hold)
+    video.removeEventListener('play', began)
     release()
   }
   if (viewer) { enter(); return leave }
@@ -1386,6 +1409,7 @@ function EmbedScope(props: EmbedProps) {
 }
 
 function EmbedSet({ embeds, ctx, onRemove }: EmbedProps) {
+  const reduced = useReducedMotion()
   const [view, setView] = useState<{ items: Viewable[]; index: number } | null>(null)
   const open = (items: Viewable[], index: number) => setView({ items, index })
   return (
@@ -1404,7 +1428,9 @@ function EmbedSet({ embeds, ctx, onRemove }: EmbedProps) {
                 className="gifv"
                 src={media(e.video)}
                 poster={media(e.thumbnail)}
-                autoPlay
+                // Reduced motion: it waits for its own Play.
+                autoPlay={!reduced}
+                controls={reduced}
                 muted
                 loop
                 playsInline
