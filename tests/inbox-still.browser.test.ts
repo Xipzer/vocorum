@@ -2,7 +2,7 @@
 // reads, and whichever is last never comes in above a row that stands, where his finger may already be.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { engine, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 const agents = ['Parcel labels', 'Garden plan']
@@ -10,7 +10,7 @@ let sessions: object[] = []
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
-  for (let n = 1; n <= 4; n++) await (await f.demo.website.threads.create({ name: `Delivery ${n}` })).send(`<@${f.owner}> Delivery ${n} is here`)
+  for (let n = 1; n <= 12; n++) await (await f.demo.website.threads.create({ name: `Delivery ${n}` })).send(`<@${f.owner}> Delivery ${n} is here`)
   for (const [n, name] of agents.entries()) {
     const thread = await f.demo.website.threads.create({ name })
     const ask = await thread.send(`Which size for ${name}?`)
@@ -111,4 +111,62 @@ for (const size of ['phone', 'desktop'] as const) {
       expect(await moved(p)).toEqual([])
     } finally { await p.context().close() }
   }, 40_000)
+
+  const mention = async (name: string) => { await (await f.demo.website.threads.create({ name })).send(`<@${f.owner}> ${name} is here`) }
+  const at = (p: Page, text: string) => p.locator(ROWS).filter({ hasText: text }).first().evaluate(row => Math.round(row.getBoundingClientRect().top))
+
+  test.skipIf(!ready)(`${size}: scrolled down, the row he looks at stays where it is when a new one comes in at the top`, async () => {
+    const { p } = await opened(size, null)
+    try {
+      const panel = p.locator('.inbox-panel')
+      await panel.getByText('Delivery 6 is here').first().waitFor()
+      await panel.locator('.panel-body').evaluate(body => { body.scrollTop = 420 })
+      await p.waitForTimeout(100)
+      const was = await at(p, 'Delivery 6 is here')
+      await mention(`Scrolled ${size}`)
+      await panel.getByText(`Scrolled ${size} is here`).first().waitFor({ state: 'attached' })
+      await p.waitForTimeout(100)
+      expect(Math.abs(await at(p, 'Delivery 6 is here') - was)).toBeLessThanOrEqual(1)
+    } finally { await p.context().close() }
+  }, 40_000)
+
+  test.skipIf(!ready || (size === 'phone' && engine === 'webkit'))(`${size}: while he presses nothing moves under it, and what came is there once he lets go`, async () => {
+    await mention(`Top ${size}`)
+    const { p } = await opened(size, null)
+    try {
+      const panel = p.locator('.inbox-panel'), row = p.locator(ROWS).filter({ hasText: `Top ${size} is here` }).first()
+      await row.waitFor()
+      await p.waitForTimeout(400)
+      const box = (await row.boundingBox())!, x = box.x + 80, y = box.y + box.height / 2
+      const touch = size === 'phone' ? await p.context().newCDPSession(p) : null
+      if (touch) await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      else { await p.mouse.move(x, y); await p.mouse.down() }
+      const read = p.waitForResponse('**/client/inbox')
+      const was = await at(p, `Top ${size} is here`)
+      await mention(`Pressed ${size}`)
+      await (await read).finished()
+      await p.waitForTimeout(250)
+      expect(await panel.getByText(`Pressed ${size} is here`).count()).toBe(0)
+      expect(await at(p, `Top ${size} is here`)).toBe(was)
+      // Let go somewhere else: it presses nothing, and the list goes on.
+      if (touch) await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+      else { await p.mouse.move(x, y + 400); await p.mouse.up() }
+      await panel.getByText(`Pressed ${size} is here`).first().waitFor()
+    } finally { await p.context().close() }
+  }, 40_000)
 }
+
+test.skipIf(!ready)('a press lets go on the row it went down on, though a new one came meanwhile', async () => {
+  const { p } = await opened('desktop', null)
+  try {
+    const agent = p.locator('.inbox-panel .thread-row').filter({ hasText: 'Garden plan' })
+    await agent.waitFor()
+    await agent.hover()
+    await p.mouse.down()
+    sessions = [{ ...sessions[0], id: f.demo.kimaki.id, title: 'Newest of all', since: new Date(Date.now() + 60_000).toISOString() }, ...sessions]
+    f.hub.events.send('RESYNC', {})
+    await p.waitForTimeout(1200)
+    await p.mouse.up()
+    await p.waitForFunction(id => location.hash.includes(id), (sessions[2] as { id: string }).id)
+  } finally { sessions = sessions.slice(1); await p.context().close() }
+}, 40_000)

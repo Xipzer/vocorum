@@ -17,6 +17,7 @@ import { goes } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { focusHome, liveRows, placeOnly, rowControl } from './live-rows.ts'
+import { StillRows } from './StillRows.tsx'
 import { profileSheet, userMenu, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
@@ -1170,7 +1171,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
             )}
             {' · last 14 days'}
           </div>
-      <div className="panel-body" ref={scroller} {...liveRows}>
+      <StillRows className="panel-body" ref={scroller} {...liveRows}>
         <div className="ov mentions-page">
           <FormError>{error}</FormError>
           {(list?.length ?? 0) > 0 && (
@@ -1222,7 +1223,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
             </p>
           )}
         </div>
-      </div>
+      </StillRows>
       {undo?.toast && (
         <div className="snackbar ok cm-toast" {...focusHome} {...undoOffer} data-row-action="" role="status">
           <Icon name="check" size={18} />
@@ -1741,7 +1742,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     </NotificationItem>
   )))) : []
   const phoneBody = (
-    <div className="panel-body notifications" ref={notificationsBody} {...inboxRows}>
+    <StillRows className="panel-body notifications" ref={notificationsBody} {...inboxRows}>
       {alerts.failed && <PanelError>Could not check dismissed alerts.</PanelError>}
       {drawn.requests && <>
         {requests.map((r) => <RequestCard key={r.id} request={r} />)}
@@ -1759,7 +1760,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       {!reading && !failed && !error && !agentsNote && due.length === 0 && requests.length === 0 && activity.length === 0 && !list?.length && (
         !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
       )}
-    </div>
+    </StillRows>
   )
   return (
     <Panel
@@ -1820,16 +1821,16 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         {feedback.text}
         {feedback.undo && <button className="link-button" disabled={marking} onClick={feedback.undo}>Undo</button>}
       </div>}
-      {tab === 'bookmarks' ? <div ref={savedBody} className="panel-body" {...inboxRows}>{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</div>
-      : tab === 'reminders' ? <div className="panel-body" {...inboxRows}>{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="bell" title="No reminders" />}</div>
+      {tab === 'bookmarks' ? <StillRows ref={savedBody} className="panel-body" {...inboxRows}>{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</StillRows>
+      : tab === 'reminders' ? <StillRows className="panel-body" {...inboxRows}>{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="bell" title="No reminders" />}</StillRows>
       : tab === 'mentions' && !visible ? <div className="panel-body" {...liveRows}><InboxRead error={error} retry={source.retry} /></div>
       : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} hidden={hidden} />
-        : tab === 'mentions' ? <div className="panel-body" ref={mentionBody} {...inboxRows}>{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</div> : tab === 'unreads' ? (
-          <div className="panel-body" {...inboxRows}>
+        : tab === 'mentions' ? <StillRows className="panel-body" ref={mentionBody} {...inboxRows}>{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</StillRows> : tab === 'unreads' ? (
+          <StillRows className="panel-body" {...inboxRows}>
           <Unreads chats={chats} onJump={onJump} />
-        </div>
+        </StillRows>
       ) : page ? phoneBody : (
-        <div className="panel-body" ref={notificationsBody} {...inboxRows}>
+        <StillRows className="panel-body" ref={notificationsBody} {...inboxRows}>
           {alerts.failed && <PanelError>Could not check dismissed alerts.</PanelError>}
         {drawn.reminders && reminders.length > 0 && (
           <div className="panel-section">
@@ -1899,7 +1900,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
           !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
         )}
         </>}
-      </div>
+      </StillRows>
       )}
     </Panel>
   )
