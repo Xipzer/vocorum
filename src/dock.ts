@@ -69,7 +69,10 @@ export class DockError extends Error {
 const ADDED_COLUMNS: Array<[string, string, string]> = [
   ['docks', 'waiting', 'INTEGER NOT NULL DEFAULT 0'],
   ['dock_invites', 'wrong', 'INTEGER NOT NULL DEFAULT 0'],
+  ['dock_devices', 'reported', 'INTEGER NOT NULL DEFAULT 0'],
 ]
+// The self group of one person's devices (3.3): its dock id begins so; no other dock may.
+const OWN_ID = /^self-[A-Za-z0-9_-]{16,64}$/
 const INVITE_MS = 24 * 3600_000
 const INVITES_OPEN = 5
 const HELLOS_A_MINUTE = 5
@@ -100,7 +103,7 @@ const SCHEMA = [
   // waits per dock (out_tries, out_next), because its mail goes in strict order.
   `CREATE TABLE IF NOT EXISTS docks (
     id TEXT PRIMARY KEY, peer_address TEXT, peer_dock_key TEXT, peer_ca TEXT,
-    role TEXT NOT NULL CHECK (role IN ('sequencer', 'follower')),
+    role TEXT NOT NULL CHECK (role IN ('sequencer', 'follower', 'self')),
     state TEXT NOT NULL CHECK (state IN ('open', 'restored', 'undocked', 'joining')),
     first_epoch INTEGER NOT NULL, created INTEGER NOT NULL, undocked INTEGER,
     fault TEXT, out_tries INTEGER NOT NULL DEFAULT 0, out_next INTEGER NOT NULL DEFAULT 0,
@@ -177,6 +180,18 @@ export class DockStore {
     store.db.flushTogether()
     await store.db.execute('PRAGMA busy_timeout = 5000')
     await store.db.execute('PRAGMA secure_delete = ON')
+    // A docks table of this hub from before the self role: made anew with the new CHECK, its rows copied (Reviewer,
+    // 22 Dec). A table of another version is left as it is, and fails as it would have.
+    const made = (await store.db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'docks'")).rows[0]
+    if (made && String(made['sql']).includes("CHECK (role IN ('sequencer', 'follower'))")) {
+      const columns = (await store.db.execute('PRAGMA table_info(docks)')).rows.map((r) => String(r['name']))
+      await store.db.batch([
+        'ALTER TABLE docks RENAME TO docks_before_self',
+        SCHEMA.find((x) => x.includes('CREATE TABLE IF NOT EXISTS docks ('))!,
+        `INSERT INTO docks (${columns.join(', ')}) SELECT ${columns.join(', ')} FROM docks_before_self`,
+        'DROP TABLE docks_before_self',
+      ], 'write')
+    }
     for (const statement of SCHEMA) await store.db.execute(statement)
     // Columns that came after a file could exist: added to an older dock.db (a state added to a CHECK needs a new
     // table; none was needed before the first real dock).
@@ -220,7 +235,7 @@ export class DockStore {
     const state = String(row['state']) as State
     if (state === 'undocked') throw new DockError(410, 'Undocked')
     if (!allow.includes(state)) throw new DockError(409, state === 'restored' ? 'Restored: comparing lists' : 'Not now')
-    return { state, role: String(row['role']) as 'sequencer' | 'follower', firstEpoch: Number(row['first_epoch']), fault: row['fault'] }
+    return { state, role: String(row['role']) as 'sequencer' | 'follower' | 'self', firstEpoch: Number(row['first_epoch']), fault: row['fault'] }
   }
 
   // A new invite of this device (section 2). The same attempt again takes back the invite it made and gives a new
@@ -258,6 +273,37 @@ export class DockStore {
 
   async hasInvite(dock: string) {
     return (await this.db.execute({ sql: 'SELECT 1 FROM dock_invites WHERE dock = ?', args: [dock] })).rows.length > 0
+  }
+
+  // The self group of the person this device belongs to (`samePerson`), if any: open or restored.
+  async ownGroup(samePerson: (device: string) => Promise<boolean>): Promise<{ id: string; devices: string[] } | null> {
+    const rows = (await this.db.execute("SELECT d.id, v.device FROM docks d JOIN dock_devices v ON v.dock = d.id WHERE d.role = 'self' AND d.state IN ('open', 'restored')")).rows
+    const byDock = new Map<string, string[]>()
+    for (const r of rows) byDock.set(String(r['id']), [...(byDock.get(String(r['id'])) ?? []), String(r['device'])])
+    for (const [id, devices] of byDock) for (const d of devices) if (await samePerson(d)) return { id, devices }
+    return null
+  }
+
+  // A new self group, made by its first device (3.3). One per person: a second only when none of the old one's
+  // devices is signed in any more, and then the old one ends.
+  async createOwn(id: string, device: string, samePerson: (device: string) => Promise<boolean>) {
+    if (!OWN_ID.test(id)) throw new DockError(400, 'Not a group of your own devices')
+    const old = await this.ownGroup(samePerson)
+    if (old) {
+      for (const d of old.devices) if (await samePerson(d)) throw new DockError(409, 'Your devices have their group: approve this one from one of them')
+      await this.undock(old.id)
+    }
+    // A self group whose devices were all signed out belongs to nobody any more: it ends.
+    for (const r of (await this.db.execute("SELECT id FROM docks d WHERE role = 'self' AND state != 'undocked' AND NOT EXISTS (SELECT 1 FROM dock_devices v WHERE v.dock = d.id)")).rows) await this.undock(String(r['id']))
+    await this.tx((run) => {
+      if (run({ sql: 'SELECT 1 FROM docks WHERE id = ?', args: [id] }).rows[0]) throw new DockError(409, 'Taken')
+      run({ sql: "INSERT INTO docks (id, role, state, first_epoch, created, waiting) VALUES (?, 'self', 'open', 0, ?, 0)", args: [id, this.now()] })
+      run({ sql: 'INSERT INTO dock_devices (dock, device, route) VALUES (?, ?, ?)', args: [id, device, crypto.randomBytes(16).toString('base64url')] })
+    })
+  }
+
+  async isOwn(dock: string) {
+    return Boolean((await this.db.execute({ sql: "SELECT 1 FROM docks WHERE id = ? AND role = 'self'", args: [dock] })).rows[0])
   }
 
   async withdraw(dock: string) {
@@ -547,6 +593,8 @@ export class DockStore {
   }
 
   private queue(run: Run, dock: string, envelope: Envelope, body: Buffer) {
+    // The self group has no other hub: its mail would only fill the outbox until the group stopped.
+    if (run({ sql: "SELECT 1 FROM docks WHERE id = ? AND role = 'self'", args: [dock] }).rows[0]) return
     const control = CONTROL.has(envelope.kind)
     const waiting = run({ sql: 'SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM dock_outbox WHERE dock = ? AND control = ?', args: [dock, control ? 1 : 0] }).rows[0]!
     if (run({ sql: 'SELECT 1 FROM dock_outbox WHERE dock = ? AND nonce = ?', args: [dock, envelope.nonce] }).rows[0]) return
@@ -775,7 +823,7 @@ export class DockStore {
   // Learns a list of taken changes, from one of its own devices or from the other hub (6.5). The longer list counts
   // only if the shorter one is its beginning: a change already known must match, a new one must follow the last.
   // The other hub's list, once learnt, ends the `restored` state.
-  async learn(dock: string, list: Taken[], from: 'device' | 'peer'): Promise<{ added: number }> {
+  async learn(dock: string, list: Taken[], from: 'device' | 'peer', device?: string): Promise<{ added: number }> {
     for (const t of list) this.checkTaken(t)
     let differs = false
     const added = await this.tx((run) => {
@@ -814,6 +862,11 @@ export class DockStore {
         if (!this.after(run, dock, JSON.parse(String(r['ahead'])) as Taken)) run({ sql: 'UPDATE dock_devices SET ahead = NULL WHERE dock = ? AND device = ?', args: [dock, String(r['device'])] })
       }
       if (from === 'peer') run({ sql: "UPDATE docks SET state = 'open' WHERE id = ? AND state = 'restored'", args: [dock] })
+      // The self group has no other hub: it opens once every one of its devices has told its last change.
+      if (from === 'device' && device !== undefined) {
+        run({ sql: 'UPDATE dock_devices SET reported = 1 WHERE dock = ? AND device = ?', args: [dock, device] })
+        if (!run({ sql: 'SELECT 1 FROM dock_devices WHERE dock = ? AND reported = 0', args: [dock] }).rows[0]) run({ sql: "UPDATE docks SET state = 'open' WHERE id = ? AND state = 'restored' AND role = 'self'", args: [dock] })
+      }
       return added
     })
     if (differs) throw new DockError(409, 'Out of step')

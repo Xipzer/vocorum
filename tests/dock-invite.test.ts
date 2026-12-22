@@ -357,3 +357,27 @@ for (const how of ['restored', 'full'] as const) test(`two hubs that both refuse
   expect(tries['a']).toBeLessThanOrEqual(4)
   expect(tries['b']).toBeLessThanOrEqual(4)
 }, 30_000)
+
+test('the group of my own devices: restored, it opens once every one of its devices told its last change', async () => {
+  const a = await hub('a')
+  const own = `self-${crypto.randomBytes(16).toString('base64url')}`
+  const mine = async (d: string) => d.startsWith('alice-')
+  await a.store.createOwn(own, 'alice-laptop', mine)
+  await a.store.addDevice(own, 'alice-phone')
+  await expect(a.store.createOwn(`self-${crypto.randomBytes(16).toString('base64url')}`, 'alice-tablet', mine)).rejects.toMatchObject({ status: 409 })
+  const commit = env(own, { kind: 'commit', epoch: 0, alert: false, body: framed('add phone') })
+  const { hash } = (await a.store.submit(own, commit, { device: 'alice-laptop' })) as { hash: string }
+  const rows = await a.store.backupRows()
+  const b = await hub('b')
+  await b.store.restoreDocks(rows)
+  expect((await b.store.list()).find((d) => d.id === own)?.state).toBe('restored')
+  await b.store.learn(own, [{ repair: 0, epoch: 0, hash }], 'device', 'alice-laptop')
+  expect((await b.store.list()).find((d) => d.id === own)?.state).toBe('restored')
+  await b.store.learn(own, [{ repair: 0, epoch: 0, hash }], 'device', 'alice-phone')
+  expect((await b.store.list()).find((d) => d.id === own)?.state).toBe('open')
+  // When none of the old group's devices is signed in any more, a new one replaces it.
+  for (const d of ['alice-laptop', 'alice-phone']) await a.store.removeDevice(d)
+  const fresh = `self-${crypto.randomBytes(16).toString('base64url')}`
+  await a.store.createOwn(fresh, 'alice-tablet', async (d) => d === 'alice-tablet')
+  expect((await a.store.list()).filter((d) => d.role === 'self').map((d) => d.id)).toEqual([fresh])
+})

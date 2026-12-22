@@ -95,6 +95,28 @@ async function passkey(device: TestDevice, json: Record<string, unknown>) {
   return { challengeId, response: device.authenticator.authenticate(options, device.origin) }
 }
 
+test('the group of my own devices: made with the passkey, one per person, never deleted; inviting and accepting need it', async () => {
+  const before = new Set((await t.hub.store.listDevices()).map((d) => d.id))
+  const phone = await pairedDevice(t.hub, 'phone')
+  const phoneId = (await t.hub.store.listDevices()).find((d) => !before.has(d.id))!.id
+  const own = `self-${crypto.randomBytes(16).toString('base64url')}`
+  // Without it, nobody invites.
+  expect((await post(laptop, '/client/docks', { attempt: 'no-own', ...(await passkey(laptop, { for: 'invite' })) })).status).toBe(409)
+  expect((await post(laptop, '/client/docks/own', { dock: own })).status).toBe(400)
+  expect((await post(laptop, '/client/docks/own', { dock: 'not-self', ...(await passkey(laptop, { for: 'own' })) })).status).toBe(400)
+  expect((await post(laptop, '/client/docks/own', { dock: own, ...(await passkey(laptop, { for: 'own' })) })).status).toBe(200)
+  // A second while the laptop is signed in: refused; the phone is approved from the laptop instead.
+  const again = await post(phone, '/client/docks/own', { dock: `self-${crypto.randomBytes(16).toString('base64url')}`, ...(await passkey(phone, { for: 'own' })) })
+  expect([again.status, ((await again.json()) as { error: string }).error]).toEqual([409, 'Your devices have their group: approve this one from one of them'])
+  expect((await post(phone, '/client/docks', { attempt: 'not-in-own', ...(await passkey(phone, { for: 'invite' })) })).status).toBe(403)
+  expect((await laptop.fetch(`/client/docks/${own}`, { method: 'DELETE' })).status).toBe(403)
+  // Its mail goes to the other devices of mine only, never to an outbox.
+  await t.hub.dock!.addDevice(own, phoneId)
+  expect((await laptop.fetch(`/client/docks/${own}/mail`, { method: 'POST', json: { envelope: { v: 1, dock: own, kind: 'app', repair: 0, epoch: 1, to: 'group', nonce: crypto.randomBytes(16).toString('base64url'), body: Buffer.alloc(256).toString('base64') }, turn: 900 } })).status).toBe(200)
+  expect((await phone.json(`/client/docks/${own}/mail`)).items).toHaveLength(1)
+  expect((await t.hub.dock!.db.execute({ sql: 'SELECT COUNT(*) AS n FROM dock_outbox WHERE dock = ?', args: [own] })).rows[0]!['n']).toBe(0)
+})
+
 test('inviting and accepting take a fresh passkey, each for its own act only', async () => {
   expect((await post(laptop, '/client/docks', { attempt: 'no-key' })).status).toBe(400)
   const forConfirm = await passkey(laptop, { for: 'accept', link: 'vocorum-dock://127.0.0.1:20001/1/AAAAAAAAAAAAAAAAAAAAAA#' + 'A'.repeat(43) + '.' + 'B'.repeat(43) })
