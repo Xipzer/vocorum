@@ -126,6 +126,7 @@ import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accen
 import { SelfCard } from './SelfCard.tsx'
 import { W } from './menu-words.ts'
 import { failureText } from './failure.ts'
+import { WaitLine, Waits } from './WaitRing.tsx'
 
 
 // Themes live in themes.ts (/theme.js applies the saved one before the first paint).
@@ -145,8 +146,10 @@ function Login({ onDone }: { onDone: () => void }) {
   const [named, setNamed] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ on: 'signin' | 'pair'; text: string } | null>(null)
+  const [doing, setDoing] = useState<'signin' | 'pair' | null>(null)
   const run = async (on: 'signin' | 'pair', fn: () => Promise<void>) => {
     setBusy(true)
+    setDoing(on)
     setError(null)
     try {
       await fn()
@@ -178,7 +181,7 @@ function Login({ onDone }: { onDone: () => void }) {
                 })
               }
             >
-              Sign in with passkey
+              <Waits on={busy && doing === 'signin'} failed={!!error}>Sign in with passkey</Waits>
             </button>
             {error?.on === 'signin' && <FormError className="login-error">{error.text}</FormError>}
             <div className="login-divider">
@@ -209,7 +212,7 @@ function Login({ onDone }: { onDone: () => void }) {
             </>
           )}
           <button className={`button wide${pairing ? ' success' : ''}`} disabled={busy || code.trim().length < 6} autoFocus={pairing}>
-            {pairing ? 'Create passkey' : 'Pair this device'}
+            <Waits on={busy && doing === 'pair'} failed={!!error}>{pairing ? 'Create passkey' : 'Pair this device'}</Waits>
           </button>
         </form>
         {pairing ? (
@@ -2683,7 +2686,7 @@ function Welcome({ name }: { name: string }) {
 // Lost the hub for more than a few seconds (not a quick reconnect): one pill at the top,
 // gone when the socket is back. The system light in the user panel says the same, quietly.
 // A hub that said it is restarting is not out of reach: the pill says so plainly, without the alarm.
-const connectionText = (restart: { update: boolean } | null) => restart ? (restart.update ? 'Updating the hub…' : 'Restarting the hub…') : 'Connecting to the hub…'
+const connectionText = (restart: { update: boolean } | null) => restart ? (restart.update ? 'Updating the hub' : 'Restarting the hub') : 'Connecting to the hub'
 function OfflineNotice() {
   const online = useStore((d) => d.online)
   const connecting = useStore((d) => !d.eventsClosed)
@@ -2700,8 +2703,7 @@ function OfflineNotice() {
   // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now.
   const pill = away ? (
     <div className={`offline-notice${calm ? ' restarting' : ''}`} role="status">
-      {calm && <Icon name="retry" size={16} />}
-      <span className="offline-words">{calm ? connectionText(restarting) : 'Couldn’t connect to the hub.'}{waits}</span>
+      <span className="offline-words">{calm ? <WaitLine>{connectionText(restarting)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : 'Couldn’t connect to the hub.'}{waits}</span>
       {waiting > 0 && <button className="offline-act" onClick={callOffElsewhere}>Cancel</button>}
       {!calm && <button className="offline-act round" aria-label="Retry" title="Retry" onClick={reconnectNow}><Icon name="retry" size={14} /></button>}
     </div>

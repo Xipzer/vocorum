@@ -62,7 +62,7 @@ test.skipIf(!ready)('/add-device shows a card only you see, and says when the de
   await box.fill('/add-device Kitchen iPad')
   await box.press('Enter')
   const card = p.locator('.vcard .add-device-card')
-  await card.getByText('Waiting for the device…').waitFor()
+  await card.getByText('Waiting for the device').waitFor()
   const code = /([A-Z0-9]{3}) ([A-Z0-9]{3})/.exec(await card.innerText())!
   // An app uses the code (on this hub's own address here).
   const publicKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string

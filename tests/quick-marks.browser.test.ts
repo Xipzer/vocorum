@@ -237,7 +237,7 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
         expect(asked).toEqual([])
         expect(await item.getAttribute('data-costly')).toBe('')
         await item.tap()
-        await p.locator('.wait-panel[data-open] .waiting-jobs').getByText('Cancelling…').waitFor()
+        await p.locator('.wait-panel[data-open] .waiting-jobs').locator('.job-stop [data-on]').waitFor()
         expect(asked).toEqual([{ run_id: `only_${report.id}` }])
       } finally { await p.context().close() }
     }

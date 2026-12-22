@@ -18,6 +18,7 @@ import { ProjectDialogs } from './NewProject.tsx'
 import { store, useStore } from './store.ts'
 import { ago, Group, Page } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
+import { Waits } from './WaitRing.tsx'
 
 const GROUPS: Array<{ id: SetupHealthRow['group']; title: string }> = [
   { id: 'discord', title: 'Discord' },
@@ -175,7 +176,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
         note={health ? `${summary} Checked ${ago(health.checked_at)}.` : summary}
         action={
           <button className="button small" disabled={checking} onClick={() => check(true)}>
-            {checking && health ? 'Checking…' : 'Check now'}
+            <Waits on={checking && !!health} failed={!!failed}>Check now</Waits>
           </button>
         }
       />
@@ -217,7 +218,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
                     )}
                     {r.run && offered(r.run) && !r.ignored && (
                       <button className="button small" disabled={running === r.id} onClick={() => run(r)}>
-                        {r.run.label}
+                        <Waits on={running === r.id} failed={!!failed}>{r.run.label}</Waits>
                       </button>
                     )}
                   </div>

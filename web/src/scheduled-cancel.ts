@@ -174,11 +174,13 @@ async function scheduleAgain(row: Schedule, viewer: () => boolean) {
 
 // A failed message goes again only by his press, now or at a time: never by itself, and never as a
 // repeat of a press whose answer was lost. Resolves when it is taken; a refusal stands on the row.
+const sendingNow = new Set<string>()
 async function resend(row: Schedule, target: Target, at: number | 'now', look: () => void) {
   const viewer = store.viewerGuard()
   const current = () => viewer() && store.data.scheduled.includes(row)
   if (row.status !== 'failed' || !current() || targets.get(row) !== target || busy(row)) return
   pending.set(row.id, viewer)
+  if (at === 'now') sendingNow.add(row.id)
   delete target.error
   changed()
   try {
@@ -197,6 +199,7 @@ async function resend(row: Schedule, target: Target, at: number | 'now', look: (
       if (shown) shown.error = 'This message changed. Here is the latest.'
     } else target.error = because('Not sent.', error)
   } finally {
+    sendingNow.delete(row.id)
     if (pending.get(row.id) === viewer) pending.delete(row.id)
     changed()
   }
@@ -265,7 +268,7 @@ export function useScheduledCancellation() {
     const target = targets.get(row)!
     const asked = unsure.has(failure(row))
     return {
-      key: target.key, busy: busy(row), error: target.error ?? (asked ? UNSURE : undefined), asked,
+      key: target.key, busy: busy(row), sending: busy(row) && sendingNow.has(row.id), error: target.error ?? (asked ? UNSURE : undefined), asked,
       cancel: () => void cancel(row, target),
       resend: (at: number | 'now', look: () => void) => resend(row, target, at, look),
     }

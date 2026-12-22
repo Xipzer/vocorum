@@ -5,7 +5,6 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { LoadingMark } from './LoadingRows.tsx'
 import { useBackEntry, useModal } from './layers.ts'
 import { fromHub } from './preview-info.tsx'
 import { linksOf, type FoundLink } from './text.ts'
@@ -19,6 +18,7 @@ import { when } from './Panels.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
 import { PanelError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
+import { WaitLine, Waits } from './WaitRing.tsx'
 
 export type FindKind = 'media' | 'links' | 'files'
 /** A channel's tabs, in one order on its page and in Search within it: Members, then what is in it. */
@@ -117,7 +117,7 @@ export function SearchPaging({ found }: { found: ReturnType<typeof useFinds> }) 
   const { results, total, busy, error, more, offset } = found
   if (error) return <PanelError className="search-error" retry={more}>{error}</PanelError>
   if (total === null || offset + results.length >= total) return null
-  return <button className="button more" disabled={busy} onClick={more}>{busy ? <LoadingMark size={20} label="Loading more" /> : 'Load more'}</button>
+  return <button className="button more" disabled={busy} onClick={more}><Waits on={busy} failed={null}>Load more</Waits></button>
 }
 
 type Open = (r: SearchResult) => void
@@ -278,7 +278,7 @@ export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: 
   const none = total !== null && results.length >= total && shown === 0
   return (
     <div className="panel-body finds">
-      {busy && total === null && <div className="panel-meta" role="status">Searching…</div>}
+      {busy && total === null && <div className="panel-meta" role="status"><WaitLine>Searching</WaitLine></div>}
       {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={onOpen} author={author} complete={total !== null && results.length >= total && !busy && !error} /> : kind === 'links' ? <LinkRows results={results} onOpen={onOpen} /> : <FileRows results={results} onOpen={onOpen} />}
       <SearchPaging found={found} />
       {none && !busy && !error && (

@@ -13,6 +13,7 @@ import { Icon } from './icons.tsx'
 import { store } from './store.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { exclusive, nonceNow, once, sender, stands } from './outbox.ts'
+import { Waits } from './WaitRing.tsx'
 
 const SHARE_CACHE = 'vocorum-share'
 
@@ -161,7 +162,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
             Cancel
           </button>
           <button type="button" className="button medium success" disabled={!target || busy || (!text.trim() && !files.length)} onClick={() => void send()}>
-            {busy ? 'Sending…' : 'Send'}
+            <Waits on={busy} failed={!!error}>Send</Waits>
           </button>
         </>
       )}

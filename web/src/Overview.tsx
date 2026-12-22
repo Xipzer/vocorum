@@ -25,6 +25,7 @@ import { plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
+import { Waits } from './WaitRing.tsx'
 
 function age(ms: number) {
   const s = Math.max(0, Math.round(ms / 1000))
@@ -119,11 +120,13 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
   const desktop = useDesktop()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
+  const [pressed, setPressed] = useState<string | null>(null)
   const raw = session.state === 'waiting' ? session.ask?.text : session.state === 'failed' ? failureLine(session, session.error) : undefined
   const line = raw && names(raw)
   const choose = async (customId: string) => {
     if (busy || !session.ask) return
     setBusy(true)
+    setPressed(customId)
     setFailed(null)
     try {
       const result = await pressControl({ type: 'button', customId, channelId: session.id, messageId: session.ask.messageId })
@@ -162,8 +165,8 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
         (session.ask?.choices ? (
           <div className="action-row ov-choices">
             {session.ask.choices.map((c, i) => (
-              <button key={c.customId} className={`button${STYLE[c.style] ?? ''}${busy ? ' busy' : ''}`} disabled={busy} onClick={() => void choose(c.customId)}>
-                {c.label}
+              <button key={c.customId} className={`button${STYLE[c.style] ?? ''}`} disabled={busy} onClick={() => void choose(c.customId)}>
+                <Waits on={busy && pressed === c.customId} failed={!!failed}>{c.label}</Waits>
               </button>
             ))}
           </div>

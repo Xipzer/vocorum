@@ -22,6 +22,7 @@ import { focusHome } from './live-rows.ts'
 import { newPostsIn } from './api.ts'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
+import { Waits } from './WaitRing.tsx'
 
 const snowflakeTime = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
 
@@ -256,7 +257,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
           Cancel
         </button>
         <button type="submit" className="button success" disabled={!ready}>
-          {waiting ? 'Waiting for the hub…' : 'Post'}
+          <Waits on={busy} failed={!!error}>{waiting ? 'Waiting for the hub' : 'Post'}</Waits>
         </button>
       </div>
     </form>

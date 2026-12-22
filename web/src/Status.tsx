@@ -9,6 +9,7 @@ import { store } from './store.ts'
 import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
+import { Waits } from './WaitRing.tsx'
 
 export const STATUS_TEXT: Record<PresenceStatus, string> = { online: 'Online', idle: 'Idle', dnd: 'Do Not Disturb', invisible: 'Invisible', offline: 'Offline' }
 export const STATUS_SUB: Partial<Record<ChosenStatus, string>> = { dnd: 'You will not receive desktop notifications', invisible: 'You will appear offline' }
@@ -119,7 +120,7 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
             Cancel
           </button>
           <button type="submit" className="button medium success" disabled={saving}>
-            Save
+            <Waits on={saving} failed={!!error}>Save</Waits>
           </button>
         </>
       )}

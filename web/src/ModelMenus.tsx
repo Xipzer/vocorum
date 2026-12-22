@@ -16,6 +16,7 @@ import { store, useStore } from './store.ts'
 import { plain } from './text.ts'
 import { accessName } from './model-order.ts'
 import { FormError } from './ErrorNote.tsx'
+import { Waits } from './WaitRing.tsx'
 
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1))
 
@@ -287,7 +288,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
         <>
           <button type="button" className="button medium" onClick={close} disabled={busy}>Cancel</button>
           <button type="submit" className="button medium success" disabled={!canApply}>
-            {busy ? `Changing ${done} of ${total}…` : failures.length ? 'Try again' : ready.length === 1 ? 'Change' : `Change ${ready.length}`}
+            <Waits on={busy} failed={failures.length > 0} part={total > 1 ? (done ?? 0) / total : undefined}>{failures.length ? 'Try again' : ready.length === 1 ? 'Change' : `Change ${ready.length}`}</Waits>
           </button>
         </>
       )}

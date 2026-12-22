@@ -115,6 +115,7 @@ import { elsewhereRow } from './elsewhere.tsx'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
+import { WaitLine, Waits } from './WaitRing.tsx'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -2044,14 +2045,14 @@ function CommandReceipt({ name, id, channelId, dismiss, say }: { name: string; i
     setChecking(true); setError(false)
     try { await store.loadMessages(channelId, { refresh: true }) } catch { setError(true) } finally { setChecking(false) }
   }
-  const text = error ? 'Could not check the thread.' : late ? `The bot accepted /${name}. No reply yet.` : `Waiting for /${name}…`
+  const text = error ? 'Could not check the thread.' : late ? `The bot accepted /${name}. No reply yet.` : `Waiting for /${name}`
   useEffect(() => {
     say(text)
     return () => say('')
   }, [text, say])
   return <div className="footer-line command-receipt" data-row-action="">
-    <span>{text}</span>
-    {late && <><small>Ref {id}</small><button className="link-button" disabled={checking} onClick={() => void refresh()}>{checking ? 'Checking…' : 'Check for reply'}</button></>}
+    <span>{late || error ? text : <WaitLine>{text}</WaitLine>}</span>
+    {late && <><small>Ref {id}</small><button className="link-button" disabled={checking} onClick={() => void refresh()}><Waits on={checking} failed={error}>Check for reply</Waits></button></>}
     <button className="icon-button" aria-label="Dismiss command status" onClick={dismiss}><Icon name="close" size={16} /></button>
   </div>
 }

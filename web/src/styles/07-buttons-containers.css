@@ -41,9 +41,6 @@
 .button:disabled {
   cursor: not-allowed;
 }
-.button.busy {
-  opacity: 0.7;
-}
 .button.wide {
   width: 100%;
   height: var(--button-h-lg);
@@ -311,32 +308,6 @@
   padding: 0 12px;
   border-radius: var(--r-control);
   font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
-}
-/* Waiting for the bot: the label gives way to three dots in the same box. */
-.button-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.button[aria-busy] .button-label {
-  visibility: hidden;
-}
-.button[aria-busy] { position: relative; }
-.button .button-dots {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: fit-content;
-  height: 8px;
-  gap: 4px;
-}
-.button .button-dots i {
-  width: 6px;
-  height: 6px;
-  background: currentColor;
-}
-.button[aria-busy]:disabled {
-  opacity: 1;
 }
 /* No answer in time: Discord's red line under the buttons. */
 .interaction-failed {

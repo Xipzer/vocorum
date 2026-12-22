@@ -7,6 +7,7 @@ import { failureText } from './failure.ts'
 import { cronFor, remindTime, whenPicker, type Repeat, type WhenSpec } from './remind.ts'
 import { store } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
+import { Waits } from './WaitRing.tsx'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const dateValue = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -66,7 +67,7 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
             Cancel
           </button>
           <button type="submit" className="button medium success" disabled={busy}>
-            {spec.action}
+            <Waits on={busy} failed={!!error}>{spec.action}</Waits>
           </button>
         </>
       )}

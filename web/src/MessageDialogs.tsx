@@ -18,6 +18,7 @@ import { exclusive, nonceNow, once, sender, stands } from './outbox.ts'
 import { threadsFrom } from './api.ts'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
+import { Waits } from './WaitRing.tsx'
 
 const MAX_TARGETS = 5
 
@@ -74,7 +75,7 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
             Cancel
           </button>
           <button type="submit" className="button medium success" disabled={!ready}>
-            {waiting ? 'Waiting for the hub…' : busy ? 'Creating…' : 'Create Thread'}
+            <Waits on={busy} failed={!!error}>{waiting ? 'Waiting for the hub' : 'Create Thread'}</Waits>
           </button>
         </>
       )}
@@ -183,7 +184,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
         <>
           <input className="forward-note" readOnly={busy} value={note} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => setNote(e.target.value)} />
           <button type="submit" className="button medium success" disabled={!picked.length || busy}>
-            {busy ? 'Sending…' : 'Send'}
+            <Waits on={busy} failed={!!error}>Send</Waits>
           </button>
         </>
       }

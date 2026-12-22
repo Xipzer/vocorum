@@ -10,6 +10,7 @@ import { Dialog } from './Dialog.tsx'
 import { goTo } from './layers.ts'
 import { store, useStore } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
+import { WaitLine, Waits } from './WaitRing.tsx'
 import { projectSlug } from '../../src/project-slug.ts'
 
 // The hub's refusals in his words.
@@ -205,8 +206,8 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
     )
   }
   const action = pending
-    ? busy ? 'Checking…' : visible ? 'Open project' : 'Check again'
-    : busy ? 'Creating…' : 'Create project'
+    ? visible ? 'Open project' : 'Check again'
+    : 'Create project'
   return (
     <Dialog
       title="New project"
@@ -221,7 +222,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
           </button>
           {target && failed && <button type="button" className="button medium" disabled={!available} onClick={retry}>Check again</button>}
           {target && !failed && (!pending || recoverable) && (
-            <button type="submit" className="button medium success" disabled={!ready}>{action}</button>
+            <button type="submit" className="button medium success" disabled={!ready}><Waits on={busy} failed={!visible}>{action}</Waits></button>
           )}
         </>
       )}
@@ -247,7 +248,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
         <p className="new-project-where">This hub identifies computers by name only. Check the computer before creating a project.</p>
       )}
       {target && pending && (busy || visible ? (
-        <p className="new-project-where" role="status">{busy ? 'Checking the project list…' : 'This folder has a project channel.'}</p>
+        <p className="new-project-where" role="status">{busy ? 'Checking the project list' : 'This folder has a project channel.'}</p>
       ) : (
         <FormError>
           {pending.reason} {!target.registration
@@ -272,11 +273,13 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
   const [done, setDone] = useState<Record<string, { channel: string; access: number | undefined }>>({})
   const access = useStore(d => d.accessVersion)
   const [busy, setBusy] = useState<string | null>(null)
+  const [moving, setMoving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const root = list?.root?.path
   const connect = (folder: ProjectFolder, move: boolean) => {
     if (!target || !current() || !available || store.data.pendingAccess || !store.data.state?.hub_owner) return
     setBusy(folder.path)
+    setMoving(move)
     setError(null)
     api.connectFolder(target, folder.path, move).then(
       ({ channel_id }) => {
@@ -316,7 +319,7 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
     )}>
       {!target && <FormError>{changedComputer}</FormError>}
       {target && <FormError>{failed}</FormError>}
-      {target && !failed && (!list || list.candidates === null) && <p className="new-project-where" role="status">Looking for folders on {machine}…</p>}
+      {target && !failed && (!list || list.candidates === null) && <p className="new-project-where" role="status"><WaitLine>Looking for folders on {machine}</WaitLine></p>}
       {target && available && list?.candidates && !folders.length && <p className="new-project-where">No other project folders on {machine}.</p>}
       {folders.map((folder) => (
         <div key={folder.path} className="project-folder">
@@ -328,11 +331,11 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
             {done[folder.path] ? connected(done[folder.path]!) : (
               <>
                 <button type="button" className="button small success" disabled={busy !== null} onClick={() => connect(folder, false)}>
-                  Connect
+                  <Waits on={busy === folder.path && !moving} failed={!!error}>Connect</Waits>
                 </button>
                 {!folder.under_root && root && (
                   <button type="button" className="button small" disabled={busy !== null} onClick={() => connect(folder, true)}>
-                    {`Move into ${root}`}
+                    <Waits on={busy === folder.path && moving} failed={!!error}>{`Move into ${root}`}</Waits>
                   </button>
                 )}
               </>

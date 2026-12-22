@@ -14,6 +14,7 @@ import { sessionActions } from './Sheet.tsx'
 import { store } from './store.ts'
 import { isCalledOff } from './writes.ts'
 import { FormError } from './ErrorNote.tsx'
+import { WaitLine, Waits } from './WaitRing.tsx'
 
 // How long a suggestion may take before the dialog says there is none.
 export const SUGGEST_MS = 50_000
@@ -168,7 +169,7 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
             Cancel
           </button>
           <button type="submit" className="button medium success" disabled={busy || !name.trim()}>
-            {busy ? 'Saving…' : 'Save'}
+            <Waits on={busy} failed={!!error}>Save</Waits>
           </button>
         </>
       )}
@@ -185,8 +186,7 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
       <div className="rename-ask" aria-live="polite">
         {ask.state === 'thinking' && (
           <span className="field-description">
-            <i className="rename-spinner" aria-hidden="true" />
-            {suggester.name} is thinking…
+            <WaitLine>{suggester.name} is thinking</WaitLine>
           </span>
         )}
         {ask.state === 'suggested' && <span className="field-description">Suggested by {suggester.name}. Edit it or save.</span>}

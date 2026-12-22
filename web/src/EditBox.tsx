@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { softwareReturn } from './keyboard.ts'
 import { textHeight } from './text-height.ts'
+import { WaitLine } from './WaitRing.tsx'
 
 // Words edited where they stand: a message in the chat, or one that is still scheduled. Enter saves,
 // Escape leaves, and Discord's line under the box says so, its two verbs doing what the keys do; a phone
@@ -36,7 +37,7 @@ export function EditBox({ text, busy, canSave = true, grows = false, before, onT
         }}
       />
       <div className="subtext">
-        <span className="edit-key">escape to </span><button type="button" className="link-button" disabled={busy} onClick={onCancel}>cancel</button> • <span className="edit-key">enter to </span><button type="button" className="link-button" disabled={busy || !canSave} onClick={onSave}>save</button>
+        <span className="edit-key">escape to </span><button type="button" className="link-button" disabled={busy} onClick={onCancel}>cancel</button> • <span className="edit-key">enter to </span><button type="button" className="link-button" disabled={busy || !canSave} onClick={onSave}>save</button>{busy && <> <WaitLine /></>}
       </div>
     </div>
   )

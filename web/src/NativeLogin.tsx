@@ -10,6 +10,7 @@ import { loginError } from './login.ts'
 import { appCan, appInfo, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
 import { pairLinkOf } from './pair-link.ts'
 import { FormError } from './ErrorNote.tsx'
+import { WaitLine } from './WaitRing.tsx'
 
 type Step = 'start' | 'code' | 'advanced'
 
@@ -85,7 +86,7 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
         .then((i) => {
           setPaired(i.paired ? (i.origin ?? '') : null)
           // Opened by a link, the app may have started pairing before this page listened.
-          if (i.pairing) setBusy(`Adding this device to ${i.pairing}…`)
+          if (i.pairing) setBusy(`Adding this device to ${i.pairing}`)
           // A link opened here (a browser on this device handing over): with no hub yet this screen
           // pairs from it at once; with one, it waits in Advanced setup to be chosen.
           const pending = i.pendingLink
@@ -93,7 +94,7 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
           handed.current = pending
           setCode(pending)
           if (i.paired) setStep('advanced')
-          else void run(`Adding this device to ${hubOf(pending) ?? 'your hub'}…`, () => pairApp(pending))
+          else void run(`Adding this device to ${hubOf(pending) ?? 'your hub'}`, () => pairApp(pending))
         })
         .catch(() => {})
     load()
@@ -109,7 +110,7 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const scan = () =>
-    void run('Adding this device…', async () => {
+    void run('Adding this device', async () => {
       const text = await scanQr()
       if (text === null) throw new Error('cancelled')
       const found = pairLinkOf(text)
@@ -124,7 +125,7 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
   // Advanced: a link carries everything; a code goes to the address given, checked against the
   // fingerprint when there is one.
   const advanced = () =>
-    void run('Adding this device…', async () => {
+    void run('Adding this device', async () => {
       if (link) return void (await pairAppAdvanced({ link, name: name.trim() || null }))
       await pairAppAdvanced({ address: (hub ?? '').trim(), port: Number(port) || 47443, httpPort: Number(httpPort) || 47080, fingerprint: fingerprint.replace(/[^0-9a-fA-F]/g, '').toLowerCase() || null, code: typed, name: name.trim() || null })
     })
@@ -138,14 +139,14 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
       <div className="login-card">
         <div className="login-head">
           <h1>{paired !== null && step === 'start' ? 'Vocorum' : step === 'advanced' ? 'Advanced setup' : 'Add this device'}</h1>
-          <p>{busy ?? (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? new URL(paired).hostname : 'On a device that is signed in, open Settings, Devices, Add a device.')}</p>
+          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? new URL(paired).hostname : 'On a device that is signed in, open Settings, Devices, Add a device.')}</p>
         </div>
         {error && (
           <FormError className="login-error" actions={error.then === 'advanced' && step !== 'advanced' ? [{ label: 'Open Advanced setup', run: () => go('advanced') }] : []}>{error.text}</FormError>
         )}
         {paired !== null && step === 'start' && (
           <>
-            <button className="button success wide" disabled={busy !== null} onClick={() => void run('Signing in…', signInApp)}>
+            <button className="button success wide" disabled={busy !== null} onClick={() => void run('Signing in', signInApp)}>
               Sign in
             </button>
             <div className="login-divider">
@@ -169,7 +170,7 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              void run('Adding this device…', async () => void (link ? await pairApp(link) : await pairAppByCode(typed, hub?.trim() || null)))
+              void run('Adding this device', async () => void (link ? await pairApp(link) : await pairAppByCode(typed, hub?.trim() || null)))
             }}
           >
             <label className="login-label" htmlFor="pairing-code">

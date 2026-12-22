@@ -12,6 +12,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { emojify } from './emoji.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { archiveLink, Attachments, Gallery, isSpoiler, kindOf, SpoilerCover, unavailableFile, type GalleryItem } from './Media.tsx'
+import { Waits } from './WaitRing.tsx'
 
 export type Interact = (body: { type: 'button' | 'select'; customId: string; values?: string[] }, current?: () => boolean) => Promise<void | false>
 
@@ -58,6 +59,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
   // Retry and a model selector can share the same bot custom_id.
   const control = useId()
   const busy = pending.id === control
+  const [failed, setFailed] = useState(false)
   const style = BUTTON_STYLES[c['style']] ?? 'secondary'
   // A bot can reuse a button id for a different choice. Release the row
   // when that choice goes away, but keep it locked across identical history.
@@ -74,7 +76,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
   const kind = style === 'secondary' ? '' : style
   return (
     <button
-      className={`button ${kind}${busy ? ' busy' : ''}`}
+      className={`button ${kind}`}
       disabled={disabled || c['disabled'] || pending.id !== null}
       onClick={async () => {
         // One request in flight per message: a double click, or another button, must not answer too.
@@ -85,18 +87,16 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
           pending.release()
         }
         active.current = finish
-        try { await interact({ type: 'button', customId: c['custom_id'] }, () => active.current === finish) }
+        setFailed(false)
+        try { setFailed(await interact({ type: 'button', customId: c['custom_id'] }, () => active.current === finish) === false) }
         finally { finish() }
       }}
-      aria-label={busy ? `${c['label']}, waiting for an answer` : undefined}
       aria-busy={busy || undefined}
     >
-      {/* Waiting for the bot, as Discord: three dots in place of the label, the button as wide. */}
-      <span className="button-label">
+      <Waits on={busy} failed={failed}>
         {emojiLabel(c['emoji'])}
         {c['label']}
-      </span>
-      {busy && <span className="working-dots button-dots" aria-hidden="true"><i /><i /><i /></span>}
+      </Waits>
     </button>
   )
 }

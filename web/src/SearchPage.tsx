@@ -53,6 +53,7 @@ const SORT = { newest: 'Newest', oldest: 'Oldest', relevance: 'Most Relevant' } 
 // Unscoped entries from older versions have no verifiable owner.
 import { navigationViewer } from './navigation-viewer.ts'
 import { PanelError } from './ErrorNote.tsx'
+import { WaitLine } from './WaitRing.tsx'
 const recentKey = () => {
   const state = store.data.state
   return state && `recent-searches:${navigationViewer(state)}`
@@ -625,7 +626,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           enterKeyHint="search"
         />
       </span>
-      {busy && <i className="search-spinner" role="status" aria-label="Searching" />}
+      {busy && <span role="status" aria-label="Searching"><WaitLine /></span>}
       {clear && (
         <button className="icon-button search-clear" onClick={clear.run} aria-label={clear.label} title={clear.label}>
           <Icon name="clear" size={18} />
@@ -638,7 +639,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const grid = (items: ReturnType<typeof tilesOf>) => <MediaGrid items={items} onOpen={open} author={author} />
   // Not the channel searched already: a suggestion moves the search there.
   const suggested = guildChannels.filter((c) => lasts[c.id] && c.id !== inChannel).slice(0, 3)
-  const count = total !== null ? `${total.toLocaleString()}${found.capped ? '+' : ''} ${total === 1 ? 'result' : 'results'}` : busy ? 'Searching…' : null
+  const count = total !== null ? `${total.toLocaleString()}${found.capped ? '+' : ''} ${total === 1 ? 'result' : 'results'}` : null
   const result = (r: SearchResult) => {
     const { message: m } = r
     // Search may have started before a rename. The current directory owns

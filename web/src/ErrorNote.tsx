@@ -9,6 +9,7 @@
 
 import type { MouseEvent, ReactNode } from 'react'
 import { Icon } from './icons.tsx'
+import { Waits } from './WaitRing.tsx'
 
 export { reasonFor } from './failure.ts'
 
@@ -40,7 +41,7 @@ export function ErrorNote({ children, retry, actions = [], detail, className, ro
         <span className="error-note-acts">
           {all.map((a) => a.href
             ? <a key={a.label} className="button error-note-act" href={a.href} download={a.download}>{a.label}</a>
-            : <button key={a.label} type="button" className={`button error-note-act${a.danger ? ' soft-danger' : ''}`} disabled={a.disabled} aria-busy={a.disabled && a.label === 'Retry' ? true : undefined} onClick={(e) => a.run(e)}>{a.label}</button>)}
+            : <button key={a.label} type="button" className={`button error-note-act${a.danger ? ' soft-danger' : ''}`} disabled={a.disabled} onClick={(e) => a.run(e)}>{a.label === 'Retry' ? <Waits on={!!a.disabled} failed={null}>{a.label}</Waits> : a.label}</button>)}
         </span>
       )}
       {onDismiss && <button type="button" className="icon-button error-note-close" aria-label="Dismiss" onClick={onDismiss}><Icon name="close" size={16} /></button>}

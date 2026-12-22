@@ -61,6 +61,7 @@ import { haptic } from './haptics.ts'
 import { useFittedLine } from './fit-line.ts'
 import { handling, listen, mark } from './perf.ts'
 import { liveRows } from './live-rows.ts'
+import { WaitLine } from './WaitRing.tsx'
 
 // How far above where it pressed a holding finger is off Send's square (half its 36pt): rising to the lock.
 const RISE_PX = 18
@@ -2274,7 +2275,7 @@ export function Composer({
         )}
         {retained && (
           <div className="footer-line voice-recovery" data-row-action="" role="group" aria-label="Voice recording">
-            {voiceBusy ? <div className="voice-recovery-copy"><span>Sending voice note…</span></div> : (
+            {voiceBusy ? <div className="voice-recovery-copy"><span><WaitLine>Sending voice note</WaitLine></span></div> : (
               // The shared error (ErrorNote): what failed in a few words, its reason for a pointer resting on it.
               // A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way.
               <ErrorNote className="voice-recovery-note" detail={retained.reason}

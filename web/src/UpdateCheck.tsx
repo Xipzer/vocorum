@@ -6,6 +6,7 @@ import { sessionActions } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
 import { appWaitsForHub, checkDesktop, desktopUpdates, installDesktop, installingNow, useInterruption, useUpdates } from './updates.ts'
 import { appSaid, failureText } from './failure.ts'
+import { WaitLine, Waits } from './WaitRing.tsx'
 
 export { desktopUpdates } from './updates.ts'
 export { UpdatesPage } from './HubUpdate.tsx'
@@ -36,6 +37,8 @@ function Notes({ text }: { text: string }) {
   return list ? <ul>{lines.map((l, i) => <li key={i}>{l.slice(2)}</li>)}</ul> : <p style={{ whiteSpace: 'pre-wrap' }}>{text}</p>
 }
 
+const CHECKING = 'Checking your hub'
+
 export function UpdateCheck() {
   const dialog = useRef<HTMLDialogElement>(null)
   const [installed, setInstalled] = useState('')
@@ -55,7 +58,7 @@ export function UpdateCheck() {
       if (!dialog.current?.open) dialog.current?.showModal()
       if (checking) return
       checking = true
-      setVersion(null); setInstalling(false); setStatus('Checking your hub…')
+      setVersion(null); setInstalling(false); setStatus(CHECKING)
       try {
         setInstalled((await appInfo()).version)
         const update = await checkDesktop()
@@ -88,13 +91,13 @@ export function UpdateCheck() {
     <header className="modal-header"><h2 id="update-check-heading">Vocorum updates</h2></header>
     <div className="modal-body">
     {installed && <p>Installed on this device: {installed}</p>}
-    <p role="status">{found && appWaitsForHub() ? 'Finish the hub update first.' : found && interrupted ? interrupted : status}</p>
+    <p role="status">{found && appWaitsForHub() ? 'Finish the hub update first.' : found && interrupted ? interrupted : status === CHECKING ? <WaitLine>{CHECKING}</WaitLine> : status}</p>
     {found && <section className="update-notes"><h3>What changed</h3><Notes text={found.notes?.trim() || 'No release notes were provided.'} /></section>}
     </div>
     <form method="dialog" className="modal-footer">
       {found && !installing && <button className="button medium" autoFocus={false}>Later</button>}
       {/* A fast rejection must not turn the clicked button into a dialog submitter. */}
-      {found ? <button key="install" type="button" className="button medium success" autoFocus disabled={installing || checking || Boolean(interrupted) || Boolean(updating)} onClick={install}>{appWaitsForHub() ? 'View updates' : 'Restart to update'}</button> : <button key="done" className="button medium" autoFocus>Done</button>}
+      {found ? <button key="install" type="button" className="button medium success" autoFocus disabled={installing || checking || Boolean(interrupted) || Boolean(updating)} onClick={install}><Waits on={installing} failed={null}>{appWaitsForHub() ? 'View updates' : 'Restart to update'}</Waits></button> : <button key="done" className="button medium" autoFocus>Done</button>}
     </form>
     </div>
   </dialog> : null

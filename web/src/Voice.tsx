@@ -18,9 +18,10 @@ import { inputRetries, inputs, join, leave, outputs, setDeaf, setInput, setMute,
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { usePresence, useStore } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
+import { WaitLine } from './WaitRing.tsx'
 
 export const inVoice = (state: HubState, channelId: string) => (state.voice_states ?? []).filter((v) => v.channel_id === channelId)
-const connectionLabel = (v: VoiceUi) => v.status === 'connecting' ? 'Connecting…' : v.listenOnly ? 'Voice connected · Listen-only' : 'Voice connected'
+const connectionLabel = (v: VoiceUi) => v.status === 'connecting' ? 'Connecting' : v.listenOnly ? 'Voice connected · Listen-only' : 'Voice connected'
 const nameOf = (state: HubState, id: string) => {
   const u = state.users.find((x) => x.id === id)
   return u ? (u.global_name ?? u.username) : 'Someone'
@@ -249,7 +250,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
               </span>
             </span>
           </div>
-          <span className="chat-sub">{here ? connectionLabel(voice) : people.length ? `${people.length} in voice` : 'Voice channel'}</span>
+          <span className="chat-sub">{here ? voice.status === 'connecting' ? <WaitLine>{connectionLabel(voice)}</WaitLine> : connectionLabel(voice) : people.length ? `${people.length} in voice` : 'Voice channel'}</span>
         </div>
         {/* Phones: Discord's call header, a row of chips over the call. */}
         {can(P.MANAGE_CHANNELS, channel) ? (
@@ -368,7 +369,7 @@ function Strip({ state, channel, on, onOpen }: { state: HubState; channel: Chann
   return (
     <div className="voice-strip">
       <button className="voice-strip-where" onClick={() => channel && onOpen(channel.id)}>
-        <span className={`voice-strip-status${voice.status === 'connecting' ? ' connecting' : ''}`}>{connectionLabel(voice)}</span>
+        <span className={`voice-strip-status${voice.status === 'connecting' ? ' connecting' : ''}`}><WaitLine done={voice.status !== 'connecting'}>{connectionLabel(voice)}</WaitLine></span>
         <span className="voice-strip-channel">
           <span className="voice-strip-place">
             <E>{channel?.name ?? 'Voice'}</E> / {guild}

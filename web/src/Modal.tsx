@@ -12,6 +12,7 @@ import { SelectMenu, type Option } from './components.tsx'
 import { Radios } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
+import { Waits } from './WaitRing.tsx'
 
 export type OpenModal = { channelId: string; messageId?: string; data: { custom_id: string; title: string; components: Component[] } }
 
@@ -168,7 +169,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
             Cancel
           </button>
           <button type="submit" className="button medium success" disabled={busy || invalid}>
-            {waiting ? 'Waiting for the hub…' : busy ? 'Submitting…' : 'Submit'}
+            <Waits on={busy} failed={!!error}>{waiting ? 'Waiting for the hub' : 'Submit'}</Waits>
           </button>
         </>
       )}

@@ -7,6 +7,7 @@ import { useCopyMark } from './clipboard.tsx'
 import type { Component } from './api.ts'
 import type { Interact } from './components.tsx'
 import { Icon, type IconName } from './icons.tsx'
+import { Waits } from './WaitRing.tsx'
 
 export type PermissionAsk = { type: string; patterns: string[]; from: string | null; outside: boolean; outcome: 'accepted' | 'always' | 'rejected' | 'expired' | 'dismissed' | null }
 
@@ -45,6 +46,7 @@ const OUTCOMES = {
 
 export function PermissionCard({ ask, components, interact }: { ask: PermissionAsk; components?: Component[]; interact: Interact }) {
   const [busy, setBusy] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   const { copied, copy } = useCopyMark()
   const what = ASKS[ask.type] ?? { title: `Allow ${ask.type.replace(/_/g, ' ')}?`, icon: 'key' as const }
   const buttons = (components ?? []).flatMap((row) => (row.type === 1 ? (row['components'] ?? []) : [])).filter((c: Component) => c.type === 2 && c['custom_id'] && !c['disabled'])
@@ -52,7 +54,7 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
   const press = (customId: string | undefined) => {
     if (!customId || busy) return
     setBusy(customId)
-    void interact({ type: 'button', customId }).finally(() => setBusy(null))
+    void interact({ type: 'button', customId }).then((done) => setFailed(done === false), () => setFailed(true)).finally(() => setBusy(null))
   }
   const decided = ask.outcome ? OUTCOMES[ask.outcome] : null
   const open = !decided && Boolean(id('once') || id('always') || id('reject'))
@@ -81,15 +83,15 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
       {open ? (
         <div className="approval-actions">
           {id('once') && <button className="button success" disabled={Boolean(busy)} onClick={() => press(id('once'))}>
-            Accept
+            <Waits on={busy === id('once')} failed={failed}>Accept</Waits>
           </button>}
           {id('always') && (
             <button className="button" disabled={Boolean(busy)} onClick={() => press(id('always'))} title="Accept this and similar requests from now on">
-              Always allow
+              <Waits on={busy === id('always')} failed={failed}>Always allow</Waits>
             </button>
           )}
           {id('reject') && <button className="button" disabled={Boolean(busy)} onClick={() => press(id('reject'))}>
-            Deny
+            <Waits on={busy === id('reject')} failed={failed}>Deny</Waits>
           </button>}
         </div>
       ) : (

@@ -56,6 +56,7 @@ import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 import { listen } from './perf.ts'
 import { away, followSwipe } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
+import { Waits } from './WaitRing.tsx'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
   { id: 'all', label: 'All messages', note: 'Every new message notifies you.' },
@@ -1656,7 +1657,7 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
           Cancel
         </button>
         <button type="submit" className="button medium success" disabled={busy || !allowed || !name.trim() || Boolean(parent && !categories.some(c => c.id === parent))}>
-          {waiting ? 'Waiting for the hub…' : 'Create'}
+          <Waits on={busy} failed={feedback.text?.ok === false}>{waiting ? 'Waiting for the hub' : 'Create'}</Waits>
         </button>
       </div>
     </form>

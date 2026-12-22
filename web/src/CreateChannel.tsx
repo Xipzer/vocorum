@@ -14,6 +14,7 @@ import type { Channel } from './api.ts'
 import { newChannelsIn } from './api.ts'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
+import { Waits } from './WaitRing.tsx'
 
 /** What a create dialog is opened for. `copy`: Discord's Duplicate Channel, a new channel with the
  *  name, type, topic and permissions of this one (never its threads, messages or project folder). */
@@ -72,7 +73,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, o
             Cancel
           </button>
           <button type="submit" className="button medium success" disabled={!ready}>
-            {waiting ? 'Waiting for the hub…' : busy ? 'Creating…' : `Create ${what}`}
+            <Waits on={busy} failed={!!error}>{waiting ? 'Waiting for the hub' : `Create ${what}`}</Waits>
           </button>
         </>
       )}

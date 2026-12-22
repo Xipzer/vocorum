@@ -10,6 +10,7 @@ import { amount, hasCancelStatus, measured, part, useJobCancel, waits, type Job,
 import { clock, foldEnded } from './text.ts'
 import { historicalJobText, legacyOutcome, readMeter, type Outcome } from './job-outcome.ts'
 import type { Message } from './api.ts'
+import { Waits } from './WaitRing.tsx'
 export { legacyOutcome } from './job-outcome.ts'
 
 /** Seconds or minutes since a hub-clock time, as the card says it. */
@@ -87,7 +88,7 @@ function CancelJob({ job, children }: { job: Job; children?: ReactNode }) {
     {error && <span role="alert" className="job-error">{error}</span>}
     {!failed && <button type="button" className="job-stop" disabled={!online || pending}
       aria-label={`${pending ? 'Cancellation requested for' : 'Cancel'} ${job.label}${online ? '' : ' (offline)'}`}
-      onClick={send}>{pending ? 'Cancelling…' : online ? 'Cancel' : 'Offline'}</button>}
+      onClick={send}>{online || pending ? <Waits on={pending} failed={!!error}>Cancel</Waits> : 'Offline'}</button>}
   </div>
   // Only an available list action goes in the menu a hold opens. Keep the history
   // card, progress of a cancellation and any refusal or retry in plain view.

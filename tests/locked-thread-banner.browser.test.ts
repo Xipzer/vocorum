@@ -61,7 +61,7 @@ for (const [name, size, mode] of windows) {
     const thread = await lockedThread()
     const p = await open(size, mode, thread)
     try {
-      await expect.poll(() => banner(p).locator('span').innerText()).toBe(TEXT)
+      await expect.poll(() => banner(p).locator('> span').innerText()).toBe(TEXT)
       // Under the header, the first thing below it.
       const [head, bar] = await Promise.all([p.locator('.app > .chat > .chat-header').boundingBox(), banner(p).boundingBox()])
       expect(Math.abs(bar!.y - (head!.y + head!.height))).toBeLessThanOrEqual(1)

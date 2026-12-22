@@ -497,9 +497,8 @@ async function layout(page: Page) {
     // Not clipped, and its text (if any) on one line. A switch's 44pt touch area reaches past
     // it unseen under a finger, so a switch counts as unclipped when its own box fits its row.
     const oneLine = (el: Element) => {
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)))
+      const tops = new Set<number>(), texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange()
+      while (texts.nextNode()) { range.selectNodeContents(texts.currentNode); for (const r of range.getClientRects()) if (r.width > 0) tops.add(Math.round(r.top)) }
       const fits = el.getAttribute('role') === 'switch' ? Math.round(box(el).right) <= Math.round(box(el.closest('.settings-item')!).right) : el.scrollWidth <= el.clientWidth
       return fits && tops.size <= 1
     }

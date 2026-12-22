@@ -67,6 +67,7 @@ import { haptic } from './haptics.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 import { FormError, PanelError } from './ErrorNote.tsx'
+import { WaitLine, Waits } from './WaitRing.tsx'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -2042,7 +2043,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
           error={`Could not load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}
           retry={() => { if (store.data.inboxReads?.reminders === 'failed') refresh() }}
         /> : status !== 'ready' && (cached
-          ? <div role="status" className="panel-note">Updating scheduled messages and reminders…</div>
+          ? <div role="status" className="panel-note"><WaitLine>Updating scheduled messages and reminders</WaitLine></div>
           : <LoadingRows label="Loading scheduled messages and reminders" rows={INBOX_ROWS} />)}
         {list.length > 0 && (
           <div className="panel-section">
@@ -2093,7 +2094,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
             </NotificationRow>
             {/* It goes again only when he says so; where it may be in the chat already, that opens first. */}
             {s.status === 'failed' && store.channel(s.channel_id) && <span className="reminder-actions">
-              <button className="button" disabled={action.busy} onClick={() => void action.resend('now', () => onOpen(s.channel_id))}>{action.asked ? 'Send again' : 'Send now'}</button>
+              <button className="button" disabled={action.busy} onClick={() => void action.resend('now', () => onOpen(s.channel_id))}><Waits on={action.sending} failed={!!action.error}>{action.asked ? 'Send again' : 'Send now'}</Waits></button>
               <button className="button" disabled={action.busy} onClick={(e) => setTimes(timesSheet(below(e.currentTarget), { pick: async ({ at }) => action.resend(at, () => onOpen(s.channel_id)), onError: () => {} }))}>Send later</button>
             </span>}
           </div>
@@ -2184,9 +2185,11 @@ function InviteOutcome({ request, invite }: { request: HubRequest; invite: Invit
 export function RequestCard({ request }: { request: HubRequest }) {
   const busy = useStore(d => Boolean(d.deciding?.[request.id]))
   const [error, setError] = useState<string | null>(null)
+  const [asked, setAsked] = useState<'approve' | 'deny' | 'undo' | null>(null)
   const viewer = store.viewerGuard()
   const act = (kind: 'approve' | 'deny' | 'undo') => {
     if (!viewer()) return
+    setAsked(kind)
     setError(null)
     const current = () => {
       const r = store.data.requests.find(r => r.id === request.id)
@@ -2247,18 +2250,17 @@ export function RequestCard({ request }: { request: HubRequest }) {
       {pending && (
         <div className="request-actions">
           <button className="button" disabled={busy} onClick={() => act('deny')}>
-            Deny
+            <Waits on={busy && asked === 'deny'} failed={!!error}>Deny</Waits>
           </button>
           <button className="button success" disabled={busy} onClick={() => act('approve')}>
-            <Icon name="key" size={16} />
-            Approve
+            <Waits icon="key" on={busy && asked === 'approve'} failed={!!error}>Approve</Waits>
           </button>
         </div>
       )}
       {request.status === 'approved' && request.undoable && (
         <div className="request-actions">
           <button className="button" disabled={busy} onClick={() => act('undo')}>
-            Undo
+            <Waits on={busy && asked === 'undo'} failed={!!error}>Undo</Waits>
           </button>
         </div>
       )}
@@ -2458,12 +2460,14 @@ function ThreadAnswer({ session, onOpen }: { session: SessionSummary; onOpen: (i
   const [chose, setChose] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
+  const [pressed, setPressed] = useState<string | null>(null)
   const ask = session.ask
   if (chose) return <span className="ov-line num">{chose}</span>
   if (!ask?.choices) return null
   const choose = async (customId: string, label: string) => {
     if (busy) return
     setBusy(true)
+    setPressed(customId)
     setFailed(null)
     try {
       const result = await pressControl({ type: 'button', customId, channelId: session.id, messageId: ask.messageId })
@@ -2480,8 +2484,8 @@ function ThreadAnswer({ session, onOpen }: { session: SessionSummary; onOpen: (i
     <>
       <div className="action-row">
         {ask.choices.map((c) => (
-          <button key={c.customId} className={`button${STYLE[c.style] ?? ''}${busy ? ' busy' : ''}`} disabled={busy} onClick={() => void choose(c.customId, c.label)}>
-            {c.label}
+          <button key={c.customId} className={`button${STYLE[c.style] ?? ''}`} disabled={busy} onClick={() => void choose(c.customId, c.label)}>
+            <Waits on={busy && pressed === c.customId} failed={!!failed}>{c.label}</Waits>
           </button>
         ))}
       </div>

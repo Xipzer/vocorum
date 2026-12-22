@@ -9,6 +9,7 @@ import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { plain } from './text.ts'
 import { FormError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
+import { WaitLine } from './WaitRing.tsx'
 
 const LIMIT = 100
 const rows = (root: Element | null) => [...(root?.querySelectorAll<HTMLButtonElement>('button[data-pick-id]') ?? [])]
@@ -126,7 +127,7 @@ export function SelectionDock({ selection: s }: { selection: Selection }) {
   return <div className="selection-dock" role="region" aria-label="Message selection">
     <FormError>{s.error}</FormError>
     <div className="selection-controls">
-      <strong className="num" role="status">{s.busy ? 'Deleting…' : `${s.picked!.size} selected`}</strong>
+      <strong className="num" role="status">{s.busy ? <WaitLine>Deleting {s.picked!.size}</WaitLine> : `${s.picked!.size} selected`}</strong>
       <button className="button pick-cancel" disabled={s.busy} onClick={s.cancel}>Cancel</button>
       <button className="button pick-delete" disabled={!s.picked!.size || s.busy} onClick={s.ask}><Icon name="trash" size={16} />Delete</button>
     </div>

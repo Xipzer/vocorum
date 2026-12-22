@@ -13,6 +13,7 @@ import { isPhone } from './viewport.ts'
 import type { WorkspaceItem } from './workspace-items.ts'
 import { WorkspaceLink } from './WorkspaceAction.tsx'
 import { haptic } from './haptics.ts'
+import { WaitLine } from './WaitRing.tsx'
 
 // It runs as itself on its own origin: same-origin there is its own, not the app's.
 const SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-same-origin'
@@ -182,7 +183,7 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
     ) : !via ? (
       // The app is opening its way to the site.
       <div className="wsp-empty">
-        <p className="ws-meta">Opening the site…</p>
+        <p className="ws-meta" role="status"><WaitLine>Opening the site</WaitLine></p>
       </div>
     ) : !frameable(start) ? (
       <div className="wsp-empty">

@@ -18,6 +18,7 @@ import { dateTime } from './text.ts'
 import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
+import { Waits } from './WaitRing.tsx'
 
 type Status = { hub_on: boolean; machine_on: boolean; online: boolean; level_ok: boolean; session: { opened_at: number; device: string } | null }
 type Entry = { session: string; kind: 'open' | 'command' | 'close'; text: string | null; device: string; at: number }
@@ -101,8 +102,8 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (ok: boolean) =
         <b>{name}</b>
         <span>{words}{status?.hub_on && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}>Turn off</button></>}</span>
       </span>
-      {ready && <button type="button" className="button primary medium" disabled={off} aria-label={`Open on ${name}`} onClick={() => void act(() => openShell(machine).then(() => pickShell(machine)))}>Open</button>}
-      {online && !status.hub_on && <button type="button" className="button medium" disabled={off} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Icon name="key" size={18} /> Turn on</button>}
+      {ready && <button type="button" className="button primary medium" disabled={off} aria-label={`Open on ${name}`} onClick={() => void act(() => openShell(machine).then(() => pickShell(machine)))}><Waits on={busy} failed={!!problem}>Open</Waits></button>}
+      {online && !status.hub_on && <button type="button" className="button medium" disabled={off} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={busy} failed={!!problem}>Turn on</Waits></button>}
       {waits && <Command text="kimaki terminal on" />}
       <FormError className="tm-problem">{problem}</FormError>
     </li>

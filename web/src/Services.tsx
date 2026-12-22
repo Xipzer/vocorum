@@ -21,6 +21,7 @@ import { whileSeen } from './while-seen.ts'
 import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { FormError, PanelError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
+import { Waits } from './WaitRing.tsx'
 
 const SERVICE_LABEL: Record<Service['status'], string> = { running: 'Running', waiting: 'Waiting', stopped: 'Stopped', failed: 'Failed', restarting: 'Crash loop', starting: 'Starting' }
 const SERVICE_DOT: Record<Service['status'], string> = { running: 'ok', waiting: 'idle', stopped: 'idle', failed: 'failed', restarting: 'failed', starting: 'busy' }
@@ -431,6 +432,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
   const [cpu, setCpu] = useState<number | null>(null)
   const [sheet, setSheet] = useState<(SheetSpec & { signal: AbortSignal }) | null>(null)
   const [busy, setBusy] = useState(false)
+  const [pressed, setPressed] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const threads = useStore((d) => d.state?.threads)
   const asking = useAskAgent()
@@ -486,6 +488,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
             run: () => {
               if (signal.aborted) return
               setBusy(true)
+              setPressed(doing.verb + doing.target)
               setError(null)
               onOutcome(null)
               store
@@ -539,7 +542,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
             <div className="service-actions">
               {doings(service, all, clears).map((d) => (
                 <button key={d.verb + d.target} type="button" className={`button${d.verb === 'start' ? ' success' : ''}`} disabled={busy || d.disabled} onClick={(e) => act(d, below(e.currentTarget, 'start'))}>
-                  <Icon name={d.icon} size={16} />{d.label}
+                  <Waits icon={d.icon} on={busy && pressed === d.verb + d.target} failed={!!error}>{d.label}</Waits>
                 </button>
               ))}
               <AskButton onAsk={(from) => asking.ask(askOf(service, all, status!), from)} />

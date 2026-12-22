@@ -9,6 +9,7 @@ import { api, ApiError } from './api.ts'
 import { Icon } from './icons.tsx'
 import { machineOf, store, useStore } from './store.ts'
 import { failureText } from './failure.ts'
+import { Waits } from './WaitRing.tsx'
 
 export type SecretSpan = { kind: string; start: number; end: number }
 
@@ -145,7 +146,7 @@ export function SecretGuard({ text, spans, channelId, editing, onSend, onCancel 
           )}
           <span className="secret-actions">
             <button type="submit" className="button small success" disabled={busy || !chosen.length || names.some((n) => !snake(n))}>
-              {busy ? 'Saving…' : editing ? 'Save to vault and edit' : 'Save to vault and send'}
+              <Waits on={busy} failed={!!error}>{editing ? 'Save to vault and edit' : 'Save to vault and send'}</Waits>
             </button>
             <button type="button" className="button small" disabled={busy} onClick={() => setForm(false)}>
               Back

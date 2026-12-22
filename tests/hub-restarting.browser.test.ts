@@ -1,7 +1,7 @@
 // A planned hub restart (film 1, X129): an update restarted the hub while he had a thread open on
 // his phone, and the app said "Can't reach the hub. Retrying." for a hub that was back two seconds
 // later. Now the hub says HUB_RESTARTING before it closes the sockets; the page shows no alarm for
-// that gap, after 3 s only a quiet "Restarting the hub…" (or "Updating the hub…"), and a browser
+// that gap, after 3 s only a quiet "Restarting the hub" (or "Updating the hub"), and a browser
 // tries again every 300 ms until the hub's hello. A close the hub did not announce, or a restart
 // that takes longer than a minute, is still the alarm after 3 s.
 // HUB_RESTARTING_STILLS=before|after takes the stills of the pill instead (phone as the app, both themes).
@@ -97,11 +97,11 @@ for (const mode of MODES) {
     const started = Date.now()
     await away({ update })
     await p.waitForTimeout(6000)
-    expect(await pillText(p)).toBe(update ? 'Updating the hub…' : 'Restarting the hub…')
+    expect(await pillText(p)).toBe(update ? 'Updating the hub' : 'Restarting the hub')
     await back()
     await expect.poll(() => pillText(p)).toBe('')
     const seen = await pills(p)
-    expect(seen.map(({ text, alarm }) => ({ text, alarm }))).toEqual([{ text: update ? 'Updating the hub…' : 'Restarting the hub…', alarm: false }, { text: '', alarm: false }])
+    expect(seen.map(({ text, alarm }) => ({ text, alarm }))).toEqual([{ text: update ? 'Updating the hub' : 'Restarting the hub', alarm: false }, { text: '', alarm: false }])
     expect(seen[0]!.at - started).toBeGreaterThanOrEqual(2900)
     if (!mode.options.ios) {
       // The browser's own socket tries again every 300 ms (the app's shell has its own retry).
@@ -137,7 +137,7 @@ test.skipIf(!behaviour || Boolean(stage))('a restart the hub announced keeps its
   })
   const stepped = tries().length
   await p.waitForTimeout(4000)
-  expect(await pillText(p)).toBe('Restarting the hub…')
+  expect(await pillText(p)).toBe('Restarting the hub')
   expect((await pills(p)).filter((s) => s.alarm)).toEqual([])
   // Still every 300 ms: a doubling delay would make 3 in 4 s.
   expect(tries().length - stepped).toBeGreaterThanOrEqual(8)
@@ -150,7 +150,7 @@ test.skipIf(!behaviour || Boolean(stage))('a restart that is not back after a mi
   const { p, away, back } = await open(MODES[1]!, {}, true)
   const started = await p.evaluate(() => Date.now())
   await away({ update: false })
-  await expect.poll(() => pillText(p), { timeout: 5000 }).toBe('Restarting the hub…')
+  await expect.poll(() => pillText(p), { timeout: 5000 }).toBe('Restarting the hub')
   // Skip the quiet stretch, keeping the real close, expiry and recovery callbacks.
   await p.clock.fastForward(55_000)
   await expect.poll(() => pillText(p), { timeout: 5000 }).toBe('Couldn’t connect to the hub.')

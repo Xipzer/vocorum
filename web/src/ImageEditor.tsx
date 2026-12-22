@@ -11,6 +11,7 @@ import { ErrorNote } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { useModal } from './layers.ts'
 import { handling } from './perf.ts'
+import { WaitLine, Waits } from './WaitRing.tsx'
 
 type Rect = { x: number; y: number; w: number; h: number }
 type Stroke = { color: string; width: number; points: Array<[number, number]> }
@@ -285,12 +286,12 @@ export function ImageEditor({ file: given, load, start = 'crop', onDone, onClose
         <div className="image-editor-head">
           <button className="button" onClick={cancel}>Cancel</button>
           <span className="image-editor-title">Edit image</span>
-          <button className="button success" onClick={() => void done()} disabled={!img || saving || !changed}>Done</button>
+          <button className="button success" onClick={() => void done()} disabled={!img || saving || !changed}><Waits on={saving} failed={!!saveFailed}>Done</Waits></button>
         </div>
         {saveFailed && <ErrorNote className="image-editor-note" retry={() => void done()}>Couldn’t save the picture.</ErrorNote>}
         <div ref={stage} className="image-editor-stage" inert={saving}>
           {failed && <p className="image-editor-failed" role="alert">This picture could not be opened here.</p>}
-          {!failed && !img && <p className="image-editor-loading" role="status">Opening the picture…</p>}
+          {!failed && !img && <p className="image-editor-loading" role="status"><WaitLine>Opening the picture</WaitLine></p>}
           {img && size.w > 0 && (
             <div className={`image-editor-picture ${mode}`} style={{ width: size.w, height: size.h }}>
               <canvas ref={canvas} style={{ width: size.w, height: size.h }} aria-label="The picture" role="img" onPointerDown={(e) => mode === 'draw' && down(e, 'pen')} onPointerMove={handling('pointermove', move)} onPointerUp={up} onPointerCancel={up} />

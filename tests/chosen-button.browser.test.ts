@@ -1,6 +1,6 @@
 // A buttons message the owner answered, in headless Chromium. Kimaki edits it after a click to one
 // line, `-# clicked "<label>"`, and drops the buttons; in their place one line: a tick in the pressed
-// button's colour, "Chose", the label, and when. Pressed, a button shows three dots and the others are disabled;
+// button's colour, "Chose", the label, and when. Pressed, a button shows the ring and the others are disabled;
 // not answered in time, a red line says so.
 //
 // CHOSEN_DIST   another build's web/dist, drawn with the same data for pairs (checks skipped)
@@ -113,14 +113,14 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
   }, 90_000)
 }
 
-/** How far the three dots stand from the middle of the button they are for. */
-const dotsOff = (b: Locator) => b.evaluate((el) => {
-  const r = el.getBoundingClientRect(), d = el.querySelector('.button-dots')!.getBoundingClientRect()
-  return Math.max(Math.abs(r.left + r.width / 2 - d.left - d.width / 2), Math.abs(r.top + r.height / 2 - d.top - d.height / 2))
+/** The ring and the words are inside the button, side by side and in the middle of it. */
+const ringOff = (b: Locator) => b.evaluate((el) => {
+  const r = el.getBoundingClientRect(), d = el.querySelector('.waits-ring')!.getBoundingClientRect(), w = el.querySelector('.waits')!.getBoundingClientRect()
+  return Math.max(Math.abs(d.left - r.left - (r.right - w.right)), Math.abs(r.top + r.height / 2 - d.top - d.height / 2), d.left - r.left >= 4 ? 0 : 9)
 })
 
 for (const [width, height] of [[1440, 900], [440, 956]] as const) {
-  check(`a press waits with three dots in the same button, and a bot that does not answer gets Discord's red line, at ${width}px`, async () => {
+  check(`a press waits with the ring in the same button, and a bot that does not answer gets Discord's red line, at ${width}px`, async () => {
     const go = await channel.send({ content: '', components: [{ type: 1, components: [button('go:1', 'Phone ready, go', 3), button('go:2', 'Not yet')] }] } as never)
     const p = await open(width, height)
     const line = p.locator(`#m-${go.id}`)
@@ -134,11 +134,11 @@ for (const [width, height] of [[1440, 900], [440, 956]] as const) {
     // The bot's style 3 is the theme's green, at rest, pressed and disabled.
     for (const [fill, green] of await greens(b)) expect(fill).toBe(green)
     await b.click()
-    // Waiting: dots in place of the label, the button as wide as before.
-    await line.locator('.button-dots').waitFor()
-    expect(await b.locator('.button-label').evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden')
+    // Waiting: the ring beside the label, the button as wide as before.
+    await line.locator('.waits-ring').waitFor()
+    expect(await b.innerText()).toMatch(/^Phone ready, go/)
     expect((await b.boundingBox())!.width).toBe(wide)
-    expect(await dotsOff(b)).toBeLessThanOrEqual(1)
+    expect(await ringOff(b)).toBeLessThanOrEqual(1)
     // The other button: disabled at once, and dimmed; the pressed one keeps its colour.
     const other = line.getByRole('button', { name: 'Not yet' })
     expect(await other.isDisabled()).toBe(true)
@@ -151,7 +151,7 @@ for (const [width, height] of [[1440, 900], [440, 956]] as const) {
     const failed = line.locator('.interaction-failed')
     await failed.waitFor({ timeout: 8000 })
     expect(await failed.innerText()).toMatch(/didn't respond in time$/)
-    expect(await line.locator('.button-dots').count()).toBe(0)
+    expect(await line.locator('.send-mark:not(.failed)').count()).toBe(0)
     expect(await b.isDisabled()).toBe(false)
     expect(await other.isDisabled()).toBe(false)
     await b.evaluate((el) => { (el as HTMLButtonElement).disabled = true })
@@ -180,9 +180,9 @@ check('a green button and a red one keep the theme\'s green and red, never the a
     for (const [fill, red] of await fills(no, '--danger-fill')) { expect(fill).toBe(red); expect(fill).not.toBe(accent) }
   }
   await colours()
-  // Pressed: the green one waits with dots, the red one is disabled beside it; both keep their colour.
+  // Pressed: the green one waits with the ring, the red one is disabled beside it; both keep their colour.
   await ok.click()
-  await line.locator('.button-dots').waitFor()
+  await line.locator('.waits-ring').waitFor()
   expect(await no.isDisabled()).toBe(true)
   await colours()
   // The bot's edit: the same buttons, disabled, as bots do once answered.

@@ -23,6 +23,7 @@ import { useBackEntry, useLayer } from './layers.ts'
 import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
 import { focusHome } from './live-rows.ts'
+import { WaitLine, Waits } from './WaitRing.tsx'
 import { archOf, downloadLabel, MAC_ORDER } from '../../src/app-download-label.ts'
 
 const fmtTime = (ms: number) => dayTime(new Date(ms))
@@ -788,7 +789,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
               Cancel
             </button>
             <button type="submit" className="button medium success" disabled={busy || ctx.checking || username.trim().length < 2}>
-              Create invite
+              <Waits on={busy} failed={feedback.text?.ok === false}>Create invite</Waits>
             </button>
           </div>
         </form>
@@ -1499,7 +1500,7 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
       <div className="add-device-card">
         <div className="add-device-card-head">
           <b>Add a device</b>
-          <span role="status">{added ? `${added} was added.` : making ? 'Making a code…' : code && !code.qr ? '' : code ? 'Waiting for the device…' : feedback.text ? 'Could not make a code.' : made ? 'The code expired.' : 'Making a code…'}</span>
+          <span role="status">{added ? `${added} was added.` : making ? <WaitLine>Making a code</WaitLine> : code && !code.qr ? '' : code ? <WaitLine>Waiting for the device</WaitLine> : feedback.text ? 'Could not make a code.' : made ? 'The code expired.' : <WaitLine>Making a code</WaitLine>}</span>
         </div>
       {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} />}
       {code?.qr && (
@@ -1537,7 +1538,7 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
           <div className="settings-add-actions">
             {!added && (
               <button className="button small success" disabled={making} onClick={() => start(name.trim())}>
-                New code
+                <Waits on={making} failed={!!feedback.text}>New code</Waits>
               </button>
             )}
             <button className="button small" onClick={inline.onClose}>
@@ -1554,12 +1555,12 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
       note={code ? undefined : 'It is signed in as you.'}
       action={!code && (
         <button className="button small success" disabled={making} onClick={() => start()}>
-          Add a device
+          <Waits on={making} failed={!!feedback.text}>Add a device</Waits>
         </button>
       )}
     >
       {added && <p className="settings-added" role="status">{added} was added.</p>}
-      {!added && !code && (making || made) && <p className="settings-item-note" role="status">{making ? 'Making a code…' : dismissed ? 'Setup closed. The code can still be used until it expires.' : 'The code expired. Add a device to try again.'}</p>}
+      {!added && !code && made && !making && <p className="settings-item-note" role="status">{dismissed ? 'Setup closed. The code can still be used until it expires.' : 'The code expired. Add a device to try again.'}</p>}
       {code && !code.qr && <ThisComputerOnly link={native ? null : code.app_link} downloads={code.downloads ?? []} />}
       {code?.qr && (
         <div className="settings-add">

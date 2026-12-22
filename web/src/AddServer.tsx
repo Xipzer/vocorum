@@ -11,6 +11,7 @@ import { Icon } from './icons.tsx'
 import { useKept } from './kept.ts'
 import { IMAGE_LIMIT, IMAGE_TYPES } from './SettingsKit.tsx'
 import { nameOfUser, store } from './store.ts'
+import { Waits } from './WaitRing.tsx'
 
 export const ADD_SERVER = 'Add a Server'
 
@@ -58,7 +59,7 @@ export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; o
       footer={(close) => (
         <>
           <button type="button" className="button medium" onClick={close}>Cancel</button>
-          <button type="submit" className="button medium primary" disabled={!ready}>{waiting ? 'Waiting for the hub…' : busy ? 'Creating…' : 'Create'}</button>
+          <button type="submit" className="button medium primary" disabled={!ready}><Waits on={busy} failed={!!error}>{waiting ? 'Waiting for the hub' : 'Create'}</Waits></button>
         </>
       )}
     >

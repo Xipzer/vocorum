@@ -13,6 +13,7 @@ import { useStore } from './store.ts'
 import { clock, dateTime } from './text.ts'
 import { appInfo, invoke, native } from './native.ts'
 import { changeHub, checkUpdates, desktopUpdates, holdsApp, hubAsks, installDesktop, installingNow, runHolds, installHub, pending, useInterruption, useUpdates } from './updates.ts'
+import { Waits } from './WaitRing.tsx'
 
 type Status = ReturnType<typeof useUpdates>
 const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', check: 'Trying it on a copy of the hub’s data', restart: 'Restarting the hub', app: 'Putting the new app in place', rollback: 'Putting the previous version back' }
@@ -139,10 +140,10 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
     else if (restart) void installDesktop().catch(() => {})
     else void checkUpdates()
   }
-  const action = checking ? 'Checking…' : first ? failed || hubError ? 'Try again' : 'Update now' : restart ? 'Restart to update' : error ? 'Try again' : 'Check now'
+  const action = first ? failed || hubError ? 'Try again' : 'Update now' : restart ? 'Restart to update' : error ? 'Try again' : 'Check now'
   return <Group>
     <Item label={<span role="status">{label}</span>} note={note}>
-      {!installing && !loading && (waiting || canCheck) && <button className={`button medium${waiting ? ' success' : ''}`} disabled={checking || (waiting && Boolean(interrupted))} onClick={act}>{action}</button>}
+      {!installing && !loading && (waiting || canCheck) && <button className={`button medium${waiting ? ' success' : ''}`} disabled={checking || (waiting && Boolean(interrupted))} onClick={act}><Waits on={checking} failed={!!error}>{action}</Waits></button>}
     </Item>
     {step && <div className="update-progress" role="progressbar" aria-label={STEPS[step] ?? 'Updating'} aria-valuemin={0} aria-valuemax={ORDER.length} aria-valuenow={progress}>
       <i style={{ width: `${progress / ORDER.length * 100}%` }} />

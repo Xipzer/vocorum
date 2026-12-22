@@ -6,11 +6,16 @@
 }
 :where(html:not([data-motion='reduce'])) .send-mark .send-arc { transition: stroke-dashoffset var(--fast) ease-out; }
 :where(html:not([data-motion='reduce'])) .send-mark.confirmed path { transition: stroke-dashoffset var(--move) ease-out 90ms; }
-:where(html:not([data-motion='reduce'])) .send-mark.confirmed { transition: color var(--move) ease-out; }
+:where(html:not([data-motion='reduce'])) .send-mark:is(.confirmed, .failed) { transition: color var(--move) ease-out; }
 /* The confirmed voice row mounts fresh. Start its strokes where the
    pending ring left off instead of showing a finished tick immediately. */
 @starting-style {
   :where(html:not([data-motion='reduce'])) .voice-note-label .send-mark.confirmed .send-arc { stroke-dashoffset: .7; }
   :where(html:not([data-motion='reduce'])) .voice-note-label .send-mark.confirmed path { stroke-dashoffset: 1; }
+}
+/* A refusal has no tick to draw from: its cross starts empty. */
+:where(html:not([data-motion='reduce'])) .send-mark.failed path { transition: stroke-dashoffset var(--move) ease-out 90ms; }
+@starting-style {
+  :where(html:not([data-motion='reduce'])) .send-mark.failed path { stroke-dashoffset: 1; }
 }
 @keyframes send-turn { to { transform: rotate(1turn); } }

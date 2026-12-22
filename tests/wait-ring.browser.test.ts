@@ -1,0 +1,113 @@
+// Everything that waits has one ring (Xipz, 22 Dec): beside the words of the button, which stay; it becomes the
+// tick, or the red cross. The button keeps its width, and what is over at once shows no ring at all.
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Locator, Page } from 'playwright-core'
+import { behaviour, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+const still = async (p: Page, name: string) => { const to = process.env['WAIT_SHOTS']; if (to) await p.screenshot({ path: path.join(to, `${name}.png`) }) }
+/** Every mark a button had, in order, from now on. */
+const watch = (button: Locator) => button.evaluate((el) => {
+  const seen: string[] = []
+  Object.assign(window, { marks: seen })
+  const note = () => { const m = el.querySelector('.waits')?.getAttribute('data-mark') ?? ''; if (seen.at(-1) !== m) seen.push(m) }
+  note(); new MutationObserver(note).observe(el, { subtree: true, childList: true, attributes: true })
+})
+const marks = (p: Page) => p.evaluate(() => (window as unknown as { marks: string[] }).marks)
+const box = (b: Locator) => b.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, r.width, r.height] })
+/** The ring is drawn whole inside its button, and clear of its words. */
+const inside = (b: Locator) => b.evaluate((el) => {
+  const r = el.getBoundingClientRect(), m = el.querySelector('.waits-ring')!.getBoundingClientRect(), words = document.createRange()
+  words.selectNodeContents([...el.querySelector('.waits')!.childNodes].find((n) => n.nodeType === 3)!)
+  const w = words.getBoundingClientRect()
+  return { edge: m.left - r.left >= 6, words: w.left - m.right >= 3, end: r.right - w.right >= 6 }
+})
+
+for (const [size, theme] of [['desktop', 'dark'], ['phone', 'light']] as const)
+  test.skipIf(!behaviour)(`Create Channel waits with the ring beside its words and ends with the cross when refused, on a ${size}`, async () => {
+    const p = await f.page(size, { theme }, { touch: size === 'phone' })
+    try {
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
+      let hold = 700
+      await p.route('**/client/guilds/*/channels', async (r) => {
+        if (r.request().method() !== 'POST') return r.continue()
+        await new Promise((go) => setTimeout(go, hold))
+        await r.fulfill({ status: 400, json: { message: 'That name is taken.' } })
+      })
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      if (size === 'phone') {
+        await p.locator('.chat-header .menu').tap()
+        await p.locator('.sidebar.open').waitFor()
+        await p.locator('.channel-list .category-name').first().evaluate((el) => { const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 20, clientY: r.y + r.height / 2 })) })
+        await p.locator('.sheet-layer').getByRole('menuitem', { name: 'Create Channel' }).tap()
+      } else {
+        await p.locator('.channel-list .category-name').first().hover()
+        await p.locator('.category-add').first().click()
+      }
+      const dialog = p.locator('.modal.create-channel')
+      await dialog.waitFor()
+      await dialog.locator('input:not([type=radio]):not([type=checkbox])').first().fill('ring')
+      await p.waitForTimeout(500)
+      const go = dialog.locator('button[type=submit]')
+      await go.scrollIntoViewIfNeeded()
+      const before = await box(go)
+      await watch(go)
+      await go.click()
+      await go.locator('.send-mark.pending').waitFor()
+      expect(await go.innerText()).toMatch(/^Create Channel/)
+      await p.waitForTimeout(300)
+      expect(await box(go)).toEqual(before)
+      expect(await inside(go)).toEqual({ edge: true, words: true, end: true })
+      expect(await go.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+      await still(p, `wait-ring-${size}`)
+      await go.locator('.send-mark.failed').waitFor()
+      expect(await box(go)).toEqual(before)
+      await still(p, `wait-cross-${size}`)
+      await expect.poll(() => marks(p), { timeout: 4000 }).toEqual(['', 'waiting', 'failed', ''])
+      // Over at once: nothing is shown.
+      hold = 0
+      await watch(go)
+      await go.click()
+      await p.waitForTimeout(500)
+      expect(await marks(p)).toEqual([''])
+    } finally { await p.context().close() }
+  }, 60_000)
+
+test.skipIf(!behaviour)('Check now ends with the green tick, and with Reduce motion nothing moves', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  try {
+    await p.route('**/client/setup/health*', async (r) => { await new Promise((go) => setTimeout(go, 600)); await r.continue() })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('button', { name: 'Settings', exact: true }).click()
+    await p.getByRole('button', { name: 'User settings' }).click()
+    await p.locator('.settings-nav-item', { hasText: /^Setup and health$/ }).click()
+    const go = p.getByRole('button', { name: /^Check now/ })
+    await go.waitFor()
+    await expect.poll(() => go.isEnabled()).toBe(true)
+    await expect.poll(() => go.locator('.send-mark').count(), { timeout: 4000 }).toBe(0)
+    const before = await box(go)
+    await go.click()
+    await go.locator('.send-mark').waitFor()
+    expect(await inside(go)).toEqual({ edge: true, words: true, end: true })
+    expect(await go.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
+    await still(p, 'wait-small')
+    await go.locator('.send-mark.confirmed').waitFor()
+    expect(await box(go)).toEqual(before)
+    const [tick, ok] = await go.locator('.send-mark').evaluate((el) => { const d = document.createElement('i'); d.style.color = 'var(--ok-text)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return [getComputedStyle(el).color, c] })
+    expect(tick).toBe(ok)
+    await still(p, 'wait-small-done')
+  } finally { await p.context().close() }
+}, 60_000)
+
+// "Saving…" in place of "Save" makes the button another width and takes the word he pressed.
+test('no button changes its words while it waits', () => {
+  const root = path.resolve(import.meta.dirname, '../web/src')
+  const own = fs.readdirSync(root).filter((n) => n.endsWith('.tsx')).flatMap((n) =>
+    [...fs.readFileSync(path.join(root, n), 'utf8').matchAll(/<button\b[^\n]*(?:\n[^\n]*){0,3}?['"`>][A-Z]\w+ing\b[^'"`<\n]*…/g)].map(() => n))
+  expect(own).toEqual([])
+})

@@ -33,6 +33,7 @@ import { completesSwipe } from './gesture.ts'
 import { listen } from './perf.ts'
 import { onReconnect, useFailed } from './hub-away.ts'
 import { FormError } from './ErrorNote.tsx'
+import { Waits } from './WaitRing.tsx'
 import { previewSize } from '../../src/preview-widths.ts'
 import { mediaType, SOUND } from '../../src/media-type.ts'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
@@ -579,7 +580,7 @@ function VideoFallback({ lack, url, name }: { lack: Lack; url: string; name?: st
   }
   return <div className="video-fallback" role="status" onClick={stop}>
     {opening === 'failed' ? 'Unable to open it.' : lack === 'picture' ? 'Only the sound plays here.' : 'Unable to play video.'}
-    {path && opening !== 'failed' ? <> <button type="button" onClick={open} disabled={opening === 'yes'}>{opening ? 'Opening…' : 'Open in video player'}</button></>
+    {path && opening !== 'failed' ? <> <button type="button" onClick={open} disabled={opening === 'yes'}><Waits on={opening === 'yes'} failed={null}>Open in video player</Waits></button></>
       : name && <> <a href={url} download={name}>Download</a></>}
   </div>
 }
