@@ -196,6 +196,10 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 .attach-tick > svg path {
   stroke-width: 2.4;
 }
+.attach-tick > .num {
+  font: 700 13px/24px var(--font);
+  color: #111;
+}
 .attach-tile.on .attach-tick {
   transform: none;
   opacity: 1;

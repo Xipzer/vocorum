@@ -580,7 +580,24 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       // Nothing is uploaded: the photo is not in the page, only its id and the library's thumbnail.
       const uploads: string[] = []
       page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/client/uploads')) uploads.push(r.url()) })
+      const marks = () => photos.evaluateAll((all) => all.slice(0, 6).map((el) => (el.getAttribute('aria-pressed') === 'true' ? el.querySelector('.attach-tick')!.textContent || 'tick' : '')))
+      await photos.nth(2).tap()
+      await expect.poll(marks).toEqual(['', '', 'tick', '', '', ''])
+      // A white disc, the tick in the theme's accent, as Discord's.
+      expect(await page.locator('.attach-tile.on .attach-tick').first().evaluate((el) => {
+        const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'var(--accent)'
+        const accent = getComputedStyle(probe).color; probe.remove()
+        return [getComputedStyle(el).backgroundColor, getComputedStyle(el).color === accent, getComputedStyle(el.querySelector('path')!).stroke === accent]
+      })).toEqual(['rgb(255, 255, 255)', true, true])
+      await photos.nth(4).tap()
       await photos.nth(0).tap()
+      await expect.poll(() => thumbs.count()).toBe(3)
+      // Alone it is a tick; with others, each shows its place in the order they go.
+      expect(await marks()).toEqual(['3', '', '1', '', '2', ''])
+      await photos.nth(2).tap()
+      await expect.poll(marks).toEqual(['2', '', '', '', '1', ''])
+      await photos.nth(4).tap()
+      await expect.poll(marks).toEqual(['tick', '', '', '', '', ''])
       await photos.nth(2).tap()
       await photos.nth(4).tap()
       await expect.poll(() => thumbs.count()).toBe(3)
@@ -595,12 +612,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await page.emulateMedia({ reducedMotion: 'reduce' })
       const [tile, tick] = [await rect(page, '.attach-tile.on'), await rect(page, '.attach-tile.on .attach-tick')]
       expect([tick.w, tick.h, Math.round(tick.y - tile.y), Math.round(tile.right - tick.right)]).toEqual([24, 24, 6, 6])
-      // A white disc, the tick in the theme's accent, as Discord's.
-      expect(await page.locator('.attach-tile.on .attach-tick').first().evaluate((el) => {
-        const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'var(--accent)'
-        const accent = getComputedStyle(probe).color; probe.remove()
-        return [getComputedStyle(el).backgroundColor, getComputedStyle(el).color === accent, getComputedStyle(el.querySelector('path')!).stroke === accent]
-      })).toEqual(['rgb(255, 255, 255)', true, true])
+      expect(await page.locator('.attach-tile.on .attach-tick .num').first().evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el.parentElement!).backgroundColor])).toEqual(['rgb(17, 17, 17)', 'rgb(255, 255, 255)'])
       expect(await thumbs.evaluateAll((all) => all.map((el) => [el.getAttribute('aria-label'), new URL(el.querySelector('img')!.src).pathname, el.classList.contains('busy')]))).toEqual([['IMG_4150.jpg', '/app/photos/thumb/P000-L0-001', false], ['IMG_4148.jpg', '/app/photos/thumb/P002-L0-001', false], ['IMG_4146.mov', '/app/photos/thumb/P004-L0-001', false]])
       const [strip, a] = [await rect(page, '.upload-row'), await rect(page, '.upload-thumb')]
       expect([a.w, a.h, a.x, Math.round((await rect(page, '.composer-box')).y - a.bottom)]).toEqual([60, 60, 20, 12])

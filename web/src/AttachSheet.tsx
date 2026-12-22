@@ -52,6 +52,14 @@ const same = (a: Photo[], b: Photo[]) => a.length === b.length && a.every((p, i)
 // In his chosen time format (Settings), as every other time.
 const taken = (p: Photo) => (p.created ? dateTime(p.created) : '')
 
+/** A picked photo's disc: a tick alone, and with others its place in the order they are sent (his choice,
+ *  2 Dec). Unpicked (null), it goes with what it last showed. */
+function PickMark({ order }: { order: number | null }) {
+  const [shown, setShown] = useState(0)
+  if (order !== null && order !== shown) setShown(order)
+  return <span className="attach-tick" aria-hidden="true">{shown ? <span className="num">{shown}</span> : <Tick />}</span>
+}
+
 export function AttachSheet({
   id,
   library,
@@ -655,13 +663,13 @@ export function AttachSheet({
               )}
               {waiting && !noAccess && Array.from({ length: 15 }, (_, i) => <li key={`loading-${i}`} className="attach-tile" aria-hidden="true" />)}
               {!noAccess && photos.map((p) => {
-                const on = picked.has(p.id)
+                const on = picked.has(p.id), order = on && picked.size > 1 ? [...picked].indexOf(p.id) + 1 : 0
                 return (
                   <li key={p.id}>
-                    <button className={`attach-tile${on ? ' on' : ''}`} aria-pressed={on} aria-label={`${p.kind === 'video' ? 'Video' : 'Photo'}${taken(p) ? `, ${taken(p)}` : ''}`} {...holdPhoto(p)}>
+                    <button className={`attach-tile${on ? ' on' : ''}`} aria-pressed={on} aria-label={`${p.kind === 'video' ? 'Video' : 'Photo'}${taken(p) ? `, ${taken(p)}` : ''}`} aria-description={order ? `${order} of ${picked.size}` : undefined} {...holdPhoto(p)}>
                       <img src={library.thumb(p.id, THUMB)} alt="" loading="lazy" decoding="async" draggable={false} />
                       {p.kind === 'video' && <span className="attach-length">{p.durationSecs ? length(p.durationSecs) : 'Video'}</span>}
-                      <span className="attach-tick" aria-hidden="true"><Tick /></span>
+                      <PickMark order={on ? order : null} />
                     </button>
                   </li>
                 )
