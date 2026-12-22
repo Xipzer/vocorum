@@ -39,6 +39,7 @@ const shell = (by: string | null) => `(() => {
       const by = ${JSON.stringify(by)}
       if (cmd === 'lock_state') return { minutes, by }
       if (cmd === 'lock_set') { window.asked.push(args.minutes); if (window.refuse) throw 'Not confirmed.'; minutes = args.minutes; return { minutes, by } }
+      if (cmd === 'lock_look') (window.looks ??= []).push(args.ground + ' ' + args.ink)
       if (cmd === 'events_subscribe') {
         const id = args.channel.id; let i = 0
         const ws = new WebSocket('ws://' + location.host + '/client/events')
@@ -92,4 +93,23 @@ test.skipIf(!ready)('a device with nothing to ask for is told so, and an app tha
   const old = await open([])
   expect(await old.getByText('Lock Vocorum').count()).toBe(0)
   await old.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('the cover gets the look on screen, and a playing video stops when it goes up', async () => {
+  const page = await open(['app-lock'])
+  const looks = () => page.evaluate(() => (window as unknown as { looks: string[] }).looks)
+  expect(await looks()).toEqual([expect.stringMatching(/^#[0-9a-f]{6} #[0-9a-f]{6}$/)])
+  await page.evaluate(() => { document.documentElement.dataset['theme'] = 'light' })
+  await expect.poll(async () => (await looks()).length).toBe(2)
+  expect((await looks())[1]).not.toBe((await looks())[0])
+  // A call's sound comes from a stream (voice.ts): it goes on.
+  const paused = await page.evaluate(() => {
+    const made = [document.createElement('video'), document.createElement('audio')]
+    made[1]!.srcObject = new MediaStream()
+    const paused = made.map((el) => { const seen = { paused: false }; el.pause = () => { seen.paused = true }; document.body.append(el); return seen })
+    window.dispatchEvent(new Event('vocorum:locked'))
+    return paused.map((p) => p.paused)
+  })
+  expect(paused).toEqual([true, false])
+  await page.context().close()
 }, 60_000)
