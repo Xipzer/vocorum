@@ -234,10 +234,13 @@ for (const v of ['v2', 'v3'] as const) {
       await page.waitForTimeout(350)
       expect((await drawn(frame))!.scale).toBeCloseTo(1, 2)
     }
-    // A swipe down at its fit closes it.
+    // A swipe down at its fit closes it, a slow one too (v2 is served as it was, with a limit of 0.8 s).
     const cdp = await context.newCDPSession(page)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y: 300 }] })
-    for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 195, y: 300 + i * 30 }] })
+    for (let i = 1; i <= 6; i++) {
+      if (v !== 'v2') await page.waitForTimeout(160)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 195, y: 300 + i * 30 }] })
+    }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await expect.poll(() => frame.locator('.vk-viewer').count()).toBe(0)
     expect(errors).toEqual([])

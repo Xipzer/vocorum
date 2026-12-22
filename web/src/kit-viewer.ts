@@ -118,10 +118,10 @@ export function openViewer(pictures: ViewerPicture[], index = 0) {
     if (e.target === img || pinch.scale() > 1 || pinch.justDragged()) return
     if (e.target === layer || e.target === stage || e.target === foot) close()
   })
-  // One finger, not zoomed: across steps to the next picture, downwards closes.
-  let swipe: { x: number; y: number; at: number } | null = null
+  // One finger, not zoomed: across steps to the next picture, downwards closes. The way it went decides, not how long it took.
+  let swipe: { x: number; y: number } | null = null
   listen(layer, 'touchstart', (e) => {
-    swipe = e.touches.length === 1 && pinch.scale() <= 1 ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, at: Date.now() } : null
+    swipe = e.touches.length === 1 && pinch.scale() <= 1 ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY } : null
   }, { passive: true })
   listen(layer, 'touchmove', (e) => {
     if (e.touches.length !== 1) swipe = null
@@ -129,7 +129,7 @@ export function openViewer(pictures: ViewerPicture[], index = 0) {
   }, { passive: false })
   listen(layer, 'touchend', (e) => {
     const t = e.changedTouches[0]
-    if (!swipe || !t || e.touches.length || pinch.scale() > 1 || Date.now() - swipe.at > 800) return void (swipe = null)
+    if (!swipe || !t || e.touches.length || pinch.scale() > 1) return void (swipe = null)
     const dx = t.clientX - swipe.x, dy = t.clientY - swipe.y
     swipe = null
     if (dy > 80 && Math.abs(dy) > Math.abs(dx) * 1.5) close()
