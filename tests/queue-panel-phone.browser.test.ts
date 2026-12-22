@@ -536,6 +536,11 @@ for (const theme of ['vocorum', 'dark']) {
 // The same list where it is a popover grown from the count: a desktop, and an iPad under a finger.
 for (const [mode, app] of MODES) test.skipIf(!ready)(`phone ${mode}: finish a job during one merge, keep all 19 prompts and the draft`, async () => {
   const input = parts(Date.now())
+  // What agents write has markdown in it: a row shows the words, as every other list does.
+  const words = input.map(part => part.text)
+  input[1]!.text = `**${words[1]}**`
+  input[2]!.text = `- \`${words[2]}\``
+  words[2] = `• ${words[2]}`
   await report(input)
   const job = `/hub/jobs/${thread}/import`
   expect((await fromBot(job, 'PUT', { label: 'Import records', value: 2, max: 3 })).status).toBe(200)
@@ -566,6 +571,7 @@ for (const [mode, app] of MODES) test.skipIf(!ready)(`phone ${mode}: finish a jo
       }
     }
     await panel.locator('.waiting-jobs').waitFor()
+    expect(await panel.locator('.queue-row .queue-text').allTextContents()).toEqual(words)
     await snapshot('mixed')
     const merge = panel.getByRole('button', { name: 'Merge 19', exact: true })
     await merge.tap()
@@ -580,7 +586,7 @@ for (const [mode, app] of MODES) test.skipIf(!ready)(`phone ${mode}: finish a jo
     await panel.getByText('19 messages as one').waitFor()
     await expect.poll(() => shownText(count)).toBe('1 waiting')
     await panel.getByRole('button', { name: '16 more' }).tap()
-    expect(await panel.locator('.queue-part .queue-text').allTextContents()).toEqual(input.map(part => part.text))
+    expect(await panel.locator('.queue-part .queue-text').allTextContents()).toEqual(words)
     expect(await sideways(p)).toEqual(fitsAcross)
     const composer = await box(p, '.composer-box'), list = await box(p, '.wait-panel')
     expect([list.x, list.right]).toEqual([composer.x, composer.right])
