@@ -214,3 +214,37 @@ test('new words saved while the message is being sent are refused, and the old o
   expect((await asked).status).toBe(404)
   expect([await posted('Going out'), await posted('Changed my mind')]).toEqual([1, 0])
 })
+
+// The write that says what came of a send is refused, as by a full disk: the row still waits, at a time that is past.
+async function unrecorded(at: number, restarted: boolean) {
+  const db = t.hub.store.db, batch = db.batch.bind(db)
+  const spy = vi.spyOn(db, 'batch').mockImplementation((statements, ...rest) => {
+    const [first] = statements
+    if (typeof first === 'object' && first.sql.startsWith('UPDATE schedules SET status = ?')) return Promise.reject(new Error('database or disk is full'))
+    return batch(statements, ...rest)
+  })
+  await expect(t.hub.schedules.runDue(at)).rejects.toThrow('could not be run or recorded')
+  spy.mockRestore()
+  if (restarted) (t.hub.schedules as unknown as { unrecorded: Map<string, unknown> }).unrecorded.clear()
+}
+
+test.each([false, true])('new words for a message that was sent and not yet recorded as sent are refused (hub restarted: %s)', async (restarted) => {
+  const s = await make({ kind: 'message', content: `Went out ${restarted}`, at: Date.now() + HOUR })
+  await unrecorded(s.next_at, restarted)
+  expect((await words(s.id, `New ${restarted}`, `Went out ${restarted}`)).status).toBe(409)
+  await t.hub.schedules.runDue(s.next_at)
+  expect([await posted(`Went out ${restarted}`), await posted(`New ${restarted}`)]).toEqual([1, 0])
+  expect(await row(s.id)).toMatchObject({ status: 'done', content: `Went out ${restarted}` })
+})
+
+test.each([false, true])('for a repeat they are for the next time, not for the one that went out (hub restarted: %s)', async (restarted) => {
+  const old = `Weekly ${restarted}`, fresh = `Weekly, new ${restarted}`
+  const s = await make({ kind: 'message', content: old, cron: '0 9 * * 2' })
+  await unrecorded(s.next_at, restarted)
+  expect((await words(s.id, fresh, old)).status).toBe(200)
+  await t.hub.schedules.runDue(s.next_at)
+  expect([await posted(old), await posted(fresh)]).toEqual([1, 0])
+  await t.hub.schedules.runDue(s.next_at + 7 * 24 * HOUR)
+  expect([await posted(old), await posted(fresh)]).toEqual([1, 1])
+  await drop(s.id)
+})
