@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { DockError, DockStore, bodyHash, type Envelope } from '../src/dock.ts'
 import { confirmStatement } from '../src/dock-listener.ts'
 import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
@@ -254,7 +254,11 @@ describe('at the routes', () => {
     expect((await put(laptop, tabletId, id, 0)).status).toBe(403)
     await t.hub.dock!.addDevice(own, tabletId)
     expect((await get(tablet, id, 0)).status).toBe(404)
+    // A part goes to no other hub, so none starts a look for waiting mail.
+    const kick = vi.spyOn(t.hub.dockListener!, 'kick')
     for (let n = 0; n < 9; n++) expect((await put(laptop, tabletId, id, n)).status).toBe(200)
+    expect(kick).not.toHaveBeenCalled()
+    kick.mockRestore()
     expect(await laptop.json(`/client/docks/own/copy/${id}`)).toEqual({ want: 0, held: [0, 1, 2, 3, 4, 5, 6, 7] })
     // The same bytes, as often as it asks; the sender itself gets none.
     for (let i = 0; i < 2; i++) expect(await bytes(await get(tablet, id, 0))).toEqual(part(0))
@@ -263,7 +267,8 @@ describe('at the routes', () => {
     expect(await bytes(await get(tablet, id, 2))).toEqual(part(2))
     expect(await (await put(laptop, tabletId, id, 8)).json()).toEqual({ want: 2, held: [2, 3, 4, 5, 6, 7, 8] })
     // The tablet lost its file: it asks from the start, nothing is here, and the sender hears it.
-    expect((await get(tablet, id, 0)).status).toBe(204)
+    const none = await get(tablet, id, 0)
+    expect([none.status, none.headers.get('content-type'), none.headers.get('content-length')]).toEqual([204, null, null])
     expect(await (await put(laptop, tabletId, id, 30)).json()).toEqual({ want: 0, held: [2, 3, 4, 5, 6, 7] })
     expect((await put(laptop, tabletId, id, 0, Buffer.alloc(60 * 1024 + 17))).status).toBe(413)
     // The next dock's copy takes its place; the other way round it is another copy.

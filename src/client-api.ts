@@ -218,10 +218,12 @@ export class ClientApi {
     const send = (status: number, value: unknown) => endJson(res, status, value === undefined ? '' : this.hub.relativize(JSON.stringify(value)))
     let params: Record<string, string> | null
     if (this.hub.dock && await dockClientRoute(this.hub.dock, device.id, this.hub.access.isHubOwner(v.userId), req, method, pathname, send, async (id) => (await this.hub.store.listDevices()).some((d) => d.id === id && !d.revokedAt && this.hub.userOf(d) === v.userId), this.hub.dockListener, { options: (purpose) => this.hub.stepUp.options(v, purpose, typeof req.headers.origin === 'string' ? req.headers.origin : null), confirmed: (purpose, body) => this.hub.stepUp.confirmed(v, purpose, body, typeof req.headers.origin === 'string' ? req.headers.origin : null) }, (status, bytes) => {
-      res.writeHead(status, { 'content-type': 'application/octet-stream', 'content-length': bytes.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
-      res.end(bytes)
+      const body = status === 204 ? {} : { 'content-type': 'application/octet-stream', 'content-length': bytes.length, 'x-content-type-options': 'nosniff' }
+      res.writeHead(status, { ...body, 'cache-control': 'no-store' })
+      res.end(status === 204 ? undefined : bytes)
     })) {
-      if (mutating) this.hub.dockListener?.kick()
+      // The parts of a history copy never leave this hub, and there are thousands of them.
+      if (mutating && !pathname.startsWith('/client/docks/own/copy/')) this.hub.dockListener?.kick()
       return
     }
     if (method === 'GET' && pathname === '/client/state') {
