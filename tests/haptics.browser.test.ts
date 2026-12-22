@@ -154,6 +154,8 @@ test.skipIf(!ready)('in the app: a reaction, a copy, an emoji, a switch, a choic
     const accessibility = async () => {
       if (await page.locator('.chat-header .menu').locator('visible=true').count()) await page.locator('.chat-header .menu').first().tap()
       await page.locator('.sidebar').getByRole('button', { name: 'Settings', exact: true }).tap()
+      // On a phone his profile comes first, with Settings at its foot.
+      await page.locator('.profile-dock').getByRole('button', { name: 'Settings', exact: true }).tap()
       await page.getByRole('button', { name: 'Accessibility', exact: true }).first().tap()
       await page.getByRole('switch', { name: 'Haptics' }).waitFor()
     }
