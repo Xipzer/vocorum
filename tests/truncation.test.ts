@@ -141,7 +141,7 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'settings.css: .settings-slider-mark > span',
   ]],
   ['the app\'s own short words or a number, in a grid track sized to it or alone on its line: no flex row to give way in', [
-    'styles/66-dashboard.css: .db-tile span',
+    'styles/66-dashboard.css: .db-tile > span',
     'styles/66-dashboard.css: .db-meter-detail',
     'hub-update.css: .changelog-date',
   ]],
@@ -171,7 +171,6 @@ const CONTENT_WIDE: Record<string, string> = {
   'styles/07-buttons-containers.css: .button .button-dots': 'three dots over a busy button',
   'styles/07-buttons-containers.css: .voice-message.compact': 'a short voice note on a phone, as long as its bars (Chat.tsx phoneBarCount: no more than fit the full pill, which is capped at the message: max-width 100%)',
   'styles/08-composer.css: .snackbar.over-layer': 'capped at min(480px, the window less 32px); its words wrap (.snackbar span)',
-  'styles/20-chat-start-thread-cards.css: .thread-card': 'capped at min(520px, 100%); its name gives way (.thread-card-name)',
   'styles/23-metrics-desktop.css: .sheet': 'a menu as wide as its longest label, 160 to 320 (.sheet); a label wraps, and breaks a word longer than the menu (.sheet-item-text)',
   'styles/28-tooltip.css: .tip': 'capped at 190px and wraps',
   'styles/02-rail-sidebar.css: .sidebar [data-older-only] > .tree .channel.older': 'a count and the word older in the automatic track; the adjacent channel name gives way',

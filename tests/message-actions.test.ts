@@ -65,8 +65,11 @@ test('Create Thread starts a thread from the message, named by the person, as Di
   // The person can open it and post there.
   expect((await member.json('/client/state')).threads.some((c: { id: string }) => c.id === message)).toBe(true)
   expect((await member.fetch(`/client/channels/${message}/messages`, { method: 'POST', json: { content: 'first reply' } })).status).toBe(200)
-  // One thread per message, a name is required, and threads do not nest.
-  expect((await startThread(owner, channel, message, 'again')).status).toBe(400)
+  // One thread per message: whoever starts it a moment later gets the one that is there, as it is named.
+  const again = await startThread(owner, channel, message, 'again')
+  expect(again.status).toBe(200)
+  expect(await again.json()).toMatchObject({ id: message, name: 'Release notes' })
+  // A name is required, and threads do not nest.
   expect((await startThread(owner, channel, await post(owner, channel, 'unnamed'), '   ')).status).toBe(400)
   expect((await startThread(owner, message, await post(owner, message, 'in the thread'), 'nested')).status).toBe(400)
 })
@@ -85,7 +88,7 @@ test('Create Thread needs Create Public Threads and a message in that channel', 
   expect((await startThread(owner, channel, message, 'owner thread')).status).toBe(200)
 })
 
-test('Create Thread is refused where a thread already has the message\'s id, and from system or thinking messages', async () => {
+test('Create Thread gives a person the thread the message has, refuses a bot a second one, and both from system or thinking messages', async () => {
   const channel = await chat('thread-refusals')
   const prisma = t.hub.twin.prisma
   // A thread as an older database has it: the message's id, with no starter message noted.
@@ -96,10 +99,9 @@ test('Create Thread is refused where a thread already has the message\'s id, and
   const system = (await prisma.message.findFirstOrThrow({ where: { channelId: channel, type: 6 } })).id
   const thinking = (await prisma.message.create({ data: { id: generateSnowflake(), channelId: channel, authorId: t.config.botUserId, flags: 1 << 7 } })).id
   const byBot = (message: string) => fetch(`${t.hub.localUrl}/api/v10/channels/${channel}/messages/${message}/threads`, { method: 'POST', headers: { authorization: `Bot ${botToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'from a bot' }) })
-  for (const message of [old, system, thinking]) {
-    expect((await startThread(owner, channel, message, 'refused')).status).toBe(400)
-    expect((await byBot(message)).status).toBe(400)
-  }
+  expect(await (await startThread(owner, channel, old, 'refused')).json()).toMatchObject({ id: old, name: 'Older' })
+  for (const message of [system, thinking]) expect((await startThread(owner, channel, message, 'refused')).status).toBe(400)
+  for (const message of [old, system, thinking]) expect((await byBot(message)).status).toBe(400)
   expect((await prisma.channel.findMany({ where: { parentId: channel } })).map((c) => c.name)).toEqual(['Older'])
 })
 
