@@ -91,8 +91,8 @@ for (const phone of [false, true]) {
       expect.soft(await p.locator('.welcome-step', { hasText: 'Add a device' }).innerText()).toContain('Sign in')
       if (phone) await step.tap()
       else await step.click()
-      await bots.waitFor()
-      expect.soft(await bots.innerText()).toContain('Kimaki')
+      // Until the live connection is up, the row says it waits for the hub.
+      await expect.poll(() => bots.innerText()).toContain('Kimaki')
       expect.soft(await bots.innerText()).toContain('install Kimaki if needed')
       expect.soft(await bots.innerText()).toContain('hub computer')
       expect.soft(await bots.innerText()).toContain('Check now')
