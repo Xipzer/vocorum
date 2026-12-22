@@ -199,7 +199,7 @@ test.skipIf(!behaviour)('resting on a text channel with active threads previews 
     expect(shape.parts).toEqual(['threads-popout-name', 'threads-popout-dot', 'threads-popout-age'])
     expect(shape.dot).toBe('•')
     expect(shape.age).toMatch(/^(\d+[mhd] ago|just now)$/)
-    expect([shape.allIsLast, shape.allGlyph, shape.allFont, shape.allInk]).toEqual([true, 'm10 3 ', true, true])
+    expect([shape.allIsLast, shape.allGlyph, shape.allFont, shape.allInk]).toEqual([true, 'M12.07', true, true])
     expect(shape.title).toEqual(['14px', '18px'])
     // As wide as its rows, 400 at most.
     expect(shape.width).toBeLessThanOrEqual(400)

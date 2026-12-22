@@ -2,8 +2,8 @@
 
 const PATHS = {
   thread: 'M4.5 5.5h15v10h-7l-4.5 3.5v-3.5H4.5z',
-  // The breadcrumb identifies a thread, rather than a direct-message bubble.
-  threadCrumb: 'm10 3 11 8-2.4 3.2-11-8zM6.7 7.8l11 8-2.4 3.2-11-8zM4 13.3l9.6 7-2.4 2.3L2 16z',
+  // A thread: a spool of thread on its side, as Discord marks one (filled); centred in its box.
+  threadCrumb: 'M12.07 1L22.93 10.78L18.84 11.77L11.51 5.17zM5.16 12.23L12.49 18.83L11.93 23L1.07 13.22zM10.67 6.65L18.07 12.09L17.03 13.24L9.63 7.81zM8.82 8.71L16.22 14.14L15.18 15.29L7.78 9.86zM6.97 10.76L14.37 16.19L13.33 17.35L5.93 11.91z',
   voiceChannel: 'M2 8h4.4l5-4.8c.6-.6 1.6-.2 1.6.7v16.2c0 .9-1 1.3-1.6.7l-5-4.8H2zM15.1 8.4l1.4-1.5a7.1 7.1 0 0 1 0 10.2l-1.4-1.5a5 5 0 0 0 0-7.2zM18.3 5.3l1.4-1.5a11.4 11.4 0 0 1 0 16.4l-1.4-1.5a9.4 9.4 0 0 0 0-13.4z',
   // Solid, as Discord's; the off pair is cut clear of its slash, which rises to the right.
   mic: 'M12 1.9a3.7 3.7 0 0 0-3.7 3.7v5.6a3.7 3.7 0 0 0 7.4 0V5.6A3.7 3.7 0 0 0 12 1.9ZM4.4 11.2a.9.9 0 0 1 1.8 0a5.8 5.8 0 0 0 11.6 0a.9.9 0 0 1 1.8 0a7.6 7.6 0 0 1-6.7 7.55V20.3h2.6a.9.9 0 0 1 0 1.8H8.5a.9.9 0 0 1 0-1.8h2.6v-1.55A7.6 7.6 0 0 1 4.4 11.2Z',

@@ -29,8 +29,13 @@ const pills = (p: Page) => p.locator('.message', { hasText: 'Handed to' }).last(
   const r = document.createRange()
   r.selectNodeContents(el)
   const text = [...r.getClientRects()].reduce((h, x) => Math.max(h, x.height), 0)
+  // How far the glyph's middle is from its line's, which is that of the capitals beside it.
+  const offCentre = (a: Element, pill: Element) => {
+    const at = a.getBoundingClientRect(), line = pill.getClientRects()[0]!
+    return Math.abs((at.top + at.bottom) / 2 - (line.top + line.bottom) / 2) <= 0.6 ? 'centred' : `${at.top} to ${at.bottom} in ${line.top} to ${line.bottom}`
+  }
   const svg = el.querySelector('svg')
-  return { text: el.textContent, display: s.display, transition: s.transitionDuration, glyph: svg ? [svg.getBoundingClientRect().width === parseFloat(s.fontSize), getComputedStyle(svg).marginRight, getComputedStyle(svg).verticalAlign] : null, pad: [s.paddingLeft, s.paddingRight], radius: s.borderTopLeftRadius, bg: s.backgroundColor, covers: box.height >= text - 0.5, icon: el.querySelector('svg path')?.getAttribute('d')?.slice(0, 6) ?? null }
+  return { text: el.textContent, display: s.display, transition: s.transitionDuration, glyph: svg ? [svg.getBoundingClientRect().width === parseFloat(s.fontSize), getComputedStyle(svg).marginRight, offCentre(svg, el)] : null, pad: [s.paddingLeft, s.paddingRight], radius: s.borderTopLeftRadius, bg: s.backgroundColor, covers: box.height >= text - 0.5, icon: el.querySelector('svg path')?.getAttribute('d')?.slice(0, 6) ?? null }
 }))
 
 for (const theme of ['vocorum', 'dark', 'ash', 'onyx'] as const) {
@@ -51,8 +56,8 @@ for (const theme of ['vocorum', 'dark', 'ash', 'onyx'] as const) {
       // Discord's 50 ms colour change (these windows reduce motion, so the token is read).
       expect(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--t-snap').trim())).toMatch(/^50ms /)
       // The glyph: a 1em square, 4px after it, in the middle of the line.
-      expect(all[2]!.glyph).toEqual([true, '4px', 'middle'])
-      expect(all[3]!.glyph).toEqual([true, '4px', 'middle'])
+      expect(all[2]!.glyph).toEqual([true, '4px', 'centred'])
+      expect(all[3]!.glyph).toEqual([true, '4px', 'centred'])
       // Never the mentioned row's gold.
       const [user, , channel, thread] = all
       if (discord) {
@@ -63,7 +68,7 @@ for (const theme of ['vocorum', 'dark', 'ash', 'onyx'] as const) {
       }
       // The channel's # and the thread's own glyph.
       expect(channel!.icon).not.toBe(thread!.icon)
-      expect(thread!.icon).toBe('m10 3 ')
+      expect(thread!.icon).toBe('M12.07')
       // Solid on hover, as Discord's, in a message that does not mention him.
       const other = p.locator('.message', { hasText: 'Over to' }).last()
       const chip = other.locator('.channel-chip').first()

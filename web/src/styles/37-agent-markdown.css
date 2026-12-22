@@ -199,7 +199,8 @@
   display: inline-block;
   width: var(--mention-glyph);
   height: var(--mention-glyph);
-  vertical-align: middle;
+  /* On the middle of the capitals beside it; `middle` is that of the small letters, 1 to 2 px low. */
+  vertical-align: calc((.727em - var(--mention-glyph)) / 2);
   margin-right: var(--mention-glyph-gap);
 }
 .markdown code {
