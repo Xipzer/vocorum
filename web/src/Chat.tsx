@@ -1986,7 +1986,8 @@ function signature(m: Message): string {
 }
 
 const RUN_MIN = 3
-// An output feed: day dividers with counts, and runs of look-alike posts folded behind the newest one.
+// An output feed: day dividers with counts, and a day's look-alike posts folded behind the newest one,
+// also when others came in between, so that what is said only once stands out.
 function feedItems(list: Message[]): FeedItem[] {
   const out: FeedItem[] = []
   const day = (m: Message) => new Date(m.timestamp).toDateString()
@@ -1995,13 +1996,16 @@ function feedItems(list: Message[]): FeedItem[] {
     let end = i
     while (end < list.length && day(list[end]!) === d) end++
     out.push({ kind: 'day', id: `day-${list[i]!.id}`, label: dayLabel(list[i]!.timestamp), count: end - i })
-    for (let j = i; j < end; ) {
-      const sig = signature(list[j]!)
-      let k = j + 1
-      while (k < end && sig && signature(list[k]!) === sig) k++
-      if (k - j >= RUN_MIN) out.push({ kind: 'run', id: `run-${list[j]!.id}`, messages: list.slice(j, k) })
-      else for (const m of list.slice(j, k)) out.push({ kind: 'message', message: m, compact: false })
-      j = k
+    const alike = new Map<string, Message[]>()
+    const today = list.slice(i, end).map((m) => {
+      const sig = signature(m), same = (sig && alike.get(sig)) || []
+      if (sig) alike.set(sig, same)
+      same.push(m)
+      return [m, same] as const
+    })
+    for (const [m, same] of today) {
+      if (same.length < RUN_MIN) out.push({ kind: 'message', message: m, compact: false })
+      else if (m === same.at(-1)) out.push({ kind: 'run', id: `run-${same[0]!.id}`, messages: same })
     }
     i = end
   }

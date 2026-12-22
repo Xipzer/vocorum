@@ -447,8 +447,11 @@ test.skipIf(!ready)('output view: a thread shown as an output feed has no compos
   const log = await demo.kimaki.threads.create({ name: 'Build log' })
   const board = await log.send('### Status\n✅ **API**: up\n⚠️ **Homelab**: asleep\n❌ **Voice notes**: down\n-# checked 20:35')
   await board.pin()
-  for (const n of [707, 512, 98, 1204]) await log.send(`**Deployed build ${n}**\nFiles changed in this build: **${n}**`)
+  const build = (n: number) => log.send(`**Deployed build ${n}**\nFiles changed in this build: **${n}**`)
+  for (const n of [707, 512]) await build(n)
+  // Said once, in between: it stands by itself, and the builds on either side are one fold.
   await log.send('**Nightly run 30 finished** with 59 tests skipped')
+  for (const n of [98, 1204]) await build(n)
   // Shown as a feed by his choice (Show as output feed); a locked thread is no longer one by itself.
   expect(await page.evaluate((id) => fetch(`/client/channels/${id}/output`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ output: true }) }).then((r) => r.status), log.id)).toBeLessThan(300)
 
@@ -461,6 +464,7 @@ test.skipIf(!ready)('output view: a thread shown as an output feed has no compos
   const fold = page.locator('.run-fold')
   await expect(fold.textContent()).resolves.toMatch(/3 more like this/)
   await expect(page.locator('.messages .message', { hasText: 'Deployed build' }).count()).resolves.toBe(1)
+  expect(await page.locator('.messages .message').allInnerTexts().then((all) => all.map((x) => /Nightly run|Deployed build \d+/.exec(x)?.[0]))).toEqual(['Nightly run', 'Deployed build 1204'])
   await page.screenshot({ path: path.join(shots, 'output-feed.png') })
   await fold.click()
   await expect.poll(() => page.locator('.messages .message', { hasText: 'Deployed build' }).count()).toBe(4)
