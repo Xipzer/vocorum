@@ -107,6 +107,34 @@ test.skipIf(!runnable)('desktop: the channel model shows above the box, a pick s
   await p.context().close()
 }, 90_000)
 
+test.skipIf(!runnable)('Send on other words while a thread starts goes after it, on the model that was picked, and the same words go once', async () => {
+  const p = await f.page('desktop', { theme: 'dark' }), from = starts.length
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  const pill = p.locator('.new-thread-model .model-pill'), box = p.locator('.composer textarea').first()
+  await expect.poll(() => pill.innerText()).toContain('Claude Fable 5.2')
+  await pill.click()
+  await p.getByRole('menuitem', { name: /^Google/ }).click()
+  await p.getByRole('menuitemradio', { name: /Gemini 4 Pro/ }).click()
+  await expect.poll(() => pill.innerText()).toContain('Gemini 4 Pro')
+  let through!: () => void
+  const held = new Promise<void>((resolve) => { through = resolve })
+  await p.route((url) => url.pathname.endsWith('/commands'), async (route) => { if (route.request().method() === 'POST') await held; await route.continue() })
+  await box.fill('First')
+  await box.press('Enter')
+  await box.press('Enter')
+  await box.fill('Second')
+  await box.press('Enter')
+  await box.press('Enter')
+  through()
+  await until(() => starts.length > from + 1 || plain.includes('Second'), 'the second one went')
+  await expect.poll(() => box.inputValue()).toBe('')
+  await p.waitForTimeout(500)
+  expect(plain).not.toContain('Second')
+  expect(starts.slice(from).map((s) => [s.prompt, s.model])).toEqual([['First', 'google/gemini-4-pro'], ['Second', 'google/gemini-4-pro']])
+  await expect.poll(() => pill.innerText()).toContain('Claude Fable 5.2')
+  await p.context().close()
+}, 90_000)
+
 test.skipIf(!runnable)('attachments start with the channel model: the row is read-only and says so', async () => {
   const p = await f.page('desktop', { theme: 'dark' })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)

@@ -838,8 +838,9 @@ export function Composer({
   const targetState = useTargetSending(voiceKey)
   const targetGoing = targetState?.going ? targetState : undefined, targetFailed = targetState?.failed
   // He pressed Send on the next one while the last was still being handed over: it goes when that is done, unless the
-  // last one failed or he has written on since. `late`: it takes long enough to say so.
-  const [press, setPress] = useState<{ box: string; way: Way | undefined; late?: true }>()
+  // last one failed or he has written on since. `start`: the model shown for it at the press, which the last one takes
+  // with it as it goes. `late`: it takes long enough to say so.
+  const [press, setPress] = useState<{ box: string; way: Way | undefined; start: NewThreadChoice | null; late?: true }>()
   const inBox = () => JSON.stringify([draftKey, text, uploads.map((u) => u.key)])
   // What is being handed over while it still stands in the box: Send pressed again on it is the same press.
   const handing = useRef<string>(undefined)
@@ -855,7 +856,9 @@ export function Composer({
     const last = targetSending(voiceKey)
     if (sending.current || last?.going || heldTarget?.during) return
     setPress(undefined)
-    if (!last) void send(press.way)
+    if (last) return
+    if (press.start && !choiceFor(channelId)) setChoice(channelId, press.start)
+    void send(press.way)
   })
   useEffect(() => {
     if (!press || press.late) return
@@ -2044,7 +2047,7 @@ export function Composer({
     if (!body.trim() && files.length === 0) return
     if (sending.current || (target && targetGoing)) {
       const same = handing.current === inBox() || (targetGoing && !targetGoing.first && heldTarget?.text === text)
-      return same ? undefined : setPress({ box: inBox(), way })
+      return same ? undefined : setPress({ box: inBox(), way, start: choiceFor(channelId) })
     }
     if (checkingPhotos.current && files.some(u => u.library)) return onError('Checking photo access. Try sending again.')
     if (files.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
