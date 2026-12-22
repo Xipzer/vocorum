@@ -267,3 +267,24 @@ test.skipIf(!behaviour)('/workspace in a thread lists what its agent published, 
   await expect.poll(() => p.evaluate(() => location.hash)).toContain('w=notes')
   await p.context().close()
 }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const)
+  test.skipIf(!behaviour)(`a card's row holds its icon, words and time on one line, in the middle of what is pressed, ${size}`, async () => {
+    const p = await chat(size)
+    const row = p.locator('.vcard .vcard-row').first()
+    const seen: Record<string, number> = {}
+    for (const [name, at] of [['pins', f.demo.website.id], ['threads', f.demo.kimaki.id]] as const) {
+      await f.go(p, `#/c/${at}`)
+      await box(p).fill(`/${name}`)
+      await box(p).press('Enter')
+      await p.locator('.vcard', { hasText: `/${name}` }).locator('.vcard-row').first().waitFor()
+      const off = await row.evaluate((el) => {
+        const middle = (n: Element) => { const b = n.getBoundingClientRect(); return b.top + b.height / 2 }
+        return { height: el.getBoundingClientRect().height, off: [...el.children].map((n) => Math.abs(middle(n) - middle(el))) }
+      })
+      seen[name] = Math.max(...off.off)
+      if (size === 'phone') expect.soft(off.height, name).toBeGreaterThanOrEqual(44)
+    }
+    for (const [name, off] of Object.entries(seen)) expect.soft(off, name).toBeLessThanOrEqual(1)
+    await p.context().close()
+  }, 60_000)
