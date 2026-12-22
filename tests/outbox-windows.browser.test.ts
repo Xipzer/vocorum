@@ -84,6 +84,8 @@ test.skipIf(!behaviour)('the window it was written in shows another chat by then
     await here.locator('.composer input[type=file]').setInputFiles({ name: 'held.txt', mimeType: 'text/plain', buffer: Buffer.from('held') })
     await write(here, 'key zz-secret-3 here')
     await expect.poll(() => kept(here)).toBe(2)
+    // While its file goes up it is not yet for the other window to send: this one would, once it is there.
+    await expect.poll(() => here.evaluate(() => Object.entries(localStorage).some(([k, v]) => k.startsWith('outbox:send:') && v.includes('"attachments"')))).toBe(true)
     await here.evaluate(id => { location.hash = `#/c/${id}` }, f.demo.thread.id)
     await there.evaluate(id => { location.hash = `#/c/${id}` }, site)
     await expect.poll(() => rows(there, 'zz-secret-3').count()).toBe(1)
