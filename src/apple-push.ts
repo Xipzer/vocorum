@@ -23,13 +23,15 @@ const APP = 'dev.xipz.vocorum'
 // Apple refuses a sign-in token older than an hour, and one renewed more often than every 20 minutes.
 const TOKEN_MS = 40 * 60_000
 const ANSWER_MS = 10_000
+// A key Apple refused is tried again after this long: with a wrong clock (after a power cut) a good key is refused too.
+const REFUSED_MS = 60 * 60_000
 const IDLE_MS = 5 * 60_000
 // All of an alert is at most 4096 bytes at Apple. This leaves room for the wrapping around it.
 const LOCKED_BYTES = 2048
 
 export type AppleResult = 'sent' | 'gone' | 'later' | 'refused'
 export type AppleKeyState = 'none' | 'ready' | 'open to others' | 'unreadable' | 'refused'
-type Key = { state: AppleKeyState; stamp: string; id: string; team: string; key: crypto.KeyObject | null; token: { text: string; at: number } | null }
+type Key = { state: AppleKeyState; stamp: string; id: string; team: string; key: crypto.KeyObject | null; token: { text: string; at: number } | null; refusedAt: number }
 
 export const appleAddress = (service: AppleService, device: string, hosts = APPLE_HOSTS) => `${hosts[service]}/3/device/${device}`
 
@@ -54,20 +56,23 @@ export class ApplePush {
     const service = this.serviceOf(target.endpoint)
     if (!service) return 'gone'
     const key = this.key(service)
-    if (key.state !== 'ready') return key.state === 'refused' ? 'refused' : 'later'
+    if (key.state === 'refused' ? Math.abs(Date.now() - key.refusedAt) < REFUSED_MS : key.state !== 'ready') return key.state === 'refused' ? 'refused' : 'later'
     const answer = await this.request(service, target.endpoint, this.token(key), lifeMs, JSON.stringify({
       aps: { alert: 'New message', 'mutable-content': 1, sound: 'default' },
       w: lock(payload, target).toString('base64'),
     }))
     if (!answer) return 'later'
-    if (answer.status === 200) return 'sent'
+    if (answer.status === 200) {
+      key.state = 'ready'
+      return 'sent'
+    }
     if (answer.status === 410 || answer.reason === 'BadDeviceToken' || answer.reason === 'DeviceTokenNotForTopic') return 'gone'
     if (answer.status === 403) {
       key.token = null
       // The clock moved, or the token grew old on the way: a new one is made for the next try.
       if (answer.reason === 'ExpiredProviderToken') return 'later'
-      key.state = 'refused'
-      console.error(`[apple push] Apple refused the ${service} key (${answer.reason}): no alert goes to Apple until it is replaced`)
+      if (key.state !== 'refused') console.error(`[apple push] Apple refused the ${service} key (${answer.reason}): it is tried again every hour, or at once when it is replaced`)
+      Object.assign(key, { state: 'refused', refusedAt: Date.now() })
       return 'refused'
     }
     if (answer.status !== 429 && answer.status < 500) console.error(`[apple push] refused: ${answer.status} ${answer.reason}`)
@@ -91,7 +96,7 @@ export class ApplePush {
     } catch {}
     const known = this.keys.get(service)
     if (known?.stamp === stamp) return known
-    const key: Key = { state, stamp, id: '', team: '', key: null, token: null }
+    const key: Key = { state, stamp, id: '', team: '', key: null, token: null, refusedAt: 0 }
     if (state === 'unreadable') {
       try {
         const names = JSON.parse(fs.readFileSync(path.join(this.dir, `${service}.json`), 'utf8')) as { key: string; team: string }

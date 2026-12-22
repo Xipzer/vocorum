@@ -7,8 +7,9 @@ import type net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
-import { APPLE_HOSTS, ApplePush, dropAppleKey, keepAppleKey, lock } from '../src/apple-push.ts'
+import { appleAddress, APPLE_HOSTS, ApplePush, dropAppleKey, keepAppleKey, lock } from '../src/apple-push.ts'
 import { backup } from '../src/backup.ts'
+import type { PushTarget } from '../src/push.ts'
 import { appleRows } from '../src/setup-health.ts'
 import { appSocket, type AppSocket } from './app-socket.ts'
 import { startTestHub, waitFor } from './helpers.ts'
@@ -284,6 +285,31 @@ test('a key Apple refuses stops the sending and is said in Setup and health; a n
   said.mockRestore()
   keepAppleKey(t.paths.applePush, 'sandbox', download, { team: TEAM })
   expect(await health()).toBe('ready')
+})
+
+// The hub's clock may have been wrong when Apple refused, as after a power cut: the key itself is good.
+test('a refused key is tried again an hour later, and one that works then is no longer called refused', async () => {
+  const dir = path.join(downloads, 'again')
+  keepAppleKey(dir, 'sandbox', download, { team: TEAM })
+  const sender = new ApplePush(dir, hosts)
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const start = Date.now()
+  const now = vi.spyOn(Date, 'now').mockReturnValue(start)
+  const after = (minutes: number) => { now.mockReturnValue(start + minutes * 60_000); return sender.send({ endpoint: appleAddress('sandbox', token(), hosts), ...keys } as PushTarget, { body: 'x' }, 60_000) }
+  answers = [{ status: 403, reason: 'InvalidProviderToken' }, { status: 403, reason: 'InvalidProviderToken' }]
+  expect(await after(0)).toBe('refused')
+  expect(await after(59)).toBe('refused')
+  expect(answers).toHaveLength(1)
+  expect(await after(61)).toBe('refused')
+  expect(answers).toHaveLength(0)
+  expect(sender.state('sandbox')).toBe('refused')
+  expect(await after(120)).toBe('refused')
+  expect(said).toHaveBeenCalledTimes(1)
+  expect(await after(122)).toBe('sent')
+  expect(sender.state('sandbox')).toBe('ready')
+  sender.close()
+  now.mockRestore()
+  said.mockRestore()
 })
 
 test('the key file: only the hub may read it, only a real one is used, and nothing of it is ever said', async () => {
