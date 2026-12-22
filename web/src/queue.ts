@@ -189,7 +189,8 @@ export function forkToOpen(channelId: string, messageId: string, here: string | 
   return Boolean(f && f.channelId === channelId && here === channelId && Date.now() - f.at <= FORK_FOLLOW_MS)
 }
 
-/** A message that says where it stands after its time keeps its own head (does not group). */
-export const keepsHead = (message: Message) => Boolean(deliveryOf(message) && (outcomeOf(message) !== 'delivered' || forkThreadOf(message)))
+/** A message that says where it stands after its time keeps its own head (does not group). An added one belongs to
+ *  what he sent before it: it groups, and the line under it says where it stands (Chat.tsx, InboxState). */
+export const keepsHead = (message: Message) => Boolean(deliveryOf(message) && deliveryOf(message) !== 'add' && (outcomeOf(message) !== 'delivered' || forkThreadOf(message)))
 
 export type { QueueItem }

@@ -22,7 +22,7 @@
 // the message names them by id, shows them in its row while it waits, and a resend with the same
 // nonce never posts them twice.
 import { ApiError, api, within, type Attachment, type Message } from './api.ts'
-import { deliveryFields, deliveryOf, type Delivery } from './busy-contract.ts'
+import { deliveryFields, deliveryOf, goingOk, type Going } from './busy-contract.ts'
 import { writeDraft, readDraft, type DraftFile } from './draft.ts'
 import { withEmoji } from './emoji.tsx'
 import { FileGuardRefused, fileRevision, loadFiles, saveFiles } from './voiceDraft.ts'
@@ -34,7 +34,7 @@ import { sendFeedback } from './haptics.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
 import { HOLD_AFTER, heldChanged, heldCount, holdsSends, holdsUnsent, onHeld, ownsUnsent, sendHeld } from './unsent.ts'
 
-export type Outgoing = {
+export type Outgoing = Going & {
   owner: string
   nonce: string
   author: string
@@ -44,7 +44,6 @@ export type Outgoing = {
   emoji?: string
   flags?: number
   reply?: { id: string; ping: boolean }
-  delivery?: Delivery
   /** Its files, already at the hub, with what he wrote about each. */
   attachments?: Attachment[]
   /** Original file bytes or library ids, retained until the message is confirmed. */
@@ -82,7 +81,7 @@ function complete(o: Outgoing | null): o is Outgoing {
   const id = (v: unknown) => typeof v === 'string' && /^\d+$/.test(v)
   if (!o || o.owner !== sender() || !id(o.nonce) || !id(o.author) || !id(o.channelId) || typeof o.content !== 'string') return false
   if ([o.after, o.emoji].some(v => v !== undefined && !id(v))) return false
-  if (o.delivery !== undefined && o.delivery !== 'queue' && o.delivery !== 'fork') return false
+  if (!goingOk(o)) return false
   if (o.flags !== undefined && !Number.isSafeInteger(o.flags)) return false
   if (o.reply !== undefined && (!id(o.reply?.id) || typeof o.reply.ping !== 'boolean')) return false
   if ([o.final, o.secretOk, o.tried, o.held].some(v => v !== undefined && typeof v !== 'boolean')) return false
@@ -799,7 +798,7 @@ const post = (o: Outgoing) => Promise.race([new Promise<undefined>(seen => { rec
   ...(o.descriptions && Object.keys(o.descriptions).length && { descriptions: o.descriptions }),
   ...(o.flags && { flags: o.flags }),
   ...(o.reply && { message_reference: { message_id: o.reply.id }, allowed_mentions: { replied_user: o.reply.ping } }),
-  ...deliveryFields(o.delivery),
+  ...deliveryFields(o),
   ...(o.secretOk && { secret_ok: true }),
 }, signal), (asked = Date.now(), asking = new AbortController()))])
 

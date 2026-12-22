@@ -26,7 +26,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
 import { layerOpen } from './layers.ts'
 import { mark, timed } from './perf.ts'
-import type { Delivery } from './busy-contract.ts'
+import type { Going } from './busy-contract.ts'
 import type { recordVoice } from './voiceDraft.ts'
 
 export type RecorderPhase = 'idle' | 'starting' | 'holding' | 'locked' | 'stopping'
@@ -38,7 +38,7 @@ export type RecorderView = { phase: RecorderPhase; zone: HoldZone; seconds: numb
 
 export type RecorderEvents = {
   /** Asked to send: the whole recording. */
-  onNote: (audio: Blob, nonce: string, delivery?: Delivery) => unknown
+  onNote: (audio: Blob, nonce: string, going: Going) => unknown
   /** The microphone or the recorder gave out: what was recorded until then, and why. Never a send. */
   onLost: (audio: Blob, reason: string, nonce: string) => unknown
   journal?: () => ReturnType<typeof recordVoice>
@@ -48,7 +48,7 @@ export type RecorderEvents = {
   onTap: () => void
   /** Asked to send, before the last of the audio is in: the note's nonce, how it goes and how
    *  long it is, so its row can show in the chat at once, sending (voice-outbox.ts). */
-  onSending?: (nonce: string, delivery: Delivery | undefined, seconds: number) => void
+  onSending?: (nonce: string, going: Going, seconds: number) => void
   /** A hold, or a send, that ended before the microphone gave any sound: nothing to send, and
    *  nothing went wrong (a microphone that is slow to open, as on iPhone, is not a fault).
    *  `nonce`: the take's, when it had one, whose sending row then goes. */
@@ -56,8 +56,8 @@ export type RecorderEvents = {
   onError: (message: string) => void
   /** The bin's box, for a finger sliding onto it. */
   bin: () => DOMRect | undefined
-  /** Enter sends a locked recording: the key, for its modifiers, just before the send. */
-  onEnter?: (e: KeyboardEvent) => Delivery | undefined
+  /** How it goes, asked at the moment of the send. `e`: the Enter that sent a locked one, for its modifiers. */
+  going?: (e?: KeyboardEvent) => Going
 }
 
 type Point = { x: number; y: number }
@@ -70,7 +70,7 @@ type Mic = { stream: MediaStream; audio: AudioContext | null; source: MediaStrea
 type Take = {
   mic: Mic; mime: string; chunks: Blob[]; media?: MediaRecorder; started: number
   end?: 'send' | 'cancel' | 'lost'; reason?: string; settled?: boolean; wait?: number
-  journal?: ReturnType<typeof recordVoice>; events: RecorderEvents; delivery?: Delivery
+  journal?: ReturnType<typeof recordVoice>; events: RecorderEvents; going?: Going
 }
 
 const IDLE: RecorderView = { phase: 'idle', zone: 'hold', seconds: 0, analyser: null, held: false }
@@ -270,7 +270,7 @@ export class Recorder {
     this.armed = false
   }
 
-  send(delivery?: Delivery) {
+  send(going?: Going) {
     // There is no audio to send yet: the take ends with nothing in it, as a short hold does.
     // Never carry an early click or its modifiers forward to an arbitrary point in the
     // eventual recording.
@@ -283,10 +283,10 @@ export class Recorder {
     // Resolve the reply and queue/fork choice at release, before the encoder
     // stops. An empty take has no state that the next recording can inherit.
     take.events = this.events()
-    take.delivery = delivery
+    take.going = going ??= take.events.going?.() ?? {}
     // The note is sent from this moment: its row shows now, before the encoder's last audio,
     // its storage and its analysis, under the nonce it will be sent with.
-    if (take.journal) take.events.onSending?.(take.journal.nonce, delivery, Math.max(1, Math.round((clock() - take.started) / 1000)))
+    if (take.journal) take.events.onSending?.(take.journal.nonce, going, Math.max(1, Math.round((clock() - take.started) / 1000)))
     this.stop('send')
   }
 
@@ -421,7 +421,7 @@ export class Recorder {
       if (take.end === 'lost' && take.reason !== INTERRUPTED) return events.onError(`${take.reason} Nothing was recorded.`)
       return events.onEmpty(journal?.nonce)
     }
-    const save = async () => take.end === 'send' ? events.onNote(audio, journal?.nonce ?? '', take.delivery) : events.onLost(audio, take.reason ?? STOPPED, journal?.nonce ?? '')
+    const save = async () => take.end === 'send' ? events.onNote(audio, journal?.nonce ?? '', take.going ?? {}) : events.onLost(audio, take.reason ?? STOPPED, journal?.nonce ?? '')
     if (journal) void journal.finish(save)
     else void save()
   }
@@ -609,7 +609,7 @@ export function useRecorder(events: RecorderEvents) {
         e.stopPropagation()
         recorder.cancel(true)
       } else if (!e.repeat) {
-        recorder.send(latest.current.onEnter?.(e))
+        recorder.send(latest.current.going?.(e))
       }
     }
     window.addEventListener('keydown', onKey, true)

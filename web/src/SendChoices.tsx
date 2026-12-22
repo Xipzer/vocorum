@@ -2,13 +2,14 @@
 // ways). Touch: a tap on Send sends the usual way; a hold pops the ways up from it, slide to one and
 // let go to send that way, let go anywhere else to cancel. A hint says so once, and screen readers
 // get the ways as buttons of their own. A computer with a mouse has no send button: the ways are
-// three icons at the box's right end, after the emoji, one click each.
-// Keys: Enter the usual way, Alt+Enter queue, Ctrl+Shift+Enter (Cmd on a Mac) fork.
+// icons at the box's right end, after the emoji, one click each.
+// Keys: Enter the usual way, Alt+Enter queue, Alt+Shift+Enter add, Ctrl+Shift+Enter (Cmd on a Mac) fork.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isMac } from './columns.ts'
 import { Icon } from './icons.tsx'
+import { isDelivery } from './busy-contract.ts'
 import { waysFor, type Way } from './SendWay.tsx'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { longPress, SLOP } from './gesture.ts'
@@ -27,8 +28,11 @@ const ROLL_MS = 60
 // A hold with no word from its finger this long is over, however its end was lost.
 const HOLD_IDLE_MS = 8000
 export const KEYS: Record<Way, string> = isMac
-  ? { interrupt: 'Enter', queue: '⌥Enter', fork: '⌘⇧Enter' }
-  : { interrupt: 'Enter', queue: 'Alt+Enter', fork: 'Ctrl+Shift+Enter' }
+  ? { interrupt: 'Enter', add: '⌥⇧Enter', queue: '⌥Enter', fork: '⌘⇧Enter' }
+  : { interrupt: 'Enter', add: 'Alt+Shift+Enter', queue: 'Alt+Enter', fork: 'Ctrl+Shift+Enter' }
+/** The way the keys held with Enter ask for. */
+export const wayOf = (e: Pick<KeyboardEvent, 'altKey' | 'shiftKey' | 'ctrlKey' | 'metaKey'>): Exclude<Way, 'interrupt'> | undefined =>
+  e.altKey ? (e.shiftKey ? 'add' : 'queue') : (e.ctrlKey || e.metaKey) && e.shiftKey ? 'fork' : undefined
 const HINT_KEY = 'vocorum:hint:hold-send'
 const HINT_MS = 4000
 
@@ -38,7 +42,7 @@ const HINT_MS = 4000
  *  system gesture or a scroll taking over), on a scroll, when the page is hidden or loses focus,
  *  on a change of view, and after a while with no word from the finger at all. A second finger
  *  is not a new hold. Only a release over a way sends. */
-export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void, locked = false, body?: object) {
+export function useHoldWays(on: boolean, busy: boolean, adds: boolean, pick: (way: Way) => void, locked = false, body?: object) {
   const [open, setOpen] = useState<DOMRect | null>(null)
   const [over, setOver] = useState<Way | null>(null)
   const consumed = useRef(false)
@@ -64,7 +68,7 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
   }
   useEffect(() => () => press.current?.end(), [])
   // A changed offer or a different body must never turn the old choice into a plain send.
-  useLayoutEffect(() => { if (press.current) stop() }, [on, busy, locked, body])
+  useLayoutEffect(() => { if (press.current) stop() }, [on, busy, adds, locked, body])
   // A thumb can arrive before the portal does. Resolve its latest position
   // against the mounted rows, without requiring a second movement.
   useLayoutEffect(() => { if (open) press.current?.highlight() }, [open])
@@ -195,7 +199,7 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
     consumed.current = false
     return was
   }
-  const ways = waysFor(busy)
+  const ways = waysFor(busy, adds)
   const shown = open && createPortal(
     <>
       <div className="hold-scrim" aria-hidden="true" />
@@ -237,11 +241,11 @@ export function HoldHint({ on }: { on: boolean }) {
 }
 
 /** For screen readers (and a keyboard): the other ways as buttons beside Send, unseen until focused. */
-export function SpokenWays({ busy, send }: { busy: boolean; send: (way: Way) => void }) {
+export function SpokenWays({ busy, adds, send }: { busy: boolean; adds: boolean; send: (way: Way) => void }) {
   return (
     <span className="spoken-ways">
-      {waysFor(busy).slice(1).filter((w) => !w.off).map((w) => (
-        <button key={w.way} type="button" className="spoken-way" data-way={w.way} aria-label={w.way === 'queue' ? 'Send, queued until this run ends' : 'Send to a fork'} onMouseDown={(e) => e.preventDefault()} onClick={() => send(w.way)}>
+      {waysFor(busy, adds).slice(1).filter((w) => !w.off).map((w) => (
+        <button key={w.way} type="button" className="spoken-way" data-way={w.way} aria-label={w.spoken} onMouseDown={(e) => e.preventDefault()} onClick={() => send(w.way)}>
           <Icon name={w.icon} size={16} />{w.label}
         </button>
       ))}
@@ -253,7 +257,7 @@ export function SpokenWays({ busy, send }: { busy: boolean; send: (way: Way) => 
 const PICKED = (channelId: string) => `sendway:${channelId}`
 export function pickedWay(channelId: string): Way | null {
   const way = localStorage.getItem(PICKED(channelId))
-  return way === 'queue' || way === 'fork' ? way : null
+  return isDelivery(way) ? way : null
 }
 export function pickWay(channelId: string, way: Way | null) {
   if (way) localStorage.setItem(PICKED(channelId), way)
@@ -263,8 +267,8 @@ export function pickWay(channelId: string, way: Way | null) {
 /** A computer: the ways as icon buttons at the box's right end, beside the emoji. A click sends that
  *  way. With nothing to send, a click picks the way for the thread (pressed); a click on the pressed
  *  one unpicks it. */
-export function InlineWays({ busy, ready, send, mode, choose }: { busy: boolean; ready: boolean; send: (way: Way) => void; mode?: Way | null; choose?: (way: Way) => void }) {
-  const ways = waysFor(busy)
+export function InlineWays({ busy, adds, ready, send, mode, choose }: { busy: boolean; adds: boolean; ready: boolean; send: (way: Way) => void; mode?: Way | null; choose?: (way: Way) => void }) {
+  const ways = waysFor(busy, adds)
   return (
     <div className="inline-ways" role="group" aria-label="Send as">
       {ways.map((w, i) => (

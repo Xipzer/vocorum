@@ -16,7 +16,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { inputHub, writer } from './input-owner.ts'
 import { ApiError, api, within, type Message } from './api.ts'
-import { deliveryFields, deliveryOf, type Delivery } from './busy-contract.ts'
+import { deliveryFields, deliveryOf, goingOk, type Delivery } from './busy-contract.ts'
 import { noteAttachment } from './recording.ts'
 import { RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
 import { followFork } from './queue.ts'
@@ -188,7 +188,7 @@ const isSent = (d: VoiceDraft) => {
   if (!(d.blob instanceof Blob) || !d.blob.size || typeof d.name !== 'string' || !d.name) return false
   if (d.wanted !== undefined && typeof d.wanted !== 'boolean') return false
   if (d.failed !== undefined && (typeof d.failed !== 'string' || d.wanted)) return false
-  if (d.delivery !== undefined && d.delivery !== 'queue' && d.delivery !== 'fork') return false
+  if (!goingOk(d)) return false
   if (d.reply !== undefined && !id(d.reply) || d.attachment !== undefined && !id(d.attachment)) return false
   if (d.ping !== undefined && typeof d.ping !== 'boolean') return false
   if (d.posted !== undefined && !(Array.isArray(d.posted) && d.posted.every(id))) return false
@@ -372,7 +372,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         if (how.via) return how.via('', [d.attachment!], nonce)
         const receipt = new Promise<void>(resolve => awaitingReply.set(key, resolve))
         try {
-          const reply = within(POST_WAIT, (signal) => api.send(channelId, { content: '', nonce: d.nonce, enforce_nonce: true, attachmentIds: [d.attachment!], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d.delivery) }, signal), undefined, 'The hub did not answer. Recording kept.')
+          const reply = within(POST_WAIT, (signal) => api.send(channelId, { content: '', nonce: d.nonce, enforce_nonce: true, attachmentIds: [d.attachment!], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d) }, signal), undefined, 'The hub did not answer. Recording kept.')
           return await Promise.race([receipt, reply])
         } finally { awaitingReply.delete(key) }
       }

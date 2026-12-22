@@ -23,7 +23,7 @@ import { jobMessage } from './JobCard.tsx'
 import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { useWork, type Work } from './working.ts'
-import { QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
+import { AddedState, QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, useThreadQueue } from './queue.ts'
 import { deliveryOf } from './busy-contract.ts'
 import { Markdown, StepTitle, isRunFooter, toolKind, type MarkdownContext } from './markdown.tsx'
@@ -648,7 +648,7 @@ function unsentSheet(message: Message, actions: UnsentActions, at?: SheetAt): Sh
 }
 // A committed message may still be waiting for the agent. Only an explicit
 // refusal ends that wait without a receipt; resending could duplicate work.
-function InboxState({ inbox }: { inbox: NonNullable<Message['inbox']> }) {
+function InboxState({ message, inbox }: { message: Message; inbox: NonNullable<Message['inbox']> }) {
   const enabled = useStore(d => d.state?.features?.includes('delivery-state'))
   if (!enabled) return null
   const machine = inbox.machine || 'the agent'
@@ -662,7 +662,7 @@ function InboxState({ inbox }: { inbox: NonNullable<Message['inbox']> }) {
   return (
     <div className="send-waiting" role="status">
       <SendMark done={received} />
-      <span>{received ? 'Received by' : 'Waiting for'} {machine}</span>
+      <span>{received ? 'Received by' : 'Waiting for'} {machine}{received && deliveryOf(message) === 'add' && <AddedState message={message} />}</span>
     </div>
   )
 }
@@ -1494,7 +1494,7 @@ const MessageItem = memo(function MessageItem({
           </div>
         ))}
         {message.local && (message.local_failed !== undefined || message.local_waiting) && <SendState message={message} onSheet={onSheet} />}
-        {mine && !message.local && message.inbox && <InboxState inbox={message.inbox} />}
+        {mine && !message.local && message.inbox && <InboxState message={message} inbox={message.inbox} />}
         {unanswered && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{name} didn't respond in time</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (

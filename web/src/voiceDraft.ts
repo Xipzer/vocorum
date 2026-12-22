@@ -1,5 +1,5 @@
 // Keep the original bytes until the hub acknowledges the message, not just the upload.
-import type { Delivery } from './busy-contract.ts'
+import type { Going } from './busy-contract.ts'
 import type { KeptFile } from './draft.ts'
 import { currentInput, inputGeneration, writer } from './input-owner.ts'
 import { storable, unpack, withBlobs } from './idb-blobs.ts'
@@ -9,7 +9,7 @@ import { storable, unpack, withBlobs } from './idb-blobs.ts'
  *  `wanted`: he sent it and the hub has not answered yet: it goes again by itself (voice-outbox.ts) until the hub has it or refuses it.
  *  `failed`: the hub refused it, and why: it is not sent again until he says so. `meta`: its length and waveform, worked out once.
  *  `posted`: the uploads this take was actually posted with. Another take can later reuse the slot, so a receipt names its take by these. */
-export type VoiceDraft = { key: string; blob: Blob; name: string; reply?: string; ping?: boolean; attachment?: string; reason?: string; delivery?: Delivery; nonce?: string; wanted?: boolean; failed?: string; meta?: { durationSecs: number; waveform: string }; revision?: { id: string; blob: Blob; size?: number; type?: string }; posted?: string[] }
+export type VoiceDraft = Going & { key: string; blob: Blob; name: string; reply?: string; ping?: boolean; attachment?: string; reason?: string; nonce?: string; wanted?: boolean; failed?: string; meta?: { durationSecs: number; waveform: string }; revision?: { id: string; blob: Blob; size?: number; type?: string }; posted?: string[] }
 /** A chat, a person and a hub. Older builds stored one unsent note at this key. */
 export const voiceKey = (guildId: string | undefined, userId: string | undefined, channelId: string) => `${guildId}:${userId}:${channelId}`
 // An extension box has a two-part channel (x:<id>). Keep both parts for

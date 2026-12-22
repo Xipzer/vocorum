@@ -1,8 +1,9 @@
-// In a thread whose agent takes it, a message can reach the agent three ways. While it works:
-// interrupt (as always, and what Enter and a tap on Send do), queue behind the current work, or ask
-// in a fork (a new thread that answers while the run goes on). While it does not: send, or fork;
-// queue is shown but has nothing to wait behind. The ways are offered from the send button
-// (SendChoices.tsx): a hold on a phone, three icons in the box on a desktop. The line above the
+// In a thread whose agent takes it, a message can reach the agent four ways. While it works:
+// interrupt (as always, and what Enter and a tap on Send do), add (read after the current step,
+// nothing stopped), queue behind the current work, or ask in a fork (a new thread that answers
+// while the run goes on). While it does not: send, or fork; add and queue are shown but have
+// nothing to add to or wait behind. The ways are offered from the send button
+// (SendChoices.tsx): a hold on a phone, icons in the box on a desktop. The line above the
 // box says who works, what waits in the agent's queue, and when the agent sleeps.
 // Offered only where the hub offers it and the thread's bot takes it (busy-contract.ts):
 // elsewhere there is nothing of this and the message box is as it always was.
@@ -40,20 +41,22 @@ export const ROW_PLACE: 'lane' | 'beside' | 'capped' | 'centred' = 'lane'
 
 export type Way = 'interrupt' | Delivery
 
-type WayInfo = { way: Way; label: string; icon: IconName; says: string; off?: true }
+type WayInfo = { way: Way; label: string; icon: IconName; says: string; spoken?: string; off?: true }
 const BUSY_WAYS: WayInfo[] = [
   { way: 'interrupt', label: 'Interrupt', icon: 'bolt', says: 'Stops the agent and reads it now' },
-  { way: 'queue', label: 'Queue', icon: 'queue', says: 'Waits until this run ends' },
-  { way: 'fork', label: 'Fork', icon: 'branch', says: 'A new thread answers; this run goes on' },
+  { way: 'add', label: 'Add', icon: 'into', says: 'The agent reads it after this step', spoken: 'Send, for after this step' },
+  { way: 'queue', label: 'Queue', icon: 'queue', says: 'Waits until this run ends', spoken: 'Send, queued until this run ends' },
+  { way: 'fork', label: 'Fork', icon: 'branch', says: 'A new thread answers; this run goes on', spoken: 'Send to a fork' },
 ]
 // With no run going: a plain send, and queue there but with nothing to wait behind.
 const IDLE_WAYS: WayInfo[] = [
   { way: 'interrupt', label: 'Send', icon: 'send', says: 'Sends to the agent' },
+  { way: 'add', label: 'Add', icon: 'into', says: 'Nothing to add to: the agent is not working', off: true },
   { way: 'queue', label: 'Queue', icon: 'queue', says: 'Nothing to wait behind: the agent is not working', off: true },
-  { way: 'fork', label: 'Fork', icon: 'branch', says: 'A new thread takes it up' },
+  { way: 'fork', label: 'Fork', icon: 'branch', says: 'A new thread takes it up', spoken: 'Send to a fork' },
 ]
-const without = (ways: WayInfo[]) => (FORK ? ways : ways.filter((w) => w.way !== 'fork'))
-export const waysFor = (busy: boolean) => without(busy ? BUSY_WAYS : IDLE_WAYS)
+/** adds: this thread's agent can be handed a message without being stopped. */
+export const waysFor = (busy: boolean, adds: boolean) => (busy ? BUSY_WAYS : IDLE_WAYS).filter((w) => (w.way !== 'fork' || FORK) && (w.way !== 'add' || adds))
 
 // What of the strip a session calls for, by this device's clock (a sleep is over once its time has
 // passed). `working`: the thread's one live state (working.ts), which the line above the box says;
@@ -426,14 +429,15 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
   // on its way to a fork, not what has already started. Counted from the items listed here; past
   // the first fifty the list only has a number, so the count is then a least.
   const take = (() => {
-    let go = 0, undelivered = 0, fork = 0
+    let go = 0, undelivered = 0, fork = 0, added = 0
     for (const r of all) {
       if (!items.includes(r.item) || notes[r.item.id]?.kind === 'started') continue
       if (r.item.undelivered) undelivered++
       else if (r.fork) fork++
+      else if (r.item.add) added++
       else go++
     }
-    const out = [undelivered > 0 && `${undelivered} not delivered`, fork > 0 && `${fork} going to a fork`].filter(Boolean).join(', ')
+    const out = [added > 0 && `${added} going after this step`, undelivered > 0 && `${undelivered} not delivered`, fork > 0 && `${fork} going to a fork`].filter(Boolean).join(', ')
     const leftOut = out ? ` Left out: ${out}.` : ''
     // Offered with two or more in the list; off, with the reason, when fewer than two of them can go.
     const offered = items.length >= 2
@@ -448,6 +452,8 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
   // His rows come first; the first row that is not a person's opens the rest.
   const firstOther = all.findIndex((r) => !r.person)
   const divider = firstOther > 0 ? firstOther : -1
+  // Added messages are read before the queue, in the order he sent them: none of the two moves past the other.
+  const firstQueued = all.findIndex((r) => !r.item.add)
 
   return (
     <div className="queue-list" style={width ? { width } : undefined} onPointerDown={(e) => e.stopPropagation()}>
@@ -481,7 +487,8 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
             ? () => onEdit(source.id) : undefined
           // On touch, in the menu a hold on the row opens. off: as on a desktop row, a press is answered
           // on the row (why not now) and nothing is sent. held: nothing can be pressed while access is checked again.
-          const extra = item.undelivered ? 'retry' : i > 0 ? 'first' : undefined
+          const movable = !item.add && i > firstQueued
+          const extra = item.undelivered ? 'retry' : movable ? 'first' : undefined
           const held: RowAction[] = gone ? [] : [
             ...(extra ? [{ id: extra, label: extra === 'first' ? 'Move First' : 'Retry', icon: extra === 'first' ? 'moveFirst' as const : 'retry' as const, tone: 'accent' as const, why, disabled: pending, run: () => void act(item, extra) }] : []),
             ...(edit ? [{ id: 'edit', label: 'Edit', icon: 'pencil' as const, quick: true as const, disabled: off || pending, run: edit }] : []),
@@ -491,7 +498,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
             <span className="queue-actions" data-row-action="">
               {item.undelivered
                 ? <button type="button" className="icon-button" aria-label="Retry" title={why ?? 'Retry'} aria-disabled={off || undefined} onClick={() => void act(item, 'retry')}><Icon name="retry" size={18} /></button>
-                : i > 0 && <button type="button" className="icon-button" aria-label="Move first" title={why ?? 'Move first'} aria-disabled={off || undefined} onClick={() => void act(item, 'first')}><Icon name="moveFirst" size={18} /></button>}
+                : movable && <button type="button" className="icon-button" aria-label="Move first" title={why ?? 'Move first'} aria-disabled={off || undefined} onClick={() => void act(item, 'first')}><Icon name="moveFirst" size={18} /></button>}
               <button type="button" className="icon-button danger" aria-label="Remove" title={why ?? 'Remove'} aria-disabled={off || undefined} onClick={() => void act(item, 'remove')}><Icon name="trash" size={18} /></button>
             </span>
           )
@@ -501,6 +508,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
                         <span className="queue-who">{who}</span>
                         {label && <span className="queue-label">{label}</span>}
                         {fork && <span className="queue-label">fork</span>}
+                        {item.add && <span className="queue-label">after this step</span>}
                         {phone && <span className="queue-ago num">{ago(item.queuedAt)}</span>}
                         {text === null ? <span className="queue-text queue-loading">Loading this message…</span> : <span className="queue-text">{text}</span>}
                         {!phone && <span className="queue-ago num">{ago(item.queuedAt)}</span>}
@@ -577,7 +585,7 @@ function QueueParts({ parts, me }: { parts: QueuePart[]; me: string | undefined 
 export function QueueTag({ message }: { message: Message }) {
   const on = useStore((d) => deliveryOffered(d.state))
   const mark = queueMark(message, useThreadQueue(message.channel_id, on))
-  if (!mark) return null
+  if (!mark || deliveryOf(message) === 'add') return null
   switch (mark.kind) {
     case 'queued': return <span className="queue-tag"><Icon name="clock" size={12} />Queued</span>
     case 'starting': return <span className="queue-tag"><Icon name="branch" size={12} />Starting a fork</span>
@@ -586,14 +594,25 @@ export function QueueTag({ message }: { message: Message }) {
     case 'removed': return <span className="queue-tag">Removed from the queue</span>
     case 'unknown': return <span className="queue-tag">Not known whether this ran</span>
     case 'undelivered': return <span className="queue-tag bad">Not delivered: {mark.reason}</span>
-    case 'dropped': return (
-      <span className="queue-tag bad">
-        Not run: the queue was lost in a restart{' '}
-        <button type="button" className="queue-again" onClick={() => window.dispatchEvent(new CustomEvent(SEND_AGAIN, { detail: { thread: message.channel_id, text: message.content } }))}>Send again</button>
-      </span>
-    )
+    case 'dropped': return <span className="queue-tag bad">Not run: the queue was lost in a restart{' '}<SendAgainButton message={message} /></span>
   }
 }
+
+/** After "Received by" under an added message (Chat.tsx, InboxState): where it stands until the agent has read it. */
+export function AddedState({ message }: { message: Message }) {
+  const mark = queueMark(message, useThreadQueue(message.channel_id, true))
+  switch (mark?.kind) {
+    case 'queued': return <>, waits for this step to end</>
+    case 'removed': return <>, removed before it was read</>
+    case 'unknown': return <>, not known whether it was read</>
+    case 'undelivered': return <>, not delivered: {mark.reason}</>
+    case 'dropped': return <>, lost in a restart before it was read <SendAgainButton message={message} /></>
+    default: return null
+  }
+}
+const SendAgainButton = ({ message }: { message: Message }) => (
+  <button type="button" className="queue-again" onClick={() => window.dispatchEvent(new CustomEvent(SEND_AGAIN, { detail: { thread: message.channel_id, text: message.content } }))}>Send again</button>
+)
 // "Send again" puts a message's text back in its thread's message box; it never sends by itself.
 export const SEND_AGAIN = 'vocorum:send-again'
 export type SendAgain = { thread: string; text: string }

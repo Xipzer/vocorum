@@ -54,16 +54,18 @@ in the search box to clear the search.
 
 - While an agent works, its reasoning and the tools it runs show in the thread as
   they happen. When the run ends, its usual messages stay.
-- Writing to an agent that is working gives you three ways, on the line above the
-  message box:
+- Writing to an agent that is working gives you four ways, in the message box (on a
+  phone, hold Send):
   - **Interrupt** (the default): the agent stops and reads your message now.
+  - **Add**: the agent reads it after the step it is on, and keeps working.
+    Alt+Shift+Enter adds one message.
   - **Queue**: sent when this run ends. Alt+Enter queues one message without
     changing the choice.
   - **Fork**: a new thread answers while this run keeps going.
 
-  When the agent is not working, the same line offers **Send** and **Fork**. Voice
-  notes go the same way.
-- Queued messages are listed on that line. Move one first, remove it, or retry one
+  When the agent is not working, there are **Send** and **Fork**. Voice notes go the
+  same way.
+- Messages that wait are listed on the line above the message box. Move one first, remove it, or retry one
   that could not be delivered.
 - A run that failed shows one row with the error and the agent's **Resume**
   controls. Tries that failed again fold into "Retried N times".

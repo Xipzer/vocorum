@@ -37,11 +37,11 @@ import { SendMark } from './SendMark.tsx'
 import { customName, customTag, emojify, emojiNow, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
 import { FORK, SEND_AGAIN, useDeliveryOffered, useSendChoice, type SendAgain, type Way } from './SendWay.tsx'
-import { DESK, HoldHint, InlineWays, pickedWay, pickWay, SpokenWays, useHoldWays } from './SendChoices.tsx'
+import { DESK, HoldHint, InlineWays, pickedWay, pickWay, SpokenWays, useHoldWays, wayOf } from './SendChoices.tsx'
 import { followFork, forkTyped } from './queue.ts'
 import * as outbox from './outbox.ts'
 import { matchesSchedule, type ScheduleRequest } from './schedule-receipt.ts'
-import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contract.ts'
+import { deliveryFields, threadTakesAdd, threadTakesDelivery, type Delivery, type Going } from './busy-contract.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useHubRestarting } from './hub-away.ts'
 import { AttachSheet, warmPhotos, type AttachAction } from './AttachSheet.tsx'
@@ -863,8 +863,9 @@ export function Composer({
   // Offered in this thread (whether or not its agent works), and working now.
   const choice = useDeliveryOffered(channelId) && !target
   const busy = useSendChoice(channelId)
-  // How a message sent `way` goes: queue only while there is a run to wait behind.
-  const deliveryNow = (way?: Way): Delivery | undefined => (choice && way && way !== 'interrupt' && (busy || way !== 'queue') ? way : undefined)
+  const adds = useStore((d) => threadTakesAdd(d.state, d.sessions[channelId])) && choice
+  // How a message sent `way` goes: add and queue only while there is a run to add to or wait behind.
+  const deliveryNow = (way?: Way): Delivery | undefined => (choice && way && way !== 'interrupt' && (way === 'fork' || (busy && (way !== 'add' || adds))) ? way : undefined)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const hub = useStore((d) => d.state)
@@ -998,12 +999,17 @@ export function Composer({
     const id = window.setTimeout(() => setTip(''), 2000)
     return () => window.clearTimeout(id)
   }, [tip])
-  // How the note being recorded goes, as it is sent: Alt+Enter, Ctrl+Shift+Enter or one of the ways in the box.
-  const sendNote = (way: Way) => recorder.send(deliveryNow(way))
+  // As he presses Send.
+  const goingNow = (way?: Way): Going => {
+    const delivery = deliveryNow(way)
+    return delivery ? { delivery } : {}
+  }
+  // How the note being recorded goes, as it is sent: a key with Enter or one of the ways in the box.
+  const sendNote = (way: Way) => recorder.send(goingNow(way))
   const [recorder, rec] = useRecorder({
     journal: () => recordVoice(voiceKey, outbox.nonceNow(), () => onError('Could not save this recording on this device. Keep this window open.')),
     // The reply and its @, and the way it goes, are whatever the box shows now, as the note is sent.
-    onNote: (audio, nonce, delivery) => deliverVoice({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, delivery }),
+    onNote: (audio, nonce, going) => deliverVoice({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, ...going }),
     // Not a send: kept as the unsent note, for the person to send, save or discard.
     onLost: (audio, reason, nonce) => {
       setSaid(`Recording stopped. ${reason} It is kept as an unsent voice note.`)
@@ -1012,7 +1018,7 @@ export function Composer({
     onDiscard: () => setSaid('Recording discarded.'),
     // Through the hub's own send the note is a row in the chat from the moment it is sent, as
     // Discord's "Sending" one; an agent's page posts its own way, and shows none.
-    onSending: (nonce, delivery, seconds) => {
+    onSending: (nonce, { delivery }, seconds) => {
       voiceReply.current = { nonce, revision: replyRevision.current }
       if (!target?.send) showSending({ key: heldKey(voiceKey, nonce), nonce, reply: replyTo?.id, ping: replyPing, delivery, durationSecs: seconds })
     },
@@ -1029,7 +1035,7 @@ export function Composer({
       onError(message)
     },
     bin: () => binAt(),
-    onEnter: (e) => deliveryNow((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey ? 'fork' : e.altKey ? 'queue' : undefined),
+    going: (e) => goingNow(e && wayOf(e)),
   })
   // A finger holding counts from the hold itself, before the microphone has opened (recorder.ts).
   const recording = rec.phase === 'starting' || rec.phase === 'holding' || rec.phase === 'locked'
@@ -1659,7 +1665,7 @@ export function Composer({
       const request: ScheduleRequest = {
         channel_id: channelId, content: expanded, ...(flags && { flags }),
         ...('cron' in when ? { cron: when.cron, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : { at: when.at }),
-        ...deliveryFields(when.delivery),
+        ...deliveryFields(when),
       }
       const uncertain = () => { store.notice('Could not confirm the schedule. Check Scheduled before trying again.') }
       let s
@@ -1703,7 +1709,7 @@ export function Composer({
   // Replacing the actual message, its files, or its reply ends that press.
   const heldFiles = uploads.map(u => u.key).join(',')
   const holdBody = useMemo(() => ({}), [draftKey, text, preedit, command, heldFiles, posting, replyTo?.id, replyPing])
-  const sendHold = useHoldWays(choice && !desk && !localInput, busy, sendAs, rec.phase === 'locked', holdBody)
+  const sendHold = useHoldWays(choice && !desk && !localInput, busy, adds, sendAs, rec.phase === 'locked', holdBody)
   // A touch can generate a compatibility click on the replacement button.
   // It belongs to the input visible when the finger first went down.
   const pressedLocal = useRef(false)
@@ -1713,13 +1719,13 @@ export function Composer({
   // While it cannot be used (Queue with no run to wait behind) Enter is a plain send.
   const [wayPick, setWayPick] = useState<Way | null>(() => pickedWay(channelId))
   useEffect(() => setWayPick(pickedWay(channelId)), [channelId])
-  const modeNow = !desk || !choice ? null : wayPick === 'queue' ? (busy ? 'queue' : null) : wayPick === 'fork' && FORK ? 'fork' : null
+  const modeNow = !desk || !wayPick || (wayPick === 'fork' && !FORK) ? null : deliveryNow(wayPick) ?? null
   const chooseWay = (way: Way) => {
     const next = way === 'interrupt' || way === modeNow ? null : way
     setWayPick(next)
     pickWay(channelId, next)
   }
-  const modeWords = modeNow === 'queue' ? 'Queue a message to' : modeNow === 'fork' ? 'Ask in a fork of' : null
+  const modeWords = modeNow && { add: 'Add a message for', queue: 'Queue a message to', fork: 'Ask in a fork of' }[modeNow]
   const fittedPlaceholder = useFittedLine(modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder, textarea, phone)
 
   // The + menu: attach, schedule and record from one place, like Discord's.
@@ -1974,7 +1980,7 @@ export function Composer({
     ...(canSchedule ? [{ key: 'schedule', label: 'Schedule', icon: 'clock' as const, run: () => { closeAdding(); scheduleTyped(below(attach.current!, 'start')) } }] : []),
     ...(!retained && takesVoice ? [{ key: 'voice', label: 'Voice', icon: 'mic' as const, run: () => { closeAdding(); startRecording() } }] : []),
   ]
-  // `way`: how this message reaches the thread's agent (Alt+Enter queues, Ctrl+Shift+Enter forks).
+  // `way`: how this message reaches the thread's agent (KEYS in SendChoices.tsx).
   const startThread = async (body: string, choice: NewThreadChoice) => {
     sending.current = true
     const content = text, sentText = textRevision.current
@@ -2001,7 +2007,6 @@ export function Composer({
       if (!own.includes(inviteCommand)) return store.fail('You can’t invite people from this chat.')
       return chooseCommand(inviteCommand)
     }
-    const delivery = deliveryNow(way)
     // A Vocorum command typed with words after it ("/add-device iPad") runs here, never sent.
     const typed = /^\/([\w-]+)\s+([\s\S]+)$/.exec(text.trim())
     const ownTyped = typed && own.find((c) => c.name === typed[1])
@@ -2033,6 +2038,7 @@ export function Composer({
     const startModel = startsHere && !target && !files.length && !replyTo && takesModel(channelId) ? choiceFor(channelId) : null
     if (startModel) return startThread(body, startModel)
     sending.current = true
+    const going = goingNow(way)
     photoRequest.current = null
     const content = text
     const sentText = textRevision.current, sentReply = replyRevision.current
@@ -2121,14 +2127,14 @@ export function Composer({
         ...(attachments.length && { attachments, descriptions }),
         ...(flags && { flags }),
         ...(replyTo && { reply: { id: replyTo.id, ping: replyPing } }),
-        ...(delivery && { delivery }),
+        ...going,
       }
       const result = files.length ? await outbox.sendWithFiles(intent, files, replyTo ?? undefined, changed) : outbox.send(intent, replyTo ?? undefined)
       if (!current()) return
       if (!result.saved) return onError(result.error)
       clear()
       if (files.length) draftFiles.remove(draftKey, files.map((u) => u.key))
-      void result.answer.then((posted) => { if (delivery === 'fork') followFork(channelId, posted.id) }, () => {})
+      void result.answer.then((posted) => { if (going.delivery === 'fork') followFork(channelId, posted.id) }, () => {})
     } finally {
       if (batch && fileSends.get(draftKey) === batch) fileSends.delete(draftKey)
       sending.current = false
@@ -2561,14 +2567,12 @@ export function Composer({
                     window.dispatchEvent(new CustomEvent('vocorum:edit-last', { detail: channelId }))
                     return
                   }
-                  // Ctrl+Shift+Enter (Cmd on a Mac) in a thread that takes it: this one goes to a fork.
-                  // Shift+Enter alone stays a new line.
-                  const fork = choice && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey
-                  if (e.key === 'Enter' && (!e.shiftKey || fork)) {
+                  // Shift+Enter is a new line, unless the keys held with it are a way this thread takes.
+                  const way = wayOf(e), chosen = way && deliveryNow(way) ? way : undefined
+                  if (e.key === 'Enter' && (!e.shiftKey || chosen)) {
                     if (softwareReturn()) return
                     e.preventDefault()
-                    // Alt+Enter while the agent works: this one waits for the run to end.
-                    if (!e.repeat) void send(fork ? 'fork' : e.altKey && busy ? 'queue' : (modeNow ?? undefined))
+                    if (!e.repeat) void send(chosen ?? modeNow ?? undefined)
                   }
                   if (e.key === 'Escape' && replyTo) {
                     e.preventDefault()
@@ -2597,7 +2601,7 @@ export function Composer({
               </button>
             )}
             {!pausedForm && slash.send}
-            {desk && choice && <InlineWays key={localInput ? 'local' : 'draft'} busy={busy} ready={ready || (recording && !rec.held)} mode={modeNow} choose={chooseWay} send={sendAs} />}
+            {desk && choice && <InlineWays key={localInput ? 'local' : 'draft'} busy={busy} adds={adds} ready={ready || (recording && !rec.held)} mode={modeNow} choose={chooseWay} send={sendAs} />}
             {recording && desk && choice ? null : recording ? (
               // The same element as the mic under the finger, so the press carries on.
               // Locked, where the thread takes them: a hold offers the ways, as for text. A hold let go
@@ -2661,7 +2665,7 @@ export function Composer({
             {!recording && tip && <span className="rec-tip">{tip}</span>}
             {sendHold.props && ((ready && !recording) || rec.phase === 'locked') && (
               <>
-                <SpokenWays busy={busy} send={sendAs} />
+                <SpokenWays busy={busy} adds={adds} send={sendAs} />
               </>
             )}
             {sendHold.menu}

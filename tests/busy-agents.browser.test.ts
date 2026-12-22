@@ -54,7 +54,7 @@ const FOOTER = '-# *website ⋅ main ⋅ 1m 12s ⋅ 9% ⋅ studio-large*'
 const LONG_ANSWER = Array.from({ length: 100 }, (_, i) => `${i + 1}. Moved module ${i + 1}`).join('\n')
 const LONG = ['calm', 'working', 'asleep', 'retrying', 'queue', 'leftover', 'legacy', 'idle']
 
-type QueueItem = { id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string }; text?: string; queuedAt: number; undelivered?: string; parts?: Array<{ id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string }; text?: string; queuedAt: number }> }
+type QueueItem = { id: string; add?: true; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string }; text?: string; queuedAt: number; undelivered?: string; parts?: Array<{ id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string }; text?: string; queuedAt: number }> }
 type Queue = { items: QueueItem[]; total: number; reportedAt: number; vouched: boolean; why?: 'offline' | 'restarted' }
 type Sleep = { until: number; reason: string }
 
@@ -66,6 +66,8 @@ type Sleep = { until: number; reason: string }
 // `tests/busy-agents-hub.browser.test.ts` runs the same app against the hub with a real bot.
 class HubFields {
   readonly supported = new Set<string>()
+  // Threads whose bot can hand over a message without stopping the run, and so whose hub joins quick ones.
+  readonly adding = new Set<string>()
   readonly queues = new Map<string, Queue>()
   readonly sleeps = new Map<string, Sleep>()
   // Whether a thread's queued messages merge by themselves, as its machine said; absent: not said.
@@ -86,14 +88,14 @@ class HubFields {
     const id = String(s['id'])
     if (!this.supported.has(id)) return s
     const q = this.queues.get(id), sleep = this.sleeps.get(id)
-    return { ...s, sendChoice: true, ...(q?.vouched && q.total > 0 && { queued: q.total }), ...(q?.vouched !== false && sleep && { sleep }) }
+    return { ...s, sendChoice: true, ...(this.adding.has(id) && { sendAdd: true }), ...(q?.vouched && q.total > 0 && { queued: q.total }), ...(q?.vouched !== false && sleep && { sleep }) }
   }
   message(m: Record<string, unknown>) {
     let extra = this.onMessages.get(String(m['id']))
     const pending = this.sending.get(String(m['content']))
     if (!extra && pending) {
       this.sending.delete(String(m['content']))
-      this.onMessages.set(String(m['id']), (extra = { delivery: pending }))
+      this.onMessages.set(String(m['id']), (extra = { delivery: pending, ...(pending === 'add' && { inbox: { state: 'accepted', revision: 1, at: NOW, machine: 'Studio' } }) }))
       void this.keep(String(m['channel_id']), String(m['id']), extra)
     }
     return extra ? { ...m, ...extra } : m
@@ -111,7 +113,7 @@ class HubFields {
       const response = await route.fetch()
       await route.fulfill({ response, json: edit(await response.json()) })
     }
-    if (flag) await rewriteState(context, state => ({ ...state, features: ['delivery'] }))
+    if (flag) await rewriteState(context, state => ({ ...state, features: ['delivery', ...(this.adding.size ? ['delivery-add', 'delivery-state'] : [])] }))
     if (!flag) {
       // A hub without the feature keeps nothing of it on its messages.
       const bare = (m: Record<string, unknown>) => { const { delivery: _, delivery_outcome: __, fork_thread: ___, ...rest } = m; return rest }
@@ -130,9 +132,10 @@ class HubFields {
     await context.route(/\/client\/channels\/\d+\/messages(\?.*)?$/, async (route) => {
       const request = route.request()
       if (request.method() === 'POST') {
-        const { delivery, ...body } = request.postDataJSON() as Record<string, unknown>
-        this.sent.push({ ...body, ...(delivery !== undefined && { delivery }) })
-        if (delivery === 'queue' || delivery === 'fork') this.sending.set(String(body['content']), delivery)
+        const { delivery, join, join_after, ...body } = request.postDataJSON() as Record<string, unknown>
+        this.sent.push({ ...body, ...(delivery !== undefined && { delivery }), ...(join !== undefined && { join, join_after }) })
+        const way = delivery ?? (join === true && Number(join_after) <= 15_000 ? 'add' : undefined)
+        if (way === 'queue' || way === 'fork' || way === 'add') this.sending.set(String(body['content']), way)
         const response = await route.fetch({ postData: JSON.stringify(body) })
         return route.fulfill({ response, json: this.message(await response.json()) })
       }
@@ -2420,6 +2423,127 @@ test.skipIf(!after)('toggle: on a computer a way clicked with an empty box is pi
     expect(await input.getAttribute('placeholder')).toMatch(/^Message /)
   } finally {
     await page.evaluate((all) => { for (const id of all) localStorage.removeItem(`sendway:${id}`) }, [ids.working, ids.calm]).catch(() => {})
+    await context.close()
+  }
+}, 120_000)
+
+// Added: read by the agent after the step it is on, nothing stopped. Offered where the thread's bot takes it.
+test.skipIf(!after)('add: a fourth way beside the others; the line under the message says it waits, the list has it first, and nothing moves past it', async () => {
+  fields.adding.add(ids.spoken)
+  fields.queues.delete(ids.spoken)
+  const { context, page } = await open('desktop')
+  try {
+    await go(page, 'spoken')
+    const input = page.locator('.composer textarea')
+    const under = (id: string) => page.locator(`#m-${id} .send-waiting`)
+    const answer = () => page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/messages')).then(async (r) => ((await r.json()) as { id: string }).id)
+    expect(await ways(page)).toEqual([['Interrupt', 'true'], ['Add', null], ['Queue', null], ['Fork', null]])
+    await inline(page).getByRole('button', { name: 'Add' }).hover()
+    await page.locator('.tip', { hasText: 'Add (Alt+Shift+Enter): The agent reads it after this step' }).waitFor()
+    await input.fill('zz-add use the blue one')
+    let posted = answer()
+    await inline(page).getByRole('button', { name: 'Add' }).click()
+    const first = await posted
+    expect(fields.sent.at(-1)).toMatchObject({ content: 'zz-add use the blue one', delivery: 'add' })
+    expect(fields.sent.at(-1)).not.toHaveProperty('join')
+    await expect.poll(() => shownText(under(first))).toBe('Received by Studio, waits for this step to end')
+    // By its keys; and it stands with the message before it, as any message of his does.
+    await input.fill('zz-add and keep the old name')
+    posted = answer()
+    await input.press('Alt+Shift+Enter')
+    const second = await posted
+    expect(fields.sent.at(-1)).toMatchObject({ content: 'zz-add and keep the old name', delivery: 'add' })
+    await expect.poll(() => page.locator(`#m-${second}`).getAttribute('class')).toMatch(/compact/)
+
+    await fields.report(ids.spoken, [
+      { id: 'a1', messageId: first, queuedAt: NOW, add: true }, { id: 'a2', messageId: second, queuedAt: NOW, add: true },
+      { id: 'q1', from: { kind: 'person', name: 'Alice' }, text: 'Then the tests', queuedAt: NOW }, { id: 'q2', from: { kind: 'person', name: 'Alice' }, text: 'Then the docs', queuedAt: NOW },
+    ])
+    await strip(page).getByRole('button', { name: '4 waiting' }).click()
+    const rows = page.locator('.queue-item')
+    await expect.poll(() => rows.count()).toBe(4)
+    expect(await rows.evaluateAll((all) => all.map((r) => [[...r.querySelectorAll('.queue-label')].map((l) => l.textContent).join(), [...r.querySelectorAll('.queue-actions button')].map((b) => b.getAttribute('aria-label')).join()]))).toEqual([
+      ['after this step', 'Remove'], ['after this step', 'Remove'], ['', 'Remove'], ['', 'Move first,Remove'],
+    ])
+    expect(await shownText(page.locator('.queue-merge'))).toBe('Merge 2')
+    expect(await shownText(page.locator('.queue-merge-says'))).toBe('2 will go as one. Left out: 2 going after this step.')
+    await still(page, 'add-list-desktop')
+    await rows.nth(1).locator('.queue-row').hover()
+    await rows.nth(1).getByRole('button', { name: 'Remove' }).click()
+    await expect.poll(() => shownText(under(second))).toBe('Received by Studio, removed before it was read')
+    await page.keyboard.press('Escape')
+    await fields.leave(ids.spoken, 'a1', 'delivered')
+    await expect.poll(() => shownText(under(first))).toBe('Received by Studio')
+    await still(page, 'add-read-desktop')
+
+    // Picked with an empty box, every Enter adds until it is unpicked.
+    await inline(page).getByRole('button', { name: 'Add' }).click()
+    await expect.poll(() => input.getAttribute('placeholder')).toMatch(/^Add a message for/)
+    await input.fill('zz-add picked')
+    posted = answer()
+    await input.press('Enter')
+    await posted
+    expect(fields.sent.at(-1)).toMatchObject({ content: 'zz-add picked', delivery: 'add' })
+    await inline(page).getByRole('button', { name: 'Add' }).click()
+
+    // A thread whose bot cannot: three ways, and the keys send nothing.
+    await go(page, 'working')
+    expect((await ways(page)).map(([label]) => label)).toEqual(['Interrupt', 'Queue', 'Fork'])
+    await input.fill('zz-add two lines')
+    const sends = fields.sent.length
+    await input.press('Alt+Shift+Enter')
+    await page.waitForTimeout(200)
+    expect(fields.sent.length).toBe(sends)
+    expect(await input.inputValue()).toBe('zz-add two lines')
+    await input.fill('')
+  } finally {
+    fields.adding.delete(ids.spoken)
+    await fields.report(ids.spoken, [])
+    await context.close()
+  }
+}, 120_000)
+
+for (const theme of ['vocorum', 'dark']) for (const view of ['phone', 'desktop'] as const) test.skipIf(!after || !shots)(`stills: adding, ${view}, ${theme}`, async () => {
+  fields.adding.add(ids.spoken)
+  fields.queues.delete(ids.spoken)
+  const { context, page } = await open(view)
+  try {
+    await page.addInitScript((th) => { localStorage.setItem('theme', th); localStorage.setItem('vocorum:hint:hold-send', '1') }, theme)
+    await go(page, 'spoken')
+    if (theme === 'dark') await page.evaluate(() => { document.documentElement.dataset['theme'] = 'dark' })
+    const input = page.locator('.composer textarea')
+    const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/messages'))
+    await input.fill('Use the blue header, and keep the old name')
+    if (view === 'desktop') {
+      await inline(page).getByRole('button', { name: 'Add' }).hover()
+      await page.locator('.tip').waitFor()
+      await still(page, `adding-ways-${view}-${theme}`)
+      await input.press('Alt+Shift+Enter')
+    } else {
+      const cdp = await context.newCDPSession(page)
+      const at = await box(page.locator('.composer .send'))
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+      await touch('touchStart', at.x + at.width / 2, at.y + at.height / 2)
+      await page.locator('.hold-ways').waitFor()
+      const add = await box(page.locator('.hold-way[data-way=add]'))
+      for (let i = 1; i <= 5; i++) await touch('touchMove', at.x + at.width / 2, at.y + ((add.y + add.height / 2 - at.y) * i) / 5)
+      await page.locator('.hold-way[data-way=add][data-over]').waitFor()
+      await still(page, `adding-ways-${view}-${theme}`)
+      await touch('touchEnd')
+    }
+    const { id } = (await (await posted).json()) as { id: string }
+    await page.locator(`#m-${id} .send-waiting`).waitFor()
+    await fields.report(ids.spoken, [{ id: 'a1', messageId: id, queuedAt: NOW, add: true }, { id: 'q1', from: { kind: 'person', name: 'Alice' }, text: 'Then run the tests', queuedAt: NOW }, { id: 'q2', from: { kind: 'person', name: 'Alice' }, text: 'Then write the release notes', queuedAt: NOW }])
+    await strip(page).getByRole('button', { name: '3 waiting' }).waitFor()
+    await page.mouse.move(0, 0)
+    await still(page, `adding-waits-${view}-${theme}`)
+    await strip(page).getByRole('button', { name: '3 waiting' }).click()
+    await page.locator('.queue-item').nth(2).waitFor()
+    await page.waitForTimeout(400)
+    await still(page, `adding-list-${view}-${theme}`)
+  } finally {
+    fields.adding.delete(ids.spoken)
+    await fields.report(ids.spoken, [])
     await context.close()
   }
 }, 120_000)

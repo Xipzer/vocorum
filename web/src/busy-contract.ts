@@ -1,4 +1,4 @@
-// What the app reads and sends for messages to a busy agent: queue or fork instead of
+// What the app reads and sends for messages to a busy agent: add, queue or fork instead of
 // interrupting, the agent's queue and its sleep (the hub's protocol: docs/agent-queues.md).
 // Every name the hub uses for these is here and nowhere else, so a change on the hub's side is
 // a change in this file only. Where the hub sends none of it, every reader answers "nothing",
@@ -13,6 +13,8 @@ const FEATURES = 'features'
 const FEATURE = 'delivery'
 /** On a thread's session summary: that thread's bot, reached through the hub, takes it. */
 const ACCEPTS = 'sendChoice'
+/** The same for handing the agent a message without stopping it. */
+const ADDS = 'sendAdd'
 const QUEUED = 'queued'
 const SLEEP = 'sleep'
 /** On a message: how it was sent, how it left the queue, the thread a fork made. */
@@ -28,15 +30,19 @@ const actionPath = (threadId: string) => `/client/threads/${threadId}/queue/acti
 
 // --- what the app works with
 
-export type Delivery = 'queue' | 'fork'
+/** add: read by the agent after the step it is on; nothing is stopped. */
+export type Delivery = 'add' | 'queue' | 'fork'
+export const isDelivery = (v: unknown): v is Delivery => v === 'add' || v === 'queue' || v === 'fork'
+/** How a send goes: the way he chose, or none. */
+export type Going = { delivery?: Delivery }
 export type QueueOutcome = 'delivered' | 'removed' | 'dropped'
 /** id: the bot's own. messageId: when the item is a message in the hub, which then supplies
  *  its text and author; `from` and `text` (plain, at most 160) only when it is not. */
 export type QueueFrom = { kind: 'person' | 'agent' | 'routine' | 'button'; name: string; userId?: string }
 /** One of the messages a merged item holds, in order: the same fields as an item's. */
 export type QueuePart = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number }
-/** parts: a merged item's messages, in order. */
-export type QueueItem = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number; undelivered?: string; parts?: QueuePart[] }
+/** parts: a merged item's messages, in order. add: read after the current step, before what is queued. */
+export type QueueItem = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number; undelivered?: string; parts?: QueuePart[]; add?: true }
 /** items: the first ones only; total counts them all. vouched: the hub can stand behind the
  *  list now; otherwise it is the last report, as of reportedAt, and why says why when it can.
  *  mergeAuto: whether queued messages merge into one by themselves; null when the machine has not said. */
@@ -67,6 +73,8 @@ export const deliveryOffered = (state: HubState | null | undefined) => {
 }
 /** This thread takes them: the hub offers them and the thread's bot said it understands them. */
 export const threadTakesDelivery = (state: HubState | null | undefined, session: SessionSummary | undefined) => deliveryOffered(state) && raw(session)[ACCEPTS] === true
+/** This thread's agent can be handed a message without being stopped. */
+export const threadTakesAdd = (state: HubState | null | undefined, session: SessionSummary | undefined) => threadTakesDelivery(state, session) && raw(session)[ADDS] === true
 /** How many items wait in the thread's queue (sent only while the hub vouches for it). */
 export const queuedOf = (session: SessionSummary | undefined) => {
   const n = raw(session)[QUEUED]
@@ -83,7 +91,7 @@ export function sleepOf(session: SessionSummary | undefined): Sleep | null {
 
 export const deliveryOf = (m: Message): Delivery | undefined => {
   const d = raw(m)[DELIVERY]
-  return d === 'queue' || d === 'fork' ? d : undefined
+  return isDelivery(d) ? d : undefined
 }
 export const outcomeOf = (m: Message): QueueOutcome | undefined => {
   const o = raw(m)[OUTCOME]
@@ -96,7 +104,9 @@ export const mergedOf = (m: Message): boolean => raw(m)[MERGED] === true
 export const withDelivery = (m: Message, delivery: Delivery | undefined): Message => (delivery ? ({ ...m, [DELIVERY]: delivery } as Message) : m)
 
 /** The fields a send or a scheduled message carries for a way other than interrupt. */
-export const deliveryFields = (delivery: Delivery | undefined): Record<string, Delivery> => (delivery ? { [DELIVERY]: delivery } : {})
+export const deliveryFields = ({ delivery }: Going): Record<string, unknown> => (delivery ? { [DELIVERY]: delivery } : {})
+/** A kept send's own, read back from the device. */
+export const goingOk = (o: Going) => o.delivery === undefined || isDelivery(o.delivery)
 
 function readItem(v: unknown): QueueItem | null {
   const o = raw(v)
@@ -117,6 +127,7 @@ function readItem(v: unknown): QueueItem | null {
           text: text(o['text'], 160) ?? '',
         }),
     ...(undelivered && { undelivered }),
+    ...(o['add'] === true && { add: true as const }),
     ...(Array.isArray(o['parts']) && { parts: o['parts'].slice(0, 50).map(readPart).filter((p): p is QueuePart => p !== null) }),
   }
 }
