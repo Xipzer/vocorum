@@ -15,7 +15,7 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
-const server = '.rail .rail-item:has(.rail-guild:not(.rail-home, .rail-dm, .rail-face))'
+const server = '.rail .rail-item:has(.rail-guild:not(.rail-home, .rail-dm, .rail-face, .rail-add))'
 
 test.skipIf(!behaviour)('a long server rail scrolls to its last icon above the user panel', async () => {
   const p = await f.page({ width: 1024, height: 680 }, { 'developer-mode': '1' })
@@ -33,6 +33,8 @@ test.skipIf(!behaviour)('a long server rail scrolls to its last icon above the u
     await icons.first().hover()
     await p.mouse.wheel(0, 2000)
     await expect.poll(() => reachable(last)).toBe(true)
+    // And Add a Server under it.
+    expect(await reachable(p.locator('.rail .rail-item').last())).toBe(true)
     await last.click({ button: 'right' })
     await p.getByRole('menuitem', { name: 'Copy Server ID' }).waitFor()
     await p.keyboard.press('Escape')

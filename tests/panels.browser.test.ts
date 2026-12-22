@@ -593,7 +593,7 @@ test.skipIf(!ready)('servers: the rail lists every guild; switching shows its ch
   await rail.waitFor()
   // Home (direct messages) and the two servers; Overview, Mentions and Scheduled besides.
   // The page opens on the lists this device kept, the new server follows from the hub.
-  await expect.poll(() => rail.locator('.rail-item:not(.rail-global)').count()).toBe(3)
+  await expect.poll(() => rail.locator('.rail-item:not(.rail-global):not(:has(.rail-add))').count()).toBe(3)
   await expect(page.locator('.side-title').textContent()).resolves.toContain(hub.options.config.guildName)
   await rail.getByRole('button', { name: /Friends/ }).click()
   await expect.poll(() => page.locator('.side-title').textContent()).toContain('Friends')
@@ -2848,7 +2848,8 @@ test.skipIf(!ready)('the Admin server is marked apart: last in the rail, a shiel
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   const rail = p.getByRole('navigation', { name: 'Servers' })
   await rail.locator('.rail-item.admin').waitFor()
-  await expect(rail.locator('.rail-item').last().getAttribute('class')).resolves.toContain('admin')
+  // Under it only Add a Server.
+  await expect(rail.locator('.rail-item:not(:has(.rail-add))').last().getAttribute('class')).resolves.toContain('admin')
   await rail.locator('.rail-item.admin').click()
   await p.getByText('Only you and your admin agent.').waitFor()
   await p.locator('section.chat.admin').waitFor()

@@ -112,7 +112,7 @@ for (const theme of ['vocorum', 'dark']) {
       await row('33001').waitFor({ state: 'detached' })
       await row('33002').evaluate((e: HTMLButtonElement) => { e.disabled = true })
       await row('33003').evaluate(e => e.setAttribute('aria-disabled', 'true'))
-      const servers = p.locator('.rail button.rail-item:has(.rail-guild:not(.rail-home, .rail-face, .rail-dm))')
+      const servers = p.locator('.rail button.rail-item:has(.rail-guild:not(.rail-home, .rail-face, .rail-dm, .rail-add))')
       await servers.nth(1).evaluate((e: HTMLButtonElement) => { e.disabled = true })
       const moves = async (key: string, target: ReturnType<typeof row>) => {
         await p.keyboard.press(key)

@@ -8,7 +8,7 @@ beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const route = () => `#/c/${f.demo.kimaki.id}`
-const servers = '.rail button.rail-item:has(.rail-guild:not(.rail-home, .rail-face, .rail-dm))'
+const servers = '.rail button.rail-item:has(.rail-guild:not(.rail-home, .rail-face, .rail-dm, .rail-add))'
 const other = '20002'
 async function fixtures(p: Page, restricted = false, home = true) {
   const read: Record<string, string>[] = [], notices: string[] = []
