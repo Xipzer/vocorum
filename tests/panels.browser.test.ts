@@ -1577,8 +1577,11 @@ test.skipIf(!ready)('command results: private receipt, paged picker, edited next
     await choices.getByRole('option', { name: /Next page/ }).click()
     await choices.waitFor({ state: 'detached' })
     await expect.poll(() => screen.locator('.select-trigger:focus').allTextContents()).toEqual(['Select a model'])
-    await next.click()
-    await choices.getByRole('option', { name: /Previous page/ }).waitFor()
+    // Until the bot has turned the page a tap opens nothing, and a list opened early closes with the page it showed.
+    await expect.poll(async () => {
+      if (!await choices.count()) await next.click()
+      return choices.getByRole('option', { name: /Previous page/ }).count()
+    }, { timeout: 10_000 }).toBe(1)
     // At half height the list continues below the viewport. The visible sheet
     // must cover the bottom edge, then land flush there when drawn up.
     const geometry = await choices.evaluate((el) => {
