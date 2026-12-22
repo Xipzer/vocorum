@@ -31,7 +31,7 @@ const LOG_MS = 5_000
 const LOG_LINES = 200
 
 type Sample = { cpu: number[]; mem: { used: number; total: number }; disk: { used: number; total: number }; at: number }
-type LogLine = { at: number; level: 'info' | 'warn' | 'error'; text: string }
+export type LogLine = { at: number; level: 'info' | 'warn' | 'error'; text: string }
 
 export class MachineLive {
   private samples = new Map<string, Sample>()

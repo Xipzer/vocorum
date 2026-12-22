@@ -41,6 +41,7 @@ import { StateCheckpoints } from './state-checkpoints.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
 import { PROGRAMS_FEATURE } from './started-programs.ts'
+import { SERVICE_LOG_FEATURE } from './service-log.ts'
 import { MayHaveSent, SCHEDULE_EDIT_FEATURE, ScheduleChanged } from './schedules.ts'
 import { ChoiceRefused } from './workspace-board.ts'
 import { ADD_FEATURE, FEATURE, isDelivery, queueAnswer, QueueRefused, type Delivery, type Outcome } from './agent-queues.ts'
@@ -663,6 +664,10 @@ export class ClientApi {
       const unit = decodeURIComponent(params['unit']!)
       return send(200, { events: await this.hub.store.serviceEvents(unit), usage: this.hub.sessions.services.usage(unit) })
     }
+    if ((params = match('/client/services/:unit/log', pathname)) && method === 'GET') {
+      const lines = await this.hub.sessions.services.log(decodeURIComponent(params['unit']!)).catch((e: unknown) => { throw e instanceof HttpError ? e : new HttpError(502, 'The log was not read') })
+      return send(200, { lines })
+    }
     if ((params = match('/client/services/:unit/:verb', pathname)) && method === 'POST') {
       const verb = SERVICE_VERBS.find((v) => v === params!['verb'])
       if (!verb) throw new HttpError(400, 'Bad action')
@@ -956,7 +961,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, PROGRAMS_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
+      features: [FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.

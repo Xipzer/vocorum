@@ -14,6 +14,11 @@ that agents started. Source: `src/services.ts` (hub), `web/src/Services.tsx` (ap
 - **Clear** (`systemctl --user reset-failed`) takes the mark off a unit that failed. It is refused for
   any other, and it starts and stops nothing.
 
+- **Log**, on a service's page, shows the newest 300 lines of its own log (a timer's: of what it runs), as Kimaki's log is
+  shown in Machines. `GET /client/services/<unit>/log` gives `{lines: [{at, level, text}]}`, to the hub's owner and only
+  for a listed unit. Keys, tokens, passwords and key blocks of the known kinds are hidden on the hub first
+  (`src/service-log.ts`); a secret of no known kind is shown as the program printed it.
+
 `GET /client/services` gives `project` and `memory` with each service and `host` (the machine's name
 and its memory); `GET /client/services/<unit>/events` gives its history and what it takes now
 (`usage`: memory, and processor time as a share of one core). Memory moves with every look: a service

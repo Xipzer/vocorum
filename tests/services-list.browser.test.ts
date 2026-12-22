@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { Service, ServiceEvent, StartedProgram } from '../web/src/api.ts'
+import type { LogLine } from '../web/src/log-lines.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { engine, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
@@ -55,8 +56,8 @@ const broken = (p: Page, name: string) => panel(p).locator('.service-broken', { 
 const row = (p: Page, name: string) => panel(p).locator('.service-hold', { hasText: name })
 const words = async (l: ReturnType<Page['locator']>) => (await l.innerText()).replace(/\s+/g, ' ').trim()
 
-type Setup = { size?: 'desktop' | 'phone'; theme?: string; services?: Service[]; host?: object | null; fail?: string; programs?: StartedProgram[] }
-async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62e9 }, fail, programs }: Setup = {}) {
+type Setup = { size?: 'desktop' | 'phone'; theme?: string; services?: Service[]; host?: object | null; fail?: string; programs?: StartedProgram[]; log?: () => LogLine[] | null }
+async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62e9 }, fail, programs, log }: Setup = {}) {
   const p = await f.page(size, { theme })
   const asked: string[] = []
   let list = services
@@ -64,6 +65,7 @@ async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.de
   if (programs) await p.route('**/client/services/programs', (r) => r.fulfill({ json: { programs } }))
   await p.route('**/client/services/*/*', (r) => {
     const [unit, verb] = new URL(r.request().url()).pathname.split('/').slice(3).map(decodeURIComponent) as [string, string]
+    if (verb === 'log') { asked.push(`log ${unit}`); const lines = log?.(); return lines ? r.fulfill({ json: { lines } }) : r.fulfill({ status: 502, json: { error: 'The log was not read' } }) }
     if (r.request().method() === 'GET') return r.fulfill({ json: { events: history(unit), usage: { memory: null, cpu: unit === 'shop-api.service' ? 0.034 : 0 } } })
     asked.push(`${verb} ${unit}`)
     if (fail) return r.fulfill({ status: 500, json: { error: fail } })
@@ -226,7 +228,7 @@ test.skipIf(!ready)('one service: what it takes, how often it crashed, how old i
     expect((await facts.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Memory 412 MB', 'CPU 3%', 'Crashes, 7 days 2', 'Version, 2h old a41f9c2'])
     expect(await words(panel(p).locator('.service-title'))).toBe('shop-api up 4d')
     expect((await panel(p).locator('.service-actions button').allInnerTexts()).map((t) => t.trim())).toEqual(['Restart', 'Stop', 'Ask agent'])
-    expect(await words(panel(p).locator('.service-agent'))).toBe(f.demo.thread.name)
+    expect(await words(panel(p).locator('.service-agent:not(.service-log-row)'))).toBe(f.demo.thread.name)
   } finally { await p.context().close() }
 }, 60_000)
 
@@ -371,3 +373,46 @@ for (const theme of ['vocorum', 'dark', 'light'] as const) for (const size of ['
       await still(p, `services-ask-${size}-${theme}`)
     } finally { await p.context().close() }
   }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: a service's own log opens from its page, with what repeats folded, and Back is the service`, async () => {
+  const at = Date.now() - HOUR
+  let lines: LogLine[] | null = [
+    { at, level: 'info', text: 'listening on 8787' },
+    ...Array.from({ length: 40 }, (_, i): LogLine => ({ at: at + i * 1000, level: 'info', text: `GET /orders ${200 + i} ms` })),
+    { at: at + 60_000, level: 'warn', text: 'the stock table took 4100 ms' },
+    { at: at + 70_000, level: 'error', text: 'Error: connect ECONNREFUSED 127.0.0.1:5432 while the order 1042 of the shop was written to its table' },
+    { at: at + 71_000, level: 'info', text: 'API_KEY=[redacted] read from the environment' },
+  ]
+  const { p, asked } = await open({ size, log: () => lines })
+  try {
+    await panel(p).getByRole('textbox', { name: 'Find a service' }).fill('shop-api')
+    await panel(p).locator('.service-row').first().click()
+    await panel(p).getByRole('button', { name: 'Log', exact: true }).waitFor()
+    if (stills) await still(p, `service-page-${size}`)
+    await panel(p).getByRole('button', { name: 'Log', exact: true }).click()
+    const rows = panel(p).locator('.log-row')
+    await expect.poll(() => rows.count()).toBe(5)
+    if (stills) await still(p, `service-log-${size}`)
+    expect(asked).toEqual(['log shop-api.service'])
+    // One program: no machines to choose from, and none named on a line.
+    expect(await panel(p).locator('.log-sources, .log-source').count()).toBe(0)
+    expect(await panel(p).locator('.panel-here-name').innerText()).toBe('shop-api: log')
+    // The lines alone scroll, inside the panel.
+    const box = await panel(p).locator('.db-log-body').boundingBox(), whole = await panel(p).boundingBox()
+    expect(box!.y + box!.height).toBeLessThanOrEqual(whole!.y + whole!.height)
+    // A picked line goes to the agent that looks after it, with where the rest is.
+    await rows.filter({ hasText: 'ECONNREFUSED' }).locator('.log-text').click()
+    expect(await words(panel(p).locator('.log-picked-words'))).toMatch(/^1 line \d\d:\d\d:\d\d$/)
+    await panel(p).locator('.log-picked').getByRole('button', { name: 'Ask agent' }).click()
+    expect(await p.locator('.ask-form textarea').inputValue()).toMatch(/^From the log of shop-api:\n```\n\d\d:\d\d:\d\d Error: connect/)
+    expect(await p.locator('.ask-form').innerText()).toContain('journalctl --user -u shop-api.service')
+    await p.keyboard.press('Escape')
+    await panel(p).getByRole('button', { name: 'shop-api', exact: true }).click()
+    await panel(p).locator('.service-facts').waitFor()
+    // A log that is not read says so in a line, and the page stays.
+    lines = null
+    await panel(p).getByRole('button', { name: 'Log', exact: true }).click()
+    await panel(p).getByText('No answer. Trying again.').waitFor()
+    if (stills) await still(p, `service-log-none-${size}`)
+  } finally { await p.context().close() }
+}, 60_000)

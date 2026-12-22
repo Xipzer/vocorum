@@ -11,6 +11,8 @@ import { openSiteInWorkspace } from './board-route.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { Icon } from './icons.tsx'
 import { liveRows } from './live-rows.ts'
+import { Logs } from './Logs.tsx'
+import { SERVICE_LOG_FEATURE, useServiceLog } from './service-log.ts'
 import { Empty } from './Empty.tsx'
 import { Panel, PanelTabs, since } from './Panels.tsx'
 import { lasted, room } from './service-words.ts'
@@ -426,6 +428,12 @@ function Outcome({ did, service, job }: { did: ServiceOutcome; service: Service;
   )
 }
 
+/** The log of a service, or of what a timer runs, on a page of its own. */
+function ServiceLog({ unit, threads }: { unit: string; threads: string[] }) {
+  const log = useServiceLog(unit), logs = useMemo(() => [log], [log])
+  return <div className="panel-body logs-tab"><Logs logs={logs} of={{ threads, from: `From the log of ${short(unit)}`, read: `More of it: journalctl --user -u ${unit} -n 300` }} /></div>
+}
+
 type DetailProps = { unit: string; signal: AbortSignal; service?: Service; all: Service[]; clears: boolean; outcome: ServiceOutcome | null; onOutcome: (did: ServiceOutcome | null) => void; onBack: () => void; onClose: () => void; onOpen: (id: string) => void }
 function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome, onBack, onClose, onOpen }: DetailProps) {
   const [events, setEvents] = useState<ServiceEvent[] | null>(null)
@@ -434,6 +442,8 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
   const [busy, setBusy] = useState(false)
   const [pressed, setPressed] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const logged = useStore((d) => d.state?.features?.includes(SERVICE_LOG_FEATURE) === true)
+  const [reading, setReading] = useState(false)
   const threads = useStore((d) => d.state?.threads)
   const asking = useAskAgent()
   const job = service && jobOf(service, all)
@@ -520,11 +530,11 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
   const boot = service && (service.transient ? (/one-off/.test(up) ? '' : 'One-off.') : service.enabled ? 'Starts with the machine.' : service.kind === 'service' && !service.timer ? 'Started by hand.' : '')
   return (
     <Panel
-      title={service ? <span className="service-title"><i className={`st ${SERVICE_DOT[status!]}`} role="img" aria-label={SERVICE_LABEL[status!]} /><b title={short(unit)}>{short(unit)}</b><span className="service-meta num">{up}</span></span> : short(unit)}
-      back={{ label: 'All services', run: onBack }}
+      title={service && !(reading && logged) ? <span className="service-title"><i className={`st ${SERVICE_DOT[status!]}`} role="img" aria-label={SERVICE_LABEL[status!]} /><b title={short(unit)}>{short(unit)}</b><span className="service-meta num">{up}</span></span> : service ? `${short(unit)}: log` : short(unit)}
+      back={reading && logged && service ? { label: short(unit), run: () => setReading(false) } : { label: 'All services', run: onBack }}
       onClose={onClose}
     >
-      <div className="panel-body service-detail">
+      {reading && logged && service ? <ServiceLog key={job?.unit ?? unit} unit={job?.unit ?? unit} threads={service.threads.length ? service.threads : (job?.threads ?? [])} /> : <div className="panel-body service-detail">
         {!service ? (
           <Empty icon="server" title="Service removed">Its history is below.</Empty>
         ) : (
@@ -552,6 +562,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
               {facts.filter((f): f is [string, ReactNode] => Boolean(f)).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
             </dl>
             {boot && <p className="service-boot">{boot}</p>}
+            {logged && <button type="button" className="service-agent service-log-row linked-row" onClick={() => setReading(true)}><Icon name="feed" size={16} /><span className="channel-name">Log</span><Icon name="chevron" size={14} /></button>}
             {service.threads.length > 0 && service.threads.map((id, i) => {
               const thread = threads?.find((t) => t.id === id)
               return (
@@ -581,7 +592,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
             </li>
           ))}
         </ol>}
-      </div>
+      </div>}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
       {asking.card}
     </Panel>

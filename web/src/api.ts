@@ -9,6 +9,7 @@ import type { InboxReceipt } from './receipts.ts'
 import type { ReplicaReports } from '../../src/replica-health.ts'
 import type { ServerOrder, ServerStep } from '../../src/server-order.ts'
 import type { OpenForm } from '../../src/form-types.ts'
+import type { LogLine } from './log-lines.ts'
 import { StateReader } from './state-reader.ts'
 import { eventSequence } from './event-sequence.ts'
 import { whole } from './unreadable-file.ts'
@@ -611,6 +612,7 @@ export const api = {
   services: () => call<{ available: boolean; services: Service[]; host?: ServicesHost; replicas?: ReplicaReports }>('/client/services'),
   startedPrograms: () => call<{ programs: StartedProgram[] }>('/client/services/programs'),
   serviceEvents: (unit: string) => call<{ events: ServiceEvent[]; usage?: { memory: number | null; cpu: number | null } }>(`/client/services/${encodeURIComponent(unit)}/events`),
+  serviceLog: (unit: string) => call<{ lines: LogLine[] }>(`/client/services/${encodeURIComponent(unit)}/log`),
   serviceControl: (unit: string, verb: ServiceVerb) => call<{ services: Service[]; outcome?: ServiceOutcome }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST', limit: 120_000 }),
   inbox: (scope?: { channelId: string } | { guildId: string }) => call<{ mentions: Mention[] }>(`/client/inbox${scope ? '?' + new URLSearchParams('channelId' in scope ? { channel_id:scope.channelId } : { guild_id:scope.guildId }) : ''}`),
   // Mentions he dismissed leave his list and counts for good, on every device; restore brings them

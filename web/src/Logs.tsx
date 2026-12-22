@@ -1,4 +1,4 @@
-// Kimaki's own log of one or more machines as one list, in Machines. What a machine keeps saying
+// Kimaki's own log of one or more machines as one list, in Machines, or the log of one service on its page. What a machine keeps saying
 // is one row that opens; a search steps through its hits and leaves the lines around them; lines he picks can be
 // copied or handed to an agent. It follows the newest line until he scrolls up, and then keeps its place.
 
@@ -67,7 +67,8 @@ function Sources({ logs, colourOf }: { logs: MachineLog[]; colourOf: (machine: s
 }
 
 const AWAY = 24
-export function Logs({ logs }: { logs: MachineLog[] }) {
+/** `of`: one program's own log and not Kimaki's, with whose agents it is and what an agent is told of it. */
+export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[]; from: string; read: string } }) {
   const machines = useStore((d) => d.machines)
   const machineName = useMachineName()
   const [query, setQuery] = useState('')
@@ -170,7 +171,7 @@ export function Logs({ logs }: { logs: MachineLog[] }) {
   // Escape first lets the lines go; the panel closes with the next one.
   const letGo = (e: KeyboardEvent) => { if (e.key === 'Escape' && picked.size) { e.stopPropagation(); setPicked(new Set()) } }
   const chosen = rows.filter((r) => picked.has(r.key))
-  const inWords = (r: LogRow) => `${clockSeconds(r.at)} ${machineName(r.source)} ${r.text}${r.lines.length > 1 ? ` (${r.lines.length} times, ${times(r)})` : ''}`
+  const inWords = (r: LogRow) => `${clockSeconds(r.at)} ${of ? '' : `${machineName(r.source)} `}${r.text}${r.lines.length > 1 ? ` (${r.lines.length} times, ${times(r)})` : ''}`
   const ask = (): Ask => {
     const from = [...new Set(chosen.map((r) => machineName(r.source)))]
     const kept = chosen.map(inWords)
@@ -179,7 +180,7 @@ export function Logs({ logs }: { logs: MachineLog[] }) {
     // A line that names one of his threads is about that thread's agent.
     const known = new Set(store.data.state?.threads.map((t) => t.id))
     const threads = [...new Set(chosen.toReversed().flatMap((r) => r.text.match(/\b\d{16,20}\b/g) ?? []).filter((id) => known.has(id)))]
-    return { threads, text: `From Kimaki's log on ${from.join(' and ')}:\n\`\`\`\n${left ? `(${left} more before these)\n` : ''}${kept.join('\n').slice(0, 3000).replaceAll('```', "'''")}\n\`\`\`\nFind out what is wrong and fix it.` }
+    return { threads: of ? [...new Set([...of.threads, ...threads])] : threads, ...(of && { read: of.read }), text: `${of ? of.from : `From Kimaki's log on ${from.join(' and ')}`}:\n\`\`\`\n${left ? `(${left} more before these)\n` : ''}${kept.join('\n').slice(0, 3000).replaceAll('```', "'''")}\n\`\`\`\nFind out what is wrong and fix it.` }
   }
   // Machines with the same to say say it in one line.
   const quiet = [...new Set(logs.flatMap((l) => l.quiet ?? []))]
@@ -190,7 +191,7 @@ export function Logs({ logs }: { logs: MachineLog[] }) {
 
   return (
     <div className="log" onKeyDown={letGo}>
-      {machines.length > 1 && <Sources logs={logs} colourOf={colourOf} />}
+      {!of && machines.length > 1 && <Sources logs={logs} colourOf={colourOf} />}
       {!none && <div className="log-tools">
         <label className="service-search">
           <Icon name="search" size={18} />
@@ -218,7 +219,7 @@ export function Logs({ logs }: { logs: MachineLog[] }) {
       </div>}
       {chosen.length > 0 && (
         <div className="log-picked">
-          <span className="log-picked-words"><b className="num">{chosen.reduce((n, r) => n + r.lines.length, 0)} {chosen.length === 1 && chosen[0]!.lines.length === 1 ? 'line' : 'lines'}</b><small className="num">{where.join(', ')}, {clockSeconds(chosen.at(-1)!.at)}</small></span>
+          <span className="log-picked-words"><b className="num">{chosen.reduce((n, r) => n + r.lines.length, 0)} {chosen.length === 1 && chosen[0]!.lines.length === 1 ? 'line' : 'lines'}</b><small className="num">{!of && `${where.join(', ')}, `}{clockSeconds(chosen.at(-1)!.at)}</small></span>
           <button type="button" className="button small" onClick={() => void copyText(chosen.map(inWords).join('\n'))}><Icon name="copy" size={16} /> Copy</button>
           <AskButton onAsk={(from) => asking.ask(ask(), from)} />
           <button type="button" className="icon-button" aria-label="Let go of these lines" title="Let go of these lines" onClick={() => setPicked(new Set())}><Icon name="close" size={16} /></button>

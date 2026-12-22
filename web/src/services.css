@@ -91,6 +91,7 @@
 .service-boot { margin: 8px 2px 0; font: 400 13px/18px var(--font); color: var(--text-faint); }
 .service-agent { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); text-align: left; color: var(--text-muted); font: 500 14px/20px var(--font); }
 .service-agent + .service-agent { margin-top: 6px; }
+.service-detail > .service-log-row { margin-top: 12px; }
 .service-agent > svg { flex: none; }
 .service-agent > .channel-name { flex: 1; min-width: 0; color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .service-detail > .history { padding: 0 12px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); }

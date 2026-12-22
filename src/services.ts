@@ -18,6 +18,7 @@ import { promisify } from 'node:util'
 import type { Hub } from './hub.ts'
 import { kimakiDirs, type Links } from './links.ts'
 import { MessageUnits } from './message-units.ts'
+import { SERVICE_LOG_LINES, serviceLog } from './service-log.ts'
 
 const exec = promisify(execFile)
 // VOCORUM_SYSTEMCTL swaps systemctl for a stand-in (tests), and journalctl too unless
@@ -359,6 +360,13 @@ export class Services {
   /** What one service takes now: its memory, and its processor time as a share of one core. */
   usage(unit: string) {
     return { memory: this.units.get(unit)?.memory ?? null, cpu: this.cpu.get(unit)?.share ?? null }
+  }
+
+  /** The newest lines of a listed unit's own log. */
+  async log(unit: string) {
+    if (!UNIT.test(unit) || !this.units.has(unit)) throw new HttpError(404, 'Unknown service')
+    const { stdout } = await run('journalctl', ['--user', '-u', unit, '-n', String(SERVICE_LOG_LINES), '-o', 'json', '--output-fields=MESSAGE,PRIORITY', '--no-pager'], { maxBuffer: 32 << 20, timeout: 10_000 })
+    return serviceLog(stdout)
   }
 
   // Looked at when asked, not on the clock: each look reads something of every program of this user.
