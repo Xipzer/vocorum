@@ -3,7 +3,7 @@
 import { expect, test, vi } from 'vitest'
 import { SharedReads } from '../src/shared-reads.ts'
 import { StateCheckpoints } from '../src/state-checkpoints.ts'
-import { pairedDevice, startTestHub } from './helpers.ts'
+import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 
 test('a read joins the build that waits, never the one that runs, and nothing is kept', async () => {
@@ -31,6 +31,16 @@ test('a read joins the build that waits, never the one that runs, and nothing is
   await vi.waitFor(() => expect(builds).toHaveLength(5))
   builds[4]!.resolve(3)
   expect(await after).toBe(3)
+})
+
+test('a build that never ends does not hold back the next one for good', async () => {
+  const reads = new SharedReads<number>(50)
+  let begun = 0
+  const ask = () => reads.read('a', () => (++begun === 1 ? new Promise<number>(() => {}) : Promise.resolve(begun)))
+  void ask()
+  await vi.waitFor(() => expect(begun).toBe(1))
+  expect(await ask()).toBe(2)
+  expect(await ask()).toBe(3)
 })
 
 test('devices at the door share a build although nothing else runs while one is made', async () => {
@@ -121,6 +131,26 @@ test('a device signed out while the build ran gets nothing; the others get their
   expect(reply.status).toBe(401)
   expect(await reply.json()).not.toHaveProperty('channels')
   expect((await kept).device.name).toBe('ipad')
+}))
+
+test('a channel closed to a person while the build ran is in none of the answers, nor are another person\'s things', () => held(async ({ t, phone, release, started }) => {
+  const { device: guest, userId } = await memberDevice(t.hub, 'guest')
+  const channel = (await t.hub.twin.channels.all()).find((c) => c.type === 0)!.id
+  const asked = [guest.json('/client/state'), phone.json('/client/state')]
+  await started
+  asked.push(guest.json('/client/state'), guest.json('/client/state'))
+  await t.hub.store.setOverwrite(channel, { id: userId, type: 1, allow: '0', deny: String(1n << 10n) } as never)
+  t.hub.access.invalidate()
+  release()
+  const [one, owners, ...more] = await Promise.all(asked)
+  for (const state of [one, ...more]) {
+    expect(state.me.id).toBe(userId)
+    expect(state.hub_owner).toBe(false)
+    expect(state.telemetry).toBeUndefined()
+    expect(state.channels.map((c: { id: string }) => c.id)).not.toContain(channel)
+  }
+  expect(owners.hub_owner).toBe(true)
+  expect(owners.channels.map((c: { id: string }) => c.id)).toContain(channel)
 }))
 
 test('a shared state is written out once, however many devices it goes to', () => {
