@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, type Schedule } from './api.ts'
+import { because } from './failure.ts'
 import { store } from './store.ts'
 
 const UNSURE = 'This message may have been sent. Check the chat before you send it again.'
@@ -126,11 +127,11 @@ async function cancel(row: Schedule, target: Target) {
         store.upsertScheduled(receipt ?? { ...row, status: 'dismissed' })
         // Still there: the hub keeps it, so say so on the row that is shown now.
         const kept = receipt && targets.get(receipt)
-        if (kept) kept.error = 'Could not cancel this message.'
+        if (kept) kept.error = 'Not cancelled.'
         return
       }
     }
-    if (attributable()) target.error = error instanceof Error ? error.message : 'Could not cancel this message.'
+    if (attributable()) target.error = because('Not cancelled.', error)
   } finally {
     unwatch()
     stop()
@@ -138,8 +139,8 @@ async function cancel(row: Schedule, target: Target) {
     changed()
     const latest = store.data.scheduled.find(s => s.id === row.id) ?? receipt
     if (viewer() && latest?.kind === 'message' && latest.channel_id === row.channel_id && latest.created_at === row.created_at) {
-      if (latest.status === 'done') store.fail('This message has already been posted.')
-      else if (latest.last_run_at !== row.last_run_at && /^posted\b/.test(latest.last_result ?? '')) store.fail('This occurrence has already been posted.')
+      if (latest.status === 'done') store.fail('Not cancelled: already posted.')
+      else if (latest.last_run_at !== row.last_run_at && /^posted\b/.test(latest.last_result ?? '')) store.fail('Not cancelled: this one was already posted.')
     }
   }
 }
@@ -167,7 +168,7 @@ async function resend(row: Schedule, target: Target, at: number | 'now', look: (
       store.upsertScheduled(now)
       const shown = targets.get(now)
       if (shown) shown.error = 'This message changed. Here is the latest.'
-    } else target.error = error instanceof Error ? error.message : 'Could not send this message.'
+    } else target.error = because('Not sent.', error)
   } finally {
     if (pending.get(row.id) === viewer) pending.delete(row.id)
     changed()
@@ -202,7 +203,7 @@ async function save(id: string, edit: Edit) {
       store.upsertScheduled(now)
       edit.was = now.content
       edit.error = `Changed on another device to: ${now.content}. Save again to keep yours.`
-    } else edit.error = error instanceof Error ? error.message : 'Could not save this message.'
+    } else edit.error = because('Not saved.', error)
   } finally {
     edit.saving = false
     changed()

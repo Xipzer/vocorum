@@ -28,7 +28,7 @@ import { ImageEditor, editable } from './ImageEditor.tsx'
 import { pictureFile } from './image-menu.tsx'
 import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
-import { below, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { below, sessionActions, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, timesSheet } from './remind.ts'
 import { ApiError, api, onAnswered, reportWriting, stopWriting, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
@@ -1688,7 +1688,7 @@ export function Composer({
         ...('cron' in when ? { cron: when.cron, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : { at: when.at }),
         ...deliveryFields(when),
       }
-      const uncertain = () => { store.fail('Could not confirm the schedule. Check Scheduled before trying again.') }
+      const uncertain = () => { store.fail('Could not confirm the schedule.', { action: { label: 'Check Scheduled', run: () => sessionActions.scheduled?.(channelId) } }) }
       let s
       try {
         s = await api.schedule(request)

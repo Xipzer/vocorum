@@ -32,7 +32,7 @@ afterAll(async () => {
 })
 
 const hour = 3600_000
-const posted = 'This message has already been posted.'
+const posted = 'Not cancelled: already posted.'
 async function fixture(theme: string, repeat = false) {
   const p = await browser.newPage({ baseURL: origin, reducedMotion: 'reduce', serviceWorkers: 'block' })
   p.setDefaultTimeout(3000)
