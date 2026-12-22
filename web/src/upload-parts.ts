@@ -1,0 +1,52 @@
+// A file goes to the hub in parts and goes on where it stopped: after a lost line, a reload or a new start of the
+// app. As one request it began at its first byte each time, and on a poor line it never ended (22 Dec: a picture
+// took 17 minutes). The app does the same for a photo of its library (apps/desktop/src-tauri/src/parts.rs).
+import { ApiError, type Attachment } from './api.ts'
+import { native } from './native.ts'
+
+/** The hub's word for it, among its features. */
+export const PARTS = 'upload-parts'
+const SMALLEST = 256 * 1024
+/** A smaller file goes whole. */
+export const PARTS_FROM = SMALLEST
+// The app's web view hands a body to the app whole.
+const LARGEST = native ? 1024 * 1024 : 4 * 1024 * 1024
+/** The smallest part in this time is 3 KB a second. */
+const PART_WAIT = 90_000
+
+/** Larger parts while one takes under a second, smaller when one takes long: little is lost with a line that goes. */
+export const nextPart = (size: number, tookMs: number, largest = LARGEST) => tookMs < 1_000 ? Math.min(size * 2, largest) : tookMs < 8_000 ? size : Math.max(size / 2, SMALLEST)
+
+// The same file under another name is another upload: the hub takes the name when it begins.
+const mark = (text: string) => { let h = 0; for (const c of text) h = (Math.imul(h, 31) + c.codePointAt(0)!) >>> 0; return h.toString(36).padStart(7, '0') }
+/** What the hub knows an upload by: this file of this message box, under this name. */
+export const partsKey = (key: string, name: string) => `${key.replace(/[^A-Za-z0-9:_-]/g, '-').slice(-80)}:${mark(key + name)}`
+
+type Ask = <T>(path: string, init: RequestInit) => Promise<T>
+
+/** `wait`: starts the caller's limit again (api.ts `within`); `ask` ends with it. */
+export async function sendParts(file: Blob, key: string, headers: Record<string, string>, ask: Ask, wait: (ms: number) => void, progress?: (part: number) => void): Promise<Attachment> {
+  wait(PART_WAIT)
+  const begun = await ask<{ id: string; have: number }>('/client/uploads/parts', { method: 'POST', headers: { ...headers, 'x-size': String(file.size), 'x-upload-key': key } })
+  const at = `/client/uploads/parts/${encodeURIComponent(begun.id)}`
+  let have = begun.have, size = SMALLEST
+  // The hub can say that it has less, or more, than it said before (an answer got lost); not without an end.
+  for (let corrected = 0; ;) {
+    if (have) progress?.(Math.min(1, have / file.size))
+    const began = performance.now()
+    try {
+      if (have >= file.size) {
+        wait(PART_WAIT + 30_000) // It makes sure of its disk first.
+        return await ask<Attachment>(`${at}/done`, { method: 'POST' })
+      }
+      wait(PART_WAIT)
+      const part = await file.slice(have, have + size).arrayBuffer()
+      have = (await ask<{ have: number }>(`${at}?at=${have}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: part })).have
+      size = nextPart(size, performance.now() - began)
+    } catch (e) {
+      const said = e instanceof ApiError && e.status === 409 ? (e.body as { have?: unknown } | undefined)?.have : undefined
+      if (typeof said !== 'number' || ++corrected > 20) throw e
+      have = said
+    }
+  }
+}

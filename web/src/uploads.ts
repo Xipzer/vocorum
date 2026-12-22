@@ -15,11 +15,14 @@ import { photoLibrary, THUMB } from './photos.ts'
 import { cameUp, forgetSent, keepPicture, letGo, uploadId, uploadKey } from './sent-files.ts'
 import { store } from './store.ts'
 import { snowflakeTime } from './thread-list.ts'
+import { PARTS, partsKey } from './upload-parts.ts'
 import { loadFiles, moveFiles, onFilesGone, saveFiles, tellFilesGone } from './voiceDraft.ts'
+
+const inParts = (key: string, name: string) => (store.data.state?.features?.includes(PARTS) ? partsKey(key, name) : undefined)
 
 export const draftFiles = createDraftFiles({
   uploaded: () => haptic('soft'),
-  upload: (file, filename, progress, stop) => api.upload(file, filename, undefined, progress, stop),
+  upload: (file, filename, progress, stop, key) => api.upload(file, filename, undefined, progress, stop, inParts(key, filename)),
   fetchBack: async (a, bytes): Promise<Fetched> => {
     try {
       const r = await fetch(`/attachments/${a.id}/${encodeURIComponent(a.filename)}`, { method: bytes ? 'GET' : 'HEAD', credentials: 'same-origin' })
@@ -53,7 +56,7 @@ export const draftFiles = createDraftFiles({
   unreached: outbox.unreached,
   library: async () => {
     const library = await photoLibrary()
-    return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: library.upload }
+    return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: (id, filename, progress, key) => library.upload(id, filename, progress, inParts(key, filename)) }
   },
 })
 

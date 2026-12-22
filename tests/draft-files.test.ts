@@ -478,3 +478,21 @@ test('an edited picture is not put back as it was before the edit when the bytes
   expect(s.files.list('draft:a')[0]!.file!.size).toBe(40)
   expect(s.disk.get('draft:a')![0]!.blob!.size).toBe(40)
 })
+
+test('an edited picture is another upload than the one it was made from, and a try again of it is the same one', async () => {
+  const keys: string[] = []
+  const files = createDraftFiles({
+    upload: async (_file, _name, _progress, _stop, key) => { keys.push(key); throw new Error('no') },
+    fetchBack: async () => undefined,
+    keep: { load: async () => undefined, save: async () => {} },
+  } as Parameters<typeof createDraftFiles>[0])
+  files.add('draft:a', [new File(['abcd'], 'plan.png', { type: 'text/plain', lastModified: 1 })])
+  const { key } = files.list('draft:a')[0]!
+  await expect.poll(() => files.list('draft:a')[0]!.error).toBeTruthy()
+  files.retry('draft:a', key)
+  await expect.poll(() => keys.length).toBe(2)
+  // The same name and the same size.
+  files.replaceFile('draft:a', key, new File(['efgh'], 'plan.png', { type: 'text/plain', lastModified: 2 }))
+  expect(keys[1]).toBe(keys[0])
+  expect(keys[2]).not.toBe(keys[0])
+})

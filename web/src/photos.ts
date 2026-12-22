@@ -36,8 +36,9 @@ export type PhotoLibrary = {
   /** A photo at a size to edit (up to 4096 on its long side), as a file the page holds: only in
    *  an app that lists `photos-edit`. */
   edit?: (id: string, name: string) => Promise<File>
-  /** Sends the original to the hub. `progress`: the part sent so far, 0 to 1. */
-  upload(id: string, filename: string, progress?: (part: number) => void): PhotoUpload
+  /** Sends the original to the hub. `progress`: the part sent so far, 0 to 1. `parts`: as in api.ts `upload`; an app
+   *  that cannot go on with one sends it whole. */
+  upload(id: string, filename: string, progress?: (part: number) => void, parts?: string): PhotoUpload
   /** iOS's own picker, any number; resolves when it closes with what was chosen (none if
    *  cancelled), nothing read yet. Absent in an app without it: then the file input. */
   pick?: () => Promise<Photo[]>
@@ -121,7 +122,7 @@ function library(features?: string[]): PhotoLibrary {
         return new File([await r.blob()], name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: Date.now() })
       },
     }),
-    upload(id, filename, progress) {
+    upload(id, filename, progress, parts) {
       const token = `${Date.now().toString(36)}-${++uploads}-${Math.random().toString(36).slice(2)}`
       let stopped = false
       const end = () => void invoke(COMMANDS.cancel, { token }).catch(() => {})
@@ -137,7 +138,7 @@ function library(features?: string[]): PhotoLibrary {
           progress?.(part)
         }
         if (stopped) throw new Error(CANCELLED)
-        return invoke<Attachment>(COMMANDS.upload, { id, filename, token, progress: channel })
+        return invoke<Attachment>(COMMANDS.upload, { id, filename, token, progress: channel, ...(parts && { parts }) })
       }).catch((e: unknown) => { throw stopped ? new Error(CANCELLED) : uploadFailure(e) })
       return {
         done,

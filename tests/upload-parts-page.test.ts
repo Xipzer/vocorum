@@ -1,0 +1,82 @@
+// A file sent in parts goes on where the hub has it, whatever cut it (upload-parts.ts), against the hub's rules for
+// it: a part is taken only where the last one ended, and the same key gives the same upload.
+import { expect, test } from 'vitest'
+import { ApiError } from '../web/src/api.ts'
+import { nextPart, partsKey, sendParts } from '../web/src/upload-parts.ts'
+
+const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 31) % 251)
+
+function hub() {
+  const kept = new Map<string, number[]>(), asked: string[] = []
+  let trouble: ((method: string, path: string, part: Uint8Array) => 'lost' | 'answer lost' | undefined) = () => undefined
+  const ask = async <T>(path: string, init: RequestInit): Promise<T> => {
+    const key = path.split('/')[4]?.split('?')[0] ?? '', body = new Uint8Array((init.body as ArrayBuffer | undefined) ?? new ArrayBuffer(0))
+    const how = trouble(init.method!, path, body)
+    asked.push(`${init.method} ${path.replace('/client/uploads/parts', '')}`)
+    if (how === 'lost') throw new ApiError(0, 'away')
+    const answer = (() => {
+      if (path.endsWith('/parts')) {
+        const id = (init.headers as Record<string, string>)['x-upload-key']!
+        if (!kept.has(id)) kept.set(id, [])
+        return { id, have: kept.get(id)!.length }
+      }
+      const has = kept.get(decodeURIComponent(key))!
+      if (path.endsWith('/done')) return { id: '1', size: has.length }
+      if (Number(new URL(path, 'http://h').searchParams.get('at')) !== has.length) throw new ApiError(409, 'not there', undefined, { have: has.length })
+      for (const b of body) has.push(b)
+      return { have: has.length }
+    })()
+    if (how === 'answer lost') throw new ApiError(0, 'away')
+    return answer as T
+  }
+  return { ask, kept, asked, on: (t: typeof trouble) => { trouble = t } }
+}
+const send = (h: ReturnType<typeof hub>, file: Blob, key = 'file-1', progress?: (p: number) => void) => sendParts(file, key, { 'content-type': 'image/png' }, h.ask, () => {}, progress)
+
+test('a cut upload goes on where it stopped, and arrives whole', async () => {
+  const h = hub(), file = new Blob([bytes(3_000_000)])
+  let parts = 0
+  h.on((method) => (method === 'PUT' && ++parts === 3 ? 'lost' : undefined))
+  await expect(send(h, file)).rejects.toMatchObject({ status: 0 })
+  const had = h.kept.get('file-1')!.length
+  expect(had).toBeGreaterThan(0)
+  h.asked.length = 0
+  const seen: number[] = []
+  expect(await send(h, file, 'file-1', (p) => seen.push(p))).toMatchObject({ size: 3_000_000 })
+  expect(h.asked[1]).toContain(`?at=${had}`)
+  expect(seen[0]).toBeCloseTo(had / 3_000_000)
+  expect(seen.at(-1)).toBe(1)
+  expect(Uint8Array.from(h.kept.get('file-1')!)).toEqual(bytes(3_000_000))
+})
+
+test('a part whose answer was lost is not written twice', async () => {
+  const h = hub(), file = new Blob([bytes(1_000_000)])
+  let first = true
+  // The hub is further than the page was told when it began.
+  const ask: typeof h.ask = async (path, init) => {
+    const said = await h.ask<{ have: number }>(path, init)
+    if (init.method === 'PUT' && first) { first = false; return { have: 0 } as never }
+    return said as never
+  }
+  await sendParts(file, 'file-2', {}, ask, () => {})
+  expect(Uint8Array.from(h.kept.get('file-2')!)).toEqual(bytes(1_000_000))
+})
+
+test('a hub that never agrees where it is ends the upload', async () => {
+  let asked = 0
+  const ask = async (path: string) => { asked++; if (path.endsWith('/parts')) return { id: 'x', have: 0 } as never; throw new ApiError(409, 'no', undefined, { have: 0 }) }
+  await expect(sendParts(new Blob([bytes(500_000)]), 'file-3', {}, ask, () => {})).rejects.toMatchObject({ status: 409 })
+  expect(asked).toBeLessThan(30)
+})
+
+test('parts grow on a fast line and shrink on a slow one', () => {
+  expect([nextPart(262_144, 100, 1_048_576), nextPart(1_048_576, 100, 1_048_576), nextPart(524_288, 3_000), nextPart(524_288, 20_000), nextPart(262_144, 60_000)]).toEqual([524_288, 1_048_576, 524_288, 262_144, 262_144])
+})
+
+test('the key is one the hub takes, its own for each file and name', () => {
+  const long = `${'Bild från semestern '.repeat(20)}-0.123456789`
+  const keys = [partsKey(long, 'a.png'), partsKey(long, 'b.png'), partsKey(`${long}1`, 'a.png'), partsKey('x', '')]
+  for (const key of keys) expect(key).toMatch(/^[A-Za-z0-9:_-]{8,100}$/)
+  expect(new Set(keys).size).toBe(4)
+  expect(partsKey(long, 'a.png')).toBe(keys[0])
+})

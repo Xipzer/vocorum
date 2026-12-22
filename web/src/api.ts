@@ -14,6 +14,7 @@ import { StateReader } from './state-reader.ts'
 import { eventSequence } from './event-sequence.ts'
 import { whole } from './unreadable-file.ts'
 import { WritingOut } from './writing.ts'
+import { PARTS_FROM, sendParts } from './upload-parts.ts'
 
 // pending: on the hub (imported from Discord) but no device paired yet.
 export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; pending?: boolean; /** Pending, and brought from Discord by a mirror: their presence is not known here. */ discord?: boolean }
@@ -569,13 +570,15 @@ export const api = {
     return repeated<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }, was === undefined ? {} : { late: () => ({ if_name: [was, ...(named.get(channelId) ?? [])] }) })
   },
   /** `progress`: told the part sent so far, 0 to 1, as it goes. `stop`: ends it early. One that has stopped moving
-   *  ends by itself, as a hub not reached: never two uploads of one file at once. */
-  upload: (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, stop?: AbortController) => within(unseen(file.size), async (signal, wait) => {
+   *  ends by itself, as a hub not reached: never two uploads of one file at once. `parts`: the name this upload goes
+   *  on under where it stopped (upload-parts.ts), for a hub that can. */
+  upload: (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, stop?: AbortController, parts?: string) => within(unseen(file.size), async (signal, wait) => {
     await whole(file, voice ? 'voice note' : 'file')
     const moved = (part: number) => { wait(movedWait(part)); progress?.(part) }
     // Any size: the file is the body, which the hub writes straight to disk. The Mac app's web
     // view drops a Blob body as it drops a form (see call), so the app sends the bytes.
     const headers = { 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(filename) }
+    if (!voice && parts && file.size > PARTS_FROM) return sendParts(file, parts, headers, (path, init) => call(path, { ...init, signal }), wait, progress)
     // The app's web view hands a body to the app whole, so there a big file goes in pieces, which
     // the app passes to the hub as one request as they arrive: a video of any size never sits in
     // memory, on a phone least of all. A piece that fails ends the upload; the hub keeps nothing.

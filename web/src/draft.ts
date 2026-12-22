@@ -140,7 +140,7 @@ export type DraftFile = { key: string; file?: File; library?: LibraryItem; name:
 export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; attachment?: Attachment; library?: LibraryItem }
 /** The photo library as the draft needs it (photos.ts): a thumbnail's address, which ids are
  *  still there, and the upload of one, with a way to stop it. */
-export type DraftLibrary = { thumb: (id: string) => string; still: (ids: string[]) => Promise<string[]>; upload: (id: string, filename: string, progress: (part: number) => void) => { done: Promise<Attachment>; cancel: () => void } }
+export type DraftLibrary = { thumb: (id: string) => string; still: (ids: string[]) => Promise<string[]>; upload: (id: string, filename: string, progress: (part: number) => void, key: string) => { done: Promise<Attachment>; cancel: () => void } }
 /** `mine`: whether this page has had that file in the draft. One it never had is another window's, and stays. */
 export type FileKeep = {
   load: (draft: string) => Promise<KeptFile[] | undefined>
@@ -169,7 +169,7 @@ const bytesOf = (files: KeptFile[]) => files.reduce((sum, k) => sum + (k.blob?.s
 
 export function createDraftFiles(deps: {
   /** `progress`: told the part sent so far, 0 to 1. `stop`: ends it. */
-  upload: (file: Blob, filename: string, progress: (part: number) => void, stop: AbortController) => Promise<Attachment>
+  upload: (file: Blob, filename: string, progress: (part: number) => void, stop: AbortController, key: string) => Promise<Attachment>
   /** `bytes`: the file itself is wanted; otherwise only whether the hub still has it. */
   fetchBack: (a: Attachment, bytes: boolean) => Promise<Fetched>
   keep: FileKeep
@@ -325,7 +325,7 @@ export function createDraftFiles(deps: {
       if (foreign(draft)) throw new Error('The active account changed.')
       if (!library) throw new Error('The photo library is not available.')
       if (stopped) throw new Error('cancelled')
-      const up = library.upload(item.id, filename, sent)
+      const up = library.upload(item.id, filename, sent, key)
       stop = up.cancel
       return up.done
     })()
@@ -342,7 +342,8 @@ export function createDraftFiles(deps: {
     const sent = reporter(draft, key, () => jobs.get(key) === job)
     const stop = new AbortController()
     if (!u.library) stops.set(key, () => stop.abort())
-    const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : deps.upload(copies.get(key) ?? u.file!, uploadName(u), sent, stop)).then(
+    // An edited picture keeps its key: with the time of its bytes, one never goes on where another stopped.
+    const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : deps.upload(copies.get(key) ?? u.file!, uploadName(u), sent, stop, `${key}:${u.file!.lastModified}`)).then(
       (attachment) => {
         release?.()
         if (jobs.get(key) !== job) return null
