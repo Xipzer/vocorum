@@ -2160,7 +2160,13 @@ function OnlineHere({ channel }: { channel: Channel }) {
 
 // Only crossing the empty/occupied edge moves the dots and words. Their contents
 // (including the clock) and the controls beside them can change independently.
-function useActivityMotion(active: boolean) {
+// A run that ends draws its dots into a tick, or a cross, where they stood. How it ended can come a
+// moment after the end itself: the dots wait END_MS for it, their words already gone.
+const END_MS = 500, END_SHOWN_MS = 1100
+const END = { done: 'M3.5 7.5 7.3 11.2 14.5 3', failed: 'M4.5 2.5 13.5 11.5M13.5 2.5 4.5 11.5' }
+type RunEnd = keyof typeof END | 'asks' | undefined
+function useActivityMotion(active: boolean, end: RunEnd) {
+  const ending = useRef<((end: RunEnd) => void) | null>(null)
   const slot = useRef<HTMLDivElement>(null)
   const parts = useRef<Element[]>([])
   // Refresh the pair even when just the indicator changes (typing to work).
@@ -2182,6 +2188,26 @@ function useActivityMotion(active: boolean) {
       tail.append(...pair.map(part => part.cloneNode(true)))
       root.append(tail)
     }
+    const dots = tail?.querySelector('.working-dots')
+    if (tail && dots && end !== 'asks' && !document.hidden) {
+      const { ms, ease: easing } = motionAt(root, '--fast', '--ease-out'), runs: Animation[] = []
+      const leave = (delay = 0) => {
+        const out = tail.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, delay, easing, fill: 'forwards' })
+        out.onfinish = () => tail.remove()
+        runs.push(out)
+      }
+      runs.push(tail.lastElementChild!.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing, fill: 'forwards' }))
+      const late = window.setTimeout(() => ending.current?.(undefined), END_MS)
+      ending.current = (how) => {
+        clearTimeout(late)
+        ending.current = null
+        if (!how || how === 'asks') return leave()
+        dots.outerHTML = `<svg class="run-end ${how}" viewBox="0 0 18 14"><path pathLength="1" d="${END[how]}"/></svg>`
+        leave(END_SHOWN_MS)
+      }
+      if (end) ending.current(end)
+      return () => { clearTimeout(late); ending.current = null; runs.forEach(a => a.cancel()); tail.remove() }
+    }
     // Both parts rise through the same edge, despite their different heights.
     // Keep the moving pixels and their hit area above the box.
     const edge = root.getBoundingClientRect().bottom
@@ -2194,6 +2220,7 @@ function useActivityMotion(active: boolean) {
     if (tail) animations[0]!.onfinish = animations[0]!.oncancel = () => tail.remove()
     return () => { animations.forEach(a => a.cancel()); tail?.remove() }
   }, [active])
+  useLayoutEffect(() => { if (!active && end) ending.current?.(end) }, [active, end])
   return { slot, words }
 }
 
@@ -2219,7 +2246,8 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
   // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
   const jobs = useJobs(channelId)
   const some = work.busy || work.typing.length > 0
-  const { slot, words } = useActivityMotion(some)
+  const state = useStore((d) => d.sessions[channelId]?.state)
+  const { slot, words } = useActivityMotion(some, state === 'waiting' ? 'asks' : state === 'done' || state === 'failed' ? state : undefined)
   const are = (names: string[]) => (names.length > 1 ? 'are' : 'is')
   // Beside an agent at work a person who types has a part of his own: both go on at once.
   const typing = work.typing.length > 3 ? 'Several people are typing' : <><strong>{together(work.typing)}</strong> {are(work.typing)} typing</>

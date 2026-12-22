@@ -15,3 +15,25 @@
   from, to { opacity: 0; }
   22% { opacity: 1; }
 }
+/* What a run's dots become as it ends (Chat.tsx, useActivityMotion): as wide as they were, so nothing
+   beside them moves. */
+.run-end {
+  width: 21px;
+  height: 14px;
+  margin: -3px 0;
+  flex: none;
+  fill: none;
+  stroke: var(--ok);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.run-end.failed { stroke: var(--danger-text); }
+.run-end path {
+  stroke-dasharray: 1;
+  animation: run-end var(--draw) ease-out both;
+}
+@keyframes run-end {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}

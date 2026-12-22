@@ -112,3 +112,74 @@ test.skipIf(!behaviour)('a new step comes up once; steps that come together, and
     expect(await seen(p)).toHaveLength(before)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a run that ends draws its dots into a tick or a cross; one that asks, and a person who stops typing, just leave', async () => {
+  const p = await f.page('desktop')
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    const id = f.demo.website.id
+    let seq = 0, emit!: (t: string, d: object) => void
+    await p.routeWebSocket('**/client/events', (ws) => {
+      emit = (t, d) => ws.send(JSON.stringify({ t, s: seq++, d }))
+      emit('HELLO', {})
+    })
+    await f.go(p, `#/c/${id}`)
+    const slot = p.locator('.footer .status-line'), tail = slot.locator('.activity-out'), mark = slot.locator('.run-end')
+    await slot.waitFor({ state: 'attached' })
+    // Every mark drawn from here on.
+    await p.evaluate(() => {
+      const marks: string[] = []
+      Object.assign(window, { marks })
+      new MutationObserver((records) => { for (const r of records) for (const n of r.addedNodes) if (n instanceof SVGElement && n.classList.contains('run-end')) marks.push(n.classList[1]!) }).observe(document.body, { childList: true, subtree: true })
+    })
+    const marks = () => p.evaluate(() => (window as unknown as { marks: string[] }).marks)
+    const say = (working: boolean, state: string) => emit('SESSION_STATE', { id, state, activity: { source: 'agent', working, workers: false } })
+    const run = async () => { say(true, 'busy'); await slot.locator('.working-for').waitFor() }
+    const gone = () => tail.waitFor({ state: 'detached' })
+
+    await run()
+    const dots = (await slot.locator('.working-dots').boundingBox())!
+    say(false, 'done')
+    await mark.waitFor()
+    const box = (await mark.boundingBox())!
+    expect(Math.abs(box.x + box.width / 2 - dots.x - dots.width / 2)).toBeLessThan(1)
+    expect(Math.abs(box.y + box.height / 2 - dots.y - dots.height / 2)).toBeLessThan(1)
+    await gone()
+    // How it ended comes after the end.
+    await run()
+    say(false, 'busy')
+    await tail.waitFor({ state: 'attached' })
+    say(false, 'failed')
+    await mark.waitFor()
+    // The next run does not wait for the mark.
+    await run()
+    expect(await tail.count()).toBe(0)
+    expect(await marks()).toEqual(['done', 'failed'])
+    say(false, 'waiting')
+    await slot.locator('.footer-line:not([inert])').waitFor({ state: 'detached' })
+    await gone()
+    // Stopped, and never said how.
+    await run()
+    say(false, 'idle')
+    await slot.locator('.footer-line:not([inert])').waitFor({ state: 'detached' })
+    await gone()
+    say(false, 'done')
+    emit('TYPING_START', { channel_id: id, user_id: f.owner, expires_in_ms: 800 })
+    await slot.getByText(/is typing/).first().waitFor()
+    await slot.locator('.footer-line:not([inert])').waitFor({ state: 'detached' })
+    await gone()
+    expect(await marks()).toEqual(['done', 'failed'])
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a run that ends with its footer is ticked, as the hub tells it', async () => {
+  const thread = await talk('Ending')
+  await thread.send('-# ┣ read _docs/release.md_')
+  await thread.sendTyping()
+  const p = await look(`#/c/${thread.id}`)
+  try {
+    await p.locator('.footer .working-dots').waitFor()
+    await thread.send('Done. Every link opens.\n-# *kimaki ⋅ main ⋅ 1m 12s ⋅ 9% ⋅ claude-opus-5-5*')
+    await p.locator('.run-end.done').waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
