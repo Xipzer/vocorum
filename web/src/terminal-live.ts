@@ -19,7 +19,11 @@ export const terminalUrl = (machine: string) => `/client/machines/${encodeURICom
 /** `ended`: why, once it has; its screen stays to be read until he closes it. `ctrl`: the next key is held with Ctrl.
  * `away`: its stream broke, and the app is on its way back to it. */
 export type Shell = { machine: string; startedAt: number; ended: string | null; ctrl: boolean; away: boolean }
-type Inner = { ws: WebSocket; host: HTMLDivElement; screen: Screen | null; loading: boolean; early: Uint8Array[]; typedAt: number; release: () => void }
+type Inner = { ws: WebSocket; host: HTMLDivElement; screen: Screen | null; loading: boolean; early: Uint8Array[]; typedAt: number; release: () => void
+  /** It draws what the shell showed before: a program's questions in it had their answer then. `live`: all of it came. */
+  again: boolean; live: boolean
+  /** When it last got its shell back, for one whose stream breaks at once. */
+  backAt: number }
 
 const OPEN = 'open-shells'
 let shells: readonly Shell[] = []
@@ -27,11 +31,20 @@ const inner = new Map<string, Inner>()
 const listeners = new Set<() => void>()
 const set = (next: readonly Shell[]) => {
   shells = next
-  // Which machines have one, for the app's next start: only then does it ask.
-  const open = next.filter((s) => !s.ended).map((s) => s.machine)
-  try { if (open.length) localStorage.setItem(OPEN, JSON.stringify(open)); else localStorage.removeItem(OPEN) } catch { /* It is not found again after a reload. */ }
   document.documentElement.toggleAttribute('data-shell', next.some((s) => !s.ended))
   for (const heard of listeners) heard()
+}
+// Which machines have one, for the app's next start: only then does it ask. Shared by all windows, so each says only
+// what became of its own.
+function remembered(): string[] {
+  try {
+    const had: unknown = JSON.parse(localStorage.getItem(OPEN) ?? '[]')
+    return Array.isArray(had) ? had.filter((m): m is string => typeof m === 'string') : []
+  } catch { return [] }
+}
+function remember(machine: string, open: boolean) {
+  const next = [...remembered().filter((m) => m !== machine), ...(open ? [machine] : [])]
+  try { if (next.length) localStorage.setItem(OPEN, JSON.stringify(next)); else localStorage.removeItem(OPEN) } catch { /* It is not found again after a reload. */ }
 }
 const change = (machine: string, to: Partial<Shell>) => set(shells.map((s) => (s.machine === machine ? { ...s, ...to } : s)))
 const listen = (heard: () => void) => { listeners.add(heard); return () => void listeners.delete(heard) }
@@ -55,6 +68,7 @@ export function shellLeft(s: Shell): string {
 
 function drop(machine: string) {
   const it = inner.get(machine)
+  if (it && live(machine, it)) remember(machine, false)
   inner.delete(machine)
   set(shells.filter((s) => s.machine !== machine))
   if (!it) return
@@ -69,7 +83,7 @@ function drop(machine: string) {
 const out = new TextEncoder()
 function typed(machine: string, data: string) {
   const it = inner.get(machine), shell = shells.find((s) => s.machine === machine)
-  if (!it || !shell || shell.ended) return
+  if (!it || !shell || shell.ended || it.again) return
   let send = data
   if (shell.ctrl && (data.length === 1 || data.startsWith('\x1b[1;5'))) {
     const code = data.length === 1 ? data.toUpperCase().charCodeAt(0) : 0
@@ -79,7 +93,6 @@ function typed(machine: string, data: string) {
   it.typedAt = performance.now()
   if (it.ws.readyState === 1) it.ws.send(out.encode(send))
 }
-
 
 /** Asks for his passkey, then opens a shell there. */
 export async function openShell(machine: string) {
@@ -97,40 +110,48 @@ function connect({ session, token }: Stream) {
   return ws
 }
 
-function add(machine: string, session: string, token: string, openFor: number) {
+function add(machine: string, session: string, token: string, openFor: number, again = false) {
   const ws = connect({ session, token })
   const host = document.createElement('div')
   host.className = 'tm-host'
   const now = performance.now()
   // Bytes that arrive before the screen has loaded (the shell's first prompt) wait for it.
-  const it: Inner = { ws, host, screen: null, loading: false, early: [], typedAt: now, release: hold('shell') }
+  const it: Inner = { ws, host, screen: null, loading: false, early: [], typedAt: now, release: hold('shell'), again, live: false, backAt: 0 }
   inner.set(machine, it)
   set([...shells.filter((s) => s.machine !== machine), { machine, startedAt: now - openFor, ended: null, ctrl: false, away: false }])
+  remember(machine, true)
   follow(machine, it)
 }
 
 const live = (machine: string, it: Inner) => inner.get(machine) === it && !shells.find((s) => s.machine === machine)?.ended
-function over(machine: string, it: Inner, why: string) {
+function over(machine: string, it: Inner, why: string, moved = false) {
   if (!live(machine, it)) return
+  if (!moved) remember(machine, false)
   it.release()
   change(machine, { ended: why, ctrl: false, away: false })
   if (location.hash !== '#/x/terminal') store.notice(`The shell on ${machineName(machine)} ended. ${why}.`)
 }
 
-function follow(machine: string, it: Inner, back = false) {
+function tellSize(it: Inner) {
+  const size = it.screen?.size()
+  if (!size || it.ws.readyState !== 1) return
+  const resize = (to: { cols: number; rows: number }) => it.ws.send(JSON.stringify({ t: 'resize', ...to }))
+  // Another size and its own again: a full-screen program (an editor, top) draws itself anew.
+  if (it.again) resize({ ...size, rows: Math.max(2, size.rows - 1) })
+  resize(size)
+}
+
+// All that was before is on the screen: from here on he, and the terminal for him, answer again.
+const drawn = (it: Inner) => { if (it.again && it.live) it.screen?.write('', () => { it.again = false }) }
+
+function follow(machine: string, it: Inner) {
   const { ws } = it
-  const resize = (size: { cols: number; rows: number }) => ws.send(JSON.stringify({ t: 'resize', ...size }))
-  ws.onopen = () => {
-    const size = it.screen?.size()
-    if (!size) return
-    // Another size and its own again: a full-screen program (an editor, top) draws itself anew.
-    if (back) resize({ ...size, rows: Math.max(2, size.rows - 1) })
-    resize(size)
-  }
+  ws.onopen = () => tellSize(it)
   ws.onmessage = (e) => {
     if (typeof e.data === 'string') {
-      const frame = JSON.parse(e.data) as { t?: string; reason?: string }
-      if (frame.t === 'end') over(machine, it, frame.reason ?? 'It ended')
+      const frame = JSON.parse(e.data) as { t?: string; reason?: string; moved?: boolean }
+      if (frame.t === 'live') { it.live = true; drawn(it) }
+      if (frame.t === 'end') over(machine, it, frame.reason ?? 'It ended', frame.moved)
       return
     }
     const bytes = new Uint8Array(e.data as ArrayBuffer)
@@ -148,15 +169,21 @@ async function comeBack(machine: string, it: Inner) {
   if (!live(machine, it)) return
   change(machine, { away: true, ctrl: false })
   const from = Date.now()
+  // A stream that breaks as soon as it is there is not asked for without a pause.
+  if (performance.now() - it.backAt < 5000) {
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    if (!live(machine, it)) return
+  }
   for (let wait = 500; ; wait = Math.min(wait * 2, 5000)) {
     try {
       const stream = await askBack(machine)
       if (!live(machine, it)) return
       it.ws = connect(stream)
+      ;[it.backAt, it.again, it.live] = [performance.now(), true, false]
       // The hub sends what the shell showed last: the screen is drawn from that.
       it.early = []
       it.screen?.clear()
-      follow(machine, it, true)
+      follow(machine, it)
       return change(machine, { away: false })
     } catch (e) {
       // An answer from the hub is final; no answer, or a hub on its way up, is not.
@@ -170,20 +197,16 @@ async function comeBack(machine: string, it: Inner) {
 
 /** At the app's start: the shells it had, when they still wait for it. One that is open in another window stays there. */
 export async function findShells() {
-  let had: unknown
-  try { had = JSON.parse(localStorage.getItem(OPEN) ?? '[]') } catch { return }
-  if (!Array.isArray(had) || shells.length) return
-  const elsewhere: string[] = []
-  for (const machine of had.filter((m): m is string => typeof m === 'string')) {
+  if (shells.length) return
+  for (const machine of remembered()) {
     try {
       const status = await call<{ session: { left?: boolean } | null }>(terminalUrl(machine))
-      if (status.session && !status.session.left) elsewhere.push(machine)
+      if (!status.session) remember(machine, false)
       if (!status.session?.left || inner.has(machine)) continue
       const { session, token, open_ms } = await askBack(machine)
-      add(machine, session, token, open_ms)
+      add(machine, session, token, open_ms, true)
     } catch { /* It is over, or the hub is away: nothing is said about a shell he may have left on purpose. */ }
   }
-  if (!shells.length && !elsewhere.length) set(shells)
 }
 
 /** End: the shell and its screen go at once. */
@@ -208,9 +231,9 @@ export function showShell(machine: string, el: HTMLElement, focus: boolean): () 
         onInput: (data) => typed(machine, data),
         onResize: (cols, rows) => { if (it.ws.readyState === 1) it.ws.send(JSON.stringify({ t: 'resize', cols, rows })) },
       })
-      const size = it.screen.size()
-      if (it.ws.readyState === 1) it.ws.send(JSON.stringify({ t: 'resize', ...size }))
+      tellSize(it)
       for (const chunk of it.early.splice(0)) it.screen.write(chunk)
+      drawn(it)
       if (focus) it.screen.focus()
     })
   }

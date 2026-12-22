@@ -361,6 +361,71 @@ test.skipIf(!ready)('a reload, a lost network and a closed app find the shell ag
   await card(page, /desk/i).filter({ hasText: 'Ready' }).waitFor()
 }, 60_000)
 
+test.skipIf(!ready)('what the shell showed is drawn again, and what a program asked the terminal then is not answered again', async () => {
+  await go(page, '#/x/terminal')
+  await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()
+  const screen = at(page).locator('.xterm-rows')
+  await screen.filter({ hasText: '$' }).waitFor()
+  // A program asks the terminal what it is, as editors and shells do: it is told once.
+  const show = (text: string) => {
+    const frame = Buffer.concat([Buffer.alloc(4), Buffer.from(text)])
+    frame.writeUInt32BE([...typed.keys()].at(-1)!, 0)
+    relay!.send(frame)
+  }
+  await page.keyboard.type('vi')
+  await expect.poll(said).toBe('vi')
+  show('\x1b[c')
+  await expect.poll(said).toMatch(/^vi\x1b\[\?[\d;]+c$/)
+  const once = said()
+  await page.reload()
+  await screen.filter({ hasText: 'vi' }).waitFor()
+  await at(page).locator('.tm-screen').click()
+  await page.keyboard.type('x')
+  await expect.poll(said).toBe(`${once}x`)
+  // Without a reload too.
+  for (const s of (hub.terminal as unknown as { sessions: Map<string, { client: { terminate(): void } | null }> }).sessions.values()) s.client?.terminate()
+  await expect.poll(async () => { await page.keyboard.type('y'); return said().includes('y') }, { timeout: 15_000 }).toBe(true)
+  expect(said().replace(/y+$/, '')).toBe(`${once}x`)
+  await at(page).getByRole('button', { name: /^End the shell/ }).first().click()
+  await card(page, /desk/i).filter({ hasText: 'Ready' }).waitFor()
+}, 60_000)
+
+test.skipIf(!ready)('two windows never take a shell from each other in turns', async () => {
+  await go(page, '#/x/terminal')
+  await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()
+  await at(page).locator('.xterm-rows').filter({ hasText: '$' }).waitFor()
+  await page.keyboard.type('vi')
+  await expect.poll(said).toBe('vi')
+  const sessions = (hub.terminal as unknown as { sessions: Map<string, { client: { terminate(): void } | null }> }).sessions
+  const cut = () => { for (const s of sessions.values()) s.client?.terminate() }
+  // This window loses its network just as another one starts: that one has the shell now, and keeps it.
+  const second = await page.context().newPage()
+  await second.goto(`${origin}/#/x/terminal`)
+  await card(second, /desk/i).filter({ hasText: /Open on/ }).waitFor()
+  await page.route('**/terminal/back', (route) => route.abort())
+  cut()
+  await expect.poll(() => at(page).locator('.tm-left').first().innerText()).toBe('Reconnecting')
+  await second.reload()
+  await at(second).locator('.xterm-rows').filter({ hasText: 'vi' }).waitFor()
+  await page.unroute('**/terminal/back')
+  await page.waitForTimeout(8000)
+  const backs = async () => Number((await hub.store.db.execute("SELECT COUNT(*) AS n FROM terminal_audit WHERE text = 'back'")).rows[0]!['n'])
+  const before = await backs()
+  await page.waitForTimeout(2000)
+  expect(await backs()).toBe(before)
+  expect(before).toBeLessThan(10)
+  const [mine, others] = [await at(page).innerText(), await at(second).innerText()]
+  expect([mine, others].filter((w) => w.includes('It goes on in another window'))).toHaveLength(1)
+  // The window that has it finds it again after a reload.
+  const holder = mine.includes('It goes on in another window') ? second : page
+  await holder.reload()
+  await at(holder).locator('.xterm-rows').filter({ hasText: 'vi' }).waitFor()
+  await at(holder).getByRole('button', { name: /^End the shell/ }).first().click()
+  await second.close()
+  await page.reload()
+  await card(page, /desk/i).filter({ hasText: 'Ready' }).waitFor()
+}, 60_000)
+
 test.skipIf(!ready)('a shell that ends by itself says why wherever he is, and its screen stays to be read', async () => {
   await go(page, '#/x/terminal')
   await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()

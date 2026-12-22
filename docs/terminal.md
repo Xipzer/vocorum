@@ -78,7 +78,7 @@ features it has.
 | `POST /client/machines/:m/terminal/confirm {action: "switch"\|"open"}` | step-up options (passkey, or app key with `challenge`) |
 | `PUT /client/machines/:m/terminal {on, ...confirm}` | turning on needs the confirm (`terminal-switch:<m>`); off needs none |
 | `POST /client/machines/:m/terminal/open {...confirm, cols, rows}` | `{session, token}`; purpose `terminal:<m>`; ends a session already open there |
-| WebSocket `/client/terminal?session=&token=` | the stream: binary = bytes; text `{t: "resize", cols, rows}` from the app; `{t: "end", reason}` from the hub |
+| WebSocket `/client/terminal?session=&token=` | the stream: binary = bytes; text `{t: "resize", cols, rows}` from the app; from the hub `{t: "live"}` after what the shell showed before (the app answers no program's question from there), and `{t: "end", reason}`, with `moved` when another window has it now |
 | `POST /client/machines/:m/terminal/back` | `{session, token, open_ms}` for the device that opened it, while it waits; 404 when there is none. `session.left` in the state says there is |
 | `POST /client/machines/:m/terminal/close` | ends the open session |
 | `GET /client/machines/:m/terminal/history` | `{entries: [{session, kind: "open"\|"command"\|"close", text, device, at}]}`, newest first |

@@ -15,7 +15,8 @@
 //   both        TERMINAL_END {session, code?, error?}
 //   both        bytes as binary frames: 4 bytes session number (uint32 big-endian), then the bytes
 // The app's stream is a WebSocket, /client/terminal?session=&token=: binary frames are the bytes,
-// text frames {t: "resize", cols, rows} and {t: "end"} from the app, and {t: "end", reason} from the hub.
+// text frames {t: "resize", cols, rows} and {t: "end"} from the app, and from the hub {t: "live"} after what the shell
+// showed before, and {t: "end", reason}; `moved` when the shell goes on in another window.
 
 import crypto from 'node:crypto'
 import type http from 'node:http'
@@ -353,9 +354,13 @@ export class Terminal {
     const old = s.client
     s.client = null
     s.leftAt ??= performance.now()
-    old?.terminate()
+    // Another window of the same browser may still have it: told so, that one lets go and does not take it back.
+    if (old) {
+      if (old.readyState === old.OPEN) old.send(JSON.stringify({ t: 'end', moved: true, reason: 'It goes on in another window' }))
+      old.close(4001, 'moved')
+      setTimeout(() => old.terminate(), 1000).unref()
+    }
     s.token = crypto.randomBytes(24).toString('base64url')
-    await this.audit(s, 'open', 'back')
     return { session: s.id, token: s.token, open_ms: Math.round(performance.now() - s.openedTick) }
   }
 
@@ -384,14 +389,17 @@ export class Terminal {
       const token = params.get('token') ?? ''
       if (!s || !s.token || s.deviceId !== device.id || token.length !== s.token.length || !crypto.timingSafeEqual(Buffer.from(token), Buffer.from(s.token))) throw new HttpError(403, 'Unknown session')
       s.token = null
-      s.leftAt = null
       this.server.handleUpgrade(req, socket, head, (ws) => {
+        if (s.leftAt !== null) void this.audit(s, 'open', 'back').catch(() => {})
+        s.leftAt = null
         s.client = ws
         ws.on('error', () => ws.terminate())
         keepPulse(ws)
-        for (const bytes of s.shown) ws.send(bytes, { binary: true })
+        if (s.shown.length) ws.send(Buffer.concat(s.shown), { binary: true })
+        // From here on it is the shell itself: what a program asks the terminal is answered again.
+        ws.send(JSON.stringify({ t: 'live' }))
         ws.on('message', (raw, binary) => {
-          if (s.ended) return
+          if (s.ended || s.client !== ws) return
           if (binary) {
             s.lastInput = performance.now()
             const bytes = raw as Buffer
