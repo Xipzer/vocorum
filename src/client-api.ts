@@ -48,6 +48,7 @@ import { DELIVERY_STATE_FEATURE } from './inbox.ts'
 import { THREAD_NAMES_FEATURE } from './thread-names.ts'
 import { BRIEFING_FEATURE, SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
 import { FORMS_FEATURE } from './workspace-forms.ts'
+import { MAIL_FEATURE } from './workspace-mail.ts'
 import { RETRYING_FEATURE } from './sessions.ts'
 import { SEARCH_MEDIA_FEATURE } from './search.ts'
 import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
@@ -294,6 +295,8 @@ export class ClientApi {
       return send(200, await this.hub.workspace.forms.dismiss(params['id']!, params['item']!, v.userId, await readJson(req)))
     }
     if (method === 'POST' && (params = match('/client/threads/:id/workspace/:item/actions', pathname))) return send(200, await this.workspaceAction(v, params['id']!, params['item']!, await readJson(req)))
+    // The owner's decision on an email draft (workspace-mail.ts).
+    if (method === 'POST' && (params = match('/client/threads/:id/workspace/:item/email', pathname))) return send(200, await this.workspaceAction(v, params['id']!, params['item']!, await readJson(req), true))
     // What the thread's agent is doing right now (live-runs.ts): its reasoning and tools, whole.
     if (method === 'GET' && (params = match('/client/threads/:id/live', pathname))) {
       await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
@@ -953,7 +956,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, PROGRAMS_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
+      features: [FEATURE, PROGRAMS_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -1943,15 +1946,16 @@ export class ClientApi {
   }
 
   // A Workspace page's action, clicked to the item's machine; the answer says whether its agent took it.
-  async workspaceAction(v: Viewer, threadId: string, item: string, body: Body) {
+  async workspaceAction(v: Viewer, threadId: string, item: string, body: Body, mail = false) {
     const channel = await this.channel(v, threadId, P.READ_MESSAGE_HISTORY)
     if (!THREAD_TYPES.has(channel.type) || !(await this.hub.access.can(v.userId, threadId, P.SEND_MESSAGES_IN_THREADS))) throw new HttpError(403, 'You cannot send messages here')
-    const click = await this.hub.workspace.action(threadId, item, v.userId, body)
+    const click = await this.hub.workspace.action(threadId, item, v.userId, body, mail)
     let started: { id: string }
     try {
       started = await this.hub.twin.simulateButtonClick({ channelId: threadId, userId: v.userId, messageId: click.messageId, customId: click.customId })
     } catch (error) {
       click.forget()
+      await click.back?.()
       throw error
     }
     try {
@@ -1959,6 +1963,7 @@ export class ClientApi {
       if (!ack.acknowledged && (await this.hub.twin.expireInteraction(started.id))) {
         // Not taken in time: it cannot be acted on later.
         click.forget()
+        await click.back?.()
         return { custom_id: click.customId, result: 'unanswered' }
       }
       const sent = await click.taken()
@@ -1966,6 +1971,7 @@ export class ClientApi {
     } catch (error) {
       click.forget()
       await this.hub.twin.expireInteraction(started.id).catch(() => {})
+      await click.back?.()
       throw error
     }
   }

@@ -105,6 +105,39 @@ something is a form, whether published as `briefing` or as a page of the agent's
 - `POST /hub/workspace/{thread}/items/{id}/form` (the item's machine) `{"state": "closed", "why": "replaced"}`, `"why": "not
   needed"`, or `{"state": "open"}`. 409 once its answers were sent. A newer version is open again by itself.
 
+## An email to check before it goes
+
+`features` lists `workspace-mail`. An agent unsure of an email puts the draft beside its thread; it goes out only when the
+hub's owner presses Send. The hub sends no mail and holds no mail password: it keeps the draft and one press, and the machine
+that made the draft claims that press, once, and has the mailbox's own program send the copy it kept.
+
+- `PUT /hub/workspace/{thread}/items/{id}` with `x-ws-kind: email` and JSON: `{hash, mailbox, from, reply_to?, to: [{address,
+  name?, new?}], cc?, subject, text, quote?, why?, answers?: {from, at, subject}, attachments?: [{name, type, data}]}`. `hash` is
+  the machine's own sum over what it will send, with the draft's id and version. `new` marks an address the mailbox has no mail
+  with; `quote` says the mail program adds the earlier mail below. Each version asks him to look by itself, with a card that
+  names nobody. 409 while an earlier version is on its way, or once it was decided.
+- The item has `mail: {v, hash, state, files, note?, words?, pressed_at?}`; its file is the draft as JSON, without the attachments' data.
+
+| `state` | Means |
+|---|---|
+| `waiting` | for his decision; listed in `forms` with `kind: "email"`, for the owner alone |
+| `sending` | he pressed Send; its machine has it, or has until a minute after the press to claim it |
+| `changing` | he asked for a change (`words`); waits for a new version |
+| `unsure` | it broke off while sending and may have gone; listed in `forms` with `unsure: true`, in an archived thread too |
+| `sent`, `bounced`, `refused`, `replaced` | over |
+
+- `POST /client/threads/{id}/workspace/{item}/email {v, hash, do, words?}` (the owner alone): `open`, `send`, `change`, `refuse`,
+  and for an `unsure` one `was-sent` or `not-sent`. It is clicked to the machine as a page's action named `email`, with `{do, hash,
+  words?}` as its data. `result: "unanswered"`: the machine did not take it and the draft is as it was; only `refuse` stands anyway.
+  409 for another version or hash, and for a second Send.
+- `POST /hub/workspace/{thread}/items/{id}/email/claim {v, hash, claim}`: takes the press. `claim` is an id the machine made; the same
+  id gets the same answer again, `{until, within}` (the clock's time and the milliseconds left), any other a 409. A press nobody claims within 60 seconds is
+  void: the draft waits again and says so.
+- `POST /hub/workspace/{thread}/items/{id}/email {v, hash, state, claim?, note?}`: what became of it: `sent`, `waiting` (surely not sent) or
+  `unsure`, with the `claim` it was sent under; later `bounced`. `waiting` with a note on a draft that waits puts the note on it.
+- `GET /hub/workspace/{thread}/items/{id}/email`: how it stands, for a machine that was away.
+- While a draft is `sending` or `unsure`, a new version, closing the item and deleting its thread, channel or server are refused with 409.
+
 ## Pages are shown with no origin
 
 `GET /w/{file}/{name}?ex=&hm=` answers the page with `Content-Security-Policy: sandbox

@@ -17,6 +17,8 @@ import type { InStatement } from './sqlite.ts'
 import { encodedRuns, maskSecrets } from './mask-secrets.ts'
 import { WorkspaceSites, type SiteInfo } from './workspace-sites.ts'
 import { WorkspaceForms, type ItemForm } from './workspace-forms.ts'
+import { MAIL_KIND, MAIL_LIMIT, WorkspaceMail } from './workspace-mail.ts'
+import type { ItemMail } from './form-types.ts'
 import { readJson } from './http.ts'
 import { askItems, BRIEFING_CAPS, briefingPage, checkBriefing, type Answer, type Picks } from './briefing.ts'
 
@@ -24,7 +26,7 @@ export const WORKSPACE_FEATURE = 'workspace-items'
 export const SITES_FEATURE = 'workspace-sites'
 // Briefings: x-ws-kind briefing publishes one from JSON, and a page's Send is kept (docs/briefing.md).
 export const BRIEFING_FEATURE = 'workspace-briefing'
-export const ITEM_KINDS = ['html', 'doc', 'site'] as const
+export const ITEM_KINDS = ['html', 'doc', 'site', MAIL_KIND] as const
 export type ItemKind = (typeof ITEM_KINDS)[number]
 // A Briefing published as JSON (docs/briefing.md) is kept as the page that draws it.
 const BRIEFING_KIND = 'briefing'
@@ -39,14 +41,14 @@ export type SentAnswers = { v: number; briefing: string; picks: Picks; answers: 
 // page_url (pages only): the version shown live, for a sandboxed frame: a path on the hub's
 // workspace_origin. url: the file itself, as a download.
 export type ItemVersion = { v: number; at: string; size: number; content_type: string; filename: string; url: string; page_url?: string }
-export type WorkspaceItem = { id: string; kind: ItemKind; title: string; v: number; machine: string; updated_at: string; versions: ItemVersion[]; seen_v: number | null; site?: SiteInfo | null; answers?: SentAnswers[]; form?: ItemForm }
+export type WorkspaceItem = { id: string; kind: ItemKind; title: string; v: number; machine: string; updated_at: string; versions: ItemVersion[]; seen_v: number | null; site?: SiteInfo | null; answers?: SentAnswers[]; form?: ItemForm; mail?: ItemMail }
 
 const ITEM_ID = /^[a-z0-9][a-z0-9-]{0,31}$/
 const ACTION_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/
 // What a page asked its agent to do stays readable to the bot this long after the click.
 const ACTION_TTL_MS = 10 * 60_000
 export const ACTION_PREFIX = 'ws:'
-type Action = { thread: string; item: string; v: number; attachment: string; name: string; data: unknown; user: string; machine: string; at: number }
+type Action = { thread: string; item: string; v: number; attachment: string; name: string; data: unknown; user: string; machine: string; at: number; /** His decision on an email, taken in an archived thread too. */ mail?: true }
 // What each kind may be. A page is one self-contained HTML file.
 const DOC_TYPES = /^(text\/(markdown|plain|csv)|application\/(pdf|json)|image\/(png|jpeg|gif|webp)|audio\/[\w.+-]+|video\/[\w.+-]+)$/
 const EXTENSIONS: Record<string, string> = { 'text/html': 'html', 'text/markdown': 'md', 'text/plain': 'txt', 'text/csv': 'csv', 'application/pdf': 'pdf', 'application/json': 'json', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
@@ -75,10 +77,12 @@ export class WorkspaceItems {
 
   readonly sites: WorkspaceSites
   readonly forms: WorkspaceForms
+  readonly mail: WorkspaceMail
 
   constructor(private readonly hub: Hub) {
     this.sites = new WorkspaceSites(hub)
     this.forms = new WorkspaceForms(hub)
+    this.mail = new WorkspaceMail(hub)
   }
 
   // The origin pages and the kit are served from, as a prefix for page_url and /kit/. Empty: the
@@ -99,6 +103,7 @@ export class WorkspaceItems {
     // A Briefing's answers once its agent took them: one row per version and Briefing.
     await this.db.execute('CREATE TABLE IF NOT EXISTS workspace_briefing_answers (thread TEXT NOT NULL, id TEXT NOT NULL, v INTEGER NOT NULL, briefing TEXT NOT NULL, user TEXT NOT NULL, picks TEXT NOT NULL, answers TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (thread, id, v, briefing))')
     await this.forms.init()
+    await this.mail.init()
   }
 
   // A thread's items, newest change first, each with all its versions, for one device.
@@ -110,6 +115,7 @@ export class WorkspaceItems {
     const sent = viewer
       ? (await this.db.execute({ sql: 'SELECT id, v, briefing, user, picks, answers, text, at FROM workspace_briefing_answers WHERE thread = ? AND user = ? ORDER BY v, at', args: [thread, viewer] })).rows : []
     const forms = viewer ? await this.forms.of(thread, viewer) : new Map<string, ItemForm>()
+    const mails = await this.mail.of(thread)
     const out: WorkspaceItem[] = []
     for (const item of items) {
       const id = String(item['id'])
@@ -120,7 +126,7 @@ export class WorkspaceItems {
         const url = this.hub.attachments.url(file.id, file.filename)
         list.push({ v: Number(version['v']), at: new Date(Number(version['at'])).toISOString(), size: file.size, content_type: file.contentType, filename: file.filename, url, ...(file.contentType === 'text/html' && { page_url: pageUrl(url.slice(url.indexOf('/attachments/'))) }) })
       }
-      out.push({ id, kind: String(item['kind']) as ItemKind, title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString(), versions: list, seen_v: seen.get(id) ?? null, ...(item['kind'] === 'site' && { site: await this.sites.of(thread, id) }), ...answersOf(sent, id), ...(forms.has(id) && { form: forms.get(id)! }) })
+      out.push({ id, kind: String(item['kind']) as ItemKind, title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString(), versions: list, seen_v: seen.get(id) ?? null, ...(item['kind'] === 'site' && { site: await this.sites.of(thread, id) }), ...answersOf(sent, id), ...(forms.has(id) && { form: forms.get(id)! }), ...(mails.has(id) && { mail: mails.get(id)! }) })
     }
     if (viewer && !(await this.hub.access.can(viewer, thread, P.READ_MESSAGE_HISTORY))) throw new HttpError(403, 'Workspace no longer visible')
     return { thread_id: thread, items: out }
@@ -145,16 +151,17 @@ export class WorkspaceItems {
   // A page asks its agent for something (a button a page drew): checked here, kept under an id,
   // and clicked to the item's machine as `ws:<item>:<v>:<id>`. The bot reads what was asked with
   // GET /hub/workspace/:thread/actions/:id. Only the newest version of an item can ask.
-  async action(thread: string, id: string, userId: string, body: Record<string, unknown>) {
-    const item = (await this.db.execute({ sql: 'SELECT machine, v, attachment FROM workspace_items JOIN workspace_versions USING(thread,id,v) WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
-    if (!item) throw new HttpError(404, 'Unknown item')
+  // `mail`: the owner's decision on an email draft (workspace-mail.ts), which no page can ask for.
+  async action(thread: string, id: string, userId: string, body: Record<string, unknown>, mail = false) {
+    const item = (await this.db.execute({ sql: 'SELECT kind, machine, v, attachment FROM workspace_items JOIN workspace_versions USING(thread,id,v) WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
+    if (!item || (item['kind'] === MAIL_KIND) !== mail) throw new HttpError(404, 'Unknown item')
     const v = Number.isSafeInteger(body['v']) ? (body['v'] as number) : bad('v must be a version number')
     if (v !== Number(item['v'])) throw new HttpError(409, 'This version is no longer the newest: open the newest and try again')
     // A closed item can be published again under the same name and version.
     if (body['attachment'] !== undefined && body['attachment'] !== String(item['attachment'])) throw new HttpError(409, 'This page has been replaced. Open the newest page.')
-    const name = typeof body['name'] === 'string' && ACTION_NAME.test(body['name']) ? body['name'] : bad('name is 1 to 32 of a-z, 0-9, - and _')
+    const name = mail ? MAIL_KIND : typeof body['name'] === 'string' && ACTION_NAME.test(body['name']) ? body['name'] : bad('name is 1 to 32 of a-z, 0-9, - and _')
     const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread }, select: { archived: true } })
-    if (channel?.archived) throw new HttpError(409, 'This thread is archived')
+    if (channel?.archived && !mail) throw new HttpError(409, 'This thread is archived')
     // A Briefing's Send: kept once its agent takes it, and only once per version.
     const machine = String(item['machine']).toLowerCase()
     // A component click needs a message: the newest of the hub bot's in the thread that carries no board.
@@ -162,9 +169,12 @@ export class WorkspaceItems {
     const carriers = await this.hub.boards.carriers(recent.map((r) => r.id))
     const target = recent.find((r) => !carriers.has(r.id))
     if (!target) throw new HttpError(409, 'The agent has no message in this thread')
-    const action = { thread, item: id, v, attachment: String(item['attachment']), name, data: body['data'] ?? null, user: userId, machine, at: performance.now() }
+    const action: Action = { thread, item: id, v, attachment: String(item['attachment']), name, data: body['data'] ?? null, user: userId, machine, at: performance.now(), ...(mail && { mail }) }
     if (!(await this.currentAction(action))) throw new HttpError(409, 'Open the current page before sending')
     const answers = name === BRIEFING_KIND ? await this.checkSend(thread, id, v, body['data']) : null
+    // Last: from here on the draft stands as he decided, until `back`.
+    const press = mail ? await this.mail.press(thread, id, userId, body) : null
+    if (press) action.data = press.data
     for (const [key, kept] of this.actions) if (performance.now() - kept.at > ACTION_TTL_MS) this.actions.delete(key)
     const actionId = crypto.randomBytes(9).toString('base64url')
     this.actions.set(actionId, action)
@@ -172,6 +182,7 @@ export class WorkspaceItems {
     return {
       customId: `${ACTION_PREFIX}${id}:${v}:${actionId}`,
       messageId: target.id,
+      back: press?.back,
       forget: () => {
         if (!active) return
         active = false
@@ -193,10 +204,16 @@ export class WorkspaceItems {
     if (!(await this.hub.access.can(action.user, action.thread, P.SEND_MESSAGES_IN_THREADS))) return false
     if (action.name === BRIEFING_KIND && !(await this.hub.access.can(action.user, action.thread, P.READ_MESSAGE_HISTORY))) return false
     const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: action.thread }, select: { archived: true, locked: true } })
-    if (!channel || channel.archived) return false
+    if (!channel || (channel.archived && !action.mail)) return false
     if (channel.locked && !(await this.hub.access.can(action.user, action.thread, P.MANAGE_THREADS))) return false
     const current = await this.db.execute({ sql: 'SELECT 1 FROM workspace_items JOIN workspace_versions USING(thread,id,v) WHERE thread=? AND id=? AND v=? AND attachment=? AND lower(machine)=?', args: [action.thread, action.item, action.v, action.attachment, action.machine] })
     return current.rows.length > 0
+  }
+
+  /** What the hub keeps with an item changed, not the item: its readers read it again. */
+  async touched(thread: string, id: string) {
+    const item = (await this.db.execute({ sql: 'SELECT kind, title, machine, v, updated_at FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
+    if (item) this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind: String(item['kind']), title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString() }, { channelId: thread, history: true })
   }
 
   // A Briefing's answers, kept once per version: the page shows them as sent and sends no more.
@@ -204,9 +221,8 @@ export class WorkspaceItems {
     const at = Date.now()
     const saved = await this.db.execute({ sql: 'INSERT OR IGNORE INTO workspace_briefing_answers (thread, id, v, briefing, user, picks, answers, text, at) SELECT thread,id,v,?,?,?,?,?,? FROM workspace_versions WHERE thread=? AND id=? AND v=? AND attachment=?', args: [answers.briefing, userId, JSON.stringify(answers.picks), JSON.stringify(answers.answers), answers.text, at, thread, id, v, attachment] })
     if (!saved.rowsAffected) throw new HttpError(409, 'Answers already sent or page closed')
-    const item = (await this.db.execute({ sql: 'SELECT kind, title, machine, v, updated_at FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
     this.forms.tell(thread, id)
-    if (item) this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind: String(item['kind']), title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString() }, { channelId: thread, history: true })
+    await this.touched(thread, id)
     return { v, briefing: answers.briefing, picks: answers.picks, answers: answers.answers, text: answers.text, user_id: userId, at: new Date(at).toISOString() }
   }
 
@@ -246,6 +262,7 @@ export class WorkspaceItems {
     for (const file of files) await this.drop(file)
     await this.sites.removed(thread)
     await this.forms.gone(thread)
+    for (const file of await this.mail.gone(thread)) await this.drop(file)
   }
 
   private async drop(attachment: string) {
@@ -287,6 +304,7 @@ export class WorkspaceItems {
     for (const file of files) await this.drop(file)
     await this.sites.close(thread, id)
     await this.forms.gone(thread, id)
+    for (const file of await this.mail.gone(thread, id)) await this.drop(file)
     this.hub.events.send('WORKSPACE_ITEM_CLOSED', { thread_id: thread, id }, { channelId: thread, history: true })
   }
 
@@ -332,6 +350,17 @@ export class WorkspaceItems {
       if (!row || String(row['machine']).toLowerCase() !== machine.toLowerCase()) { req.resume(); throw new HttpError(404, 'Unknown item') }
       return this.forms.settle(form[1]!, form[2]!, await readJson(req))
     }
+    // An email draft (workspace-mail.ts): GET .../email how it stands, POST .../email what became of it, POST
+    // .../email/claim the one press that lets its machine send it.
+    const mail = /^\/hub\/workspace\/(\d{1,20})\/items\/([^/]+)\/email(\/claim)?$/.exec(pathname)
+    if (mail) {
+      if (req.method !== 'POST' && (req.method !== 'GET' || mail[3])) throw new HttpError(405, 'Method not allowed')
+      const row = (await this.db.execute({ sql: 'SELECT machine FROM workspace_items WHERE thread = ? AND id = ?', args: [mail[1]!, mail[2]!] })).rows[0]
+      if (!row || String(row['machine']).toLowerCase() !== machine.toLowerCase()) { req.resume(); throw new HttpError(404, 'Unknown item') }
+      if (req.method === 'GET') return this.mail.status(mail[1]!, mail[2]!)
+      const body = await readJson(req)
+      return mail[3] ? this.mail.claim(mail[1]!, mail[2]!, body) : this.mail.report(mail[1]!, mail[2]!, body)
+    }
     // POST .../items/:id/show: asks him to look at the version that is there, with no new version.
     const look = /^\/hub\/workspace\/(\d{1,20})\/items\/([^/]+)\/show$/.exec(pathname)
     if (look) {
@@ -359,6 +388,7 @@ export class WorkspaceItems {
 
     if (req.method === 'DELETE') {
       if (!before) throw new HttpError(404, 'Unknown item')
+      await this.mail.refuseWhileOnItsWay(thread, id)
       await this.close(thread, id)
       return { id, closed: true }
     }
@@ -369,6 +399,7 @@ export class WorkspaceItems {
     const kind = fromJson ? 'html' : (ITEM_KINDS.find((k) => k === req.headers['x-ws-kind']) ?? (before ? (String(before['kind']) as ItemKind) : bad(`x-ws-kind must be one of ${[...ITEM_KINDS, BRIEFING_KIND].join(', ')}`)))
     if (before && before['kind'] !== kind) bad('An item keeps its kind: publish under another id')
     if (kind === 'site') return this.publishSite(req, thread, id, machine, before)
+    if (kind === MAIL_KIND) return this.publishMail(req, thread, id, machine, before)
     const type = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
     if (fromJson ? type !== 'application/json' : kind === 'html' ? type !== 'text/html' : !DOC_TYPES.test(type)) bad(fromJson ? 'A Briefing is sent as JSON' : kind === 'html' ? 'A page is sent as text/html' : 'A document is Markdown, plain text, CSV, JSON, PDF, an image, audio or video')
     // Checked before anything is kept: a Briefing that is not one says why, and nothing changes.
@@ -406,6 +437,36 @@ export class WorkspaceItems {
     const show = req.headers['x-ws-show'] === '1'
     await this.announce({ thread, id, kind, title, v, machine, at, show })
     return { id, v, url: file.url, ...(kind === 'html' && { page_url: pageUrl(file.url) }) }
+  }
+
+  // An email draft: JSON {hash, mailbox, from, to, subject, text, attachments…}, as its machine will send it. It asks him to
+  // look by itself, once per version.
+  private async publishMail(req: http.IncomingMessage, thread: string, id: string, machine: string, before: Record<string, unknown> | undefined) {
+    if (String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase() !== 'application/json') bad('An email draft is sent as JSON')
+    const { draft, files, hash } = this.mail.read(await readJson(req, MAIL_LIMIT))
+    const words = [JSON.stringify(draft), draft.text, ...files.filter((f) => TEXT.test(f.type)).map((f) => f.data.toString('utf8'))]
+    if (words.some((w) => maskSecrets(w) !== w)) throw new HttpError(422, 'The draft holds what looks like a secret (a key, token or password). Remove it and publish again.')
+    const kept: string[] = []
+    try {
+      for (const file of files) kept.push((await this.mail.saveFile(thread, file)).id)
+      const shown = { ...draft, files: files.map((f) => ({ name: f.name, size: f.data.length, content_type: f.type })) }
+      const file = await this.hub.attachments.save({ id: generateSnowflake(), filename: `${id}.json`, contentType: 'application/json', data: Buffer.from(JSON.stringify(shown)), uploadedBy: `workspace:${thread}` })
+      kept.push(file.id)
+      const v = (before ? Number(before['v']) : 0) + 1, at = Date.now(), title = draft.subject.replace(/\s+/g, ' ').trim() || 'No subject'
+      await this.mail.replace(thread, id)
+      await this.db.batch([
+        { sql: 'INSERT INTO workspace_items (thread, id, kind, title, machine, v, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(thread, id) DO UPDATE SET title = excluded.title, v = excluded.v, updated_at = excluded.updated_at', args: [thread, id, MAIL_KIND, title, machine, v, at] },
+        { sql: 'INSERT INTO workspace_versions (thread, id, v, attachment, at) VALUES (?, ?, ?, ?, ?)', args: [thread, id, v, file.id, at] },
+        ...this.mail.keep({ thread, id, v, at, hash, draft, files: kept.slice(0, -1) }),
+      ], 'write')
+      this.forms.tell(thread, id)
+      await this.announce({ thread, id, kind: MAIL_KIND, title, v, machine, at, show: true })
+      return { id, v, hash, state: 'waiting' }
+    } catch (error) {
+      // Kept by then: only telling of it failed.
+      if (!(await this.db.execute({ sql: 'SELECT 1 FROM workspace_versions WHERE attachment = ?', args: [kept.at(-1) ?? ''] })).rows.length) for (const file of kept) await this.drop(file)
+      throw error
+    }
   }
 
   // A site: JSON {port, path?, title?} instead of a file. Each publish is a new version of the item
@@ -516,8 +577,9 @@ export class WorkspaceItems {
       await this.hub.twin.simulateUserMessage({
         channelId: thread,
         userId: this.hub.options.config.botUserId,
-        content: `${kind === 'html' ? 'Page' : kind === 'site' ? 'Site' : 'Document'}: ${title}`,
-        extra: { workspace: { item: id, v, kind, title } },
+        // An email's words and people stay out of the chat, its notifications and its copy on Discord.
+        content: kind === MAIL_KIND ? 'An email draft waits for you' : `${kind === 'html' ? 'Page' : kind === 'site' ? 'Site' : 'Document'}: ${title}`,
+        extra: { workspace: { item: id, v, kind, title: kind === MAIL_KIND ? 'Email draft' : title } },
       })
     }
     return first

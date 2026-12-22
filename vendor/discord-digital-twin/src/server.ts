@@ -193,6 +193,8 @@ export interface HttpExtension {
   // client in the guild, as before. An interaction's token is a credential for the clicked
   // message, so a local application can keep it to the client that owns that message.
   interactionAudience?: (input: { channelId: string; messageId: string; customId?: string }) => Promise<ReadonlySet<string> | null>
+  // A channel or thread is about to be deleted, with all that is in it. The local application may refuse by throwing.
+  beforeChannelDelete?: (channelId: string) => Promise<void>
   // An interaction's callback or webhook is about to edit or delete an existing message.
   // `clients` is the audience the interaction was delivered to (null: everyone, or not known
   // any more). The local application may refuse by throwing a Response.
@@ -1551,6 +1553,10 @@ export function createServer({
         }
         const isThread = isThreadChannelType(channel.type)
         const apiChannel = channelToAPI(channel)
+        await extension?.beforeChannelDelete?.(params.channel_id).catch((error: { status?: number; message?: string }) => {
+          if (!error.status) throw error
+          throw new Response(JSON.stringify({ code: 50024, message: error.message, errors: {} }), { status: error.status, headers: { 'Content-Type': 'application/json' } })
+        })
         await prisma.channel.delete({ where: { id: params.channel_id } })
         if (isThread) {
           gateway.broadcast(GatewayDispatchEvents.ThreadDelete, {

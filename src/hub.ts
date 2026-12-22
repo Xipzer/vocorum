@@ -314,6 +314,7 @@ export class Hub {
         // A click on a board's carrier, and its token, go to the board's writer alone; nobody else
         // edits or deletes the carrier through an interaction.
         // A queue action goes to the bot of the machine whose list it is (agent-queues.ts).
+        beforeChannelDelete: (channelId) => this.workspace.mail.refuseWhileOnItsWay(channelId),
         interactionAudience: async ({ channelId, messageId, customId }) => {
           const queue = this.queues.clickAudience(channelId, customId)
           if (queue) return this.queues.tokensOf(queue, this.activeBotTokens)
@@ -639,6 +640,7 @@ export class Hub {
     this.uiBundles.stop()
     this.liveRuns.stop()
     this.jobs.stop()
+    this.workspace.mail.stop()
     this.copyAlarm.stop()
     this.terminal.stop()
     this.machineLive.stop()
@@ -1273,6 +1275,7 @@ export class Hub {
 
   private async removeGuild(id: string) {
     const { all, threads, messages } = await this.guildRemoval(id)
+    for (const thread of threads) await this.workspace.mail.refuseWhileOnItsWay(thread)
     const prisma = this.twin.prisma
     const messageIds = (await prisma.message.findMany({ where: { channelId: { in: all } }, select: { id: true } })).map((m) => m.id)
     this.events.send('GUILD_DELETE', { id, unavailable: false }, { guildId: id })

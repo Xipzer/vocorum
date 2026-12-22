@@ -608,6 +608,7 @@ export class DigitalDiscord {
   // it; channels in a deleted category stay, without a category.
   async simulateChannelDelete({ channelId }: { channelId: string }): Promise<void> {
     const channel = await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } })
+    await this.options.extension?.beforeChannelDelete?.(channelId)
     const gateway = this.server?.gateway
     const children = await this.prisma.channel.findMany({ where: { parentId: channelId } })
     for (const child of children) {

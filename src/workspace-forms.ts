@@ -121,7 +121,7 @@ export class WorkspaceForms {
     }]))
   }
 
-  /** What waits for this person: the open forms they may send, oldest first. */
+  /** What waits for this person: the open forms they may send and the emails they check, oldest first. */
   async open(userId: string, one?: { thread: string; id: string }): Promise<OpenForm[]> {
     const rows = (await this.db.execute({
       sql: `SELECT * FROM (SELECT ${COLUMNS} ${FROM_FORMS} WHERE f.state='open' AND f.owed>0 ${one ? 'AND f.thread=? AND f.id=?' : ''}) WHERE NOT sent AND NOT dismissed ORDER BY at, id`,
@@ -129,10 +129,11 @@ export class WorkspaceForms {
     })).rows
     const may = new Map<string, boolean>()
     for (const thread of new Set(rows.map((row) => String(row['thread'])))) may.set(thread, await this.maySend(userId, thread))
-    return rows.filter((row) => may.get(String(row['thread']))).map((row) => ({
+    const forms: OpenForm[] = rows.filter((row) => may.get(String(row['thread']))).map((row) => ({
       thread_id: String(row['thread']), id: String(row['id']), title: String(row['title']), machine: String(row['machine']), v: Number(row['v']),
       asks: Number(row['asks']), owed: Number(row['owed']), at: new Date(Number(row['at'])).toISOString(),
     }))
+    return [...forms, ...(await this.hub.workspace.mail.open(userId, one))].sort((a, b) => a.at.localeCompare(b.at))
   }
 
   // Who a Send is taken from (workspace-items.ts currentAction).

@@ -370,6 +370,8 @@ test('a start that cannot fold what was left into its database makes sure of the
 
 test('a start does not wait for a copy that is reading the databases, and flushes together once it is done', async () => {
   const { Hub } = await import('../src/hub.ts')
+  // A copy holds up only a log with something in it: when its last commit was just cleaned away, nothing waits.
+  expect((await say('in the log', '7009')).status).toBe(200)
   const readers = [t.paths.hubDb, t.paths.twinDb].map((file) => new DatabaseSync(file, { readOnly: true }))
   for (const reader of readers) {
     reader.exec('BEGIN')
