@@ -142,6 +142,11 @@ test('a picture seen once carries its colours with its message, for the app only
   expect([info.width, info.height]).toEqual([16, 12])
   expect(data[2]! > data[0]! + 60).toBe(true)
   expect(sky!.tint!.length).toBeLessThan(400)
+  // Colours a sender put beside a file itself (a copied message keeps what it came with) are not the hub's.
+  const foreign = files.map(({ id }, i) => ({ id, filename: ['sky.jpg', 'SPOILER_end.jpg', 'gone.jpg'][i], size: 1, url: '/x', tint: 'x"), url("https://cdn.discordapp.com/x' }))
+  await t.hub.twin.prisma.message.update({ where: { id: sent.id }, data: { attachments: JSON.stringify(foreign) } })
+  expect((await read()).map((a) => a.tint)).toEqual([sky!.tint, undefined, undefined])
+  await t.hub.twin.prisma.message.update({ where: { id: sent.id }, data: { attachments: JSON.stringify(foreign.map(({ tint: _, ...a }) => a)) } })
   // What a bot reads is Discord's shape, and what is stored is the message as it was sent.
   const row = await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: sent.id } })
   expect(row.attachments).not.toContain('tint')

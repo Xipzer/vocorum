@@ -1232,9 +1232,14 @@ export class ClientApi {
   // Each picture's colours, drawn in its place until it is there (attachments.ts). Never a spoiler's.
   private async tinted<T extends { attachments: object[]; message_snapshots?: Array<{ message: { attachments?: object[] } }> }>(messages: T[]): Promise<T[]> {
     type File = { id: string; filename?: string; flags?: number; spoiler?: boolean; tint?: string }
-    const files = messages.flatMap((m) => [...m.attachments, ...(m.message_snapshots ?? []).flatMap((s) => s.message?.attachments ?? [])] as File[]).filter((a) => !spoilerFile(a))
-    const tints = await this.hub.store.tints([...new Set(files.map((a) => a.id))])
-    for (const a of files) if (tints.has(a.id)) a.tint = tints.get(a.id)!
+    const files = messages.flatMap((m) => [...m.attachments, ...(m.message_snapshots ?? []).flatMap((s) => s.message?.attachments ?? [])] as File[])
+    const tints = await this.hub.store.tints([...new Set(files.filter((a) => !spoilerFile(a)).map((a) => a.id))])
+    // Only the hub's own: a copied message keeps whatever its sender put beside a file.
+    for (const a of files) {
+      const tint = tints.get(a.id)
+      if (tint) a.tint = tint
+      else delete a.tint
+    }
     return messages
   }
 
