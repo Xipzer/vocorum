@@ -3,7 +3,34 @@
 // Windows). The hub accepts request approvals only with it. Linux has no such
 // check, so Linux apps pair without one and approve with a passkey in a browser.
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(target_os = "macos")]
+mod imp {
+  // The Enclave's sealed piece travels in the tag the app keeps, "<tag>.<piece>": without an Apple team the
+  // keychain takes no such key (enclave.rs), so Macs paired before 0.2.96 have none.
+  use super::{Created, B64};
+  use crate::enclave;
+  use base64::Engine;
+
+  pub fn create(tag: &str) -> Result<Created, String> {
+    let made = enclave::make(true).map_err(|_| "This Mac has no Secure Enclave to keep an approval key in".to_string())?;
+    Ok(Created { key: B64.encode(made.point).into(), tag: format!("{tag}.{}", B64.encode(&made.piece)) })
+  }
+
+  pub fn sign(tag: &str, message: &[u8], reason: &str) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let gone = || "This device's approval key is missing. Approve in a browser, or pair the app again.".to_string();
+    let piece = tag.split_once('.').and_then(|(_, piece)| B64.decode(piece).ok()).ok_or_else(gone)?;
+    match enclave::sign(&piece, message, reason) {
+      Ok(signature) => Ok([("signature".to_string(), B64.encode(signature).into())].into_iter().collect()),
+      Err(enclave::No::Refused) => Err("Not confirmed.".into()),
+      Err(enclave::No::Gone) => Err(gone()),
+    }
+  }
+
+  // The piece is of no use without this Mac, and goes with the app's own record of the hub.
+  pub fn delete(_: &str) {}
+}
+
+#[cfg(target_os = "ios")]
 mod imp {
   use security_framework::access_control::{ProtectionMode, SecAccessControl};
   use security_framework::item::{ItemClass, ItemSearchOptions, Location, Reference, SearchResult};
@@ -43,11 +70,9 @@ mod imp {
     unsafe { core_foundation::base::CFType::wrap_under_create_rule(raw) }
   }
 
-  fn find(tag: &str) -> Result<SecKey, String> {
+  fn find(tag: &str, reason: &str) -> Result<SecKey, String> {
     let mut search = ItemSearchOptions::new();
-    search.class(ItemClass::key()).label(&label(tag)).load_refs(true).local_authentication_context(Some(context("approve an agent's request")));
-    #[cfg(target_os = "macos")]
-    search.ignore_legacy_keychains();
+    search.class(ItemClass::key()).label(&label(tag)).load_refs(true).local_authentication_context(Some(context(reason)));
     let results = search.search().map_err(|e| e.to_string())?;
     results
       .into_iter()
@@ -59,13 +84,13 @@ mod imp {
   }
 
   // ECDSA P-256 with SHA-256, DER encoded. The system asks for Touch ID, Face ID or the password.
-  pub fn sign(tag: &str, message: &[u8]) -> Result<serde_json::Map<String, serde_json::Value>, String> {
-    let signature = find(tag)?.create_signature(Algorithm::ECDSASignatureMessageX962SHA256, message).map_err(|e| format!("Not confirmed: {e}"))?;
+  pub fn sign(tag: &str, message: &[u8], reason: &str) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let signature = find(tag, reason)?.create_signature(Algorithm::ECDSASignatureMessageX962SHA256, message).map_err(|e| format!("Not confirmed: {e}"))?;
     Ok([("signature".to_string(), B64.encode(signature).into())].into_iter().collect())
   }
 
   pub fn delete(tag: &str) {
-    if let Ok(key) = find(tag) {
+    if let Ok(key) = find(tag, "forget this hub") {
       let _ = key.delete();
     }
   }
@@ -207,8 +232,8 @@ mod imp {
     }
   }
 
-  // Windows Hello asks for the PIN, face or finger.
-  pub fn sign(tag: &str, message: &[u8]) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+  // Windows Hello asks for the PIN, face or finger, in its own words.
+  pub fn sign(tag: &str, message: &[u8], _: &str) -> Result<serde_json::Map<String, serde_json::Value>, String> {
     let Some((_, id)) = tag.split_once('.') else {
       let signature = rsa::sign(tag, message)?;
       return Ok([("signature".to_string(), B64.encode(signature).into())].into_iter().collect());
@@ -294,7 +319,7 @@ mod imp {
   pub fn create(_: &str) -> Result<Created, String> {
     Err("no approval key on this system".into())
   }
-  pub fn sign(_: &str, _: &[u8]) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+  pub fn sign(_: &str, _: &[u8], _: &str) -> Result<serde_json::Map<String, serde_json::Value>, String> {
     Err("This device can't approve requests. Approve with a passkey in a browser instead.".into())
   }
   pub fn delete(_: &str) {}
@@ -310,6 +335,6 @@ pub struct Created {
   pub tag: String,
 }
 
-// sign gives the fields an approval carries besides challengeId and keyId: the signature, and on
+// sign asks him with `reason` ("Vocorum is trying to <reason>") and gives the fields an approval carries besides challengeId and keyId: the signature, and on
 // Windows the WebAuthn authenticatorData and clientDataJSON it signed.
 pub use imp::{create, delete, sign};

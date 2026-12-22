@@ -431,7 +431,7 @@ impl Hub {
     let options: Options = serde_json::from_value(read(self.send(reqwest::Method::POST, &format!("/client/requests/{request_id}/approve/options"), headers, body).await?).await?)
       .map_err(|e| HubError::Other(e.to_string()))?;
     let message = format!("vocorum-app-approve\n{}\n{}\n{}", options.challenge, request_id, self.config.key_id);
-    let mut signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes()))
+    let mut signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes(), "approve an agent's request"))
       .await
       .map_err(|e| HubError::Other(e.to_string()))?
       .map_err(HubError::Other)?;
@@ -483,7 +483,8 @@ impl Hub {
     let confirm: Confirm = serde_json::from_value(read(self.send(reqwest::Method::POST, route, headers, payload).await?).await?)
       .map_err(|e| HubError::Other(e.to_string()))?;
     let message = format!("vocorum-app-approve\n{}\n{}\n{}", confirm.challenge, confirm.purpose, self.config.key_id);
-    let signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes()))
+    let reason = step_up_reason(route, action);
+    let signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes(), &reason))
       .await
       .map_err(|e| HubError::Other(e.to_string()))?
       .map_err(HubError::Other)?;
@@ -811,9 +812,26 @@ pub fn step_up_route(route: &str, action: &str) -> Result<(reqwest::Method, Stri
   }
 }
 
+/// What the system's question says he confirms, for a route `step_up_route` answers.
+fn step_up_reason(route: &str, action: &str) -> String {
+  let name = route.split('/').nth(3).unwrap_or("");
+  match action {
+    "reveal" => format!("show the secret {name}"),
+    "change" => format!("change the secret {name}"),
+    "switch" => format!("turn the terminal of {name} on or off"),
+    _ => format!("open a terminal on {name}"),
+  }
+}
+
 #[cfg(test)]
 mod step_up_tests {
-  use super::step_up_route;
+  use super::{step_up_reason, step_up_route};
+
+  #[test]
+  fn the_question_names_the_act() {
+    assert_eq!(step_up_reason("/client/secrets/api-key/confirm", "reveal"), "show the secret api-key");
+    assert_eq!(step_up_reason("/client/machines/desk-pc/terminal/confirm", "open"), "open a terminal on desk-pc");
+  }
 
   #[test]
   fn only_known_confirms_are_signed() {

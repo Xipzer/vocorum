@@ -4,6 +4,8 @@ mod app_icons;
 mod app_icons_list;
 mod approval;
 mod bundles;
+#[cfg(target_os = "macos")]
+mod enclave;
 mod events;
 mod felt;
 mod films;
@@ -26,6 +28,9 @@ mod sockets;
 mod voice;
 mod workspace;
 #[cfg(desktop)]
+#[cfg(all(feature = "dock", any(target_os = "macos", target_os = "ios")))]
+#[allow(dead_code)] // dock.rs uses it
+mod vault;
 mod zoom;
 
 use std::path::PathBuf;

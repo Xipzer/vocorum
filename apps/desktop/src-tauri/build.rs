@@ -43,5 +43,28 @@ fn main() {
   });
   let ground = ground.expect("neither ../dist/index.html nor web/index.html names a six-digit theme-color");
   println!("cargo:rustc-env=VOCORUM_GROUND={ground}");
+  enclave();
   tauri_build::build()
+}
+
+/// mac/Enclave.swift as a static library: CryptoKit is Swift only.
+fn enclave() {
+  if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+    return;
+  }
+  println!("cargo:rerun-if-changed=mac/Enclave.swift");
+  let out = std::env::var("OUT_DIR").unwrap();
+  let arch = if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("aarch64") { "arm64" } else { "x86_64" };
+  // The app's own oldest macOS (tauri.conf.json, minimumSystemVersion).
+  let made = std::process::Command::new("xcrun")
+    .args(["--sdk", "macosx", "swiftc", "-O", "-parse-as-library", "-emit-library", "-static", "-module-name", "VocorumEnclave", "-target", &format!("{arch}-apple-macos12.0"), "-o", &format!("{out}/libvocorum_enclave.a"), "mac/Enclave.swift"])
+    .status()
+    .expect("swiftc could not be started");
+  assert!(made.success(), "mac/Enclave.swift does not build");
+  let swiftc = std::process::Command::new("xcrun").args(["--find", "swiftc"]).output().expect("xcrun").stdout;
+  let tools = std::path::PathBuf::from(String::from_utf8(swiftc).unwrap().trim());
+  println!("cargo:rustc-link-search=native={out}");
+  println!("cargo:rustc-link-search=native={}", tools.parent().unwrap().parent().unwrap().join("lib/swift/macosx").display());
+  println!("cargo:rustc-link-search=native=/usr/lib/swift");
+  println!("cargo:rustc-link-lib=static=vocorum_enclave");
 }
