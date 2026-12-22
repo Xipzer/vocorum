@@ -8,7 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use base64::engine::general_purpose::{STANDARD_NO_PAD as B64, URL_SAFE_NO_PAD as B64URL};
 use base64::Engine;
-use openmls::prelude::tls_codec::Deserialize as _;
+use openmls::prelude::tls_codec::{Deserialize as _, Serialize as _};
+use openmls_traits::crypto::OpenMlsCrypto as _;
+use openmls_traits::signatures::Signer as _;
+use openmls_traits::types::SignatureScheme;
 use openmls::prelude::*;
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
@@ -22,6 +25,7 @@ use crate::sas::fields;
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
 const MAX_PAST_EPOCHS: usize = 5;
 const CONFIRM_LABEL: &str = "vocorum-dock-confirm-v1";
+const CONTEST_LABEL: &str = "vocorum-dock-contest-v1";
 const BODY_MIN: usize = 256;
 pub const BODY_MAX: usize = 64 * 1024;
 
@@ -99,6 +103,10 @@ pub struct Trust {
     pub tombstones: BTreeSet<DeviceId>,
     pub hub_keys: BTreeMap<String, String>,
     pub highest_repair: BTreeMap<String, u64>,
+    /// Who removed each removed device: a contest must name its remover (6.3).
+    pub removed_by: BTreeMap<DeviceId, DeviceId>,
+    /// Docks stopped by a contest, until a new safety code (6.3).
+    pub stopped: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,9 +157,76 @@ impl Confirmation {
         if self.dock != dock || self.repair != repair || self.epoch != epoch || self.commit_hash != commit_hash || self.action != action || &listed != devices || listed.len() != self.devices.len() {
             return false;
         }
-        let (Ok(key), Ok(signature)) = (Ed25519PublicKey::from_base64(hub_key), Ed25519Signature::from_base64(&self.signature)) else { return false };
-        key.verify(Self::statement(dock, repair, epoch, commit_hash, action, &self.devices).as_bytes(), &signature).is_ok()
+        self.signed_by(hub_key)
     }
+
+    fn signed_by(&self, hub_key: &str) -> bool {
+        let (Ok(key), Ok(signature)) = (Ed25519PublicKey::from_base64(hub_key), Ed25519Signature::from_base64(&self.signature)) else { return false };
+        key.verify(Self::statement(&self.dock, self.repair, self.epoch, &self.commit_hash, &self.action, &self.devices).as_bytes(), &signature).is_ok()
+    }
+}
+
+/// A device that was removed by a device it had itself removed, with its own hub's confirmation, says so (6.3).
+/// Signed with its pinned device key under its own label (section 11, rule 10). Checked by the friend's devices and
+/// by its own person's other devices; if it holds, the dock stops for both people until a new safety code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Contest {
+    pub dock: String,
+    pub device: DeviceId,
+    pub removal: Confirmation,
+    pub signature: String,
+}
+
+impl Contest {
+    fn content(dock: &str, device: &str, removal: &Confirmation) -> Vec<u8> {
+        let removal = serde_json::to_string(removal).expect("serialise");
+        fields(CONTEST_LABEL, &[dock, device, &removal]).into_bytes()
+    }
+
+    fn sign_content(content: Vec<u8>) -> Vec<u8> {
+        SignContent::new(CONTEST_LABEL, content.into()).tls_serialize_detached().expect("serialise")
+    }
+
+    /// Made by the removed device from its own confirmed removal of the device that removed it.
+    pub fn make(me: &Identity, removal: Confirmation) -> Self {
+        let content = Self::sign_content(Self::content(&removal.dock, me.id(), &removal));
+        let signature = me.signer.sign(&content).expect("sign");
+        Self { dock: removal.dock.clone(), device: me.id().into(), removal, signature: B64.encode(signature) }
+    }
+
+    /// Checks the contest; if it holds, this dock stops on this device. Returns whether it held.
+    pub fn apply(&self, me: &Identity, trust: &mut Trust) -> bool {
+        let Some(pin) = trust.pins.get(&self.device) else { return false };
+        if device_id(&pin.signature_key) != self.device || self.removal.dock != self.dock || self.removal.action != "remove" {
+            return false;
+        }
+        let Ok(signature) = B64.decode(&self.signature) else { return false };
+        let content = Self::sign_content(Self::content(&self.dock, &self.device, &self.removal));
+        if me.provider.crypto().verify_signature(SignatureScheme::ED25519, &content, &pin.signature_key, &signature).is_err() {
+            return false;
+        }
+        let Some(hub_key) = trust.hub_keys.get(&pin.person) else { return false };
+        if !self.removal.signed_by(hub_key) {
+            return false;
+        }
+        // The removal names the device that removed this one, and that device is of the same person.
+        let Some(remover) = trust.removed_by.get(&self.device) else { return false };
+        if !self.removal.devices.contains(remover) || trust.pins.get(remover).map(|p| &p.person) != Some(&pin.person) {
+            return false;
+        }
+        trust.stopped.insert(self.dock.clone());
+        true
+    }
+}
+
+/// How a device comes into a dock's group.
+pub enum JoinAs<'a> {
+    /// The first group, after the safety code: the inviting device and this one (rule 7).
+    First,
+    /// A new device of its own person, added with 3.3. All members are pinned through the self group.
+    Added,
+    /// A repair (6.4): this device was in the dock and its last group is `previous`.
+    Repair { previous: &'a DockGroup, confirmation: &'a Confirmation },
 }
 
 /// What a device makes for the hub: the commit, the statement its own hub signs after the passkey, and a Welcome
@@ -386,9 +461,13 @@ impl DockGroup {
     /// The ordering hub took my commit by its hash: merge it, and apply it to what this device trusts.
     pub fn merge_pending(&mut self, me: &Identity, trust: &mut Trust) -> Result<(), DockError> {
         self.group.merge_pending_commit(&me.provider).map_err(mls)?;
+        trust.highest_repair.entry(self.dock.clone()).or_insert(self.repair);
         if let Some((action, devices)) = self.pending.take() {
             if action == "remove" {
-                trust.tombstones.extend(devices);
+                for id in devices {
+                    trust.removed_by.insert(id.clone(), me.id().into());
+                    trust.tombstones.insert(id);
+                }
             }
         }
         Ok(())
@@ -401,9 +480,29 @@ impl DockGroup {
     }
 
     /// Join from a Welcome. Its members must all be pinned and none tombstoned; the group id names this dock and a
-    /// repair number above any seen before (6.4, rule 1).
-    pub fn join(me: &Identity, trust: &mut Trust, dock: &str, welcome: &[u8]) -> Result<Self, DockError> {
-        let MlsMessageBodyIn::Welcome(welcome) = MlsMessageIn::tls_deserialize_exact(welcome).map_err(|_| DockError::Malformed)?.extract() else {
+    /// repair number above any seen before (6.4, rule 1). A device that was already in this dock accepts only a
+    /// repair.
+    pub fn join(me: &Identity, trust: &mut Trust, dock: &str, welcome_bytes: &[u8], how: JoinAs<'_>) -> Result<Self, DockError> {
+        if trust.stopped.contains(dock) {
+            return Err(DockError::Refused("stopped: compare the safety code again"));
+        }
+        // Checked before openmls opens the Welcome: opening it uses up this device's key package.
+        let was_in = trust.highest_repair.contains_key(dock);
+        match &how {
+            JoinAs::First | JoinAs::Added if was_in => return Err(DockError::Refused("already in this dock: only a repair")),
+            JoinAs::Repair { previous, confirmation } => {
+                let hash = hash_b64url(welcome_bytes);
+                let signed = trust.hub_keys.values().any(|key| confirmation.signed_by(key));
+                if trust.highest_repair.get(dock).is_some_and(|h| confirmation.repair <= *h) {
+                    return Err(DockError::Refused("repair number not higher"));
+                }
+                if previous.dock != dock || confirmation.dock != dock || confirmation.action != "repair" || confirmation.commit_hash != hash || !signed {
+                    return Err(DockError::Refused("confirmation does not match"));
+                }
+            }
+            _ => {}
+        }
+        let MlsMessageBodyIn::Welcome(welcome) = MlsMessageIn::tls_deserialize_exact(welcome_bytes).map_err(|_| DockError::Malformed)?.extract() else {
             return Err(DockError::Malformed);
         };
         let staged = StagedWelcome::new_from_welcome(&me.provider, &join_config(), welcome, None).map_err(mls)?;
@@ -416,15 +515,89 @@ impl DockGroup {
                 return Err(DockError::Refused("repair number not higher"));
             }
         }
+        let mut members = BTreeSet::new();
         for member in staged.members() {
             let id = member_id(&member.credential, &member.signature_key).ok_or(DockError::Refused("credential does not name its key"))?;
             if id != me.id() && trust.live(&id, &member.signature_key).is_none() {
                 return Err(DockError::Refused("a device that is not pinned, or was removed"));
             }
+            members.insert(id);
+        }
+        let sender = staged.welcome_sender().map_err(mls)?;
+        let maker = member_id(sender.credential(), sender.signature_key().as_slice()).ok_or(DockError::Refused("credential does not name its key"))?;
+        let maker_person = trust.pins.get(&maker).map(|p| p.person.clone()).ok_or(DockError::Refused("a device that is not pinned, or was removed"))?;
+        match how {
+            JoinAs::First => {
+                if repair != 0 || members.len() != 2 || staged.group_context().epoch().as_u64() != 1 {
+                    return Err(DockError::Refused("not the first step of a new group"));
+                }
+            }
+            JoinAs::Added => {
+                let mine = trust.pins.get(me.id()).map(|p| &p.person);
+                if mine != Some(&maker_person) {
+                    return Err(DockError::Refused("added by a device of another person"));
+                }
+            }
+            JoinAs::Repair { previous, confirmation } => {
+                if staged.group_context().epoch().as_u64() != 1 {
+                    return Err(DockError::Refused("a repair is one step: all members at once"));
+                }
+                // It leaves out devices only of its maker's person (6.4, 2). A device of mine it never heard of is
+                // left out too: then one of my devices repairs instead (section 11, rule 4).
+                for left in previous.members().into_iter().filter(|id| !members.contains(id)) {
+                    let person = trust.pins.get(&left).map(|p| &p.person);
+                    if !trust.tombstones.contains(&left) && person != Some(&maker_person) {
+                        return Err(DockError::Refused("leaves out a device of another person"));
+                    }
+                }
+                let hub_key = trust.hub_keys.get(&maker_person).ok_or(DockError::Refused("no hub key for that person"))?;
+                if !confirmation.check(hub_key, dock, repair, 0, &hash_b64url(welcome_bytes), "repair", &members) {
+                    return Err(DockError::Refused("confirmation does not match"));
+                }
+            }
         }
         let group = staged.into_group(&me.provider).map_err(mls)?;
         trust.highest_repair.insert(dock.into(), repair);
         Ok(Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), pending: None })
+    }
+
+    /// A repair (6.4): a new group with the next number, all members at once, made from fresh key packages of the
+    /// devices that stay. It may leave out only devices of my own person. The Welcome's hash goes to the ordering
+    /// hub (section 11, rule 2) and into my hub's confirmation; the group counts only once the hub took it.
+    pub fn make_repair(me: &Identity, trust: &Trust, previous: &DockGroup, key_packages: &[Vec<u8>]) -> Result<(Self, Outgoing), DockError> {
+        if trust.stopped.contains(&previous.dock) {
+            return Err(DockError::Refused("stopped: compare the safety code again"));
+        }
+        let me_person = trust.pins.get(me.id()).map(|p| p.person.clone()).ok_or(DockError::Refused("this device is not pinned"))?;
+        let number = trust.highest_repair.get(&previous.dock).copied().unwrap_or(previous.repair).max(previous.repair) + 1;
+        let mut kps = vec![];
+        let mut members: BTreeSet<DeviceId> = [me.id().to_string()].into();
+        for bytes in key_packages {
+            let kp = Self::parse_key_package(me, bytes)?;
+            let leaf = kp.leaf_node();
+            let id = member_id(leaf.credential(), leaf.signature_key().as_slice()).ok_or(DockError::Refused("credential does not name its key"))?;
+            trust.live(&id, leaf.signature_key().as_slice()).ok_or(DockError::Refused("a device that is not pinned, or was removed"))?;
+            members.insert(id);
+            kps.push(kp);
+        }
+        for left in previous.members().into_iter().filter(|id| !members.contains(id)) {
+            if !trust.tombstones.contains(&left) && trust.pins.get(&left).map(|p| &p.person) != Some(&me_person) {
+                return Err(DockError::Refused("leaves out a device of another person: that person repairs"));
+            }
+        }
+        let mut next = Self::create(me, &previous.dock, number)?;
+        let (_, welcome, _) = next.group.add_members(&me.provider, &me.signer, &kps).map_err(mls)?;
+        next.group.merge_pending_commit(&me.provider).map_err(mls)?;
+        let welcome = MlsMessageOut::from(welcome).to_bytes().map_err(mls)?;
+        let devices: Vec<DeviceId> = members.into_iter().collect();
+        let welcome_hash = hash_b64url(&welcome);
+        let statement = Confirmation::statement(&previous.dock, number, 0, &welcome_hash, "repair", &devices);
+        Ok((next, Outgoing { commit: vec![], commit_hash: welcome_hash, statement, action: "repair", devices, welcome: Some(welcome) }))
+    }
+
+    /// The ordering hub took my repair: it is now the dock's group on this device.
+    pub fn repair_taken(&self, trust: &mut Trust) {
+        trust.highest_repair.insert(self.dock.clone(), self.repair);
     }
 
     /// A text message, numbered inside the encryption, framed for the envelope.
@@ -440,6 +613,9 @@ impl DockGroup {
 
     /// Anything that came for this group: a message or a commit, with the hub's confirmation if it changes devices.
     pub fn receive(&mut self, me: &Identity, trust: &mut Trust, body: &[u8], confirmation: Option<&Confirmation>) -> Result<Event, DockError> {
+        if trust.stopped.contains(&self.dock) {
+            return Ok(Event::OutOfStep { sender: None, reason: "stopped: compare the safety code again" });
+        }
         let bytes = unframe(body)?;
         let message = MlsMessageIn::tls_deserialize_exact(bytes).map_err(|_| DockError::Malformed)?;
         let protocol = message.try_into_protocol_message().map_err(|_| DockError::Malformed)?;
@@ -509,6 +685,9 @@ impl DockGroup {
                             trust.pin(&person, key);
                         }
                         trust.tombstones.extend(removed.iter().cloned());
+                        for id in &removed {
+                            trust.removed_by.insert(id.clone(), claimed.clone());
+                        }
                         Ok(Event::Commit { by: claimed, added, removed })
                     }
                     Err(reason) => Ok(Event::OutOfStep { sender: Some(claimed), reason }),

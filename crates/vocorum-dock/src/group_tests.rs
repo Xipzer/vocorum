@@ -78,7 +78,7 @@ fn docked() -> (Person, Person, Device, Device) {
     a1.group = Some(DockGroup::create(&a1.me, DOCK, 0).unwrap());
     let out = a1.group.as_mut().unwrap().add_first_peer(&a1.me, &a1.trust, &b1.me.key_package()).unwrap();
     a1.merge();
-    b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap()).unwrap());
+    b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First).unwrap());
     (alice, bob, a1, b1)
 }
 
@@ -189,7 +189,7 @@ fn an_own_device_is_added_only_with_the_hub_confirmation() {
     a1.merge();
     a2.knows("alice", &a1);
     a2.knows("bob", &b1);
-    a2.group = Some(DockGroup::join(&a2.me, &mut a2.trust, DOCK, &out.welcome.unwrap()).unwrap());
+    a2.group = Some(DockGroup::join(&a2.me, &mut a2.trust, DOCK, &out.welcome.unwrap(), JoinAs::Added).unwrap());
     let m = b1.send("to both");
     assert_eq!(text(a2.receive(&m, None)).0, "to both");
     assert_eq!(text(a1.receive(&m, None)).0, "to both");
@@ -227,7 +227,7 @@ fn three() -> (Person, Person, Device, Device, Device) {
     a1.merge();
     a2.knows("alice", &a1);
     a2.knows("bob", &b1);
-    a2.group = Some(DockGroup::join(&a2.me, &mut a2.trust, DOCK, &out.welcome.unwrap()).unwrap());
+    a2.group = Some(DockGroup::join(&a2.me, &mut a2.trust, DOCK, &out.welcome.unwrap(), JoinAs::Added).unwrap());
     (alice, bob, a1, a2, b1)
 }
 
@@ -295,32 +295,155 @@ fn rule_7_only_the_first_step_of_a_new_group_adds_the_other_person() {
 }
 
 #[test]
-fn rule_1_a_repair_number_must_grow_and_lives_in_the_group_id() {
+fn rule_1_the_repair_number_lives_in_the_group_id_and_only_the_first_group_joins_as_first() {
+    assert_eq!(parse_group_id(&group_id("a/b", 7)), Some(("a/b".into(), 7)));
     let (alice, bob) = (Person::new("alice"), Person::new("bob"));
     let mut a1 = Device::new(&alice, &alice, &bob);
     let mut b1 = Device::new(&bob, &alice, &bob);
     a1.knows("bob", &b1);
     b1.knows("alice", &a1);
-    b1.trust.highest_repair.insert(DOCK.into(), 1);
-    for (repair, ok) in [(1, false), (2, true)] {
-        let mut g = DockGroup::create(&a1.me, DOCK, repair).unwrap();
-        let out = g.add_first_peer(&a1.me, &a1.trust, &b1.me.key_package()).unwrap();
-        let joined = DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap());
-        match joined {
-            Ok(g) => {
-                assert!(ok);
-                assert_eq!((g.repair(), g.dock()), (2, DOCK));
-            }
-            Err(e) => {
-                assert!(!ok);
-                assert_eq!(e, DockError::Refused("repair number not higher"));
-            }
-        }
-    }
-    assert_eq!(parse_group_id(&group_id("a/b", 7)), Some(("a/b".into(), 7)));
-    let mut other = DockGroup::create(&a1.me, "dock-9", 3).unwrap();
+    let mut later = DockGroup::create(&a1.me, DOCK, 2).unwrap();
+    let out = later.add_first_peer(&a1.me, &a1.trust, &b1.me.key_package()).unwrap();
+    assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First).err(), Some(DockError::Refused("not the first step of a new group")));
+    let mut other = DockGroup::create(&a1.me, "dock-9", 0).unwrap();
     let out = other.add_first_peer(&a1.me, &a1.trust, &b1.me.key_package()).unwrap();
-    assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap()).err(), Some(DockError::Refused("another dock")));
+    assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First).err(), Some(DockError::Refused("another dock")));
+}
+
+fn repair(maker: &mut Device, person: &Person, with: &[&Device]) -> (DockGroup, Outgoing, Confirmation) {
+    let kps: Vec<Vec<u8>> = with.iter().map(|d| d.me.key_package()).collect();
+    let (group, out) = DockGroup::make_repair(&maker.me, &maker.trust, maker.group.as_ref().unwrap(), &kps).unwrap();
+    let conf = person.confirm(&out, group.repair(), 0);
+    (group, out, conf)
+}
+
+fn join_repair(d: &mut Device, out: &Outgoing, conf: &Confirmation) -> Result<DockGroup, DockError> {
+    DockGroup::join(&d.me, &mut d.trust, DOCK, out.welcome.as_ref().unwrap(), JoinAs::Repair { previous: d.group.as_ref().unwrap(), confirmation: conf })
+}
+
+#[test]
+fn a_repair_leaves_out_only_its_makers_own_devices_and_needs_its_hub() {
+    let (alice, _, mut a1, a2, mut b1) = three();
+    let (group, out, conf) = repair(&mut a1, &alice, &[&b1]);
+    assert_eq!(group.repair(), 1);
+    assert_eq!(out.devices.len(), 2);
+
+    // Signed by no hub: refused before the Welcome is opened, so the key package is still there.
+    let mut wrong = conf.clone();
+    wrong.signature = Ed25519SecretKey::new().sign(out.statement.as_bytes()).to_base64();
+    assert_eq!(join_repair(&mut b1, &out, &wrong).err(), Some(DockError::Refused("confirmation does not match")));
+
+    let joined = join_repair(&mut b1, &out, &conf).unwrap();
+    group.repair_taken(&mut a1.trust);
+    a1.group = Some(group);
+    b1.group = Some(joined);
+    let m = a1.send("after the repair");
+    assert_eq!(text(b1.receive(&m, None)).0, "after the repair");
+    assert_eq!(b1.g().members().len(), 2);
+    assert!(!b1.g().members().contains(&a2.me.id().to_string()));
+
+    // The same repair again, or an older number, is refused.
+    let mut b1_again = b1;
+    assert_eq!(join_repair(&mut b1_again, &out, &conf).err(), Some(DockError::Refused("repair number not higher")));
+
+    // Signed by the other person's hub: refused once the Welcome names its maker (that key package is used up).
+    let (alice, bob, mut a1, _, mut b1) = three();
+    let (_, out, _) = repair(&mut a1, &alice, &[&b1]);
+    let by_bob = bob.confirm(&out, 1, 0);
+    assert_eq!(join_repair(&mut b1, &out, &by_bob).err(), Some(DockError::Refused("confirmation does not match")));
+}
+
+#[test]
+fn nobody_repairs_the_other_persons_device_away() {
+    let (_, _, mut a1, _, b1) = three();
+    let refused = DockGroup::make_repair(&a1.me, &a1.trust, a1.group.as_ref().unwrap(), &[]);
+    assert_eq!(refused.err(), Some(DockError::Refused("leaves out a device of another person: that person repairs")));
+    let _ = (&mut a1, b1);
+}
+
+#[test]
+fn a_device_already_in_the_dock_accepts_only_a_repair() {
+    let (alice, bob, mut a1, mut b1) = docked();
+    let mut fresh = DockGroup::create(&a1.me, DOCK, 5).unwrap();
+    let out = fresh.add_first_peer(&a1.me, &a1.trust, &b1.me.key_package()).unwrap();
+    let w = out.welcome.unwrap();
+    for how in [JoinAs::First, JoinAs::Added] {
+        assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &w, how).err(), Some(DockError::Refused("already in this dock: only a repair")));
+    }
+    let _ = (alice, bob, &mut a1);
+}
+
+#[test]
+fn rule_4_a_device_the_repairer_never_heard_of_makes_its_own_person_repair() {
+    let (alice, bob, mut a1, mut b1) = docked();
+    // bob adds his tablet; alice's laptop misses that commit.
+    let mut b2 = Device::new(&bob, &alice, &bob);
+    b1.knows("bob", &b2);
+    let me = &b1.me;
+    let out = b1.group.as_mut().unwrap().add_own_devices(me, &b1.trust, &[b2.me.key_package()]).unwrap();
+    b1.merge();
+    b2.knows("bob", &b1);
+    b2.knows("alice", &a1);
+    b2.group = Some(DockGroup::join(&b2.me, &mut b2.trust, DOCK, &out.welcome.unwrap(), JoinAs::Added).unwrap());
+
+    // alice repairs with what she knows; bob's phone refuses, because his tablet is left out.
+    let (_, out, conf) = repair(&mut a1, &alice, &[&b1]);
+    assert_eq!(join_repair(&mut b1, &out, &conf).err(), Some(DockError::Refused("leaves out a device of another person")));
+
+    // So bob's phone repairs, with the next number, without the tablet; alice joins; then bob adds the tablet.
+    b1.trust.highest_repair.insert(DOCK.into(), 1);
+    let (group, out, conf) = repair(&mut b1, &bob, &[&a1]);
+    assert_eq!(group.repair(), 2);
+    let joined = join_repair(&mut a1, &out, &conf).unwrap();
+    group.repair_taken(&mut b1.trust);
+    a1.group = Some(joined);
+    b1.group = Some(group);
+    let me = &b1.me;
+    let out = b1.group.as_mut().unwrap().add_own_devices(me, &b1.trust, &[b2.me.key_package()]).unwrap();
+    let conf = bob.confirm(&out, 2, 1);
+    match a1.receive(&frame(&out.commit).unwrap(), Some(&conf)) {
+        Event::Commit { added, .. } => assert_eq!(added, vec![b2.me.id().to_string()]),
+        other => panic!("{other:?}"),
+    }
+    b1.merge();
+    let mut tablet = b2;
+    tablet.group = None;
+    tablet.trust.highest_repair.clear();
+    tablet.group = Some(DockGroup::join(&tablet.me, &mut tablet.trust, DOCK, &out.welcome.unwrap(), JoinAs::Added).unwrap());
+    let m = a1.send("hello tablet");
+    assert_eq!(text(tablet.receive(&m, None)).0, "hello tablet");
+}
+
+#[test]
+fn a_contested_removal_stops_the_dock_for_both_people() {
+    let (alice, _, mut a1, mut a2, mut b1) = three();
+    // The laptop and a stolen desktop remove each other at the same epoch; the hub takes the desktop's.
+    let me = &a1.me;
+    let mine = a1.group.as_mut().unwrap().remove_own_devices(me, &a1.trust, &[a2.me.id().to_string()]).unwrap();
+    let my_conf = alice.confirm(&mine, 0, 2);
+    let me = &a2.me;
+    let theirs = a2.group.as_mut().unwrap().remove_own_devices(me, &a2.trust, &[a1.me.id().to_string()]).unwrap();
+    let their_conf = alice.confirm(&theirs, 0, 2);
+    assert!(matches!(b1.receive(&frame(&theirs.commit).unwrap(), Some(&their_conf)), Event::Commit { .. }));
+    a2.merge();
+
+    let contest = Contest::make(&a1.me, my_conf.clone());
+    // Not signed by the device it names: nothing happens.
+    let mut forged = contest.clone();
+    forged.device = a2.me.id().into();
+    assert!(!forged.apply(&b1.me, &mut b1.trust));
+    // A removal that does not name the remover: nothing happens.
+    let mut other = Contest::make(&a1.me, Confirmation { devices: vec![b1.me.id().into()], ..my_conf.clone() });
+    other.removal.signature = alice.hub.sign(Confirmation::statement(DOCK, 0, 2, &mine.commit_hash, "remove", &other.removal.devices).as_bytes()).to_base64();
+    assert!(!other.apply(&b1.me, &mut b1.trust));
+    assert!(b1.trust.stopped.is_empty());
+
+    assert!(contest.apply(&b1.me, &mut b1.trust));
+    assert!(contest.apply(&a2.me, &mut a2.trust));
+    let m = a2.send("the thief writes");
+    assert_eq!(out_of_step(&b1.receive(&m, None)), "stopped: compare the safety code again");
+    let refused = DockGroup::make_repair(&b1.me, &b1.trust, b1.group.as_ref().unwrap(), &[]);
+    assert_eq!(refused.err(), Some(DockError::Refused("stopped: compare the safety code again")));
 }
 
 #[test]
