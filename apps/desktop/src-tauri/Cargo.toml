@@ -16,7 +16,7 @@ tauri-build = { version = "2.7", features = [] }
 
 [features]
 # Docked chats between two people (dock.rs, vault.rs): off until its trial.
-dock = ["dep:vocorum-dock", "dep:zeroize", "dep:zbus"]
+dock = ["dep:vocorum-dock", "dep:zeroize", "dep:zbus", "dep:objc2-app-kit", "dep:objc2-ui-kit"]
 
 [dependencies]
 tauri = { version = "2.12", features = ["tray-icon", "image-png"] }
@@ -72,9 +72,10 @@ security-framework-sys = { version = "2", features = ["OSX_10_15"] }
 objc2 = "0.6"
 block2 = "0.6"
 libc = "0.2"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSNotification", "NSOperation", "block2"] }
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "LABiometryType", "block2"] }
 core-foundation = "0.10"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace"], optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 vocorum-photos = { path = "photos" }
@@ -83,12 +84,14 @@ zeroize = "1"
 security-framework = "3"
 security-framework-sys = "2"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSBundle"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSBundle", "NSNotification", "NSOperation", "block2"] }
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext"] }
 core-foundation = "0.10"
+block2 = "0.6"
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIApplication", "UIResponder", "block2"], optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = "1"
 webview2-com = "0.39"
 windows-future = "0.3"
-windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "Security_Credentials", "Security_Credentials_UI", "Security_Cryptography", "Security_Cryptography_Core", "Storage_Streams", "UI_Notifications", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Networking_WindowsWebServices", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_WinRT", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "Security_Credentials", "Security_Credentials_UI", "Security_Cryptography", "Security_Cryptography_Core", "Storage_Streams", "UI_Notifications", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Networking_WindowsWebServices", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_WinRT", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

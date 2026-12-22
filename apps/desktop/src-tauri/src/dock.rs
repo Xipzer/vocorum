@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "linux")]
 mod away;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod away_apple;
 mod codes;
 mod desk;
 mod keys;
@@ -101,14 +103,22 @@ impl press::Line for Hub {
   }
 }
 
-/// From the start of the app: hears when this computer is left (Linux; the others in lock.rs).
+/// From the start of the app: hears when this device is left (a Mac's and Windows' screen lock, and Windows' sleep,
+/// are heard in lock.rs).
 pub fn watch(app: &AppHandle) {
-  #[cfg(target_os = "linux")]
+  #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
   {
-    let app = app.clone();
-    away::watch(Arc::new(move || shut(&app)));
+    let (gone, app) = (app.clone(), app.clone());
+    let away = Arc::new(move || shut(&gone));
+    #[cfg(target_os = "linux")]
+    {
+      let _ = app;
+      away::watch(away);
+    }
+    #[cfg(not(target_os = "linux"))]
+    away_apple::watch(away, move || app.state::<Docks>().shelves.is_open());
   }
-  #[cfg(not(target_os = "linux"))]
+  #[cfg(windows)]
   let _ = app;
 }
 

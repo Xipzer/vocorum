@@ -241,6 +241,12 @@ mod imp {
     }
   }
 
+  /// The screen locks or the computer goes to sleep: docked chats shut, whatever the lock's own setting says.
+  fn gone(_app: &AppHandle) {
+    #[cfg(feature = "dock")]
+    crate::dock::shut(_app);
+  }
+
   /// He leaves the computer or closes the window.
   pub fn leave(app: &AppHandle) {
     if lock(app).gate().leave(system::now()) {
@@ -440,7 +446,12 @@ mod imp {
       }
       extern "C" fn heard(_: *const c_void, _: *mut c_void, name: CFStringRef, _: *const c_void, _: *const c_void) {
         let Some(app) = APP.get() else { return };
-        if unsafe { CFString::wrap_under_get_rule(name) }.to_string().ends_with("Unlocked") { back(app) } else { leave(app) }
+        if unsafe { CFString::wrap_under_get_rule(name) }.to_string().ends_with("Unlocked") {
+          back(app);
+        } else {
+          gone(app);
+          leave(app);
+        }
       }
       if APP.set(app.clone()).is_err() {
         return;
@@ -459,7 +470,8 @@ mod imp {
     use super::*;
     use windows::core::{factory, w, HSTRING};
     use windows::Security::Credentials::UI::{UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability};
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::Power::RegisterSuspendResumeNotification;
     use windows::Win32::System::RemoteDesktop::{WTSRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION};
     use windows::Win32::System::WinRT::IUserConsentVerifierInterop;
     use windows::Win32::UI::WindowsAndMessaging::*;
@@ -499,11 +511,17 @@ mod imp {
         if let Some(app) = APP.get().cloned() {
           let on = app.clone();
           match w.0 as u32 {
-            WTS_SESSION_LOCK => drop(app.run_on_main_thread(move || leave(&on))),
+            WTS_SESSION_LOCK => {
+              gone(&on);
+              drop(app.run_on_main_thread(move || leave(&on)));
+            }
             WTS_SESSION_UNLOCK => drop(app.run_on_main_thread(move || back(&on))),
             _ => {}
           }
         }
+      }
+      if let (WM_POWERBROADCAST, PBT_APMSUSPEND, Some(app)) = (message, w.0 as u32, APP.get()) {
+        gone(app);
       }
       DefWindowProcW(window, message, w, l)
     }
@@ -517,9 +535,13 @@ mod imp {
         let class = WNDCLASSW { lpfnWndProc: Some(heard), lpszClassName: w!("VocorumLock"), ..Default::default() };
         RegisterClassW(&class);
         let made = CreateWindowExW(Default::default(), w!("VocorumLock"), w!(""), Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None);
-        let heard = made.and_then(|window| WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION));
-        if let Err(error) = heard {
-          return eprintln!("[vocorum] the lock does not hear the screen lock: {error}");
+        let window = match made.and_then(|window| WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION).map(|()| window)) {
+          Ok(window) => window,
+          Err(error) => return eprintln!("[vocorum] the lock does not hear the screen lock: {error}"),
+        };
+        // A window that is never shown is told of sleep only when it asks.
+        if let Err(error) = RegisterSuspendResumeNotification(HANDLE(window.0), DEVICE_NOTIFY_WINDOW_HANDLE) {
+          eprintln!("[vocorum] the app does not hear the computer go to sleep: {error}");
         }
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).as_bool() {
