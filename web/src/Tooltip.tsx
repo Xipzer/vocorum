@@ -137,7 +137,7 @@ export function Tooltips() {
       if (now || !el.matches('.channel-list *') || performance.now() - lastHidden < 600) place()
       else timer = window.setTimeout(place, ROW_DELAY)
     }
-    // Discord fades a tooltip out over ~50 ms.
+    // Discord's settles in ~100 ms and goes in ~70 (filmed; --tip-in, --tip-out).
     const hide = () => {
       clearTimeout(timer)
       if (!up && !current) return
@@ -146,7 +146,7 @@ export function Tooltips() {
       current = null
       setTip((t) => (t && !t.out ? { ...t, out: true } : t))
       clearTimeout(gone)
-      gone = window.setTimeout(() => setTip((t) => (t?.out ? null : t)), motion() === 'auto' ? 0 : 50)
+      gone = window.setTimeout(() => setTip((t) => (t?.out ? null : t)), motion() === 'auto' ? 0 : 70)
     }
     const over = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return

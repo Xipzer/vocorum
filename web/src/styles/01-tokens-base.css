@@ -543,8 +543,8 @@
   --settings-out: 100ms;
   --confirm-out: 120ms;
   --menu-in: 130ms;
-  --tip-in: 50ms;
-  --tip-out: 50ms;
+  --tip-in: 100ms;
+  --tip-out: 70ms;
   /* The image viewer: the backdrop darkens in two frames, then the picture (growing from 0.95)
      and its top bar fade in together; on close the backdrop lifts first. */
   --lightbox-backdrop-in: 50ms;

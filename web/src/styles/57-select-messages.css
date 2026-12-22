@@ -30,7 +30,7 @@
 .picked .pick-mark { border-color: var(--accent-mark); background: var(--accent-mark); }
 /* The tick draws in with Discord's small overshoot, where there is a pointer to watch it. */
 @media (hover: hover) {
-  .picked .pick-mark > svg { animation: tick-in var(--tick-in) cubic-bezier(0.65, 0, 0.83, 0.83); }
+  :is(.picked .pick-mark, .forward-check, .modal-check .settings-dot) > svg { animation: tick-in var(--tick-in) cubic-bezier(0.65, 0, 0.83, 0.83); }
 }
 @keyframes tick-in {
   from { transform: scale(0); }
