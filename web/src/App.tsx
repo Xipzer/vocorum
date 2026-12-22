@@ -312,10 +312,10 @@ function Tree({ children }: { children: React.ReactNode }) {
     const el = ref.current
     if (!el) return
     const measure = () => {
-      // A folded list under the last thread has no branch of its own.
-      const end = el.lastElementChild as HTMLElement | null
-      const last = end && !end.offsetHeight ? (end.previousElementSibling as HTMLElement | null) : end
-      setHeight(last ? last.offsetTop + last.offsetHeight / 2 - 4 : 0)
+      // To the last row's own elbow, wherever its styles put that (a role line makes a row taller). The
+      // sessions linked to it, open or folded, hang below.
+      const last = [...el.querySelectorAll<HTMLElement>('.channel:not(.linked-row)')].at(-1)
+      setHeight(last ? last.getBoundingClientRect().top - el.getBoundingClientRect().top + parseFloat(getComputedStyle(last, '::before').height) - 4 || 0 : 0)
     }
     measure()
     const observer = new ResizeObserver(measure)
