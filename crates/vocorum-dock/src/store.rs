@@ -398,3 +398,39 @@ pub struct Queued {
     pub epoch: u64,
     pub body: Vec<u8>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::group::Identity;
+
+    /// Every system reads and writes the store another one made. `VOCORUM_DOCK_STORES` is a folder carried from
+    /// computer to computer: each run opens every store in it, adds a note, and leaves one of its own.
+    #[test]
+    fn a_store_of_another_system_opens_here() {
+        let kept = std::env::var_os("VOCORUM_DOCK_STORES").map(std::path::PathBuf::from);
+        let dir = kept.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("vocorum-dock-stores-{}", std::process::id())));
+        std::fs::create_dir_all(&dir).unwrap();
+        let here = std::env::consts::OS;
+        let open = |file: &Path| Identity::open(DockProvider::open(Some(file), &[7; 32]).unwrap()).unwrap();
+        open(&dir.join(format!("{here}.store"))).set_note("made", Some(here.as_bytes())).unwrap();
+        let mut seen = vec![];
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let file = entry.unwrap().path();
+            if file.extension().is_some_and(|e| e == "store") {
+                let me = open(&file);
+                let made = String::from_utf8(me.note("made").unwrap().unwrap()).unwrap();
+                assert_eq!(file.file_stem().unwrap(), made.as_str());
+                for other in me.notes("been:").unwrap() {
+                    assert_eq!(me.note(&format!("been:{other}")).unwrap().unwrap(), other.as_bytes());
+                }
+                me.set_note(&format!("been:{here}"), Some(here.as_bytes())).unwrap();
+                seen.push(format!("{made} (written by {})", me.notes("been:").unwrap().join(", ")));
+            }
+        }
+        println!("{here} opened: {}", seen.join("; "));
+        if kept.is_none() {
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+}
