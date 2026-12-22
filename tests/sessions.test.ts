@@ -98,6 +98,10 @@ describe('deriveState', () => {
     const risky = deriveState([owner('go'), bot('Send it?', { components: buttons('Send', 'Edit first') })], OWNER, { now: NOW })
     expect(risky.ask?.choices).toBeUndefined()
     expect(risky.ask?.openOnly).toBe(true)
+    // Sent alone, their labels are the question; buttons the lists do offer are not said twice.
+    expect(deriveState([owner('go'), bot('', { components: buttons('Delete everything', 'Keep') })], OWNER, { now: NOW }).ask).toMatchObject({ text: 'Delete everything or Keep', openOnly: true })
+    expect(deriveState([owner('go'), bot('', { components: buttons('Restart', 'Not now') })], OWNER, { now: NOW }).ask).toMatchObject({ text: '', choices: [{ label: 'Restart' }, { label: 'Not now' }] })
+    expect(deriveState([owner('go'), bot('', { components: buttons(`Delete ${'everything '.repeat(30)}`, 'Keep') })], OWNER, { now: NOW }).ask!.text.length).toBeLessThanOrEqual(161)
     const draft = deriveState([owner('go'), bot('Draft below', { attachments: [{ filename: 'reply.md' }] }), bot('Happy with it?', { components: buttons('Yes', 'No') })], OWNER, { now: NOW })
     expect(draft.ask?.openOnly).toBe(true)
   })

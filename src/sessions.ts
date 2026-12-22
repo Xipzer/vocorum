@@ -239,7 +239,8 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
     const draftInTurn = turn.some((m) => m.attachments.some((a) => /\.(md|eml)$/i.test(a.filename ?? '')))
     // A question too long to be read whole here is answered where it can be read.
     const openOnly = Boolean(choices && (draftInTurn || whole.length > PLAIN_MAX || /\bsudo\b/.test(body) || choices.some((c) => RISKY.test(c.label))))
-    return { state: 'waiting', since: asking.timestamp, ask: { text: clip(body, 160), messageId: asking.id, ...(choices && !openOnly && { choices }), ...(openOnly && { openOnly }) } }
+    // Buttons not offered here are not sent along: with no words either, their labels are the question.
+    return { state: 'waiting', since: asking.timestamp, ask: { text: clip(body || (openOnly && askWords({ text: '', choices })) || '', 160), messageId: asking.id, ...(choices && !openOnly && { choices }), ...(openOnly && { openOnly }) } }
   }
   if (asking) return { state: 'idle', since: asking.timestamp }
   if (last && fresh(last.timestamp, ASK_TTL) && (isErrorCallout(last.components) || canResume(last.components) || /^(\*\*)?(error\b|.*ended with an error)/i.test(plainText(last.content)))) {
