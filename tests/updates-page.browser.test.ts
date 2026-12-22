@@ -171,6 +171,10 @@ check('one status for current, offered, running, failed, blocked and manually up
   p = await open({ checked: checked(), run: run('failed', 'restart', 'Build failed') })
   await actionsAre(p, ['Try again'])
   expect(await p.getByRole('alert').innerText()).toContain('Build failed')
+  // The status, what failed and the cards share both edges, with room between them.
+  const [words, error, news, auto] = await p.locator('.updates-page').evaluate((el) => ['.settings-item', '.error-note', '.changelog', '.update-auto'].map((s) => { const r = el.querySelector(s)!.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom } }))
+  for (const part of [words!, error!, news!]) expect([part.left, part.right]).toEqual([auto!.left, auto!.right])
+  expect(news!.top - error!.bottom).toBeGreaterThanOrEqual(12)
   await p.context().close()
   p = await open({ checked: checked([]), run: run('done', 'restart') })
   await expect.poll(() => status(p)).toContain('Updated 1 min ago.')
@@ -504,7 +508,8 @@ async function layout(page: Page) {
       dates: lefts('.changelog-date'),
       lines: lefts('.changelog-lines > li'),
       controls: controls.length,
-      rights: beside.map((el) => Math.round(box(el).right)),
+      // Inside a card; the page's own button stands at the cards' edge.
+      rights: beside.filter((el) => el.closest('.update-auto')).map((el) => Math.round(box(el).right)),
       buttons: controls.filter((el) => el.querySelector('.button')).length,
       under: under.map((el) => ({ button: Boolean(el.querySelector('.button')), left: Math.round(box(el).left - box(el.closest('.settings-item')!).left) })),
       unclipped: [...controls.flatMap((el) => [...el.children]), ...document.querySelectorAll('.changelog-date')].map(oneLine),

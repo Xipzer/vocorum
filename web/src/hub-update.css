@@ -16,7 +16,8 @@
 /* The action, its notes, one disclosure for policy, then the last report from each device. */
 .updates-page > .settings-group:first-child { margin: 0; padding: 0; border: 0; }
 .updates-page .settings-label > [role='status'] { font: 600 20px/26px var(--font); color: var(--text-strong); }
-.updates-page > .settings-group:first-child .settings-item { margin-inline: 17px; }
+/* One left edge for the status, its note, what failed and the cards under them. */
+.updates-page > .settings-group:first-child .settings-feedback { max-width: none; margin-bottom: 12px; }
 .updates-page .settings-feedback, .updates-page .settings-note { overflow-wrap: anywhere; }
 .updates-page .settings-group + .settings-group, .updates-page .update-auto + .settings-group { margin-top: 24px; }
 .updates-page .update-auto, .update-devices {
@@ -58,7 +59,6 @@
 dl.update-detail { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; }
 .update-detail dd { margin: 0; color: var(--text); }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .updates-page > .settings-group:first-child .settings-item { margin-inline: 0; }
   .updates-page summary { padding-inline: 12px; gap: 8px; font-size: 14px; }
   .update-auto summary { grid-template-columns: 20px minmax(0, 1fr) 16px; row-gap: 2px; }
   .update-auto summary small { grid-area: 2 / 2; }
