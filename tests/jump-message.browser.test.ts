@@ -168,6 +168,22 @@ for (const [mode, touch, open] of modes) {
     } finally { await p.context().close() }
   }, 120_000)
 
+  // A link pressed in a mail, or an alert, with the app not open: his access is checked while the chat already loads.
+  test.skipIf(!behaviour)(`${mode}: a link to a message far back opens the app at it, in a chat read and in one with new messages`, async () => {
+    const { away, firstAway } = aways.get(`${mode}`)!
+    for (const [chat, target] of [[id, far], [away, firstAway]] as const) {
+      const p = await open()
+      try {
+        await p.goto(`${f.origin}/#/c/${chat}/${target}`)
+        await p.locator(`#m-${target}`).waitFor({ timeout: 15_000 })
+        await p.waitForTimeout(2000)
+        const at = await atRest(p, target)
+        expect(at.top, chat === id ? 'read' : 'unread').toBeGreaterThanOrEqual(-2)
+        expect(at.top + at.height).toBeLessThanOrEqual(at.view)
+      } finally { await p.context().close() }
+    }
+  }, 120_000)
+
   test.skipIf(!behaviour)(`${mode}: his hand on the list stops the jump where it is`, async () => {
     const { p } = await visit()
     try {

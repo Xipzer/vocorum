@@ -2872,6 +2872,8 @@ export function Chat({
   if (drawn.current && isWaiting(entry)) follow.release()
   useEffect(() => { if (entry && !entry.staleFrom && !entry.loading) awaitsPresent.current = undefined }, [entry])
 
+  // His access is being checked again (a start, a reconnect), which retires what was asked before.
+  const checking = useStore((d) => Boolean(d.pendingAccess))
   // Give the destination the first real page before keep() can scroll to
   // the tail. Its delayed scroll event could otherwise acknowledge the tail
   // while the older page containing the target is still on its way.
@@ -2880,7 +2882,7 @@ export function Chat({
     const resume = waitingJump.current
     waitingJump.current = null
     resume?.()
-  }, [entry, jumpTo])
+  }, [entry, jumpTo, checking])
   useLayoutEffect(() => {
     const before = renderedTail.current
     renderedTail.current = entry?.list.findLast((m) => !m.local && !m.board_carrier)
@@ -3045,8 +3047,7 @@ export function Chat({
       gaveUp((n) => n + 1)
     })
   }
-  // Also as his access has been checked again (a start, a reconnect), which retires what was asked before.
-  const checking = useStore((d) => Boolean(d.pendingAccess))
+  // Also as his access has been checked again.
   useEffect(seek, [entry, onEntry, checking, told])
   // Jump to present, one press to the newest message (follow.arrive). From far back, or above a stretch
   // that is not loaded, the list becomes its newest messages (gliding down what is loaded went one page
@@ -3477,18 +3478,28 @@ export function Chat({
     stopGlide()
     const mine = jumping.current
     const access = store.data.accessVersion
-    const current = () => {
-      if (jumping.current !== mine || store.data.accessVersion !== access) return false
+    const wanted = () => {
+      if (jumping.current !== mine) return false
       if (!fromReply) return true
       // Deleting either end retires this lookup, including a late paging error.
       const removed = knownDeletions()
       return !removed.has(`${channel.id}:${fromReply}`) && !removed.has(`${channel.id}:${id}`)
     }
+    const current = () => wanted() && store.data.accessVersion === access
+    const to = id, again = () => { if (wanted()) void jump(to, unreadAfter, fromReply, top) }
+    // His access is checked again on every start and reconnect, which retires what was asked for before. He still
+    // wants to be there: asked for anew once it is known.
+    const retired = () => {
+      if (!wanted() || (!store.data.pendingAccess && store.data.accessVersion === access)) return false
+      if (store.data.pendingAccess) waitingJump.current = again
+      else again()
+      return true
+    }
     const page = store.data.messages[channel.id]
     // An incomplete first page says nothing about whether the message exists.
     // Wait for a real page, even across retries, without polling or reading its tail.
     if (!page || page.initialPending || page.initialFailed) {
-      waitingJump.current = () => { if (current()) void jump(id, unreadAfter, fromReply, top) }
+      waitingJump.current = again
       return
     }
     // Where he comes from: the stretch the message is in lands between the two.
@@ -3497,10 +3508,10 @@ export function Chat({
     // The oldest visible NEW can be the start of a later page.
     if (unreadAfter) try {
       const first = await firstUnread(unreadAfter, current)
-      if (!first || !current()) return
+      if (!first || !current()) return void retired()
       ;({ id, landed } = first)
     } catch {
-      if (current()) failHere('Could not reach the first new message. Try again.')
+      if (!retired() && current()) failHere('Could not reach the first new message. Try again.')
       return
     }
     let located = false, revealing = 0, waits = 0
@@ -3522,22 +3533,22 @@ export function Chat({
       const gap = loaded.gaps?.some(g => snowflakeGt(id, g.after) && snowflakeGt(g.before, id))
       if (!gap && !loaded.hasMore) break
       if (located || knownDeletions().has(`${channel.id}:${id}`)) break
-      if (store.data.pendingAccess) return
+      if (retired()) return
       follow.release()
       located = true
       try {
         landed = Boolean(await store.loadJumpWindow(channel.id, id, current, knownDeletions(), history.landing))
       } catch (error) {
-        if (current()) {
+        if (!retired() && current()) {
           const deniedReply = error instanceof ApiError && error.status === 403 && page.list.some(m => replyTarget(m) === id)
           failHere(deniedReply ? 'You do not have access to that message.' : 'Could not load that message. Try again.')
         }
         return
       }
     }
-    if (!current()) return
     const el = scroller.current?.querySelector<HTMLElement>(`#m-${id}`)
-    if (!el) {
+    if (!current() || !el) {
+      if (retired() || !current()) return
       // The chat's first message has no row in this view (a board's carrier, a private reply to
       // someone else): its start is loaded, and the top of it is the first one that is drawn.
       if (top && revealing) return onTop()
