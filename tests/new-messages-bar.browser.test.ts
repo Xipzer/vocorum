@@ -1,6 +1,6 @@
 // The new-messages bar and line on a computer, as Discord's (desktop captures f-03 and e-02 at 1x, Dark).
 // Discord's bar hangs 8px in from the pane's left and 16px from its right, 34px tall with a faint 1px
-// edge; its "N new messages since" is medium (500), its "Mark As Read" semibold beside a solid speech
+// edge; its "N new messages since" is medium (500), its "Mark as Read" semibold beside a solid speech
 // bubble with a tick. Ours ran 8px from the right, without the edge, all semibold, "Mark as read" with a
 // ringed tick. The line was already Discord's: 16px in, 30px short of the pane's right, a 13px NEW tag.
 
@@ -50,7 +50,7 @@ test.skipIf(!behaviour)('desktop: the new-messages bar and line sit and read as 
     })
     expect(m.bar).toEqual({ left: 8, right: 16, height: 34, edge: '1px', edgeColour: 'rgba(152, 152, 160, 0.11)' })
     expect(m.weights).toEqual(['500', '600'])
-    expect(m.read).toBe('Mark As Read')
+    expect(m.read).toBe('Mark as Read')
     expect(m.solidIcon).toBe('currentColor')
     expect(m.line).toEqual({ left: 16, right: 30, tag: 13 })
   } finally { await p.context().close() }

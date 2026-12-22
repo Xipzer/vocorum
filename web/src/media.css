@@ -1498,11 +1498,6 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   align-items: center;
   gap: 6px;
 }
-@media (hover: hover) {
-  .new-bar button:hover {
-    background: rgb(0 0 0 / 0.08);
-  }
-}
 .present-bar {
   position: absolute;
   display: flex;
@@ -1642,9 +1637,18 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   padding-left: 19px;
   font-weight: 500;
 }
+/* Discord's: a pill of its own inside the bar, 4px from its top and foot and 16 from its end, seen under the pointer. */
 .new-bar .new-bar-read {
-  padding-right: 22px;
+  height: 26px;
+  margin-right: 16px;
+  padding: 0 8px;
+  border-radius: 8px;
+  transition: background-color var(--fast) var(--ease-out);
 }
+@media (hover: hover) {
+  .new-bar .new-bar-read:hover { background: rgb(152 152 160 / 0.12); }
+}
+.new-bar .new-bar-read:active { background: rgb(152 152 160 / 0.2); }
 .new-bar-close {
   display: none;
 }

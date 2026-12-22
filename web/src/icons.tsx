@@ -46,8 +46,9 @@ const PATHS = {
   check: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8 12.5l2.5 2.5L16 9.5',
   // A bare tick, as on a chosen colour swatch.
   tick: 'M5 12.5l4.5 4.5L19 7.5',
-  // Discord's Mark As Read: a solid speech bubble, its lower right corner bitten out for a tick.
-  markRead: 'M11.5 2A9 9 0 0 1 20.27 13H12.5V19.94A9 9 0 0 1 11.5 20H2.5V11A9 9 0 0 1 11.5 2ZM13.8 18.7L15.2 17.3L16.5 18.6L20.3 14.8L21.7 16.2L16.5 21.4Z',
+  // Discord's Mark as Read: a solid round bubble with its tail, and a tick set into its lower right: the bubble
+  // is cut away along the tick's own shape, at one distance from it all round.
+  markRead: 'M11.5 2A9 9 0 0 1 20.18 13.38L16.4 17.16L15.37 16.13A2.5 2.5 0 0 0 11.83 19.67L12.16 20H3.2C2.3 20 1.9 19 2.6 18.4C3.5 17.6 3.9 16.8 3.9 15.8A9 9 0 0 1 11.5 2ZM14.27 17.23L16.4 19.36L21.13 14.63L22.47 15.97L16.4 22.04L12.93 18.57Z',
   doubleTick: 'm3 12 4.5 4.5M8 12l4.5 4.5L21 8M12 11l3-3',
   error: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM9 9l6 6M15 9l-6 6',
   todo: 'M5 5.5h14v13H5zM8.5 9.5h7M8.5 13h7M8.5 16h4',

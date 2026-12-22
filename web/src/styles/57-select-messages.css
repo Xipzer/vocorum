@@ -123,10 +123,16 @@
 .upload-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .upload-line-act { position: relative; flex: none; margin-left: 4px; font-weight: var(--fw-medium); text-decoration: none; }
 @media (pointer: coarse) { .upload-line-act::after { content: ''; position: absolute; inset: calc((16px - var(--hit)) / 2) -8px; } }
-/* The bar hangs in the space under the words: the line is as high as the receipt that takes its place. */
-.upload-lines { position: relative; display: grid; min-width: 0; }
-.upload-lines:has(.upload-bar) { min-width: 96px; }
-.upload-bar { position: absolute; inset: calc(100% + 2px) 0 auto; height: 3px; border-radius: 2px; background: var(--line-raised); overflow: hidden; }
+/* As wide as the files above it, never past them (--files-w, useFilesWidth). */
+.upload-state.fitted { position: relative; box-sizing: border-box; width: min(100%, max(140px, var(--files-w, 260px))); container-type: inline-size; }
+.upload-lines { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fitted > .upload-lines { flex: 1; }
+.upload-bar { flex: 1; min-width: 24px; height: 4px; border-radius: 2px; background: var(--line-raised); overflow: hidden; position: relative; }
+/* A phone's screenshot: the bar hangs in the space under the words, so the line stays as high as the receipt after it. */
+@container (max-width: 299.98px) {
+  .fitted > .upload-lines > .upload-bar { position: absolute; inset: calc(100% + 2px) 0 auto; height: 3px; }
+  .fitted .upload-sizes { display: none; }
+}
 .upload-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); }
 :where(html:not([data-motion='reduce'])) .upload-bar > span { transition: width var(--move) linear; }
 :where(html:not([data-motion='reduce'])) .upload-state:not([aria-hidden]) { animation: line-in var(--move) var(--ease-out); }

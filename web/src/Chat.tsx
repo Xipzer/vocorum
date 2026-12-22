@@ -704,9 +704,24 @@ function InboxState({ message, inbox }: { message: Message; inbox: NonNullable<M
 const BIG_UPLOAD = 5 * 1_048_576
 const sizes = (sent: number, all: number) => `${(sent / 1_048_576).toFixed(1)} of ${(all / 1_048_576).toFixed(1)} MB`
 
-// A message whose files are still going up (uploads.ts), as Discord's: each file has its own ring, and under them,
-// all at the left, a few words over a thin bar as wide as they are, then Cancel, which puts it all back in the box. Files that failed are the shared error: Retry sends them alone.
+// A message whose files are still going up (uploads.ts), as Discord's: each file has its own ring, and under them
+// one line exactly as wide as they are: how far, a bar, and Cancel, which puts it all back in the box. Under a narrow
+// picture the bar goes below the words. Files that failed are the shared error: Retry sends them alone.
+function useFilesWidth() {
+  const line = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = line.current, files = el?.parentElement?.querySelector(':scope .attachments')
+    if (!el || !files) return
+    const fit = () => el.style.setProperty('--files-w', `${Math.max(0, ...[...files.children].map((c) => (c as HTMLElement).offsetWidth))}px`)
+    fit()
+    const seen = new ResizeObserver(fit)
+    for (const child of files.children) seen.observe(child)
+    return () => seen.disconnect()
+  }, [])
+  return line
+}
 function UploadingState({ message }: { message: Message }) {
+  const line = useFilesWidth()
   const up = useSendingFiles(message)
   const restarting = useHubRestarting()
   const total = message.attachments.length, files = total === 1 ? 'file' : 'files'
@@ -722,10 +737,10 @@ function UploadingState({ message }: { message: Message }) {
     )
   }
   return (
-    <div className="send-waiting upload-state" role="status">
+    <div ref={line} className={`send-waiting upload-state${up.waiting ? '' : ' fitted'}`} role="status">
       {up.waiting && <Icon name="clock" size={14} />}
       <span className="upload-lines">
-        <span className="upload-line-text num">{up.waiting ? (restarting ? 'The hub is restarting' : 'Waiting for connection') : `Uploading ${total > 1 ? `${up.done} of ${up.total} files` : `${Math.round(up.part * 100)}%`}${up.size >= BIG_UPLOAD ? ` · ${sizes(up.sent, up.size)}` : ''}`}{up.unsaved && '. Keep this window open.'}</span>
+        <span className="upload-line-text num">{up.waiting ? (restarting ? 'The hub is restarting' : 'Waiting for connection') : `Uploading ${total > 1 ? `${up.done} of ${up.total} files` : `${Math.round(up.part * 100)}%`}`}{!up.waiting && up.size >= BIG_UPLOAD && <span className="upload-sizes"> · {sizes(up.sent, up.size)}</span>}{up.unsaved && '. Keep this window open.'}</span>
         {!up.waiting && <span className="upload-bar" role="progressbar" aria-label="Upload" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(up.part * 100)}><span style={{ width: `${up.part * 100}%` }} /></span>}
       </span>
       {up.waiting && <button className="link-button upload-line-act" onClick={() => up.files.forEach(retryFile)}>Retry</button>}
@@ -738,6 +753,7 @@ function UploadingState({ message }: { message: Message }) {
 // agent's receipt comes in where it was, or its space closes. Nothing of it snaps in or out.
 const LINE_OUT_MS = 200
 function UploadedState({ message, followed }: { message: Message; followed: boolean }) {
+  const line = useFilesWidth()
   const receipts = useStore((d) => d.state?.features?.includes('delivery-state'))
   const total = message.attachments.length
   // One time for a message, however often its row is drawn anew.
@@ -752,7 +768,7 @@ function UploadedState({ message, followed }: { message: Message; followed: bool
   }, [since])
   if (since !== undefined && performance.now() >= since + LINE_OUT_MS) return null
   return (
-    <div className={`send-waiting upload-state${since === undefined ? '' : ` leaving${followed && receipts ? ' over' : ''}`}`} aria-hidden="true" style={{ '--since': `${Math.min(0, Math.round(delay))}ms` } as CSSProperties}>
+    <div ref={line} className={`send-waiting upload-state fitted${since === undefined ? '' : ` leaving${followed && receipts ? ' over' : ''}`}`} aria-hidden="true" style={{ '--since': `${Math.min(0, Math.round(delay))}ms` } as CSSProperties}>
       <span className="upload-lines">
         <span className="upload-line-text num">Uploading {total > 1 ? `${total} of ${total} files` : '100%'}</span>
         <span className="upload-bar"><span style={{ width: '100%' }} /></span>
@@ -3778,7 +3794,7 @@ export function Chat({
               {newCount}{moreNew ? '+' : ''} new {newCount === 1 && !moreNew ? 'message' : 'messages'} since {firstNewAt ? `${clock(firstNewAt)}${dayLabel(firstNewAt) === 'Today' ? '' : ` ${when(firstNewAt)}`}` : 'you were last here'}
             </button>
             <button className="new-bar-read" onClick={markRead}>
-              {W.markAsRead}
+              Mark as Read
               <Icon name="markRead" size={18} />
             </button>
             <button className="new-bar-close" onClick={markRead} aria-label={W.markAsRead}>
