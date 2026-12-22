@@ -26,13 +26,15 @@ const PRESS: Record<Exclude<Do, 'open'>, { from: MailState[]; to: MailState }> =
   change: { from: ['waiting'], to: 'changing' },
   refuse: { from: ['waiting', 'changing'], to: 'refused' },
   'was-sent': { from: ['unsure', 'sending'], to: 'sent' },
-  'not-sent': { from: ['unsure'], to: 'replaced' },
+  // Its machine makes the new version; with the machine away the draft is over instead (press).
+  'not-sent': { from: ['unsure', 'sending'], to: 'replaced' },
 }
 // What the machine may report, and from where. A mail on its way ends in one of these and in no other way.
-const REPORT: Partial<Record<MailState, MailState[]>> = { sent: ['sending', 'unsure'], waiting: ['sending'], unsure: ['sending'], bounced: ['sent'] }
+const REPORT: Partial<Record<MailState, MailState[]>> = { sent: ['sending', 'unsure', 'refused'], waiting: ['sending'], unsure: ['sending'], bounced: ['sent'] }
 // What needs nothing from the machine stands whether or not it hears of it now: it asks for the state when it is back.
 // Otherwise a machine that never comes back would keep the draft, and its thread, for ever.
 const STANDS: Do[] = ['refuse', 'was-sent']
+const NOT_FOUND = 'Not sent, as you found. If it should still go, ask for a new draft.'
 const ON_ITS_WAY: MailState[] = ['sending', 'unsure']
 
 const bad = (message: string): never => { throw new HttpError(400, message) }
@@ -76,10 +78,10 @@ export class WorkspaceMail {
   }
 
   // One step from one state to another, only if nothing else moved it first.
-  private async move(row: Row, to: MailState, set: { note?: string | null; words?: string | null; pressed?: number | null } = {}, unclaimed = false) {
+  private async move(row: Row, to: MailState, set: { note?: string | null; words?: string | null; pressed?: number | null; claim?: string | null } = {}, unclaimed = false) {
     const changed = (await this.db.execute({
-      sql: `UPDATE workspace_mail SET state=?, note=?, words=?, pressed=?, claim=NULL WHERE thread=? AND id=? AND v=? AND hash=? AND state=? AND pressed IS ? ${unclaimed ? 'AND claim IS NULL' : ''}`,
-      args: [to, set.note ?? null, set.words ?? null, set.pressed ?? null, row.thread, row.id, row.v, row.hash, row.state, row.pressed],
+      sql: `UPDATE workspace_mail SET state=?, note=?, words=?, pressed=?, claim=? WHERE thread=? AND id=? AND v=? AND hash=? AND state=? AND pressed IS ? ${unclaimed ? 'AND claim IS NULL' : ''}`,
+      args: [to, set.note ?? null, set.words ?? null, set.pressed ?? null, set.claim ?? null, row.thread, row.id, row.v, row.hash, row.state, row.pressed],
     })).rowsAffected > 0
     if (changed) await this.changed(row.thread, row.id)
     return changed
@@ -186,26 +188,39 @@ export class WorkspaceMail {
     if (body['v'] !== row.v || body['hash'] !== row.hash) throw new HttpError(409, 'This draft has changed. Look at the newest one.')
     const words = what === 'change' ? text(body['words'], 'words', 16_000).trim() || bad('Say what to change') : null
     const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread }, select: { archived: true } })
-    if (channel?.archived && what !== 'was-sent' && row.state !== 'unsure') throw new HttpError(409, 'This thread is archived')
+    if (channel?.archived && what !== 'was-sent' && what !== 'not-sent' && row.state !== 'unsure') throw new HttpError(409, 'This thread is archived')
     const data = { do: what, hash: row.hash, ...(words && { words }) }
     if (what === 'open') return { data, back: async () => {} }
-    const { from, to } = PRESS[what]
-    if (what === 'was-sent' && row.state === 'sending' && Date.now() - (row.pressed ?? 0) < MAIL_LATE_MS) throw new HttpError(409, 'This draft is on its way')
+    const { from } = PRESS[what], sending = row.state === 'sending'
+    if ((what === 'was-sent' || what === 'not-sent') && sending && Date.now() - (row.pressed ?? 0) < MAIL_LATE_MS) throw new HttpError(409, 'This draft is on its way')
+    // One that is there may still be at it, or says by itself what became of it.
+    const machine = await this.machine(thread, id)
+    if (what === 'not-sent' && sending && (await this.hub.sessions.machines()).some((m) => m.online && m.name.toLowerCase() === machine?.toLowerCase())) throw new HttpError(409, `${machine} is connected and may still be sending it. Try again in a while.`)
     if (!from.includes(row.state)) throw new HttpError(409, row.state === 'sending' ? 'This draft is on its way' : 'This draft was already decided')
     // What the draft says of itself (a newer reply came) was on his screen too: a device can be behind.
     if (what === 'send' && (maybe(body['note'], 'note') ?? null) !== row.note) throw new HttpError(409, 'There is something new about this draft. Read it here, then press again.')
-    const pressed = Date.now()
-    if (!(await this.move(row, to, { words, pressed }))) throw new HttpError(409, 'This draft has just changed')
+    const pressed = Date.now(), over = what === 'not-sent' && sending
+    const to = over ? 'refused' : PRESS[what].to
+    // The claim stays with one he gives up on: should its machine come back and find it in Sent, that still counts (report).
+    if (!(await this.move(row, to, { words, pressed, ...(over && { note: NOT_FOUND, claim: row.claim }) }))) throw new HttpError(409, 'This draft has just changed')
     if (what === 'send') this.expire(thread, id, pressed)
     return {
       data,
-      back: async () => { if (!STANDS.includes(what)) await this.move({ ...row, state: to, pressed }, row.state, { note: what === 'send' ? await this.unanswered(thread, id) : row.note }, true) },
+      back: async () => {
+        if (over || STANDS.includes(what)) return
+        if (what === 'not-sent') return void (await this.move({ ...row, state: to, pressed }, 'refused', { note: NOT_FOUND, pressed }, true))
+        await this.move({ ...row, state: to, pressed }, row.state, { note: what === 'send' ? await this.unanswered(thread, id) : row.note }, true)
+      },
     }
   }
 
   private async unanswered(thread: string, id: string) {
-    const machine = (await this.db.execute({ sql: 'SELECT machine FROM workspace_items WHERE thread=? AND id=?', args: [thread, id] })).rows[0]?.['machine']
-    return `Not sent: ${String(machine ?? 'the computer')} did not answer.`
+    return `Not sent: ${(await this.machine(thread, id)) ?? 'the computer'} did not answer.`
+  }
+
+  private async machine(thread: string, id: string) {
+    const row = (await this.db.execute({ sql: 'SELECT machine FROM workspace_items WHERE thread=? AND id=?', args: [thread, id] })).rows[0]
+    return row ? String(row['machine']) : null
   }
 
   // The press is void once its time is over, if nothing claimed it.
@@ -246,7 +261,7 @@ export class WorkspaceMail {
     if (row.state === 'waiting' && to === 'waiting' && note && note !== row.note) await this.move(row, to, { note })
     if (row.state === to) return this.said((await this.row(thread, id)) ?? row)
     // Only what it claimed can have gone, and only that attempt speaks for it.
-    if (!from.includes(row.state) || (row.state === 'sending' && (row.claim === null ? to !== 'waiting' : body['claim'] !== row.claim))) throw new HttpError(409, `This draft is ${row.state}`)
+    if (!from.includes(row.state) || (row.state === 'sending' && (row.claim === null ? to !== 'waiting' : body['claim'] !== row.claim)) || (row.state === 'refused' && (row.claim === null || body['claim'] !== row.claim))) throw new HttpError(409, `This draft is ${row.state}`)
     if (!(await this.move(row, to, { note, pressed: to === 'waiting' ? null : row.pressed }))) throw new HttpError(409, 'This draft has just changed')
     return this.said((await this.row(thread, id)) ?? row)
   }

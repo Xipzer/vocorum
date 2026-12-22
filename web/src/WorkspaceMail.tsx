@@ -70,12 +70,12 @@ const late = (m: ItemMail, now: number) => m.state === 'sending' && Boolean(m.pr
 function standing(m: ItemMail, mailbox: string, now: number): { words: string; tone?: 'warn' | 'good' } | null {
   switch (m.state) {
     case 'waiting': return m.note ? { words: m.note, tone: 'warn' } : null
-    case 'sending': return m.pressed_at && late(m, now) ? { words: `Not confirmed yet. Look in Sent in ${mailbox}. If it is there, say so here.`, tone: 'warn' } : { words: 'Being sent…' }
+    case 'sending': return m.pressed_at && late(m, now) ? { words: `Not confirmed yet. Look in Sent in ${mailbox}. Then say here what you found.`, tone: 'warn' } : { words: 'Being sent…' }
     case 'changing': return { words: `You asked for a change: ${m.words ?? ''}` }
     case 'unsure': return { words: `This may have been sent. Look in Sent in ${mailbox}, then say here what you found.${m.note ? ` ${m.note}` : ''}`, tone: 'warn' }
     case 'sent': return { words: `Handed to ${mailbox}. If it comes back, it says so here.`, tone: 'good' }
     case 'bounced': return { words: `It came back and did not arrive.${m.note ? ` ${m.note}` : ''}`, tone: 'warn' }
-    case 'refused': return { words: 'Not sent, as you decided.' }
+    case 'refused': return { words: m.note ?? 'Not sent, as you decided.' }
     case 'replaced': return { words: 'Not sent. Its agent is writing it again.' }
   }
 }
@@ -201,7 +201,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
                 </form>
               ) : (
                 <div className="wsm-buttons">
-                  {mail.state === 'sending' ? button('was-sent', 'It was sent') : mail.state === 'unsure' ? <>{button('was-sent', 'It was sent')}{button('not-sent', 'It was not sent')}</> : <>
+                  {mail.state === 'sending' || mail.state === 'unsure' ? <>{button('was-sent', 'It was sent')}{button('not-sent', 'It was not sent')}</> : <>
                     {mail.state === 'waiting' && button('send', 'Send email', 'primary')}
                     {mail.state === 'waiting' && <button key={`${seen}:change`} type="button" className="button medium" disabled={off} onPointerDownCapture={press} onClick={() => setAsking(true)}>Ask for a change</button>}
                     {button('refuse', 'Do not send')}

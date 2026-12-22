@@ -127,8 +127,8 @@ that made the draft claims that press, once, and has the mailbox's own program s
 | `sent`, `bounced`, `refused`, `replaced` | over |
 
 - `POST /client/threads/{id}/workspace/{item}/email {v, hash, do, words?, note?}` (the owner alone): `open`, `send`, `change`, `refuse`,
-  and for an `unsure` one `was-sent` or `not-sent`; `was-sent` also for one still `sending` two minutes after the press. It is clicked to the machine as a page's action named `email`, with `{do, hash,
-  words?}` as its data. `result: "unanswered"`: the machine did not take it and the draft is as it was; only `refuse` and `was-sent` stand anyway (the machine asks for the state when it is back).
+  and for an `unsure` one `was-sent` or `not-sent`; both also for one still `sending` two minutes after the press, `not-sent` then only while its machine is not connected. It is clicked to the machine as a page's action named `email`, with `{do, hash,
+  words?}` as its data. `result: "unanswered"`: the machine did not take it and the draft is as it was; only `refuse`, `was-sent` and `not-sent` stand anyway (the machine asks for the state when it is back). `not-sent` leads to `replaced`, and the machine makes the new version; with the machine away it is `refused`, with no new version. A machine that comes back to one given up while `sending` and finds it in Sent may still report `sent` with its claim.
   409 for another version or hash, for a second Send, and for a Send whose `note` is not the draft's: he has not seen it yet.
 - `POST /hub/workspace/{thread}/items/{id}/email/claim {v, hash, claim}`: takes the press. `claim` is an id the machine made; the same
   id gets the same answer again, `{until, within}` (the clock's time and the milliseconds left), any other a 409. A press nobody claims within 60 seconds is

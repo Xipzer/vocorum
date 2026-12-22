@@ -176,11 +176,6 @@ test('while it may have gone, nothing ends it but his answer', async () => {
   await stays()
   await thread.setArchived(true)
   expect(await waiting(thread.id)).toMatchObject([{ id: 'ann', unsure: true }])
-  // With its machine away he can say it later.
-  answers = false
-  expect(await press(thread.id, 'ann', 1, 1, 'not-sent')).toMatchObject([200, { result: 'unanswered' }])
-  expect((await mailOf(thread.id, 'ann'))!.mail).toMatchObject({ state: 'unsure' })
-  answers = true
   expect(await press(thread.id, 'ann', 1, 1, 'not-sent')).toMatchObject([200, { result: 'done' }])
   expect((await mailOf(thread.id, 'ann'))!.mail).toMatchObject({ state: 'replaced' })
   await thread.setArchived(false)
@@ -245,6 +240,36 @@ test('a machine that never comes back does not keep a draft, or its thread, for 
   expect(await report(thread.id, 'ann', 1, 1, 'unsure', { claim: 'claim-one' })).toBe(409)
   expect(await (await bots('GET', thread.id, 'ann/email')).json()).toMatchObject({ state: 'sent' })
   expect((await owner.fetch(`/client/channels/${thread.id}`, { method: 'DELETE' })).status).toBe(200)
+}, 60_000)
+
+test('not found in Sent, with its machine away: it is over, with no new version; a machine that comes back and finds it is still believed', async () => {
+  const thread = await session('not found')
+  const state = async (id: string) => (await mailOf(thread.id, id))!.mail!
+  for (const id of ['ann', 'late']) {
+    await publish(thread.id, id, 1)
+    await press(thread.id, id, 1, 1, 'send')
+    await claim(thread.id, id, 1, 1, 'claim-one')
+  }
+  await report(thread.id, 'ann', 1, 1, 'unsure', { claim: 'claim-one' })
+  answers = false
+  await press(thread.id, 'ann', 1, 1, 'not-sent')
+  expect(await state('ann')).toMatchObject({ state: 'refused', note: 'Not sent, as you found. If it should still go, ask for a new draft.' })
+  expect(await report(thread.id, 'ann', 1, 1, 'sent')).toBe(409)
+  await t.hub.store.db.execute({ sql: 'UPDATE workspace_mail SET pressed=? WHERE thread=? AND id=?', args: [Date.now() - 121_000, thread.id, 'late'] })
+  // Connected, it may still be at it.
+  expect([(await press(thread.id, 'late', 1, 1, 'not-sent'))[0], (await state('late')).state]).toEqual([409, 'sending'])
+  const machines = await t.hub.sessions.machines()
+  const away = vi.spyOn(t.hub.sessions, 'machines').mockResolvedValue(machines.map((m) => ({ ...m, online: false })))
+  try { await press(thread.id, 'late', 1, 1, 'not-sent') } finally { away.mockRestore() }
+  expect((await state('late')).state).toBe('refused')
+  expect(await claim(thread.id, 'late', 1, 1, 'claim-one')).toBe(409)
+  expect(await report(thread.id, 'late', 1, 1, 'sent', { claim: 'claim-two' })).toBe(409)
+  expect(await report(thread.id, 'late', 1, 1, 'sent', { claim: 'claim-one' })).toBe(200)
+  expect((await state('late')).state).toBe('sent')
+  // What he refused before any press can never have gone.
+  await publish(thread.id, 'no', 1)
+  await press(thread.id, 'no', 1, 1, 'refuse')
+  expect(await report(thread.id, 'no', 1, 1, 'sent')).toBe(409)
 }, 60_000)
 
 test('nobody but the owner decides, no page can ask for it, and a draft in a closed thread waits for nobody', async () => {
