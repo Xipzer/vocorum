@@ -54,7 +54,8 @@
 .side-panel.dashboard-panel:not(.popout) {
   --pop-w: 562px;
   position: fixed; inset: auto 0 0; margin-inline: auto; z-index: 35;
-  width: min(100%, var(--pop-w)); height: auto; max-height: min(90dvh, 820px);
+  /* One height whatever the tab holds: the tabs stay under the finger that changes them. */
+  width: min(100%, var(--pop-w)); height: min(90dvh, 820px); max-height: none;
   border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0; padding-bottom: env(safe-area-inset-bottom);
   &::before { content: ''; display: block; position: relative; inset: auto; flex: none; margin: 8px auto 0; width: 36px; height: 4px; border-radius: 4px; background: var(--fill-press); }
   & .dashboard-tabs .tab { font-size: 13px; }
@@ -62,6 +63,7 @@
   /* Back's arrow stands where the words under it begin; its box stays inside the sheet. */
   & .panel-subhead .panel-here { margin-left: -12px; }
   & .run-row { padding-bottom: 2px; }
+  & .panel-body .empty { margin-block: 22dvh 0; }
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   /* Keep the same 44px tap area as the phone controls, with the compact face of a chat action. */
