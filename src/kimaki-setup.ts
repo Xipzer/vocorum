@@ -163,6 +163,15 @@ function kimakiCommand(file: string): string[] {
   return resolved === file ? [file] : resolved.split(/\s+/)
 }
 
+// The line in <machine>.env that says how this Kimaki is run, for `vocorum projects` and New project.
+// A folder with a space in it (C:\Users\Sam Smith) is written as a list, so it is read back whole.
+const keptLine = (command: string[]) => `# kimaki: ${command.some((part) => /\s/.test(part)) ? JSON.stringify(command) : command.join(' ')}`
+export function keptCommand(env: string): string[] | null {
+  const kept = /^# kimaki: (.+)$/m.exec(env)?.[1]?.trim()
+  if (!kept) return null
+  return kept.startsWith('[') ? (JSON.parse(kept) as string[]) : kept.split(/\s+/)
+}
+
 export type KimakiOptions = { machine: string; guilds: string[]; kimaki?: string; lockPort?: number; peerDataDir?: string; service: boolean; extraArgs: string[] }
 
 export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: KimakiOptions) {
@@ -194,7 +203,7 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
       // Where its new projects go: the same folder the hub uses (machine-projects.ts).
       const { projectsRootFor } = await import('./machine-projects.ts')
       const opencode = (await findOpencode(paths))?.own
-      fs.writeFileSync(envFile, `${botEnv(config, minted, { local: true })}\nKIMAKI_LOCK_PORT=${lockPort}\nKIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}\n${opencode ? `OPENCODE_PATH=${opencode}\n` : ''}# kimaki: ${command.join(' ')}\n`, { mode: 0o600 })
+      fs.writeFileSync(envFile, `${botEnv(config, minted, { local: true })}\nKIMAKI_LOCK_PORT=${lockPort}\nKIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}\n${opencode ? `OPENCODE_PATH=${opencode}\n` : ''}${keptLine(command)}\n`, { mode: 0o600 })
     }
   } finally {
     store.close()

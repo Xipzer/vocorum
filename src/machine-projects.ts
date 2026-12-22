@@ -24,6 +24,7 @@ import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
 import { loadConfig } from './config.ts'
 import { match, readJson } from './http.ts'
+import { keptCommand } from './kimaki-setup.ts'
 import { botTokenKey, sha256 } from './store.ts'
 import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
@@ -153,11 +154,12 @@ export class MachineProjects {
 
   // The Kimaki of this machine runs on the hub's computer and was set up by the hub.
   private local(machine: string) {
-    if (process.platform === 'win32' || !/^[a-z0-9_-]{1,64}$/i.test(machine)) return null
+    if (!/^[a-z0-9_-]{1,64}$/i.test(machine)) return null
     const envFile = path.join(this.hub.options.paths.root, `${machine.toLowerCase()}.env`)
     const text = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf8') : ''
-    const command = /^# kimaki: (.+)$/m.exec(text)?.[1]?.trim()
-    if (!command) return null
+    const command = keptCommand(text)
+    // Windows starts a program without a shell only when it is an .exe: node, which runs the hub's own Kimaki.
+    if (!command || (process.platform === 'win32' && !/\.exe$/i.test(command[0]!))) return null
     const env = Object.fromEntries([...text.matchAll(/^([A-Z_][A-Z0-9_]*)=(.*)$/gm)].map((m) => [m[1]!, m[2]!]))
     return { command, env, dataDir: path.join(this.hub.options.paths.root, 'kimaki-data'), machine: machine.toLowerCase() }
   }
@@ -201,8 +203,8 @@ export class MachineProjects {
     const connected = new Set(projects.map((p) => path.resolve(p.directory)))
     const add = async (directory: string): Promise<Answer> => {
       await this.stillCurrent(registration)
-      const script = `${kimaki.command} project add "$1" --data-dir "$2" --guild "$3" --machine-name "$4"`
-      const done = await run('/bin/sh', ['-c', script, 'sh', directory, kimaki.dataDir, this.hub.options.config.guildId, kimaki.machine], { env: { ...process.env, ...kimaki.env }, timeout: 60_000 }).catch((error: Error & { stderr?: string }) => error)
+      const [bin, ...pre] = kimaki.command
+      const done = await run(bin!, [...pre, 'project', 'add', directory, '--data-dir', kimaki.dataDir, '--guild', this.hub.options.config.guildId, '--machine-name', kimaki.machine], { windowsHide: true, env: { ...process.env, ...kimaki.env }, timeout: 60_000 }).catch((error: Error & { stderr?: string }) => error)
       if (done instanceof Error) return refuse(409, `Kimaki could not add it: ${(done.stderr || done.message).trim().split('\n').at(-1)!.slice(0, 200)}`)
       const channel = /<#(\d{1,20})>/.exec(done.stdout)?.[1] ?? (await this.localProjects(kimaki.dataDir)).find((p) => path.resolve(p.directory) === directory)?.channel_id
       return channel ? { status: 200, body: { channel_id: channel, directory } } : refuse(409, 'Kimaki made no channel for it')

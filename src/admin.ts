@@ -352,13 +352,11 @@ export async function adminStatus(config: HubConfig, paths: HubPaths): Promise<C
 
 // Folders wired to channels in the hub's own Kimaki (vocorum kimaki setup), not the admin one.
 export async function projects(config: HubConfig, paths: HubPaths, options: { add?: string; guild?: string }) {
-  const { resolveKimaki } = await import('./kimaki-setup.ts')
+  const { keptCommand, resolveKimaki } = await import('./kimaki-setup.ts')
   const envFile = fs.readdirSync(paths.root).filter((f) => f.endsWith('.env') && f !== `${ADMIN_MACHINE}.env`).map((f) => path.join(paths.root, f)).find((f) => /KIMAKI_LOCK_PORT=/.test(fs.readFileSync(f, 'utf8')))
   if (!envFile) throw new Error('No Kimaki on the hub yet. Set one up first: vocorum kimaki setup <machine>')
-  const kept = /^# kimaki: (.+)$/m.exec(fs.readFileSync(envFile, 'utf8'))?.[1]
-  const kimaki = kept ?? resolveKimaki(await run('sh', ['-c', 'command -v kimaki']).then((r) => r.stdout.trim(), () => ''))
-  if (!kimaki) throw new Error('No kimaki command found on PATH')
-  const [bin, ...pre] = kimaki.split(' ')
+  const [bin, ...pre] = keptCommand(fs.readFileSync(envFile, 'utf8')) ?? resolveKimaki(await run('sh', ['-c', 'command -v kimaki']).then((r) => r.stdout.trim(), () => '')).split(' ')
+  if (!bin) throw new Error('No kimaki command found on PATH')
   const dataDir = path.join(paths.root, 'kimaki-data')
   const env: Record<string, string | undefined> = { ...process.env, ...readEnv(envFile), ...(config.privateListener && { NODE_EXTRA_CA_CERTS: path.join(paths.ca, 'ca.crt') }) }
   delete env['KIMAKI_DATA_DIR']

@@ -21,7 +21,9 @@ const repo = (dir: string) => (fs.mkdirSync(dir, { recursive: true }), execFileS
 
 // Stands in for npm Kimaki's CLI: `project add <dir> --data-dir D --guild G --machine-name M` makes the
 // channel with its bot token and keeps it in its own database, as Kimaki does.
-const fake = path.join(work, 'kimaki')
+// In a folder with a space, as under C:\Users\Sam Smith.
+const fake = path.join(work, 'Sam Smith', 'kimaki')
+fs.mkdirSync(path.dirname(fake))
 fs.writeFileSync(fake, `#!${process.execPath}
 const fs = require('node:fs'), path = require('node:path'), { DatabaseSync } = require('node:sqlite')
 const args = process.argv.slice(2)
