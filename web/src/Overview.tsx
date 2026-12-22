@@ -277,8 +277,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onl
 export function Overview({ onMenu, onOpen, onSearch }: { onMenu: () => void; onOpen: (id: string) => void; onSearch: () => void }) {
   const sessions = useStore((d) => d.sessions)
   const machines = useStore((d) => d.machines)
-  const counts = sessionCounts(sessions)
-  const active = counts.waiting + counts.busy + counts.failed
+  const { busy } = sessionCounts(sessions)
   // Rows arrive and leave by themselves: what he is looking at stays where it is.
   const scroller = useRef<HTMLDivElement>(null)
   useScrollAnchor(scroller)
@@ -292,7 +291,7 @@ export function Overview({ onMenu, onOpen, onSearch }: { onMenu: () => void; onO
             Dashboard
           </span>
           <span className="chat-sub">
-            {machines.length} {machines.length === 1 ? 'machine' : 'machines'} · {active} active {active === 1 ? 'session' : 'sessions'}
+            {machines.length} {machines.length === 1 ? 'machine' : 'machines'}{busy > 0 && ` · ${busy} running`}
           </span>
         </div>
         <span className="chat-actions">

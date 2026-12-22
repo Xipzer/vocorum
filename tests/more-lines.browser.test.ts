@@ -54,15 +54,20 @@ test.skipIf(!behaviour)('Dashboard: Show more starts where the rows\' titles do,
   expect(await left(more)).toBe(await left(p.locator('.ov-section.done .ov-title').last()))
   expect(await sentence(p)).toBe('No agents running. 1 machine online.')
   const two = [{ name: 'maple', online: true }, { name: 'cedar', online: false }]
-  for (const [machines, states, says] of [
-    [[{ name: 'maple', online: false }], ['done'], 'No agents running. Your machine is offline.'],
-    [two, ['busy'], '1 agent running. 1 of 2 machines online.'],
-    [two.map((m) => ({ ...m, online: true })), ['busy', 'busy'], '2 agents running. Both machines online.'],
+  const header = () => p.locator('.chat.overview .chat-sub').innerText()
+  for (const [machines, states, says, sub] of [
+    [[{ name: 'maple', online: false }], ['done'], 'No agents running. Your machine is offline.', '1 machine'],
+    // What waits and what failed is not running: the header says what the sentence says.
+    [two, ['waiting', 'failed'], 'No agents running. 1 of 2 machines online.', '2 machines'],
+    [two, ['busy'], '1 agent running. 1 of 2 machines online.', '2 machines · 1 running'],
+    [two.map((m) => ({ ...m, online: true })), ['busy', 'busy'], '2 agents running. Both machines online.', '2 machines · 2 running'],
   ] as const) {
-    await p.unroute('**/client/overview')
+    // An answer still on its way ends first: pulled from under it, it fails the whole run.
+    await p.unrouteAll({ behavior: 'wait' })
     await fleet(p, [...machines], [...states])
     await p.reload()
     await expect.poll(() => sentence(p).catch(() => '')).toBe(says)
+    expect(await header()).toBe(sub)
   }
   await p.context().close()
 }, 90_000)
