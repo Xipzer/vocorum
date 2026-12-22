@@ -675,7 +675,11 @@ export class Hub {
     }
     try {
       const listener = new DockListener(this.dock, await ensureDockTls(this.options.paths.root))
-      await listener.listen('127.0.0.1', Number(process.env['VOCORUM_DOCK_PORT'] ?? 0))
+      // The first port is kept: the links and the other hubs' kept addresses name it. Taken, the docks wait, never
+      // on another port.
+      const kept = await this.dock.listenPort()
+      await listener.listen('127.0.0.1', kept ?? Number(process.env['VOCORUM_DOCK_PORT'] ?? 0))
+      if (kept === null) await this.dock.keepPort(listener.port)
       this.dockListener = listener
     } catch (error) {
       console.warn(`vocorum: the dock listener did not start (${String((error as Error).message)}). Nothing passes to the other hubs.`)

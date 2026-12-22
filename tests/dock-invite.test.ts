@@ -1,0 +1,161 @@
+// Docking two hubs with a one-time link (dock-protocol.md section 2 and 8): invite, hello, accept, the dock waiting
+// for the code until the first Welcome, and what may pass meanwhile.
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, expect, test } from 'vitest'
+import { DockError, DockStore, type Envelope } from '../src/dock.ts'
+import { DockListener, ensureDockTls, makeLink, readLink } from '../src/dock-listener.ts'
+
+const cleanup: Array<() => Promise<void> | void> = []
+afterEach(async () => {
+  for (const c of cleanup.splice(0).reverse()) await c()
+})
+
+async function hub(name: string, now?: { t: number }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `vocorum-dock-${name}-`))
+  const store = await DockStore.open(path.join(dir, 'dock.db'), now ? () => now.t : undefined)
+  const tls = await ensureDockTls(dir)
+  const listener = new DockListener(store, tls)
+  await listener.listen()
+  cleanup.push(() => fs.rmSync(dir, { recursive: true, force: true }), () => store.close(), () => listener.close())
+  return { dir, store, tls, listener }
+}
+type Hub = Awaited<ReturnType<typeof hub>>
+
+const nonce = () => crypto.randomBytes(16).toString('base64url')
+const framed = (label: string) => {
+  const out = Buffer.alloc(256)
+  out.writeUInt32BE(label.length, 0)
+  out.write(label, 4)
+  return out.toString('base64')
+}
+const env = (dock: string, over: Partial<Envelope> = {}): Envelope => ({ v: 1, dock, kind: 'app', repair: 0, epoch: 1, to: 'group', nonce: nonce(), alert: true, body: framed('sealed'), ...over })
+const status = async (p: Promise<unknown>) => p.then(() => 200, (e: unknown) => (e instanceof DockError ? e.status : -1))
+const settle = async (check: () => Promise<boolean>, hubs: Hub[]) => {
+  for (let i = 0; i < 100; i++) {
+    for (const h of hubs) h.listener.kick()
+    if (await check()) return true
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  return false
+}
+const kinds = async (h: Hub, dock: string, device: string) => (await h.store.mail(dock, device)).items.map((i) => i.kind)
+
+async function docked(a: Hub, b: Hub) {
+  const made = await a.store.invite('alice-laptop', 'attempt-1')
+  const link = makeLink(a.listener.address(), made.dock, a.listener.fingerprint(), made.token)
+  const read = readLink(link)!
+  const { dockKey } = await b.listener.knock(read)
+  await b.store.accept(read.dock, 'bob-laptop', { ca: read.fingerprint, address: read.address, dockKey })
+  return { dock: made.dock, link, read, dockKey }
+}
+
+test('a link docks two hubs once; the dock waits for the code and lets only safety-code steps through', async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  const { dock, read, dockKey } = await docked(a, b)
+  expect(dockKey).toBe(a.tls.dockKey)
+  expect(await a.store.list()).toEqual([{ id: dock, role: 'sequencer', state: 'waiting for the code', fault: null }])
+  expect(await b.store.list()).toEqual([{ id: dock, role: 'follower', state: 'waiting for the code', fault: null }])
+  expect(await a.store.invites()).toEqual([])
+  // The answer was lost: the same link from the same hub gets the same answer; from another hub nothing.
+  expect(await b.listener.knock(read)).toEqual({ dockKey: a.tls.dockKey })
+  const stranger = await hub('x')
+  await expect(stranger.listener.knock(read)).rejects.toMatchObject({ status: 410, message: 'Used or run out' })
+  // Waiting: no messages either way, but the safety-code steps pass.
+  expect(await status(a.store.fromDevice(dock, 'alice-laptop', env(dock)))).toBe(422)
+  expect(await status(b.store.fromDevice(dock, 'bob-laptop', env(dock)))).toBe(422)
+  await b.store.fromDevice(dock, 'bob-laptop', env(dock, { kind: 'sas', alert: false }))
+  expect(await settle(async () => (await kinds(a, dock, 'alice-laptop')).includes('sas'), [a, b])).toBe(true)
+  // The first Welcome: taken once by the ordering hub, and the dock opens on both sides.
+  const welcome = env(dock, { kind: 'welcome', epoch: -1, alert: false, body: framed('welcome bob') })
+  expect(await a.store.submit(dock, welcome, { device: 'alice-laptop' })).toMatchObject({ accepted: true })
+  expect(await settle(async () => (await kinds(b, dock, 'bob-laptop')).includes('welcome'), [a, b])).toBe(true)
+  expect((await a.store.list())[0]!.state).toBe('open')
+  expect((await b.store.list())[0]!.state).toBe('open')
+  const words = env(dock)
+  await b.store.fromDevice(dock, 'bob-laptop', words)
+  expect(await settle(async () => (await a.store.mail(dock, 'alice-laptop')).items.some((i) => i.nonce === words.nonce), [a, b])).toBe(true)
+  // A second first Welcome is told the one taken; after the first change none is taken any more.
+  expect(await a.store.submit(dock, env(dock, { kind: 'welcome', epoch: -1, alert: false, body: framed('another') }), { device: 'alice-laptop' })).toMatchObject({ accepted: false })
+  expect(await a.store.submit(dock, env(dock, { kind: 'commit', epoch: 1, alert: false, body: framed('refresh') }), { device: 'alice-laptop' })).toMatchObject({ accepted: true })
+  expect(await status(a.store.submit(dock, env(dock, { kind: 'welcome', epoch: -1, alert: false, body: framed('late') }), { device: 'alice-laptop' }))).toBe(422)
+})
+
+test('a link is read with URL, names its own parts, and is refused by its own hub', async () => {
+  const fp = Array.from({ length: 32 }, (_, i) => i.toString(16).padStart(2, '0').toUpperCase()).join(':')
+  const token = crypto.randomBytes(32).toString('base64url')
+  for (const address of ['127.0.0.1:4100', '[fd7a:115c::1]:4100', 'dock.example.ts.net:443']) {
+    const link = makeLink(address, 'AAAAAAAAAAAAAAAAAAAAAA', fp, token)
+    expect(readLink(link)).toEqual({ address: address.replace(/^\[(.*)\]/, '[$1]'), dock: 'AAAAAAAAAAAAAAAAAAAAAA', fingerprint: fp, token })
+  }
+  for (const bad of ['https://127.0.0.1:4100/1/AAAAAAAAAAAAAAAAAAAAAA#x.y', 'vocorum-dock://127.0.0.1/1/AAAAAAAAAAAAAAAAAAAAAA#a.b', 'vocorum-dock://u:p@127.0.0.1:1/1/AAAAAAAAAAAAAAAAAAAAAA#a.b', 'nonsense', 42]) expect(readLink(bad)).toBeNull()
+  const a = await hub('a')
+  const made = await a.store.invite('alice-laptop', 'x')
+  await expect(a.listener.knock(readLink(makeLink(a.listener.address(), made.dock, a.listener.fingerprint(), made.token))!)).rejects.toMatchObject({ status: 400 })
+})
+
+test('a link that names another certificate, or a hub that is gone, says so and no more', async () => {
+  const [a, b, other] = [await hub('a'), await hub('b'), await hub('o')]
+  const made = await a.store.invite('alice-laptop', 'x')
+  await expect(b.listener.knock(readLink(makeLink(a.listener.address(), made.dock, other.tls.fingerprint, made.token))!)).rejects.toMatchObject({ message: 'Not the hub of this link' })
+  await expect(b.listener.knock(readLink(makeLink('127.0.0.1:1', made.dock, a.tls.fingerprint, made.token))!)).rejects.toMatchObject({ message: 'Could not be reached' })
+  await expect(b.listener.knock(readLink(makeLink(a.listener.address(), made.dock, a.tls.fingerprint, crypto.randomBytes(32).toString('base64url')))!)).rejects.toMatchObject({ message: 'Used or run out' })
+})
+
+test('hello is limited per invite: five a minute, and a stranger knocking on one keeps no other invite shut', async () => {
+  const now = { t: 1_000_000_000 }
+  const a = await hub('a', now)
+  const [one, two] = [await a.store.invite('alice-laptop', '1'), await a.store.invite('alice-laptop', '2')]
+  const peer = { ca: 'AA', address: '127.0.0.1:9', dockKey: crypto.randomBytes(32).toString('base64url') }
+  for (let i = 0; i < 5; i++) expect(await status(a.store.hello(one.dock, 'wrong', peer))).toBe(404)
+  expect(await status(a.store.hello(one.dock, one.token, peer))).toBe(429)
+  expect(await status(a.store.hello(two.dock, two.token, peer))).toBe(200)
+  now.t += 60_000
+  expect(await status(a.store.hello(one.dock, one.token, peer))).toBe(200)
+})
+
+test('invites: at most five open, the same attempt gives a new link, and they end with their device', async () => {
+  const a = await hub('a')
+  const first = await a.store.invite('alice-laptop', 'same')
+  const again = await a.store.invite('alice-laptop', 'same')
+  expect(again.dock).not.toBe(first.dock)
+  expect((await a.store.invites()).map((i) => i.dock)).toEqual([again.dock])
+  for (const n of [1, 2, 3, 4]) await a.store.invite('alice-desktop', String(n))
+  expect(await status(a.store.invite('alice-desktop', '5'))).toBe(429)
+  await a.store.withdraw(again.dock)
+  await a.store.invite('alice-laptop', 'other')
+  await a.store.removeDevice('alice-laptop')
+  expect(await a.store.invites()).toHaveLength(4)
+  await a.store.sweepDevices(new Set(['alice-laptop']))
+  expect(await a.store.invites()).toEqual([])
+  expect(JSON.stringify(await a.store.db.execute('SELECT * FROM dock_invites'))).not.toContain(first.token)
+})
+
+test('a dock still waiting for the code after a day is undocked; an undocked one is never made anew', async () => {
+  const now = { t: 1_000_000_000 }
+  const [a, b] = [await hub('a', now), await hub('b')]
+  const { dock, read, dockKey } = await docked(a, b)
+  now.t += 23 * 3600_000
+  await a.store.sweep()
+  expect((await a.store.list())[0]!.state).toBe('waiting for the code')
+  now.t += 2 * 3600_000
+  await a.store.sweep()
+  expect(await a.store.list()).toEqual([])
+  await b.store.undock(dock)
+  expect(await status(b.store.accept(dock, 'bob-laptop', { ca: read.fingerprint, address: read.address, dockKey }))).toBe(410)
+})
+
+test('a restored follower takes no first Welcome, and the first port is kept', async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  const { dock } = await docked(a, b)
+  const restored = await DockStore.open(path.join(b.dir, 'restored.db'))
+  cleanup.push(() => restored.close())
+  await restored.restoreDocks(await b.store.backupRows())
+  expect(await status(restored.submit(dock, env(dock, { kind: 'welcome', epoch: -1, alert: false, body: framed('w') }), 'peer'))).toBe(409)
+  expect(await a.store.listenPort()).toBeNull()
+  await a.store.keepPort(4100)
+  await a.store.keepPort(4200)
+  expect(await a.store.listenPort()).toBe(4100)
+})

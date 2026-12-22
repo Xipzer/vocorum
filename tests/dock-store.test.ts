@@ -476,7 +476,7 @@ describe('dock mailbox', () => {
     const { run, items } = await store.mail('d1', 'laptop')
     await store.ack('d1', 'laptop', { run, seq: items[0]!.seq })
     expect((await store.db.execute('SELECT body FROM dock_mail')).rows[0]!['body']).toBeNull()
-    expect(Object.keys((await store.backupRows())[0]!).sort()).toEqual(['created', 'devices', 'first_epoch', 'id', 'peer_address', 'peer_ca', 'peer_dock_key', 'role', 'state', 'undocked'])
+    expect(Object.keys((await store.backupRows())[0]!).sort()).toEqual(['created', 'devices', 'first_epoch', 'id', 'peer_address', 'peer_ca', 'peer_dock_key', 'role', 'state', 'undocked', 'waiting'])
   })
 
   it('keeps the highest turn per device and gives it back as seen; a sign-out forgets it', async () => {

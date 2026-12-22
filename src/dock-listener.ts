@@ -29,7 +29,70 @@ const TIMEOUT_MS = 10_000
 const ANSWER_LIMIT = 4096
 const LOOP_MS = 1000
 
-export type DockTls = { key: string; cert: string; fingerprint: string }
+// dockKey: the public half of the hub's Ed25519 dock signing key (section 3), raw 32 bytes as base64url.
+export type DockTls = { key: string; cert: string; fingerprint: string; dockKey: string }
+
+// The hub's dock signing key, made on first use like the certificate: under another name, 0600 from its first byte.
+function ensureDockSigning(root: string) {
+  const file = path.join(root, 'dock-sign.key')
+  if (!fs.existsSync(file)) {
+    const fresh = `${file}.new-${process.pid}-${crypto.randomBytes(4).toString('hex')}`
+    const fd = fs.openSync(fresh, 'wx', 0o600)
+    try {
+      fs.writeSync(fd, crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }) as string)
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+    fs.renameSync(fresh, file)
+  }
+  const raw = crypto.createPublicKey(crypto.createPrivateKey(fs.readFileSync(file))).export({ format: 'jwk' }).x!
+  return raw
+}
+
+// Node writes a fingerprint as 32 hex pairs with colons; a link carries it as base64url.
+export const fingerprintForLink = (fp: string) => Buffer.from(fp.replace(/:/g, ''), 'hex').toString('base64url')
+const fingerprintFromLink = (text: string) => {
+  const raw = Buffer.from(text, 'base64url')
+  if (raw.length !== 32 || raw.toString('base64url') !== text) return null
+  return raw.toString('hex').toUpperCase().match(/../g)!.join(':')
+}
+
+// host:port as kept for the other hub and connected to; at most 255 characters, an IPv6 host in brackets.
+export function parseAddress(address: unknown): { host: string; port: number } | null {
+  if (typeof address !== 'string' || address.length === 0 || address.length > 255) return null
+  const at = address.lastIndexOf(':')
+  if (at <= 0) return null
+  const host = address.slice(0, at).replace(/^\[(.*)\]$/, '$1')
+  const port = Number(address.slice(at + 1))
+  if (!host || host.includes('/') || !/^\d{1,5}$/.test(address.slice(at + 1)) || port <= 0 || port > 65535) return null
+  return { host, port }
+}
+
+export type DockLink = { address: string; dock: string; fingerprint: string; token: string }
+
+// vocorum-dock://<host>:<port>/1/<dock>#<fingerprint>.<token> (Hub, 22 Dec): read with new URL, never split at colons. A
+// scheme that is not https, so no chat or link preview opens it.
+export function makeLink(address: string, dock: string, fingerprint: string, token: string) {
+  return `vocorum-dock://${address}/1/${dock}#${fingerprintForLink(fingerprint)}.${token}`
+}
+
+export function readLink(text: unknown): DockLink | null {
+  if (typeof text !== 'string' || text.length > 1000) return null
+  let url: URL
+  try {
+    url = new URL(text.trim())
+  } catch {
+    return null
+  }
+  const path = /^\/1\/([A-Za-z0-9_-]{16,64})$/.exec(url.pathname)
+  const hash = /^#([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{32,64})$/.exec(url.hash)
+  if (url.protocol !== 'vocorum-dock:' || !path || !hash || !url.port || url.username || url.password || url.search) return null
+  const fingerprint = fingerprintFromLink(hash[1]!)
+  const address = `${url.hostname}:${url.port}`
+  if (!fingerprint || !parseAddress(address)) return null
+  return { address, dock: path[1]!, fingerprint, token: hash[2]! }
+}
 
 // The hub's dock certificate, made on first use. Only its fingerprint is ever told to the other hub.
 export async function ensureDockTls(root: string): Promise<DockTls> {
@@ -58,7 +121,7 @@ export async function ensureDockTls(root: string): Promise<DockTls> {
     await fs.promises.rename(newCert, cert)
   }
   const pem = { key: fs.readFileSync(key, 'utf8'), cert: fs.readFileSync(cert, 'utf8') }
-  return { ...pem, fingerprint: new crypto.X509Certificate(pem.cert).fingerprint256 }
+  return { ...pem, fingerprint: new crypto.X509Certificate(pem.cert).fingerprint256, dockKey: ensureDockSigning(root) }
 }
 
 const same = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
@@ -125,11 +188,19 @@ export class DockListener {
     if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed')
     // The dock in the path (Reviewer, 22 Dec): an unknown or undocked dock and a wrong certificate are answered before
     // a byte of the body is read, so a stranger costs nothing.
-    const parts = /^\/dock\/v1\/([A-Za-z0-9_-]{1,64})\/(mail|commit|undock)$/.exec(req.url ?? '')
+    const parts = /^\/dock\/v1\/([A-Za-z0-9_-]{1,64})\/(mail|commit|undock|hello)$/.exec(req.url ?? '')
     if (!parts) throw new HttpError(404, 'Not found')
-    const [, id, route] = parts as unknown as [string, string, 'mail' | 'commit' | 'undock']
+    const [, id, route] = parts as unknown as [string, string, 'mail' | 'commit' | 'undock' | 'hello']
     const presented = (req.socket as tls.TLSSocket).getPeerCertificate()
     if (!presented || !presented.fingerprint256) throw new HttpError(401, 'A certificate is required')
+    if (route === 'hello') {
+      // Only an invite's id is answered at all; the token is checked by its hash, and tries are counted per invite.
+      if (!(await this.dock.hasInvite(id))) throw new HttpError(404, 'Used or run out')
+      const body = await readJson<{ token?: unknown; address?: unknown; dockKey?: unknown }>(req, 4096)
+      if (typeof body.token !== 'string' || !parseAddress(body.address) || typeof body.dockKey !== 'string' || Buffer.from(body.dockKey, 'base64url').length !== 32) throw new HttpError(400, 'Bad hello')
+      await this.dock.hello(id, body.token, { ca: presented.fingerprint256, address: body.address as string, dockKey: body.dockKey })
+      return sendJson(res, 200, { dockKey: this.identity.dockKey })
+    }
     const peer = await this.dock.peer(id)
     if (!peer) {
       if (await this.dock.isUndocked(id)) throw new HttpError(410, 'Undocked')
@@ -176,34 +247,39 @@ export class DockListener {
 
   // The other hub's certificate is checked against the pin before a byte of the request goes out. One deadline over
   // all of it; the answer is read up to a few KB and its status is what counts.
-  private post(peer: { address: string; ca: string }, pathname: string, value: unknown): Promise<number> {
-    const at = peer.address.lastIndexOf(':')
-    const host = peer.address.slice(0, at).replace(/^\[|\]$/g, '')
-    const port = Number(peer.address.slice(at + 1))
-    if (!host || !Number.isInteger(port) || port <= 0 || port > 65535) return Promise.reject(new Error('Bad peer address'))
+  private async post(peer: { address: string; ca: string }, pathname: string, value: unknown): Promise<number> {
+    return (await this.exchange(peer, pathname, value)).status
+  }
+
+  private exchange(peer: { address: string; ca: string }, pathname: string, value: unknown): Promise<{ status: number; text: string }> {
+    const target = parseAddress(peer.address)
+    if (!target) return Promise.reject(new Error('Bad peer address'))
+    const { host, port } = target
     const body = Buffer.from(JSON.stringify(value))
-    return new Promise<number>((resolve, reject) => {
+    return new Promise<{ status: number; text: string }>((resolve, reject) => {
       let done = false
       const socket = tls.connect({ host, port, key: this.identity.key, cert: this.identity.cert, rejectUnauthorized: false, minVersion: 'TLSv1.3' })
       this.hold(socket)
+      const chunks: Buffer[] = []
       const finish = (error: Error | null, status?: number) => {
         if (done) return
         done = true
         clearTimeout(deadline)
         socket.destroy()
         if (error) reject(error)
-        else resolve(status!)
+        else resolve({ status: status!, text: Buffer.concat(chunks).toString('utf8') })
       }
       const deadline = setTimeout(() => finish(new Error('Timed out')), TIMEOUT_MS)
       socket.once('error', (error) => finish(error))
       socket.once('close', () => finish(new Error('Closed')))
       socket.once('secureConnect', () => {
         const fp = socket.getPeerCertificate().fingerprint256
-        if (!fp || !same(fp, peer.ca)) return finish(new Error('The other hub showed another certificate'))
+        if (!fp || !same(fp, peer.ca)) return finish(new PinError())
         const req = http.request({ createConnection: () => socket, method: 'POST', path: pathname, host, headers: { 'content-type': 'application/json', 'content-length': body.length } }, (res) => {
           let read = 0
           res.on('data', (chunk: Buffer) => {
             read += chunk.length
+            chunks.push(chunk)
             if (read > ANSWER_LIMIT) finish(new Error('Answer too long'))
           })
           res.once('end', () => finish(null, res.statusCode ?? 0))
@@ -213,5 +289,44 @@ export class DockListener {
         req.end(body)
       })
     })
+  }
+
+  fingerprint() {
+    return this.identity.fingerprint
+  }
+
+  // This hub's address for a link and for the other hub to keep. Loopback until Xipz says yes to a port.
+  address() {
+    return `127.0.0.1:${this.port}`
+  }
+
+  // Accepting a link: hello to the hub it names, pinned to its fingerprint. The answer to the person never says more
+  // than these three (Hub, 22 Dec).
+  async knock(link: DockLink): Promise<{ dockKey: string }> {
+    if (same(link.fingerprint, this.identity.fingerprint)) throw new DockError(400, 'This link is to this hub')
+    const answer = await this.exchange({ address: link.address, ca: link.fingerprint }, `/dock/v1/${link.dock}/hello`, { token: link.token, address: this.address(), dockKey: this.identity.dockKey }).catch((error: unknown) => {
+      throw new DockError(502, error instanceof PinError ? 'Not the hub of this link' : 'Could not be reached')
+    })
+    if (answer.status === 404 || answer.status === 429) throw new DockError(410, 'Used or run out')
+    if (answer.status !== 200) throw new DockError(502, 'Could not be reached')
+    let dockKey: unknown
+    try {
+      dockKey = (JSON.parse(answer.text) as { dockKey?: unknown }).dockKey
+    } catch {
+      dockKey = undefined
+    }
+    if (typeof dockKey !== 'string' || Buffer.from(dockKey, 'base64url').length !== 32) throw new DockError(502, 'Could not be reached')
+    return { dockKey }
+  }
+
+  // Undock: told once; an other hub that is off learns it by the 410 at its next send (section 8).
+  async tellUndock(peer: { address: string; ca: string }, dock: string) {
+    await this.post(peer, `/dock/v1/${encodeURIComponent(dock)}/undock`, {}).catch(() => undefined)
+  }
+}
+
+class PinError extends Error {
+  constructor() {
+    super('The other hub showed another certificate')
   }
 }

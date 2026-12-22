@@ -215,7 +215,7 @@ export class ClientApi {
     }
     const send = (status: number, value: unknown) => endJson(res, status, value === undefined ? '' : this.hub.relativize(JSON.stringify(value)))
     let params: Record<string, string> | null
-    if (this.hub.dock && await dockClientRoute(this.hub.dock, device.id, this.hub.access.isHubOwner(v.userId), req, method, pathname, send, async (id) => (await this.hub.store.listDevices()).some((d) => d.id === id && !d.revokedAt && this.hub.userOf(d) === v.userId))) {
+    if (this.hub.dock && await dockClientRoute(this.hub.dock, device.id, this.hub.access.isHubOwner(v.userId), req, method, pathname, send, async (id) => (await this.hub.store.listDevices()).some((d) => d.id === id && !d.revokedAt && this.hub.userOf(d) === v.userId), this.hub.dockListener)) {
       if (mutating) this.hub.dockListener?.kick()
       return
     }

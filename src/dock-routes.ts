@@ -6,7 +6,7 @@ import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { DockError, type DockStore, type Envelope } from './dock.ts'
 import { match, readJson } from './http.ts'
-import { DOCK_PEER_LIMIT } from './dock-listener.ts'
+import { DOCK_PEER_LIMIT, makeLink, readLink, type DockListener } from './dock-listener.ts'
 
 export const DOCK_FEATURE = 'dock-v1'
 // The largest request: a change and its Welcome beside it, each an envelope of at most 64 KB padded, as base64.
@@ -20,12 +20,47 @@ const turnOf = (value: unknown) => {
 }
 
 // True when the request was a Dock route and was answered.
-export async function dockClientRoute(dock: DockStore, device: string, owner: boolean, req: http.IncomingMessage, method: string, pathname: string, send: Send, samePerson: (device: string) => Promise<boolean>): Promise<boolean> {
+export async function dockClientRoute(dock: DockStore, device: string, owner: boolean, req: http.IncomingMessage, method: string, pathname: string, send: Send, samePerson: (device: string) => Promise<boolean>, listener: DockListener | null): Promise<boolean> {
   if (!pathname.startsWith('/client/docks')) return false
   if (!owner) throw new HttpError(403, 'Only the hub owner docks')
   try {
     if (method === 'GET' && pathname === '/client/docks') {
-      send(200, { docks: await dock.list() })
+      send(200, { docks: await dock.list(), invites: await dock.invites() })
+      return true
+    }
+    // An invite: the link holds where this hub's listener is, its certificate's fingerprint, the dock and a one-time
+    // token, nothing else. The same attempt again takes the old link back and gives a new one.
+    if (method === 'POST' && pathname === '/client/docks') {
+      if (!listener) throw new HttpError(503, 'The dock listener is off')
+      const body = await readJson<{ attempt?: unknown }>(req)
+      if (typeof body.attempt !== 'string') throw new HttpError(400, 'attempt is required')
+      const made = await dock.invite(device, body.attempt)
+      send(200, { dock: made.dock, link: makeLink(listener.address(), made.dock, listener.fingerprint(), made.token), expires: made.expires })
+      return true
+    }
+    if (method === 'POST' && pathname === '/client/docks/accept') {
+      if (!listener) throw new HttpError(503, 'The dock listener is off')
+      const body = await readJson<{ link?: unknown }>(req)
+      const link = readLink(body.link)
+      if (!link) throw new HttpError(400, 'Not a dock link')
+      if (await dock.isUndocked(link.dock)) throw new HttpError(410, 'This dock was undocked here')
+      const { dockKey } = await listener.knock(link)
+      await dock.accept(link.dock, device, { ca: link.fingerprint, address: link.address, dockKey })
+      send(200, { dock: link.dock })
+      return true
+    }
+    let w = match('/client/docks/invites/:dock', pathname)
+    if (w && method === 'DELETE') {
+      await dock.withdraw(w['dock']!)
+      send(200, { ok: true })
+      return true
+    }
+    w = match('/client/docks/:id', pathname)
+    if (w && method === 'DELETE') {
+      const peer = await dock.peer(w['id']!)
+      await dock.undock(w['id']!)
+      if (peer && listener) void listener.tellUndock(peer, w['id']!)
+      send(200, { ok: true })
       return true
     }
     let p = match('/client/docks/:id/mail', pathname)

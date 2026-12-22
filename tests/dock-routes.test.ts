@@ -40,7 +40,7 @@ test('the hub names dock-v1 only to its owner, and only the owner reaches the ro
   expect((await laptop.json('/client/state')).features).toContain('dock-v1')
   expect((await sam.json('/client/state')).features).not.toContain('dock-v1')
   expect((await sam.fetch('/client/docks')).status).toBe(403)
-  expect(await laptop.json('/client/docks')).toEqual({ docks: [{ id: 'd1', role: 'sequencer', state: 'open', fault: null }] })
+  expect(await laptop.json('/client/docks')).toEqual({ docks: [{ id: 'd1', role: 'sequencer', state: 'open', fault: null }], invites: [] })
   expect(t.hub.dockListener!.port).toBeGreaterThan(0)
 })
 
@@ -87,6 +87,21 @@ test('what a device puts beside the envelope stays here: the other hub gets the 
   const line = await t.hub.dock!.db.execute({ sql: 'SELECT envelope FROM dock_outbox WHERE nonce = ?', args: [m.nonce] })
   const { device: _device, name: _name, ...named } = m
   expect(JSON.parse(Buffer.from(line.rows[0]!['envelope'] as Uint8Array).toString())).toEqual(named)
+})
+
+test('an invite gives a link to this hub, is listed without its token, and can be withdrawn; a link to itself is refused', async () => {
+  const answer = await post(laptop, '/client/docks', { attempt: 'a-1' })
+  const made = (await answer.json()) as { link: string; dock: string }
+  expect(answer.status, JSON.stringify(made)).toBe(200)
+  expect(made.link).toMatch(/^vocorum-dock:\/\/127\.0\.0\.1:\d+\/1\//)
+  const listed = await laptop.json('/client/docks')
+  expect(listed.invites.map((i: { dock: string }) => i.dock)).toEqual([made.dock])
+  expect(JSON.stringify(listed)).not.toContain(made.link.split('.').pop())
+  expect((await post(laptop, '/client/docks/accept', { link: made.link })).status).toBe(400)
+  expect((await post(laptop, '/client/docks/accept', { link: 'https://example.com' })).status).toBe(400)
+  expect((await laptop.fetch(`/client/docks/invites/${made.dock}`, { method: 'DELETE' })).status).toBe(200)
+  expect((await laptop.json('/client/docks')).invites).toEqual([])
+  expect((await sam.fetch('/client/docks', { method: 'POST', json: { attempt: 'x' } })).status).toBe(403)
 })
 
 test('a mailbox that fails holds up no signing out, and no reload', async () => {
