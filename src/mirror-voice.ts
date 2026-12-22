@@ -11,7 +11,9 @@ import type { Hub } from './hub.ts'
 
 // missing: there is no copy here. gone beside it: Discord itself said that it has none any more. Without gone it is not
 // here yet, and may be all there is: a purge keeps its message, the import asks for it again.
-export type MirrorFile = { id: string; filename: string; size?: number; url?: string; proxy_url?: string; content_type?: string; width?: number | null; height?: number | null; duration_secs?: number; waveform?: string; missing?: boolean; gone?: boolean; mirror_voice_source?: string }
+// restored: Discord lost the file, and what stands here is a copy found elsewhere, often a smaller one. It holds what the
+// lost file's size and type were, so that the copy can be taken out again and never counts as the original.
+export type MirrorFile = { id: string; filename: string; size?: number; url?: string; proxy_url?: string; content_type?: string; width?: number | null; height?: number | null; duration_secs?: number; waveform?: string; missing?: boolean; gone?: boolean; mirror_voice_source?: string; restored?: Pick<MirrorFile, 'size' | 'content_type'> }
 export type MirrorVoiceNote = { duration_secs?: number; attachment_id?: string }
 type Input = { id: string; flags?: number; content?: string; attachments?: MirrorFile[]; voice_note?: MirrorVoiceNote }
 type Stored = { flags: number; content: string; attachments: string; extra: string | null }

@@ -458,6 +458,33 @@ export class Mirror {
     return { message_id: row?.id ?? null }
   }
 
+  private restored(req: http.IncomingMessage, id: string, fileId: string, put: boolean) {
+    return this.withMessage(id, async () => {
+      const message = await this.prisma.message.findUnique({ where: { id } })
+      const list: MirrorFile[] = message ? JSON.parse(message.attachments) : []
+      const index = list.findIndex((a) => a.id === fileId), file = list[index]
+      if (!message || !file) throw new HttpError(404, 'Unknown attachment')
+      if (put ? !file.gone : !file.restored) throw new HttpError(409, put ? 'This file is not lost' : 'This file is not a restored one')
+      if (put) {
+        const type = /^[a-z]+\/[\w.+-]+$/.exec(String(req.headers['x-file-type'] ?? ''))?.[0] ?? file.content_type ?? 'application/octet-stream'
+        const saved = await this.hub.attachments.saveStream(req, { id: fileId, filename: file.filename, contentType: type, uploadedBy: 'restored' })
+        const { size, content_type } = file
+        list[index] = { ...file, url: saved.url, proxy_url: saved.url, size: saved.size, content_type: type, restored: { ...(size !== undefined && { size }), ...(content_type !== undefined && { content_type }) } }
+        delete list[index].missing
+        delete list[index].gone
+      } else {
+        const was = { ...file, ...file.restored, url: '', proxy_url: '', missing: true, gone: true }
+        for (const key of ['size', 'content_type'] as const) if (!(key in file.restored!)) delete was[key]
+        delete was.restored
+        list[index] = was
+      }
+      await this.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(list) } })
+      if (!put) await this.hub.attachments.forget(fileId)
+      this.hub.events.importedHistory(message.channelId)
+      return { restored: put }
+    })
+  }
+
   // What an import still has to fetch for a channel it has read: the files of its mirrored
   // messages whose link is still Discord's (a failed download, or a file shown only through
   // components that an older copy did not keep; those become attachments here first), and,
@@ -721,6 +748,9 @@ export class Mirror {
         return missing ? { missing: true } : { url: list[index]!.url }
       })
     }
+    // A copy, found elsewhere, of a file that Discord lost: put in, and taken out again as if it had never been there.
+    const restored = /^\/admin\/mirror\/restored\/(\d{1,20})\/(\d{1,20})(\/undo)?$/.exec(pathname)
+    if (restored) return this.restored(req, restored[1]!, restored[2]!, !restored[3])
     const guildIcon = /^\/admin\/mirror\/guilds\/(\d{1,20})\/icon$/.exec(pathname)
     if (guildIcon) return this.hub.settings.setGuildIcon(await this.ownGuild(null, guildIcon[1]), await readBody(req, 4 * 1024 * 1024))
     const avatar = /^\/admin\/mirror\/avatars\/(\d{1,20})$/.exec(pathname)

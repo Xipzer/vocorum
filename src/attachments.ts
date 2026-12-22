@@ -234,6 +234,12 @@ export class AttachmentStore {
     return file
   }
 
+  // Out again, with its previews.
+  async forget(id: string) {
+    await this.store.db.execute({ sql: 'DELETE FROM attachments WHERE id = ?', args: [id] })
+    if (/^\d+$/.test(id)) await fs.promises.rm(path.join(this.dir, id), { recursive: true, force: true })
+  }
+
   // Whether the file behind a row is all there: on the disk, with the size its row says. A message
   // carries a file, and a file is served, only when it is.
   async whole(row: Pick<AttachmentRow, 'id' | 'filename' | 'size'>): Promise<boolean> {
