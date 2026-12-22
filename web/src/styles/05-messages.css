@@ -225,6 +225,10 @@
   color: var(--text-muted);
   transition: height var(--move) var(--ease-out);
 }
+.step-text.live::highlight(arriving),
+.step-text.live *::highlight(arriving) {
+  color: transparent;
+}
 .step-text.live {
   border-left-color: rgb(var(--busy-rgb) / 0.5);
 }

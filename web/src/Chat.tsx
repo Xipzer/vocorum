@@ -57,6 +57,7 @@ import { clock, fullStamp, headDay, headTime, pageStep, plain, summary, together
 import { Following, fromEnd, isEnd, wheelOn } from './follow.ts'
 import { CollapseHere } from './CollapseHere.tsx'
 import { followTouch, SLOP } from './gesture.ts'
+import { Reveal } from './reveal.ts'
 import { frontScroller } from './status-tap.ts'
 import { shareOrigin } from './native.ts'
 import { remindSheet, remindTime } from './remind.ts'
@@ -442,14 +443,17 @@ const prose = (text: string) => text.split(/\n{2,}/).map((para, i) => (
 function LiveText({ text, live, className = 'step-text' }: { text: string; live?: boolean; className?: string }) {
   const box = useRef<HTMLDivElement>(null)
   const [follow] = useState(() => new Following())
+  const [reveal] = useState(() => new Reveal())
+  useEffect(() => () => reveal.end(), [reveal])
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
+    if (live) reveal.grew(el)
     // Grow to the text's height (the stylesheet caps it and eases the change), from where it was.
     el.style.height = `${el.offsetHeight}px`
     el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`
     follow.keep(el)
-  }, [text, follow])
+  }, [text, follow, live, reveal])
   return (
     <div ref={box} className={`${className}${live ? ' live' : ''}`} tabIndex={0}
       onWheel={handling('wheel', e => { if (!e.ctrlKey && e.deltaY) follow.nudge(true) })}
