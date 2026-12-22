@@ -104,7 +104,8 @@ for (const scenario of ['legacy timeout', 'no summary identity', 'different prev
         return r.fulfill({ status: 504, json: {} })
       })
       await f.go(p, here)
-      const entry = p.getByRole('button', { name: 'New project on workstation' })
+      // Under the open dialog the page is out of reach, for a name too: the button is found as it stands in the page.
+      const entry = p.locator('button[aria-label="New project on workstation"]')
       await entry.click()
       const form = p.getByRole('dialog', { name: 'New project' })
       const field = form.getByLabel('Project name')
@@ -203,7 +204,8 @@ for (const scenario of ['late replacement', 'missing identity', 'hidden reply', 
         return r.fulfill({ json: create ? { registration_id, directory, channel_id } : { registration_id, root, projects, candidates: [] } })
       })
       await f.go(p, here)
-      const entry = p.getByRole('button', { name: 'New project on workstation' })
+      // Under the open dialog the page is out of reach, for a name too: the button is found as it stands in the page.
+      const entry = p.locator('button[aria-label="New project on workstation"]')
       await entry.click()
       const form = p.getByRole('dialog', { name: 'New project' })
       const field = form.getByLabel('Project name')
