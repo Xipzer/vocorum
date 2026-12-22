@@ -8,7 +8,7 @@ use std::io::{BufRead, Write};
 use base64::engine::general_purpose::STANDARD_NO_PAD as B64;
 use base64::Engine;
 use serde_json::{json, Value};
-use vocorum_dock::group::{copy_part, copy_wanted, frame, is_own, seal_copy, take_part, undock, unframe, Confirmation, Contest, DockGroup, Entry, Event, Identity, JoinAs, Outgoing, Progress, Trust};
+use vocorum_dock::group::{copy_part, copy_wanted, frame, is_own, seal_copy, take_part, undock, unframe, Confirmation, Contest, DockGroup, Entry, Event, Identity, JoinAs, Kind, Outgoing, Progress, Trust};
 use vocorum_dock::sas::{Accept, Accepter, Confirmed, DeviceInfo, Established, Key, MacMsg, Start, Starter, StarterWaiting, Verified};
 use vocorum_dock::store::DockProvider;
 
@@ -73,6 +73,9 @@ fn event(e: Event) -> Value {
         Event::Receipt { from, n, ids, from_other_person, missing_before } => json!({"kind": "receipt", "from": from, "n": n, "ids": ids, "fromOtherPerson": from_other_person, "missingBefore": missing_before}),
         Event::Entry { from, dock, kept } => json!({"kind": "entry", "from": from, "dock": dock, "kept": kept}),
         Event::Copy { from, dock, what } => json!({"kind": "copy", "from": from, "dock": dock, "what": what}),
+        Event::Told { from, missing_before } => json!({"kind": "told", "from": from, "missingBefore": missing_before}),
+        Event::Asked { from, numbers } => json!({"kind": "asked", "from": from, "numbers": numbers}),
+        Event::Nothing { from } => json!({"kind": "nothing", "from": from}),
         Event::Duplicate => json!({"kind": "duplicate"}),
         Event::Ahead => json!({"kind": "ahead"}),
         Event::TooOld => json!({"kind": "too old"}),
@@ -86,9 +89,9 @@ impl Device {
         self.me.as_ref().ok_or_else(|| "open first".to_string())
     }
 
-    fn info(&self, v: &Value) -> Result<DeviceInfo, String> {
+    fn info(&self) -> Result<DeviceInfo, String> {
         let me = self.me()?;
-        Ok(DeviceInfo { id: me.id().into(), name: s(v, "name")?.into(), kind: s(v, "kind")?.into(), mls_key: B64.encode(me.signature_key()), hub_key: self.hub_key.clone() })
+        Ok(DeviceInfo { id: me.id().into(), mls_key: B64.encode(me.signature_key()), hub_key: self.hub_key.clone() })
     }
 
     fn handle(&mut self, v: &Value) -> Answer {
@@ -104,6 +107,7 @@ impl Device {
                 self.trust.pin(&self.person, me.signature_key()).map_err(err)?;
                 self.trust.hub_keys.insert(self.person.clone(), self.hub_key.clone());
                 self.trust.save(&me).map_err(err)?;
+                me.set_info(s(v, "name")?, parse::<Kind>(v, "kind")?).map_err(err)?;
                 let answer = json!({"id": me.id(), "mlsKey": B64.encode(me.signature_key())});
                 self.me = Some(me);
                 Ok(answer)
@@ -112,14 +116,14 @@ impl Device {
             // The safety code (section 2): each step's message is what goes in a `sas` envelope.
             "sasStart" => {
                 let dock = s(v, "dock")?.to_string();
-                let (run, start) = Starter::new(&dock, self.info(v)?);
+                let (run, start) = Starter::new(&dock, self.info()?);
                 self.runs.insert(dock, Run::Starter(run));
                 Ok(json!({"start": start}))
             }
             "sasOnStart" => {
                 let start: Start = parse(v, "start")?;
                 let dock = start.dock.clone();
-                let (run, accept) = Accepter::on_start(start, self.info(v)?, v["own"].as_bool().unwrap_or(false)).map_err(err)?;
+                let (run, accept) = Accepter::on_start(start, self.info()?, v["own"].as_bool().unwrap_or(false)).map_err(err)?;
                 self.runs.insert(dock, Run::Accepter(run));
                 Ok(json!({"accept": accept}))
             }
@@ -344,6 +348,30 @@ impl Device {
                 let me = me.as_ref().ok_or("open first")?;
                 Ok(json!({"body": B64.encode(group(groups, me, v)?.send(me, s(v, "id")?, s(v, "text")?).map_err(err)?)}))
             }
+            // This device's name and type, sealed (6e): due until the hub has it.
+            "tell" => {
+                let Device { me, groups, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                let (n, body) = group(groups, me, v)?.tell(me).map_err(err)?;
+                Ok(json!({"n": n, "body": B64.encode(body)}))
+            }
+            "tellSent" => {
+                let Device { me, groups, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                group(groups, me, v)?.tell_sent(me, v["n"].as_u64().ok_or("n is required")?).map_err(err)?;
+                Ok(json!({}))
+            }
+            // Numbers that did not come, asked of `of`, and the answer to one (rule 6).
+            "askAgain" => {
+                let Device { me, groups, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                Ok(json!({"body": B64.encode(group(groups, me, v)?.ask_again(me, s(v, "of")?).map_err(err)?)}))
+            }
+            "answer" => {
+                let Device { me, groups, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                Ok(json!({"body": B64.encode(group(groups, me, v)?.answer(me, v["n"].as_u64().ok_or("n is required")?).map_err(err)?)}))
+            }
             "receive" => {
                 let body = bytes(v, "body")?;
                 let confirmation: Option<Confirmation> = if v["confirm"].is_null() { None } else { Some(parse(v, "confirm")?) };
@@ -355,7 +383,7 @@ impl Device {
                 let Device { me, groups, .. } = self;
                 let me = me.as_ref().ok_or("open first")?;
                 let g = group(groups, me, v)?;
-                Ok(json!({"epoch": g.epoch(), "repair": g.repair(), "members": g.members(), "pendingHash": g.pending_hash()}))
+                Ok(json!({"epoch": g.epoch(), "repair": g.repair(), "members": g.members(), "pendingHash": g.pending_hash(), "tellDue": g.tell_due(), "told": g.told().iter().map(|(id, t)| (id.clone(), json!({"name": t.name, "kind": t.kind}))).collect::<serde_json::Map<_, _>>()}))
             }
             other => Err(format!("unknown command {other}")),
         }

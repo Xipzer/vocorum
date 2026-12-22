@@ -25,6 +25,9 @@ use crate::store::{DockProvider, StoreError, StoredMessage};
 mod copy;
 pub use copy::{copied, copies_due, copy_part, copy_wanted, expire_copies, late_sent, seal_copy, take_part, Due, Late, Manifest, Progress, Wanted, COPY_MAX, PART, SEALED_PART};
 
+mod told;
+pub use told::{Kind, Told};
+
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
 const MAX_PAST_EPOCHS: usize = 5;
 /// How far a repair may skip ahead: nobody can use up the numbers.
@@ -55,6 +58,11 @@ pub struct Entry {
     pub hub_keys: BTreeMap<String, String>,
     pub pins: BTreeMap<DeviceId, Pin>,
     pub tombstones: BTreeSet<DeviceId>,
+    /// The names and types its devices told there, and whether the other person's told at all (`DockGroup::may_write`).
+    #[serde(default)]
+    pub told: BTreeMap<DeviceId, Told>,
+    #[serde(default)]
+    pub heard: bool,
     pub label: String,
 }
 
@@ -396,6 +404,12 @@ pub enum Event {
     Entry { from: DeviceId, dock: String, kept: bool },
     /// About a history copy, from another device of mine, in the self group (3.5): `what` says what came of it.
     Copy { from: DeviceId, dock: String, what: &'static str },
+    /// A device told its name and type: see `DockGroup::told`. Neither shown in the chat nor alerted.
+    Told { from: DeviceId, missing_before: u64 },
+    /// These numbers of mine did not come: `DockGroup::answer` each.
+    Asked { from: DeviceId, numbers: Vec<u64> },
+    /// Nothing for this device: a number that held nothing to show, or a question to another device.
+    Nothing { from: DeviceId },
     /// The same message twice: dropped, nothing shown.
     Duplicate,
     /// From an epoch that is not here yet: keep it until its commit is (rule 5).
@@ -408,7 +422,7 @@ pub enum Event {
     OutOfStep { sender: Option<DeviceId>, reason: &'static str },
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 struct Payload {
     n: u64,
     /// The sender's last number before the newest device came in (`DockGroup::before`).
@@ -425,6 +439,12 @@ struct Payload {
     /// About a history copy (3.5): only in the self group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     c: Option<copy::Wire>,
+    /// The sender's own name and type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    d: Option<told::Tell>,
+    /// Numbers asked for again (rule 6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    q: Option<told::Ask>,
     p: String,
 }
 
@@ -433,7 +453,7 @@ fn is_message_id(id: &str) -> bool {
 }
 
 fn seal_payload(n: u64, b: u64, id: &str, text: &str, receipt: &[String], entry: Option<&Entry>) -> Result<Vec<u8>, DockError> {
-    seal_with(&Payload { n, b, id: id.into(), t: text.into(), r: receipt.to_vec(), s: entry.cloned(), c: None, p: String::new() })
+    seal_with(&Payload { n, b, id: id.into(), t: text.into(), r: receipt.to_vec(), s: entry.cloned(), ..Default::default() })
 }
 
 /// Plain text inside the encryption, padded to a size bucket so the ciphertext tells only the bucket.
@@ -532,6 +552,12 @@ pub struct DockGroup {
     history: Vec<Taken>,
     /// The highest epoch mail named that this device is not in yet: until it is, it sends nothing (6.2).
     behind: u64,
+    /// What the devices told of themselves, whether the other person's ever did, the numbers I told mine under, and my
+    /// last number when I had to tell it (again).
+    told: BTreeMap<DeviceId, Told>,
+    heard: bool,
+    tells: BTreeSet<u64>,
+    tell_after: Option<u64>,
     /// A repair this device made that its ordering hub has not taken yet.
     candidate: bool,
 }
@@ -555,6 +581,14 @@ struct GroupState {
     history: Vec<Taken>,
     #[serde(default)]
     behind: u64,
+    #[serde(default)]
+    told: BTreeMap<DeviceId, Told>,
+    #[serde(default)]
+    heard: bool,
+    #[serde(default)]
+    tells: BTreeSet<u64>,
+    #[serde(default)]
+    tell_after: Option<u64>,
 }
 
 /// A change the ordering hub took, as this device merged it: `(repair, epoch, hash)`, with epoch -1 for a repair's
@@ -574,7 +608,7 @@ impl DockGroup {
     /// A new group with this device alone in it.
     fn create_inner(me: &Identity, dock: &str, repair: u64) -> Result<Self, DockError> {
         let group = MlsGroup::new_with_group_id(&me.provider, &me.signer, &create_config(), group_id(dock, repair), me.credential.clone()).map_err(mls)?;
-        Ok(Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), before: 0, late: false, pending: None, pending_hash: None, history: vec![], behind: 0, candidate: false })
+        Ok(Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), before: 0, late: false, pending: None, pending_hash: None, history: vec![], behind: 0, told: BTreeMap::new(), heard: false, tells: BTreeSet::new(), tell_after: Some(0), candidate: false })
     }
 
     fn key(&self) -> String {
@@ -582,7 +616,7 @@ impl DockGroup {
     }
 
     fn save(&self, me: &Identity) -> Result<(), DockError> {
-        let state = GroupState { repair: self.repair, sent: self.sent, received: self.received.clone(), missing: self.missing.clone(), before: self.before, late: self.late, pending: self.pending.clone(), pending_hash: self.pending_hash.clone(), history: self.history.clone(), behind: self.behind };
+        let state = GroupState { repair: self.repair, sent: self.sent, received: self.received.clone(), missing: self.missing.clone(), before: self.before, late: self.late, pending: self.pending.clone(), pending_hash: self.pending_hash.clone(), history: self.history.clone(), behind: self.behind, told: self.told.clone(), heard: self.heard, tells: self.tells.clone(), tell_after: self.tell_after };
         me.provider.set_group_state(&self.key(), &serde_json::to_string(&state).map_err(|_| DockError::Malformed)?)?;
         Ok(())
     }
@@ -602,7 +636,7 @@ impl DockGroup {
         let Some(state) = me.provider.group_state(key)? else { return Ok(None) };
         let state: GroupState = serde_json::from_str(&state).map_err(|_| DockError::Malformed)?;
         let group = MlsGroup::load(me.provider.storage(), &group_id(dock, state.repair)).map_err(mls)?.ok_or(DockError::Store("group state missing".into()))?;
-        Ok(Some(Self { group, dock: dock.into(), repair: state.repair, sent: state.sent, received: state.received, missing: state.missing, before: state.before, late: state.late, pending: state.pending, pending_hash: state.pending_hash, history: state.history, behind: state.behind, candidate }))
+        Ok(Some(Self { group, dock: dock.into(), repair: state.repair, sent: state.sent, received: state.received, missing: state.missing, before: state.before, late: state.late, pending: state.pending, pending_hash: state.pending_hash, history: state.history, behind: state.behind, told: state.told, heard: state.heard, tells: state.tells, tell_after: state.tell_after, candidate }))
     }
 
     /// The numbers still missing from each sender, to ask for again (rule 6).
@@ -772,6 +806,7 @@ impl DockGroup {
         if let Some((action, devices)) = self.pending.take() {
             if action == "add" {
                 self.before = self.sent;
+                self.tell_after = Some(self.sent);
                 copy::owe(me, trust, &self.dock, self.repair, epoch as u64, &devices)?;
             }
             if action == "remove" {
@@ -894,6 +929,7 @@ impl DockGroup {
             }
         }
         let mut left_out: Vec<DeviceId> = vec![];
+        let mut replaced: Option<&DockGroup> = None;
         match how {
             JoinAs::OwnFirst { verified } => {
                 if sender.signature_key().as_slice() != trust.own_key(me, verified)?.as_slice() {
@@ -921,6 +957,7 @@ impl DockGroup {
                 }
             }
             JoinAs::Repair { previous, confirmation } => {
+                replaced = Some(previous);
                 if staged.group_context().epoch().as_u64() != 1 {
                     return Err(DockError::Refused("a repair is one step: all members at once"));
                 }
@@ -955,6 +992,7 @@ impl DockGroup {
         for (person, key) in &pin_now {
             trust.pin(person, key)?;
         }
+        let from_entry = held.as_ref().map(|h| (h.entry.told.iter().filter(|(id, _)| members.contains(*id)).map(|(id, t)| (id.clone(), t.carried())).collect(), h.entry.heard));
         if let Some(h) = held {
             for (person, key) in h.entry.hub_keys {
                 trust.hub_keys.entry(person).or_insert(key);
@@ -967,7 +1005,13 @@ impl DockGroup {
             trust.tombstones.insert(id);
         }
         trust.highest_repair.insert(dock.into(), repair);
-        let mut joined = Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), before: 0, late, pending: None, pending_hash: None, history: vec![], behind: 0, candidate: false };
+        let mut joined = Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), before: 0, late, pending: None, pending_hash: None, history: vec![], behind: 0, told: BTreeMap::new(), heard: false, tells: BTreeSet::new(), tell_after: Some(0), candidate: false };
+        if let Some((told, heard)) = from_entry {
+            (joined.told, joined.heard) = (told, heard);
+        }
+        if let Some(previous) = replaced {
+            joined.carry_told(previous);
+        }
         if is_repair {
             joined.record(-1, hash_b64url(welcome_bytes));
         }
@@ -1032,10 +1076,14 @@ impl DockGroup {
         me.provider.atomic(|| {
             me.provider.delete_group_state(&self.key())?;
             self.candidate = false;
+            let previous = Self::load(me, &self.dock)?;
+            if let Some(previous) = &previous {
+                self.carry_told(previous);
+            }
             // In my own devices, whom my repair left out is removed, as on the devices that join it.
             if is_own(&self.dock) {
                 let members = self.members();
-                for id in Self::load(me, &self.dock)?.map(|g| g.members()).unwrap_or_default().into_iter().filter(|id| !members.contains(id)) {
+                for id in previous.map(|g| g.members()).unwrap_or_default().into_iter().filter(|id| !members.contains(id)) {
                     trust.removed_by.insert(id.clone(), me.id().into());
                     trust.tombstones.insert(id);
                 }
@@ -1157,6 +1205,16 @@ impl DockGroup {
                     let what = copy::take_wire(me, trust, &claimed, wire, None)?;
                     return Ok(Event::Copy { from: claimed, dock, what });
                 }
+                if let Some(tell) = payload.d {
+                    self.take_told(trust, me, &claimed, &tell, payload.n);
+                    return Ok(Event::Told { from: claimed, missing_before });
+                }
+                if let Some(ask) = payload.q {
+                    return Ok(self.asked(me, claimed, ask));
+                }
+                if payload.r.is_empty() && payload.id.is_empty() && payload.t.is_empty() {
+                    return Ok(Event::Nothing { from: claimed });
+                }
                 if !payload.r.is_empty() {
                     let mine = trust.pins.get(me.id()).map(|p| &p.person);
                     let from_other_person = trust.pins.get(&claimed).map(|p| &p.person) != mine;
@@ -1188,6 +1246,7 @@ impl DockGroup {
                         self.record(epoch as i64, hash_b64url(bytes));
                         if !added.is_empty() {
                             self.before = self.sent;
+                            self.tell_after = Some(self.sent);
                         }
                         for (_, key) in &new_leaves {
                             trust.pin(&person, key)?;
@@ -1354,7 +1413,8 @@ impl DockGroup {
         let people: BTreeSet<&String> = pins.values().map(|p| &p.person).collect();
         let hub_keys = trust.hub_keys.iter().filter(|(person, _)| people.contains(person)).map(|(a, b)| (a.clone(), b.clone())).collect();
         let tombstones = trust.tombstones.iter().filter(|id| trust.pins.get(*id).is_some_and(|p| people.contains(&p.person))).cloned().collect();
-        Entry { dock: self.dock.clone(), repair: self.repair, epoch: self.epoch(), hub_keys, pins, tombstones, label: label.into() }
+        let told = self.told.iter().filter(|(id, _)| pins.contains_key(*id)).map(|(id, t)| (id.clone(), t.clone())).collect();
+        Entry { dock: self.dock.clone(), repair: self.repair, epoch: self.epoch(), hub_keys, pins, tombstones, told, heard: self.heard, label: label.into() }
     }
 
     /// An entry, sealed in my self group only.
@@ -1456,6 +1516,7 @@ impl DockGroup {
         }
         me.provider.atomic(|| {
             self.may_send(me)?;
+            self.may_write()?;
             me.provider.bump_turn()?;
             let body = self.send_inner(me, id, text)?;
             let person = Trust::load(me)?.pins.get(me.id()).map(|p| p.person.clone()).unwrap_or_default();
@@ -1594,3 +1655,7 @@ mod tests;
 #[cfg(test)]
 #[path = "attack_tests.rs"]
 mod attack_tests;
+
+#[cfg(test)]
+#[path = "group/told_tests.rs"]
+mod told_tests;

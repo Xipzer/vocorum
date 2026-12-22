@@ -281,6 +281,11 @@ impl DockProvider {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// The message this device sent under a number, if it is still here: its id and its text.
+    pub(crate) fn own_message(&self, dock: &str, sender: &str, repair: u64, n: u64) -> Result<Option<(String, String)>, StoreError> {
+        Ok(self.db.query_row("SELECT id, text FROM dock_messages WHERE dock = ?1 AND sender = ?2 AND repair = ?3 AND n = ?4", params![dock, sender, repair as i64, n as i64], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+    }
+
     pub(crate) fn queue(&self, dock: &str, id: &str, repair: u64, epoch: u64, body: &[u8]) -> Result<(), StoreError> {
         self.db.execute("INSERT INTO dock_outbox (dock, id, repair, epoch, body) VALUES (?1, ?2, ?3, ?4, ?5)", params![dock, id, repair as i64, epoch as i64, body])?;
         Ok(())

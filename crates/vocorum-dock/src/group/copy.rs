@@ -555,7 +555,7 @@ impl DockGroup {
         self.may_send(me)?;
         me.provider.bump_turn()?;
         self.sent += 1;
-        let payload = seal_with(&Payload { n: self.sent, b: self.before, id: String::new(), t: String::new(), r: vec![], s: None, c: Some(wire), p: String::new() })?;
+        let payload = seal_with(&Payload { n: self.sent, b: self.before, c: Some(wire), ..Default::default() })?;
         let message = self.group.create_message(&me.provider, &me.signer, &payload).map_err(mls)?;
         self.save(me)?;
         frame(&message.to_bytes().map_err(mls)?)

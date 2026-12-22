@@ -45,13 +45,11 @@ pub enum SasError {
     Kind,
 }
 
-/// A device as the safety code binds it: the keys that are pinned once the codes match.
+/// A device as the safety code binds it: the keys that are pinned once the codes match. No name and no system type:
+/// both hubs keep these messages. A device tells them sealed in the group (`DockGroup::tell`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceInfo {
     pub id: String,
-    pub name: String,
-    /// "mac", "windows" or "linux": shown to the other person before anything is written (section 6e).
-    pub kind: String,
     /// The device's MLS signature public key, base64 without padding.
     pub mls_key: String,
     /// Its own hub's dock signing key, base64 without padding.
@@ -111,7 +109,7 @@ fn canonical_of<T: Serialize>(value: &T) -> String {
     canonical(&serde_json::to_value(value).expect("plain data"))
 }
 
-/// Each field as `<length>:<value>`, so no choice of names can make two different inputs read the same.
+/// Each field as `<length>:<value>`, so no choice of values can make two different inputs read the same.
 pub(crate) fn fields(label: &str, parts: &[&str]) -> String {
     let mut out = String::from(label);
     for part in parts {
@@ -136,8 +134,8 @@ fn random_run() -> String {
     B64.encode(bytes)
 }
 
-fn device_fields(d: &DeviceInfo) -> [&str; 5] {
-    [&d.id, &d.name, &d.kind, &d.mls_key, &d.hub_key]
+fn device_fields(d: &DeviceInfo) -> [&str; 3] {
+    [&d.id, &d.mls_key, &d.hub_key]
 }
 
 /// The run's HKDF info: dock, run, who started, both devices with their keys, both ephemeral keys, in that order.
@@ -313,8 +311,8 @@ impl Confirmed {
 mod tests {
     use super::*;
 
-    fn device(id: &str, name: &str) -> DeviceInfo {
-        DeviceInfo { id: id.into(), name: name.into(), kind: "mac".into(), mls_key: B64.encode(format!("mls-{id}")), hub_key: B64.encode(format!("hub-{id}")) }
+    fn device(id: &str) -> DeviceInfo {
+        DeviceInfo { id: id.into(), mls_key: B64.encode(format!("mls-{id}")), hub_key: B64.encode(format!("hub-{id}")) }
     }
 
     struct Run {
@@ -333,7 +331,7 @@ mod tests {
 
     #[test]
     fn honest_run_shows_the_same_codes_and_verifies_both_ways() {
-        let (alice, bob) = (device("x1", "Desktop app"), device("s1", "Laptop"));
+        let (alice, bob) = (device("x1"), device("s1"));
         let Run { a, b } = honest(alice.clone(), bob.clone());
         assert_eq!(a.codes(), b.codes());
         assert_eq!(a.peer(), &bob);
@@ -345,7 +343,7 @@ mod tests {
 
     #[test]
     fn someone_in_the_middle_gets_different_codes_on_the_two_sides() {
-        let (alice, bob, mallory) = (device("x1", "Desktop app"), device("s1", "Laptop"), device("m1", "Laptop"));
+        let (alice, bob, mallory) = (device("x1"), device("s1"), device("m1"));
         // Mallory answers Alice as if she were Bob, and starts her own run with Bob as if she were Alice.
         let (x_starter, x_start) = Starter::new("dock-1", alice.clone());
         let (m_accepter, m_accept) = Accepter::on_start(x_start, mallory.clone(), false).unwrap();
@@ -367,11 +365,11 @@ mod tests {
 
     #[test]
     fn an_accepter_that_changes_its_key_after_committing_is_caught() {
-        let (starter, start) = Starter::new("dock-1", device("x1", "Desktop app"));
-        let (accepter, accept) = Accepter::on_start(start.clone(), device("s1", "Laptop"), false).unwrap();
+        let (starter, start) = Starter::new("dock-1", device("x1"));
+        let (accepter, accept) = Accepter::on_start(start.clone(), device("s1"), false).unwrap();
         let (waiting, a_key) = starter.on_accept(accept).unwrap();
         // A second accepter object stands for a different key than the one committed to.
-        let (other, _) = Accepter::on_start(start, device("s1", "Laptop"), false).unwrap();
+        let (other, _) = Accepter::on_start(start, device("s1"), false).unwrap();
         let (_, swapped_key) = other.on_key(a_key.clone()).unwrap();
         let _ = accepter;
         assert_eq!(waiting.on_key(swapped_key).err(), Some(SasError::CommitmentMismatch));
@@ -379,7 +377,7 @@ mod tests {
 
     #[test]
     fn a_swapped_long_term_key_changes_the_codes() {
-        let (alice, bob) = (device("x1", "Desktop app"), device("s1", "Laptop"));
+        let (alice, bob) = (device("x1"), device("s1"));
         let (starter, start) = Starter::new("dock-1", alice);
         let (accepter, mut accept) = Accepter::on_start(start, bob, false).unwrap();
         // The hub in between replaces Bob's hub key in the Accept on its way to Alice.
@@ -392,12 +390,12 @@ mod tests {
 
     #[test]
     fn a_proof_for_other_keys_or_another_run_is_refused() {
-        let Run { a, b } = honest(device("x1", "Desktop app"), device("s1", "Laptop"));
+        let Run { a, b } = honest(device("x1"), device("s1"));
         let (a, _) = a.confirm_match();
         let (_, b_mac) = b.confirm_match();
         let mut forged = b_mac.clone();
         forged.mac = B64.encode([7u8; 32]);
-        let Run { a: a2, .. } = honest(device("x1", "Desktop app"), device("s1", "Laptop"));
+        let Run { a: a2, .. } = honest(device("x1"), device("s1"));
         let (a2, _) = a2.confirm_match();
         assert_eq!(a2.on_mac(b_mac.clone()).err(), Some(SasError::WrongRun));
         assert_eq!(a.on_mac(forged).err(), Some(SasError::MacMismatch));
@@ -405,14 +403,27 @@ mod tests {
 
     #[test]
     fn an_all_zero_key_is_refused() {
-        let (starter, start) = Starter::new("dock-1", device("x1", "Desktop app"));
-        let (_, accept) = Accepter::on_start(start.clone(), device("s1", "Laptop"), false).unwrap();
+        let (starter, start) = Starter::new("dock-1", device("x1"));
+        let (_, accept) = Accepter::on_start(start.clone(), device("s1"), false).unwrap();
         let (waiting, _) = starter.on_accept(accept.clone()).unwrap();
         let zero = Key { run: start.run.clone(), key: B64.encode([0u8; 32]) };
         // The commitment check runs first; a zero key with a matching commitment is refused by the exchange.
         assert!(waiting.on_key(zero.clone()).is_err());
-        let (accepter, _) = Accepter::on_start(start, device("s1", "Laptop"), false).unwrap();
+        let (accepter, _) = Accepter::on_start(start, device("s1"), false).unwrap();
         assert_eq!(accepter.on_key(zero).err(), Some(SasError::BadKey));
+    }
+
+    #[test]
+    fn start_and_accept_hold_no_name_and_no_type() {
+        let (_, start) = Starter::new("dock-1", device("x1"));
+        let (_, accept) = Accepter::on_start(start.clone(), device("s1"), false).unwrap();
+        let keys = |v: &serde_json::Value| v.as_object().unwrap().keys().cloned().collect::<std::collections::BTreeSet<_>>();
+        let (start, accept) = (serde_json::to_value(start).unwrap(), serde_json::to_value(accept).unwrap());
+        assert_eq!(keys(&start), ["v", "dock", "run", "from"].map(String::from).into());
+        assert_eq!(keys(&accept), ["run", "from", "commitment"].map(String::from).into());
+        for from in [&start["from"], &accept["from"]] {
+            assert_eq!(keys(from), ["id", "mls_key", "hub_key"].map(String::from).into());
+        }
     }
 
     #[test]

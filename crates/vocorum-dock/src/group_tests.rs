@@ -52,7 +52,14 @@ impl Device {
     pub(super) fn send(&mut self, text: &str) -> Vec<u8> {
         let me = &self.me;
         let id = if text.len() < 100 { format!("id-{text}") } else { format!("id-{}-{}", text.len(), &text[..90]) };
-        self.group.as_mut().unwrap().send(me, &id, text).unwrap()
+        let g = self.group.as_mut().unwrap();
+        g.tell_after = None;
+        g.send(me, &id, text).unwrap()
+    }
+
+    /// Both told their name and type (6e) without using up numbers: `told_tests` is about that part.
+    pub(super) fn told_already(&mut self) {
+        both_told(self.group.as_mut().unwrap(), &self.me);
     }
 
     pub(super) fn receive(&mut self, body: &[u8], confirmation: Option<&Confirmation>) -> Event {
@@ -70,6 +77,11 @@ impl Device {
     }
 }
 
+fn both_told(g: &mut DockGroup, me: &Identity) {
+    (g.heard, g.tell_after) = (true, None);
+    g.save(me).unwrap();
+}
+
 /// alice's laptop and bob's phone, docked after matching safety codes (rule 7).
 pub(super) fn docked() -> (Person, Person, Device, Device) {
     let (alice, bob) = (Person::new("alice"), Person::new("bob"));
@@ -81,6 +93,9 @@ pub(super) fn docked() -> (Person, Person, Device, Device) {
     let out = a1.group.as_mut().unwrap().add_first_peer(&a1.me, &a1.trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
     a1.merge();
     b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First { verified: &verified(DOCK, a1.me.signature_key()) }).unwrap());
+    for d in [&mut a1, &mut b1] {
+        d.told_already();
+    }
     (alice, bob, a1, b1)
 }
 
@@ -533,6 +548,7 @@ fn the_store_comes_back_after_a_restart_and_holds_no_plain_text() {
         let out = g.add_first_peer(&me, &trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
         g.merge_pending(&me, &mut trust).unwrap();
         b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First { verified: &verified(DOCK, me.signature_key()) }).unwrap());
+        both_told(&mut g, &me);
         let m = g.send(&me, "m1", marker).unwrap();
         assert_eq!(text(b1.receive(&m, None)).0, marker);
     }
@@ -543,6 +559,7 @@ fn the_store_comes_back_after_a_restart_and_holds_no_plain_text() {
     assert_eq!(me.store().messages(DOCK).unwrap()[0].text, marker);
     let m = g.send(&me, "m2", "after the restart").unwrap();
     assert_eq!(text(b1.receive(&m, None)), ("after the restart".into(), 0));
+    b1.told_already();
     let reply = b1.send("welcome back");
     assert_eq!(text(g.receive(&me, &mut trust, &reply, None).unwrap()).0, "welcome back");
     drop((g, me));
@@ -582,6 +599,7 @@ fn a_change_pending_at_a_crash_is_merged_after_the_restart_if_the_hub_took_it() 
     assert!(g.has_pending());
     g.merge_pending(&me, &mut trust).unwrap();
     assert!(matches!(b1.receive(&frame(&commit).unwrap(), None), Event::Commit { .. }));
+    both_told(&mut g, &me);
     let m = g.send(&me, "m1", "in the new epoch").unwrap();
     assert_eq!(text(b1.receive(&m, None)).0, "in the new epoch");
     // Closed first: Windows does not delete a file that is still open.
@@ -614,6 +632,7 @@ fn a_message_sent_again_with_the_same_id_shows_once_and_the_outbox_keeps_order()
 fn only_a_receipt_from_the_other_person_empties_the_outbox() {
     let (alice, bob, mut a1, mut a2, mut b1) = three();
     let _ = (alice, bob);
+    a1.told_already();
     let me = &a1.me;
     let m = a1.group.as_mut().unwrap().send(me, "hello-id", "hello").unwrap();
     text(a2.receive(&m, None));
@@ -810,6 +829,7 @@ fn a_store_back_from_a_copy_is_told_by_its_hubs_seen_turn() {
         let out = g.add_first_peer(&me, &trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
         g.merge_pending(&me, &mut trust).unwrap();
         b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First { verified: &verified(DOCK, me.signature_key()) }).unwrap());
+        both_told(&mut g, &me);
         g.send(&me, "m1", "one").unwrap();
         me.store().db().execute_batch(&format!("VACUUM INTO '{}'", copy.display())).unwrap();
         g.send(&me, "m2", "two").unwrap();
@@ -842,8 +862,8 @@ fn a_device_that_starts_anew_is_not_taken_for_a_copy() {
 }
 
 /// What `on_mac` gives once the codes matched and the MAC checked: the other device's key, for this dock.
-fn verified(dock: &str, key: &[u8]) -> Verified {
-    Verified { dock: dock.into(), peer: DeviceInfo { id: String::new(), name: "other".into(), kind: "linux".into(), mls_key: B64.encode(key), hub_key: String::new() } }
+pub(super) fn verified(dock: &str, key: &[u8]) -> Verified {
+    Verified { dock: dock.into(), peer: DeviceInfo { id: String::new(), mls_key: B64.encode(key), hub_key: String::new() } }
 }
 
 #[test]
@@ -915,6 +935,7 @@ fn alice_and_carol(a1: &mut Device, alice: &Person, bob: &Person) -> (Device, Do
     let out = g.add_first_peer(&a1.me, &a1.trust, &verified("dock-2", c1.me.signature_key()), &c1.me.key_package()).unwrap();
     g.merge_pending(&a1.me, &mut a1.trust).unwrap();
     c1.group = Some(DockGroup::join(&c1.me, &mut c1.trust, "dock-2", &out.welcome.unwrap(), JoinAs::First { verified: &verified("dock-2", a1.me.signature_key()) }).unwrap());
+    c1.told_already();
     (c1, g)
 }
 
@@ -1052,7 +1073,7 @@ fn mine_or_a_friends_is_fixed_before_the_codes() {
     assert_eq!(g.add_first_peer(&a1.me, &a1.trust, &verified(OWN, other.signature_key()), &other.key_package()).unwrap_err(), DockError::Refused("my own devices come in with add_own_device"));
     assert_eq!(g.add_own_devices(&a1.me, &a1.trust, &[other.key_package()]).unwrap_err(), DockError::Refused("into my own devices only by the safety code"));
     // The accepting side refuses a run of the other kind than its person started.
-    let info = |id: &str| DeviceInfo { id: id.into(), name: "x".into(), kind: "linux".into(), mls_key: String::new(), hub_key: String::new() };
+    let info = |id: &str| DeviceInfo { id: id.into(), mls_key: String::new(), hub_key: String::new() };
     let (_, start) = crate::sas::Starter::new(OWN, info("s"));
     assert!(crate::sas::Accepter::on_start(start.clone(), info("a"), false).is_err());
     assert!(crate::sas::Accepter::on_start(start, info("a"), true).is_ok());
@@ -1185,6 +1206,7 @@ fn nothing_is_sent_to_a_dock_while_a_device_i_removed_is_still_in_it() {
     assert_eq!(a1.group.as_mut().unwrap().send(&a1.me, "s1", "secret").err(), Some(DockError::Refused("a device of mine that was removed is still in this dock")));
     a1.group.as_mut().unwrap().remove_own_devices(&a1.me, &a1.trust, &[phone]).unwrap();
     a1.merge();
+    a1.told_already();
     assert!(a1.group.as_mut().unwrap().send(&a1.me, "s1", "secret").is_ok());
 }
 

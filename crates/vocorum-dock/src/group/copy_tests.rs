@@ -396,7 +396,7 @@ fn an_empty_history_lands_at_once_and_a_copy_in_a_dock_is_out_of_step() {
     assert!(r.own2.send_copy_taken(&r.a2.me, DOCK).is_ok());
     let g = r.a1.group.as_mut().unwrap();
     assert!(g.send_copy(&r.a1.me, &m.id).is_err());
-    let payload = seal_with(&Payload { n: 9, b: 0, id: String::new(), t: String::new(), r: vec![], s: None, c: Some(Wire::Copy(m)), p: String::new() }).unwrap();
+    let payload = seal_with(&Payload { n: 9, b: 0, id: String::new(), t: String::new(), r: vec![], s: None, c: Some(Wire::Copy(m)), ..Default::default() }).unwrap();
     let body = frame(&g.group.create_message(&r.a1.me.provider, &r.a1.me.signer, &payload).unwrap().to_bytes().unwrap()).unwrap();
     assert_eq!(out_of_step(&r.b1.receive(&body, None)), "a copy outside my own devices");
 }
@@ -416,7 +416,7 @@ fn a_late_message_of_the_greatest_length_fits() {
 /// What a changed app of the friend's can seal: `send` would refuse it.
 fn raw(b: &mut Device, n: u64, id: &str, text: &str) -> Vec<u8> {
     let g = b.group.as_mut().unwrap();
-    let payload = serde_json::to_vec(&Payload { n, b: 0, id: id.into(), t: text.into(), r: vec![], s: None, c: None, p: String::new() }).unwrap();
+    let payload = serde_json::to_vec(&Payload { n, b: 0, id: id.into(), t: text.into(), r: vec![], s: None, c: None, ..Default::default() }).unwrap();
     frame(&g.group.create_message(&b.me.provider, &b.me.signer, &payload).unwrap().to_bytes().unwrap()).unwrap()
 }
 

@@ -149,13 +149,13 @@ describe('dock between two hubs', () => {
     expect(ok, `mail for ${id}`).toBe(true)
     return got
   }
-  async function crateFor(h: TestHub, _who: string) {
+  async function crateFor(h: TestHub, who: string) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-dock-device-'))
     const c = new Crate(dir)
     crates.push(c)
     // Each person is named by their hub's dock key, as the other device's is (pin_verified).
     const hubKey = h.hub.dockListener!['identity'].dockKey
-    c.opened = { path: path.join(dir, 'device.db'), key: crypto.randomBytes(32).toString('base64'), person: hubKey, hubKey }
+    c.opened = { path: path.join(dir, 'device.db'), key: crypto.randomBytes(32).toString('base64'), person: hubKey, hubKey, name: `${who} computer`, kind: 'linux' }
     c.id = (await c.call('open', c.opened)).id
     return c
   }
@@ -175,10 +175,10 @@ describe('dock between two hubs', () => {
   // The safety code between the inviting device (a) and the accepting one (b), each step through both hubs; stops
   // before "they match" when `match` is false. Then the key package, the first group and its Welcome.
   async function codeAndGroup(id: string, a: Crate, b: Crate, match = true) {
-    const { start } = await a.call('sasStart', { dock: id, name: 'home laptop', kind: 'linux' })
+    const { start } = await a.call('sasStart', { dock: id })
     await send(homeDevice, id, sas(id, { start }))
     const [s1] = sasOf(await take(friendDevice, id))
-    const { accept } = await b.call('sasOnStart', { start: s1.start, name: 'friend laptop', kind: 'linux' })
+    const { accept } = await b.call('sasOnStart', { start: s1.start })
     await send(friendDevice, id, sas(id, { accept }))
     const [s2] = sasOf(await take(homeDevice, id))
     const { key } = await a.call('sasOnAccept', { dock: id, accept: s2.accept })
@@ -209,6 +209,8 @@ describe('dock between two hubs', () => {
     const welcome = (await take(friendDevice, id, (i) => i.some((x) => x.kind === 'welcome'))).find((i) => i.kind === 'welcome')!
     const joined = await b.call('joinFirst', { dock: id, welcome: b64(welcome.body) })
     expect([...joined.members].sort()).toEqual([a.id, b.id].sort())
+    for (const c of [a, b]) await expect(c.call('send', { dock: id, id: nonce(), text: 'x' })).rejects.toThrow('tells its name and type first')
+    await tellAll(id, [[homeDevice, a], [friendDevice, b]], 1)
     return { aCodes, bCodes }
   }
 
@@ -223,6 +225,20 @@ describe('dock between two hubs', () => {
   const press = async (device: TestDevice, docks: string[], action: string, devices: string[]) => {
     const act = { docks, action, devices }
     await device.json('/client/docks/act', { method: 'POST', json: { ...act, ...(await passkey(device, { for: 'act', ...act })) } })
+  }
+  // Each device tells the others its name and type (6e), through the hubs, and takes theirs; then text may go.
+  async function tellAll(id: string, all: Array<[TestDevice, Crate]>, epoch: number, repair = 0) {
+    for (const [device, c] of all) {
+      const { n, body } = await c.call('tell', { dock: id })
+      expect((await send(device, id, env(id, { epoch, repair, body }))).status).toBe(200)
+      await c.call('tellSent', { dock: id, n })
+    }
+    for (const [device, c] of all) {
+      await hear(device, c, id, (e) => e.filter((x) => x.kind === 'told').length === all.length - 1)
+      const { told, tellDue } = await c.call('state', { dock: id })
+      for (const [, other] of all) expect(told[other.id]).toEqual({ name: other.opened['name'], kind: 'linux' })
+      expect(tellDue).toBe(false)
+    }
   }
   const say = async (device: TestDevice, c: Crate, id: string, text: string, epoch: number, repair = 0) => {
     const { body } = await c.call('send', { dock: id, id: nonce(), text })
@@ -270,7 +286,7 @@ describe('dock between two hubs', () => {
     const phoneId = (await home.hub.store.listDevices()).find((d) => !known.has(d.id))!.id
     await a.call('createOwn', { dock: own })
     // The code, over the line for a new device of mine.
-    const { start } = await a.call('sasStart', { dock: own, name: 'home laptop', kind: 'linux' })
+    const { start } = await a.call('sasStart', { dock: own })
     const run = nonce()
     let heard = 0
     const tell = async (from: TestDevice, to: string, value: unknown) => {
@@ -281,7 +297,7 @@ describe('dock between two hubs', () => {
       return JSON.parse(step.body)
     }
     const s1 = await tell(homeDevice, phoneId, { start })
-    const { accept } = await c.call('sasOnStart', { start: s1.start, name: 'home phone', kind: 'ios', own: true })
+    const { accept } = await c.call('sasOnStart', { start: s1.start, own: true })
     const s2 = await tell(phone, laptopId, { accept })
     const s3 = await tell(homeDevice, phoneId, await a.call('sasOnAccept', { dock: own, accept: s2.accept }))
     const cCodes = await c.call('sasOnKey', { dock: own, key: s3.key })
@@ -310,6 +326,9 @@ describe('dock between two hubs', () => {
     const toDock = await add(id, await a.call('addOwnDevices', { dock: id, keyPackages: [s6.keyPackages[1]] }), 1)
     expect((await c.call('joinAdded', { dock: id, welcome: b64(toDock.body) })).members).toHaveLength(3)
     expect(await hear(friendDevice, b, id, (e) => e.some((x) => x.kind === 'commit'))).toMatchObject([{ kind: 'commit', by: a.id, added: [c.id] }])
+    // From the entry the phone knows the names already; all three tell again.
+    expect(Object.keys((await c.call('state', { dock: id })).told).sort()).toEqual([a.id, b.id].sort())
+    await tellAll(id, [[homeDevice, a], [friendDevice, b], [phone, c]], 2)
     return { own, id, a, b, c, phone, phoneId }
   }
 
@@ -465,6 +484,7 @@ describe('dock between two hubs', () => {
     const [came] = (await take(friendDevice, id, (i) => i.some((x) => x.kind === 'welcome'))).filter((i) => i.kind === 'welcome')
     const joined = await b.call('joinRepair', { dock: id, welcome: b64(came!.body), confirm: JSON.parse(came!.confirm!) })
     expect([...joined.members].sort()).toEqual([a.id, b.id].sort())
+    await tellAll(id, [[homeDevice, a], [friendDevice, b]], 1, out.repair)
     await say(homeDevice, a, id, 'in step again', 1, out.repair)
     expect(await hear(friendDevice, b, id)).toMatchObject([{ kind: 'message', text: 'in step again' }])
   }, 900_000)
@@ -487,8 +507,7 @@ describe('dock between two hubs', () => {
     expect((await c.call('messages', { dock: id })).messages).toEqual([{ text: 'said before the phone', copiedFrom: a.id }])
     // All three read a message.
     await say(friendDevice, b, id, 'to both of you', 2)
-    // The laptop's own change comes back to it first: known already.
-    expect(await hear(homeDevice, a, id, (e) => e.length > 1)).toMatchObject([{ kind: 'duplicate' }, { text: 'to both of you' }])
+    expect(await hear(homeDevice, a, id)).toMatchObject([{ text: 'to both of you' }])
     expect(await hear(phone, c, id)).toMatchObject([{ text: 'to both of you' }])
     // Removed: taken by the hub, the next message is closed to it, also when somebody hands it over.
     const gone = await remove(homeDevice, a, own, id, c.id, 2)
@@ -694,6 +713,23 @@ describe('dock between two hubs', () => {
     expect(await until(async () => (await home.hub.dock!.list()).every((d) => d.id !== id))).toBe(true)
     expect((await send(homeDevice, id, env(id))).status).toBe(410)
   }, 60_000)
+  it('a name that got lost at a hub is asked for again and comes', async () => {
+    await freshHubs()
+    const id = await link()
+    const [a, b] = [await crateFor(home, 'home'), await crateFor(friend, 'friend')]
+    await codeAndGroup(id, a, b)
+    // Told anew and left out by the hub: the next message shows the gap.
+    const lost = await a.call('tell', { dock: id })
+    await say(homeDevice, a, id, 'after the gap', 1)
+    expect(await hear(friendDevice, b, id)).toMatchObject([{ kind: 'message', missingBefore: 1 }])
+    const { body } = await b.call('askAgain', { dock: id, of: a.id })
+    expect((await send(friendDevice, id, env(id, { body }))).status).toBe(200)
+    expect(await hear(homeDevice, a, id)).toEqual([{ kind: 'asked', from: b.id, numbers: [lost.n] }])
+    const answer = await a.call('answer', { dock: id, n: lost.n })
+    expect((await send(homeDevice, id, env(id, { body: answer.body }))).status).toBe(200)
+    expect(await hear(friendDevice, b, id)).toMatchObject([{ kind: 'told', from: a.id }])
+    await expect(b.call('askAgain', { dock: id, of: a.id })).rejects.toThrow('nothing is missing')
+  }, 900_000)
   it('a replayed envelope is shown once', async () => {
     await freshHubs()
     const id = await link()
@@ -710,7 +746,7 @@ describe('dock between two hubs', () => {
     expect((await b.call('messages', { dock: id })).messages).toHaveLength(1)
   }, 900_000)
   it('no marker text, label or code appears in either hub folder, database, WAL, log or backup after a full run', async () => {
-    const marks = { text: `marker-${crypto.randomBytes(8).toString('hex')}`, label: 'home laptop' }
+    const marks = { text: `marker-${crypto.randomBytes(8).toString('hex')}`, 'my laptop': 'home computer', 'my phone': 'phone computer', 'the friend': 'friend computer' }
     const logged: string[] = []
     const spies = (['log', 'warn', 'error', 'info'] as const).map((k) => vi.spyOn(console, k).mockImplementation((...args) => void logged.push(args.map(String).join(' '))))
     try {
