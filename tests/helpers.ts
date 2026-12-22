@@ -146,7 +146,7 @@ export async function rewriteState(target: Page | BrowserContext, edit: (state: 
       await route.fulfill({ response, json: edit(body) })
     } catch (error) {
       // Some tests close a context with a state request still in flight.
-      if (!/has been disposed|has been closed/.test(String(error))) throw error
+      if (!/has been disposed|context disposed|has been closed/.test(String(error))) throw error
     }
   })
 }

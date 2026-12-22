@@ -124,14 +124,16 @@ test.skipIf(!behaviour)('a chat stands still from its first frame, before, while
         let since = 0
         const look = () => {
           const at = document.getElementById(`m-${id}`)
-          if (at) { since ||= performance.now(); tops.push(Math.round(at.getBoundingClientRect().top)) }
+          // The place it is drawn at: an observer is told it after the page has put the frame right, a
+          // plain measurement can fall before that.
+          if (at) {
+            since ||= performance.now()
+            new IntersectionObserver(([seen], one) => { one.disconnect(); tops.push(Math.round(seen!.boundingClientRect.top)) }).observe(at)
+          }
           if (since && performance.now() - since > 1000) Object.assign(window, { tops })
-          else next()
+          else requestAnimationFrame(look)
         }
-        // Once the frame is drawn: what the page puts right within it is never seen.
-        const drawn = new MessageChannel(), next = () => requestAnimationFrame(() => drawn.port2.postMessage(0))
-        drawn.port1.onmessage = look
-        next()
+        requestAnimationFrame(look)
       }, sent[2]!)
       await f.go(p, `#/c/${home}`)
       await expect.poll(() => p.evaluate(() => (window as unknown as { tops?: number[] }).tops?.length ?? 0)).toBeGreaterThan(5)
@@ -139,10 +141,7 @@ test.skipIf(!behaviour)('a chat stands still from its first frame, before, while
       expect({ size, width, ...local, agent, tops }).toEqual({ size, width, ...local, agent, tops: [tops[0]] })
       expect(await p.locator('.nobody-answers').count()).toBe(agent === 'none' ? 1 : 0)
       expect(s.posts).toBe(0)
-    } finally {
-      await p.unrouteAll({ behavior: 'ignoreErrors' })
-      await p.context().close()
-    }
+    } finally { await p.context().close() }
   }
   await f.hub.twin.prisma.message.deleteMany({ where: { channelId: home } })
   fs.rmSync(path.join(f.hub.options.paths.root, 'promised.json'), { force: true })
