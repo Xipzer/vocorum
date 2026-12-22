@@ -83,6 +83,8 @@ async fn tailscale_peers() -> Vec<String> {
     command.args(["status", "--json"]).kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // no console window
+    #[cfg(target_os = "linux")]
+    crate::outside::computers_own(command.as_std_mut());
     let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(5), command.output()).await else { continue };
     let Ok(status) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else { continue };
     let mut hosts = Vec::new();

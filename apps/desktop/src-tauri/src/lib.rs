@@ -12,6 +12,7 @@ mod hub;
 mod page;
 mod pairing;
 mod photos;
+mod outside;
 mod place;
 mod protocol;
 mod reports;
@@ -159,8 +160,7 @@ fn open_elsewhere(app: &AppHandle, url: Url) {
     return;
   }
   if matches!(url.scheme(), "https" | "http" | "mailto") {
-    use tauri_plugin_opener::OpenerExt;
-    let _ = app.opener().open_url(url.as_str(), None::<&str>);
+    outside::open(app, url.into());
   }
 }
 

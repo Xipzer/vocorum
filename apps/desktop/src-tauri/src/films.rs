@@ -27,7 +27,6 @@ fn clear_old(dir: &std::path::Path, keep: &str) {
 #[tauri::command]
 pub async fn open_video(app: tauri::AppHandle, state: tauri::State<'_, crate::State>, path: String) -> Result<(), String> {
   use tauri::Manager;
-  use tauri_plugin_opener::OpenerExt;
   let (id, name) = film(&path).ok_or("Only a video can be opened")?;
   let films = match crate::data_dir() {
     Some(dir) => dir,
@@ -50,7 +49,8 @@ pub async fn open_video(app: tauri::AppHandle, state: tauri::State<'_, crate::St
       return Err(e.to_string());
     }
   }
-  app.opener().open_path(file.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+  let file = file.to_string_lossy().into_owned();
+  tauri::async_runtime::spawn_blocking(move || crate::outside::open_now(&app, &file)).await.map_err(|e| e.to_string())?
 }
 
 #[cfg(not(desktop))]
