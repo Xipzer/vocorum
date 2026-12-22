@@ -55,18 +55,18 @@ test.skipIf(!ready)('desktop: a press or a right click opens the row\'s actions;
     const asked = await hub(p)
     await usage(p)
     // Which machine uses what now: the key on desk; laptop has the login saved but runs on none, so it is not in use.
-    expect(await p.locator('.machines-panel .db-runs button').evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-label')))).toEqual(['Anthropic on desk: Agents key'])
+    expect(await p.locator('.machines-panel .db-runs button').evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-label')))).toEqual(['Anthropic on Desk: Agents key'])
     const login = p.locator('.machines-panel .db-spare .db-account-row')
     expect(await login.locator('.db-account-name').innerText()).toBe('someone')
     await login.click({ button: 'right' })
     // Saved on two machines and active on neither: Make active names the machine.
-    expect(await items(p)).toEqual(['Make active on desk', 'Make active on laptop', 'Sign out'])
+    expect(await items(p)).toEqual(['Make active on Desk', 'Make active on Laptop', 'Sign out'])
     // No key value anywhere: only the masked hint and the login.
     expect(await shownText(p.locator('.sheet-layer'))).not.toMatch(/sk-[A-Za-z0-9]{8,}/)
     await p.locator('.sheet-layer .sheet-item', { hasText: 'Sign out' }).click()
     await p.locator('.sheet-layer', { hasText: 'Sign out of someone@example.test?' }).waitFor()
-    expect(await items(p)).toEqual(['Sign out on all 2 machines', 'Only on desk', 'Only on laptop'])
-    await p.locator('.sheet-layer .sheet-item', { hasText: 'Only on desk' }).click()
+    expect(await items(p)).toEqual(['Sign out on all 2 machines', 'Only on Desk', 'Only on Laptop'])
+    await p.locator('.sheet-layer .sheet-item', { hasText: 'Only on Desk' }).click()
     await expect.poll(() => asked).toEqual([{ method: 'DELETE', path: '/client/usage/plans/claude:someone@example.test', body: { machines: ['desk'] } }])
     await login.getByRole('status').filter({ hasText: /^Signed out of someone@example.test$/ }).waitFor()
 
@@ -78,14 +78,14 @@ test.skipIf(!ready)('desktop: a press or a right click opens the row\'s actions;
     await p.keyboard.press('Escape')
     await p.locator('.sheet-layer').waitFor({ state: 'detached' })
 
-    // Make active on laptop: it did not answer, and it says so.
+    // Make active on Laptop: it did not answer, and it says so.
     await login.click({ button: 'right' })
-    await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on laptop' }).click()
+    await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on Laptop' }).click()
     await expect.poll(() => asked.at(-1)).toEqual({ method: 'POST', path: '/client/usage/plans/claude:someone@example.test/activate', body: { machines: ['laptop'] } })
-    await login.getByRole('status').filter({ hasText: /^Not done: laptop did not answer$/ }).waitFor()
+    await login.getByRole('status').filter({ hasText: /^Not done: Laptop did not answer$/ }).waitFor()
     await login.click({ button: 'right' })
-    await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on desk' }).click()
-    await login.getByRole('status').filter({ hasText: /^someone@example.test is now active on desk$/ }).waitFor()
+    await p.locator('.sheet-layer .sheet-item', { hasText: 'Make active on Desk' }).click()
+    await login.getByRole('status').filter({ hasText: /^someone@example.test is now active on Desk$/ }).waitFor()
   } finally { await p.context().close() }
 }, 90_000)
 

@@ -494,12 +494,12 @@ async function controls(usage: boolean, phone?: 'browser' | 'app') {
   const view = usage ? s.panel : s.page
   const row = (name: string) => view.locator('.db-account-row').filter({ has: p.locator('.db-account-name', { hasText: name }) })
   const more = (name: string) => row(name).locator('button').click()
-  const pick = () => view.locator('button.db-account[aria-label*="on maple:"]').click()
+  const pick = () => view.locator('button.db-account[aria-label*="on Maple:"]').click()
   const sheet = p.locator('.sheet-layer')
   const item = (hasText: string) => sheet.locator('.sheet-item', { hasText })
-  const pay = item('Use this API key on maple')
+  const pay = item('Use this API key on Maple')
   const paid = async () => { await pick(); await item('Paid').click(); await pay.waitFor() }
-  const signOut = async () => { await more('Spare'); await item('Sign out').click(); await item('Only on maple').waitFor() }
+  const signOut = async () => { await more('Spare'); await item('Sign out').click(); await item('Only on Maple').waitFor() }
   const retired = async (label?: string) => {
     expect.soft(await sheet.count()).toBe(0)
     const stale = label ? item(label) : sheet.locator('.sheet-item:not(:disabled)').first()
@@ -564,13 +564,13 @@ for (const usage of [false, true]) {
     expect(s.writes).toEqual([])
     await s.pay.click()
     await expect.poll(() => s.writes).toEqual([['POST', '/client/usage/plans/Paid/activate', { machines: ['maple'], confirmed_paid: true }]])
-    await s.view.locator('.db-account-said', { hasText: 'Paid is now active on maple' }).waitFor()
+    await s.view.locator('.db-account-said', { hasText: 'Paid is now active on Maple' }).waitFor()
   })
   check(`account controls: ${where} keeps a valid activation result when the report arrives first`, async () => {
     const s = await controls(usage)
     s.hold()
     if (usage) { await s.pick(); await s.item('Spare').click() }
-    else { await s.more('Spare'); await s.item('Make active on maple').click() }
+    else { await s.more('Spare'); await s.item('Make active on Maple').click() }
     await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
     s.rows[0]!.active_on = []
     s.rows[0]!.active = false
@@ -578,7 +578,7 @@ for (const usage of [false, true]) {
     s.rows[1]!.active = true
     await s.refresh()
     await s.release()
-    await s.view.getByRole('status').filter({ hasText: 'Spare is now active on maple' }).waitFor()
+    await s.view.getByRole('status').filter({ hasText: 'Spare is now active on Maple' }).waitFor()
     expect(s.writes).toHaveLength(1)
   })
 }
@@ -614,7 +614,7 @@ check('account controls: losing the last active machine cannot hide and later re
 check('account controls: changing the saved key under the same id retires its row confirmation', async () => {
   const s = await controls(false)
   await s.more('Paid')
-  await s.item('Make active on maple').click()
+  await s.item('Make active on Maple').click()
   await s.pay.waitFor()
   s.rows[2]!.name = 'Replacement'
   await s.refresh()
@@ -696,7 +696,7 @@ for (const usage of [false, true]) {
       const s = await controls(usage, phone)
       if (usage) await s.pick()
       else await s.more('Spare')
-      const resume = await deferChoice(s, usage ? 'Spare' : 'Make active on maple')
+      const resume = await deferChoice(s, usage ? 'Spare' : 'Make active on Maple')
       const finish = await accountSlide(s, loss)
       await resume()
       await finish()
@@ -706,7 +706,7 @@ for (const usage of [false, true]) {
       const s = await controls(usage, phone)
       if (usage) await s.paid()
       else await s.signOut()
-      const action = usage ? s.pay : s.item('Only on maple')
+      const action = usage ? s.pay : s.item('Only on Maple')
       const old = await action.elementHandle()
       const finish = await accountSlide(s, loss)
       expect.soft(await old.evaluate(el => el.isConnected)).toBe(loss === 'unchanged')
@@ -720,7 +720,7 @@ for (const usage of [false, true]) {
       const s = await controls(usage, phone)
       s.hold()
       if (usage) { await s.pick(); await s.item('Spare').click() }
-      else { await s.more('Spare'); await s.item('Make active on maple').click() }
+      else { await s.more('Spare'); await s.item('Make active on Maple').click() }
       await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
       const finish = await accountSlide(s, loss)
       await s.release()
@@ -733,9 +733,9 @@ for (const usage of [false, true]) {
     check(`account slide: ${where} visible feedback and delayed readback after ${loss}`, async () => {
       const s = await controls(usage, phone)
       if (usage) { await s.pick(); await s.item('Spare').click() }
-      else { await s.more('Spare'); await s.item('Make active on maple').click() }
+      else { await s.more('Spare'); await s.item('Make active on Maple').click() }
       const answer = s.view.locator('.db-account-said')
-      await answer.filter({ hasText: 'Spare is now active on maple' }).waitFor()
+      await answer.filter({ hasText: 'Spare is now active on Maple' }).waitFor()
       const stale = s.rows.map(a => a.id === 'Spare' ? { ...a, active: true, active_on: ['maple'] }
         : a.id === 'Current' ? { ...a, active: false, active_on: [] } : a)
       await s.p.route('**/client/usage/plans', r => r.fulfill({ headers: { 'x-held': '1' }, json: { accounts: stale } }), { times: 1 })
@@ -746,19 +746,19 @@ for (const usage of [false, true]) {
       await finish()
       await s.release()
       expect(await answer.count()).toBe(Number(loss === 'unchanged'))
-      expect(await s.view.locator('.db-account[aria-label*="on maple: Current"]').count()).toBe(1)
-      expect(await s.view.locator('.db-account[aria-label*="on cedar: Other"]').count()).toBe(1)
+      expect(await s.view.locator('.db-account[aria-label*="on Maple: Current"]').count()).toBe(1)
+      expect(await s.view.locator('.db-account[aria-label*="on Cedar: Other"]').count()).toBe(1)
       expect(s.writes).toHaveLength(1)
     })
   }
   for (const loss of ['registration', 'omission'] as const) {
     check(`account slide: ${where} Cedar confirmation survives Maple ${loss}`, async () => {
       const s = await controls(usage, usage ? 'browser' : 'app')
-      const sibling = await s.view.locator('.db-runs[aria-label="cedar"]').elementHandle()
+      const sibling = await s.view.locator('.db-runs[aria-label="Cedar"]').elementHandle()
       const account = await s.row('Other').elementHandle()
       await s.more('Backup')
       await s.item('Make active').click()
-      const button = s.item('Use this API key on cedar')
+      const button = s.item('Use this API key on Cedar')
       await button.waitFor()
       const finish = await accountSlide(s, loss)
       await finish()
@@ -772,15 +772,15 @@ for (const usage of [false, true]) {
       const s = await controls(usage, phone)
       s.hold()
       await s.more('Backup'); await s.item('Make active').click()
-      await s.item('Use this API key on cedar').click()
+      await s.item('Use this API key on Cedar').click()
       await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
       const finish = await accountSlide(s, loss)
       await s.release()
       // Back leaves the Dashboard mounted behind the open sidebar.
       const answer = s.row('Backup').locator('.db-account-said')
-      await answer.filter({ hasText: 'Backup is now active on cedar' }).waitFor()
+      await answer.filter({ hasText: 'Backup is now active on Cedar' }).waitFor()
       await finish()
-      expect(await answer.innerText()).toContain('Backup is now active on cedar')
+      expect(await answer.innerText()).toContain('Backup is now active on Cedar')
       expect(s.writes).toHaveLength(1)
     })
   }
@@ -835,7 +835,7 @@ for (const usage of [false, true]) {
 for (const change of ['owner', 'device', 'scope', 'removal', 'refresh']) check(`account controls: queued login choice after ${change}`, async () => {
   const s = await controls(change === 'device' || change === 'scope')
   await s.more('Spare')
-  const resume = await deferChoice(s, 'Make active on maple')
+  const resume = await deferChoice(s, 'Make active on Maple')
   if (change === 'scope') s.rows[1]!.machines = ['cedar']
   if (change === 'removal') s.rows.splice(1, 1)
   if (change === 'owner' || change === 'device') await s.state(change, s.actions)
@@ -857,21 +857,21 @@ check('account controls: a queued picker choice cannot open a new question after
 check('account controls: a newer answer on the same row wins over a delayed one', async () => {
   const s = await controls(false)
   s.hold()
-  await s.more('Spare'); await s.item('Make active on maple').click()
+  await s.more('Spare'); await s.item('Make active on Maple').click()
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
   await s.p.route('**/client/usage/plans/Spare/activate', r => r.fulfill({ json: { results: [{ machine: 'cedar', ok: false, error: 'offline' }] } }))
-  await s.more('Spare'); await s.item('Make active on cedar').click()
+  await s.more('Spare'); await s.item('Make active on Cedar').click()
   const answer = s.row('Spare').getByRole('status')
-  await answer.filter({ hasText: 'cedar is offline' }).waitFor()
+  await answer.filter({ hasText: 'Cedar is offline' }).waitFor()
   await s.release()
-  expect(await answer.innerText()).toContain('cedar is offline')
+  expect(await answer.innerText()).toContain('Cedar is offline')
 })
 
 for (const usage of [false, true]) check(`account controls: late ${usage ? 'picker' : 'row'} feedback cannot follow a removed target`, async () => {
   const s = await controls(usage)
   s.hold()
   if (usage) { await s.pick(); await s.item('Spare').click() }
-  else { await s.more('Spare'); await s.item('Make active on maple').click() }
+  else { await s.more('Spare'); await s.item('Make active on Maple').click() }
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
   s.rows[1]!.machines = ['cedar']
   await s.refresh()
@@ -902,10 +902,10 @@ for (const [label, action, reply, expected] of [
   ['missing results', 'remove', {}],
   ['null entry', 'remove', { results: [maple, null] }],
   ['different case and order', 'remove', { results: [{ ...cedar, machine: 'Cedar' }, maple] }, 'Signed out of Spare on 2 machines'],
-  ['activation confirmed', 'activate', { results: [maple] }, 'Spare is now active on maple'],
-  ['machine refused', 'activate', { results: [{ ...maple, ok: false, error: 'gone' }] }, 'Not done: maple no longer has it'],
-  ['one refusal', 'remove', { results: [offline, maple] }, 'Signed out of Spare, except: cedar is offline'],
-  ['all refused', 'remove', { results: [{ ...maple, ok: false, error: 'timeout' }, offline] }, 'Not done: maple did not answer, cedar is offline'],
+  ['activation confirmed', 'activate', { results: [maple] }, 'Spare is now active on Maple'],
+  ['machine refused', 'activate', { results: [{ ...maple, ok: false, error: 'gone' }] }, 'Not done: Maple no longer has it'],
+  ['one refusal', 'remove', { results: [offline, maple] }, 'Signed out of Spare, except: Cedar is offline'],
+  ['all refused', 'remove', { results: [{ ...maple, ok: false, error: 'timeout' }, offline] }, 'Not done: Maple did not answer, Cedar is offline'],
 ] as const) check(`action feedback: ${label}`, async () => {
   const remove = action === 'remove'
   const s = await controls(remove)
@@ -921,7 +921,7 @@ for (const [label, action, reply, expected] of [
     await s.item('Sign out on all 2 machines').click()
   } else {
     await s.more('Spare')
-    await s.item('Make active on maple').click()
+    await s.item('Make active on Maple').click()
   }
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
   expect(sent).toEqual([remove ? ['DELETE', '/client/usage/plans/Spare', { machines: ['maple', 'cedar'] }]
@@ -941,10 +941,10 @@ for (const remove of [false, true]) check(`action feedback: an empty reply canno
   })
   if (remove) {
     await s.more('Paid'); await s.item('Remove key').click()
-    await s.item('Only on maple').waitFor()
+    await s.item('Only on Maple').waitFor()
   } else await s.paid()
   expect(sent).toEqual([])
-  await (remove ? s.item('Only on maple') : s.pay).click()
+  await (remove ? s.item('Only on Maple') : s.pay).click()
   await expect.poll(() => sent).toHaveLength(1)
   expect(sent).toEqual([remove ? ['DELETE', '/client/usage/plans/Paid', { machines: ['maple'] }]
     : ['POST', '/client/usage/plans/Paid/activate', { machines: ['maple'], confirmed_paid: true }]])
@@ -956,7 +956,7 @@ for (const remove of [false, true]) check(`action feedback: an empty reply canno
 for (const via of ['Usage', 'report']) check(`action feedback: a delayed success cannot contradict a later switch via ${via}`, async () => {
   const s = await controls(false)
   s.hold()
-  await s.more('Spare'); await s.item('Make active on maple').click()
+  await s.more('Spare'); await s.item('Make active on Maple').click()
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
   // A report can arrive before the answer, or the refresh can still be in flight.
   const active = async (index: number) => {
@@ -967,34 +967,34 @@ for (const via of ['Usage', 'report']) check(`action feedback: a delayed success
   if (via === 'Usage') {
     await s.open('Usage')
     await s.p.route('**/client/usage/plans/Current/activate', r => r.fulfill({ json: { results: [maple] } }))
-    await s.panel.locator('button.db-account[aria-label*="on maple: Spare"]').click()
+    await s.panel.locator('button.db-account[aria-label*="on Maple: Spare"]').click()
     await s.item('Current').click()
-    await s.panel.locator('.db-account-said', { hasText: 'Current is now active on maple' }).waitFor()
+    await s.panel.locator('.db-account-said', { hasText: 'Current is now active on Maple' }).waitFor()
   } else await active(0)
   await s.release()
   expect(await s.row('Spare').locator('.db-account-said').count()).toBe(0)
-  if (via === 'Usage') expect(await s.panel.locator('.db-account-said').innerText()).toBe('Current is now active on maple')
+  if (via === 'Usage') expect(await s.panel.locator('.db-account-said').innerText()).toBe('Current is now active on Maple')
 })
 
 check('action feedback: a switch on another machine leaves the first answer alone', async () => {
   const s = await controls(false)
   s.hold()
-  await s.more('Spare'); await s.item('Make active on maple').click()
+  await s.more('Spare'); await s.item('Make active on Maple').click()
   await s.p.locator('body[data-held="1"]').waitFor({ state: 'attached' })
   await s.open('Usage')
   await s.p.route('**/client/usage/plans/Spare/activate', r => r.fulfill({ json: { results: [cedar] } }))
   await s.panel.locator('.db-account-row', { hasText: 'Spare' }).locator('button').click()
-  await s.item('Make active on cedar').click()
-  await s.panel.locator('.db-account-said', { hasText: 'Spare is now active on cedar' }).waitFor()
+  await s.item('Make active on Cedar').click()
+  await s.panel.locator('.db-account-said', { hasText: 'Spare is now active on Cedar' }).waitFor()
   await s.release()
-  expect(await s.row('Spare').locator('.db-account-said').textContent()).toBe('Spare is now active on maple')
+  expect(await s.row('Spare').locator('.db-account-said').textContent()).toBe('Spare is now active on Maple')
 })
 
 check('action feedback: a later report clears a visible activation without reviving it', async () => {
   const s = await controls(true)
   await s.pick(); await s.item('Spare').click()
   const said = s.panel.locator('.db-account-said')
-  await said.filter({ hasText: 'Spare is now active on maple' }).waitFor()
+  await said.filter({ hasText: 'Spare is now active on Maple' }).waitFor()
   for (const active of [1, 0, 1]) {
     s.rows.forEach((a, i) => { a.active = i === active; a.active_on = a.active ? ['maple'] : [] })
     await s.refresh()
@@ -1007,7 +1007,7 @@ check('action feedback: a later report clears a visible activation without reviv
 check('action feedback: a refusal from the Hub is still shown as a refusal', async () => {
   const s = await controls(false)
   await s.p.route('**/client/usage/plans/Spare/activate', r => r.fulfill({ status: 400, json: { error: 'maple does not have this account' } }))
-  await s.more('Spare'); await s.item('Make active on maple').click()
+  await s.more('Spare'); await s.item('Make active on Maple').click()
   await s.row('Spare').getByRole('status').filter({ hasText: 'maple does not have this account' }).waitFor()
 })
 

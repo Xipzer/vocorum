@@ -12,7 +12,7 @@ import { activeOn, byUse, hasRoom, kindLine, lineName, makerOfAccount, makerTitl
 import { ProviderMark } from './providers.tsx'
 import { machineBotId } from './scope.ts'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
-import { useMachineName, useStore } from './store.ts'
+import { machineName, useMachineName, useStore } from './store.ts'
 import { explain } from './Tooltip.tsx'
 import { UsageBar } from './UsageBar.tsx'
 
@@ -57,7 +57,7 @@ function brief(a: Account, now: number) {
 /** In its menu: all there is to know that its line leaves out. */
 function details(a: Account, now: number, machine?: string) {
   const also = a.machines.filter((m) => m !== machine)
-  return [kindLine(a), stateWords(a, now), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && `${machine ? 'Also saved' : 'Saved'} on ${also.join(', ')}`].filter(Boolean).join(' · ')
+  return [kindLine(a), stateWords(a, now), ...(a.kind === 'key' ? [spendText(a)] : a.limits.map((l) => limitText(l, now))), also.length > 0 && `${machine ? 'Also saved' : 'Saved'} on ${also.map(machineName).join(', ')}`].filter(Boolean).join(' · ')
 }
 
 /** A machine by its picture; its name on hover, and on a tap where nothing hovers. */
@@ -144,7 +144,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: Account[]; now: numb
   }
   const pick = (row: string, machine: string, s: Slot, a: Account, at: SheetAt) => begin(row, pickerScope(machine, s.maker))?.ask({
     at,
-    title: `${makerTitle(s.maker)} on ${machine}`,
+    title: `${makerTitle(s.maker)} on ${machineName(machine)}`,
     groups: [
       s.choices.map((c) => ({
         label: title(c),
@@ -170,7 +170,7 @@ function AccountList({ accounts, now, onOpen }: { accounts: Account[]; now: numb
       <AccountsHead name="Accounts" count={accounts.length}>{room} with room</AccountsHead>
       {machines.length > 0 && <div className="db-card">
         {machines.map(({ machine, slots }) => (
-          <div key={machine} className="db-runs" role="group" aria-label={machine}>
+          <div key={machine} className="db-runs" role="group" aria-label={machineName(machine)}>
             <MachineFace machine={machine} taps />
             <ul>
               {slots.flatMap((s) => s.using.map((a, i) => {
@@ -178,8 +178,8 @@ function AccountList({ accounts, now, onOpen }: { accounts: Account[]; now: numb
                 const offer = i === 0 && acts ? s.switchTo : null
                 return (
                   <li key={row}>
-                    <AccountLine a={a} name={lineName(a, accounts)} label={`${makerTitle(s.maker)} on ${machine}: ${title(a)}`} now={now} open="down" said={answer(row, a)} onOpen={acts ? (at) => pick(row, machine, s, a, at) : undefined} />
-                    {offer && <button className="button primary db-small db-switch" onClick={() => use(row, offer, machine)}>Switch {machine} to {title(offer)}</button>}
+                    <AccountLine a={a} name={lineName(a, accounts)} label={`${makerTitle(s.maker)} on ${machineName(machine)}: ${title(a)}`} now={now} open="down" said={answer(row, a)} onOpen={acts ? (at) => pick(row, machine, s, a, at) : undefined} />
+                    {offer && <button className="button primary db-small db-switch" onClick={() => use(row, offer, machine)}>Switch {machineName(machine)} to {title(offer)}</button>}
                   </li>
                 )
               }))}

@@ -43,7 +43,7 @@ test.skipIf(!ready)('an iPad with a keyboard: the key question opens on its card
     await f.go(p, '#/overview')
     await p.locator('.machines-button').first().click()
     await p.getByRole('tab', { name: 'Usage' }).click()
-    const chip = p.locator('.machines-panel .db-runs[aria-label="beta"]').getByRole('button', { name: 'Anthropic on beta: avery@example.test' })
+    const chip = p.locator('.machines-panel .db-runs[aria-label="Beta"]').getByRole('button', { name: 'Anthropic on Beta: avery@example.test' })
     await chip.waitFor()
     // The keyboard opens beta's list: it starts on its first choice, the usable key.
     await chip.focus()
@@ -51,9 +51,9 @@ test.skipIf(!ready)('an iPad with a keyboard: the key question opens on its card
     await expect.poll(() => focus(p)).toEqual({ card: false, item: 'Anthropic' })
     // Enter on the key asks first. The question's card has the keyboard, not "Use this API key on beta".
     await p.keyboard.press('Enter')
-    const question = p.locator('.sheet-layer', { hasText: 'Use Anthropic on beta?' })
+    const question = p.locator('.sheet-layer', { hasText: 'Use Anthropic on Beta?' })
     await question.waitFor()
-    await question.locator('.sheet-item', { hasText: 'Use this API key on beta' }).waitFor()
+    await question.locator('.sheet-item', { hasText: 'Use this API key on Beta' }).waitFor()
     await expect.poll(() => focus(p)).toEqual({ card: true, item: null })
     // Enter again, then held: nothing is sent, and the question is still there.
     await p.keyboard.press('Enter')
@@ -67,7 +67,7 @@ test.skipIf(!ready)('an iPad with a keyboard: the key question opens on its card
     expect(await focus(p)).toEqual({ card: true, item: null })
     // Moved onto the action and pressed there, it is the answer.
     await p.keyboard.press('ArrowDown')
-    expect(await focus(p)).toEqual({ card: false, item: 'Use this API key on beta' })
+    expect(await focus(p)).toEqual({ card: false, item: 'Use this API key on Beta' })
     await p.keyboard.press('Enter')
     await expect.poll(() => asked).toEqual(['POST /client/usage/plans/anthropic:key:rqaa/activate beta'])
   } finally { await p.context().close() }
@@ -80,13 +80,13 @@ test.skipIf(!ready)('an iPad with a keyboard: Escape leaves the key question, an
     await f.go(p, '#/overview')
     await p.locator('.machines-button').first().click()
     await p.getByRole('tab', { name: 'Usage' }).click()
-    const chip = p.locator('.machines-panel .db-runs[aria-label="beta"]').getByRole('button', { name: 'Anthropic on beta: avery@example.test' })
+    const chip = p.locator('.machines-panel .db-runs[aria-label="Beta"]').getByRole('button', { name: 'Anthropic on Beta: avery@example.test' })
     await chip.waitFor()
     await chip.focus()
     await p.keyboard.press('Enter')
     await expect.poll(() => focus(p)).toEqual({ card: false, item: 'Anthropic' })
     await p.keyboard.press('Enter')
-    const question = p.locator('.sheet-layer', { hasText: 'Use Anthropic on beta?' })
+    const question = p.locator('.sheet-layer', { hasText: 'Use Anthropic on Beta?' })
     await question.waitFor()
     await expect.poll(() => focus(p)).toEqual({ card: true, item: null })
     await p.keyboard.press('Escape')

@@ -6,12 +6,15 @@
 
 import { useLayoutEffect, useRef, useState } from 'react'
 import { call } from './api.ts'
+import { failureText } from './failure.ts'
 import { actionAccounts, guardAccountAction } from './dashboard-reports.ts'
 import { activeOn, makerOfAccount, type PlanAccount, type Slot } from './plans.ts'
-import { store, useStore } from './store.ts'
+import { machineName, store, useStore } from './store.ts'
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 
 export { PLAN_ACCOUNT_FEATURE } from './dashboard-reports.ts'
+
+const listed = (machines: string[], word = ', ') => machines.map(machineName).join(word)
 
 type Result = { machine: string; ok: boolean; error?: string }
 type Action = 'activate' | 'remove'
@@ -45,16 +48,16 @@ export async function accountAction(a: PlanAccount, action: Action, machines: st
   const path = `/client/usage/plans/${encodeURIComponent(a.id)}${action === 'activate' ? '/activate' : ''}`
   const reply = await call<{ results?: unknown } | null>(path, { method: action === 'activate' ? 'POST' : 'DELETE', json: { machines, ...(confirmedPaid && { confirmed_paid: true }) } })
   const results = reply?.results
-  if (!completeResults(results, machines)) throw new Error(`Could not confirm the change on ${machines.join(', ')}. Check Usage before trying again.`)
+  if (!completeResults(results, machines)) throw new Error(`Could not confirm the change on ${listed(machines)}. Check Usage before trying again.`)
   return results
 }
 
 // One line for what happened: done, or which machines did not do it and why.
 function outcome(a: PlanAccount, action: Action, results: Result[]): string {
   const failed = results.filter((r) => !r.ok)
-  const done = action === 'activate' ? `${a.name} is now active on ${results.filter((r) => r.ok).map((r) => r.machine).join(', ')}` : a.kind === 'key' ? `${a.name} removed` : `Signed out of ${a.name}`
+  const done = action === 'activate' ? `${a.name} is now active on ${listed(results.filter((r) => r.ok).map((r) => r.machine))}` : a.kind === 'key' ? `${a.name} removed` : `Signed out of ${a.name}`
   if (!failed.length) return action !== 'activate' && results.length > 1 ? `${done} on ${results.length} machines` : done
-  const why = failed.map((r) => `${r.machine} ${WHY[r.error ?? ''] ?? r.error ?? 'refused'}`).join(', ')
+  const why = failed.map((r) => `${machineName(r.machine)} ${WHY[r.error ?? ''] ?? r.error ?? 'refused'}`).join(', ')
   return failed.length === results.length ? `Not done: ${why}` : `${done}, except: ${why}`
 }
 
@@ -168,7 +171,7 @@ export function useAccountActions(accounts: PlanAccount[]) {
         trackFeedback(a, action, machines, controller.signal, retire)
         void accountAction(a, action, machines, confirmedPaid).then(
           results => say(outcome(a, action, results)),
-          (error: Error) => say(error.message),
+          (error: Error) => say(failureText(error)),
         )
       },
     }
@@ -185,7 +188,7 @@ export const PAID_KEY = 'API key, pay per use'
 // first, says what it is and names the machines.
 export function activate(a: PlanAccount, machines: string[], at: SheetAt | undefined, { ask, run }: Controls) {
   if (a.kind !== 'key') return run(a, 'activate', machines)
-  const where = machines.join(', ')
+  const where = listed(machines)
   ask({
     at,
     title: `Use ${a.name} on ${where}?`,
@@ -210,7 +213,7 @@ export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, { run }: Co
   const where: SheetAction[] = a.machines.length > 1
     ? [
         { label: `${verb} on all ${a.machines.length} machines`, icon: 'trash', red: true, costly: true, run: () => run(a, 'remove', a.machines) },
-        ...a.machines.map((m): SheetAction => ({ label: `Only on ${m}`, icon: 'monitor', red: true, costly: true, run: () => run(a, 'remove', [m]) })),
+        ...a.machines.map((m): SheetAction => ({ label: `Only on ${machineName(m)}`, icon: 'monitor', red: true, costly: true, run: () => run(a, 'remove', [m]) })),
       ]
     : [{ label: verb, icon: 'trash', red: true, costly: true, run: () => run(a, 'remove', a.machines) }]
   return { at, title: verb === 'Remove' ? `Remove ${a.name}?` : `Sign out of ${a.name}?`, subtitle: notes.join('. ') || undefined, confirm: true, groups: [where] }
@@ -226,8 +229,8 @@ export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: ()
     if (controls) what(controls)
   }
   return ([
-    off.map((m) => ({ label: a.machines.length === 1 ? 'Make active' : `Make active on ${m}`, icon: 'check', sub: a.kind === 'key' ? PAID_KEY : undefined, run: act((controls) => activate(a, [m], at, controls)) })),
-    a.status === 'login' ? [{ label: 'Sign in again', icon: 'key', sub: `Run kimaki login on ${a.machines.join(' or ')}`, disabled: true, run: () => {} }] : [],
+    off.map((m) => ({ label: a.machines.length === 1 ? 'Make active' : `Make active on ${machineName(m)}`, icon: 'check', sub: a.kind === 'key' ? PAID_KEY : undefined, run: act((controls) => activate(a, [m], at, controls)) })),
+    a.status === 'login' ? [{ label: 'Sign in again', icon: 'key', sub: `Run kimaki login on ${listed(a.machines, ' or ')}`, disabled: true, run: () => {} }] : [],
     [
       { label: a.kind === 'key' ? 'Remove key' : a.status === 'login' ? 'Remove login' : 'Sign out', icon: a.kind === 'key' ? 'trash' : 'signout', red: true, run: act((controls) => controls.ask(confirmSpec(a, at, controls))) },
       ...(page ? [{ label: 'Revoke on provider\u2019s page', icon: 'external' as const, run: () => void window.open(page, '_blank', 'noopener') }] : []),
