@@ -226,6 +226,23 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
 
 // His film, 22 Dec: two fingers slid the page sideways and it stayed there, its left edge cut off. Longer words than
 // the screen, in every part that takes them.
+test.skipIf(!behaviour || !kit)("on a computer the page's own scrollbar is the app's narrow one, in every theme; a phone keeps its own", async () => {
+  const bar = (p: Page) => p.frameLocator('.wsp-frame').locator('html').evaluate((el) => ({ width: getComputedStyle(el, '::-webkit-scrollbar').width, track: getComputedStyle(el, '::-webkit-scrollbar-track').backgroundColor }))
+  for (const theme of ['dark', 'light', 'vocorum'] as const) {
+    const p = await f.page('desktop', { theme })
+    try {
+      await open(p)
+      const seen = await bar(p)
+      expect({ theme, ...seen }).toEqual({ theme, width: '10px', track: 'rgba(0, 0, 0, 0)' })
+    } finally { await p.context().close() }
+  }
+  const p = await f.page('phone')
+  try {
+    await open(p, true)
+    expect((await bar(p)).width).not.toBe('10px')
+  } finally { await p.context().close() }
+}, 90_000)
+
 test.skipIf(!behaviour || !kit)('a phone: long words anywhere leave the page no wider than the screen', async () => {
   const at = await f.demo.kimaki.threads.create({ name: 'Long words' })
   await at.send('Your Briefing is in the Workspace.')
