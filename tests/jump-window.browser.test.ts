@@ -28,6 +28,7 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
   const jump = p.locator('.present-bar button')
   const go = (id: string) => p.evaluate(id => { location.hash = `#/c/${id}` }, id)
   const requests: string[] = []
+  let jumped = false
   const position = () => pane.evaluate((el, ids) => {
     const view = el.getBoundingClientRect()
     const newest = el.querySelector(`#m-${ids.at(-1)}`)?.getBoundingClientRect()
@@ -69,8 +70,8 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
       const key = q.has('before') ? 'before' : q.has('after') ? 'after' : 'latest'
       const cursor = key === 'latest' ? key : `${key}:${ids.indexOf(q.get(key)!)}`
       requests.push(cursor)
-      // The gap and the saved page's own older history both fail while he reads there, before the jump.
-      if (mode === 'failed' && (cursor === 'before:0' || key === 'after')) return route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+      // The gap, from either side, and the saved page's own older history fail while he reads there, before the jump.
+      if (mode === 'failed' && !jumped && key !== 'latest') return route.fulfill({ status: 503, json: { error: 'Unavailable' } })
       await (key === 'latest' ? first : key === 'after' ? gap : older).promise
       if (mode === 'retry' && cursor === 'before:100' && requests.filter(r => r === cursor).length === 1)
         return route.fulfill({ status: 503, json: { error: 'Unavailable' } })
@@ -110,18 +111,22 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
     await row(-1).waitFor({ state: 'attached' })
     if (!early) {
       await pane.locator('.history-gap').first().waitFor({ state: 'attached' })
-      await jump.waitFor()
+      // The page round the message he read last failed: the newest three can stand in the view with it.
+      if (mode !== 'failed') await jump.waitFor()
       await p.locator('.new-bar').waitFor()
       expect(await read()).toBe(ids[49])
     }
     if (mode === 'failed') {
       await pane.locator('.history-gap').getByText('Try again').waitFor({ state: 'attached' })
-      await pane.evaluate(el => { el.scrollTop = 0 })
+      // His own move: one with no wheel can be taken for the page's layout, and undone.
+      await pane.evaluate(el => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true })); el.scrollTop = 0 })
       await pane.hover()
       await p.mouse.wheel(0, -200)
       await expect.poll(() => pane.getByRole('button', { name: 'Load earlier messages' }).innerText(), { timeout: 10_000 }).toContain('Try again')
+      await jump.waitFor()
     }
-    const opened = await position()
+    const opened = await position(), before = mode === 'failed' ? requests.length : 0
+    jumped = true
     if (!early) await jump.click()
     if (mode === 'unread') {
       await row(148).locator('.job-outcome').waitFor()
@@ -177,8 +182,9 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
     expect(settled.gap).toBeLessThanOrEqual(1)
     expect(settled.empty).toBeLessThanOrEqual(1)
     expect(settled.range).toBeGreaterThanOrEqual(settled.height / 2)
-    // A wheel before the jump can already have asked for the saved page's own earlier history.
-    expect(requests.filter(r => r.startsWith('before:') && r !== 'before:0')).toEqual(mode === 'full' ? [] :
+    // A wheel before the jump can already have asked for the saved page's own earlier history, and the chat
+    // opened at the message he read last asks for the stretch round it.
+    expect(requests.slice(before).filter(r => r.startsWith('before:') && r !== 'before:0' && r !== 'before:49')).toEqual(mode === 'full' ? [] :
       mode === 'retry' ? ['before:100', 'before:100'] : ['before:100'])
     if (mode !== 'full') expect(await row(99).count()).toBe(1)
     await expect.poll(read, { timeout: 10_000 }).toBe(ids[149])

@@ -88,8 +88,10 @@ async function reopened(mode: Mode, before: number, away: number) {
 // Down the list a screen at a time, as a finger or wheel does, until the newest message.
 async function readDown(p: Page) {
   for (let i = 0; i < 200 && (await fromBottom(p)) > 2; i++) {
-    await history(p).evaluate((el) => { el.scrollTop += el.clientHeight * 0.8 })
+    await history(p).evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: 400, bubbles: true })); el.scrollTop += el.clientHeight * 0.8 })
     await p.waitForTimeout(60)
+    // He waits at an outline he sees.
+    await expect.poll(() => outlined(p), { timeout: 10_000 }).toBe(false)
   }
 }
 
@@ -101,8 +103,8 @@ for (const [name, mode] of [['a phone, as the app', PHONE_APP], ['a desktop', DE
       const last = sent.at(-1)!.id
       await expect.poll(() => p.locator(`#m-${missed[0]!.id}`).count(), { timeout: 10_000 }).toBe(1)
       const held = await top(p, last)
-      // The rest loads by itself, nearest first, without moving what he reads.
-      await expect.poll(() => p.locator(`#m-${missed[99]!.id}`).count(), { timeout: 10_000 }).toBe(1)
+      // What follows it came with it, and the rest loads by itself as he reads down to it.
+      await expect.poll(() => p.locator(`#m-${missed[49]!.id}`).count(), { timeout: 10_000 }).toBe(1)
       expect(Math.abs((await top(p, last)) - held)).toBeLessThanOrEqual(2)
       // The New messages line is under the last message he read, over the first one he did not.
       const divider = await p.locator('.new-divider').evaluate((el) => el.nextElementSibling?.querySelector('[id^="m-"]')?.id ?? el.nextElementSibling?.id)

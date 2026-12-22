@@ -62,12 +62,17 @@ test.skipIf(!behaviour)('a wheel interrupts an unread lookup and keeps the same 
   try {
     await rewriteState(p, state => ({ ...state, read: { ...state.read, [room.id]: ids[0]! } }))
     let requests = 0
+    // The stretch he left off in cannot be read as the chat opens: it opens at the newest, with the way back in its bar.
+    const around = (u: URL) => u.pathname.endsWith(`/channels/${room.id}/messages`) && (u.searchParams.has('before') || u.searchParams.has('after'))
+    await p.route(around, route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }))
+    await f.go(p, `#/c/${room.id}`)
+    await p.locator('.new-bar-jump').waitFor()
+    await p.unroute(around)
     await p.route(u => u.pathname.endsWith(`/channels/${room.id}/messages`) && u.searchParams.has('before'), async route => {
       requests++
       await gate.promise
       await route.fallback()
     })
-    await f.go(p, `#/c/${room.id}`)
     const pane = p.locator('.app > .chat .chat-history')
     await pane.locator(`#m-${ids.at(-1)}`).waitFor()
     await p.locator('.new-bar-jump').click()

@@ -52,7 +52,8 @@ for (const kind of ['channel', 'thread']) for (const contact of ['tap', 'swipe',
   test.skipIf(!behaviour)(`phone app, ${kind}: first ${contact} across a history load and the first two jumps`, async () => {
     const { id, rows, grow } = chats.get(kind)!
     const last = rows.at(-1)!, tap = contact !== 'swipe'
-    await f.hub.store.setRead(f.owner, [[id, rows[53]!]])
+    // What is new fits the view: he is at the newest, where the first touch comes.
+    await f.hub.store.setRead(f.owner, [[id, rows.at(-3)!]])
     const read = async () => (await f.hub.store.readState(f.owner))[id]
     const p = await f.page('phone', {}, { touch: true, ios: true })
     const gate = Promise.withResolvers<void>()
@@ -94,7 +95,7 @@ for (const kind of ['channel', 'thread']) for (const contact of ['tap', 'swipe',
         await p.waitForTimeout(420) // phone slide
         expect(Math.abs(await distance())).toBeLessThanOrEqual(2)
       }
-      expect(await read()).toBe(rows[53])
+      expect(await read()).toBe(rows.at(-3))
       await open()
       expect(await pane.locator('.new-divider').count()).toBe(1)
       // The phone can return to this same mounted view before history lands.

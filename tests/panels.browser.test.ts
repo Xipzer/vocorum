@@ -2507,9 +2507,11 @@ test.skipIf(!ready)('a catch-up banner excludes arrivals already read and clears
   for (let i=0;i<24;i++) await thread.send(`Reading fixture ${i}\n\nAnother paragraph.\n\nA third paragraph.`)
   await visit(p, `${origin}/#/c/${thread.id}`)
   const bar=p.locator('.new-bar'); await bar.waitFor(); expect(await bar.innerText()).toContain('24 new messages')
+  // It opened at the message he read last: writing there reads nothing, sending takes him to the newest.
   const box=p.locator('.composer textarea'); await box.fill('A local reply')
-  await expect.poll(() => bar.count(),{timeout:2000}).toBe(0)
+  expect(await bar.count()).toBe(1)
   const response=p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(`/client/channels/${thread.id}/messages`),{timeout:3000});await box.press('Enter');const posted=await response; expect(posted.status()).toBeLessThan(300);const own=await posted.json();await p.locator(`#m-${own.id}`).waitFor({timeout:3000})
+  await expect.poll(() => bar.count(),{timeout:2000}).toBe(0)
   await thread.send('Got it: A local reply')
   await p.locator('.message.bot, .message').filter({hasText:'Got it: A local reply'}).first().waitFor()
   const live=await thread.send('Visible live arrival');await p.locator(`#m-${live.id}`).waitFor()

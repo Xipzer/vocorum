@@ -26,25 +26,25 @@ afterAll(async () => { if (behaviour) await f.stop() })
 const TWELVE = '\\d{1,2}:\\d{2}\\s[AP]M'
 const TWENTY_FOUR = '\\d{2}:\\d{2}'
 
-// A channel read up to its third message, opened at its end: the bar counts the 26 after it. A read
-// place only moves forward, so each window has a channel of its own.
+// A channel read up to its third message: it opens there, under the bar that counts what came after it. On a
+// phone the bar stays only while more is new than is loaded. A read place only moves forward, so each window
+// has a channel of its own.
 async function open(size: 'desktop' | 'phone', timeFormat: string, locale: string, mode: AppMode = {}) {
   const channel = (await f.demo.kimaki.guild.channels.create({ name: `time-format-${made++}`, parent: f.demo.kimaki.parentId })) as TextChannel
   const sent: Message[] = []
-  for (let i = 0; i < 29; i++) sent.push(await channel.send(`Reading ${i}\nA second line for reading ${i}.\nA third line, so the new ones run past a screen.`))
+  for (let i = 0; i < (size === 'phone' ? 173 : 29); i++) sent.push(await channel.send(`Reading ${i}\nA second line for reading ${i}.\nA third line, so the new ones run past a screen.`))
   await reader.json('/client/read', { method: 'PUT', json: { read: { [channel.id]: sent[2]!.id } } })
   const p = await f.page(size, { timeFormat }, { locale, ...(size === 'phone' && { touch: true, ...mode }) })
   windows.add(p)
   await f.go(p, `#/c/${channel.id}`)
   await p.locator('.chat-history .message', { hasText: 'Reading 28' }).waitFor()
-  await p.locator('.messages').evaluate((el) => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')) })
   await p.locator('.new-bar').waitFor()
   return p
 }
 
 async function expectTimes(p: Page, shape: string) {
   await expect.poll(() => p.locator('.chat-history .message-time').first().innerText()).toMatch(new RegExp(`^${shape}$`))
-  await expect.poll(() => p.locator('.new-bar-jump').innerText()).toMatch(new RegExp(`^26 new messages since ${shape}$`))
+  await expect.poll(() => p.locator('.new-bar-jump').innerText()).toMatch(new RegExp(`^(26|149\\+) new messages since ${shape}$`))
 }
 
 // FILM_STILLS=<folder>: the phone's chat in each format and theme, and Appearance's Time format on a computer.

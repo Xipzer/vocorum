@@ -20,6 +20,9 @@ async function held(kind: 'link' | 'earlier' | 'unread' | 'gap', fail: boolean) 
   const before = (u: URL) => u.pathname.endsWith(`/channels/${channel}/messages`) &&
     (u.searchParams.has('before') || (kind === 'gap' && u.searchParams.has('after')))
   if (kind === 'unread') await rewriteState(p, state => ({ ...state, read: { ...state.read, [channel]: notes[0] } }))
+  // The stretch he left off in cannot be read as the chat opens: it opens at the newest, with the way back in its bar.
+  const around = (u: URL) => u.pathname.endsWith(`/channels/${channel}/messages`) && (u.searchParams.has('before') || u.searchParams.has('after'))
+  if (kind === 'unread') await p.route(around, route => route.fulfill({ status: 503, json: { error: 'History unavailable' } }))
   await f.go(p, `#/c/${channel}`)
   const pane = p.locator('.chat-history').first()
   await pane.locator(`#m-${notes.at(-1)}`).waitFor()
@@ -33,6 +36,10 @@ async function held(kind: 'link' | 'earlier' | 'unread' | 'gap', fail: boolean) 
     await pane.locator('[data-gap]').waitFor({ state: 'attached', timeout: 2500 })
     await pane.locator('.highlight').waitFor({ state: 'detached', timeout: 3500 })
     await pane.locator('[data-gap]').evaluate(el => el.scrollIntoView({ block: 'center' }))
+  }
+  if (kind === 'unread') {
+    await p.locator('.new-bar-jump').waitFor()
+    await p.unroute(around)
   }
   let paused = false, calls = 0
   await p.route(before, async route => {

@@ -35,7 +35,7 @@ import { useThreadAge } from './message-age.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
-import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useStore, useTyping, usePresences, userById, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
 import { useWorkspaceWaiting } from './Workspace.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
@@ -2489,7 +2489,6 @@ export function Chat({
   const hasDestination = Boolean(jumpTo || /^#\/c\/(\d+)\/\d+/.exec(location.hash)?.[1] === channel.id)
   const place = useRef(hasDestination ? undefined : places.get(channel.id))
   const restoring = useRef({ pages: 0, oldest: '' })
-  const history = useMessageHistory(channel.id, entry, scroller, follow, el => noteStood(el), el => takeShift(el))
   useEffect(() => ownScroll(scroller.current, 'list-scroll'), [])
   // Swipe to reply (swipe-reply.ts): one listener for every message row of the list.
   const replyable = useRef(entry?.list)
@@ -2593,7 +2592,37 @@ export function Chat({
   const last = useLast(channel.id)
   // A chat remounts on navigation. Keep the initial backlog bounded to what was
   // there on entry; later arrivals follow the live read cursor.
-  const [onEntry] = useState(() => ({ after: seen, through: last }))
+  const [onEntry, setOnEntry] = useState(() => ({ after: seen, through: last }))
+  // Entering a chat that moved on since he last read it, as Discord's iPhone app opens one (his recording of
+  // 19 Dec): at the message he read last, its top under the room of the bar that says how many are new, the New
+  // messages line after it and what is new below. What is new and fits the view leaves him at the newest.
+  // Over with the first frame that draws the line, and with any move of his. A place he had moved to and left is
+  // kept instead (place).
+  const entering = useRef(!hasDestination && !place.current)
+  // The app starts, and wakes, with the state it kept: how far he has read is known only once the hub has said it
+  // again, or is out of reach.
+  const told = useStore((d) => d.presencePending === false || Boolean(d.eventsClosed && !d.online))
+  const tail = entering.current ? entry?.list.findLast((m) => !m.local)?.id : undefined, newest = snowflakeGt(tail, last) ? tail : last
+  if (entering.current && (onEntry.after !== seen || onEntry.through !== newest)) setOnEntry({ after: seen, through: newest })
+  // What follows the message he read last cannot be read: he is at that message all the same, and the hole after it
+  // offers to try again.
+  const alone = useRef(false)
+  // Something is new, and the message he read last or what follows it is not on this device (more is new than the
+  // newest page holds, or he read on elsewhere): the stretch round it is read in (seek), and he is not taken to the
+  // newest meanwhile. Until anything has been drawn the outlines stay, unless the hub is overdue.
+  const isWaiting = (page: ChannelMessages | undefined) => Boolean(entering.current && page?.list.length && !page.initialPending &&
+    (onEntry.after ? snowflakeGt(onEntry.through, onEntry.after) && !reaches(page, onEntry.after, alone.current) : !told))
+  // Nothing is read by itself meanwhile, nor before the hub has said how far he had read: that is where he enters.
+  // Nor across a hole that could not be read, until he moves on himself (left).
+  const awaited = useRef(isWaiting)
+  awaited.current = (page) => isWaiting(page) || (entering.current && !told) || Boolean(alone.current && page && !reaches(page, onEntry.after!))
+  const left = () => { entering.current = alone.current = false }
+  const drawn = useRef(false)
+  const veiled = isWaiting(entry) && !drawn.current && !entry?.overdue
+  // Nothing older or missing is asked for until he is at his place.
+  const history = useMessageHistory(channel.id, entry, scroller, follow, el => noteStood(el), el => takeShift(el), () => isWaiting(entry))
+  const seeking = useRef<object>(undefined)
+  const [, gaveUp] = useState(0)
   // For the stall log: how long a chat that had to be fetched took to show its messages. Most of
   // that is the wait for the hub's answer; the script is this render of the messages, to its commit.
   const fetching = useRef(entry?.list.length ? 0 : performance.now())
@@ -2671,7 +2700,7 @@ export function Chat({
   const renderedTail = useRef<Message | undefined>(undefined)
   // Only a visible first-page placeholder gives way to a fade. Cached rows,
   // older history, edits and reconnects keep their opacity and scroll anchor.
-  const placeholder = !entry || (entry.loading && entry.list.length === 0)
+  const placeholder = !entry || (entry.loading && entry.list.length === 0) || veiled
   const wasPlaceholder = useRef(false)
   useLayoutEffect(() => {
     const el = content.current
@@ -2685,7 +2714,7 @@ export function Chat({
   const onScreen = useCallback(() => Boolean(scroller.current?.clientHeight && !scroller.current.closest('[data-covered]')), [])
   const atEnd = useCallback(() => {
     const el = scroller.current
-    return Boolean(el && onScreen() && !place.current && !hasDestination && !waitingJump.current && follow.state === 'end' &&
+    return Boolean(el && onScreen() && !place.current && !hasDestination && !waitingJump.current && !awaited.current(store.data.messages[channel.id]) && follow.state === 'end' &&
       document.visibilityState === 'visible' && document.hasFocus() && isEnd(el))
   }, [onScreen, hasDestination])
   const readVisibleEnd = useCallback(() => {
@@ -2705,7 +2734,16 @@ export function Chat({
         waitingJump.current = null
         history.supersede()
         store.release(channel.id)
-      } else readVisibleEnd()
+      } else {
+        // Shown again from the list is an entry too: what came meanwhile is new from where he had read to.
+        const read = store.data.seen[channel.id], last = store.lasts[channel.id]
+        if (follow.state === 'end' && snowflakeGt(last, read)) {
+          entering.current = true
+          alone.current = false
+          setOnEntry({ after: read, through: last })
+          setCaughtUp(false)
+        } else readVisibleEnd()
+      }
     })
     if (chat) visibility.observe(chat, { attributes: true, attributeFilter: ['data-covered'] })
     window.addEventListener('focus', readVisibleEnd)
@@ -2740,6 +2778,7 @@ export function Chat({
     if (awaitsPresent.current !== jumping.current && gapKey.split(',').some((after) => after && !seenGaps.current.split(',').includes(after) && (heldAt || !snowflakeGt(seen, after)))) follow.release()
     seenGaps.current = gapKey
   }
+  if (drawn.current && isWaiting(entry)) follow.release()
   useEffect(() => { if (entry && !entry.staleFrom && !entry.loading) awaitsPresent.current = undefined }, [entry])
 
   // Give the destination the first real page before keep() can scroll to
@@ -2769,6 +2808,7 @@ export function Chat({
     // as he flings up to read): that is his, and he is followed again once back at the end.
     if (((entry?.sent && entry.sent !== lastSent.current) || answer) && !follow.reading(el)) {
       place.current = undefined
+      left()
       follow.stop(el)
       follow.settle(el, 'end')
       setCaughtUp(true)
@@ -2776,6 +2816,24 @@ export function Chat({
     lastSent.current = entry?.sent
     // A transient tail on the first render is not the reader's destination.
     if (place.current || hasDestination) follow.release()
+    if (entering.current && entry && !entry.initialPending) {
+      // Before the end is kept and read: at the message he read last he is not at the newest, and nothing is read
+      // that he has not come to. What the hub says later of how far he has read places him once more.
+      if (isWaiting(entry)) {
+        if (!veiled && !drawn.current) {
+          // What the device kept, at its end, until his place is here.
+          follow.settle(el, 'end')
+          follow.keep(el)
+        }
+        follow.release()
+      } else if (placeAtRead(el)) entering.current = !told
+      else if (told && !entry.staleFrom && !entry.filling && !(entry.loading && snowflakeGt(onEntry.through, tail))) {
+        // The newest are here, whatever older ones are still being read in, and nothing is new.
+        entering.current = false
+        follow.settle(el, 'end')
+      }
+    }
+    if (!placeholder && entry?.list.length) drawn.current = true
     follow.keep(el)
     measure(el)
     readVisibleEnd()
@@ -2784,7 +2842,7 @@ export function Chat({
     }
     if (entry && !entry.loading && !entry.staleFrom) listOpened(el)
     // staleFrom, through: the newest page came and changed no message, and he has read what it vouches for.
-  }, [list, entry?.list, entry?.sent, entry?.staleFrom, entry?.through, startedCount, readVisibleEnd])
+  }, [list, entry?.list, entry?.sent, entry?.staleFrom, entry?.through, entry?.loading, startedCount, readVisibleEnd, onEntry, told])
   // Closed histories are trimmed, so the saved row can be just beyond the
   // cache after a burst. Page back only while this view still owns its place.
   useLayoutEffect(() => {
@@ -2833,7 +2891,16 @@ export function Chat({
     const page = store.data.messages[channel.id]
     return !page || Boolean(page.staleFrom || page.initialPending || page.initialFailed)
   }
+  // On touch the bar of what is new goes once its line is in view, as Discord's, and stays gone: it is the way to
+  // the line. While more is new than is loaded it stays, to say so.
+  const [lineSeen, setLineSeen] = useState<string>()
+  const lineAhead = useRef<string>(undefined)
   const measure = (el: HTMLDivElement) => {
+    const line = lineAhead.current && el.querySelector('.new-divider')?.getBoundingClientRect()
+    if (line) {
+      const view = el.getBoundingClientRect()
+      if (line.top >= view.top && line.bottom <= view.bottom) setLineSeen(lineAhead.current)
+    }
     // On the way to the end the reader has already asked for the present: no bar offers it again.
     const far = !follow.toEnd && fromEnd(el) > Math.max(el.clientHeight, 400)
     setAway((was) => far || (was && pressed.current))
@@ -2852,12 +2919,51 @@ export function Chat({
       })
     }, { capture: true, signal: lift.signal })
   }
+  // The message he read last goes to the top of the list, under the bar's room.
+  const placeAtRead = (el: HTMLDivElement) => {
+    const line = el.querySelector<HTMLElement>('.new-divider')
+    if (!line) return false
+    let from = onEntry.after ? el.querySelector<HTMLElement>(`#m-${CSS.escape(onEntry.after)}`) : null
+    // Deleted since, or folded into a run: the row before the line.
+    for (let row = line.previousElementSibling; !from && row; row = row.previousElementSibling) if (!row.matches('.day-divider, [data-gap]')) from = row as HTMLElement
+    const dock = el.parentElement?.querySelector<HTMLElement>(':scope > .jump-dock.top')
+    const room = (dock && parseFloat(getComputedStyle(dock).getPropertyValue('--new-bar-height'))) || 0
+    // Where what is new fits under the line he is at the newest, and it is kept.
+    follow.place(el, el.scrollTop + (from ?? line).getBoundingClientRect().top - el.getBoundingClientRect().top - room)
+    return true
+  }
+  const seek = () => {
+    const page = store.data.messages[channel.id], access = store.data.accessVersion
+    // The newest page first: it says what is new. And under the access he has: not while that is being checked.
+    if (seeking.current || !told || !page || page.loading || page.staleFrom || store.data.pendingAccess || !isWaiting(page)) return
+    const mine = seeking.current = {}
+    const current = () => seeking.current === mine && entering.current && store.data.accessVersion === access
+    let failed = false
+    void store.loadJumpWindow(channel.id, onEntry.after!, current, knownDeletions(), () => {}, true).catch(() => { failed = true }).finally(() => {
+      if (seeking.current !== mine) return
+      seeking.current = undefined
+      if (!awaited.current(store.data.messages[channel.id])) return gaveUp((n) => n + 1)
+      if (!failed && (store.data.accessVersion !== access || store.data.pendingAccess)) return seek()
+      const page = store.data.messages[channel.id]
+      if (!alone.current && page && reaches(page, onEntry.after!, true)) alone.current = true
+      else {
+        // It cannot be read: the newest, as before.
+        entering.current = false
+        if (scroller.current) follow.settle(scroller.current, 'end')
+      }
+      gaveUp((n) => n + 1)
+    })
+  }
+  // Also as his access has been checked again (a start, a reconnect), which retires what was asked before.
+  const checking = useStore((d) => Boolean(d.pendingAccess))
+  useEffect(seek, [entry, onEntry, checking, told])
   // Jump to present, one press to the newest message (follow.arrive). From far back, or above a stretch
   // that is not loaded, the list becomes its newest messages (gliding down what is loaded went one page
   // at a time, through the stretch loading by itself, and flashed what it passed).
   const toPresent = () => {
     const el = scroller.current
     if (!el) return
+    left()
     waitingJump.current = null
     jumping.current++
     if (catchingUp()) awaitsPresent.current = jumping.current
@@ -2920,6 +3026,8 @@ export function Chat({
   const stopGlide = (target?: EventTarget) => {
     // The retry is part of the same request, not a new scroll or destination.
     if (target === retryFirst.current) return
+    // Over the outlines there is nothing yet to move.
+    if (drawn.current) left()
     waitingJump.current = null
     jumping.current++
     place.current = undefined
@@ -2968,6 +3076,7 @@ export function Chat({
     if (drag && dragKeyboardDown(el)) mark('kb-dismiss-scroll', { at: drag })
   }
   const page = (el: HTMLDivElement, key: string) => {
+    left()
     jumping.current++
     waitingJump.current = null
     place.current = undefined
@@ -3273,6 +3382,7 @@ export function Chat({
   // A message is opened with the stretch around it, however far back.
   // One jump at a time: it ends when another starts or the chat closes.
   const jump = async (id: string, unreadAfter?: string, fromReply?: string, top = false) => {
+    left()
     stopGlide()
     const mine = jumping.current
     const access = store.data.accessVersion
@@ -3402,6 +3512,7 @@ export function Chat({
   // The oldest loaded message is already new and older history is not loaded, or new messages
   // run into a gap that is not loaded: there are more.
   const moreNew = Boolean(unread?.length && ((entry?.hasMore && unread[0]!.id === entry.list.find((m) => m.channel_id === channel.id && !m.private_reply)?.id) || entry?.gaps?.some((g) => !snowflakeGt(firstNew, g.before))))
+  lineAhead.current = firstNew !== lineSeen && !moreNew && !veiled && window.matchMedia('(pointer: coarse)').matches ? firstNew : undefined
   const markRead = () => {
     setCaughtUp(true)
     store.markSeen(channel.id)
@@ -3625,7 +3736,7 @@ export function Chat({
       <div className="jump-dock top">
         {/* As Discord's, from the chat's first frame while there are new messages, wherever their line is
             (it was drawn only once the line was out of sight above, so it came seconds late or not at all). */}
-        {firstNew && (
+        {firstNew && !veiled && lineSeen !== firstNew && (
           <div className="new-bar" role="status">
             <button className="new-bar-jump" onClick={() => {
               if (moreNew) return void jump(firstNew, heldAt ? String(BigInt(heldAt) - 1n) : (!caughtUp && onEntry.after) || seen)
@@ -3702,6 +3813,8 @@ export function Chat({
           heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
           underLine(el)
           const end = follow.state === 'end'
+          if (drawn.current && follow.handOn()) left()
+          else if (drawn.current && was === 'end' && !end) entering.current = false
           if (end && was !== 'end' && document.hasFocus()) setCaughtUp(true)
           if (end) readVisibleEnd()
           // Back at the newest after reading far back: let the old pages go.
@@ -3717,6 +3830,7 @@ export function Chat({
           {entry?.initialFailed && <div className="history-edge error" role="status">
             <button ref={retryFirst} onClick={() => void store.loadMessages(channel.id, { refresh: true, inPlace: true }).catch(() => {})}>Could not load messages. Try again</button>
           </div>}
+          {!veiled && <>
           {/* While earlier pages load by themselves as he scrolls up, the button is not shown (still
               there for a keyboard, and its room kept); only a page that failed shows it (MES0004). */}
           {entry?.hasMore && entry.list.length > 0 && (history.filling || (history.state === 'loading' && entry.loading) ? <HistorySkeleton /> : <div className={`history-edge${history.state === 'error' ? '' : ' quiet'}`} aria-live="polite"><button aria-label="Load earlier messages" onClick={() => void history.older()}>
@@ -3773,6 +3887,7 @@ export function Chat({
               ...(bars ?? []),
             ]
           })}
+          </>}
         </div>
         {unanswered && !dm && lastOwnerId && lastOwnerId === list.at(-1)?.id && <NobodyAnswers channel={channel.id} message={lastOwnerId} />}
         <JobHistory channelId={channel.id} follow={follow} />

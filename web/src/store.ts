@@ -1879,7 +1879,7 @@ class Store {
     if (!rows.length || (!after && !rows.some(m => m.id === id))) return
     // Keep both sides of the existing view and mark only the remaining holes.
     const gaps = (page.gaps ?? []).filter(g => g !== gap)
-    if (gap && older.hasMore && !older.messages.some(m => m.id === gap.after)) gaps.push({ after: gap.after, before: rows[0]!.id })
+    if (gap && older.hasMore && snowflakeGt(older.messages[0]?.id ?? id, gap.after)) gaps.push({ after: gap.after, before: rows[0]!.id })
     if (newer.hasMore && !newer.messages.some(m => m.id === before)) gaps.push({ after: rows.at(-1)!.id, before })
     gaps.sort((a, b) => snowflakeGt(a.after, b.after) ? 1 : -1)
     const accepted = this.acceptHistory(channelId, rows, page, history.changed)
@@ -3779,6 +3779,13 @@ function hole(after: string, list: Message[], gaps: Gap[] | undefined) {
   const before = list.find((m) => !m.local && snowflakeGt(m.id, after))?.id
   if (!before || gaps?.some((g) => g.after === after)) return gaps
   return openGaps(list, [...(gaps ?? []), { after, before }])
+}
+
+// Whether the place of this message is among what is loaded: not before it, not past it, not in a hole; and, unless
+// `alone`, no hole right after it. (The message itself can be deleted.)
+export function reaches(page: ChannelMessages, id: string, alone = false) {
+  return !(page.hasMore && snowflakeGt(page.list[0]?.id, id)) && !snowflakeGt(id, page.list.findLast((m) => !m.local)?.id) &&
+    !page.gaps?.some((g) => (alone ? snowflakeGt(id, g.after) : !snowflakeGt(g.after, id)) && snowflakeGt(g.before, id))
 }
 
 // Gaps whose earlier side is still loaded and whose later side is not reached yet. The message

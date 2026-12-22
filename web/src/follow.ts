@@ -399,6 +399,14 @@ export class Following {
   // How many times the list has been sent somewhere: a place worked out before the last one is no longer his.
   runs = 0
 
+  // Puts the list at a place at once. The end is kept if that is where it leaves him.
+  place(el: HTMLElement, top: number) {
+    this.runs++
+    this.release()
+    this.scroll(el, top)
+    this.settle(el)
+  }
+
   // Discord's glide, to the end as it is on each frame or to a fixed place. It ends at the end
   // or free by where it was going, not by a later scroll event. `tap`: he pressed for it on the
   // screen, which on a touch screen has a pace of its own.

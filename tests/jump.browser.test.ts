@@ -73,17 +73,23 @@ async function open(viewport: { width: number; height: number }, touch: boolean,
   await page.locator('.chat-history .message').first().waitFor()
   return page
 }
-// A channel read up to its third message, then 26 more: "26 new messages since <the fourth's time>".
+// A channel read up to its third message, then 26 more: "26 new messages since <the fourth's time>". It opens at
+// the message he read last. On a phone the bar goes once the New messages line is in view, unless more is new than
+// is loaded: there it takes 170 more ("149+").
 // The two tests of the bar each make two of these and open three pages: they get 60 s.
-async function unreadChannel() {
+async function unreadChannel(more = 26) {
   const ch = await demo.kimaki.guild.channels.create({ name: `catch-up-${channel++}`, parent: demo.kimaki.parentId })
   const sent = []
-  for (let i = 0; i < 29; i++) sent.push(await ch.send(`Reading ${i}\nA second line for reading ${i}.\nA third line, so the new ones run past a screen.`))
+  for (let i = 0; i < 3 + more; i++) sent.push(await ch.send(`Reading ${i}\nA second line for reading ${i}.\nA third line, so the new ones run past a screen.`))
   await owner.json('/client/read', { method: 'PUT', json: { read: { [ch.id]: sent[2]!.id } } })
   return { id: ch.id, read: sent[2]!, first: sent[3]!, last: sent.at(-1)! }
 }
 const readTo = async (id: string) => (await hub.store.readState(t.config.ownerUserId))[id]
-const scrollDown = (page: Page) => page.locator('.messages').evaluate(el => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')) })
+// On from the message he read last, past the first new one, short of the end.
+const scrollOn = async (page: Page) => {
+  await page.locator('.messages').evaluate(el => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: 500, bubbles: true })); el.scrollTop += 500 })
+  await pageWait(page, 300)
+}
 const scrollUp = (page: Page) => page.locator('.messages').evaluate(el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')) })
 const fromBottom = (page: Page) => page.locator('.messages').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
 // Conditions are checked in the page on every animation frame, however late frames come;
@@ -184,11 +190,11 @@ test.skipIf(!ready)('desktop: the older-messages bar stays', async () => {
   await page.context().close()
 })
 
-async function newBar(page: Page, first: { id: string; createdAt: Date }) {
+async function newBar(page: Page, first: { id: string; createdAt: Date }, count = '26') {
   const bar = page.locator('.new-bar')
   await bar.waitFor()
   const time = await page.evaluate(iso => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }), first.createdAt.toISOString())
-  expect(await page.locator('.new-bar-jump').innerText()).toBe(`26 new messages since ${time}`)
+  expect(await page.locator('.new-bar-jump').innerText()).toBe(`${count} new messages since ${time}`)
   const box = (await bar.boundingBox())!, header = (await page.locator('.chat-header').boundingBox())!, list = (await page.locator('.messages').boundingBox())!
   expect(box.y).toBe(header.y + header.height)
   // Fill and text from the accent tokens, readable at 4.5:1 or better.
@@ -203,10 +209,10 @@ async function newBar(page: Page, first: { id: string; createdAt: Date }) {
 }
 
 test.skipIf(!ready)('touch: the new-messages bar spans the chat under the header, jumps to the first new message, and its X reads the channel', async () => {
-  const { id, first } = await unreadChannel()
+  const { id, first } = await unreadChannel(170)
   const page = await open({ width: 390, height: 844 }, true, id)
-  await scrollDown(page)
-  const { bar, box, list } = await newBar(page, first)
+  const { bar, box, list } = await newBar(page, first, '149+')
+  await scrollOn(page)
   expect([box.x, box.width, box.height]).toEqual([list.x, list.width, 45])
   expect(await page.locator('.new-bar-read').isVisible()).toBe(false)
 
@@ -217,10 +223,9 @@ test.skipIf(!ready)('touch: the new-messages bar spans the chat under the header
 
   // Dismissing: the X marks the channel read and the bar does not come back. The window is
   // unfocused, so reading at the bottom does not mark it read first and only the X can.
-  const again = await unreadChannel()
+  const again = await unreadChannel(170)
   const next = await open({ width: 390, height: 844 }, true, again.id, { unfocused: true })
-  await scrollDown(next)
-  await newBar(next, again.first)
+  await newBar(next, again.first, '149+')
   await pageWait(next, 1000)
   expect(await readTo(again.id)).toBe(again.read.id)
   expect(await next.evaluate(() => document.hasFocus())).toBe(false)
@@ -240,8 +245,8 @@ test.skipIf(!ready)('touch: the new-messages bar spans the chat under the header
 test.skipIf(!ready)('desktop: the new-messages bar reads "Mark As Read" at its right', async () => {
   const { id, first } = await unreadChannel()
   const page = await open({ width: 1584, height: 991 }, false, id)
-  await scrollDown(page)
   const { bar, box } = await newBar(page, first)
+  await scrollOn(page)
   expect(box.height).toBe(34)
   expect(await page.locator('.new-bar-close').isVisible()).toBe(false)
   await page.locator('.new-bar-jump').click()
@@ -251,7 +256,6 @@ test.skipIf(!ready)('desktop: the new-messages bar reads "Mark As Read" at its r
   // Unfocused, as above: only "Mark as read" can read the channel.
   const again = await unreadChannel()
   const next = await open({ width: 1584, height: 991 }, false, again.id, { unfocused: true })
-  await scrollDown(next)
   await newBar(next, again.first)
   await pageWait(next, 1000)
   expect(await readTo(again.id)).toBe(again.read.id)
@@ -270,8 +274,8 @@ test.skipIf(!ready)('with motion allowed, the bar\'s jump keeps the New messages
   const { id, first } = await unreadChannel()
   const page = await open({ width: 1584, height: 991 }, false, id, { glide: true })
   try {
-    await scrollDown(page)
     await page.locator('.new-bar').waitFor()
+    await scrollOn(page)
     // The row as it is before the jump, and each change of its highlight from here on.
     await page.evaluate(id => {
       const row = document.getElementById(`m-${id}`)!

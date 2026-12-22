@@ -34,8 +34,10 @@ const nearTop = (el: HTMLElement) => el.scrollTop <= reach(el)
 const FILL_MARGIN = 0.5
 const FILL_PAGES = 7
 // It alone switches the browser's scroll anchoring off (data-prepending) while a page it asked
-// for is on its way: the list holds the view itself then.
-export function useMessageHistory(channel: string, entry: ChannelMessages | undefined, scroller: RefObject<HTMLDivElement | null>, follow: Following, anchored: (el: HTMLDivElement) => void, takeShift: (el: HTMLDivElement) => number) {
+// for is on its way: the list holds the view itself then. `paused`: he is not at his place in the chat
+// yet, so nothing is asked for from where he is. A question, as a move of his ends it with no render between.
+export function useMessageHistory(channel: string, entry: ChannelMessages | undefined, scroller: RefObject<HTMLDivElement | null>, follow: Following, anchored: (el: HTMLDivElement) => void, takeShift: (el: HTMLDivElement) => number, paused: () => boolean = () => false) {
+  const pausing = paused()
   const anchor = useRef<Anchor | null>(null)
   const [state, setState] = useState<'ready' | 'loading' | 'error'>('ready')
   const armed = useRef(0)
@@ -134,7 +136,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   // Only asking with the button gives him the view where he is.
   const older = async (fill = false, button = false) => {
     const el = scroller.current, first = entry?.list[0]?.id
-    if (el && !fill && !button && holeAbove(el)) return
+    if (el && !fill && !button && (paused() || holeAbove(el))) return
     if (!fill && el && first && entry?.hasMore && ((entry.loading && !anchor.current) || anchor.current?.gap)) wanted.current = true
     if (!el || !first || !entry?.hasMore || entry.loading || anchor.current) return
     wanted.current = false
@@ -173,6 +175,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     // rows he saw when it was asked for are on its other side, and would take him back to them.
     if (anchor.current.gap && entry && !entry.loading) anchor.current.rows = capture(scroller.current, anchor.current.gap).rows
   }
+  // As it stands now: the list can have been put at his place since the pane was full.
+  if (!filling && fillPosition.current) fillPosition.current.top = fillPosition.current.node.getBoundingClientRect().top
   // Offset changes above the reader even at the end, both when the taller
   // skeleton appears and when the page lands. Under a finger keep() yields
   // instead of following new content. A prepend must not look like a move
@@ -257,7 +261,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const topUp = useRef(() => {})
   topUp.current = () => {
     const el = scroller.current
-    if (!filling || !el?.clientHeight || !entry || anchor.current || fillRead.current || (entry.loading && !entry.kept)) return
+    if (paused() || !filling || !el?.clientHeight || !entry || anchor.current || fillRead.current || (entry.loading && !entry.kept)) return
     // What the messages take, without the skeleton that stands in for the page on its way.
     const tall = el.scrollHeight - (el.querySelector<HTMLElement>('.history-skeleton:not(.history-gap > *)')?.offsetHeight ?? 0)
     // A saved page can already fill the view while its refresh is in flight.
@@ -272,7 +276,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     filled.current++
     void older(true)
   }
-  useLayoutEffect(() => topUp.current(), [entry, state, filling, fillTurn])
+  useLayoutEffect(() => topUp.current(), [entry, state, filling, fillTurn, pausing])
   // The pane can get its height after the chat opens (a panel beside it, the window restored).
   useLayoutEffect(() => {
     const el = scroller.current
@@ -316,7 +320,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const landing = useRef(false)
   nearGap.current = () => {
     const el = scroller.current
-    if (landing.current || !el?.clientHeight || !entry?.gaps?.length || entry.loading || anchor.current || dragging.current) return
+    if (paused() || landing.current || !el?.clientHeight || !entry?.gaps?.length || entry.loading || anchor.current || dragging.current) return
     const view = el.getBoundingClientRect()
     let nearest: { after: string; distance: number; fromNewer: boolean } | undefined
     for (const mark of el.querySelectorAll<HTMLElement>('[data-gap]')) {
@@ -330,7 +334,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   }
   // After the chat's own layout effects have put the reader in his place (the anchor is taken from
   // there): each time the messages change, a page lands or a retry is asked for.
-  useEffect(() => nearGap.current(), [entry, failed])
+  useEffect(() => nearGap.current(), [entry, failed, pausing])
 
   const input = (up: boolean, wheel = false) => {
     if (landing.current) {
