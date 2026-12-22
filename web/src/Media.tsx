@@ -33,7 +33,8 @@ import { completesSwipe } from './gesture.ts'
 import { listen } from './perf.ts'
 import { onReconnect, useFailed } from './hub-away.ts'
 import { FormError } from './ErrorNote.tsx'
-import { Waits } from './WaitRing.tsx'
+import { WaitLine, Waits } from './WaitRing.tsx'
+import { useVideoCopy } from './video-copy.ts'
 import { previewSize } from '../../src/preview-widths.ts'
 import { mediaType, SOUND } from '../../src/media-type.ts'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
@@ -538,22 +539,22 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
 
 function ViewerVideo({ item }: { item: Viewable }) {
-  const [lack, hear] = useLack(item.width)
   const ref = useRef<HTMLVideoElement>(null)
+  const { src, lack, hear, making } = useFilm(item.url, item.width, () => ref.current)
   useLayoutEffect(() => {
     const viewer = ref.current!, inline = item.inline
     const owner = inline && inlinePlayers.get(inline)
     const position = owner && inline ? (inline.hasAttribute('src') ? snapshot(inline) : { ...owner }) : snapshot(viewer)
-    const stop = playback(viewer, item.url, position, { autoPlay: playOnOpen() })
+    const stop = playback(viewer, src, position, { autoPlay: playOnOpen() })
     return () => {
       stop()
       // The tile can be off screen with no src, or its element reused for another file.
       if (owner && inline && inlinePlayers.get(inline) === owner) Object.assign(owner, position)
     }
-  }, [item.inline, item.url])
+  }, [item.inline, src])
   return <>
     <video ref={ref} controls onClick={stop} {...hear} style={lack === 'picture' ? { ...still(lack, item.url), width: item.width!, aspectRatio: `${item.width} / ${item.height}` } : undefined} />
-    {lack && <VideoFallback lack={lack} url={item.url} />}
+    {lack && <VideoFallback lack={lack} url={item.url} making={making} />}
   </>
 }
 
@@ -561,17 +562,35 @@ function ViewerVideo({ item }: { item: Viewable }) {
 // decoder for (H.264 in the Linux app, H.265 in many) loads without an error and plays its sound to an
 // empty box. `width`: the hub knows it has a picture; a film of sound alone lacks nothing.
 type Lack = 'file' | 'picture'
-function useLack(width?: number | null) {
-  const [lack, setLack] = useState<Lack | null>(null)
-  const look = (e: React.SyntheticEvent<HTMLVideoElement>) => setLack(width && !e.currentTarget.videoWidth ? 'picture' : null)
-  return [lack, { onError: () => setLack('file'), onLoadedData: look, onResize: look }] as const
+/** What plays at `url`: the film, or once this app turned out to lack something for it, the hub's copy (`making`: how
+ *  far that is). He asked for the film by playing it, so the copy starts by itself where he still has it on screen. */
+function useFilm(url: string, width: number | null | undefined, player: () => HTMLVideoElement | null) {
+  const [found, setFound] = useState<{ src: string; lack: Lack | null }>({ src: url, lack: null })
+  const { src, making } = useVideoCopy(url, (at) => found.src === at && found.lack !== null)
+  const set = (lack: Lack | null) => setFound((was) => (was.src === src && was.lack === lack ? was : { src, lack }))
+  const look = (e: React.SyntheticEvent<HTMLVideoElement>) => set(width && !e.currentTarget.videoWidth ? 'picture' : null)
+  const waits = making !== undefined, played = useRef(false)
+  useEffect(() => {
+    const video = player()
+    if (!waits || !video) return
+    played.current = !video.paused
+    video.pause()
+  }, [waits])
+  // A player gets its address once it is on screen.
+  const starts = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    if (src === url || !played.current) return
+    played.current = false
+    void e.currentTarget.play().catch(() => {})
+  }
+  return { src, making, lack: found.src === src ? found.lack : null, hear: { onError: () => set('file'), onLoadStart: starts, onLoadedData: look, onResize: look } }
 }
 // The hub's still stands where the picture would. (A poster goes when the sound starts.)
 const still = (lack: Lack | null, url: string): CSSProperties | undefined =>
-  lack === 'picture' && url.startsWith('/attachments/') ? { background: `#000 url("${url}${url.includes('?') ? '&' : '?'}poster=1") center / contain no-repeat` } : undefined
+  lack === 'picture' && url.startsWith('/attachments/') ? { background: `#000 url("${posterOf(url)}") center / contain no-repeat` } : undefined
+const posterOf = (url: string) => `${url}${url.includes('?') ? '&' : '?'}poster=1`
 
 /** `name`: offer the file too, where nothing beside it does. */
-function VideoFallback({ lack, url, name }: { lack: Lack; url: string; name?: string }) {
+function VideoFallback({ lack, url, name, making }: { lack: Lack; url: string; name?: string; making?: number }) {
   const [opening, setOpening] = useState<'yes' | 'failed' | null>(null)
   const path = native && appCan('open-video') ? attachmentPath(url) : null
   const open = () => {
@@ -579,7 +598,7 @@ function VideoFallback({ lack, url, name }: { lack: Lack; url: string; name?: st
     void invoke('open_video', { path }).then(() => setOpening(null), () => setOpening('failed'))
   }
   return <div className="video-fallback" role="status" onClick={stop}>
-    {opening === 'failed' ? 'Unable to open it.' : lack === 'picture' ? 'Only the sound plays here.' : 'Unable to play video.'}
+    {opening === 'failed' ? 'Unable to open it.' : making !== undefined ? <WaitLine part={making}>Getting the video ready</WaitLine> : lack === 'picture' ? 'Only the sound plays here.' : 'Unable to play video.'}
     {path && opening !== 'failed' ? <> <button type="button" onClick={open} disabled={opening === 'yes'}><Waits on={opening === 'yes'} failed={null}>Open in video player</Waits></button></>
       : name && <> <a href={url} download={name}>Download</a></>}
   </div>
@@ -587,10 +606,10 @@ function VideoFallback({ lack, url, name }: { lack: Lack; url: string; name?: st
 
 /** A video in the Workspace, with the same words when it cannot be shown. */
 export function PlainVideo({ a, url, player }: { a: Attachment; url: string; player: React.RefObject<HTMLVideoElement> }) {
-  const [lack, hear] = useLack(a.width)
+  const { src, lack, hear, making } = useFilm(url, a.width, () => player.current)
   return <div className="plain-video">
-    <video ref={player} className="look-media" src={url} controls preload="metadata" {...hear} style={still(lack, url)} />
-    {lack && <VideoFallback lack={lack} url={url} />}
+    <video ref={player} className="look-media" src={src} controls preload="metadata" {...hear} style={still(lack, url)} />
+    {lack && <VideoFallback lack={lack} url={url} making={making} />}
   </div>
 }
 
@@ -760,7 +779,7 @@ export function InlineVideo({ src, poster, autoPlay, firstFrame, ...props }: Vid
   // needs only the hub's cached still; the native controls load the stream on play.
   if (!autoPlay && src?.startsWith('/attachments/')) {
     const file = src.split('#')[0]!
-    poster ??= `${file}${file.includes('?') ? '&' : '?'}poster=1`
+    poster ??= posterOf(file)
     props.preload = 'none'
   }
   const ref = useRef<HTMLVideoElement>(null)
@@ -1214,7 +1233,8 @@ function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVi
 
 function VideoPlayer({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoElement | null) => void }) {
   const [shown, setShown] = useState(!isSpoiler(a))
-  const [lack, hear] = useLack(a.width)
+  const tile = useRef<HTMLDivElement>(null)
+  const { src, lack, hear, making } = useFilm(a.url, a.width, () => tile.current?.querySelector('video') ?? null)
   const expand = (e: React.MouseEvent<HTMLButtonElement>) => {
     // Opening the viewer creates a second player. Never leave this one
     // playing underneath it, even when autoplay in the viewer is disabled.
@@ -1224,9 +1244,9 @@ function VideoPlayer({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoE
   }
   const style: CSSProperties | undefined = a.width && a.height ? { width: Math.round(a.width * Math.min(1, 550 / a.width, 350 / a.height)), aspectRatio: `${a.width} / ${a.height}` } : undefined
   return (
-    <div className={`video-attachment${shown ? '' : ' spoiler'}`} style={style}>
-      {shown ? <InlineVideo src={a.url} firstFrame controls preload="metadata" playsInline {...hear} style={still(lack, a.url)} /> : <CoveredStill url={a.url} />}
-      {shown && lack && <VideoFallback lack={lack} url={a.url} name={a.filename} />}
+    <div ref={tile} className={`video-attachment${shown ? '' : ' spoiler'}`} style={style}>
+      {shown ? <InlineVideo src={src} poster={src === a.url ? undefined : posterOf(a.url)} firstFrame controls preload="metadata" playsInline {...hear} style={still(lack, a.url)} /> : <CoveredStill url={a.url} />}
+      {shown && lack && <VideoFallback lack={lack} url={a.url} name={a.filename} making={making} />}
       {shown ? (
         <button className="video-expand icon-button" onClick={expand} aria-label="Open full screen" title="Open in viewer">
           <Icon name="external" size={16} />
