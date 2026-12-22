@@ -175,13 +175,13 @@ for (const theme of ['vocorum', 'dark']) {
     } finally { await p.context().close() }
   })
 
-  test.skipIf(!behaviour)(`Shift+Add cannot convert a stale draft after a late text change (${theme})`, async () => {
+  test.skipIf(!behaviour)(`Add cannot convert a stale draft after a late text change (${theme})`, async () => {
     const { p, show, box, shot } = await scene(theme, 'desktop', 'Text example')
     try {
       await show()
       const context = await box.evaluate(el => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
       expect(context).toBe(true)
-      await p.locator('.composer .attach').click({ modifiers: ['Shift'] })
+      await p.locator('.composer .attach').click()
       const convert = p.getByRole('menuitem', { name: 'Upload your message as a file' })
       await convert.waitFor()
       // A late replacement (for example a spelling correction) does not click outside the menu.
