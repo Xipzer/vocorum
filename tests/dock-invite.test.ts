@@ -440,3 +440,31 @@ test('a link naming a group of own devices is no dock link, and is not joined', 
   expect(await status(b.store.join(own, 'bob-laptop', { ca: 'x', address: '127.0.0.1:1' }))).toBe(400)
   expect(await b.store.list()).toEqual([])
 })
+
+test('a Welcome at the head of a list contradicts nothing when a device added later told first: both orders, a device and the other hub', async () => {
+  for (const by of ['device', 'peer'] as const) {
+    for (const phoneFirst of [true, false]) {
+      const [a, b] = [await hub('a'), await hub('b')]
+      await a.store.createDock({ id: 'dw', peerAddress: 'peer.example:1', peerDockKey: 'k', peerCa: 'ca', role: 'follower', firstEpoch: 1 })
+      for (const d of ['alice-laptop', 'alice-phone']) await a.store.addDevice('dw', d)
+      await b.store.restoreDocks(await a.store.backupRows())
+      const all = [{ repair: 0, epoch: -1, hash: H() }, ...Array.from({ length: 5 }, (_, i) => ({ repair: 0, epoch: i + 1, hash: H() }))]
+      const phone = () => b.store.learn('dw', all.slice(4), 'device', 'alice-phone')
+      const whole = () => b.store.learn('dw', all, by, by === 'device' ? 'alice-laptop' : undefined)
+      if (phoneFirst) await phone()
+      await whole()
+      if (!phoneFirst) await phone()
+      expect(await row(b, 'dw'), `${by}, phone ${phoneFirst ? 'first' : 'last'}`).toMatchObject({ fault: null, state: by === 'peer' ? 'open' : 'restored' })
+    }
+  }
+  // A repaired group of my own devices begins with (r, -1).
+  const [a, b] = [await hub('a'), await hub('b')]
+  const own = ownId()
+  await a.store.createOwn(own, 'alice-laptop', mineA)
+  await a.store.addDevice(own, 'alice-phone')
+  await b.store.restoreDocks(await a.store.backupRows())
+  const all = [{ repair: 1, epoch: -1, hash: H() }, ...Array.from({ length: 4 }, (_, i) => ({ repair: 1, epoch: i + 1, hash: H() }))]
+  await b.store.learn(own, all.slice(3), 'device', 'alice-phone')
+  await b.store.learn(own, all, 'device', 'alice-laptop')
+  expect(await row(b, own)).toMatchObject({ fault: null, state: 'open' })
+})

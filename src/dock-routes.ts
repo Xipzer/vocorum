@@ -211,6 +211,8 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       await dock.noteTurn(device, turnOf(body.turn))
       // A Welcome only for a signed-in device of the same person as the sender, not just any device of this hub.
       if (body.welcome !== undefined && (typeof body.welcome?.device !== 'string' || !(await samePerson(body.welcome.device)))) throw new HttpError(400, 'A Welcome is for a signed-in device of your own')
+      // A repair is confirmed with the passkey (6.4). Without it a stolen device could use up the repair numbers.
+      if (envelope.kind === 'welcome' && envelope.repair !== 0 && !listener?.repairConfirmed(envelope)) throw new HttpError(403, 'A repair takes the passkey')
       if (envelope.kind === 'commit' || envelope.kind === 'welcome') send(200, await dock.submit(p['id']!, envelope, { device }, body.welcome))
       else send(200, await dock.fromDevice(p['id']!, device, envelope))
       return true

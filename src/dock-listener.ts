@@ -16,7 +16,7 @@ import tls from 'node:tls'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
-import { DockError, type DockStore, type Envelope } from './dock.ts'
+import { DockError, bodyHash, type DockStore, type Envelope } from './dock.ts'
 import { readJson, sendJson } from './http.ts'
 import { tool } from './platform.ts'
 
@@ -359,6 +359,18 @@ export class DockListener {
   // The hub's signature over a confirmed statement (3.2), only after its person's passkey.
   signConfirmation(statement: string) {
     return this.identity.sign(statement)
+  }
+
+  // Whether a repair of one of this hub's devices carries this hub's own signature for exactly that repair: it was
+  // confirmed with the passkey. A commit is sealed, so for one the hub cannot tell whether it needs that.
+  repairConfirmed(envelope: Envelope) {
+    try {
+      const c = JSON.parse(String(envelope.confirm)) as { devices: string[]; signature: string }
+      const statement = confirmStatement(envelope.dock, envelope.repair, 0, bodyHash(Buffer.from(envelope.body, 'base64')), 'repair', c.devices)
+      return same(c.signature, this.identity.sign(statement))
+    } catch {
+      return false
+    }
   }
 
   // This hub's address for a link and for the other hub to keep. Loopback until Xipz says yes to a port.

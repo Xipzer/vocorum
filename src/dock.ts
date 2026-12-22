@@ -70,6 +70,8 @@ const ADDED_COLUMNS: Array<[string, string, string]> = [
   ['docks', 'waiting', 'INTEGER NOT NULL DEFAULT 0'],
   ['dock_invites', 'wrong', 'INTEGER NOT NULL DEFAULT 0'],
   ['dock_devices', 'reported', 'INTEGER NOT NULL DEFAULT 0'],
+  // The device whose word alone this change is (`learn`): it goes when that device is signed out, like `ahead`.
+  ['dock_epochs', 'told_by', 'TEXT'],
 ]
 // The self group of one person's devices (3.3): its dock id begins so; no other dock may.
 const OWN_ID = /^self-[A-Za-z0-9_-]{16,64}$/
@@ -477,6 +479,9 @@ export class DockStore {
       { sql: 'DELETE FROM dock_turns WHERE device = ?', args: [device] },
       { sql: 'DELETE FROM dock_welcomes WHERE device = ?', args: [device] },
       { sql: 'DELETE FROM dock_invites WHERE device = ? AND used IS NULL', args: [device] },
+      // What only it told of goes, with the fault that made: a stolen device leaves nothing behind.
+      { sql: "UPDATE docks SET fault = NULL WHERE fault = 'lists differ' AND id IN (SELECT dock FROM dock_epochs WHERE told_by = ?)", args: [device] },
+      { sql: 'DELETE FROM dock_epochs WHERE told_by = ?', args: [device] },
       // A restored self group waiting only for the device just signed out opens now (Hub, 22 Dec).
       { sql: "UPDATE docks SET state = 'open' WHERE role = 'self' AND state = 'restored' AND EXISTS (SELECT 1 FROM dock_devices v WHERE v.dock = docks.id) AND NOT EXISTS (SELECT 1 FROM dock_devices v WHERE v.dock = docks.id AND v.reported = 0)", args: [] },
     ], 'write')
@@ -666,7 +671,7 @@ export class DockStore {
         }
         return { forwarded: true as const }
       }
-      const taken = this.take(run, dock, dockRow, envelope.repair, envelope.epoch, hash)
+      const taken = this.take(run, dock, dockRow, envelope.repair, envelope.epoch, hash, from === 'peer' ? null : from.device)
       // Also when it was taken before: after a restore this hub may know it from the list only, and nobody here has it.
       if (taken === hash) {
         this.store(run, dock, envelope, body)
@@ -706,7 +711,7 @@ export class DockStore {
   // its group, which never becomes right: the other hub drops it and tells the device, and its line goes on.
   // The ordering hub's rule: the first change for (repair, epoch) is taken; the same hash again is taken again (an
   // answer can get lost); any other is told which one was. Returns the taken hash.
-  private take(run: Run, dock: string, d: ReturnType<DockStore['state']>, repair: number, epoch: number, hash: string) {
+  private take(run: Run, dock: string, d: ReturnType<DockStore['state']>, repair: number, epoch: number, hash: string, by: string | null) {
     const existing = run({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, repair, epoch] }).rows[0]
     if (existing) return String(existing['hash'])
     // A restored hub, or one behind its own device, does not know what it took: nothing new until it does. A fault
@@ -730,7 +735,10 @@ export class DockStore {
       const next = last !== null && last !== undefined ? Number(last) + 1 : repair === 0 ? d.firstEpoch : 1
       if (epoch !== next) throw new DockError(422, 'Epoch out of order')
     }
-    run({ sql: 'INSERT INTO dock_epochs (dock, repair, epoch, hash, at) VALUES (?, ?, ?, ?, ?)', args: [dock, repair, epoch, hash, this.now()] })
+    // A change of another device built on what one told settles it. Its own change on top is still only its word.
+    run({ sql: 'UPDATE dock_epochs SET told_by = NULL WHERE dock = ? AND told_by IS NOT NULL AND told_by IS NOT ?', args: [dock, by] })
+    const told = run({ sql: 'SELECT 1 FROM dock_epochs WHERE dock = ? AND told_by IS NOT NULL', args: [dock] }).rows.length > 0
+    run({ sql: 'INSERT INTO dock_epochs (dock, repair, epoch, hash, at, told_by) VALUES (?, ?, ?, ?, ?, ?)', args: [dock, repair, epoch, hash, this.now(), told ? by : null] })
     if (epoch === -1) run({ sql: 'UPDATE docks SET fault = NULL, waiting = 0 WHERE id = ?', args: [dock] })
     return hash
   }
@@ -855,6 +863,8 @@ export class DockStore {
           if (String(existing['hash']) !== t.hash && !mayAdd) throw refuse()
           if (String(existing['hash']) !== t.hash) differs = true
           if (differs) break
+          // Another one says the same: no longer one device's word.
+          run({ sql: 'UPDATE dock_epochs SET told_by = NULL WHERE dock = ? AND repair = ? AND epoch = ? AND told_by IS NOT ?', args: [dock, t.repair, t.epoch, device ?? null] })
           continue
         }
         const highestRow = run({ sql: 'SELECT MAX(repair) AS r FROM dock_epochs WHERE dock = ?', args: [dock] }).rows[0]?.['r']
@@ -862,6 +872,8 @@ export class DockStore {
         const highest = empty ? -1 : Number(highestRow)
         // An older repair's entry this hub lacks contradicts nothing; it is not kept.
         if (!empty && t.repair < highest) continue
+        // Nor what began that repair, or the dock: a device added later never saw it.
+        if (!empty && t.repair === highest && t.epoch === -1) continue
         // Nor an epoch of the same repair before the first one known: a device added later told first (Hub, 22 Dec).
         const firstRow = run({ sql: 'SELECT MIN(epoch) AS e FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch >= 0', args: [dock, t.repair] }).rows[0]?.['e']
         if (t.epoch >= 0 && firstRow !== null && firstRow !== undefined && t.epoch < Number(firstRow)) continue
@@ -876,7 +888,7 @@ export class DockStore {
           differs = true
           break
         }
-        run({ sql: 'INSERT INTO dock_epochs (dock, repair, epoch, hash, at) VALUES (?, ?, ?, ?, ?)', args: [dock, t.repair, t.epoch, t.hash, this.now()] })
+        run({ sql: 'INSERT INTO dock_epochs (dock, repair, epoch, hash, at, told_by) VALUES (?, ?, ?, ?, ?, ?)', args: [dock, t.repair, t.epoch, t.hash, this.now(), device ?? null] })
         added++
       }
       if (differs) {
