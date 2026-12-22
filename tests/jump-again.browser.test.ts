@@ -36,7 +36,8 @@ test.skipIf(!behaviour)('after Jump to present, a warm return and a reload fill 
   const position = () => pane.evaluate(el => ({
     height: el.clientHeight, range: el.scrollHeight - el.clientHeight, gap: el.scrollHeight - el.clientHeight - el.scrollTop,
     empty: parseFloat(getComputedStyle(el.firstElementChild!).marginTop),
-    rows: el.querySelectorAll('[id^="m-"]').length, pending: el.querySelectorAll('.history-skeleton').length,
+    // Outlines within the reach they are asked for at: one further up waits until he comes near.
+    rows: el.querySelectorAll('[id^="m-"]').length, pending: [...el.querySelectorAll('.history-skeleton')].filter(o => o.getBoundingClientRect().bottom > el.getBoundingClientRect().top - 2 * el.clientHeight).length,
   }))
   const settle = async () => {
     await expect.poll(async () => (await position()).pending, { timeout: 15_000 }).toBe(0)

@@ -122,12 +122,19 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     clearTimeout(fade.current)
     fade.current = window.setTimeout(() => { delete el.dataset.scrolling }, 700)
   }
+  // Messages missing between him and the top (a gap): he comes to them first, so they are loaded first
+  // (nearGap). One whose page failed waits for him, and holds nothing up.
+  const holeAbove = (el: HTMLElement) => {
+    const foot = el.getBoundingClientRect().bottom
+    return [...el.querySelectorAll<HTMLElement>('[data-gap]')].some((mark) => mark.dataset.gap !== failed && mark.getBoundingClientRect().top < foot)
+  }
   // A page that fills the pane on opening leaves a reader at the newest message there, and so does
   // one his scroll toward the top asked for: a move that left the end has already made the view
   // his, and one that did not (a finger's 2 px wobble in a short chat) leaves him at the newest.
   // Only asking with the button gives him the view where he is.
   const older = async (fill = false, button = false) => {
     const el = scroller.current, first = entry?.list[0]?.id
+    if (el && !fill && !button && holeAbove(el)) return
     if (!fill && el && first && entry?.hasMore && ((entry.loading && !anchor.current) || anchor.current?.gap)) wanted.current = true
     if (!el || !first || !entry?.hasMore || entry.loading || anchor.current) return
     wanted.current = false
@@ -321,6 +328,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     const el = scroller.current
     if (up && !dragging.current && el && (!wheel || el.scrollTop <= 0) && nearTop(el)) void older()
   }
+  // He pressed for another place: his last move up asks for no older messages any more.
+  const forget = () => { armed.current = 0; wanted.current = false }
   return {
     state,
     // A new destination or Back retires the previous reader's pending retry.
@@ -339,7 +348,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       anchor.current = held
       el.dataset.prepending = 'true'
     },
-    landing: () => { landing.current = true; armed.current = 0; wanted.current = false },
+    landing: () => { landing.current = true; forget() },
+    forget,
     // A gap whose page failed: its line offers to try again, which clears it, and it loads.
     failed, retry: () => { landing.current = false; setFailed(undefined) },
     older: () => older(false, true),

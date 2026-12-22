@@ -39,7 +39,8 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
       first: Math.round((visible[0]?.getBoundingClientRect().top ?? view.bottom) - view.top),
       day: Math.round((el.querySelector('.day-divider')?.getBoundingClientRect().top ?? view.bottom) - view.top),
       ids: visible.map(r => ids.indexOf(r.id.slice(2))), total: rows.length,
-      pending: el.querySelectorAll('.history-skeleton').length, holes: el.querySelectorAll('.history-gap').length,
+      // Outlines within the reach they are asked for at: one further up waits until he comes near.
+      pending: [...el.querySelectorAll('.history-skeleton')].filter(o => o.getBoundingClientRect().bottom > view.top - 2 * view.height).length, holes: el.querySelectorAll('.history-gap').length,
       button: !!document.querySelector('.present-bar'), unread: !!document.querySelector('.new-bar') }
   }, ids)
   try {
@@ -90,6 +91,8 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
       await jump.waitFor()
     }
     if (early) {
+      // Pressed in the same moment as his last move up: that move asks for nothing older any more.
+      if (mode === 'early') await pane.dispatchEvent('wheel', { deltaY: -1 })
       await jump.click()
       await expect.poll(async () => (await position()).gap).toBeLessThanOrEqual(1)
       if (mode === 'interrupted') {
@@ -150,12 +153,13 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
     const readNewest = await read() === ids[149]
     console.log('PRESENT', JSON.stringify({ engine, mode, kept, saved, opened, held, waiting, settled, readNewest, requests }))
     if (mode === 'early') {
-      // Pressed at the saved newest. The hub's newer page then opens a gap below the reader,
-      // who stays where they were with Jump offered again (Chat.tsx seenGaps). Never blank.
+      // Pressed before the hub's newer page was here: that page is the present he asked for.
+      expect(settled.newest).toBe(true)
+      expect(settled.gap).toBeLessThanOrEqual(1)
       expect(settled.empty).toBeLessThanOrEqual(1)
       expect(settled.range).toBeGreaterThanOrEqual(settled.height / 2)
-      expect(settled.button).toBe(true)
-      expect(await read()).toBe(ids[49])
+      expect(settled.button).toBe(false)
+      await expect.poll(read, { timeout: 10_000 }).toBe(ids[149])
       return
     }
     if (mode === 'interrupted') {

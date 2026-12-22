@@ -2372,6 +2372,8 @@ export function Chat({
   useEffect(() => () => { lighting.current++; window.clearTimeout(litOut.current) }, [])
   const retryFirst = useRef<HTMLButtonElement>(null)
   const waitingJump = useRef<(() => void) | null>(null)
+  // Jump to present pressed while the newest messages were still on their way, and no hand since.
+  const awaitsPresent = useRef<number>(undefined)
   useEffect(() => () => {
     follow.stop(null)
     jumping.current++
@@ -2622,13 +2624,16 @@ export function Chat({
     })
   }, [channel.id, last])
   // A gap opened under the reader (back from sleep): like Discord, they stay where they were,
-  // even if that was the bottom, and the jump bar takes them to the newest.
+  // even if that was the bottom, and the jump bar takes them to the newest. Not when they have read
+  // past it already (on another device, or here after the page the device kept was saved) or have just
+  // asked for the newest: a list at its end then follows to it, as it does over a page or less.
   const gapKey = entry?.gaps?.map((g) => g.after).join() ?? ''
   const seenGaps = useRef(gapKey)
   if (seenGaps.current !== gapKey) {
-    if (gapKey.split(',').some((after) => after && !seenGaps.current.split(',').includes(after))) follow.release()
+    if (awaitsPresent.current !== jumping.current && gapKey.split(',').some((after) => after && !seenGaps.current.split(',').includes(after) && (heldAt || !snowflakeGt(seen, after)))) follow.release()
     seenGaps.current = gapKey
   }
+  useEffect(() => { if (entry && !entry.staleFrom && !entry.loading) awaitsPresent.current = undefined }, [entry])
 
   // Give the destination the first real page before keep() can scroll to
   // the tail. Its delayed scroll event could otherwise acknowledge the tail
@@ -2711,6 +2716,11 @@ export function Chat({
     if (saved.length) places.set(channel.id, saved)
   }, [])
 
+  // The newest page is on its way: the first load, or the one after a sleep.
+  const catchingUp = () => {
+    const page = store.data.messages[channel.id]
+    return !page || Boolean(page.staleFrom || page.initialPending || page.initialFailed)
+  }
   const measure = (el: HTMLDivElement) => {
     // On the way to the end the reader has already asked for the present: no bar offers it again.
     const far = !follow.toEnd && fromEnd(el) > Math.max(el.clientHeight, 400)
@@ -2738,12 +2748,14 @@ export function Chat({
     if (!el) return
     waitingJump.current = null
     jumping.current++
+    if (catchingUp()) awaitsPresent.current = jumping.current
     place.current = undefined
     setCaughtUp(true)
     setAway(false)
     const view = el.getBoundingClientRect().top
     const top = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((n) => n.getBoundingClientRect().bottom > view)
     follow.toPresent(el)
+    history.forget()
     window.setTimeout(() => { if (scroller.current) landed(fromEnd(scroller.current), follow.toEnd) }, 1000)
     follow.arrive(el, store.toPresent(channel.id, top?.id.slice(2)))
   }
