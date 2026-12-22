@@ -91,6 +91,9 @@ const SCHEMA = [
   // signed out cannot leave the dock waiting for a change that never was.
   `CREATE TABLE IF NOT EXISTS dock_devices (
     dock TEXT NOT NULL, device TEXT NOT NULL, route TEXT NOT NULL UNIQUE, ahead TEXT, PRIMARY KEY (dock, device))`,
+  // The highest `turn` each device's store sent with a request (6.5, Reviewer 22 Dec). Per device, not per dock: one
+  // store holds all of a device's docks. Given back as `seen`; only the device judges it.
+  `CREATE TABLE IF NOT EXISTS dock_turns (device TEXT PRIMARY KEY, turn INTEGER NOT NULL)`,
   // The blob last, so counting and the waiting index never read it.
   `CREATE TABLE IF NOT EXISTS dock_mail (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, dock TEXT NOT NULL, device TEXT NOT NULL, kind TEXT NOT NULL,
@@ -213,7 +216,14 @@ export class DockStore {
     await this.db.batch([
       { sql: 'DELETE FROM dock_mail WHERE device = ?', args: [device] },
       { sql: 'DELETE FROM dock_devices WHERE device = ?', args: [device] },
+      { sql: 'DELETE FROM dock_turns WHERE device = ?', args: [device] },
     ], 'write')
+  }
+
+  // A request of this device carried its store's `turn` (send, submit, ack): the highest is kept.
+  async noteTurn(device: string, turn: number) {
+    if (!Number.isSafeInteger(turn) || turn < 0) throw new DockError(400, 'Bad turn')
+    await this.db.execute({ sql: 'INSERT INTO dock_turns (device, turn) VALUES (?, ?) ON CONFLICT (device) DO UPDATE SET turn = MAX(turn, excluded.turn)', args: [device, turn] })
   }
 
   async sweepDevices(signedIn: Set<string>) {
@@ -387,7 +397,7 @@ export class DockStore {
   // What waits for a device, in the order it came, up to 4 MB an answer. Commits do not go before older messages: a
   // device back after a few days would be past the epochs those can still be read in. A cursor from another run reads
   // from the start.
-  async mail(dock: string, device: string, cursor: { run?: string; after?: number } = {}, limit = 100): Promise<{ run: string; items: MailItem[]; more: boolean }> {
+  async mail(dock: string, device: string, cursor: { run?: string; after?: number } = {}, limit = 100): Promise<{ run: string; items: MailItem[]; more: boolean; seen: number }> {
     return this.tx((run) => {
       this.state(run, dock)
       this.inDock(run, dock, device)
@@ -408,7 +418,8 @@ export class DockStore {
         if (r['confirm'] !== null) item.confirm = String(r['confirm'])
         return item
       })
-      return { run: this.runId, items, more }
+      const seen = Number(run({ sql: 'SELECT turn FROM dock_turns WHERE device = ?', args: [device] }).rows[0]?.['turn'] ?? 0)
+      return { run: this.runId, items, more, seen }
     })
   }
 

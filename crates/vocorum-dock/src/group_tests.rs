@@ -775,3 +775,41 @@ fn rule_6_a_device_there_from_the_start_misses_a_first_message_that_never_came()
     let two = a1.send("two");
     assert_eq!(text(b1.receive(&two, None)), ("two".into(), 1));
 }
+
+#[test]
+fn a_store_back_from_a_copy_is_told_by_its_hubs_seen_turn() {
+    let dir = temp_dir("turn");
+    let key = [5u8; 32];
+    let (alice, bob) = (Person::new("alice"), Person::new("bob"));
+    let mut b1 = Device::new(&bob, &alice, &bob);
+    let copy = dir.join("copy.db");
+    let seen;
+    {
+        let me = file_device(&dir, &key);
+        let mut trust = Trust::default();
+        trust.pin("alice", me.signature_key());
+        trust.pin("bob", b1.me.signature_key());
+        b1.trust.pin("alice", me.signature_key());
+        let mut g = DockGroup::create(&me, DOCK, 0).unwrap();
+        let out = g.add_first_peer(&me, &trust, &b1.me.key_package()).unwrap();
+        g.merge_pending(&me, &mut trust).unwrap();
+        b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First).unwrap());
+        g.send(&me, "m1", "one").unwrap();
+        me.store().db().execute_batch(&format!("VACUUM INTO '{}'", copy.display())).unwrap();
+        g.send(&me, "m2", "two").unwrap();
+        let before = me.store().turn().unwrap();
+        assert_eq!(me.store().turn_for_ack().unwrap(), before + 1);
+        seen = me.store().turn().unwrap();
+        assert!(!me.store().restored(seen).unwrap());
+    }
+    for f in ["dock-store.db", "dock-store.db-wal", "dock-store.db-shm"] {
+        std::fs::remove_file(dir.join(f)).ok();
+    }
+    std::fs::rename(&copy, dir.join("dock-store.db")).unwrap();
+    let me = file_device(&dir, &key);
+    assert!(me.store().restored(seen).unwrap());
+    // A hub restored itself knows a lower number, or none: no false alarm.
+    assert!(!me.store().restored(0).unwrap());
+    drop(me);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

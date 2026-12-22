@@ -993,6 +993,7 @@ impl DockGroup {
     pub fn add_first_peer(&mut self, me: &Identity, trust: &Trust, key_package: &[u8]) -> Result<Outgoing, DockError> {
         me.provider.atomic(|| {
             self.not_stopped(me)?;
+            me.provider.bump_turn()?;
             let out = self.add_first_peer_inner(me, trust, key_package)?;
             self.save(me)?;
             Ok(out)
@@ -1003,6 +1004,7 @@ impl DockGroup {
     pub fn add_own_devices(&mut self, me: &Identity, trust: &Trust, key_packages: &[Vec<u8>]) -> Result<Outgoing, DockError> {
         me.provider.atomic(|| {
             self.not_stopped(me)?;
+            me.provider.bump_turn()?;
             let out = self.add_own_devices_inner(me, trust, key_packages)?;
             self.save(me)?;
             Ok(out)
@@ -1013,6 +1015,7 @@ impl DockGroup {
     pub fn remove_own_devices(&mut self, me: &Identity, trust: &Trust, devices: &[DeviceId]) -> Result<Outgoing, DockError> {
         me.provider.atomic(|| {
             self.not_stopped(me)?;
+            me.provider.bump_turn()?;
             let out = self.remove_own_devices_inner(me, trust, devices)?;
             self.save(me)?;
             Ok(out)
@@ -1023,6 +1026,7 @@ impl DockGroup {
     pub fn refresh(&mut self, me: &Identity) -> Result<Outgoing, DockError> {
         me.provider.atomic(|| {
             self.not_stopped(me)?;
+            me.provider.bump_turn()?;
             let out = self.refresh_inner(me)?;
             self.save(me)?;
             Ok(out)
@@ -1059,6 +1063,7 @@ impl DockGroup {
     /// A repair (6.4): see `repair_taken` for when it counts.
     pub fn make_repair(me: &Identity, trust: &Trust, previous: &DockGroup, key_packages: &[Vec<u8>]) -> Result<(Self, Outgoing), DockError> {
         me.provider.atomic(|| {
+            me.provider.bump_turn()?;
             let (group, out) = Self::make_repair_inner(me, trust, previous, key_packages)?;
             group.save(me)?;
             Ok((group, out))
@@ -1073,6 +1078,7 @@ impl DockGroup {
         }
         me.provider.atomic(|| {
             self.not_stopped(me)?;
+            me.provider.bump_turn()?;
             let body = self.send_inner(me, id, text)?;
             me.provider.save_message(&self.dock, id, me.id(), self.sent, text, now_ms())?;
             me.provider.queue(&self.dock, id, self.repair, self.epoch(), &body)?;
@@ -1088,6 +1094,7 @@ impl DockGroup {
         }
         me.provider.atomic(|| {
             self.not_stopped(me)?;
+            me.provider.bump_turn()?;
             self.sent += 1;
             let payload = seal_payload(self.sent, self.before, "", "", ids)?;
             let message = self.group.create_message(&me.provider, &me.signer, &payload).map_err(mls)?;

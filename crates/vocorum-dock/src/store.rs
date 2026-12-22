@@ -108,6 +108,11 @@ impl DockProvider {
 
     /// Runs `f` as one transaction: openmls's writes and ours land together or not at all. After an error the
     /// caller loads the group again from the store, because the copy in memory may be ahead of it.
+    #[cfg(test)]
+    pub(crate) fn db(&self) -> &Connection {
+        &self.db
+    }
+
     pub(crate) fn atomic<T, E: From<rusqlite::Error>>(&self, f: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
         self.db.execute_batch("BEGIN IMMEDIATE")?;
         match f() {
@@ -120,6 +125,30 @@ impl DockProvider {
                 Err(e)
             }
         }
+    }
+
+    /// `turn`: one number for the whole store, raised in the same transaction as everything the device then tells
+    /// its own hub (send, submit, ack) and sent with that request, to its own hub only. The hub answers with the
+    /// highest it has seen; above this store's own means the store came back from a copy (6.5, Reviewer 22 Dec).
+    pub fn turn(&self) -> Result<u64, StoreError> {
+        Ok(self.meta("turn")?.map(|b| u64::from_be_bytes(b.try_into().unwrap_or([0; 8]))).unwrap_or(0))
+    }
+
+    pub(crate) fn bump_turn(&self) -> Result<u64, StoreError> {
+        let next = self.turn()? + 1;
+        self.set_meta("turn", &next.to_be_bytes())?;
+        Ok(next)
+    }
+
+    /// Before an ack to the hub: raised and saved on its own, then sent with the ack.
+    pub fn turn_for_ack(&self) -> Result<u64, StoreError> {
+        self.atomic(|| self.bump_turn())
+    }
+
+    /// The hub's `seen` from a mail answer. True: this store is a restored copy; the device stops and joins again as
+    /// a new device with a new key. Only the device judges, never the hub.
+    pub fn restored(&self, seen: u64) -> Result<bool, StoreError> {
+        Ok(seen > self.turn()?)
     }
 
     pub(crate) fn meta(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
