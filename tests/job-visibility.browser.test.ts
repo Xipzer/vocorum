@@ -484,6 +484,8 @@ for (const phone of [undefined, 'browser', 'app'] as const) {
     await open.waitFor()
     const checkNotice = async () => {
       await s.frames()
+      // It glides in: where it comes to rest is what counts.
+      await notice.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
       const n = (await notice.boundingBox())!, strip = (await s.strip.boundingBox())!
       expect(n.y).toBeGreaterThan(0)
       expect(n.y + n.height).toBeLessThanOrEqual(strip.y - (phone ? 10 : 0))
