@@ -555,10 +555,23 @@ function VideoFallback({ url, name }: { url: string; name: string }) {
 
 // --- images
 
+// A covered picture is asked for by its id alone: neither its address nor the reply has its name, and the hub gives
+// only its own small copy so, never the original. An address of another kind stays as it is.
+const NAMED = /^\/attachments\/(\d+)\/[^/?#]+/
+const coveredUrl = (url: string) => { const id = NAMED.exec(url)?.[1]; return id ? `/attachments/${id}` : url }
+const BY_ID = /^\/attachments\/\d+$/
+
+// A covered video is its still, by id: no player and nothing of the film before he asks. Without a still it is dark.
+function CoveredStill({ url }: { url: string }) {
+  const [failed, setFailed] = useFailed()
+  return NAMED.test(url) && !failed ? <img className="covered-still" src={`${coveredUrl(url)}?poster=1`} alt="" draggable={false} decoding="async" onError={() => setFailed(true)} /> : <span className="covered-still" />
+}
+
 // Message images ask the hub for a copy about as wide as they show: an original photo
 // decodes to tens of megabytes. The lightbox still opens the original.
 export function previewUrl(url: string, width: number | null | undefined, shownWidth: number) {
   const want = previewSize(Math.ceil(shownWidth * (window.devicePixelRatio || 1))) ?? 1920
+  if (BY_ID.test(url)) return `${url}?width=${want}`
   if (!url.startsWith('/attachments/') || (width && width <= want)) return url
   return `${url}${url.includes('?') ? '&' : '?'}width=${want}`
 }
@@ -741,8 +754,8 @@ export function InlineVideo({ src, poster, autoPlay, firstFrame, ...props }: Vid
   return <video ref={ref} {...props} />
 }
 
-export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic }: {
-  url: string; width?: number | null; alt: string; style?: CSSProperties; intrinsic?: boolean
+export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, draggable }: {
+  url: string; width?: number | null; alt: string; style?: CSSProperties; intrinsic?: boolean; draggable?: boolean
   onLoad?: React.ReactEventHandler<HTMLImageElement>; onError?: () => void
 }) {
   const ref = useRef<HTMLImageElement>(null)
@@ -773,12 +786,14 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic }
     return () => { resize.disconnect(); unwatch() }
   }, [url, width, intrinsic])
   // Unknown single-image sizes need an intrinsic size before they have a box to observe.
-  return <img ref={ref} src={intrinsic ? previewUrl(url, width, 550) : undefined} alt={alt} style={style} decoding="async" loading={intrinsic ? 'lazy' : undefined} onLoad={onLoad} onError={onError} />
+  return <img ref={ref} src={intrinsic ? previewUrl(url, width, 550) : undefined} alt={alt} style={style} decoding="async" loading={intrinsic ? 'lazy' : undefined} draggable={draggable} onLoad={onLoad} onError={onError} />
 }
 
 function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDraw?: Posted['draw']; item: Viewable; onReveal?: () => void; onOpen: () => void; fit?: { maxW: number; maxH: number }; onWorkspace?: () => void }) {
   const shown = !onReveal
   const [failed, setFailed] = useFailed()
+  // Covered, one the hub has no small copy of is a dark cell: not a failure of what he has not asked for.
+  const [blank, setBlank] = useFailed()
   // A lone image keeps its shape inside Discord's box; known sizes reserve the space.
   let style: CSSProperties | undefined
   if (fit && item.width && item.height) {
@@ -809,7 +824,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
     <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}`} style={style} data-picture={shown && !item.video ? item.url : undefined}>
       <button className="media-open" onClick={onReveal ?? onOpen} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} aria-description={description} {...image.press}>
         {item.tint && shown && !item.video && (!fit || style) && <span className="media-tint" aria-hidden="true" style={{ ...cap, backgroundImage: `url("data:image/webp;base64,${item.tint}")` }} />}
-        {item.video ? <InlineVideo src={item.url} firstFrame muted playsInline preload="metadata" /> : <Thumbnail url={item.url} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />}
+        {item.video ? shown ? <InlineVideo src={item.url} firstFrame muted playsInline preload="metadata" /> : <CoveredStill url={item.url} /> : !shown && blank ? <span className="covered-still" /> : <Thumbnail url={shown ? item.url : coveredUrl(item.url)} draggable={shown ? undefined : false} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => (shown ? setFailed : setBlank)(true)} />}
         {item.video && shown && (
           <span className="media-play">
             <Icon name="play" size={20} />
@@ -1086,7 +1101,7 @@ function VideoPlayer({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoE
   const style: CSSProperties | undefined = a.width && a.height ? { width: Math.round(a.width * Math.min(1, 550 / a.width, 350 / a.height)), aspectRatio: `${a.width} / ${a.height}` } : undefined
   return (
     <div className={`video-attachment${shown ? '' : ' spoiler'}`} style={style}>
-      <InlineVideo src={a.url} firstFrame controls={shown} preload="metadata" playsInline onError={() => setFailed(true)} onLoadedData={() => setFailed(false)} />
+      {shown ? <InlineVideo src={a.url} firstFrame controls preload="metadata" playsInline onError={() => setFailed(true)} onLoadedData={() => setFailed(false)} /> : <CoveredStill url={a.url} />}
       {shown && failed && <VideoFallback url={a.url} name={a.filename} />}
       {shown ? (
         <button className="video-expand icon-button" onClick={expand} aria-label="Open full screen" title="Open in viewer">
