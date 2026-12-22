@@ -9,10 +9,12 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { hubPaths, initHub, loadConfig } from '../src/config.ts'
 import { hubLatency } from '../src/doctor.ts'
 import { setup } from '../src/setup.ts'
+import { outsideStore } from '../src/store.ts'
 import { waitFor } from './helpers.ts'
 
 // How long a hub that runs may take to answer: seconds here, not the half minute a real one gets.
@@ -197,6 +199,52 @@ test('installing again keeps the sign-in of a hub behind a proxy, and gives it n
   expect(kept).toMatchObject({ open: null, listener: null, devices: 'https://hub.example.ts.net' })
   const config = loadConfig(paths)!
   expect([config.localAccess ?? null, config.privateListener ?? null]).toEqual([null, null])
+})
+
+test('installing again keeps a hub that only the app on this computer signs in to; one nobody can enter is opened', async () => {
+  const paths = hubPaths(path.join(root, 'state'))
+  const again = { ...built('process.exit(1)'), again: true }
+  initHub(paths, { port: 47999, privateListener: { address: '127.0.0.1', port: 47998, httpPort: 47997, names: ['localhost'], allowedCidrs: ['127.0.0.1/32'], localApp: true } })
+  const store = outsideStore(paths)
+  await store.migrate()
+  const app = await store.createDevice('desk', null, 'app')
+  expect(await setup(paths, again)).toMatchObject({ open: null, devices: null, listener: { localApp: true } })
+  expect(loadConfig(paths)!.localAccess ?? null).toBe(null)
+  await store.revokeDevice(app.id)
+  store.close()
+  expect((await setup(paths, again)).open).toBe('http://localhost:47999')
+})
+
+test('a setup that stops half-way leaves the database of an older version as it was, and the hub closed', async () => {
+  const paths = hubPaths(path.join(root, 'state'))
+  initHub(paths, { port: 47999, privateListener: { address: '127.0.0.1', port: 47998, httpPort: 47997, names: ['localhost'], allowedCidrs: ['127.0.0.1/32'], localApp: true } })
+  const again = { ...built(''), again: true }
+  const old = () => {
+    const db = new DatabaseSync(paths.hubDb)
+    db.exec("CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, revoked_at INTEGER); INSERT INTO devices VALUES ('1', 'desk', 1, NULL)")
+    db.close()
+  }
+  for (const make of [old, () => fs.writeFileSync(paths.hubDb, 'no database at all')]) {
+    fs.rmSync(paths.hubDb, { force: true })
+    make()
+    const before = fs.readFileSync(paths.hubDb), files = fs.readdirSync(paths.root)
+    // It cannot build here, and stops.
+    await expect(setup(paths, { ...again, repo: path.join(root, 'nothing') })).rejects.toThrow('The build did not finish')
+    expect(fs.readFileSync(paths.hubDb).equals(before)).toBe(true)
+    expect(fs.readdirSync(paths.root)).toEqual(files)
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const { steps } = await setup(paths, { ...again, dryRun: true })
+    said.mockRestore()
+    expect(steps.map((s) => s.detail).join()).not.toContain('open on this computer')
+  }
+})
+
+test.skipIf(!unix)('a hub with no address for a browser: the script says to open the app, and has not failed', () => {
+  version('first', '')
+  expect(install()).toMatchObject({ code: 1, said: expect.stringContaining('Setup did not finish') })
+  fs.appendFileSync(path.join(source, 'bin/vocorum.js'), `console.log('Open the Vocorum app on this computer. It signs in as before.')\n`)
+  git('commit', '-qam', 'app only')
+  expect(install()).toMatchObject({ code: 0, said: expect.stringContaining('Vocorum is running. Open the Vocorum app on this computer.') })
 })
 
 test('setup says at once why the hub did not start', async () => {

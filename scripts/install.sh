@@ -110,7 +110,13 @@ log=$(mktemp)
 "$NODE" bin/vocorum.js setup --open --again 2>&1 | tee "$log"
 # Setup's last lines name the address only when it finished.
 url=$(sed -n 's/^Open \(http[^ ]*\) in a browser.*/\1/p' "$log" | tail -1)
+# Or it is reached by its app alone, and no browser has an address to open.
+app=$(sed -n '/^Open the Vocorum app on this computer\./p' "$log" | tail -1)
 rm -f "$log"
+if [ -z "$url" ] && [ -n "$app" ]; then
+  say "Vocorum is running. $app"
+  exit 0
+fi
 [ -n "$url" ] || fail "Setup did not finish. What it said is above; run it again with: cd $HOME_DIR && $NODE bin/vocorum.js setup --open --again"
 
 if [ "$BROWSER" = yes ]; then

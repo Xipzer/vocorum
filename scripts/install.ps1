@@ -98,6 +98,12 @@ if ($again) {
 & $Node bin\vocorum.js setup --open --again 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable out | Out-Host
 $ErrorActionPreference = 'Stop'
 $url = ($out | Select-String '^Open (http\S+) in a browser' | Select-Object -Last 1).Matches.Groups[1].Value
+# Or it is reached by its app alone, and no browser has an address to open.
+$app = $out | Select-String '^Open the Vocorum app on this computer\.' | Select-Object -Last 1
+if (-not $url -and $app) {
+  Write-Host "`nVocorum is running. $app"
+  return
+}
 if (-not $url) { Fail "Setup did not finish. What it said is above; run it again with: cd $HomeDir; & '$Node' bin\vocorum.js setup --open --again" }
 
 if (-not $NoBrowser) { Start-Process $url }

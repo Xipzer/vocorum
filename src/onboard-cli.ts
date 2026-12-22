@@ -383,6 +383,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       }
       if (result.open) console.log(`\nOpen ${result.open} in a browser on this computer. No code or passkey is needed.${result.pairing ? '' : '\nTo add your phone or another computer later: vocorum setup'}`)
       else if (flags['again'] === true && result.devices) console.log(`\nOpen ${result.devices} in a browser on a paired device. This computer signs in too, as before.`)
+      // Only the app here is paired: there is no address a browser could sign in at.
+      else if (flags['again'] === true) return console.log('\nOpen the Vocorum app on this computer. It signs in as before.\nTo add your phone or another computer later: vocorum setup')
       if (links && result.pairing) await printPairing(links, result.pairing.code, result.pairing.ttlMinutes)
       if (result.listener?.localApp) console.log('\nFor the Vocorum app on this computer: vocorum pair <a name for it> --app --here')
     })

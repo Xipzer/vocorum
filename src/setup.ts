@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { ask } from './ask.ts'
 import { execFile } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { deviceListener, HUB_NODE_FLAGS, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
@@ -252,10 +253,29 @@ function launchdPlist(paths: HubPaths, repo: string) {
 `
 }
 
+// Whether a device signs in to this hub; this computer's browsers, let in by open access, are none. Only
+// read: the hub may run on this database, which stays at its version until setup has done its work. One
+// that cannot tell (from an older version, damaged) counts as yes: the hub then stays closed.
+function devicePaired(paths: HubPaths): boolean {
+  if (!fs.existsSync(paths.hubDb)) return false
+  let db: DatabaseSync | undefined
+  try {
+    db = new DatabaseSync(paths.hubDb, { readOnly: true })
+    return db.prepare('SELECT 1 FROM devices WHERE revoked_at IS NULL AND local = 0 LIMIT 1').get() !== undefined
+  } catch {
+    return true
+  } finally {
+    db?.close()
+  }
+}
+
 export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ steps: Step[]; checks: Check[]; network: Network; listener: PrivateListenerConfig | null; pairing: { code: string; ttlMinutes: number } | null; open: string | null; devices: string | null }> {
+  // It would build in the folder the update is switching, and restart the hub under it.
+  if (!asked.dryRun && (await import('./updates.ts')).updating(paths)) throw new Error('An update is being installed on this hub right now. Try again in a few minutes.')
   const set = loadConfig(paths)
-  // Its devices come in over the listener, or at the address of a proxy in front of the hub.
-  const stays = Boolean(asked.again && set && set.localAccess !== 'open' && (deviceListener(set) || set.publicUrl))
+  // Its devices come in over the listener, or at the address of a proxy in front of the hub; or only the
+  // Vocorum app on this computer is paired. With none of them nobody could get in: that one is opened.
+  const stays = Boolean(asked.again && set && set.localAccess !== 'open' && (deviceListener(set) || set.publicUrl || devicePaired(paths)))
   const options: SetupOptions = stays ? { ...asked, open: false } : asked
   const steps: Step[] = []
   const log = (s: Step) => {
@@ -266,8 +286,6 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   }
 
   // 1. preflight
-  // It would build in the folder the update is switching, and restart the hub under it.
-  if (!options.dryRun && (await import('./updates.ts')).updating(paths)) throw new Error('An update is being installed on this hub right now. Try again in a few minutes.')
   if (!nodeSupported()) throw new Error(`Vocorum needs Node.js ${NODE_MIN} or newer (this is ${process.versions.node}).`)
   // A fresh clone: setup builds it, so the first command is the only one.
   const unbuilt = !fs.existsSync(path.join(options.repo, 'dist/hub.mjs')) || !fs.existsSync(path.join(options.repo, 'web/dist/index.html'))
