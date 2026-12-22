@@ -21,26 +21,41 @@ export function writeWhole(file: string, data: string | Uint8Array, { made = fal
       fs.closeSync(fd)
     }
     fs.renameSync(temp, file)
-    if (!swept.has(file)) sweep(file)
   } catch (error) {
     fs.rmSync(temp, { force: true })
     throw error
   }
+  // The file is saved: what cannot be tidied beside it is no failure of the write.
+  if (!swept.has(file)) try { sweep(file) } catch {}
   if (!made) flushNames(path.dirname(file))
 }
 
 // What a computer that stopped in the middle of a write left beside the file, once per file: under the name of a process
-// that is no more, or under the one name all of them had before. It can hold what the file held, a key too.
+// that is no more, or under the one name all of them had before. It can hold what the file held, a key too. A young one stays
+// for a later write: an updater of an earlier version may be writing under the old name at this moment.
 const swept = new Set<string>()
 function sweep(file: string) {
   swept.add(file)
-  const name = path.basename(file)
-  for (const left of fs.readdirSync(path.dirname(file))) {
-    if (!left.startsWith(`${name}.`) || !left.endsWith('.tmp')) continue
-    const pid = left.slice(name.length + 1, -4)
-    if (left !== `${name}.tmp` && (!/^\d+$/.test(pid) || alive(Number(pid)))) continue
-    fs.rmSync(path.join(path.dirname(file), left), { force: true })
+  for (const { at, pid } of halves(file)) {
+    if (pid !== null && alive(pid)) continue
+    const since = fs.statSync(at, { throwIfNoEntry: false })?.mtimeMs
+    if (since === undefined) continue
+    if (Date.now() - since > 60_000) fs.rmSync(at, { force: true })
+    else swept.delete(file)
   }
+}
+// The half-written files beside it: each with the process whose name it has, null under the old name for all.
+function halves(file: string): Array<{ at: string; pid: number | null }> {
+  const dir = path.dirname(file), name = path.basename(file)
+  return fs.readdirSync(dir).flatMap((left) => {
+    const pid = left.startsWith(`${name}.`) ? /^(?:(\d+)\.)?tmp$/.exec(left.slice(name.length + 1)) : null
+    return pid ? [{ at: path.join(dir, left), pid: pid[1] ? Number(pid[1]) : null }] : []
+  })
+}
+/** The file goes, and first what a write of it left half done, whoever's. Only for a file nobody else writes now. */
+export function removeWhole(file: string) {
+  for (const { at } of halves(file)) fs.rmSync(at, { force: true })
+  fs.rmSync(file, { force: true })
 }
 function alive(pid: number) {
   try {

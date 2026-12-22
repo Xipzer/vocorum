@@ -77,6 +77,8 @@ test('two programs that write the same file at once never break each other, and 
   const gone = spawn(process.execPath, ['-e', '0'])
   await new Promise((resolve) => gone.once('exit', resolve))
   for (const left of ['update.json.tmp', `update.json.${gone.pid}.tmp`, 'update.json.notes.tmp']) fs.writeFileSync(path.join(dir, left), 'half')
+  const old = new Date(Date.now() - 120_000)
+  for (const left of fs.readdirSync(dir)) fs.utimesSync(path.join(dir, left), old, old)
   const script = `const { writeWhole } = await import(${JSON.stringify(path.resolve('src/whole-file.ts'))})
     const [file, word] = process.argv.slice(-2)
     for (const end = Date.now() + 1500; Date.now() < end;) writeWhole(file, JSON.stringify({ word, long: word.repeat(5000) }), { made: true })`
@@ -91,6 +93,30 @@ test('two programs that write the same file at once never break each other, and 
   expect(long).toBe(word.repeat(5000))
   expect(fs.readdirSync(dir).sort()).toEqual(['update.json', 'update.json.notes.tmp'])
 }, 30_000)
+
+test('a write of an earlier version that is still going on is left alone, and what cannot be tidied fails no write', () => {
+  const dir = path.join(root, 'earlier')
+  const file = path.join(dir, 'update.json')
+  fs.mkdirSync(dir)
+  // The updater that installs this version still writes under the one name, while the new hub writes its first state.
+  fs.writeFileSync(`${file}.tmp`, 'from the updater')
+  writeWhole(file, 'from the hub')
+  fs.renameSync(`${file}.tmp`, file)
+  expect(fs.readFileSync(file, 'utf8')).toBe('from the updater')
+  // A young one that nobody finishes goes at a later write.
+  fs.writeFileSync(`${file}.tmp`, 'half')
+  writeWhole(file, 'second')
+  expect(fs.existsSync(`${file}.tmp`)).toBe(true)
+  fs.utimesSync(`${file}.tmp`, 0, 0)
+  writeWhole(file, 'third')
+  expect(fs.existsSync(`${file}.tmp`)).toBe(false)
+
+  const key = path.join(dir, 'key')
+  vi.spyOn(fs, 'readdirSync').mockImplementation(() => { throw new Error('EACCES') })
+  expect(() => writeWhole(key, 'secret')).not.toThrow()
+  vi.restoreAllMocks()
+  expect(fs.readFileSync(key, 'utf8')).toBe('secret')
+})
 
 test('an empty key protects nothing: it is refused, and setup makes a new one', () => {
   initHub(paths)

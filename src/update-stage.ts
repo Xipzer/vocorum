@@ -16,6 +16,7 @@ import { hubAnswers, PARTIAL, snapshot, wholeDatabase } from './backup.ts'
 import { folderOwner, stillRuns, thisProcess } from './folder-owner.ts'
 import { holdRestorer, outsideWriters, portOpened, readWord, recordSeen, seenSwitch, writeDurably } from './switch-fence.ts'
 import { hubPaths, type HubPaths } from './config.ts'
+import { removeWhole } from './whole-file.ts'
 
 const DATABASES = ['hub.db', 'twin.db']
 
@@ -478,6 +479,6 @@ function undo(paths: HubPaths, stamp: string) {
 function undoClaimed(paths: HubPaths, claimed: Restore): string {
   if (typeof claimed.swap === 'string') undo(paths, claimed.swap)
   for (const name of DATABASES) fs.rmSync(path.join(paths.root, `${name}.restoring`), { force: true })
-  for (const file of [`${claimedMarker(paths)}.tmp`, claimedMarker(paths)]) fs.rmSync(file, { force: true })
+  removeWhole(claimedMarker(paths))
   return `databases not put back from ${String(claimed.from)}: a start that was putting them back stopped half-way, and what it had moved is back in place`
 }
