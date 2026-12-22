@@ -266,7 +266,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     if (filling) return
     const saved = fillPosition.current, el = scroller.current
     fillPosition.current = null
-    if (!saved || !el?.contains(saved.node)) return
+    // Asked now, not as the pane was found full: the chat is put at the message he read last in between.
+    if (!saved || follow.state !== 'free' || !el?.contains(saved.node)) return
     const delta = saved.node.getBoundingClientRect().top - saved.top
     if (delta) {
       follow.scroll(el, el.scrollTop + delta)
@@ -283,7 +284,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     // Drop the top placeholder now, while still following the saved tail. If
     // we wait for a gap to open below it, removing it moves the reader too.
     if (tall >= el.clientHeight * (1 + FILL_MARGIN) || state === 'error' || !entry.hasMore || !entry.list.length || filled.current >= FILL_PAGES) {
-      const node = follow.state === 'free' && entry.hasMore && el.querySelector<HTMLElement>('[id^="m-"]')
+      const node = entry.hasMore && el.querySelector<HTMLElement>('[id^="m-"]')
       if (node) fillPosition.current = { node, top: node.getBoundingClientRect().top }
       return setFilling(false)
     }

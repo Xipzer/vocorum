@@ -97,6 +97,28 @@ for (const size of Object.keys(SIZES) as Size[]) {
     } finally { await p.context().close() }
   }, 180_000)
 
+  test.skipIf(!behaviour)(`${size}: a thread not seen since the start opens at the message he read last, in every frame`, async () => {
+    const th = await f.demo.kimaki.threads.create({ name: `Not seen yet ${++n}` })
+    const last = (await post(th, 'Before', 20)).at(-1)!
+    await f.hub.store.markRead(f.owner, [[th.id, last]])
+    const newest = (await post(th, 'Away', 40)).at(-1)!
+    const p = await SIZES[size]()
+    try {
+      await f.go(p, `#/c/${elsewhere.id}`)
+      await pane(p).locator(`#m-${away}`).waitFor()
+      await film(p, last, newest)
+      await go(p, th.id)
+      await pane(p).locator(`#m-${last}`).waitFor()
+      await expect.poll(() => view(p, last, newest)).toMatchObject({ off: 0, line: true, newest: false })
+      // Older messages come in above him.
+      await p.waitForTimeout(1500)
+      expect(await view(p, last, newest)).toMatchObject({ off: 0, line: true, newest: false })
+      const seen = (await filmed(p)).slice((await filmed(p)).findIndex((x) => x.last !== null))
+      expect(new Set(seen.map((x) => x.last)).size, 'he stands still from the first frame').toBe(1)
+      expect(await read(th.id)).toBe(last)
+    } finally { await p.context().close() }
+  }, 60_000)
+
   test.skipIf(!behaviour)(`${size}: what is new and fits the view leaves him at the newest, read`, async () => {
     const { th, p, last } = await left(size, 40)
     try {
