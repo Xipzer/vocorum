@@ -136,7 +136,7 @@ test.skipIf(!behaviour)('a file the hub refuses holds only its own message: what
     const note = row(p, 'Two files').getByRole('alert')
     await note.waitFor()
     expect(await note.locator('.error-note-text').innerText()).toBe('bad.txt was not uploaded.')
-    expect(await note.getByRole('button').allInnerTexts()).toEqual(['Retry', 'Cancel'])
+    expect((await note.getByRole('button').allInnerTexts()).map((t) => t.trim())).toEqual(['Retry', 'Cancel'])
     await expect.poll(s.hub).toEqual([['Follow-up']])
     s.gate.refuse = () => false
     await note.getByRole('button', { name: 'Retry' }).click()
