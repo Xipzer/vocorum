@@ -237,6 +237,7 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
       `This code: delete ${repo} when you no longer need it.`,
       // The install script's own Node.js (scripts/install.sh, install.ps1), when this hub runs on it.
       ...(/[\\/]\.?vocorum-node[\\/]/.test(process.execPath) ? [`Node.js from the install script: delete ${path.dirname(process.execPath).replace(/[\\/]bin$/, '')} too.`] : []),
+      ...(WINDOWS && fs.existsSync(path.join(process.env['LOCALAPPDATA'] ?? '', 'vocorum-git')) ? [`Git from the install script: delete ${path.join(process.env['LOCALAPPDATA']!, 'vocorum-git')} and its entry in your PATH, unless you use it for other things.`] : []),
       'Kimaki on Discord keeps its own data in ~/.kimaki; it is not part of the hub.',
     ],
   }

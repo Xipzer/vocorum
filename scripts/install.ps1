@@ -4,7 +4,8 @@
 #
 # It gets Node.js into %LOCALAPPDATA%\vocorum-node if this computer has no recent one (the
 # official build, checked against nodejs.org's checksums), installs git with winget if it is
-# missing, clones Vocorum into %USERPROFILE%\vocorum (or updates a clone already there) and
+# missing (or, where winget is missing or cannot, gets Git's own portable build into
+# %LOCALAPPDATA%\vocorum-git and adds it to your PATH), clones Vocorum into %USERPROFILE%\vocorum (or updates a clone already there) and
 # runs `vocorum setup --open`: the app opens on this computer with no certificate, code or
 # passkey, and no other device can connect yet. Run it again any time.
 #
@@ -19,9 +20,17 @@ $HomeDir = if ($env:VOCORUM_HOME) { $env:VOCORUM_HOME } else { Join-Path $env:US
 $HomeDir = $HomeDir.TrimEnd('\', '/')
 $Repo = if ($env:VOCORUM_REPO) { $env:VOCORUM_REPO } else { 'https://github.com/Xipzer/vocorum' }
 $NodeDir = Join-Path $env:LOCALAPPDATA 'vocorum-node'
+$GitDir = Join-Path $env:LOCALAPPDATA 'vocorum-git'
 
 # Every failure says why and its one fix; every step by hand is in Advanced setup (docs/install.md).
-function Fail($text) { Write-Host "`n$text`nEvery step by hand: https://github.com/Xipzer/vocorum/blob/main/docs/install.md" -ForegroundColor Red; exit 1 }
+function Fail($text) { if ($lock) { $lock.Dispose() }; Write-Host "`n$text`nEvery step by hand: https://github.com/Xipzer/vocorum/blob/main/docs/install.md" -ForegroundColor Red; exit 1 }
+
+# One install at a time: two would delete each other's download and start the hub twice. Windows gives
+# the lock back by itself when the process that has it is gone.
+$lock = New-Object Threading.Mutex($false, ('Local\vocorum-install-' + ($HomeDir.ToLower() -replace '[\\/:]', '_')))
+try { $mine = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $mine = $true }
+if (-not $mine) { Fail 'Vocorum is already being installed there, in another window. Wait until it is done, then open the address it names.' }
+trap { $lock.Dispose(); break }
 
 # Node 22.16 or newer, from the PATH or from an earlier run of this script.
 function NodeOk($exe) {
@@ -56,12 +65,43 @@ if (-not $Node) {
 # Package scripts start npx and node by name: this Node goes first on the PATH for them.
 $env:PATH = "$(Split-Path $Node);$env:PATH"
 
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-  if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Fail 'git is needed. Install Git for Windows from https://git-scm.com/download/win, then run this again.' }
+function GitHere { [bool](Get-Command git -ErrorAction SilentlyContinue) }
+if (-not (GitHere) -and (Test-Path "$GitDir\cmd\git.exe")) { $env:PATH = "$GitDir\cmd;$env:PATH" }
+if (-not (GitHere) -and (Get-Command winget -ErrorAction SilentlyContinue)) {
   Write-Host "`nInstalling git (Git for Windows) with winget."
-  winget install --id Git.Git -e --source winget --accept-package-agreements --accept-source-agreements --silent
-  $env:PATH = "$env:ProgramFiles\Git\cmd;$env:PATH"
-  if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Fail 'git did not install. Install Git for Windows from https://git-scm.com/download/win, then run this again.' }
+  try { winget install --id Git.Git -e --source winget --accept-package-agreements --accept-source-agreements --silent } catch { Write-Host "$_" }
+  $env:PATH = "$env:PATH;$env:ProgramFiles\Git\cmd;$env:LOCALAPPDATA\Programs\Git\cmd"
+}
+if (-not (GitHere)) {
+  # No winget (Windows Server, an older Windows 10, Windows Sandbox), or it could not.
+  Write-Host "`nGetting Git for Windows. It goes in $GitDir and is added to your PATH; nothing else is changed."
+  $byHand = 'Install Git for Windows from https://git-scm.com/download/win, then run this again.'
+  $kind = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { '64-bit' }
+  $asset = $null
+  try { $asset = (Invoke-RestMethod https://api.github.com/repos/git-for-windows/git/releases/latest).assets | Where-Object { $_.name -match "^PortableGit-[\d.]+-$kind\.7z\.exe$" } | Select-Object -First 1 } catch { Write-Host "$_" }
+  if (-not $asset -or "$($asset.digest)" -notmatch '^sha256:[0-9a-f]{64}$') { Fail "git is needed, and its download could not be found. $byHand" }
+  $file = Join-Path ([IO.Path]::GetTempPath()) ("vocorum-" + [guid]::NewGuid() + '.exe')
+  try { Invoke-WebRequest $asset.browser_download_url -OutFile $file } catch { Remove-Item -Force $file -ErrorAction SilentlyContinue; Fail "git is needed, and its download was cut off. Check the internet connection, then run this again." }
+  if ("sha256:$((Get-FileHash $file -Algorithm SHA256).Hash.ToLower())" -ne $asset.digest) { Remove-Item -Force $file; Fail 'The Git download did not match its checksum. It was not installed.' }
+  # Beside it first, as the clone below: one that was cut off never looks like a finished one.
+  foreach ($old in "$GitDir.part", $GitDir) { if (Test-Path $old) { Remove-Item -Recurse -Force $old } }
+  Start-Process $file "-y -o`"$GitDir.part`"" -Wait
+  Remove-Item -Force $file
+  if (-not (Test-Path "$GitDir.part\cmd\git.exe")) { Fail "git could not be unpacked. $byHand" }
+  Move-Item "$GitDir.part" $GitDir
+  $env:PATH = "$GitDir\cmd;$env:PATH"
+  if (-not (GitHere)) { Fail "git did not install. $byHand" }
+}
+# The hub and its agent run from the task, which has only the PATH kept for this user: they find this Git there.
+if ((Get-Command git).Source -eq "$GitDir\cmd\git.exe") {
+  $key = Get-Item HKCU:\Environment
+  # As it is written there: read the plain way, every %NAME% in it would be replaced for good.
+  $kept = "$($key.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))"
+  if (($kept -split ';') -notcontains "$GitDir\cmd") {
+    Set-ItemProperty HKCU:\Environment Path ((@($kept.TrimEnd(';'), "$GitDir\cmd") | Where-Object { $_ }) -join ';') -Type ExpandString
+    # Any change made this way tells the programs that run to read it again.
+    [Environment]::SetEnvironmentVariable('VOCORUM_PATH_CHANGED', $null, 'User')
+  }
 }
 
 $again = $false
@@ -102,9 +142,11 @@ $url = ($out | Select-String '^Open (http\S+) in a browser' | Select-Object -Las
 $app = $out | Select-String '^Open the Vocorum app on this computer\.' | Select-Object -Last 1
 if (-not $url -and $app) {
   Write-Host "`nVocorum is running. $app"
+  $lock.Dispose()
   return
 }
 if (-not $url) { Fail "Setup did not finish. What it said is above; run it again with: cd $HomeDir; & '$Node' bin\vocorum.js setup --open --again" }
 
 if (-not $NoBrowser) { Start-Process $url }
 Write-Host "`nVocorum is running at $url`nIts welcome page has the next steps. To add your phone or another computer: vocorum setup"
+$lock.Dispose()

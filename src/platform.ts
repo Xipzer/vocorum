@@ -23,9 +23,9 @@ export function nodeSupported(version = process.versions.node) {
 }
 
 // Where these tools live when they are not on PATH: macOS ships Tailscale inside its app,
-// and on Windows openssl usually comes with Git.
+// and on Windows openssl usually comes with Git (its own installer's, or the one scripts/install.ps1 fetched).
 const KNOWN: Record<string, string[]> = {
-  openssl: WINDOWS ? ['C:\\Program Files\\Git\\usr\\bin\\openssl.exe', 'C:\\Program Files\\Git\\mingw64\\bin\\openssl.exe', 'C:\\Program Files\\OpenSSL-Win64\\bin\\openssl.exe'] : [],
+  openssl: WINDOWS ? [`${process.env['LOCALAPPDATA']}\\vocorum-git\\usr\\bin\\openssl.exe`, 'C:\\Program Files\\Git\\usr\\bin\\openssl.exe', 'C:\\Program Files\\Git\\mingw64\\bin\\openssl.exe', 'C:\\Program Files\\OpenSSL-Win64\\bin\\openssl.exe'] : [],
   tailscale: process.platform === 'darwin' ? ['/Applications/Tailscale.app/Contents/MacOS/Tailscale'] : WINDOWS ? ['C:\\Program Files\\Tailscale\\tailscale.exe'] : [],
 }
 
