@@ -477,7 +477,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     const el = box.current
     if (!el) return
     return drawerPull(el, target => {
-      if (target.closest('video, audio, [contenteditable]')) return null
+      if (target.closest('video, .audio-rail, [contenteditable]')) return null
       const header = target.closest('.wsp-grab-area')
       const visible = el.getBoundingClientRect().height
       const spring = el.getAnimations().find(a => a === returning.current)

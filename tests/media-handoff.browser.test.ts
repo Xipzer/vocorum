@@ -686,7 +686,7 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
         await button.tap()
         await p.waitForFunction(s => s.calls === 1, state)
         await edit({ attachments: files(92) })
-        await row.locator('audio[src*="/93/"]').waitFor()
+        await row.locator('audio[src*="/93/"]').waitFor({ state: 'attached' })
         await button.tap()
         await p.waitForFunction(s => s.shares.length, state)
         await state.evaluate(s => s.release())

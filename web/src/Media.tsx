@@ -17,6 +17,7 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { isSpoiler } from './spoiler-file.ts'
 import { clock, leave, shortDate } from './text.ts'
 import { native } from './native.ts'
+import { AudioPlayer } from './AudioPlayer.tsx'
 import { copyPicture, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { originalProblem } from './media-export.tsx'
 import { isMobile, isPhone, useReducedMotion, useTablet } from './viewport.ts'
@@ -956,7 +957,7 @@ function AudioAttachment({ a }: { a: Attachment }) {
   return (
     <div className="file-box audio">
       <FileRow a={a} kind="audio" />
-      <audio src={a.url} controls preload="none" />
+      <AudioPlayer url={a.url} name={a.filename} />
     </div>
   )
 }

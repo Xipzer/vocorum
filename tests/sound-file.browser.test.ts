@@ -1,0 +1,111 @@
+// A sound file has the app's own player (AudioPlayer.tsx), in its message and in the Workspace: a press and the
+// arrow keys on its line, the voice note's speeds, one sound at a time, and a word with Download for what cannot play.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { AttachmentBuilder } from 'discord.js'
+import type { Page } from 'playwright-core'
+import { startFold, type Fold } from './fold-kit.ts'
+
+const webkit = process.env['FOLD_ENGINE'] === 'webkit'
+let f: Fold, first = '', second = '', broken = ''
+
+// A quiet tone of `seconds`, 8000 samples a second.
+function tone(seconds: number) {
+  const n = seconds * 8000, b = Buffer.alloc(44 + n * 2)
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22)
+  b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40)
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin(i / 8) * 900), 44 + i * 2)
+  return b
+}
+const send = async (content: string, name: string, data: Buffer) => (await f.demo.website.send({ content, files: [new AttachmentBuilder(data, { name })] })).id
+beforeAll(async () => {
+  f = await startFold()
+  first = await send('The intro.', 'intro.wav', tone(60))
+  second = await send('The outro.', 'outro.wav', tone(83))
+  broken = await send('This one is cut off.', 'cut.wav', Buffer.from('not a sound'))
+}, 90_000)
+afterAll(async () => { await f?.stop() })
+
+const player = (p: Page, id: string) => p.locator(`#m-${id} .audio-player`)
+const sound = (p: Page, id: string) => player(p, id).locator('audio').evaluate((a: HTMLAudioElement) => ({ at: Math.round(a.currentTime), paused: a.paused, rate: a.playbackRate, muted: a.muted }))
+
+// This machine's WebKit cannot open a sound: its page is asked for the look and the refusal only.
+test.skipIf(webkit)('played, moved along by a press and by keys, faster, quiet, and only one at a time', async () => {
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  const one = player(p, first), two = player(p, second), line = one.getByRole('slider', { name: 'Position' })
+  await expect.poll(() => one.locator('.voice-time').innerText()).toBe('1:00')
+  await expect.poll(() => two.locator('.voice-time').innerText()).toBe('1:23')
+  await one.getByRole('button', { name: 'Play', exact: true }).click()
+  await one.getByRole('button', { name: 'Pause' }).waitFor()
+  const r = (await line.boundingBox())!
+  await line.click({ position: { x: r.width / 2, y: r.height / 2 } })
+  await expect.poll(async () => (await sound(p, first)).at).toBeGreaterThanOrEqual(30)
+  expect((await sound(p, first)).paused).toBe(false)
+  // The line is filled as far as it has played.
+  await expect.poll(() => line.locator('i').evaluate((i) => i.getBoundingClientRect().width / i.parentElement!.getBoundingClientRect().width)).toBeGreaterThan(0.49)
+  await one.getByRole('button', { name: 'Playback speed' }).click()
+  await one.getByRole('button', { name: 'Mute' }).click()
+  expect(await sound(p, first)).toMatchObject({ rate: 1.5, muted: true })
+  // The keys: Space stops it, Home, the arrows, End.
+  await line.focus()
+  await p.keyboard.press(' ')
+  await expect.poll(async () => (await sound(p, first)).paused).toBe(true)
+  await p.keyboard.press('Home')
+  await p.keyboard.press('ArrowRight')
+  await p.keyboard.press('ArrowRight')
+  await p.keyboard.press('ArrowLeft')
+  expect((await sound(p, first)).at).toBe(5)
+  expect(await line.getAttribute('aria-valuetext')).toBe('0:05 of 1:00')
+  await p.keyboard.press(' ')
+  await expect.poll(async () => (await sound(p, first)).paused).toBe(false)
+  // Another one started: the first stops where it is.
+  await two.getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(async () => [(await sound(p, first)).paused, (await sound(p, second)).paused]).toEqual([true, false])
+  await one.getByRole('button', { name: 'Play', exact: true }).waitFor()
+  // At its end it stands at the start again.
+  await two.getByRole('slider').focus()
+  await p.keyboard.press('End')
+  await two.getByRole('button', { name: 'Play', exact: true }).waitFor()
+  await expect.poll(() => two.locator('.voice-time').innerText()).toBe('1:23')
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(webkit)('the Workspace has the same player, and keeps the place', async () => {
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'light' })
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await p.locator(`#m-${first} .file-link`).click()
+  const there = p.locator('.look-audio .audio-player')
+  await expect.poll(() => there.locator('.voice-time').innerText()).toBe('1:00')
+  await there.getByRole('slider').focus()
+  for (let i = 0; i < 4; i++) await p.keyboard.press('ArrowRight')
+  await expect.poll(() => there.locator('.voice-time').innerText()).toBe('0:40')
+  if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/sound-1440.png` })
+  await p.locator(`#m-${second} .file-link`).click()
+  await expect.poll(() => there.locator('.voice-time').innerText()).toBe('1:23')
+  await p.locator(`#m-${first} .file-link`).click()
+  await expect.poll(() => there.locator('.voice-time').innerText()).toBe('0:40')
+  await p.context().close()
+}, 60_000)
+
+test('a phone: its parts fit the message, and a file that cannot play says so, with Download', async () => {
+  const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { ios: true, touch: true })
+  if (webkit) await p.addInitScript(() => {
+    // No sound is opened: the broken one says it cannot be, the others wait.
+    Object.defineProperty(HTMLMediaElement.prototype, 'src', { set(this: HTMLElement, v: string) { if (v.includes('cut')) setTimeout(() => this.dispatchEvent(new Event('error')), 100) } })
+    const set = Element.prototype.setAttribute
+    Element.prototype.setAttribute = function (k, v) { if (k === 'src' && this instanceof HTMLMediaElement) this.src = v; else set.call(this, k, v) }
+  })
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  const word = p.locator(`#m-${broken} .voice-unavailable`)
+  await word.waitFor()
+  expect(await word.innerText()).toBe('Could not play this file here. Download')
+  expect(await word.getByRole('link', { name: 'Download' }).getAttribute('download')).toBe('cut.wav')
+  const [box, line, ends] = await player(p, second).evaluate((el) => {
+    const w = (e: Element) => e.getBoundingClientRect()
+    return [w(el.closest('.file-box')!).right, w(el.querySelector('.audio-rail')!).width, w(el.querySelector('.voice-volume')!).right]
+  })
+  expect(line).toBeGreaterThan(80)
+  expect(ends).toBeLessThanOrEqual(box!)
+  if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/sound-390-${webkit ? 'webkit' : 'chromium'}.png` })
+  await p.context().close()
+}, 60_000)

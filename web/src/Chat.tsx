@@ -91,7 +91,7 @@ import { noAgentYet, NobodyAnswers, nobodyAnswers } from './ConnectComputer.tsx'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
 import { goTo, layerOpen, useLayerOpen } from './layers.ts'
 import { travellingList } from './scroll-anchor.ts'
-import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, phoneBars, PITCH, voiceClock, waveBars, waveformBytes } from './waveform.ts'
+import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, phoneBars, PITCH, SPEEDS, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { EditBox } from './EditBox.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
@@ -124,7 +124,6 @@ const NO_IDS: ReadonlySet<string> = new Set()
 // The interactions whose reply opens its own picker: a command run by a control standing in for it.
 type ReplyPicker = { opens: (interactionId: string) => boolean; opened: (interactionId: string) => void }
 const ReplyPickerContext = createContext<ReplyPicker>({ opens: () => false, opened: () => {} })
-const SPEEDS = [1, 1.5, 2]
 // The pill's full width, as .voice-message's (07-buttons-containers.css).
 const PILL_WIDTH = 421
 
@@ -1299,7 +1298,7 @@ const MessageItem = memo(function MessageItem({
   }, actionSignal)
   // A picture's own menu (image-menu.tsx), and anything drawn outside the row (the viewer), are not the row's.
   const press = { ...held, onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
-    if (!e.currentTarget.contains(e.target as Node) || (e.target as Element).closest?.('[data-media-menu], video[controls], audio[controls]')) return
+    if (!e.currentTarget.contains(e.target as Node) || (e.target as Element).closest?.('[data-media-menu], video[controls]')) return
     // Only offer the selection when the click landed on it. Snapshot the
     // text before moving focus to the menu can clear the highlighted range.
     const selection = isDesktop() && window.getSelection()

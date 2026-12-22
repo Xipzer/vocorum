@@ -760,7 +760,7 @@ const LIGHT_MS = 230
 // A press `within` a row (HoldRow) is held anywhere on it, its buttons and links included, but not
 // in what keeps a finger for itself: a field, a player, a drag handle, or a press of its own.
 // `[data-own-touch]`: controls on a held row that a tap works and a hold does not (HoldRow's quick buttons).
-const OWN_TOUCH = 'input, textarea, select, video[controls], audio[controls], [contenteditable="true"], [data-swipe="off"], [data-drag-handle], [draggable="true"], [data-own-touch]'
+const OWN_TOUCH = 'input, textarea, select, video[controls], [contenteditable="true"], [data-swipe="off"], [data-drag-handle], [draggable="true"], [data-own-touch]'
 
 /** A right click on a name opens its menu, not the message's under it. */
 export const nameMenu = (open: ((at: { x: number; y: number }, el: Element) => void) | undefined) => (e: React.MouseEvent<HTMLElement>) => {
@@ -799,7 +799,7 @@ export function usePress(onPress: (at: { x: number; y: number }) => void, lifeti
         const own = target.closest(`${OWN_TOUCH}, [data-press]`)
         if (own && own !== e.currentTarget && e.currentTarget.contains(own)) return
       } else {
-        const inner = target.closest('button, a, input, textarea, select, video[controls], audio[controls], [contenteditable="true"]')
+        const inner = target.closest('button, a, input, textarea, select, video[controls], [contenteditable="true"]')
         if (inner && inner !== e.currentTarget) return
       }
       // A second finger on the same thing: a pinch, which the arbiter ends the wait for as well.

@@ -230,13 +230,13 @@ for (const theme of ['vocorum', 'dark']) {
   })
 
   // A plain audio file retires with its row or with another account; an access check keeps it.
-  for (const how of ['file', 'viewer', 'access']) check(`native audio control ${how === 'access' ? 'stays through' : 'retires on'} ${how}: ${theme}`, async () => {
+  for (const how of ['file', 'viewer', 'access']) check(`an audio file's player ${how === 'access' ? 'stays through' : 'retires on'} ${how}: ${theme}`, async () => {
     await open(theme)
     await change('audio')
-    const control = p.locator('#slot0 audio[controls]')
+    const control = p.locator('#slot0 .audio-player audio')
     await control.evaluate((el: HTMLAudioElement) => { el.load(); Reflect.set(window, 'original', el) })
     await p.waitForFunction(() => document.querySelector<HTMLAudioElement>('#slot0 audio')!.readyState >= 2)
-    await control.focus()
+    await p.locator('#slot0 .audio-rail').focus()
     await p.keyboard.press('ArrowRight')
     await frame()
     const before = await state()

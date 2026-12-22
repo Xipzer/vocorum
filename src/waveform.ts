@@ -95,3 +95,6 @@ export function voiceClock(secs: number) {
   const s = Math.max(0, Math.ceil(secs - 1e-6))
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
+
+/** How fast a voice note or a sound file can play, by the key on its player. */
+export const SPEEDS = [1, 1.5, 2]

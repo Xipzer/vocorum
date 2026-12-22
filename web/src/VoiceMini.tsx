@@ -21,10 +21,20 @@ export function playingNote(audio: HTMLAudioElement, channelId: string, messageI
   if (audio.paused || !audio.isConnected) return
   if (store.data.pendingAccess) { audio.pause(); return }
   if (active && active.audio !== audio) active.audio.pause()
+  if (file !== audio) file?.pause()
   // A press on the previous player must not finish on its successor. Pause and
   // resume of this same player retain the controls and their keyboard focus.
   const owner = active?.audio === audio ? active.owner : ++nextOwner
   publish({ owner, audio, channelId, messageId, sender, paused: false, account: store.viewerGuard() })
+}
+
+// One sound at a time: a sound file has its own player where it stands and no place in the dock.
+let file: HTMLAudioElement | null = null
+export function playingFile(audio: HTMLAudioElement) {
+  if (active) active.audio.pause()
+  if (file !== audio) file?.pause()
+  file = audio
+  audio.addEventListener('pause', () => { if (file === audio) file = null }, { once: true })
 }
 
 export function pausedNote(audio: HTMLAudioElement) {
