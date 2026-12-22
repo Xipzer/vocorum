@@ -87,13 +87,3 @@
   gap: 4px;
   margin-top: 6px;
 }
-/* Reduced motion: no transitions or animations anywhere, including hard-coded ones. */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0s !important;
-    animation-duration: 0s !important;
-    animation-iteration-count: 1 !important;
-  }
-}

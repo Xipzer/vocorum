@@ -31,6 +31,8 @@ try {
       root.style.setProperty('--busy-rgb', '0 210 255')
     }
   } else if (localStorage.getItem('accent') === 'pink') root.dataset.accent = 'pink'
+  // Reduced motion, from the switch or the system (motion.ts).
+  if (localStorage.getItem('reduce-motion') === 'on' || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) root.dataset.motion = 'reduce'
   if (localStorage.getItem('chatDots') === 'on') root.dataset.dots = 'on'
   var chatGradient = localStorage.getItem('chatGradient')
   if (chatGradient === 'on' || chatGradient === 'off') root.dataset.gradient = chatGradient

@@ -55,22 +55,6 @@
   left: calc(env(safe-area-inset-left) + 8px);
   transform: none;
 }
-/* Reduced motion: nothing slides, pulses or spins; state stays visible as colour. */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0ms !important;
-    scroll-behavior: auto !important;
-  }
-  /* The jumped-to message's tint still holds and fades (opacity only, no pulse): cut to nothing,
-     it would be gone before it is seen. */
-  .message.highlight::before {
-    animation-duration: var(--highlight-time) !important;
-  }
-}
 /* Keep the platform controls in contrast modes. Give each scrollport its own
    colour so an idle history doesn't also hide the bars of its descendants. */
 @media (forced-colors: none) and (prefers-contrast: no-preference) {
@@ -120,7 +104,9 @@
   }
 }
 
-/* Reduce motion chosen in Accessibility: as the system's setting would, whatever it says. */
+/* Reduced motion: nothing slides, pulses or spins; state stays visible as colour. motion.ts sets
+   data-motion where the system or the switch in Accessibility asks, so a rule asks this and never
+   prefers-reduced-motion (tests/stylesheets.test.ts). */
 html[data-motion='reduce'] {
   --fast: 0ms;
   --move: 0ms;
@@ -147,8 +133,10 @@ html[data-motion='reduce'] {
   --fold-turn: 0ms;
   --highlight-motion: highlight-calm;
   --image-in: 0ms;
+  --row-in: 0ms;
   --pill-grow: 0ms;
   --pill-shrink: 0ms;
+  --rec-back: 0ms;
   --tick-in: 0ms;
   --sheet-move: 0ms;
   --sheet-out: 0ms;
@@ -156,6 +144,8 @@ html[data-motion='reduce'] {
   --popsheet-out: 0ms;
   --popsheet-out-whole: 0ms;
   --settings-fall: 0ms;
+  --popmenu-in: 0ms;
+  --popmenu-out: 0ms;
 }
 html[data-motion='reduce'] *,
 html[data-motion='reduce'] *::before,
@@ -164,7 +154,13 @@ html[data-motion='reduce'] *::after {
   animation-iteration-count: 1 !important;
   /* Even a tiny transition keeps a newly placed menu hidden when WebKit moves focus. */
   transition-duration: 0ms !important;
+  transition-delay: 0ms !important;
   scroll-behavior: auto !important;
+}
+/* The jumped-to message's tint still holds and fades (opacity only, no pulse): cut to nothing,
+   it would be gone before it is seen. */
+html[data-motion='reduce'] .message.highlight::before {
+  animation-duration: var(--highlight-time) !important;
 }
 
 /* Motion that never ends (the working dots, the busy halos, spinners, the shimmer) is held still

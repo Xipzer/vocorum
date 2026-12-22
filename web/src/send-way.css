@@ -356,12 +356,8 @@
 :is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-parts-more { position: relative; height: 28px; font-size: 13px; }
 :is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-parts-more::after { content: ''; position: absolute; inset: -8px 0; }
 
-@media (prefers-reduced-motion: reduce) {
-  .queue-note.shimmer, .queue-merge-note.shimmer, .queue-auto-sub.shimmer { animation: none; color: var(--text-muted); background: none; }
-  .strip-count { transition: none; }
-  /* The list is there or not there: no growing, no turning. */
-  .strip-count > svg, .wait-panel, .wait-body, .wait-shadow { transition: none; }
-}
+:where([data-motion='reduce']) .queue-note.shimmer, :where([data-motion='reduce']) .queue-merge-note.shimmer, :where([data-motion='reduce']) .queue-auto-sub.shimmer { animation: none; color: var(--text-muted); background: none; }
+/* The list is there or not there: no growing, no turning. */
 
 /* A merged item's parts, under its head row: who, when and what, one line each, quieter. A row is
    as wide as the list and never as wide as its text: one column of the list's own width, the name

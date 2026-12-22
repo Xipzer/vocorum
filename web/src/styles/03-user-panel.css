@@ -292,7 +292,7 @@ html[data-desktop] .sidebar.with-rail::before {
   0%, 4.545% { transform: rotate(0); animation-timing-function: cubic-bezier(0.504, 0, 0.299, 1); }
   95.455%, 100% { transform: rotate(180deg); }
 }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+@media (hover: hover) {
   html:not([data-motion='reduce']) .user-audio .you-settings:hover svg { animation: you-cog 1100ms linear both; }
 }
 .user-audio button:disabled { opacity: 0.55; cursor: default; }

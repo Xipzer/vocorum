@@ -293,11 +293,9 @@ html[data-voice='on'] .side-main {
     opacity: 1;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .voice-activity-dots b {
-    animation: none;
-    opacity: 0.7;
-  }
+:where([data-motion='reduce']) .voice-activity-dots b {
+  animation: none;
+  opacity: 0.7;
 }
 .voice-person-name {
   display: flex;

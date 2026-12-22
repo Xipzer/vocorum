@@ -8,7 +8,7 @@
 import { appCan, appReady } from './native.ts'
 import { passDown } from './pass-down.ts'
 import { listen } from './perf.ts'
-import { sheetMotion } from './motion.ts'
+import { reducedMotion, sheetMotion } from './motion.ts'
 import { isEnd, readingList } from './follow.ts'
 
 const THRESHOLD = 120
@@ -397,7 +397,7 @@ export function installKeyboardOverlay() {
       const from = lifted(foot), to = liftFor(foot, covered(chat, kb))
       return { chat, foot, list, from, to, spacer: Math.min(from, to) }
     })
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const still = reducedMotion()
     const runs: Animation[] = []
     for (const { chat, foot, list, from, to, spacer } of moves) {
       for (const a of foot?.getAnimations() ?? []) if (a.id === 'kb-move') a.cancel()

@@ -393,9 +393,7 @@ button img,
   transform-origin: left center;
   background: radial-gradient(circle at left center, transparent 4px, color-mix(in srgb, var(--edge-colour, var(--busy)) 31%, transparent) 4.6px);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .mark-halo[data-visible] { animation: breathe-ring 2.4s ease-in-out infinite; animation-play-state: var(--ambient, running); }
-}
+:where(html:not([data-motion='reduce'])) .mark-halo[data-visible] { animation: breathe-ring 2.4s ease-in-out infinite; animation-play-state: var(--ambient, running); }
 /* As the message box's working ring: a device that drops frames draws it in a few steps. */
 [data-lowfps] .mark-halo[data-visible] { animation-timing-function: steps(6); }
 .channel .hash {

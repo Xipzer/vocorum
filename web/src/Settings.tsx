@@ -45,7 +45,7 @@ import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker 
 import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, P } from './perms.ts'
 import { navigationViewer } from './navigation-viewer.ts'
-import { isPhone, PHONE, useDesktop, useMediaQuery } from './viewport.ts'
+import { isPhone, PHONE, useDesktop, useMediaQuery, useReducedMotion } from './viewport.ts'
 import { askLogOut } from './LogOut.tsx'
 import { motionAt, reduceMotionChosen, setReduceMotion } from './motion.ts'
 import { canFeel, hapticsOn, setHaptics } from './haptics.ts'
@@ -1753,7 +1753,7 @@ function MuteControl({ scopeId, muted, label }: { scopeId: string; muted: string
 // app follows the system's setting (motion.ts).
 function ReduceMotion() {
   const [on, setOn] = useState(reduceMotionChosen)
-  const system = useMediaQuery('(prefers-reduced-motion: reduce)') && !on
+  const system = useReducedMotion() && !on
   return (
     <Group title="Motion" note="Saved on this device.">
       <Item label="Reduce motion" note={on ? 'Animations and glides are off.' : system ? 'Off here, but your system asks for reduced motion, so animations are off anyway.' : 'Follows your system setting, which allows animations.'}>

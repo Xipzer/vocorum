@@ -53,24 +53,20 @@
 .hold-way[data-over] .hold-way-icon { background: rgb(255 255 255 / 0.18); color: #fff; }
 .hold-way[aria-disabled='true'] { opacity: var(--disabled-opacity); }
 @keyframes hold-fade { from { opacity: 0; } }
-@media (prefers-reduced-motion: no-preference) {
-  .composer .send[data-holding] { scale: 0.9; transition: scale 120ms; }
-  .hold-way-face {
-    transform-origin: right bottom;
-    animation: hold-rise 210ms cubic-bezier(.2,.8,.25,1) both;
-  }
-  .hold-way:nth-last-child(2) .hold-way-face { animation-delay: 24ms; }
-  .hold-way:nth-last-child(3) .hold-way-face { animation-delay: 48ms; }
-  .hold-way:nth-last-child(4) .hold-way-face { animation-delay: 72ms; }
-  @keyframes hold-rise {
-    from { opacity: .35; transform: translateY(5px) scale(.78); }
-    70% { opacity: 1; transform: scale(1.015); }
-    to { transform: none; }
-  }
+:where(html:not([data-motion='reduce'])) .composer .send[data-holding] { scale: 0.9; transition: scale 120ms; }
+:where(html:not([data-motion='reduce'])) .hold-way-face {
+  transform-origin: right bottom;
+  animation: hold-rise 210ms cubic-bezier(.2,.8,.25,1) both;
 }
-@media (prefers-reduced-motion: reduce) {
-  .hold-tip, .hold-scrim { animation: none; }
+:where(html:not([data-motion='reduce'])) .hold-way:nth-last-child(2) .hold-way-face { animation-delay: 24ms; }
+:where(html:not([data-motion='reduce'])) .hold-way:nth-last-child(3) .hold-way-face { animation-delay: 48ms; }
+:where(html:not([data-motion='reduce'])) .hold-way:nth-last-child(4) .hold-way-face { animation-delay: 72ms; }
+@keyframes hold-rise {
+  from { opacity: .35; transform: translateY(5px) scale(.78); }
+  70% { opacity: 1; transform: scale(1.015); }
+  to { transform: none; }
 }
+:where([data-motion='reduce']) .hold-tip, :where([data-motion='reduce']) .hold-scrim { animation: none; }
 
 /* Once: "Hold Send for more ways", a label over the send button, its right edge on Send's. */
 .composer .send:has(> .hold-tip) { position: relative; overflow: visible; }
@@ -92,7 +88,7 @@
   white-space: nowrap;
   pointer-events: none;
 }
-@media (prefers-reduced-motion: no-preference) { .hold-tip { animation: hold-fade 160ms ease-out both; } }
+:where(html:not([data-motion='reduce'])) .hold-tip { animation: hold-fade 160ms ease-out both; }
 /* For screen readers: the other ways beside Send. Unseen until a key brings focus to one. Their
    holder is no item of the box's row: an empty one still took the row's gap after Send. */
 .spoken-ways {

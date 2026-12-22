@@ -4,6 +4,8 @@
 // uncovered letter by letter over the time to the next step. Selection, copying and a screen reader
 // have the whole text all along. A browser without highlights, and Reduce motion, show each step whole.
 
+import { reducedMotion } from './motion.ts'
+
 const NAME = 'arriving'
 // The time to the next step is taken from the last ones, within these. The text is never further behind than the most.
 const LEAST_MS = 60
@@ -30,7 +32,7 @@ export class Reveal {
   grew(el: HTMLElement) {
     const now = performance.now(), whole = el.textContent!.length
     // What is there as it appears, or text cut or replaced: shown as it is.
-    if (!hidden || this.shown < 0 || whole < this.shown || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (!hidden || this.shown < 0 || whole < this.shown || document.hidden || reducedMotion()) {
       this.end()
       this.shown = this.whole = whole
       this.grewAt = now

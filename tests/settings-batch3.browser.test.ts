@@ -37,19 +37,20 @@ test.skipIf(!behaviour)('Log Out asks first; Cancel keeps him signed in', async 
   await p.context().close()
 }, 60_000)
 
-test.skipIf(!behaviour)('Reduce motion: on, the app reads reduced motion and transitions stop; off, it follows the system', async () => {
+test.skipIf(!behaviour)('Reduce motion: on, motion stops whatever the system says; off, it follows the system', async () => {
   const p = await settings('Accessibility')
-  const reduced = () => p.evaluate(() => [window.matchMedia('(prefers-reduced-motion: reduce)').matches, document.documentElement.dataset['motion'] ?? null, getComputedStyle(document.documentElement).getPropertyValue('--nav').trim()])
-  // Off: what the system says (these test pages may already ask for reduced motion).
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  const reduced = () => p.evaluate(() => [document.documentElement.dataset['motion'] ?? null, getComputedStyle(document.documentElement).getPropertyValue('--nav').trim()])
+  // Off: what the system says, taken up when it changes.
+  await expect.poll(async () => (await reduced())[0]).toBe(null)
   const system = await reduced()
-  expect(system[1]).toBe(null)
   await p.getByRole('switch', { name: 'Reduce motion' }).click()
-  expect(await reduced()).toEqual([true, 'reduce', '0ms'])
+  expect(await reduced()).toEqual(['reduce', '0ms'])
   expect(await p.evaluate(() => localStorage.getItem('reduce-motion'))).toBe('on')
   // Kept across a reload.
   await p.reload()
   await p.locator('.composer textarea').first().waitFor()
-  expect(await reduced()).toEqual([true, 'reduce', '0ms'])
+  expect(await reduced()).toEqual(['reduce', '0ms'])
   await p.getByRole('button', { name: 'Settings', exact: true }).click()
   await p.getByRole('button', { name: 'User Settings' }).click()
   await p.getByRole('button', { name: 'Accessibility', exact: true }).first().click()

@@ -15,7 +15,7 @@
 .bb-step-label { font: 600 14px/20px var(--font); color: var(--text-strong); overflow-wrap: anywhere; }
 .bb-step-label.shimmer { background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-strong) 50%, var(--text-muted) 100%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: bb-shimmer 1.6s linear infinite; animation-play-state: var(--ambient, running); }
 @keyframes bb-shimmer { to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .bb-step-label.shimmer { animation: none; color: var(--text-strong); background: none; } }
+:where([data-motion='reduce']) .bb-step-label.shimmer { animation: none; color: var(--text-strong); background: none; }
 
 .bb-status { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px 12px; margin: 0; }
 .bb-status > div { min-width: 0; }

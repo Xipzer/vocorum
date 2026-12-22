@@ -10,6 +10,7 @@ import { voiceClock } from './waveform.ts'
 import { isVoiceNote, noteAttachment } from './recording.ts'
 import { isSpoiler } from './spoiler-file.ts'
 import { media } from './breakpoints.ts'
+import { reducedMotion } from './motion.ts'
 
 export { clock, clockSeconds, dateTime, dayTime, fullStamp, hourCycle, hourOptions, saveTimeFormat, savedTimeFormat, shortDate, untilTime, useTimeFormat, wallClock, weekdayTime, type TimeFormat } from './time-format.ts'
 
@@ -185,8 +186,8 @@ export const machineLabel = (name: string) => name.charAt(0).toUpperCase() + nam
 // How a person is shown: their display name, else their username.
 export const displayName = (u: { username: string; global_name?: string | null } | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
 
-// Scrolls glide unless the system asks for reduced motion.
-export const motion = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
+// Scrolls glide unless reduced motion is asked for.
+export const motion = (): ScrollBehavior => (reducedMotion() ? 'auto' : 'smooth')
 
 const curve = (s: number, a: number, b: number) => 3 * (1 - s) ** 2 * s * a + 3 * (1 - s) * s * s * b + s ** 3
 const bezier = (x1: number, y1: number, x2: number, y2: number) => (t: number) => {

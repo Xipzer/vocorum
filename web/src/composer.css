@@ -298,11 +298,9 @@
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .upload-thumb,
-  .upload-thumb.leaving {
-    animation: none;
-  }
+:where([data-motion='reduce']) .upload-thumb,
+:where([data-motion='reduce']) .upload-thumb.leaving {
+  animation: none;
 }
 .upload-thumb.file {
   width: 148px;
@@ -775,10 +773,8 @@
     transform: scaleY(1);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .rec-wave i {
-    animation: none;
-  }
+:where([data-motion='reduce']) .rec-wave i {
+  animation: none;
 }
 
 /* While holding: the hint centred above the bar and the lock over Send. A 36x68pt pill
@@ -900,10 +896,8 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-@media (prefers-reduced-motion: reduce) {
-  .rec-dot {
-    animation: none;
-  }
+:where([data-motion='reduce']) .rec-dot {
+  animation: none;
 }
 
 /* Reserve the same media area before decoding either source. The preview
@@ -1065,9 +1059,6 @@ html[data-kb-overlay] .sidebar.open > :is(.rail, .side-main) {
 /* The rail fade travels with the dock. A covered server must not be a
    touch target through the gaps around the floating card. */
 html[data-kb-overlay] .sidebar.open.with-rail > .side-main::before { pointer-events: auto; }
-@media (prefers-reduced-motion: reduce) {
-  html[data-kb-overlay] .sidebar.open > .user-panel { transition: none; }
-}
 
 /* The model a new thread starts on (NewThreadModel.tsx), at the top of a project channel's box: the
    provider's mark in a round bubble and the model's name in a pill, one line, cut short before wrapping.

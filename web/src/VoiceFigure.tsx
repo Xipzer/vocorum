@@ -6,6 +6,7 @@
 
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { analyser, micLevel } from './voice.ts'
+import { reducedMotion } from './motion.ts'
 
 export type FigurePhase = 'offline' | 'asleep' | 'down' | 'away' | 'ready' | 'muted' | 'listening' | 'thinking' | 'working' | 'speaking'
 
@@ -35,7 +36,7 @@ export function VoiceFigure({ phase, voiceOf, steps = 0, face, small }: { phase:
     const root = box.current
     const g = el?.getContext('2d')
     if (!el || !root || !g) return
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const still = reducedMotion()
     const bins = new Uint8Array(128)
     const sound = phase === 'speaking' || phase === 'listening'
     const moving = sound || (!still && (phase === 'thinking' || phase === 'working'))

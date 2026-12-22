@@ -24,7 +24,7 @@ import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoic
 import { clearScheduledDraft, createDraftFiles, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion } from './text.ts'
-import { popSheetMotion, sheetMotion } from './motion.ts'
+import { popSheetMotion, reducedMotion, sheetMotion } from './motion.ts'
 import { ImageEditor, editable } from './ImageEditor.tsx'
 import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
@@ -204,7 +204,7 @@ function useJustUp(busy: boolean, complete: boolean) {
   const [up, setUp] = useState(false)
   if (was !== busy) {
     setWas(busy)
-    setUp(!busy && complete && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    setUp(!busy && complete && !reducedMotion())
   }
   useEffect(() => {
     if (!up) return
@@ -226,7 +226,7 @@ function useLeaving(uploads: Upload[], revoked: ReadonlySet<string>) {
     setLast(uploads)
     const now = new Set(uploads.map((u) => u.key))
     const left = last.flatMap((u, at) => (now.has(u.key) || revoked.has(u.key) ? [] : [{ u, at }]))
-    if (left.length && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) setGone((g) => [...g.filter((x) => !now.has(x.u.key)), ...left])
+    if (left.length && !reducedMotion()) setGone((g) => [...g.filter((x) => !now.has(x.u.key)), ...left])
   }
   useEffect(() => {
     if (!gone.length) return
@@ -345,7 +345,7 @@ function FilePreview({ name, alt, image, video, from }: { name: string; alt: str
   }, [image, video, failed])
   useLayoutEffect(() => {
     const slot = media.current, panel = slot?.closest<HTMLElement>('.sheet')
-    if (!slot || !panel || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!slot || !panel || reducedMotion()) return
     // The sheet is in viewport coordinates even when the chat foot is lifted.
     // Measure its final media slot once. The thumbnail is the starting point.
     const rect = slot.getBoundingClientRect(), bounds = panel.getBoundingClientRect()
@@ -518,7 +518,7 @@ function Wave({ analyser }: { analyser: AnalyserNode | null }) {
   const row = useRef<HTMLSpanElement>(null)
   const [slots, setSlots] = useState(0)
   const [samples, setSamples] = useState<WaveBar[]>([])
-  const [still] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [still] = useState(reducedMotion)
   const lastAt = useRef(0)
   useLayoutEffect(() => {
     const el = track.current
@@ -1197,7 +1197,7 @@ export function Composer({
     if (row.scrollLeft > end) row.scrollLeft = end
     const now = row.scrollLeft
     const left = row.getBoundingClientRect().left
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const still = reducedMotion()
     const next = new Map<string, number>()
     for (const el of row.querySelectorAll<HTMLElement>(':scope > .upload-thumb')) {
       const key = el.dataset['key']!, was = before.get(key)
@@ -1846,7 +1846,6 @@ export function Composer({
   const [adding, setAdding] = useState<{ height: number; phase: 'swap' | 'lift' | 'leaving' | 'yielding'; kind: 'attach' | 'emoji' } | null>(null)
   const canOpenDrawer = !desktop && !command && !recording
   const addingNow = canOpenDrawer ? adding : null
-  const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const openAdding = (kind: 'attach' | 'emoji' = 'attach') => {
     const keyboard = keyboardUp()
     const shell = keyboardShell()
@@ -1871,12 +1870,12 @@ export function Composer({
   const closeAdding = (keyboard = false) => {
     if (keyboard) return void textarea.current?.focus()
     keyboardStandIn(0)
-    setAdding((a) => (!a || still() ? null : { ...a, phase: 'leaving' }))
+    setAdding((a) => (!a || reducedMotion() ? null : { ...a, phase: 'leaving' }))
   }
   // A tap in the box: the keyboard is on its way.
   const yieldAdding = () => {
     keyboardStandInYield()
-    setAdding((a) => (!a || still() ? null : a.phase === 'leaving' ? a : { ...a, phase: keyboardShell() ? 'leaving' : 'yielding' }))
+    setAdding((a) => (!a || reducedMotion() ? null : a.phase === 'leaving' ? a : { ...a, phase: keyboardShell() ? 'leaving' : 'yielding' }))
   }
   useEffect(() => {
     if (adding?.phase === 'leaving') {

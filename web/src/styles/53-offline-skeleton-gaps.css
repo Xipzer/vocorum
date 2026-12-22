@@ -23,16 +23,12 @@
 .skeleton-block { width: 386px; height: 226px; border-radius: 4px; background: color-mix(in srgb, var(--skeleton) 50%, transparent); }
 /* The rows breathe as one: each bar with its own animation was sixteen layers to make and fade while
    the chat was opening. Nothing else is in there, so it looks the same. */
-@media (prefers-reduced-motion: no-preference) {
-  .loading-rows { animation: skeleton-breathe 1.6s ease-in-out infinite; animation-play-state: var(--ambient, running); }
-  @keyframes skeleton-breathe { 50% { opacity: 0.7; } }
-}
+:where(html:not([data-motion='reduce'])) .loading-rows { animation: skeleton-breathe 1.6s ease-in-out infinite; animation-play-state: var(--ambient, running); }
+@keyframes skeleton-breathe { 50% { opacity: 0.7; } }
 /* A gap between two loaded stretches shows the skeleton while it loads by itself; a page that
    failed shows the history edge's quiet line to try again (Chat.tsx). */
-@media (prefers-reduced-motion: no-preference) {
-  .history-edge button:disabled svg { animation: history-edge-pull 360ms ease-out; }
-  @keyframes history-edge-pull { 0% { transform: translateY(4px) rotate(90deg); } 55% { transform: translateY(-1px) rotate(90deg); } }
-}
+:where(html:not([data-motion='reduce'])) .history-edge button:disabled svg { animation: history-edge-pull 360ms ease-out; }
+@keyframes history-edge-pull { 0% { transform: translateY(4px) rotate(90deg); } 55% { transform: translateY(-1px) rotate(90deg); } }
 
 .offline-notice, .copy-notice {
   position: fixed;
@@ -173,44 +169,42 @@ html:has(.settings-layer:not(.phone, .dialog)) .offline-notice {
     opacity: 0;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .retry-ring .left {
-    animation: retry-drain 1s linear both;
+:where(html:not([data-motion='reduce'])) .retry-ring .left {
+  animation: retry-drain 1s linear both;
+}
+html[data-still]:where(:not([data-motion='reduce'])) .retry-ring .left {
+  animation: none;
+}
+:where(html:not([data-motion='reduce'])) .retry-ring .turn {
+  animation: retry-turn 0.8s linear infinite; animation-play-state: var(--ambient, running);
+}
+:where(html:not([data-motion='reduce'])) .retry-ring .whole {
+  animation: retry-whole var(--move) var(--ease-out) both;
+}
+:where(html:not([data-motion='reduce'])) .retry-ring .tick {
+  animation: retry-tick var(--move) var(--ease-out) var(--fast) both;
+}
+@keyframes retry-drain {
+  from {
+    stroke-dashoffset: var(--from);
   }
-  html[data-still] .retry-ring .left {
-    animation: none;
+  to {
+    stroke-dashoffset: var(--to);
   }
-  .retry-ring .turn {
-    animation: retry-turn 0.8s linear infinite; animation-play-state: var(--ambient, running);
+}
+@keyframes retry-turn {
+  to {
+    transform: rotate(1turn);
   }
-  .retry-ring .whole {
-    animation: retry-whole var(--move) var(--ease-out) both;
+}
+@keyframes retry-whole {
+  from {
+    stroke-dashoffset: 100;
   }
-  .retry-ring .tick {
-    animation: retry-tick var(--move) var(--ease-out) var(--fast) both;
-  }
-  @keyframes retry-drain {
-    from {
-      stroke-dashoffset: var(--from);
-    }
-    to {
-      stroke-dashoffset: var(--to);
-    }
-  }
-  @keyframes retry-turn {
-    to {
-      transform: rotate(1turn);
-    }
-  }
-  @keyframes retry-whole {
-    from {
-      stroke-dashoffset: 100;
-    }
-  }
-  @keyframes retry-tick {
-    from {
-      stroke-dashoffset: 1;
-    }
+}
+@keyframes retry-tick {
+  from {
+    stroke-dashoffset: 1;
   }
 }
 /* The Reduce motion switch (52-accessibility.css) shortens every animation to nothing, which would

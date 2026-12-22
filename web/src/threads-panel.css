@@ -8,10 +8,8 @@
 :is(.side-panel, .threads-modal) .panel-thread[data-edge='failed'] { --edge: var(--danger); }
 :is(.side-panel, .threads-modal) .panel-thread[data-edge='unread'] { --edge: var(--text-strong); }
 /* Only a working edge breathes. */
-@media (prefers-reduced-motion: no-preference) {
-  :is(.side-panel, .threads-modal) .panel-thread[data-edge='busy']::before { animation: thread-edge-breathe 2.4s ease-in-out infinite; animation-play-state: var(--ambient, running); }
-  [data-lowfps] :is(.side-panel, .threads-modal) .panel-thread[data-edge='busy']::before { animation-timing-function: steps(6); }
-}
+:where(html:not([data-motion='reduce'])) :is(.side-panel, .threads-modal) .panel-thread[data-edge='busy']::before { animation: thread-edge-breathe 2.4s ease-in-out infinite; animation-play-state: var(--ambient, running); }
+[data-lowfps] :is(.side-panel, .threads-modal) .panel-thread[data-edge='busy']::before { animation-timing-function: steps(6); }
 @keyframes thread-edge-breathe {
   50% { opacity: 0.36; }
 }

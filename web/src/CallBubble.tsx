@@ -15,7 +15,7 @@ import { FOOT, keyboardLift, keyboardOverlay } from './keyboard.ts'
 import { listen } from './perf.ts'
 import { ringed } from './last-input.ts'
 import { fingerSpeed } from './finger-speed.ts'
-import { moved } from './motion.ts'
+import { moved, reducedMotion } from './motion.ts'
 
 const SIZE = 64
 const EDGE = 12 // from the sides, the status bar and the home bar
@@ -77,7 +77,6 @@ function room(layer: HTMLElement, edge = EDGE) {
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
-const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () => void }) {
   const voice = useVoice()
@@ -125,7 +124,7 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
     }
     const run = () => {
       stop()
-      if (still() || !s.placed) {
+      if (reducedMotion() || !s.placed) {
         s.x = s.gx
         s.y = s.gy
         s.vx = s.vy = 0

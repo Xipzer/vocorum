@@ -1337,13 +1337,11 @@ select.settings-input {
     filter: brightness(var(--list-under));
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .settings-push.list,
-  .settings-push.list:is(.under, .back),
-  .settings-push.page,
-  .settings-push.page.off {
-    animation: none;
-  }
+:where([data-motion='reduce']) .settings-push.list,
+:where([data-motion='reduce']) .settings-push.list:is(.under, .back),
+:where([data-motion='reduce']) .settings-push.page,
+:where([data-motion='reduce']) .settings-push.page.off {
+  animation: none;
 }
 .settings-phone-head {
   flex: none;
@@ -1474,15 +1472,13 @@ select.settings-input {
 .menu-drawer .settings-push.page { background: var(--sheet); }
 /* Move the section and the list beneath it on the same curve. The quick
    initial travel leaves a longer settle on entry than on the way back. */
-@media (prefers-reduced-motion: no-preference) {
-  :is(.rises, .pushes) > :is(.settings-push.page, .settings-push.list.under) {
-    animation-duration: 440ms;
-    animation-timing-function: cubic-bezier(.2, .8, .2, 1);
-  }
-  :is(.rises, .pushes) > :is(.settings-push.page.off, .settings-push.list.back) {
-    animation-duration: 310ms;
-    animation-timing-function: cubic-bezier(.2, .8, .2, 1);
-  }
+:where(html:not([data-motion='reduce'])) :is(.rises, .pushes) > :is(.settings-push.page, .settings-push.list.under) {
+  animation-duration: 440ms;
+  animation-timing-function: cubic-bezier(.2, .8, .2, 1);
+}
+:where(html:not([data-motion='reduce'])) :is(.rises, .pushes) > :is(.settings-push.page.off, .settings-push.list.back) {
+  animation-duration: 310ms;
+  animation-timing-function: cubic-bezier(.2, .8, .2, 1);
 }
 /* Closed, it falls (--settings-fall), what was dark behind it clearing with it. Drawn down by a finger it
    goes on at the finger's own speed (Settings.tsx settle). */
@@ -1490,9 +1486,7 @@ select.settings-input {
 .settings-layer[data-leaving] + .settings-dim { animation: fade-out var(--settings-fall) var(--settings-fall-ease) forwards; }
 @keyframes settings-rise { from { transform: translateY(100%); } }
 @keyframes settings-fall { to { transform: translateY(100%); } }
-@media (prefers-reduced-motion: reduce) {
-  .settings-layer.phone.rises, .settings-dim { animation: none; }
-}
+:where([data-motion='reduce']) :is(.settings-layer.phone.rises, .settings-dim) { animation: none; }
 .menu-drawer .settings-phone-head {
   height: 84px;
   padding: 8px 20px 0;

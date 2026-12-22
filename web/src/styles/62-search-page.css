@@ -220,10 +220,8 @@
     transform: rotate(1turn);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .search-spinner {
-    animation: none;
-  }
+:where([data-motion='reduce']) .search-spinner {
+  animation: none;
 }
 .search-error {
   display: flex;

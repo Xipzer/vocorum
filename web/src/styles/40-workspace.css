@@ -662,11 +662,6 @@ html:not([data-desktop]) {
 .workspace-pop.wsp-sheet .wsp-meta {
   display: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .workspace-pop.wsp-sheet {
-    transition: none;
-  }
-}
 
 /* The card of something the agent published and asked him to look at: a file's row in the chat,
    its name opening it, Open on the row's right edge at the app's control height. */

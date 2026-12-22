@@ -37,11 +37,6 @@
   transform: translateX(calc(var(--job-at, 0%) - 100%));
   transition: transform var(--job-fill) var(--ease-out);
 }
-@media (prefers-reduced-motion: reduce) {
-  .job-card .job-track > i {
-    transition: none;
-  }
-}
 /* Its state is its left edge (card-edges.css, data-edge from JobCard.tsx); the outline stays neutral. */
 .job-card.stalled .job-fresh,
 .job-entry.stalled {

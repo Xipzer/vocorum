@@ -23,10 +23,8 @@
 .st.idle {
   background: var(--spine);
 }
-@media (prefers-reduced-motion: reduce) {
-  .st.busy::before {
-    animation: none;
-  }
+:where([data-motion='reduce']) .st.busy::before {
+  animation: none;
 }
 .channel .st {
   margin-left: 2px;

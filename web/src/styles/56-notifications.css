@@ -141,10 +141,8 @@
     transform: scaleX(0);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .notice {
-    animation: none;
-  }
+:where([data-motion='reduce']) .notice {
+  animation: none;
 }
 .notice-clip {
   min-width: 0;

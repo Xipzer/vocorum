@@ -249,11 +249,6 @@
   max-height: 90px;
   font: 400 12px/18px var(--mono);
 }
-@media (prefers-reduced-motion: reduce) {
-  .step-text {
-    transition: none;
-  }
-}
 
 /* Swipe to reply (swipe-reply.ts): the row follows the finger leftward, the reply arrow standing
    still at its end comes up with it and fills past the catch point; let go, the row springs back. */
@@ -279,6 +274,4 @@
   pointer-events: none;
 }
 .message[data-reply-armed] > .reply-swipe { color: #fff; background: var(--accent); }
-@media (prefers-reduced-motion: reduce) {
-  .message[data-reply-return], .message[data-reply-return] > .reply-swipe { transition: none; }
-}
+:where([data-motion='reduce']) .message[data-reply-return], :where([data-motion='reduce']) .message[data-reply-return] > .reply-swipe { transition: none; }

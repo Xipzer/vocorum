@@ -40,8 +40,8 @@
     background: center / contain no-repeat url('/emoji/twemoji-17/1f604.svg');
   }
 }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .emoji-button:hover .emoji-hover {
+@media (hover: hover) and (pointer: fine) {
+  :where(html:not([data-motion='reduce'])) .emoji-button:hover .emoji-hover {
     animation: emoji-faces 1.5s steps(1) infinite;
     animation-play-state: var(--ambient, running);
   }
@@ -318,15 +318,8 @@
 .sheet-layer.phone .emoji-picker .emoji-foot {
   display: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .sheet-layer.phone .sheet.emoji-picker,
-  .sheet-layer.phone .emoji-picker .emoji-rail,
-  .sheet-layer.phone .emoji-picker .emoji-scroll {
-    transition: none;
-  }
-  .sheet-layer.phone .sheet.emoji-picker {
-    animation: none;
-  }
+:where([data-motion='reduce']) .sheet-layer.phone .sheet.emoji-picker {
+  animation: none;
 }
 
 /* A phone's grid, as Discord's iPhone picker (ten across; its row, emoji and bleed are size tokens,

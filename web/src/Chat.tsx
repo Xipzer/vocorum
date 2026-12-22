@@ -2,7 +2,7 @@
 // into steps) and the footer, which is the whole input area.
 
 import { developerMode, idItems } from './developer.ts'
-import { motionAt } from './motion.ts'
+import { motionAt, reducedMotion } from './motion.ts'
 import { copyText } from './clipboard.tsx'
 import { isMac } from './columns.ts'
 import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -2153,7 +2153,7 @@ function useActivityMotion(active: boolean) {
   useLayoutEffect(() => {
     const root = slot.current!, pair = parts.current
     if (!active) parts.current = []
-    if (!pair.length || (!active && root.firstElementChild) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!pair.length || (!active && root.firstElementChild) || reducedMotion()) return
 
     // The live row goes away immediately. Keep only its last painted words
     // and dots for the exit, never a timer, button or extra layout space.

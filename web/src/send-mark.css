@@ -1,18 +1,16 @@
 .send-mark { flex: none; vertical-align: middle; }
 .send-mark.confirmed { color: var(--accent); }
-@media (prefers-reduced-motion: no-preference) {
-  .send-mark.pending {
-    animation: send-turn 900ms linear infinite;
-    animation-play-state: var(--ambient, running);
-  }
-  .send-mark .send-arc { transition: stroke-dashoffset 150ms ease-out; }
-  .send-mark.confirmed path { transition: stroke-dashoffset 200ms ease-out 90ms; }
-  .send-mark.confirmed { transition: color 180ms ease-out; }
-  /* The confirmed voice row mounts fresh. Start its strokes where the
-     pending ring left off instead of showing a finished tick immediately. */
-  @starting-style {
-    .voice-note-label .send-mark.confirmed .send-arc { stroke-dashoffset: .7; }
-    .voice-note-label .send-mark.confirmed path { stroke-dashoffset: 1; }
-  }
+:where(html:not([data-motion='reduce'])) .send-mark.pending {
+  animation: send-turn 900ms linear infinite;
+  animation-play-state: var(--ambient, running);
+}
+:where(html:not([data-motion='reduce'])) .send-mark .send-arc { transition: stroke-dashoffset 150ms ease-out; }
+:where(html:not([data-motion='reduce'])) .send-mark.confirmed path { transition: stroke-dashoffset 200ms ease-out 90ms; }
+:where(html:not([data-motion='reduce'])) .send-mark.confirmed { transition: color 180ms ease-out; }
+/* The confirmed voice row mounts fresh. Start its strokes where the
+   pending ring left off instead of showing a finished tick immediately. */
+@starting-style {
+  :where(html:not([data-motion='reduce'])) .voice-note-label .send-mark.confirmed .send-arc { stroke-dashoffset: .7; }
+  :where(html:not([data-motion='reduce'])) .voice-note-label .send-mark.confirmed path { stroke-dashoffset: 1; }
 }
 @keyframes send-turn { to { transform: rotate(1turn); } }

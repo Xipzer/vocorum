@@ -117,10 +117,3 @@
     display: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .sidebar,
-  .sidebar .rail,
-  .side-main {
-    transition: none !important;
-  }
-}

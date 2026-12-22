@@ -21,8 +21,6 @@
   100% { opacity: 0; }
 }
 /* With reduced motion, the same hold and fade: cut to nothing it would be gone before it is seen. */
-@media (prefers-reduced-motion: reduce) {
-  .chat-history .message.last-read::after {
-    animation-duration: 1420ms !important;
-  }
+html[data-motion='reduce'] .chat-history .message.last-read::after {
+  animation-duration: 1420ms !important;
 }

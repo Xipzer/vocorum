@@ -32,10 +32,8 @@
 @keyframes rename-spin {
   to { transform: rotate(360deg); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .rename-spinner {
-    animation: none;
-    border-right-color: currentColor;
-    opacity: 0.6;
-  }
+:where([data-motion='reduce']) .rename-spinner {
+  animation: none;
+  border-right-color: currentColor;
+  opacity: 0.6;
 }

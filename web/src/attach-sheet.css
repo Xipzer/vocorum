@@ -326,10 +326,8 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   z-index: 3;
 }
 .attach-quick[inert] { opacity: 0; pointer-events: none; }
-@media (prefers-reduced-motion: no-preference) {
-  .attach-quick { transition: opacity 250ms ease-out; }
-  @starting-style { .attach-quick { opacity: 0; } }
-}
+:where(html:not([data-motion='reduce'])) .attach-quick { transition: opacity 250ms ease-out; }
+@starting-style { :where(html:not([data-motion='reduce'])) .attach-quick { opacity: 0; } }
 .attach-sheet:has(> .attach-quick:not([inert])) .attach-photos {
   padding-bottom: calc(144px + max(16px, env(safe-area-inset-bottom) - 9px));
 }
@@ -510,25 +508,12 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
     color: var(--text-strong);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .attach-sheet,
-  .attach-sheet:is(.swap, .lift, .leaving, .yielding) {
-    animation: none;
-    transition: none;
-  }
-  .attach-sheet.content .emoji-drawer .emoji-rail,
-  .attach-sheet.grid .attach-bar,
-  .attach-sheet.grid::after {
-    transition: none;
-  }
-  .composer .attach > svg {
-    will-change: auto;
-    transition: none;
-  }
-  .attach-tick,
-  .attach-tile.on .attach-tick {
-    transition: none;
-  }
+:where([data-motion='reduce']) .attach-sheet,
+:where([data-motion='reduce']) .attach-sheet:is(.swap, .lift, .leaving, .yielding) {
+  animation: none;
+}
+:where([data-motion='reduce']) .composer .attach > svg {
+  will-change: auto;
 }
 /* While the sheet is open the chat above it dims, as Discord's (its text at about 70%, measured on
    his iPhone: 163 where it is 225, on the same background); the files and the box do not. */
@@ -539,10 +524,5 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   }
   .chat:has(.footer > .attach-sheet:not(.leaving):not(.yielding)) .messages {
     opacity: 0.7;
-  }
-}
-@media (max-width: 767px) and (prefers-reduced-motion: reduce), (pointer: coarse) and (max-height: 599px) and (prefers-reduced-motion: reduce) {
-  .chat .messages {
-    transition: none;
   }
 }

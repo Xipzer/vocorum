@@ -1,8 +1,8 @@
 // What the window is like: one hook for a media query, and the phone layout's breakpoint.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { FIELD, FOOT, keyboardLeads, keyboardLeft, softKeyboardUp } from './keyboard.ts'
-import { onReduceMotion } from './motion.ts'
+import { onReducedMotion, reducedMotion } from './motion.ts'
 import { media } from './breakpoints.ts'
 
 /** The phone layout: a narrow window, or a phone's touch screen either way up (breakpoints.ts). */
@@ -31,19 +31,17 @@ export function markDesktop() {
   media.addEventListener('change', mark)
 }
 
+/** Reduced motion, from the system or the switch (motion.ts), kept in step. */
+export const useReducedMotion = () => useSyncExternalStore(onReducedMotion, reducedMotion)
+
 export function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
   useEffect(() => {
     const media = window.matchMedia(query)
-    // Asked again each time: the Reduce motion switch answers the reduced-motion query (motion.ts).
-    const change = () => setMatches(window.matchMedia(query).matches)
+    const change = () => setMatches(media.matches)
     change()
     media.addEventListener('change', change)
-    const off = onReduceMotion(change)
-    return () => {
-      media.removeEventListener('change', change)
-      off()
-    }
+    return () => media.removeEventListener('change', change)
   }, [query])
   return matches
 }

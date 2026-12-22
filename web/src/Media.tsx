@@ -19,7 +19,8 @@ import { clock, leave, shortDate } from './text.ts'
 import { native } from './native.ts'
 import { copyPicture, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { originalProblem } from './media-export.tsx'
-import { isMobile, isPhone, useMediaQuery, useTablet } from './viewport.ts'
+import { isMobile, isPhone, useReducedMotion, useTablet } from './viewport.ts'
+import { reducedMotion } from './motion.ts'
 import { installPinch } from './pinch.ts'
 import { fromHub, PreviewInfo } from './preview-info.tsx'
 import { fingerSpeed } from './finger-speed.ts'
@@ -93,7 +94,7 @@ function ImageDescription({ text }: { text: string }) {
 // Match the contained picture at both ends of the move, including the
 // empty space above a wide picture or beside a tall one.
 function tileFrame(img: HTMLImageElement, tile: HTMLImageElement) {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+  if (reducedMotion()) return false
   // A tiny picture occupies only its own pixels inside the cell.
   const cell = (tile.closest('.media-cell') ?? tile).getBoundingClientRect()
   const photo = tile.getBoundingClientRect(), b = img.getBoundingClientRect()
@@ -314,7 +315,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
         if (dy) { reset(); dy = 0 }
         if (!stepBy.current) return void (start = null)
         sideways = true
-        still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        still = reducedMotion()
         if (!still) box.dataset['drag'] = ''
       }
       if (sideways) {
@@ -345,7 +346,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       }
       if (!dy) {
         if (Math.abs(y) < 16 || Math.abs(y) < Math.abs(x) * 1.5) return
-        still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        still = reducedMotion()
         if (!still) box.dataset['drag'] = ''
       }
       dy = y || 1
@@ -1511,7 +1512,7 @@ function Sticker({ item, reduced }: { item: StickerItem; reduced: boolean }) {
 }
 
 export function Stickers({ items }: { items: StickerItem[] }) {
-  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const reduced = useReducedMotion()
   return (
     <div className="stickers">
       {items.map((s) => (

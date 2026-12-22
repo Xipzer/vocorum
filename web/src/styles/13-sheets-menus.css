@@ -529,9 +529,7 @@ button.sheet-way-out:focus-visible {
 .sheet-layer.phone[data-leaving='']:has(> .sheet.whole)::before {
   transition-duration: var(--popsheet-out-whole);
 }
-@media (prefers-reduced-motion: reduce) {
-  .sheet-layer.phone::before, .sheet-layer.pop::before, .sheet-layer:is(.phone, .pop) .sheet { animation: none; transition: none; }
-}
+:where([data-motion='reduce']) .sheet-layer:is(.phone, .pop)::before, :where([data-motion='reduce']) .sheet-layer:is(.phone, .pop) .sheet { animation: none; transition: none; }
 /* A phone's small menu beside what was held (spec.popover: a server's icon in the rail), as
    Discord's iPhone app (2130/009): --pop-menu-w wide, the name in a head as tall as a row over a
    4pt rule, rows a finger's height with a 1pt rule between, the screen dimmed behind it as behind
@@ -546,11 +544,9 @@ button.sheet-way-out:focus-visible {
   box-shadow: 0 0 0 1px var(--line-raised), var(--shadow-float);
 }
 /* It grows out of the icon and goes back into it (Sheet.tsx places its origin), the dark with it. */
-@media (prefers-reduced-motion: no-preference) {
-  .sheet-layer.pop .sheet { animation: pop-in var(--popmenu-in) var(--popmenu-in-ease); }
-  .sheet-layer.pop[data-leaving] .sheet { animation: pop-out var(--popmenu-out) var(--popmenu-out-ease) forwards; }
-  .sheet-layer.pop[data-leaving]::before { animation: fade-out var(--popmenu-out) var(--popmenu-out-ease) forwards; }
-}
+:where(html:not([data-motion='reduce'])) .sheet-layer.pop .sheet { animation: pop-in var(--popmenu-in) var(--popmenu-in-ease); }
+:where(html:not([data-motion='reduce'])) .sheet-layer.pop[data-leaving] .sheet { animation: pop-out var(--popmenu-out) var(--popmenu-out-ease) forwards; }
+:where(html:not([data-motion='reduce'])) .sheet-layer.pop[data-leaving]::before { animation: fade-out var(--popmenu-out) var(--popmenu-out-ease) forwards; }
 @keyframes pop-in { from { scale: 0.5; opacity: 0; } }
 @keyframes pop-out { to { scale: 0.5; opacity: 0; } }
 .sheet-layer.pop .sheet-head {

@@ -1,6 +1,9 @@
 // Shared by mentions and unreads. On a computer both strips spring in at full
 // width, mirrored: the lower one from behind the account bar, the upper one
 // down from the list's top edge. Elsewhere a pill opens from its centre.
+
+import { reducedMotion } from './motion.ts'
+
 export const PILL_HOLD_MS = 3000
 export const PILL_IN_MS = 165
 export const PILL_SPRING = 'linear(0, 0.23 10%, 0.55 30%, 0.77 50%, 0.91 70%, 0.98 90%, 1)'
@@ -20,14 +23,12 @@ export const PILL_SETTLE_MS = 220
  *  the pill goes. unmeasured: to set from Discord's trace. */
 export const PILL_NEAR_PX = 8
 
-const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
 const active = new WeakMap<HTMLElement, Animation>()
 
 export function springPill(pill: HTMLElement, edge: 'top' | 'bottom', way: 'in' | 'out', desktop: boolean): Animation {
   const entering = way === 'in'
   const dock = desktop
-  const fade = reduced()
+  const fade = reducedMotion()
   const previous = active.get(pill)
   const interrupted = previous && previous.playState !== 'finished'
   const style = interrupted && getComputedStyle(pill)

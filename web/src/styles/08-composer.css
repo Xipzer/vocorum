@@ -137,10 +137,8 @@
 [data-lowfps] .st.busy::before {
   animation-timing-function: steps(6);
 }
-@media (prefers-reduced-motion: reduce) {
-  .busy-dot::before {
-    animation: none;
-  }
+:where([data-motion='reduce']) .busy-dot::before {
+  animation: none;
 }
 /* Discord's typing dots: three dots rising and brightening in turn. */
 .working-dots {
@@ -167,11 +165,9 @@
 [data-lowfps] .working-dots i {
   animation-timing-function: steps(3);
 }
-@media (prefers-reduced-motion: reduce) {
-  .working-dots i {
-    animation: none;
-    opacity: 0.7;
-  }
+:where([data-motion='reduce']) .working-dots i {
+  animation: none;
+  opacity: 0.7;
 }
 /* The narrowest phones keep the working line on one line, with the send choice beside it. */
 @media (max-width: 359px) {

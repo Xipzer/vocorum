@@ -151,10 +151,3 @@
   transform: none;
   transition: transform 260ms cubic-bezier(0.34, 1.4, 0.64, 1) calc(var(--i) * 30ms), opacity 120ms linear calc(var(--i) * 30ms), visibility 0s;
 }
-@media (prefers-reduced-motion: reduce) {
-  .call-bubble-face,
-  .call-bubble-actions button,
-  .call-bubble[data-open] .call-bubble-actions button {
-    transition: none;
-  }
-}

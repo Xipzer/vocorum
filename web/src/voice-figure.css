@@ -96,8 +96,3 @@
 .figure-tail small {
   color: var(--text-muted);
 }
-@media (prefers-reduced-motion: reduce) {
-  .voice-figure-face {
-    transition: none;
-  }
-}

@@ -8,7 +8,7 @@ import { NEWEST_ONLY } from '../../src/briefing.ts'
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
 import { inline, type MarkdownContext } from './markdown.tsx'
-import { clock as clockTime } from './text.ts'
+import { clock as clockTime, motion } from './text.ts'
 
 export type BlockContext = {
   md: MarkdownContext
@@ -334,7 +334,7 @@ function Words({ text }: { text: string }) {
 export function showDiff(root: HTMLElement | null, path: string) {
   const el = root?.querySelector<HTMLElement>(`#${CSS.escape(diffId(path))}`)
   if (!el) return false
-  el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  el.scrollIntoView({ block: 'start', behavior: motion() })
   el.dataset['flash'] = ''
   window.setTimeout(() => delete el.dataset['flash'], 1200)
   return true

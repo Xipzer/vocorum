@@ -49,8 +49,6 @@
   85% { transform: perspective(160px) rotateY(360deg); opacity: 1; }
   100% { transform: perspective(160px) rotateY(360deg); opacity: 1; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .mark { animation: none; }
-  .mark-v { stroke-dashoffset: 0; animation: none; }
-}
+:where([data-motion='reduce']) .mark { animation: none; }
+:where([data-motion='reduce']) .mark-v { stroke-dashoffset: 0; animation: none; }
 
