@@ -167,6 +167,24 @@ test.skipIf(!behaviour)('the network drops for a moment and the socket never not
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)("the network drops and the button means something else when it is back: it is not pressed, and he is told", async () => {
+  const thread = await f.demo.bot.channels.fetch(f.demo.thread.id)
+  const row = (label: string) => [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('dropped-id').setLabel(label).setStyle(ButtonStyle.Primary))]
+  const message = await (thread as AnyThreadChannel).send({ content: 'Shall I go on without you?', components: row('Keep them all') })
+  const { p } = await open(f.demo.thread.id)
+  const before = pressed.length, all = (url: URL) => url.origin === f.origin
+  await p.getByRole('button', { name: 'Keep them all' }).waitFor()
+  await p.route(all, (r) => r.abort())
+  await p.getByRole('button', { name: 'Keep them all' }).click()
+  await p.locator('.message .send-waiting').waitFor({ timeout: 10_000 })
+  await message.edit({ components: row('Delete them all') })
+  await p.getByRole('button', { name: 'Delete them all' }).waitFor()
+  await p.unroute(all)
+  await p.getByRole('alert').filter({ hasText: 'Your answer was not sent. The message changed first.' }).waitFor({ timeout: 6000 })
+  expect(pressed.length).toBe(before)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('a phone that slept with a press waiting does not make it on waking', async () => {
   const p = await f.page('desktop')
   await p.clock.install()

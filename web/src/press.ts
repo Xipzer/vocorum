@@ -1,9 +1,12 @@
 // An agent's button or menu, pressed. While it waits for a hub that is away it is dropped as soon as it is no
 // longer his answer to what he sees: he left, or the message changed. Then he is told: he may take it as given.
 
-import { api, type Component } from './api.ts'
+import { api, ApiError, type Component } from './api.ts'
 import { walk } from './mention-fold.ts'
 import { store } from './store.ts'
+import { calledOff } from './writes.ts'
+
+const CHANGED = 'Your answer was not sent. The message changed first.'
 
 export function pressControl(body: { channelId: string; messageId: string; customId: string } & Record<string, unknown>) {
   const from = location.hash
@@ -18,6 +21,9 @@ export function pressControl(body: { channelId: string; messageId: string; custo
   return api.interaction(body, { seen, gone: () => {
     if (location.hash !== from) return 'Your answer was not sent. You left before the hub was back.'
     const now = control()
-    if (seen && now !== undefined && JSON.stringify(now) !== was) return 'Your answer was not sent. The message changed first.'
-  } })
+    if (seen && now !== undefined && JSON.stringify(now) !== was) return CHANGED
+  } }).catch((error) => {
+    // The hub says the same of a press that was tried before the message changed: there this control is gone, off or another.
+    throw error instanceof ApiError && error.reason === 'no-such-component' ? calledOff(CHANGED) : error
+  })
 }
