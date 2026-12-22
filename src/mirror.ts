@@ -826,6 +826,14 @@ export class Mirror {
       await this.copied(message.channel_id)
       return this.message(machine, { ...message, id: params['id']! }, { files })
     }
+    // An edit on Discord of a message the bot did not bring here itself (it is from before its last start, or it cannot
+    // tell whose it is): only a message the hub has is changed. A way of its own, so that an older hub writes nothing.
+    if ((params = match('/hub/mirror/messages/:id/edit', pathname)) && method === 'PUT') {
+      const message = { ...(await readJson<DiscordMessage>(req)), id: params['id']! }
+      if (!(await this.prisma.message.findUnique({ where: { id: message.id }, select: { id: true } }))) throw new HttpError(404, 'The hub does not have that message')
+      await this.copied(message.channel_id)
+      return this.message(machine, message)
+    }
     if ((params = match('/hub/mirror/messages/:id', pathname)) && method === 'DELETE') return this.deleteMessage(machine, params['id']!)
     throw new HttpError(404, 'Not found')
   }

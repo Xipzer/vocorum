@@ -491,6 +491,23 @@ test('a rename passed on with ?known=1 changes what the hub has and never makes 
   expect(await t.hub.twin.prisma.channel.findUnique({ where: { id: UNKNOWN } })).not.toBeNull()
 })
 
+test('an edit passed on by /edit changes a message the hub has, and never makes one', async () => {
+  const at = { channel_id: CHANNEL, author: { id: '940000000000000077', username: 'reporter', bot: true }, timestamp: '2026-11-20T10:00:00.000Z' }
+  const id = '950000000000000481', unknown = '950000000000000482'
+  await put(`/messages/${id}`, { ...at, content: 'Total: 5,078' })
+  const edit = (which: string, content: string, when = '2026-11-20T11:00:00.000Z') => put(`/messages/${which}/edit`, { ...at, content, edited_timestamp: when })
+  expect((await edit(id, 'Total: 5,079')).status).toBe(200)
+  expect(await t.hub.twin.prisma.message.findUnique({ where: { id }, select: { content: true } })).toEqual({ content: 'Total: 5,079' })
+  // One that comes late does not put older words back.
+  await edit(id, 'Total: 5,078 and a half', '2026-11-20T10:30:00.000Z')
+  expect((await t.hub.twin.prisma.message.findUnique({ where: { id } }))!.content).toBe('Total: 5,079')
+  expect((await edit(unknown, 'A line of the session, drawn on Discord alone')).status).toBe(404)
+  expect(await t.hub.twin.prisma.message.findUnique({ where: { id: unknown } })).toBeNull()
+  // Another machine's bot, in a server that is not its own.
+  expect((await put(`/messages/${id}/edit`, { ...at, content: 'Not theirs', edited_timestamp: '2026-11-20T12:00:00.000Z' }, otherToken)).status).toBeGreaterThanOrEqual(400)
+  expect((await t.hub.twin.prisma.message.findUnique({ where: { id } }))!.content).toBe('Total: 5,079')
+})
+
 test('live: a file of any size is written to the hub as it arrives', async () => {
   const CH = '920000000000000115'
   await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'big files' })
