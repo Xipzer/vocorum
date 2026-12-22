@@ -6,7 +6,7 @@ import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError, resetWriting, stopWriting } from './api.ts'
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
-import { KEEP_CHATS, editKeptMessage, keepPage, keptPage, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
+import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { bits, P } from './perms.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_UPDATED } from './board-document.ts'
@@ -1471,6 +1471,21 @@ class Store {
     this.catchUps.delete(channelId)
   }
 
+  /** Shows the page this device kept for a chat, if nothing of the chat shows yet. */
+  private showKept(channelId: string) {
+    const kept = keptPage(channelId), now = this.data.messages[channelId]
+    if (!kept?.length || (now && !((now.initialPending || now.initialFailed) && now.list.every((m) => m.local)))) return false
+    // The catch-up that follows asks for the same page.
+    this.initialPages.get(channelId)?.abort()
+    this.initialPages.delete(channelId)
+    this.setMessages(channelId, { list: kept, hasMore: true, loading: false, staleFrom: kept.at(-1)!.id, kept: true })
+    // What he wrote and has not gone yet is on this device too: it stands under the kept page from
+    // the start, not from the hub's answer (drawn only then, a slow hub showed the chat without
+    // it, and a hub out of reach never showed it). The catch-up keeps local rows where they are.
+    this.showWaiting(channelId)
+    return true
+  }
+
   // `inPlace`: a view showing this channel catches up (a reconnect or wake) and keeps what it
   // shows. Only the newest page is fetched, and if it does not reach the loaded messages the
   // space between them is a gap, which the open chat then loads by itself (fillGap).
@@ -1480,17 +1495,14 @@ class Store {
     // as a list caught up in place, stale from its newest message, so live ones wait for the
     // catch-up and the hub's newest page takes the kept page's place without a jump.
     if (!this.data.messages[channelId] && !older && !refresh) {
-      await messagesRead()
+      const read = await messagesRead()
       if (epoch !== this.accountEpoch) return
-      const kept = keptPage(channelId)
-      if (kept?.length && !this.data.messages[channelId]) {
-        this.setMessages(channelId, { list: kept, hasMore: true, loading: false, staleFrom: kept.at(-1)!.id, kept: true })
-        // What he wrote and has not gone yet is on this device too: it stands under the kept page from
-        // the start, not from the hub's answer (drawn only then, a slow hub showed the chat without
-        // it, and a hub out of reach never showed it). The catch-up keeps local rows where they are.
-        this.showWaiting(channelId)
-        return this.loadMessages(channelId, { refresh: true, inPlace: true })
-      }
+      if (this.showKept(channelId)) return this.loadMessages(channelId, { refresh: true, inPlace: true })
+      // A device slow to read them: the hub is asked meanwhile, and the kept page still shows as soon
+      // as it is read, if the hub has not answered by then.
+      if (!read) void keptRead().then(() => {
+        if (epoch === this.accountEpoch && this.showKept(channelId)) void this.loadMessages(channelId, { refresh: true, inPlace: true }).catch(() => {})
+      })
     }
     const current = this.data.messages[channelId]
     // A cached list older than the channel's last message (opened mid-import, or missed
@@ -3802,9 +3814,9 @@ export const nameOfChannel = (id: string) => {
 }
 nameWith({ user: nameOfUser, channel: nameOfChannel })
 if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => { if (document.hidden) store.saveSeen() })
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { store.saveSeen(); flushKept() } })
   document.addEventListener('visibilitychange', store.typingShown)
-  window.addEventListener('pagehide', store.saveSeen)
+  window.addEventListener('pagehide', () => { store.saveSeen(); flushKept() })
 }
 
 // A number that changes only when a channel or thread is added, removed or renamed. Asked on

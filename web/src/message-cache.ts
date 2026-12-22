@@ -81,10 +81,13 @@ export function keptPage(channelId: string): Message[] | undefined {
   return owner ? pages.get(channelId) : undefined
 }
 
-/** Waits (at most `ms`) for the kept pages to be read: a chat opened as the app starts. */
-export function messagesRead(ms = 150) {
-  return Promise.race([ready, new Promise<void>((resolve) => setTimeout(resolve, ms))])
+/** Waits (at most `ms`) for the kept pages to be read: a chat opened as the app starts. False: they are still being read. */
+export function messagesRead(ms = 150): Promise<boolean> {
+  return Promise.race([ready.then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, ms, false))])
 }
+
+/** Once the kept pages are read, however long that takes. */
+export const keptRead = () => ready
 
 const keepable = (m: Message) => !m.local && !m.pending && !m.private_reply && !m.board_carrier && !m.local_voice
 
@@ -210,6 +213,13 @@ function savePage(channelId: string, page: Message[]) {
   pages.set(channelId, page)
   due.set(channelId, { before, messages: page })
   if (!timer) timer = window.setTimeout(() => void write(), SAVE_AFTER_MS)
+}
+
+/** The app is put away and may not come back: what waits to be kept is kept now. */
+export function flushKept() {
+  if (!timer) return
+  window.clearTimeout(timer)
+  void write()
 }
 
 async function write(only?: string) {

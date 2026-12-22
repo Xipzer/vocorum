@@ -101,3 +101,59 @@ test.skipIf(!behaviour)('a chat this device opened before shows from its first f
   expect(await keptDb(p)).toBe(0)
   await p.context().close()
 })
+
+// A phone at launch can take longer than the chat waits to read what it kept. The kept page came too late
+// then and was never drawn for that opening: a skeleton until the hub answered, or "Could not load messages".
+test.skipIf(!behaviour)('a kept chat shows as soon as the device has read it, though the read is slow and the hub silent', async () => {
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    await f.go(p, `#/c/${kept.id}`)
+    await rows(p).filter({ hasText: 'Kept line 29' }).waitFor()
+    await expect.poll(() => keptDb(p), { timeout: 8000 }).toBeGreaterThan(0)
+    await p.addInitScript(() => {
+      const open = IDBFactory.prototype.open
+      IDBFactory.prototype.open = function (...args) {
+        const request = open.apply(this, args)
+        if (args[0] !== 'vocorum-messages') return request
+        let heard: ((e: Event) => void) | null = null
+        Object.defineProperty(request, 'onsuccess', { set: (run) => { heard = run } })
+        request.addEventListener('success', (e) => setTimeout(() => { performance.mark('kept-read'); heard?.(e) }, 1200))
+        return request
+      }
+    })
+    let asked = 0
+    await p.route(`**/client/channels/${kept.id}/messages*`, () => { asked++ })
+    await p.reload()
+    await rows(p).filter({ hasText: 'Kept line 29' }).waitFor({ timeout: 6000 })
+    expect(await p.evaluate(() => performance.getEntriesByName('kept-read').length)).toBe(1)
+    // The hub was asked before the read ended, and again for the catch-up; one of the two is given up.
+    expect(asked).toBe(2)
+    await p.unroute(`**/client/channels/${kept.id}/messages*`)
+  } finally { await p.context().close() }
+}, 60_000)
+
+// Kept at most every 1.5 s: put away sooner, the app's newest page was not kept.
+test.skipIf(!behaviour)('a chat read just before the app is put away is kept', async () => {
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    const t = await f.demo.kimaki.threads.create({ name: 'Read in passing' })
+    await t.send('Seen for a moment.')
+    await f.go(p, `#/c/${t.id}`)
+    await rows(p).filter({ hasText: 'Seen for a moment.' }).waitFor()
+    await expect.poll(() => keptDb(p), { timeout: 8000 }).toBeGreaterThan(0)
+    await t.send('And one more before leaving.')
+    await rows(p).filter({ hasText: 'And one more before leaving.' }).waitFor()
+    await p.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    const texts = () => p.evaluate((id) => new Promise<string>((resolve) => {
+      const r = indexedDB.open('vocorum-messages')
+      r.onsuccess = () => {
+        const all = r.result.transaction('pages').objectStore('pages').getAll()
+        all.onsuccess = () => { r.result.close(); resolve(JSON.stringify(all.result.find((e: { channelId: string }) => e.channelId === id)?.messages ?? '')) }
+      }
+    }), t.id)
+    await expect.poll(texts, { timeout: 600 }).toContain('And one more before leaving.')
+  } finally { await p.context().close() }
+}, 60_000)
