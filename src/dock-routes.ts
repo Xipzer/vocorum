@@ -43,9 +43,10 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       const body = await readJson<{ link?: unknown }>(req)
       const link = readLink(body.link)
       if (!link) throw new HttpError(400, 'Not a dock link')
-      if (await dock.isUndocked(link.dock)) throw new HttpError(410, 'This dock was undocked here')
+      // The row first (joining), then hello: a crash between them is finished by the same link again.
+      await dock.join(link.dock, device, { ca: link.fingerprint, address: link.address })
       const { dockKey } = await listener.knock(link)
-      await dock.accept(link.dock, device, { ca: link.fingerprint, address: link.address, dockKey })
+      await dock.joined(link.dock, dockKey)
       send(200, { dock: link.dock })
       return true
     }
@@ -57,8 +58,10 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
     }
     w = match('/client/docks/:id', pathname)
     if (w && method === 'DELETE') {
+      // An invite nobody used yet ends for good; a dock is undocked (the app asks first).
+      await dock.withdraw(w['id']!)
       const peer = await dock.peer(w['id']!)
-      await dock.undock(w['id']!)
+      if (await dock.known(w['id']!)) await dock.undock(w['id']!)
       if (peer && listener) void listener.tellUndock(peer, w['id']!)
       send(200, { ok: true })
       return true

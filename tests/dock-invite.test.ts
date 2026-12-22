@@ -47,8 +47,9 @@ async function docked(a: Hub, b: Hub) {
   const made = await a.store.invite('alice-laptop', 'attempt-1')
   const link = makeLink(a.listener.address(), made.dock, a.listener.fingerprint(), made.token)
   const read = readLink(link)!
+  await b.store.join(read.dock, 'bob-laptop', { ca: read.fingerprint, address: read.address })
   const { dockKey } = await b.listener.knock(read)
-  await b.store.accept(read.dock, 'bob-laptop', { ca: read.fingerprint, address: read.address, dockKey })
+  await b.store.joined(read.dock, dockKey)
   return { dock: made.dock, link, read, dockKey }
 }
 
@@ -63,9 +64,13 @@ test('a link docks two hubs once; the dock waits for the code and lets only safe
   expect(await b.listener.knock(read)).toEqual({ dockKey: a.tls.dockKey })
   const stranger = await hub('x')
   await expect(stranger.listener.knock(read)).rejects.toMatchObject({ status: 410, message: 'Used or run out' })
-  // Waiting: no messages either way, but the safety-code steps pass.
+  // Waiting: no messages and no changes either way, nothing that alerts, but the safety-code steps pass.
   expect(await status(a.store.fromDevice(dock, 'alice-laptop', env(dock)))).toBe(422)
   expect(await status(b.store.fromDevice(dock, 'bob-laptop', env(dock)))).toBe(422)
+  expect(await status(a.store.submit(dock, env(dock, { kind: 'commit', alert: false, body: framed('early') }), { device: 'alice-laptop' }))).toBe(422)
+  expect(await status(b.store.submit(dock, env(dock, { kind: 'commit', alert: false, body: framed('early') }), { device: 'bob-laptop' }))).toBe(422)
+  expect(await status(a.store.deliver(dock, env(dock)))).toBe(422)
+  expect(await status(b.store.fromDevice(dock, 'bob-laptop', env(dock, { kind: 'sas', alert: true })))).toBe(400)
   await b.store.fromDevice(dock, 'bob-laptop', env(dock, { kind: 'sas', alert: false }))
   expect(await settle(async () => (await kinds(a, dock, 'alice-laptop')).includes('sas'), [a, b])).toBe(true)
   // The first Welcome: taken once by the ordering hub, and the dock opens on both sides.
@@ -116,11 +121,14 @@ test('hello is limited per invite: five a minute, and a stranger knocking on one
   expect(await status(a.store.hello(one.dock, one.token, peer))).toBe(200)
 })
 
-test('invites: at most five open, the same attempt gives a new link, and they end with their device', async () => {
+test('invites: at most five open, the same attempt gives the same dock a new token, and they end with their device', async () => {
   const a = await hub('a')
   const first = await a.store.invite('alice-laptop', 'same')
   const again = await a.store.invite('alice-laptop', 'same')
-  expect(again.dock).not.toBe(first.dock)
+  expect(again.dock).toBe(first.dock)
+  expect(again.token).not.toBe(first.token)
+  const peer = { ca: 'AA', address: '127.0.0.1:9', dockKey: crypto.randomBytes(32).toString('base64url') }
+  expect(await status(a.store.hello(first.dock, first.token, peer))).toBe(404)
   expect((await a.store.invites()).map((i) => i.dock)).toEqual([again.dock])
   for (const n of [1, 2, 3, 4]) await a.store.invite('alice-desktop', String(n))
   expect(await status(a.store.invite('alice-desktop', '5'))).toBe(429)
@@ -144,7 +152,8 @@ test('a dock still waiting for the code after a day is undocked; an undocked one
   await a.store.sweep()
   expect(await a.store.list()).toEqual([])
   await b.store.undock(dock)
-  expect(await status(b.store.accept(dock, 'bob-laptop', { ca: read.fingerprint, address: read.address, dockKey }))).toBe(410)
+  void dockKey
+  expect(await status(b.store.join(dock, 'bob-laptop', { ca: read.fingerprint, address: read.address }))).toBe(410)
 })
 
 test('a restored follower takes no first Welcome, and the first port is kept', async () => {
@@ -158,4 +167,55 @@ test('a restored follower takes no first Welcome, and the first port is kept', a
   await a.store.keepPort(4100)
   await a.store.keepPort(4200)
   expect(await a.store.listenPort()).toBe(4100)
+})
+
+test('two hubs race for one link: one docks, the other is told used; a lost answer is asked again', async () => {
+  const [a, b, c] = [await hub('a'), await hub('b'), await hub('c')]
+  const made = await a.store.invite('alice-laptop', 'race')
+  const read = readLink(makeLink(a.listener.address(), made.dock, a.listener.fingerprint(), made.token))!
+  const results = await Promise.allSettled([b.listener.knock(read), c.listener.knock(read)])
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+  expect(results.filter((r) => r.status === 'rejected').map((r) => (r as PromiseRejectedResult).reason.message)).toEqual(['Used or run out'])
+  const winner = results[0]!.status === 'fulfilled' ? b : c
+  expect(await winner.listener.knock(read)).toEqual({ dockKey: a.tls.dockKey })
+})
+
+test('a crash between the accepting hub\'s row and the answer: the same link again finishes it, and the half-made row answers 409', async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  const made = await a.store.invite('alice-laptop', 'crash')
+  const read = readLink(makeLink(a.listener.address(), made.dock, a.listener.fingerprint(), made.token))!
+  expect(await b.store.join(read.dock, 'bob-laptop', { ca: read.fingerprint, address: read.address })).toBe(true)
+  expect(await status(b.store.deliver(read.dock, env(read.dock, { kind: 'sas', alert: false })))).toBe(409)
+  expect(await b.store.list()).toEqual([{ id: read.dock, role: 'follower', state: 'joining', fault: null }])
+  expect(await b.store.join(read.dock, 'bob-laptop', { ca: read.fingerprint, address: read.address })).toBe(true)
+  await b.store.joined(read.dock, (await b.listener.knock(read)).dockKey)
+  expect((await b.store.list())[0]!.state).toBe('waiting for the code')
+  expect(await b.store.join(read.dock, 'bob-laptop', { ca: read.fingerprint, address: read.address })).toBe(false)
+})
+
+test('a stranger\'s 100 knocks on made-up docks hold nobody up; ten wrong tokens end a real invite', async () => {
+  const now = { t: 1_000_000_000 }
+  const [a, b] = [await hub('a', now), await hub('b')]
+  const made = await a.store.invite('alice-laptop', 'k')
+  const peer = { ca: 'AA', address: '127.0.0.1:9', dockKey: crypto.randomBytes(32).toString('base64url') }
+  for (let i = 0; i < 100; i++) expect(await status(a.store.hello(crypto.randomBytes(16).toString('base64url'), made.token, peer))).toBe(404)
+  const read = readLink(makeLink(a.listener.address(), made.dock, a.listener.fingerprint(), made.token))!
+  expect(await b.listener.knock(read)).toEqual({ dockKey: a.tls.dockKey })
+  const other = await a.store.invite('alice-laptop', 'k2')
+  for (let i = 0; i < 10; i++) {
+    expect([404, 429]).toContain(await status(a.store.hello(other.dock, 'wrong', peer)))
+    now.t += 30_000
+  }
+  expect(await status(a.store.hello(other.dock, other.token, peer))).toBe(404)
+  expect(await a.store.invites()).toEqual([])
+})
+
+test('once used, the pinned certificate is the credential: a new address is taken, another dock key is not', async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  const { dock, read } = await docked(a, b)
+  const peer = { ca: b.tls.fingerprint, address: '127.0.0.1:4999', dockKey: b.tls.dockKey }
+  expect(await status(a.store.hello(dock, 'anything', peer))).toBe(200)
+  expect((await a.store.peer(dock))!.address).toBe('127.0.0.1:4999')
+  expect(await status(a.store.hello(dock, 'anything', { ...peer, dockKey: crypto.randomBytes(32).toString('base64url') }))).toBe(409)
+  void read
 })

@@ -124,6 +124,8 @@ export async function ensureDockTls(root: string): Promise<DockTls> {
   return { ...pem, fingerprint: new crypto.X509Certificate(pem.cert).fingerprint256, dockKey: ensureDockSigning(root) }
 }
 
+const isLocal = (host: string) => LOOPBACK.has(host) || /^127\./.test(host) || /^169\.254\./.test(host) || /^fe[89ab][0-9a-f]:/i.test(host) || host === '::' || host === '0.0.0.0'
+
 const same = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 export class DockListener {
@@ -134,11 +136,13 @@ export class DockListener {
   // Every connection, both ways, so a stop cuts them at once, also those that never finished their handshake.
   private readonly sockets = new Set<import('node:net').Socket>()
   port = 0
+  private host = '127.0.0.1'
 
   constructor(private readonly dock: DockStore, private readonly identity: DockTls) {}
 
   async listen(host = '127.0.0.1', port = 0) {
     if (!LOOPBACK.has(host)) throw new Error(`The dock listener binds loopback only until a port is agreed (got "${host}")`)
+    this.host = host
     const server = https.createServer({ key: this.identity.key, cert: this.identity.cert, requestCert: true, rejectUnauthorized: false, minVersion: 'TLSv1.3', handshakeTimeout: TIMEOUT_MS, connectionsCheckingInterval: 1000 }, (req, res) => {
       void this.handle(req, res).catch((error: unknown) => {
         const status = error instanceof HttpError || error instanceof DockError ? error.status : 500
@@ -197,7 +201,10 @@ export class DockListener {
       // Only an invite's id is answered at all; the token is checked by its hash, and tries are counted per invite.
       if (!(await this.dock.hasInvite(id))) throw new HttpError(404, 'Used or run out')
       const body = await readJson<{ token?: unknown; address?: unknown; dockKey?: unknown }>(req, 4096)
-      if (typeof body.token !== 'string' || !parseAddress(body.address) || typeof body.dockKey !== 'string' || Buffer.from(body.dockKey, 'base64url').length !== 32) throw new HttpError(400, 'Bad hello')
+      const said = parseAddress(body.address)
+      if (typeof body.token !== 'string' || !said || typeof body.dockKey !== 'string' || Buffer.from(body.dockKey, 'base64url').length !== 32) throw new HttpError(400, 'Bad hello')
+      // Only dialled, never asked for a page; once this listener is not on loopback, no loopback or link-local address.
+      if (!LOOPBACK.has(this.host) && isLocal(said.host)) throw new HttpError(400, 'Bad hello')
       await this.dock.hello(id, body.token, { ca: presented.fingerprint256, address: body.address as string, dockKey: body.dockKey })
       return sendJson(res, 200, { dockKey: this.identity.dockKey })
     }

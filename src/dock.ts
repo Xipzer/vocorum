@@ -69,6 +69,13 @@ export class DockError extends Error {
 const INVITE_MS = 24 * 3600_000
 const INVITES_OPEN = 5
 const HELLOS_A_MINUTE = 5
+const WRONG_TOKENS = 10
+const WAITING_ITEMS = 64
+class WrongToken extends DockError {
+  constructor() {
+    super(404, 'Used or run out')
+  }
+}
 const tokenHash = (token: string) => crypto.createHash('sha256').update(String(token)).digest()
 
 // A change the ordering hub took: (repair, epoch, hash), epoch -1 for a repair's Welcome (the crate's `Taken`).
@@ -78,9 +85,10 @@ export type MailItem = { seq: number; kind: string; repair: number; epoch: numbe
 
 type Run = (input: InStatement) => ResultSet
 
-// open: in use. restored: made again from a backup row; it delivers mail but orders nothing until its list was
+// joining: the accepting hub wrote its row (pinned fingerprint, no key yet) before it said hello; answered when the
+// answer is in, finished by the same link after a crash. open: in use. restored: made again from a backup row; it delivers mail but orders nothing until its list was
 // compared with the other hub's (6.5). undocked: closed for good.
-type State = 'open' | 'restored' | 'undocked'
+type State = 'open' | 'restored' | 'undocked' | 'joining'
 
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
@@ -89,7 +97,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS docks (
     id TEXT PRIMARY KEY, peer_address TEXT, peer_dock_key TEXT, peer_ca TEXT,
     role TEXT NOT NULL CHECK (role IN ('sequencer', 'follower')),
-    state TEXT NOT NULL CHECK (state IN ('open', 'restored', 'undocked')),
+    state TEXT NOT NULL CHECK (state IN ('open', 'restored', 'undocked', 'joining')),
     first_epoch INTEGER NOT NULL, created INTEGER NOT NULL, undocked INTEGER,
     fault TEXT, out_tries INTEGER NOT NULL DEFAULT 0, out_next INTEGER NOT NULL DEFAULT 0,
     waiting INTEGER NOT NULL DEFAULT 0)`,
@@ -98,6 +106,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS dock_invites (
     dock TEXT PRIMARY KEY, token_hash BLOB NOT NULL, device TEXT NOT NULL, attempt TEXT NOT NULL, created INTEGER NOT NULL,
     expires INTEGER NOT NULL, used INTEGER, minute INTEGER NOT NULL DEFAULT 0, hellos INTEGER NOT NULL DEFAULT 0,
+    wrong INTEGER NOT NULL DEFAULT 0,
     UNIQUE (device, attempt))`,
   // route: a random id per dock and device; the peer writes it in `to` and never learns this hub's device ids.
   // ahead: a change this device says it merged and this hub does not know. It goes with the device, so one that is
@@ -208,16 +217,23 @@ export class DockStore {
   // token: only its hash is kept, so the old link cannot be given again. At most 5 open at a time.
   async invite(device: string, attempt: string): Promise<{ dock: string; token: string; expires: number }> {
     if (typeof attempt !== 'string' || attempt.length === 0 || attempt.length > 100) throw new DockError(400, 'Bad attempt')
-    const dock = crypto.randomBytes(16).toString('base64url')
     const token = crypto.randomBytes(32).toString('base64url')
     const now = this.now()
-    await this.tx((run) => {
-      run({ sql: 'DELETE FROM dock_invites WHERE device = ? AND attempt = ? AND used IS NULL', args: [device, attempt] })
+    return this.tx((run) => {
+      // The same attempt on an unused invite: the same dock with a new token; the old hash goes (Reviewer, 22 Dec).
+      const same = run({ sql: 'SELECT dock FROM dock_invites WHERE device = ? AND attempt = ? AND used IS NULL AND expires > ?', args: [device, attempt, now] }).rows[0]
+      if (same) {
+        const dock = String(same['dock'])
+        run({ sql: 'UPDATE dock_invites SET token_hash = ?, created = ?, expires = ?, hellos = 0, wrong = 0 WHERE dock = ?', args: [tokenHash(token), now, now + INVITE_MS, dock] })
+        return { dock, token, expires: now + INVITE_MS }
+      }
       const open = Number(run({ sql: 'SELECT COUNT(*) AS n FROM dock_invites WHERE used IS NULL AND expires > ?', args: [now] }).rows[0]!['n'])
       if (open >= INVITES_OPEN) throw new DockError(429, 'Five invites are open; withdraw one first')
+      const dock = crypto.randomBytes(16).toString('base64url')
+      run({ sql: 'DELETE FROM dock_invites WHERE device = ? AND attempt = ?', args: [device, attempt] })
       run({ sql: 'INSERT INTO dock_invites (dock, token_hash, device, attempt, created, expires) VALUES (?, ?, ?, ?, ?, ?)', args: [dock, tokenHash(token), device, attempt, now, now + INVITE_MS] })
+      return { dock, token, expires: now + INVITE_MS }
     })
-    return { dock, token, expires: now + INVITE_MS }
   }
 
   async invites() {
@@ -246,38 +262,54 @@ export class DockStore {
       const hellos = Number(row['minute']) === minute ? Number(row['hellos']) + 1 : 1
       run({ sql: 'UPDATE dock_invites SET minute = ?, hellos = ? WHERE dock = ?', args: [minute, hellos, dock] })
       if (hellos > HELLOS_A_MINUTE) throw new DockError(429, 'Too many tries')
-      const kept = Buffer.from(row['token_hash'] as Uint8Array)
-      if (kept.length !== given.length || !crypto.timingSafeEqual(kept, given) || Number(row['expires']) <= now) throw new DockError(404, 'Used or run out')
+      // Once used, the pinned certificate is the credential: the same hub again gets the same answer and may tell a new
+      // address (a hub moves); another dock key is refused, as the safety code covers the first (Reviewer, 22 Dec).
       if (row['used'] !== null) {
-        const made = run({ sql: "SELECT peer_ca FROM docks WHERE id = ? AND state != 'undocked'", args: [dock] }).rows[0]
-        if (made && made['peer_ca'] === peer.ca) return
-        throw new DockError(404, 'Used or run out')
+        const made = run({ sql: "SELECT peer_ca, peer_dock_key FROM docks WHERE id = ? AND state != 'undocked'", args: [dock] }).rows[0]
+        if (!made || made['peer_ca'] !== peer.ca) throw new DockError(404, 'Used or run out')
+        if (made['peer_dock_key'] !== peer.dockKey) throw new DockError(409, 'Another dock key')
+        run({ sql: 'UPDATE docks SET peer_address = ? WHERE id = ?', args: [peer.address, dock] })
+        return
       }
+      const kept = Buffer.from(row['token_hash'] as Uint8Array)
+      if (kept.length !== given.length || !crypto.timingSafeEqual(kept, given) || Number(row['expires']) <= now) throw new WrongToken()
       run({ sql: 'UPDATE dock_invites SET used = ? WHERE dock = ?', args: [now, dock] })
       run({ sql: "INSERT INTO docks (id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created, waiting) VALUES (?, ?, ?, ?, 'sequencer', 'open', 1, ?, 1)", args: [dock, peer.address, peer.dockKey, peer.ca, now] })
       run({ sql: 'INSERT INTO dock_devices (dock, device, route) VALUES (?, ?, ?)', args: [dock, String(row['device']), crypto.randomBytes(16).toString('base64url')] })
-    }).catch((error: unknown) => {
-      // The count of tries stays even when the try is refused.
-      if (error instanceof DockError) return this.countHello(dock, now).then(() => Promise.reject(error))
-      throw error
+    }).catch(async (error: unknown) => {
+      // The count of tries stays even when the try is refused; ten wrong tokens end the invite.
+      if (!(error instanceof DockError)) throw error
+      await this.countHello(dock, now, error instanceof WrongToken)
+      throw error instanceof WrongToken ? new DockError(404, 'Used or run out') : error
     })
   }
 
-  private async countHello(dock: string, now: number) {
+  private async countHello(dock: string, now: number, wrong: boolean) {
     const minute = Math.floor(now / 60_000)
-    await this.db.execute({ sql: 'UPDATE dock_invites SET hellos = CASE WHEN minute = ? THEN hellos + 1 ELSE 1 END, minute = ? WHERE dock = ?', args: [minute, minute, dock] })
+    await this.db.batch([
+      { sql: 'UPDATE dock_invites SET hellos = CASE WHEN minute = ? THEN hellos + 1 ELSE 1 END, minute = ?, wrong = wrong + ? WHERE dock = ?', args: [minute, minute, wrong ? 1 : 0, dock] },
+      { sql: 'DELETE FROM dock_invites WHERE dock = ? AND used IS NULL AND wrong >= ?', args: [dock, WRONG_TOKENS] },
+    ], 'write')
   }
 
   // The accepting side, once the other hub answered hello: the dock is made here (the other hub orders it, waiting for
   // the code), with the accepting device in it. The same link again finds it made; an undocked one is never made anew.
-  async accept(dock: string, device: string, peer: { ca: string; address: string; dockKey: string }) {
-    await this.tx((run) => {
+  // Written before hello (Reviewer, 22 Dec): `joining`, the pinned fingerprint and no key yet. Returns false when the
+  // dock is already made (the same link again after a lost answer). An undocked one is never made anew.
+  async join(dock: string, device: string, peer: { ca: string; address: string }): Promise<boolean> {
+    return this.tx((run) => {
       const row = run({ sql: 'SELECT state, peer_ca FROM docks WHERE id = ?', args: [dock] }).rows[0]
       if (row?.['state'] === 'undocked') throw new DockError(410, 'This dock was undocked here')
       if (row && row['peer_ca'] !== peer.ca) throw new DockError(409, 'Another hub holds this dock')
-      if (!row) run({ sql: "INSERT INTO docks (id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created, waiting) VALUES (?, ?, ?, ?, 'follower', 'open', 1, ?, 1)", args: [dock, peer.address, peer.dockKey, peer.ca, this.now()] })
+      if (!row) run({ sql: "INSERT INTO docks (id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created, waiting) VALUES (?, ?, NULL, ?, 'follower', 'joining', 1, ?, 1)", args: [dock, peer.address, peer.ca, this.now()] })
       run({ sql: 'INSERT INTO dock_devices (dock, device, route) VALUES (?, ?, ?) ON CONFLICT (dock, device) DO NOTHING', args: [dock, device, crypto.randomBytes(16).toString('base64url')] })
+      return !row || row['state'] === 'joining'
     })
+  }
+
+  // The answer to hello is in: the dock opens, waiting for the code.
+  async joined(dock: string, dockKey: string) {
+    await this.db.execute({ sql: "UPDATE docks SET peer_dock_key = ?, state = 'open' WHERE id = ? AND state = 'joining'", args: [dockKey, dock] })
   }
 
   // The port the listener first had: the link and the other hub's kept address name it, so it never moves.
@@ -302,6 +334,10 @@ export class DockStore {
     const row = (await this.db.execute({ sql: "SELECT peer_address, peer_ca FROM docks WHERE id = ? AND state != 'undocked'", args: [dock] })).rows[0]
     if (!row || typeof row['peer_address'] !== 'string' || typeof row['peer_ca'] !== 'string') return null
     return { address: row['peer_address'], ca: row['peer_ca'] }
+  }
+
+  async known(dock: string) {
+    return (await this.db.execute({ sql: 'SELECT 1 FROM docks WHERE id = ?', args: [dock] })).rows.length > 0
   }
 
   async isUndocked(dock: string) {
@@ -428,8 +464,11 @@ export class DockStore {
   private notWaiting(run: Run, dock: string, envelope: Envelope) {
     this.state(run, dock)
     const waiting = run({ sql: 'SELECT waiting FROM docks WHERE id = ?', args: [dock] }).rows[0]?.['waiting'] === 1
+    if (!waiting) return
     const first = envelope.kind === 'welcome' && envelope.repair === 0 && envelope.epoch === -1
-    if (waiting && envelope.kind !== 'sas' && !first) throw new DockError(422, 'Waiting for the safety code')
+    if (envelope.kind !== 'sas' && !first) throw new DockError(422, 'Waiting for the safety code')
+    if (envelope.alert === true) throw new DockError(400, 'Nothing alerts before the safety code')
+    if (envelope.kind === 'sas' && Number(run({ sql: "SELECT COUNT(*) AS n FROM dock_mail WHERE dock = ? AND kind = 'sas' AND acked IS NULL", args: [dock] }).rows[0]!['n']) + Number(run({ sql: 'SELECT COUNT(*) AS n FROM dock_outbox WHERE dock = ?', args: [dock] }).rows[0]!['n']) >= WAITING_ITEMS) throw new DockError(507, 'Too many steps before the code')
   }
 
   private inDock(run: Run, dock: string, device: string) {
@@ -831,7 +870,8 @@ export class DockStore {
   // For a backup: the docks, and each open dock's own devices (their random routes and since), so a restored hub
   // lets them in and the other hub's `to` still fits. Never mail, turns, Welcomes or what a device says it is ahead of.
   async backupRows() {
-    const docks = (await this.db.execute('SELECT id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created, undocked, waiting FROM docks')).rows
+    // A dock still joining is made again by its link, never from a backup.
+    const docks = (await this.db.execute("SELECT id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created, undocked, waiting FROM docks WHERE state != 'joining'")).rows
     const devices = (await this.db.execute('SELECT dock, device, route, since_repair, since_epoch FROM dock_devices ORDER BY dock, device')).rows
     return docks.map((d): Record<string, unknown> => ({
       ...d,
