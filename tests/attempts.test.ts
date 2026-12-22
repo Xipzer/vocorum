@@ -131,3 +131,13 @@ test('a message has one thread: starting it again opens that one, under any name
   expect(await count('Another name')).toBe(0)
   expect(await count('From a message')).toBe(1)
 })
+
+test('a press just after the hub starts waits for the bot, which connects a few seconds later', async () => {
+  await restart({ bots: false })
+  const before = presses.length
+  const pressed = answer(post('/client/interactions', press('press-early')))
+  await new Promise((resolve) => setTimeout(resolve, 3500))
+  await connect()
+  expect(await pressed).toMatchObject({ acknowledged: true, type: 4 })
+  expect(presses.length).toBe(before + 1)
+})

@@ -64,17 +64,22 @@ export class Inbox {
     const prisma = this.hub.twin.prisma
     const author = await prisma.user.findUnique({ where: { id: message.authorId }, select: { bot: true } })
     if (!author || author.bot) return null
-    const channel = await prisma.channel.findUnique({ where: { id: message.channelId }, select: { type: true, parentId: true, guildId: true } })
-    if (!channel?.guildId) return null
-    let machine: string | null = null
+    const { machine, guildId } = await this.machineIn(message.channelId)
+    return machine && guildId && this.machines.has(machine.toLowerCase()) && (await this.hub.machineInGuild(machine, guildId)) ? machine : null
+  }
+
+  /** The machine whose agent works in this thread, or whose category the channel is in. */
+  async machineIn(channelId: string): Promise<{ machine: string | null; guildId: string | null }> {
+    const prisma = this.hub.twin.prisma
+    const channel = await prisma.channel.findUnique({ where: { id: channelId }, select: { type: true, parentId: true, guildId: true } })
+    if (!channel?.guildId) return { machine: null, guildId: null }
+    const { guildId } = channel
     if (THREAD_TYPES.has(channel.type)) {
-      if (!this.hub.sessions.summaryOf(message.channelId)) await this.hub.sessions.recompute(message.channelId)
-      machine = this.hub.sessions.summaryOf(message.channelId)?.machine ?? null
-    } else if (channel.parentId) {
-      const category = await prisma.channel.findUnique({ where: { id: channel.parentId }, select: { name: true, type: true } })
-      if (category?.type === 4) machine = this.hub.sessions.machineOf(category.name ?? '', channel.guildId)
+      if (!this.hub.sessions.summaryOf(channelId)) await this.hub.sessions.recompute(channelId)
+      return { machine: this.hub.sessions.summaryOf(channelId)?.machine ?? null, guildId }
     }
-    return machine && this.machines.has(machine.toLowerCase()) && (await this.hub.machineInGuild(machine, channel.guildId)) ? machine : null
+    const category = channel.parentId ? await prisma.channel.findUnique({ where: { id: channel.parentId }, select: { name: true, type: true } }) : null
+    return { machine: category?.type === 4 ? this.hub.sessions.machineOf(category.name ?? '', guildId) : null, guildId }
   }
 
   // A machine whose Kimaki said it speaks delivery-v1 (kept across restarts).

@@ -110,6 +110,9 @@ function sameSecret(a: string, b: string) {
 const FILES = { id: true, attachments: true, extra: true, messageReference: true, channel: { select: { guildId: true } } } as const
 
 const DEBUG = Boolean(process.env['VOCORUM_DEBUG'])
+// How long after the hub starts a bot may still be on its way back: discord.js may wait 6.5 s before it
+// identifies again (gateway.ts, IDENTIFY_TIMEOUT_MS).
+const BOTS_BACK_MS = 15_000
 // A stop: how long requests in flight have to be answered, and sockets to answer their close frame.
 // A restart's last call (lastCall): how long uploads that are arriving get to finish, at most.
 export const LAST_CALL_MS = 60_000
@@ -198,6 +201,22 @@ export class Hub {
   private readonly adminToken: string
   // Registered token key -> machine.
   private activeBotTokens = new Map<string, string>()
+  private listeningAt = 0
+
+  /**
+   * The bot a press or a command in this chat is for, on its way back after the hub started, is waited for:
+   * bots connect again a few seconds after the app does, and an interaction is not kept for a bot that is away.
+   */
+  async botBack(channelId: string) {
+    const until = this.listeningAt + BOTS_BACK_MS
+    if (Date.now() >= until) return
+    const { machine } = await this.inbox.machineIn(channelId)
+    const back = () => {
+      const connected = this.twin.connectedGatewayTokens()
+      return machine ? [...this.queues.tokensOf(machine.toLowerCase(), this.activeBotTokens)].some((token) => connected.has(token)) : connected.size > 0
+    }
+    while (!back() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50))
+  }
   // Connected bot tokens (by key) and their machine.
   get botTokens(): ReadonlyMap<string, string> {
     return this.activeBotTokens
@@ -518,6 +537,7 @@ export class Hub {
     // port nothing can have been taken in, and a failed switch may then be undone. If it cannot be
     // said, the port stays closed and the start fails.
     await timed('port', () => (portOpening(this.options.paths), this.twin.listen()))
+    this.listeningAt = Date.now()
     await timed('sessions', () => this.sessions.start())
     await timed('search', () => this.search.start())
     await timed('presence', () => this.presence.start())

@@ -1883,6 +1883,8 @@ export class ClientApi {
     const channelId = str(body['channelId'], 'channelId')
     if (this.hub.dms.get(channelId)) throw new HttpError(400, 'Agents do not take direct messages')
     const customId = str(body['customId'], 'customId')
+    // Before rights are checked, and before the attempt is taken: a hub that stops while it waits has not begun it.
+    await this.hub.botBack(channelId)
     const { guildId } = await this.channel(v, channelId)
     const attempt = attemptOf(body['attempt'])
     const trace = { channel: channelId, kind: String(body['type']) }
@@ -2006,6 +2008,7 @@ export class ClientApi {
     const channelId = str(body['channelId'], 'channelId')
     const name = str(body['name'], 'name')
     const attempt = attemptOf(body['attempt'])
+    await this.hub.botBack(channelId)
     const guildId = await this.checkCommand(v, channelId, name)
     const asked = commandOptions(body['options'])
     const options = await this.visibleOptions(v, guildId, asked)
