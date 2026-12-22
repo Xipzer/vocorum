@@ -40,7 +40,7 @@ function named(url: string) {
 export function flushTogether(url: string) {
   const { file, key } = named(url)
   const entry = open.get(key)
-  if (entry) entry.log ??= LogSync.start(entry.db, file)
+  if (entry) entry.log ??= LogSync.start(entry.db, file, (log) => { entry.log = log })
 }
 
 // Calls `changed` with the id of each row of `table` a write adds, changes or removes, while the

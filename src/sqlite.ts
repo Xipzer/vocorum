@@ -32,7 +32,7 @@ export class SqliteDb {
 
   // From here a write does not wait for the disk itself: settled() does (log-sync.ts). WAL mode only.
   flushTogether() {
-    this.log ??= LogSync.start(this.db, this.file)
+    this.log ??= LogSync.start(this.db, this.file, (log) => { this.log = log })
   }
 
   private prepare(sql: string) {

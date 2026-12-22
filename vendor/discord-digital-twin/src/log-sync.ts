@@ -29,11 +29,15 @@ const UNASKED_MS = 50
 // still grows past the pages below is cleaned by SQLite itself, as ever.
 const CLEAN_AFTER = 100
 const CLEAN_ITSELF_PAGES = 8000
+// How soon a log another program was reading is asked for again.
+const BUSY_AGAIN_MS = 2000
 
 const logs = new Set<LogSync>()
 const listeners = new Set<(error: Error) => void>()
 // Databases whose log the disk refused: held, so that nothing closes them before the process ends.
 const unproven: DatabaseSync[] = []
+// Databases whose log another program reads right now: each is asked for again.
+const busy = new WeakSet<DatabaseSync>()
 
 // Told once, when a disk refuses a log for the first time.
 export function onRefused(listener: (error: Error) => void) {
@@ -48,6 +52,18 @@ export async function settled(): Promise<void> {
 
 // What only reads makes nothing to keep. Anything else counts: a needless flush costs little.
 const READS = /^\s*(?:SELECT|PRAGMA|EXPLAIN|BEGIN|ROLLBACK)\b/i
+
+// False while another program reads the file, or a transaction is open here: nothing is waited for.
+function beginLogAgain(db: DatabaseSync): boolean {
+  if (db.isTransaction) return false
+  const { timeout } = db.prepare('PRAGMA busy_timeout').get() as { timeout: number }
+  db.exec('PRAGMA busy_timeout = 0')
+  try {
+    return !(db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number }).busy
+  } finally {
+    db.exec(`PRAGMA busy_timeout = ${timeout}`)
+  }
+}
 
 export class LogSync {
   private made = 0
@@ -66,15 +82,24 @@ export class LogSync {
 
   // For a database file in WAL mode. Null when it is not one, or when its log cannot be flushed from
   // here: SQLite then goes on waiting for the disk in every commit, as it does by itself.
-  static start(db: DatabaseSync, file: string): LogSync | null {
-    if (!file || file === ':memory:') return null
+  // A copy of the hub reads the file for a second or two at a time: the start does not wait for it,
+  // and `later` is given the log as soon as nobody reads.
+  static start(db: DatabaseSync, file: string, later: (log: LogSync) => void): LogSync | null {
+    if (!file || file === ':memory:' || busy.has(db)) return null
     if ((db.prepare('PRAGMA journal_mode').get() as { journal_mode?: string } | undefined)?.journal_mode !== 'wal') return null
     let fd: number | null = null
     try {
       // What an earlier run left in the log, read and checked by SQLite just now, goes into the
       // database and onto the disk; the log begins again. Nothing at all after an ordinary stop.
-      const left = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number }
-      if (left.busy) throw new Error('Another program is reading the database')
+      if (!beginLogAgain(db)) {
+        busy.add(db)
+        setTimeout(() => {
+          busy.delete(db)
+          const log = db.isOpen ? LogSync.start(db, file, later) : null
+          if (log) later(log)
+        }, BUSY_AGAIN_MS).unref()
+        return null
+      }
       // The first read makes the log. It stays the same file for as long as this connection is open.
       db.prepare('SELECT count(*) FROM sqlite_schema').get()
       fd = fs.openSync(`${file}-wal`, 'r+')

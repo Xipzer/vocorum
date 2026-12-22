@@ -152,7 +152,7 @@ function apart(name: string) {
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL')
   const opened = vi.spyOn(fs, 'openSync')
-  const log = LogSync.start(db, file)!
+  const log = LogSync.start(db, file, () => {})!
   const own = opened.mock.results[0]!.value as number
   opened.mockRestore()
   return { file, db, log, own, write: (sql: string) => (db.exec(sql), log.ran(sql)) }
@@ -189,7 +189,7 @@ test('once a disk has refused, a flush that succeeds proves nothing: no write is
   fs.closeSync(wal)
   const next = new DatabaseSync(again)
   const synced = vi.spyOn(fs, 'fdatasync')
-  const log2 = LogSync.start(next, again)!
+  const log2 = LogSync.start(next, again, () => {})!
   // What is whole is in the database now, on the disk, and the log begins again.
   expect(next.prepare('SELECT n FROM a').all()).toEqual([{ n: 1 }])
   expect(fs.statSync(`${again}-wal`).size).toBe(0)
@@ -269,10 +269,38 @@ test('a commit made during a flush waits for the next one, and one inside a tran
 test('a database that is not in WAL mode, or in memory, waits for the disk in each write as before', () => {
   const file = path.join(t.paths.root, 'plain.db')
   const db = new DatabaseSync(file)
-  expect(LogSync.start(db, file)).toBeNull()
+  expect(LogSync.start(db, file, () => {})).toBeNull()
   expect(db.prepare('PRAGMA synchronous').get()).toEqual({ synchronous: 2 })
   db.close()
   const memory = new DatabaseSync(':memory:')
-  expect(LogSync.start(memory, ':memory:')).toBeNull()
+  expect(LogSync.start(memory, ':memory:', () => {})).toBeNull()
   memory.close()
+})
+
+test('a start does not wait for a copy that is reading the databases, and flushes together once it is done', async () => {
+  const { Hub } = await import('../src/hub.ts')
+  const readers = [t.paths.hubDb, t.paths.twinDb].map((file) => new DatabaseSync(file, { readOnly: true }))
+  for (const reader of readers) {
+    reader.exec('BEGIN')
+    reader.prepare('SELECT count(*) FROM sqlite_schema').get()
+  }
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const { port } = t.hub
+  await t.hub.stop()
+  t.hub = new Hub({ paths: t.paths, config: t.config, port })
+  const began = performance.now()
+  await t.hub.start()
+  expect(performance.now() - began).toBeLessThan(4000)
+  ;(device as unknown as { hub: typeof t.hub }).hub = t.hub
+  const flushed = vi.spyOn(fs, 'fdatasync')
+  // Until then each write waits for the disk by itself, and is answered as ever.
+  expect((await say('while a copy reads', '7010')).status).toBe(200)
+  expect(flushed).not.toHaveBeenCalled()
+  for (const reader of readers) reader.close()
+  let n = 0
+  await waitFor(async () => {
+    expect((await say(`after ${++n}`, String(7100_000 + n))).status).toBe(200)
+    return flushed.mock.calls.length > 1
+  }, { timeout: 10_000 })
+  expect(said.mock.calls.map(String)).toEqual([])
 })
