@@ -74,7 +74,7 @@ export function machineName(hostname = os.hostname()): string {
 // With its Kimaki command beside it (kimaki-setup.ts) the hub can start it. Without (`vocorum bots
 // add`, and a Kimaki the person starts his own way) it is `byHand`: connected like any other, and
 // never set up a second time, or two agents would answer with one login.
-async function known(paths: HubPaths): Promise<{ here: string | null; byHand: boolean; first: boolean }> {
+async function known(paths: HubPaths): Promise<{ here: string | null; byHand: boolean; first: boolean; /** Its name for a new machine: the computer's own, or the next one nothing here has. */ free: string }> {
   const { outsideStore } = await import('./store.ts')
   const store = outsideStore(paths)
   try {
@@ -86,7 +86,10 @@ async function known(paths: HubPaths): Promise<{ here: string | null; byHand: bo
     // assistant (a bot with a name of its own).
     const assistants = await store.botUsers()
     const mine = ours ?? bots.find((b) => env(b) && b.machine.toLowerCase() === machineName()) ?? bots.find((b) => !assistants.has(b.machine) && /^KIMAKI_GATEWAY_PROXY_URL=ws:\/\/127\.0\.0\.1:/m.test(env(b)))
-    return { here: mine?.machine ?? null, byHand: mine !== undefined && !ours, first: bots.every((b) => b === mine) }
+    const taken = (name: string) => name === TALK_MACHINE || name === ADMIN_MACHINE || bots.some((b) => b.machine.toLowerCase() === name) || fs.existsSync(path.join(paths.root, `${name}.env`))
+    let free = machineName()
+    for (let n = 2; taken(free); n++) free = `${machineName()}-${n}`
+    return { here: mine?.machine ?? null, byHand: mine !== undefined && !ours, first: bots.every((b) => b === mine), free }
   } finally {
     store.close()
   }
@@ -105,7 +108,7 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
   const before = await known(paths)
   if (before.byHand) throw refuseByHand(before.here!)
   if (before.here && options.machine && options.machine !== before.here) throw new Error(`This computer is already connected as ${before.here}.`)
-  const machine = before.here ?? options.machine ?? machineName()
+  let machine = before.here ?? options.machine ?? before.free
   let stage: Exclude<ConnectStage, 'ready' | 'failed'> = 'install'
   const say = (next: Partial<Progress> & { stage: ConnectStage }) => {
     writeJson(progressFile(paths), { machine, at: new Date().toISOString(), began, pid: process.pid, ...next } satisfies Progress)
@@ -121,6 +124,8 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
       log('Getting Kimaki and OpenCode into the hub\'s folder...')
       await installPrograms(paths, (gotMb) => say({ stage, gotMb }), () => fs.existsSync(cancelFile(paths)))
     }
+    // Another computer may have taken the name while it downloaded.
+    machine = before.here ?? options.machine ?? (await known(paths)).free
     stage = 'setup'
     say({ stage })
     const logFile = path.join(paths.root, 'kimaki.log')
@@ -190,9 +195,9 @@ export async function cancelConnect(paths: HubPaths): Promise<boolean> {
 export async function startConnect(paths: HubPaths, repo: string): Promise<void> {
   const { detach, readJson, writeJson } = await import('./discord/local.ts')
   if (!loadConfig(paths)) throw new Error('No hub is set up here')
-  const { here, byHand } = await known(paths)
+  const { here, byHand, free } = await known(paths)
   if (byHand) throw refuseByHand(here!)
-  const machine = here ?? machineName()
+  const machine = here ?? free
   // Looked at and taken in one step, so two presses at once start one job; the page shows it at once.
   if (going(readJson<Progress | null>(progressFile(paths), null))) return
   fs.rmSync(cancelFile(paths), { force: true })

@@ -85,6 +85,30 @@ test('a Kimaki set up by hand is connected already: no second one is started wit
   }
 })
 
+test.skipIf(process.platform !== 'linux')('a name another computer has: the next free one, and the other keeps its login', async () => {
+  const name = machineName()
+  const minted = await t.hub.store.addBot(name)
+  await t.hub.reload()
+  const itsLogin = () => fetch(`${t.hub.localUrl}/api/v10/users/@me`, { headers: { authorization: `Bot ${minted.clientId}:${minted.secret}` } }).then((r) => r.status)
+  try {
+    expect(await local()).toMatchObject({ machine: null, state: 'none', byHand: false })
+    fs.writeFileSync(path.join(t.paths.root, `${name}-2.env`), '')
+    expect(await connectMachine(config(), t.paths)).toMatchObject({ machine: `${name}-3` })
+    expect(await local()).toMatchObject({ machine: `${name}-3`, stage: 'ready' })
+    expect(await itsLogin()).toBe(200)
+    // Home is not taken from a hub that has a computer already.
+    expect(loadConfig(t.paths)!.generalAgent ?? null).toBeNull()
+  } finally {
+    process.kill(runningPid(path.join(t.paths.root, 'kimaki.pid'))!)
+    for (const machine of [name, `${name}-3`]) await t.hub.store.revokeBot(machine)
+    for (const file of [`${name}-2.env`, `${name}-3.env`, 'connect.json', 'starts']) fs.rmSync(path.join(t.paths.root, file))
+    await t.hub.twin.prisma.channel.deleteMany({ where: { name: 'kimaki' } })
+    fs.rmSync(path.join(t.paths.root, 'kimaki-data'), { recursive: true })
+    fs.mkdirSync(path.join(t.paths.root, 'kimaki-data'))
+    await t.hub.reload()
+  }
+}, 60_000)
+
 test.skipIf(process.platform !== 'linux')('one press: its bot, a running Kimaki and Home #general; a failed try is carried on, not made twice', async () => {
   expect(await local()).toMatchObject({ needs: null, here: true, machine: null, state: 'none', stage: null })
   // It cannot be set up yet: the page says at which step.

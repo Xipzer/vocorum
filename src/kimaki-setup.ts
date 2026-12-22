@@ -198,11 +198,12 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
     } else {
       lockPort = options.lockPort ?? 29990
       if (!options.lockPort) while (!(await portFree(lockPort))) lockPort++
-      const minted = await store.addBot(options.machine, options.guilds.length ? options.guilds : undefined)
       // The command is kept so vocorum projects can run this same Kimaki later.
       // Where its new projects go: the same folder the hub uses (machine-projects.ts).
       const { projectsRootFor } = await import('./machine-projects.ts')
       const opencode = (await findOpencode(paths))?.own
+      // Last, so its login is written down right after it is made.
+      const minted = await store.addBot(options.machine, options.guilds.length ? options.guilds : undefined)
       fs.writeFileSync(envFile, `${botEnv(config, minted, { local: true })}\nKIMAKI_LOCK_PORT=${lockPort}\nKIMAKI_PROJECTS_ROOT=${config.projectsRoot ?? projectsRootFor()}\n${opencode ? `OPENCODE_PATH=${opencode}\n` : ''}${keptLine(command)}\n`, { mode: 0o600 })
     }
   } finally {
