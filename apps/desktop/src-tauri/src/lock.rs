@@ -449,8 +449,9 @@ mod imp {
         if unsafe { CFString::wrap_under_get_rule(name) }.to_string().ends_with("Unlocked") {
           back(app);
         } else {
-          gone(app);
+          // The cover first: it never waits for the chats to be shut.
           leave(app);
+          gone(app);
         }
       }
       if APP.set(app.clone()).is_err() {
@@ -512,8 +513,8 @@ mod imp {
           let on = app.clone();
           match w.0 as u32 {
             WTS_SESSION_LOCK => {
-              gone(&on);
               drop(app.run_on_main_thread(move || leave(&on)));
+              gone(&app);
             }
             WTS_SESSION_UNLOCK => drop(app.run_on_main_thread(move || back(&on))),
             _ => {}
