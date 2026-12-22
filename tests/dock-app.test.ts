@@ -435,6 +435,34 @@ describe.skipIf(!built)('the app between two hubs', () => {
     expect((await a.list()).own.compare).toBeNull()
   }, 180_000)
 
+  it('a code between my devices can be left, and is not begun with one that has no docked chats', async () => {
+    await docked()
+    const known = new Set((await home.hub.store.listDevices()).map((d) => d.id))
+    const c = app(await pairedDevice(home.hub, 'Home desktop'), 'Home desktop')
+    const device = (await home.hub.store.listDevices()).find((d) => !known.has(d.id))!.id
+    await expect(a.do('approve', { device })).rejects.toThrow('not-set-up')
+    await c.do('unlock')
+    await c.do('sync')
+    // The other app does not look: left again and again, no try is lost.
+    for (let i = 0; i < 5; i++) {
+      await a.do('approve', { device })
+      expect((await a.list()).own.compare?.step).toBe('begins')
+      await a.do('ownStop')
+      expect(await a.list()).toMatchObject({ own: { compare: null }, warnings: null })
+    }
+    // With the codes there it is a try, and the other device hears of it.
+    const codes = () => all([a, c], async () => (await a.list()).own.compare?.step === 'compare' && (await c.list()).own.compare?.step === 'compare')
+    await a.do('approve', { device })
+    await codes()
+    await a.do('ownStop')
+    await all([a, c], async () => (await c.list()).own.compare === null)
+    expect((await a.list()).own.compare).toBeNull()
+    await a.do('approve', { device })
+    await codes()
+    for (const x of [c, a]) await x.do('ownMatched', { yes: true })
+    await all([a, c], async () => (await a.list()).own.job?.waits === true)
+  }, 180_000)
+
   it('a dock made after my second device came reaches that one too, with one press', async () => {
     await docked()
     const { c } = await second('Home desktop')

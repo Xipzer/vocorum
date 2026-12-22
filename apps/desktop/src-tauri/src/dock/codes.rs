@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 const CODES: &[&str] = &[
   "shut", "not-confirmed", "docks-off", "other-hub-key", "store-copied", "hub-answer", "hub-away",
   "not-in-dock", "not-in-own", "already-compared", "no-codes", "ended", "bad-text", "undock-first", "own-stays",
-  "busy", "too-many-codes", "nobody-left", "not-itself", "nothing-waits", "compare-again", "not-taken", "bad-label", "unknown-act", "no-confirmer", "other-side-starts", "not-from-here",
+  "busy", "too-many-codes", "nobody-left", "not-itself", "nothing-waits", "compare-again", "not-taken", "bad-label", "unknown-act", "no-confirmer", "other-side-starts", "not-from-here", "not-set-up",
   // A safety code that ended badly.
   "no-match", "stopped-there", "no-answer", "wrong-proof", "broken-step", "begun-again",
 ];

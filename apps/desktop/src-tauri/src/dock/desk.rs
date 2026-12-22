@@ -201,6 +201,11 @@ impl Shelf {
     Ok(runs)
   }
 
+  pub(super) fn uncount(&self, dock: &str) -> Result<(), String> {
+    let runs = note::<u64>(&self.me, &format!("runs:{dock}"))?.unwrap_or(0).saturating_sub(1);
+    set(&self.me, &format!("runs:{dock}"), Some(&runs).filter(|n| **n > 0))
+  }
+
   // A run ended badly. The warning stays, also after the link is dead, until he takes it away himself.
   pub(super) fn failed(&mut self, dock: &str, why: &str) -> Result<bool, String> {
     self.runs.remove(dock);
@@ -1320,6 +1325,7 @@ impl<L: Line + 'static> Desk<L> {
       }
       "seen" => self.seen(text("of")?).await,
       "approve" => self.approve(text("device")?).await,
+      "ownStop" => self.own_stop().await,
       "ownMatched" => self.own_matched(yes).await,
       "bring" => self.bring(text("device")?).await,
       "goOn" => self.go_on().await,

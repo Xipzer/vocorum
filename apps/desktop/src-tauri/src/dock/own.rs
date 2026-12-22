@@ -448,6 +448,10 @@ impl<L: Line + 'static> Desk<L> {
         if s.job()?.is_some() {
           return Err("busy".into());
         }
+        // One without docked chats, or that never set them up, would never answer.
+        if !s.devices.as_array().is_some_and(|all| all.iter().any(|d| d["id"] == peer.as_str() && d["dock_id"].is_string())) {
+          return Err("not-set-up".into());
+        }
         s.own_failed("begun-again")?;
         let key = warned(&peer);
         if s.count(&key)? > FAILS {
@@ -462,6 +466,27 @@ impl<L: Line + 'static> Desk<L> {
     };
     self.own_tell(&device, &run, &start).await?;
     self.soon.store(true, Ordering::SeqCst);
+    (self.news)(json!({ "kind": "changed" }));
+    Ok(())
+  }
+
+  /// He leaves the code between his devices. Left before the other device said a word, it does not count as a try:
+  /// nothing was given away.
+  pub async fn own_stop(&self) -> Result<(), String> {
+    let left = {
+      let _one = self.one.lock().await;
+      self.shelves.run(|s| {
+        let Some(r) = s.own_run.take() else { return Ok(None) };
+        if r.run.starts && r.seen.is_none() {
+          s.uncount(&warned(&r.peer))?;
+        }
+        Ok(Some((r.peer, r.id)))
+      }).await?
+    };
+    if let Some((peer, run)) = left {
+      // Not told, the other one gives up by itself.
+      let _ = self.own_tell(&peer, &run, &json!({ "stop": true })).await;
+    }
     (self.news)(json!({ "kind": "changed" }));
     Ok(())
   }
