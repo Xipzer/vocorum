@@ -34,12 +34,12 @@ for (const phone of [true, false]) for (const name of ['notes.md', 'table.csv', 
       await p.locator('.message', { hasText: 'words' }).first().waitFor()
       await p.evaluate((id) => { window.dispatchEvent(new CustomEvent('vocorum:workspace-open', { detail: { attachment: id } })) }, files[name]!)
       const body = p.locator('.workspace-pop .wsp-body')
-      await body.getByRole('status').getByText(pdf ? 'This PDF could not be shown.' : 'Could not load this file.').waitFor()
+      await body.getByRole('alert').getByText(pdf ? "Couldn't show this PDF." : "Couldn't load this file.").waitFor()
       await still(p, `text-failure-${phone ? 'phone' : 'desktop'}-${name}`)
       // Still away: it says so again, and why when the hub gives a reason.
       answer = 'gone'
       await body.getByRole('button', { name: 'Retry' }).click()
-      await body.getByText(pdf ? 'This PDF could not be shown.' : 'This file is unavailable.').waitFor()
+      await body.getByText(pdf ? "Couldn't show this PDF." : 'This file is unavailable.').waitFor()
       // Back at the front of the app: read again without a press.
       answer = 'up'
       await p.evaluate(() => window.dispatchEvent(new Event('vocorum:resumed')))

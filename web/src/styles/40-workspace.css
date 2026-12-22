@@ -99,6 +99,11 @@ svg.flip {
 .look-compare {
   background: var(--bg-0);
 }
+.look-image[data-arriving] {
+  background: var(--skeleton);
+  cursor: default;
+  animation: loading-wait 1ms 200ms step-end backwards;
+}
 .look-compare {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -427,6 +432,25 @@ html:not([data-desktop]) {
   background: var(--bg-1);
   color-scheme: dark;
 }
+/* What could not be read is said across the body, also where the body centres what it shows. */
+.wsp-body .panel-pad {
+  align-self: stretch;
+}
+/* A page or a site on its way: the panel's ground and the outline of a page, not the frame's white. */
+.wsp-arriving {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wsp-arriving[data-waiting] > .wsp-frame {
+  opacity: 0;
+}
+.wsp-arriving > .outlines {
+  position: absolute;
+  inset: 0;
+}
 /* An earlier version of a page: one line over it saying its buttons cannot answer, and the way
    to the newest. */
 .wsp-older {
@@ -654,30 +678,6 @@ html:not([data-desktop]) {
 /* While the Workspace is resized or its sheet dragged, the pointer must not fall into the page. */
 .workspace-pop[data-dragging] .wsp-frame {
   pointer-events: none;
-}
-/* A PDF or a text that cannot be shown: said in the middle of its place, with what he can do under the words. */
-.look-nopdf {
-  height: 100%;
-  min-height: 240px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 24px;
-  text-align: center;
-  color: var(--text-muted);
-}
-.look-nopdf p {
-  margin: 0;
-  font: 400 14px/20px var(--font);
-  color: var(--text);
-}
-.look-nopdf .button {
-  display: inline-flex;
-  align-items: center;
-  margin-top: 4px;
-  text-decoration: none;
 }
 /* Where a page cannot be shown: its download, the one thing to do, under the words. */
 .wsp-download {

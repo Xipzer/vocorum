@@ -204,7 +204,7 @@ test.skipIf(!behaviour)('desktop: the left edge resizes the Panel, kept per kind
   await p.route(file, async (r) => { const got = await r.fetch(); await r.fulfill({ response: got, headers: { ...got.headers(), 'content-type': 'application/octet-stream', 'content-disposition': "attachment; filename*=UTF-8''release-notes.pdf" } }) })
   await again()
   await expect.poll(drawn, { timeout: 15_000 }).toBe(1)
-  expect(await pop(p).getByText('This PDF could not be shown.').count()).toBe(0)
+  expect(await pop(p).getByText("Couldn't show this PDF.").count()).toBe(0)
   await p.unroute(file)
   const box = await rect(p, '.workspace-pop')
   expect(Math.round(box.width)).toBe(960)

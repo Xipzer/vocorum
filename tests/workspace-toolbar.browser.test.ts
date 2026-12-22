@@ -43,6 +43,7 @@ async function fixture(size: Size, kind: Kind) {
   })
   await p.route(list, r => r.fulfill({ status, json: { items, thread_id: thread.id } }))
   await p.route('**/toolbar-frame/**', r => r.fulfill({ contentType: 'text/html', body: html }))
+  await p.route('**/attachments/*/*.html*', r => r.fulfill({ contentType: 'text/html', body: html }))
   await p.route(`${site}/**`, r => r.fulfill({ contentType: 'text/html', body: html }))
   await p.route('**/client/threads/*/workspace/**', r => { calls.push(r.request().method()); return r.fulfill({ json: {} }) })
   await p.addInitScript(() => {

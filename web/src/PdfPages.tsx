@@ -5,9 +5,10 @@
 // browser and in the apps (whose web views show no PDF themselves).
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { PanelError } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { Lightbox, type Viewable } from './Media.tsx'
-import { LoadingMark } from './LoadingRows.tsx'
+import { Outlines } from './LoadingRows.tsx'
 import { onBack } from './hub-away.ts'
 import { openPdf, type PdfDoc } from './pdf.ts'
 import { listen } from './perf.ts'
@@ -143,20 +144,11 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
   const go = (n: number) => box.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start', behavior: motion() })
 
   if (failed)
-    return (
-      <div className="look-nopdf">
-        <Icon name="file" size={28} />
-        <p role="status">This PDF could not be shown.</p>
-        <button type="button" className="button medium" onClick={retry}>Retry</button>
-        <a className="button medium" href={url} download={download}>
-          Download {download}
-        </a>
-      </div>
-    )
+    return <PanelError retry={retry} actions={[{ label: 'Download', run: () => {}, href: url, download }]}>Couldn't show this PDF.</PanelError>
   if (!doc)
     return (
-      <div className="look-pdf loading-inline">
-        <LoadingMark size={40} label="Opening the PDF" />
+      <div className="look-pdf">
+        <Outlines of="page" label="Opening the PDF" />
       </div>
     )
   const count = doc.sizes.length

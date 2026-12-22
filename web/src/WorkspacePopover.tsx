@@ -206,7 +206,7 @@ export function WorkspacePopover({ channelId, ctx, ...handlers }: Props) {
 const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props) {
   drawn('workspace')
   const phone = useMediaQuery(PHONE)
-  const { outputs, loading, more, loadEarlier } = useOutputs(channelId)
+  const { outputs, read, loading, more, loadEarlier } = useOutputs(channelId)
   const channel = useStore((d) => (d.state ? (byId(d.state.threads, channelId) ?? byId(d.state.channels, channelId)) : undefined))
   const machine = useStore((d) => machineOf(d.state, channel))
   const bots = useStore((d) => d.state?.machine_bots)
@@ -251,7 +251,9 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   // An older, extensionless file link can name a chat attachment. Never
   // turn an absent file or an explicit version into a different page.
   const target = byAttachment ?? (want ? items.find(i => i.id === want.id) ??
-    (!want.v && !want.id.includes('.') ? items.find(i => !i.hub && i.id.replace(/\.[a-z0-9]+$/, '') === want.id) : undefined) : items[0])
+    (!want.v && !want.id.includes('.') ? items.find(i => !i.hub && i.id.replace(/\.[a-z0-9]+$/, '') === want.id) : undefined) :
+    // Opened without one, it waits for the agent's own: they stand first, and it would stay on a picture from the chat.
+    itemsRead.known || itemsRead.retry ? items[0] : undefined)
   const v = !target ? 0 : byAttachment ? byAttachment.output!.versions.findIndex((x) => x.attachment.id === want!.id.slice(2))
     : want?.v && target.hub && !target.hub.site ? target.hub.versions.findIndex((x) => x.v === want.v)
     : want?.v && want.v <= versionsOf(target) ? want.v - 1 : versionsOf(target) - 1
@@ -607,7 +609,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       className={`workspace-pop ${phone ? `wsp-sheet at-${sheetAt}` : mode}${!phone && mode === 'panel' && panelWidth < NARROW ? ' narrow' : ''}`} style={geometry} role="complementary" aria-label="Workspace" data-mode={phone ? sheetAt : mode} data-dragging={held || pulling ? '' : undefined}>
       {!phone && mode === 'panel' && <div className="wsp-resize" role="separator" aria-orientation="vertical" aria-label="Resize the Workspace" {...resize} />}
       {item ? (
-        <Failsafe of={`${item.id}@${v}`} instead={() => <>{head(null)}<div className="wsp-body"><div className="look-nopdf"><Icon name="file" size={28} /><p role="status">This could not be shown.</p></div></div></>}>
+        <Failsafe of={`${item.id}@${v}`} instead={() => <>{head(null)}<div className="wsp-body"><PanelError>This could not be shown.</PanelError></div></>}>
         {item.output ? (
           <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
         ) : item.hub!.site ? (
@@ -621,7 +623,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       ) : (
         <>
           {head(null)}
-          {itemsRead.retry ? <PanelError retry={itemsRead.retry}>Couldn't load the Workspace.</PanelError> : !itemsRead.known ? <Outlines of="page" label="Loading the Workspace" /> : <div className="wsp-empty">
+          {itemsRead.retry ? <PanelError retry={itemsRead.retry}>Couldn't load the Workspace.</PanelError> : !itemsRead.known || !read ? <Outlines of="page" label="Loading the Workspace" /> : <div className="wsp-empty">
             <LitIcon icon="file" />
             <p>{v < 0 ? 'That version is no longer available.' : missing ? (searchHistory && (more || loading) ? <WaitLine>Looking for that file in older messages</WaitLine> : 'That file is no longer in this thread.') : 'Nothing to show yet.'}</p>
             <p className="ws-meta">Pages, documents and live sites the agent publishes open here, and so do Markdown, PDF, pictures and tables posted in this thread: use “Open in Workspace” on a file.</p>

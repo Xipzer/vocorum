@@ -13,7 +13,7 @@ import { isPhone } from './viewport.ts'
 import type { WorkspaceItem } from './workspace-items.ts'
 import { WorkspaceLink } from './WorkspaceAction.tsx'
 import { haptic } from './haptics.ts'
-import { WaitLine } from './WaitRing.tsx'
+import { Outlines } from './LoadingRows.tsx'
 
 // It runs as itself on its own origin: same-origin there is its own, not the app's.
 const SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-same-origin'
@@ -76,6 +76,7 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
       if (!m || m.type !== LOCATION || typeof m.href !== 'string') return
       const url = URL.parse(m.href)
       if (!url || url.origin !== start?.origin) return
+      setCame(shown.current)
       const here = url.pathname + url.search + url.hash
       setTyped(here)
       setTold((was) => {
@@ -92,6 +93,16 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
     window.addEventListener('message', hear)
     return () => window.removeEventListener('message', hear)
   }, [start?.origin])
+  // Shown as soon as it says where it is, or has loaded. One that does neither in eight seconds is shown as it is.
+  const key = `${path}:${loads}`
+  const [came, setCame] = useState<string | null>(null)
+  const shown = useRef(key)
+  shown.current = key
+  useEffect(() => {
+    if (!via) return
+    const timer = window.setTimeout(() => setCame(key), 8_000)
+    return () => window.clearTimeout(timer)
+  }, [key, via])
   const step = (go: -1 | 1) => frame.current?.contentWindow?.postMessage({ type: HISTORY, go }, start?.origin ?? '*')
   const [room, setRoom] = useState<{ w: number; h: number } | null>(null)
   useLayoutEffect(() => {
@@ -182,9 +193,7 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
       </div>
     ) : !via ? (
       // The app is opening its way to the site.
-      <div className="wsp-empty">
-        <p className="ws-meta" role="status"><WaitLine>Opening the site</WaitLine></p>
-      </div>
+      <Outlines of="page" label="Opening the site" />
     ) : !frameable(start) ? (
       <div className="wsp-empty">
         <LitIcon icon="warn" />
@@ -192,9 +201,10 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
         <p className="ws-meta">The hub gave it no address of its own.</p>
       </div>
     ) : (
-      <div ref={stage} className={`wss-stage${px ? ' sized' : ''}`}>
+      <div ref={stage} className={`wss-stage wsp-arriving${px ? ' sized' : ''}`} data-waiting={came === key ? undefined : ''}>
         <iframe
-          key={`${path}:${loads}`}
+          key={key}
+          onLoad={() => setCame(key)}
           ref={frame}
           className="wsp-frame wss-frame"
           src={src!}
@@ -204,6 +214,7 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
           title={item.title}
           style={px && room ? { width: px, height: room.h / scale, transform: `scale(${scale})` } : undefined}
         />
+        {came !== key && <Outlines of="page" label="Opening the site" />}
       </div>
     )
   return { tools, bar, body }

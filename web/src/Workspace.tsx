@@ -13,7 +13,8 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Lightbox, PlainVideo, unavailableFile } from './Media.tsx'
 import { MessagePlace } from './video-copy.ts'
 import { originalProblem } from './media-export.tsx'
-import { LoadingMark } from './LoadingRows.tsx'
+import { PanelError } from './ErrorNote.tsx'
+import { Outlines } from './LoadingRows.tsx'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
 import { perMessage } from './per-message.ts'
@@ -103,7 +104,7 @@ export function useOutputs(channelId: string) {
     }
     return [...groups.values()].sort((a, b) => (snowflakeGt(a.versions.at(-1)!.message!.id, b.versions.at(-1)!.message!.id) ? -1 : 1))
   }, [list])
-  return { list, outputs, loading: Boolean(entry?.hasMore && pages > 0), more: Boolean(entry?.hasMore), loadEarlier: () => setPages(MAX_PAGES) }
+  return { list, outputs, read: Boolean(entry && (entry.list.length || !entry.loading)), loading: Boolean(entry?.hasMore && pages > 0), more: Boolean(entry?.hasMore), loadEarlier: () => setPages(MAX_PAGES) }
 }
 
 /** A file's text. `problem`: why there is none to show, until `retry`, or until the hub or he is back. */
@@ -128,7 +129,7 @@ export function useText(url: string | null): FileText {
         setFailed(null)
         setRead({ file, text: t.length > 400_000 ? `${t.slice(0, 400_000)}\n…` : t })
       })
-      .catch(() => live && setFailed({ file, problem: 'Could not load this file.' }))
+      .catch(() => live && setFailed({ file, problem: "Couldn't load this file." }))
     return () => {
       live = false
     }
@@ -141,14 +142,55 @@ export function useText(url: string | null): FileText {
 }
 
 /** In place of a text that is not there: that it is on its way, or why it is not and the way to ask again. */
-export function TextWait({ problem, retry }: FileText) {
-  if (!problem) return <div className="loading-inline"><LoadingMark size={40} label="Opening the document" /></div>
+export function TextWait({ problem, retry }: Omit<FileText, 'text'>) {
+  if (!problem) return <Outlines of="page" label="Opening the document" />
+  return <PanelError retry={retry}>{problem}</PanelError>
+}
+
+/** Whether a page in a frame is there. A frame says no more than that it ended loading, also when that is the
+ *  browser's own error page, so its file is asked for beside it: once, for a page already seen is kept by the browser. */
+const pagesSeen = new Set<string>()
+export function usePageArrival(key: string, url: string, retry: () => void, on = true) {
+  const file = url.split('?')[0]!
+  const [loaded, setLoaded] = useState(false)
+  const [asked, setAsked] = useState<{ problem: string | null } | null>(null)
+  useEffect(() => {
+    if (!on) return
+    let live = true
+    if (pagesSeen.has(file)) setAsked({ problem: null })
+    else void fetch(url, { method: 'HEAD', credentials: 'same-origin' })
+      .then((r) => (r.ok ? null : originalProblem(r) ?? null), () => "Couldn't load this page.")
+      .then((problem) => live && setAsked({ problem }))
+    return () => {
+      live = false
+      setLoaded(false)
+      setAsked(null)
+    }
+  }, [key, on]) // eslint-disable-line react-hooks/exhaustive-deps
+  const problem = asked?.problem ?? null
+  const here = loaded && asked !== null && !problem
+  useEffect(() => { if (here) pagesSeen.add(file) }, [here, file])
+  const again = useRef(retry)
+  again.current = retry
+  useEffect(() => (problem ? onBack(() => again.current()) : undefined), [problem])
+  return { here, problem, onLoad: () => setLoaded(true) }
+}
+
+/** One picture, in its room from the start. */
+function Picture({ a, url, name, onOpen }: { a: Attachment; url: string; name: string; onOpen: () => void }) {
+  const [state, setState] = useState<'waiting' | 'here' | 'failed'>('waiting')
+  const retry = useCallback(() => setState('waiting'), [])
+  useEffect(() => (state === 'failed' ? onBack(retry) : undefined), [state, retry])
+  const there = useCallback((img: HTMLImageElement | null) => { if (img?.complete && img.naturalWidth) setState('here') }, [])
+  if (state === 'failed') return <TextWait problem="Couldn't load this picture." retry={retry} />
+  const waits = state === 'waiting', label = 'Loading the picture'
   return (
-    <div className="look-nopdf">
-      <Icon name="file" size={28} />
-      <p role="status">{problem}</p>
-      <button type="button" className="button medium" onClick={retry}>Retry</button>
-    </div>
+    <>
+      {waits && <span className="visually-hidden" role="status">{label}</span>}
+      <img ref={there} className="look-image" src={url} alt={waits ? '' : name} data-arriving={waits ? '' : undefined}
+        style={waits ? { width: a.width ?? '100%', aspectRatio: a.width && a.height ? `${a.width} / ${a.height}` : '3 / 2' } : undefined}
+        onLoad={() => setState('here')} onError={() => setState('failed')} onClick={waits ? undefined : onOpen} />
+    </>
   )
 }
 
@@ -375,7 +417,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
               ))}
             </div>
           ) : (
-            <img key={url} className="look-image" src={url} alt={output.name} onClick={() => enlarge(attachment)} />
+            <Picture key={url} a={attachment} url={url} name={output.name} onOpen={() => enlarge(attachment)} />
           ))}
         {output.kind === 'video' && <MessagePlace.Provider value={message ? { channelId: message.channel_id, messageId: message.id } : null}><PlainVideo a={attachment} url={url} player={media as React.RefObject<HTMLVideoElement>} /></MessagePlace.Provider>}
         {output.kind === 'audio' && <div className="look-audio"><AudioPlayer key={url} url={url} name={attachment.filename} media={media} /></div>}

@@ -21,7 +21,8 @@ import { Icon } from './icons.tsx'
 import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native } from './native.ts'
 import { isPhone } from './viewport.ts'
-import { TextWait, useText } from './Workspace.tsx'
+import { Outlines } from './LoadingRows.tsx'
+import { TextWait, usePageArrival, useText } from './Workspace.tsx'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 import { answerTargetReady, pageLink, pageSrc, type ItemVersion, type WorkspaceItem } from './workspace-items.ts'
 
@@ -324,6 +325,8 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
     }
   }, [source, display, identity, item.v])
 
+  const again = () => setReloads((r) => r + 1)
+  const arrival = usePageArrival(identity, version.url, again, Boolean(src) && frames && !source)
   const n = item.versions.length
   const target = (at: number) => {
     const file = item.versions[at]
@@ -349,7 +352,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         <Icon name="code" size={20} />
       </button>
       {!source && frames && (
-        <button className="icon-button" onClick={() => setReloads((r) => r + 1)} aria-label="Reload the page" title="Reload">
+        <button className="icon-button" onClick={again} aria-label="Reload the page" title="Reload">
           <Icon name="retry" size={20} />
         </button>
       )}
@@ -399,7 +402,14 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           </WorkspaceLink>
         </div>
       ) : src ? (
-        <iframe key={identity} ref={frame} className="wsp-frame" src={src} sandbox={SANDBOX} referrerPolicy="no-referrer" title={item.title} />
+        <div className="wsp-arriving" data-waiting={arrival.here ? undefined : ''}>
+          {arrival.problem ? <TextWait problem={arrival.problem} retry={again} /> : (
+            <>
+              <iframe key={identity} ref={frame} className="wsp-frame" src={src} sandbox={SANDBOX} referrerPolicy="no-referrer" title={item.title} onLoad={arrival.onLoad} />
+              {!arrival.here && <Outlines of="page" label="Loading the page" />}
+            </>
+          )}
+        </div>
       ) : (
         <div className="wsp-empty">
           <LitIcon icon="file" />

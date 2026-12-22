@@ -42,7 +42,7 @@ addEventListener('load', tell); addEventListener('popstate', tell); addEventList
 addEventListener('message', (e) => { if (e.source === parent && e.data?.type === 'vocorum/site-history') history.go(e.data.go) })
 </script>`
 
-async function open(p: Page, items: unknown[], id: string, { relay = false } = {}) {
+async function open(p: Page, items: unknown[], id: string, { relay = false, answered = undefined as Promise<void> | undefined } = {}) {
   const asked: string[] = []
   // The hub lets the app frame its site addresses (asked of it with the rest; stand-in here).
   await p.route(`${f.origin}/`, async (r) => {
@@ -51,9 +51,10 @@ async function open(p: Page, items: unknown[], id: string, { relay = false } = {
     await r.fulfill({ response: answer, headers: { ...answer.headers(), 'content-security-policy': policy } })
   })
   await p.route(`**/client/threads/${work.id}/workspace`, (r) => r.fulfill({ json: { thread_id: work.id, items } }))
-  await p.route(`${SITE}/**`, (r) => {
+  await p.route(`${SITE}/**`, async (r) => {
     const url = new URL(r.request().url())
     asked.push(url.pathname + url.search)
+    await answered
     return r.fulfill({
       contentType: 'text/html',
       body: `<!doctype html><meta charset="utf-8"><title>Importer</title><body style="margin:0;background:#fff;color:#111;font:16px sans-serif">
@@ -74,6 +75,17 @@ document.getElementById('kept').textContent = localStorage.getItem('visits')
   await pop(p).waitFor()
   return asked
 }
+
+test.skipIf(!behaviour)('a site on its way has the outline of a page until it answers', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  let answer = () => {}
+  await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`)], 'importer', { answered: new Promise((done) => { answer = done }) })
+  await pop(p).getByRole('status', { name: 'Opening the site' }).waitFor()
+  expect(await pop(p).locator('.wss-frame').evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
+  answer()
+  await expect.poll(() => pop(p).locator('.wss-stage').evaluate((el) => [el.hasAttribute('data-waiting'), el.querySelectorAll('.outlines').length])).toEqual([false, 0])
+  await p.context().close()
+}, 60_000)
 
 test.skipIf(!behaviour && !stills)('a live site runs as itself on its own address, with its path, Reload and width under the header', async () => {
   const p = await f.page('desktop')

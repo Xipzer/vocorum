@@ -16,6 +16,7 @@ import { VersionStep } from './WorkspaceAction.tsx'
 import type { ListForm } from './WorkspaceList.tsx'
 import { answerTargetReady, decideMail, type MailDecision, type WorkspaceItem } from './workspace-items.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
+import { PanelError } from './ErrorNote.tsx'
 
 const nameOf = (mailbox: string) => mailbox.charAt(0).toUpperCase() + mailbox.slice(1)
 
@@ -160,7 +161,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
           </div>
         )}
         {says && <p className={`wsm-says${says.tone ? ` is-${says.tone}` : ''}`} role="status">{says.waits ? <WaitLine>{says.words}</WaitLine> : says.words}</p>}
-        {!draft && reading.text === null ? <TextWait {...reading} /> : !draft ? <div className="look-nopdf"><Icon name="file" size={28} /><p role="status">This draft could not be read, so it cannot be sent.</p></div> : (
+        {!draft && reading.text === null ? <TextWait {...reading} /> : !draft ? <PanelError>This draft could not be read, so it cannot be sent.</PanelError> : (
           <div className="wsm-scroll" tabIndex={0} role="region" aria-label="The email">
             {draft.why && mail?.state === 'waiting' && <p className="wsm-why"><b>Why it asks:</b> {draft.why}</p>}
             <dl className="wsm-head">
