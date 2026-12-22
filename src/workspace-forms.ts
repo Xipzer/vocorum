@@ -12,7 +12,7 @@ import type { Hub } from './hub.ts'
 export const FORMS_FEATURE = 'workspace-forms'
 // Older forms were answered in the chat or passed over: they wait for nobody unless their agent opens them.
 const FROM = Date.parse('2026-12-22T00:00:00Z')
-const FORM = /<script\b[^>]*\bdata-vk-briefing\b[^>]*>([\s\S]*?)<\/script>/i
+const TAG = /^<script\b[^>]*\sdata-vk-briefing(?=[\s=/>])[^>]*>/i
 // A page is read whole for its form up to this; the hub takes no larger Briefing.
 const LIMIT = 64 * 1024 * 1024
 
@@ -26,6 +26,25 @@ const COLUMNS = `f.thread, f.id, f.v, f.briefing, f.asks, f.owed, f.state, f.why
   EXISTS(SELECT 1 FROM workspace_form_dismissals d WHERE d.thread=f.thread AND d.id=f.id AND d.v=f.v AND d.user=?) AS dismissed`
 const FROM_FORMS = 'FROM workspace_forms f JOIN workspace_items i ON i.thread=f.thread AND i.id=f.id'
 
+// The words in the first script marked as a form. From the mark back to its tag, and never over a part twice: one
+// pattern over the whole page held the hub for most of a minute on a megabyte of tags left open.
+function inScript(html: string): string | null {
+  let at = 0
+  for (;;) {
+    const mark = html.indexOf('data-vk-briefing', at)
+    const end = mark < 0 ? -1 : html.indexOf('>', mark)
+    if (end < 0) return null
+    const from = html.slice(at, mark).lastIndexOf('<')
+    if (from >= 0 && TAG.test(html.slice(at + from, end + 1))) {
+      const close = /<\/script/gi
+      close.lastIndex = end + 1
+      const to = close.exec(html)?.index
+      return to === undefined ? null : html.slice(end + 1, to)
+    }
+    at = end + 1
+  }
+}
+
 export class WorkspaceForms {
   constructor(private readonly hub: Hub) {}
 
@@ -35,7 +54,7 @@ export class WorkspaceForms {
 
   /** The form a page holds, or null: a Briefing's own page, or an agent's page with one in it. */
   static in(html: string): Briefing | null {
-    const json = FORM.exec(html)?.[1]
+    const json = inScript(html)
     if (!json) return null
     try {
       const read = checkBriefing(JSON.parse(json))

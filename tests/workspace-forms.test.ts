@@ -93,6 +93,15 @@ test("a page of the agent's own with a form in it waits too; a page without one 
   expect(await waiting()).toEqual([])
 })
 
+test('the form of a page is found where it is marked, and a page of open tags does not hold the hub', () => {
+  const json = JSON.stringify(form('one')), marked = (attributes: string) => WorkspaceForms.in(`<p>data-vk-briefing</p><script>1 > 0</script><script ${attributes}>${json}</script>`)?.sections.length
+  expect(['type="application/json" data-vk-briefing', 'data-vk-briefing=""', '\n  data-vk-briefing\n  type="application/json"'].map(marked)).toEqual([2, 2, 2])
+  const began = performance.now()
+  for (const page of ['<script '.repeat(60_000), '<script data-vk-briefing '.repeat(20_000), 'data-vk-briefing '.repeat(30_000), '<script>data-vk-briefing</script>'.repeat(20_000), `${'<a data-vk-briefing '.repeat(30_000)}>`, `${'<script '.repeat(60_000)}data-vk-briefing `]) expect(WorkspaceForms.in(page)).toBeNull()
+  expect(performance.now() - began).toBeLessThan(1_500)
+  expect(marked('data-vk-briefing-old')).toBeUndefined()
+})
+
 test('its agent closes it, with why, and opens it again; another machine cannot', async () => {
   const thread = await session('settled')
   await publish(thread.id, 'status', form('one'))
