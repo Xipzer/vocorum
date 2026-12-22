@@ -321,6 +321,10 @@ try {
     await page.stop()
     run = null
   }
+  if (linux && args.only !== 'update') {
+    const { badLine } = await import('./bad-line.ts')
+    await check('a line that carries nothing: it comes back by itself', () => badLine(hub, app))
+  }
   if (args.from && args.only !== 'main' && win?.occupied) skip(`updates itself from ${path.basename(args.from)} to ${release.version}`, beside)
   else if (args.from && args.only !== 'main') {
     hub.publish(args.release)
