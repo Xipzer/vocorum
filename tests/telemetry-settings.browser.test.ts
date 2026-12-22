@@ -270,6 +270,29 @@ test.skipIf(!behaviour)('his search finds it under Privacy; someone else, or a h
   }
 }, 90_000)
 
+test.skipIf(!behaviour)('Privacy: the felt-wrong marks that could not be read say so, and are read again', async () => {
+  await f.hub.telemetry.set(true)
+  const { p, layer } = await privacy({ size: 'phone' })
+  await layer.getByRole('switch', { name: LABEL }).waitFor()
+  // None yet: nothing is said.
+  expect(await layer.getByText('Felt wrong', { exact: true }).count()).toBe(0)
+  let answer: { status: number; json: unknown } = { status: 500, json: { error: 'No.' } }
+  await p.route('**/client/telemetry/felt', (r) => r.fulfill(answer))
+  await layer.getByRole('switch', { name: LABEL }).tap()
+  await layer.getByText('Felt wrong', { exact: true }).waitFor({ state: 'detached' })
+  await layer.getByRole('switch', { name: LABEL }).tap()
+  const note = layer.getByRole('alert').filter({ hasText: "Couldn't read the marks." })
+  await note.scrollIntoViewIfNeeded()
+  if (stage) await p.screenshot({ path: `${shots}/${stage}-felt-unread.png`, animations: 'disabled' })
+  const at = Date.now()
+  answer = { status: 200, json: { marks: [{ device: 'phone', name: 'His phone', app: '0.2.92', at, sent: at, session: 's', size: [390, 844], dropped: 0, felt: 'wrong', events: [{ k: 'scroll', at: at - 900, ms: 48, c: 3 }] }] } }
+  await note.getByRole('button', { name: 'Retry' }).tap()
+  await layer.getByText('scroll: 48 ms to the first change, 3 frames lost').waitFor()
+  if (stage) await p.screenshot({ path: `${shots}/${stage}-felt-marks.png`, animations: 'disabled' })
+  await p.context().close()
+  await f.hub.telemetry.set(false)
+}, 90_000)
+
 for (const theme of ['vocorum', 'dark'] as const)
   for (const size of ['desktop', 'phone'] as const)
     test.skipIf(!stills)(`stills: the recording switch and its erase question, ${size}, ${theme} theme`, async () => {

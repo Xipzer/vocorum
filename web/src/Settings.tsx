@@ -40,6 +40,7 @@ import { whenHubAnswers } from './hub-away.ts'
 import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { ErrorNote } from './ErrorNote.tsx'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
 import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, P } from './perms.ts'
@@ -1429,11 +1430,14 @@ const feltLine = (e: FeltMark['events'][number]) =>
 // and the app's own moves in them, as it timed them. Read once as the page opens; kinds and numbers only, as the hub keeps them.
 function FeltWrong() {
   const [marks, setMarks] = useState<FeltMark[] | null>(null)
-  useEffect(() => {
-    let live = true
-    api.feltMarks().then((answer) => live && setMarks(answer.marks), () => live && setMarks([]))
-    return () => void (live = false)
-  }, [])
+  const [error, setError] = useState<string | null>(null)
+  const live = useRef(true)
+  const read = () => {
+    setError(null)
+    api.feltMarks().then((answer) => live.current && setMarks(answer.marks), (e) => live.current && setError(message(e)))
+  }
+  useEffect(() => { live.current = true; read(); return () => void (live.current = false) }, [])
+  if (error !== null) return <Group title="Felt wrong"><ErrorNote retry={read} detail={error}>Couldn't read the marks.</ErrorNote></Group>
   if (!marks?.length) return null
   return (
     <Group title="Felt wrong" note="Each time you shake your phone to say something felt wrong: the gestures of the ten seconds before.">
