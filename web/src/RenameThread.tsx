@@ -1,17 +1,68 @@
 // Rename a thread with a suggested name. Only when an edition provides a suggester (and only for
 // the hub owner): Rename then opens this dialog, its field filled with the name, and Suggest asks
 // the edition's assistant for a better one. Without a suggester Rename stays the header's own
-// field. One host in the app shell.
+// field. One host in the app shell. A name the hub did not save is kept here, for both.
 
 import { useEffect, useRef, useState } from 'react'
-import { api } from './api.ts'
+import { api, ApiError } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { extensions, type RenameSuggester } from './extensions.tsx'
+import { reasonFor } from './failure.ts'
 import { isHubOwner } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
+import { store } from './store.ts'
 
 // How long a suggestion may take before the dialog says there is none.
 export const SUGGEST_MS = 50_000
+
+// Typed names the hub did not save, by person and thread, until saved or cancelled. In memory only:
+// signing out reloads the page, and they go with it.
+const unsaved = new Map<string, { name: string; offered?: boolean }>()
+const saving = new Map<string, symbol>()
+const nameKey = (id: string) => `${store.settingsViewer()}:${id}`
+export const unsavedName = (id: string) => unsaved.get(nameKey(id))?.name || undefined
+/** The name to open the thread's field with by itself: once, then it waits there for him to choose Rename. */
+export const offeredName = (id: string) => (unsaved.get(nameKey(id))?.offered ? undefined : unsavedName(id))
+export const nameOffered = (id: string) => { const kept = unsaved.get(nameKey(id)); if (kept) kept.offered = true }
+/** He edits a name given back to him: what is kept follows it. */
+export const editUnsavedName = (id: string, name: string) => { const kept = unsaved.get(nameKey(id)); if (kept) kept.name = name }
+export const dropUnsavedName = (id: string) => void unsaved.delete(nameKey(id))
+
+// The open chats' header fields, by thread: given a name that was not saved, and why, or told it is saved.
+type Header = (name: string | null, why?: string) => void
+const headers = new Map<string, Header>()
+export function nameHeader(id: string, header: Header) {
+  headers.set(id, header)
+  return () => { if (headers.get(id) === header) headers.delete(id) }
+}
+
+// Save a typed name. Not saved: it is kept, and given back in the thread's own header, or, with that
+// thread not open, said by the thread's name with the way back to it. `shown` is a dialog still open
+// that says it itself and holds the name.
+export async function saveName(id: string, title: string, name: string, save: () => Promise<unknown> = () => api.patchThread(id, { name }), shown?: (e: Error) => boolean) {
+  const key = nameKey(id), mine = Symbol()
+  unsaved.delete(key)
+  saving.set(key, mine)
+  try {
+    await save()
+    if (saving.get(key) === mine && key === nameKey(id)) headers.get(id)?.(null)
+    return true
+  } catch (e) {
+    const err = e instanceof Error ? e : new Error(String(e))
+    // A later save of this thread's name decides.
+    if (saving.get(key) !== mine || shown?.(err)) return false
+    unsaved.set(key, { name })
+    if (key !== nameKey(id)) return false
+    // Refused: the hub's own sentence says why (permissions, a bad name). Unreached: the app's words.
+    const why = (err instanceof ApiError && err.status > 0 ? err.message.trim() : reasonFor(err.message)) ?? ''
+    const header = headers.get(id)
+    if (header) header(name, `Thread not renamed. ${why}`.trim())
+    else store.notice(`“${title}” not renamed. ${why}`.trim(), { label: 'Open', run: () => sessionActions.openThread?.(id) })
+    return false
+  } finally {
+    if (saving.get(key) === mine) saving.delete(key)
+  }
+}
 
 type Open = { id: string; title: string }
 const host: { open?: (spec: Open) => void } = {}
@@ -39,14 +90,26 @@ export function RenameHost() {
 type Ask = { state: 'idle' } | { state: 'thinking' } | { state: 'suggested' } | { state: 'none'; note: string } | { state: 'error'; message: string }
 
 function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: RenameSuggester; onClose: () => void }) {
-  const [name, setName] = useState(spec.title)
+  const [name, setName] = useState(() => unsavedName(spec.id) ?? spec.title)
   const [ask, setAsk] = useState<Ask>({ state: 'idle' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const field = useRef<HTMLInputElement>(null)
   const pending = useRef<AbortController | null>(null)
+  const open = useRef(true)
   // Closing the dialog cancels a suggestion still on its way.
-  useEffect(() => () => pending.current?.abort(), [])
+  useEffect(() => {
+    open.current = true
+    return () => {
+      open.current = false
+      pending.current?.abort()
+    }
+  }, [])
+  // Leaving the dialog cancels the name, unless its save is still out.
+  const cancel = () => {
+    if (!busy) dropUnsavedName(spec.id)
+    onClose()
+  }
 
   const suggest = async () => {
     pending.current?.abort()
@@ -81,21 +144,20 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
     if (!next || next === spec.title) return close()
     setBusy(true)
     setError(null)
-    try {
-      if (suggester.applyName) await suggester.applyName(spec.id, next)
-      else await api.patchThread(spec.id, { name: next })
-      close()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      setBusy(false)
-    }
+    const apply = suggester.applyName && (async () => suggester.applyName!(spec.id, next))
+    const saved = await saveName(spec.id, spec.title, next, apply, (e) => {
+      if (open.current) setError(e.message)
+      return open.current
+    })
+    if (saved) close()
+    else setBusy(false)
   }
 
   return (
     <Dialog
       title="Rename thread"
       className="rename-thread"
-      onClose={onClose}
+      onClose={cancel}
       onSubmit={(close) => void save(close)}
       footer={(close) => (
         <>

@@ -114,6 +114,38 @@ test.skipIf(!behaviour)('a suggestion that never comes gives up after 50 s; clos
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)('a save refused after the dialog was closed: the failure names the thread, and the dialog opens with the typed name', async () => {
+  const p = await fixture.page(SIZES.laptop)
+  const gate = Promise.withResolvers<void>()
+  let sent = 0
+  await p.route(`**/client/channels/${fixture.demo.thread.id}`, async (r) => {
+    if (r.request().method() !== 'PATCH') return r.fallback()
+    sent++
+    await gate.promise
+    return r.fulfill({ status: 403, json: { error: 'You cannot rename this thread.' } })
+  })
+  await fixture.go(p, `#/c/${fixture.demo.kimaki.id}`)
+  await fromRow(fixture, p)
+  await field(p).fill('Typed before closing')
+  await dialog(p).getByRole('button', { name: 'Save' }).click()
+  await expect.poll(() => sent).toBe(1)
+  await p.keyboard.press('Escape')
+  await dialog(p).waitFor({ state: 'detached' })
+  gate.resolve()
+  await p.getByText(`“${NAME}” not renamed. You cannot rename this thread.`, { exact: true }).waitFor()
+  await fromRow(fixture, p)
+  await expect.poll(() => field(p).inputValue()).toBe('Typed before closing')
+  // Refused with the dialog open: it says so and holds the name. Cancel lets it go.
+  await dialog(p).getByRole('button', { name: 'Save' }).click()
+  await dialog(p).getByText('You cannot rename this thread.', { exact: true }).waitFor()
+  expect(await field(p).inputValue()).toBe('Typed before closing')
+  await dialog(p).getByRole('button', { name: 'Cancel' }).click()
+  await dialog(p).waitFor({ state: 'detached' })
+  await fromRow(fixture, p)
+  await expect.poll(() => field(p).inputValue()).toBe(NAME)
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('an edition that renames itself gets the name in place of the hub rename', async () => {
   const p = await fixture.page(SIZES.laptop, { 'fixture.apply': '1' })
   await fixture.go(p, `#/c/${fixture.demo.kimaki.id}`)

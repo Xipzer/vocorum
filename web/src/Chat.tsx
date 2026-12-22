@@ -49,7 +49,7 @@ import { speaksTo } from '../../src/own-words.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
-import { renamer, renameThread } from './RenameThread.tsx'
+import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
 import { clock, fullStamp, headTime, pageStep, plain, summary, topicText, wallHue, motion } from './text.ts'
 import { Following, fromEnd, isEnd, wheelOn } from './follow.ts'
@@ -2288,7 +2288,20 @@ export function Chat({
   const [receipts, setReceipts] = useState<Array<{ id: string; name: string; channelId: string }>>([])
   const [said, setSaid] = useState('')
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
-  const [renaming, setRenaming] = useState<string | null>(null)
+  // The header's name field. One that comes back with a name not saved (RenameThread.tsx) as the chat
+  // opens leaves the focus where it is, so a message typed then is not typed into the name.
+  const givenBack = () => { const text = split?.headless ? undefined : offeredName(channel.id); return text ? { text, focus: false } : null }
+  const [renaming, setRenaming] = useState<{ text: string; focus: boolean } | null>(givenBack)
+  const rename = (name: string) => setRenaming({ text: unsavedName(channel.id) ?? name, focus: true })
+  const nameField = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => { if (renaming?.focus) nameField.current?.focus() }, [renaming?.focus])
+  useEffect(() => { if (renaming) nameOffered(channel.id) }, [renaming, channel.id])
+  const viewer = store.settingsViewer()
+  const [nameOwner, setNameOwner] = useState(viewer)
+  if (nameOwner !== viewer) {
+    setNameOwner(viewer)
+    setRenaming(givenBack)
+  }
   const [toast, setToast] = useState<string | null>(null)
   const notice = useStore((d) => d.notice)
   const noticeAction = useStore((d) => d.noticeAction)
@@ -2411,7 +2424,7 @@ export function Chat({
           ...(!dm && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), { label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }] : []),
         ],
         [
-          ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => setRenaming(title))()) }] : []),
+          ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => rename(title))()) }] : []),
           { ...pinItem(channel, favourite), run: () => void store.toggleFavourite(channel.id).catch(store.say) },
           store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: inChat(() => void store.setOutput(channel, false)) } : { label: 'Show as output feed', icon: 'feed', run: inChat(() => void store.setOutput(channel, true)) },
         ],
@@ -2502,7 +2515,7 @@ export function Chat({
   useEffect(() => {
     if (split) return
     sessionActions.rename = (id) => {
-      if (id === channel.id) setRenaming(plain(channel.name ?? ''))
+      if (id === channel.id) rename(plain(channel.name ?? ''))
       else {
         sessionActions.pendingRename = id
         goTo(`#/c/${id}`)
@@ -2510,12 +2523,17 @@ export function Chat({
     }
     if (sessionActions.pendingRename === channel.id) {
       sessionActions.pendingRename = undefined
-      setRenaming(plain(channel.name ?? ''))
+      rename(plain(channel.name ?? ''))
     }
     return () => {
       sessionActions.rename = undefined
     }
   }, [channel.id, channel.name])
+  useEffect(() => split?.headless ? undefined : nameHeader(channel.id, (name, why) => {
+    if (why) setToast(why)
+    // A field he has open since keeps what he is typing; a message he is writing keeps the focus.
+    setRenaming(r => name === null ? (r?.focus ? r : null) : r ?? { text: name, focus: !document.activeElement || document.activeElement === document.body })
+  }), [channel.id, split?.headless])
 
   // An arrival moves the channel's last message id even when the reader is pages
   // back or in another app. Acknowledge only a committed, visible tail.
@@ -3168,26 +3186,23 @@ export function Chat({
         <div className="chat-titles">
           {renaming !== null ? (
             <input
+              ref={nameField}
               className="rename"
-              autoFocus
               maxLength={100}
-              value={renaming}
+              value={renaming.text}
               aria-label="Session name"
-              onChange={(e) => setRenaming(e.target.value)}
+              onChange={(e) => { const text = e.target.value; editUnsavedName(channel.id, text); setRenaming(r => r && { ...r, text }) }}
               onBlur={() => setRenaming(null)}
               onKeyDown={(e) => {
-                if (e.key === 'Escape') setRenaming(null)
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                  const name = renaming.trim()
+                if (e.key === 'Escape') {
+                  dropUnsavedName(channel.id)
                   setRenaming(null)
-                  if (name && name !== title) {
-                    const id = channel.id
-                    void api.patchThread(id, { name }).catch((err: Error) => {
-                      setToast(err.message)
-                      // Not saved: give back what he typed, unless he has moved on.
-                      if (opened.current === id) setRenaming(r => r ?? name)
-                    })
-                  }
+                }
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  const name = renaming.text.trim()
+                  setRenaming(null)
+                  if (name && name !== title) void saveName(channel.id, title, name)
+                  else dropUnsavedName(channel.id)
                 }
               }}
             />
