@@ -297,6 +297,12 @@ async function main() {
       return
     }
     case 'start': {
+      const { foreignData, quietEnvironment, rehearsal } = await import('./rehearsal.ts')
+      if (rehearsal()) quietEnvironment(paths.root)
+      const { source } = await import('./updates.ts')
+      const version = path.resolve(import.meta.dirname, '..')
+      const refused = foreignData(source(version).dataOf?.(version), paths.root)
+      if (refused) throw new Error(refused)
       const config = requireConfig()
       // The folder is this start's before an update's databases are copied or put back in it.
       const { holdFolder } = await import('./folder-owner.ts')

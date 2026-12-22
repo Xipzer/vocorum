@@ -12,6 +12,7 @@ import type { Hub } from './hub.ts'
 import { appleAddress, ApplePush, APPLE_HOSTS, type AppleKeyState, type AppleResult, type AppleService } from './apple-push.ts'
 import { ALERT_LIFE_MS, OwedAlerts, RANK, type Owed } from './owed-alerts.ts'
 import { isPushEndpoint, loadVapidKeys, sendPush, subscriptionKeys, type VapidKeys } from './push.ts'
+import { rehearsal } from './rehearsal.ts'
 import type { SessionSummary } from './sessions.ts'
 import { hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
@@ -587,6 +588,7 @@ export class Notifications {
 
   // An alert that has waited, to one device's address at Apple.
   async toApple(deviceId: string, payload: PushPayload, lifeMs: number): Promise<AppleResult> {
+    if (rehearsal()) return 'gone'
     const target = (await this.hub.store.pushSubscriptions()).find((t) => t.deviceId === deviceId && this.apple.serviceOf(t.endpoint))
     if (!target) return 'gone'
     const result = await this.apple.send(target, payload, lifeMs)
@@ -595,6 +597,7 @@ export class Notifications {
   }
 
   private async pushOne(target: PushSubscription, payload: PushPayload) {
+    if (rehearsal()) return 'failed' as const
     if (this.apple.serviceOf(target.endpoint)) {
       const result = await this.apple.send(target, payload, ALERT_LIFE_MS[payload.kind])
       if (result === 'gone') await this.hub.store.dropGoneSubscription(target)

@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { quiet, rehearsal } from './rehearsal.ts'
 import { writeWhole } from './whole-file.ts'
 
 export const DEFAULT_PORT = 47100
@@ -173,7 +174,8 @@ const FROM_BACKUP = 'Copy config.json back from one of the hub\'s backups, then 
 export function loadConfig(paths: HubPaths): HubConfig | null {
   if (!fs.existsSync(paths.config)) return null
   try {
-    return JSON.parse(fs.readFileSync(paths.config, 'utf8')) as HubConfig
+    const config = JSON.parse(fs.readFileSync(paths.config, 'utf8')) as HubConfig
+    return rehearsal() ? quiet(config) : config
   } catch (error) {
     throw new Error(`${paths.config} cannot be read (${(error as Error).message}). ${FROM_BACKUP}`)
   }

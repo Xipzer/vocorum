@@ -16,6 +16,7 @@ import type { Hub } from './hub.ts'
 import { HttpError } from './auth.ts'
 import { hubUserOfDiscord } from './config.ts'
 import { readJson } from './http.ts'
+import { rehearsal } from './rehearsal.ts'
 import { writeWhole } from './whole-file.ts'
 
 export type ServerRef = { id: string; name: string }
@@ -122,6 +123,7 @@ export class DiscordServers {
   }
 
   private app(): App | null {
+    if (rehearsal()) return null
     try {
       const app = JSON.parse(fs.readFileSync(this.files.app, 'utf8')) as Partial<App>
       return typeof app.client_id === 'string' && SNOWFLAKE.test(app.client_id) && typeof app.client_secret === 'string' && app.client_secret ? (app as App) : null

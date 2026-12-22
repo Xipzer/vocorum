@@ -78,6 +78,9 @@ export type UpdateSource = {
   // and only the app is new; else null. It goes in with no restart (Updates.serveApp), and so with
   // nothing to keep apart, no agent to wait for and nothing to try on a copy of the data.
   appOf?(repo: string, target: string): Promise<string | null>
+  // The data folder of the hub this version was installed for. On other data it starts only as a
+  // rehearsal (rehearsal.ts): it would find what is newer, and install it on that hub.
+  dataOf?(repo: string): string | null
   // Its install backs the databases up itself before it changes anything, and goes back to that.
   // The whole-hub backup, which copies gigabytes of files, is then not repeated at each of many
   // installs a day: apply() takes one only when the last is older than WHOLE_BACKUP_EVERY.
@@ -251,7 +254,7 @@ const gitCheckout: UpdateSource = {
   },
 }
 
-const source = (repo: string): UpdateSource => updateSources.find((s) => s.runs(repo)) ?? gitCheckout
+export const source = (repo: string): UpdateSource => updateSources.find((s) => s.runs(repo)) ?? gitCheckout
 
 // Looks for a newer version and remembers the answer for the app. Tests, docs, plans and
 // ledgers are not listed, and on their own are neither news nor a reason to restart: they

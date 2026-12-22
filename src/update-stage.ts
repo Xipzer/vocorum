@@ -77,7 +77,7 @@ export async function rehearse(paths: HubPaths, tree: string, data: string, seco
       cwd: tree,
       stdio: ['ignore', log, log],
       windowsHide: true,
-      env: { ...process.env, VOCORUM_DIR: dir, VOCORUM_KIMAKI_DIRS: path.join(dir, 'none'), VOCORUM_SYSTEMCTL: process.platform === 'win32' ? 'false' : '/bin/false', VOCORUM_UI_BUNDLES: '' },
+      env: { ...process.env, VOCORUM_DIR: dir, VOCORUM_KIMAKI_DIRS: path.join(dir, 'none'), VOCORUM_SYSTEMCTL: process.platform === 'win32' ? 'false' : '/bin/false', VOCORUM_UI_BUNDLES: '', VOCORUM_REHEARSAL: '1' },
     })
     fs.closeSync(log)
     let exited = false

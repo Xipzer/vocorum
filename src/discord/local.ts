@@ -8,6 +8,8 @@ import { Readable } from 'node:stream'
 import path from 'node:path'
 import { createClient, type Client } from '@libsql/client'
 import { openSqlite } from '../sqlite.ts'
+import { HttpError } from '../auth.ts'
+import { REHEARSAL_REFUSES, rehearsal } from '../rehearsal.ts'
 import { outsideWriter } from '../switch-fence.ts'
 import { readSecret, type HubConfig, type HubPaths } from '../config.ts'
 import { writeWhole } from '../whole-file.ts'
@@ -187,6 +189,7 @@ export function findSecrets(m: Text): Array<{ kind: string; value: string }> {
 // unit: false keeps it a plain detached process. A job that starts the hub's own background
 // process must be one: systemd ends everything a transient unit started when the job exits.
 export async function detach(paths: HubPaths, name: string, argv: string[], { cli = path.resolve(import.meta.dirname, '../../bin/vocorum.js'), unit: ownUnit = true }: { cli?: string; unit?: boolean } = {}): Promise<string> {
+  if (rehearsal()) throw new HttpError(409, REHEARSAL_REFUSES)
   const { spawn, spawnSync } = await import('node:child_process')
   const log = path.join(paths.root, `${name}.log`)
   const node = process.execPath

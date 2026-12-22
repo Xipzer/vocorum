@@ -15,6 +15,7 @@ import { JSON_LIMIT, match, readBody, readJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 import { messageText, type Viewer } from './client-api.ts'
 import { P, THREAD_TYPES } from './access.ts'
+import { schedulesRun } from './rehearsal.ts'
 import { hideSpoilers } from './spoiler-text.ts'
 
 import { knownZone, nextCron, parseCron, type ScheduleKind, type Schedule } from './schedule-contract.ts'
@@ -201,7 +202,7 @@ export class Schedules {
   // or a run that failed it wakes again soon, so one failure neither ends the wakes nor repeats
   // without a pause.
   private arm(pause = 0) {
-    if (this.stopped) return
+    if (this.stopped || !schedulesRun()) return
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     const look = ++this.look
