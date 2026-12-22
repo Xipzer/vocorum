@@ -19,13 +19,17 @@ export const DOCK_LIMITS = {
   holdMs: 30 * 24 * 3600_000,
   // A nonce is remembered this long after its mail was taken, so a late second try is not delivered again.
   nonceMs: 30 * 24 * 3600_000,
+  controlItems: 64,
 }
 
 export type DockLimits = { [K in keyof typeof DOCK_LIMITS]: number }
 
-const KINDS = new Set(['welcome', 'commit', 'app', 'receipt', 'sas'])
+const KINDS = new Set(['welcome', 'commit', 'app', 'receipt', 'sas', 'contest'])
+// Commits, Welcomes, contests and SAS steps go first, with their own small limit, so a full mailbox of messages
+// cannot hold up the removal of a device (section 11, rule 10).
+const CONTROL = new Set(['welcome', 'commit', 'contest', 'sas'])
 
-export type Envelope = { v: 1; dock: string; kind: string; epoch: number; to: 'group' | string[]; nonce: string; alert?: boolean; body: string }
+export type Envelope = { v: 1; dock: string; kind: string; repair: number; epoch: number; to: 'group' | string[]; nonce: string; alert?: boolean; body: string }
 
 export class DockError extends Error {
   constructor(readonly status: number, message: string) {
@@ -33,7 +37,7 @@ export class DockError extends Error {
   }
 }
 
-export type MailItem = { seq: number; kind: string; epoch: number; nonce: string; alert: boolean; body: string; received: number }
+export type MailItem = { seq: number; kind: string; repair: number; epoch: number; nonce: string; alert: boolean; body: string; received: number }
 
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
@@ -45,14 +49,16 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS dock_devices (
     dock TEXT NOT NULL, device TEXT NOT NULL, route TEXT NOT NULL UNIQUE, PRIMARY KEY (dock, device))`,
   `CREATE TABLE IF NOT EXISTS dock_mail (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT, dock TEXT NOT NULL, device TEXT NOT NULL, kind TEXT NOT NULL,
-    alert INTEGER NOT NULL, epoch INTEGER NOT NULL, nonce TEXT NOT NULL, body BLOB, size INTEGER NOT NULL,
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, dock TEXT NOT NULL, device TEXT NOT NULL, kind TEXT NOT NULL, control INTEGER NOT NULL,
+    alert INTEGER NOT NULL, repair INTEGER NOT NULL, epoch INTEGER NOT NULL, nonce TEXT NOT NULL, body BLOB, size INTEGER NOT NULL,
     received INTEGER NOT NULL, acked INTEGER, read INTEGER, UNIQUE (dock, device, nonce))`,
   'CREATE INDEX IF NOT EXISTS dock_mail_waiting ON dock_mail (dock, device, seq) WHERE acked IS NULL',
   `CREATE TABLE IF NOT EXISTS dock_outbox (
     nonce TEXT PRIMARY KEY, dock TEXT NOT NULL, envelope BLOB NOT NULL, tries INTEGER NOT NULL DEFAULT 0, next_at INTEGER NOT NULL)`,
+  // By repair number and epoch: a repair starts a new group at epoch 0 (section 11, rule 1). Epoch -1 holds the
+  // repair itself, by the hash of its Welcome (rule 2).
   `CREATE TABLE IF NOT EXISTS dock_epochs (
-    dock TEXT NOT NULL, epoch INTEGER NOT NULL, hash TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (dock, epoch))`,
+    dock TEXT NOT NULL, repair INTEGER NOT NULL, epoch INTEGER NOT NULL, hash TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (dock, repair, epoch))`,
 ]
 
 const OUTBOX_MAX_DELAY_MS = 15 * 60_000
@@ -127,7 +133,7 @@ export class DockStore {
 
   private check(envelope: Envelope, dock: string) {
     if (envelope.v !== 1 || envelope.dock !== dock || !KINDS.has(envelope.kind)) throw new DockError(400, 'Bad envelope')
-    if (!Number.isSafeInteger(envelope.epoch) || envelope.epoch < 0) throw new DockError(400, 'Bad envelope')
+    if (!Number.isSafeInteger(envelope.epoch) || envelope.epoch < 0 || !Number.isSafeInteger(envelope.repair) || envelope.repair < 0) throw new DockError(400, 'Bad envelope')
     if (typeof envelope.nonce !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(envelope.nonce)) throw new DockError(400, 'Bad envelope')
     if (envelope.to !== 'group' && (!Array.isArray(envelope.to) || envelope.to.length === 0 || envelope.to.some((r) => typeof r !== 'string'))) throw new DockError(400, 'Bad envelope')
     const body = Buffer.from(envelope.body ?? '', 'base64')
@@ -145,12 +151,16 @@ export class DockStore {
     const devices = (await this.db.execute({ sql: 'SELECT device, route FROM dock_devices WHERE dock = ?', args: [dock] })).rows
     const targets = envelope.to === 'group' ? devices : devices.filter((d) => (envelope.to as string[]).includes(String(d['route'])))
     if (targets.length === 0) return { stored: 0 }
-    const waiting = (await this.db.execute({ sql: 'SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM dock_mail WHERE dock = ? AND acked IS NULL', args: [dock] })).rows[0]!
-    if (Number(waiting['n']) + targets.length > this.limits.waitingItems || Number(waiting['bytes']) + body.length * targets.length > this.limits.waitingBytes) throw new DockError(507, 'Mailbox full')
+    const control = CONTROL.has(envelope.kind)
+    const waiting = (await this.db.execute({ sql: 'SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM dock_mail WHERE dock = ? AND acked IS NULL AND control = ?', args: [dock, control ? 1 : 0] })).rows[0]!
+    const full = control
+      ? Number(waiting['n']) + targets.length > this.limits.controlItems
+      : Number(waiting['n']) + targets.length > this.limits.waitingItems || Number(waiting['bytes']) + body.length * targets.length > this.limits.waitingBytes
+    if (full) throw new DockError(507, 'Mailbox full')
     const at = this.now()
     const results = await this.db.batch(targets.map((t) => ({
-      sql: 'INSERT INTO dock_mail (dock, device, kind, alert, epoch, nonce, body, size, received) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (dock, device, nonce) DO NOTHING',
-      args: [dock, String(t['device']), envelope.kind, envelope.alert === true && envelope.kind === 'app' ? 1 : 0, envelope.epoch, envelope.nonce, body, body.length, at],
+      sql: 'INSERT INTO dock_mail (dock, device, kind, control, alert, repair, epoch, nonce, body, size, received) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (dock, device, nonce) DO NOTHING',
+      args: [dock, String(t['device']), envelope.kind, control ? 1 : 0, envelope.alert === true && envelope.kind === 'app' ? 1 : 0, envelope.repair, envelope.epoch, envelope.nonce, body, body.length, at],
     })), 'write')
     return { stored: results.reduce((n, r) => n + r.rowsAffected, 0) }
   }
@@ -159,8 +169,9 @@ export class DockStore {
   async mail(dock: string, device: string, cursor: { run?: string; after?: number } = {}, limit = 100): Promise<{ run: string; items: MailItem[] }> {
     await this.openDock(dock)
     const after = cursor.run === this.runId ? (cursor.after ?? 0) : 0
-    const rows = (await this.db.execute({ sql: 'SELECT seq, kind, alert, epoch, nonce, body, received FROM dock_mail WHERE dock = ? AND device = ? AND acked IS NULL AND seq > ? ORDER BY seq LIMIT ?', args: [dock, device, after, Math.min(Math.max(limit, 1), 500)] })).rows
-    return { run: this.runId, items: rows.map((r) => ({ seq: Number(r['seq']), kind: String(r['kind']), epoch: Number(r['epoch']), nonce: String(r['nonce']), alert: r['alert'] === 1, body: Buffer.from(r['body'] as Uint8Array).toString('base64'), received: Number(r['received']) })) }
+    // Control mail first, each part in its own order: a device takes commits before the messages that follow them.
+    const rows = (await this.db.execute({ sql: 'SELECT seq, kind, alert, repair, epoch, nonce, body, received FROM dock_mail WHERE dock = ? AND device = ? AND acked IS NULL AND seq > ? ORDER BY control DESC, seq LIMIT ?', args: [dock, device, after, Math.min(Math.max(limit, 1), 500)] })).rows
+    return { run: this.runId, items: rows.map((r) => ({ seq: Number(r['seq']), kind: String(r['kind']), repair: Number(r['repair']), epoch: Number(r['epoch']), nonce: String(r['nonce']), alert: r['alert'] === 1, body: Buffer.from(r['body'] as Uint8Array).toString('base64'), received: Number(r['received']) })) }
   }
 
   // Taken by the device up to seq. The blob goes at once; the nonce stays so a late second try is not delivered again.
@@ -175,22 +186,34 @@ export class DockStore {
     return Boolean(row)
   }
 
-  // Only on the hub that orders this dock's commits: the first commit for an epoch is taken; the same hash again is
-  // answered "accepted" again (an answer can get lost); any other hash is told which one was taken.
-  async takeCommit(dock: string, epoch: number, hash: string): Promise<{ accepted: boolean; hash: string }> {
+  // Only on the hub that orders this dock's commits: the first commit for (repair, epoch) is taken; the same hash
+  // again is answered "accepted" again (an answer can get lost); any other hash is told which one was taken.
+  async takeCommit(dock: string, repair: number, epoch: number, hash: string): Promise<{ accepted: boolean; hash: string }> {
+    if (!Number.isSafeInteger(epoch) || epoch < 0) throw new DockError(400, 'Bad commit')
+    return this.take(dock, repair, epoch, hash, (last) => last === undefined || epoch === last + 1)
+  }
+
+  // A repair: the first Welcome for a repair number is taken, by its hash (section 11, rule 2). Numbers only grow.
+  async takeRepair(dock: string, repair: number, welcomeHash: string): Promise<{ accepted: boolean; hash: string }> {
+    const highest = (await this.db.execute({ sql: 'SELECT MAX(repair) AS r FROM dock_epochs WHERE dock = ? AND epoch = -1', args: [dock] })).rows[0]?.['r']
+    const taken = (await this.db.execute({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = -1', args: [dock, repair] })).rows[0]
+    if (!taken && highest !== null && highest !== undefined && repair <= Number(highest)) throw new DockError(409, 'Repair number not higher')
+    return this.take(dock, repair, -1, welcomeHash, () => true)
+  }
+
+  private async take(dock: string, repair: number, epoch: number, hash: string, follows: (last: number | undefined) => boolean) {
     const { role } = await this.openDock(dock)
     if (role !== 'sequencer') throw new DockError(409, 'Not the ordering hub')
-    if (!/^[A-Za-z0-9_-]{43}$/.test(hash) || !Number.isSafeInteger(epoch) || epoch < 0) throw new DockError(400, 'Bad commit')
+    if (!/^[A-Za-z0-9_-]{43}$/.test(hash) || !Number.isSafeInteger(repair) || repair < 0) throw new DockError(400, 'Bad commit')
     let taken = ''
-    await this.db.batch([{ sql: 'INSERT INTO dock_epochs (dock, epoch, hash, at) VALUES (?, ?, ?, ?)', args: [dock, epoch, hash, this.now()] }], 'write', (read) => {
-      const existing = read({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND epoch = ?', args: [dock, epoch] }).rows[0]
+    await this.db.batch([{ sql: 'INSERT INTO dock_epochs (dock, repair, epoch, hash, at) VALUES (?, ?, ?, ?, ?)', args: [dock, repair, epoch, hash, this.now()] }], 'write', (read) => {
+      const existing = read({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, repair, epoch] }).rows[0]
       if (existing) {
         taken = String(existing['hash'])
         return false
       }
-      // The next epoch only: the first commit this hub orders may start at any epoch, then each follows the last.
-      const last = read({ sql: 'SELECT MAX(epoch) AS e FROM dock_epochs WHERE dock = ?', args: [dock] }).rows[0]?.['e']
-      if (last !== null && last !== undefined && epoch !== Number(last) + 1) return false
+      const last = read({ sql: 'SELECT MAX(epoch) AS e FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch >= 0', args: [dock, repair] }).rows[0]?.['e']
+      if (!follows(last === null || last === undefined ? undefined : Number(last))) return false
       taken = hash
       return true
     })

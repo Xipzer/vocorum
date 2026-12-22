@@ -26,7 +26,7 @@ afterEach(() => {
 
 const nonce = () => crypto.randomBytes(16).toString('base64url')
 const body = (size = 256) => crypto.randomBytes(size).toString('base64')
-const mail = (over: Partial<Envelope> = {}): Envelope => ({ v: 1, dock: 'd1', kind: 'app', epoch: 3, to: 'group', nonce: nonce(), alert: true, body: body(), ...over })
+const mail = (over: Partial<Envelope> = {}): Envelope => ({ v: 1, dock: 'd1', kind: 'app', repair: 0, epoch: 3, to: 'group', nonce: nonce(), alert: true, body: body(), ...over })
 const status = async (p: Promise<unknown>) => p.then(() => 0, (e: unknown) => (e instanceof DockError ? e.status : -1))
 
 describe('dock mailbox', () => {
@@ -104,17 +104,48 @@ describe('dock mailbox', () => {
   it('takes the first commit of an epoch, answers the same hash again, and names the taken one to others', async () => {
     const { store } = await fresh()
     const h = (s: string) => crypto.createHash('sha256').update(s).digest('base64url')
-    expect(await store.takeCommit('d1', 4, h('a'))).toEqual({ accepted: true, hash: h('a') })
-    expect(await store.takeCommit('d1', 4, h('a'))).toEqual({ accepted: true, hash: h('a') })
-    expect(await store.takeCommit('d1', 4, h('b'))).toEqual({ accepted: false, hash: h('a') })
-    expect(await status(store.takeCommit('d1', 6, h('c')))).toBe(409)
-    expect(await store.takeCommit('d1', 5, h('c'))).toEqual({ accepted: true, hash: h('c') })
+    expect(await store.takeCommit('d1', 0, 4, h('a'))).toEqual({ accepted: true, hash: h('a') })
+    expect(await store.takeCommit('d1', 0, 4, h('a'))).toEqual({ accepted: true, hash: h('a') })
+    expect(await store.takeCommit('d1', 0, 4, h('b'))).toEqual({ accepted: false, hash: h('a') })
+    expect(await status(store.takeCommit('d1', 0, 6, h('c')))).toBe(409)
+    expect(await store.takeCommit('d1', 0, 5, h('c'))).toEqual({ accepted: true, hash: h('c') })
+  })
+
+  it('counts epochs per repair number, so a repaired group starting at 0 is not "epoch moved" (rule 1)', async () => {
+    const { store } = await fresh()
+    const h = (x: string) => crypto.createHash('sha256').update(x).digest('base64url')
+    await store.takeCommit('d1', 0, 0, h('a'))
+    await store.takeCommit('d1', 0, 1, h('b'))
+    expect(await store.takeRepair('d1', 1, h('w1'))).toEqual({ accepted: true, hash: h('w1') })
+    expect(await store.takeCommit('d1', 1, 0, h('c'))).toEqual({ accepted: true, hash: h('c') })
+  })
+
+  it('takes the first repair for a number and refuses an equal or lower one after (rule 2)', async () => {
+    const { store } = await fresh()
+    const h = (x: string) => crypto.createHash('sha256').update(x).digest('base64url')
+    expect(await store.takeRepair('d1', 1, h('mine'))).toEqual({ accepted: true, hash: h('mine') })
+    expect(await store.takeRepair('d1', 1, h('theirs'))).toEqual({ accepted: false, hash: h('mine') })
+    expect(await store.takeRepair('d1', 1, h('mine'))).toEqual({ accepted: true, hash: h('mine') })
+    expect(await status(store.takeRepair('d1', 0, h('old')))).toBe(409)
+    expect(await store.takeRepair('d1', 2, h('next'))).toEqual({ accepted: true, hash: h('next') })
+  })
+
+  it('commits and contests go first and have their own limit, so full messages cannot hold up a removal (rule 10)', async () => {
+    const { store } = await fresh(undefined, { waitingItems: 2 })
+    await store.addDevice('d1', 'laptop')
+    await store.deliver('d1', mail())
+    await store.deliver('d1', mail())
+    expect(await status(store.deliver('d1', mail()))).toBe(507)
+    expect(await store.deliver('d1', mail({ kind: 'commit', alert: false }))).toEqual({ stored: 1 })
+    expect(await store.deliver('d1', mail({ kind: 'contest', alert: false }))).toEqual({ stored: 1 })
+    const kinds = (await store.mail('d1', 'laptop')).items.map((i) => i.kind)
+    expect(kinds).toEqual(['commit', 'contest', 'app', 'app'])
   })
 
   it('only the ordering hub orders commits', async () => {
     const { store } = await fresh()
     await store.createDock({ id: 'd2', peerAddress: 'p', peerDockKey: 'k', peerCa: 'ca', role: 'follower' })
-    expect(await status(store.takeCommit('d2', 1, 'x'.repeat(43)))).toBe(409)
+    expect(await status(store.takeCommit('d2', 0, 1, 'x'.repeat(43)))).toBe(409)
   })
 
   it('undock drops mail, routes, epochs and the outbox at once, keeps a closed row, and refuses anything later', async () => {
@@ -122,7 +153,7 @@ describe('dock mailbox', () => {
     await store.addDevice('d1', 'laptop')
     await store.deliver('d1', mail())
     await store.queueForPeer('d1', mail())
-    await store.takeCommit('d1', 1, 'x'.repeat(43))
+    await store.takeCommit('d1', 0, 1, 'x'.repeat(43))
     await store.undock('d1')
     for (const table of ['dock_mail', 'dock_devices', 'dock_outbox', 'dock_epochs']) expect((await store.db.execute(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0]!['n']).toBe(0)
     expect((await store.backupRows())[0]).toMatchObject({ id: 'd1', state: 'undocked', peer_address: null, peer_ca: null })
