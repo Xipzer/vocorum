@@ -448,7 +448,7 @@ const SCENES: Scene[] = [
     const row = st.p.locator('.sidebar .channel', { hasText: 'website' }).first()
     if (st.touch) await hold(st, row, st.p.locator('.sheet-layer .sheet'))
     else { await row.click({ button: 'right' }); await st.p.locator('.sheet-layer .sheet').waitFor() }
-    await pick(st, 'Edit channel')
+    await pick(st, /^Edit Channel$/i)
     await st.p.getByRole('dialog').first().waitFor()
   } },
   { name: 'server-menu', run: async (st) => { await list(st); await press(st, st.p.locator('.side-title')); await st.p.locator('.sheet-item', { hasText: 'Server Settings' }).waitFor() } },
