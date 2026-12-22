@@ -3600,13 +3600,15 @@ function Main() {
   useAppBadge(inboxCount)
 
   // Where you are, for the desktop app's title bar and the browser tab (Discord's "#general | Server").
-  const placeName = overview ? 'Dashboard' : page ? (page.title ?? page.id) : activeGuild === DM_GUILD ? 'Direct messages' : (store.guilds().find((g) => g.id === activeGuild)?.name ?? state.guild.name)
+  // A chat opened from a rail entry's own column is still that entry's place, not its server's.
+  const placeEntry = page ?? (!overview && railPick ? extensions.find((e) => e.id === railPick) : undefined)
+  const placeName = overview ? 'Dashboard' : placeEntry ? (placeEntry.title ?? placeEntry.id) : activeGuild === DM_GUILD ? 'Direct messages' : (store.guilds().find((g) => g.id === activeGuild)?.name ?? state.guild.name)
   const here = overview || page || !channel ? null : isDm(channel) ? `@${dmName(channel, state.me.id)}` : THREAD_TYPES.has(channel.type) ? plain(channel.name ?? '') : `#${channel.name ?? ''}`
   const selectedRole = roleSheet && channel?.id === roleSheet.channelId && here ? rolesIn(state, channel).find(r => r.id === roleSheet.id) : null
   if (roleSheet && !selectedRole) setRoleSheet(null)
   const holders = selectedRole && channel ? new Set(state.members?.[channel.guild_id ?? state.guild.id]?.filter(m => m.roles.includes(selectedRole.id)).map(m => m.user_id)) : null
-  const placeGuild = overview || page || activeGuild === DM_GUILD ? null : (store.guilds().find((g) => g.id === activeGuild) ?? null)
-  const placeMark: PlaceMark | null = overview ? { glyph: 'eye' } : page ? null : activeGuild === DM_GUILD ? { glyph: 'chat' } : { image: guildPicture(placeGuild), initials: initials(placeName) }
+  const placeGuild = overview || placeEntry || activeGuild === DM_GUILD ? null : (store.guilds().find((g) => g.id === activeGuild) ?? null)
+  const placeMark: PlaceMark | null = overview ? { glyph: 'eye' } : placeEntry ? null : activeGuild === DM_GUILD ? { glyph: 'chat' } : { image: guildPicture(placeGuild), initials: initials(placeName) }
   const placeKey = JSON.stringify(placeMark)
   useEffect(() => {
     setPlace(placeName, placeMark)
