@@ -363,7 +363,7 @@ button img,
 .channel[data-thread-row].active:not(.unread) .channel-name { color: var(--selected-thread-text, var(--text-muted)); }
 /* One gutter mark, independent of the title's unread emphasis. */
 .channel[data-thread-activity='busy'] { --edge-colour: var(--busy); }
-.channel[data-thread-activity='waiting'] { --edge-colour: var(--accent-mark); }
+.channel[data-thread-activity='waiting'] { --edge-colour: var(--waiting); }
 .channel[data-thread-activity='failed'] { --edge-colour: var(--danger); }
 .channel.unread::after,
 .channel[data-thread-activity]::after {

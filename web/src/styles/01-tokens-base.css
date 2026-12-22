@@ -119,8 +119,12 @@
   --accent-mark-dark: 0.57;
   --accent-mark-light: 1;
   --on-accent: #001018;
+  /* Activity colours: an agent at work, and what waits for him (a question, an approval). The usual
+     pair is pink and the accent; Appearance offers two more (activity-colours.ts). */
   --busy: var(--pink);
   --busy-rgb: 255 46 136;
+  --waiting: var(--accent-mark);
+  --cyan-mark: var(--cyan);
   --link: #ff7ab8;
   --ok: #3fb68b;
   --on-ok: #04130d;
@@ -605,11 +609,34 @@
   --busy-rgb: 0 210 255;
   --link: #6fdcff;
 }
+/* The two pairs picked in Appearance, over any theme and any accent (a pink accent sets --busy on
+   the element itself, accent.ts). */
+html:root[data-activity='blurple-pink'],
+.activity-pair[data-pair='blurple-pink'] {
+  --busy: #5865f2 !important;
+  --busy-rgb: 88 101 242 !important;
+  --waiting: var(--pink);
+}
+html:root[data-activity='pink-cyan'],
+.activity-pair[data-pair='pink-cyan'] {
+  --busy: var(--pink) !important;
+  --busy-rgb: 255 46 136 !important;
+  --waiting: var(--cyan-mark);
+}
+.activity-pair[data-pair='usual'] {
+  --busy: var(--pink);
+  --waiting: var(--accent-mark);
+}
+:root[data-accent='pink'] .activity-pair[data-pair='usual'] { --busy: var(--cyan); }
 :root[data-theme='light'] {
   --accent-mark-dark: 0;
   --accent-mark-light: 0.6;
 }
 @supports (color: oklch(from red l c h)) {
+  /* As light or dark as the theme's surfaces need, as the accent's marks. */
+  :root {
+    --cyan-mark: oklch(from var(--cyan) clamp(var(--accent-mark-dark), l, var(--accent-mark-light)) c h);
+  }
   :root[data-accent] {
     --accent-mark: oklch(from var(--accent) clamp(var(--accent-mark-dark), l, var(--accent-mark-light)) c h);
   }

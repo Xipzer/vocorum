@@ -2413,6 +2413,27 @@ select.settings-input {
 
 /* Accent colour: one row of round swatches, a ring on the chosen one, Custom last with a pencil
    (the shape of Discord's colour choice). The hex field shows only while Custom is open. */
+.activity-sets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: var(--set-note-gap) 0;
+}
+.activity-set {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--control);
+  padding: 0 12px;
+  border-radius: var(--r-field);
+  background: var(--fill-hover);
+  color: var(--text);
+  font: var(--fw-medium) 14px/20px var(--font);
+}
+.activity-set.on { box-shadow: inset 0 0 0 2px var(--accent-mark); }
+.activity-pair { display: flex; gap: 4px; }
+.activity-pair i { width: 10px; height: 10px; border-radius: 50%; background: var(--busy); }
+.activity-pair i + i { background: var(--waiting); }
 .accent-swatches {
   display: flex;
   flex-wrap: wrap;

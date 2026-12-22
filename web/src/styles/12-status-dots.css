@@ -7,7 +7,7 @@
   display: inline-block;
 }
 .st.waiting {
-  background: var(--accent-mark);
+  background: var(--waiting);
 }
 .st.failed {
   background: var(--danger);
@@ -36,7 +36,7 @@
   flex: none;
 }
 .channel .meta.need {
-  color: var(--accent-mark);
+  color: var(--waiting);
 }
 .category-name.static {
   cursor: default;

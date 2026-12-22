@@ -11,7 +11,7 @@ import { forgetVoice } from './voiceDraft.ts'
 import { forgetWallpaper } from './chat-wallpaper.ts'
 import { forgetMessages } from './message-cache.ts'
 
-const KEPT = new Set(['theme', 'themeAuto', 'themeGradient', 'accent', 'appIcon', 'homeIcon', 'accentColour', 'messageDisplay', 'groupSpace', 'chatFont', 'underlineLinks', 'timeFormat', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf'])
+const KEPT = new Set(['theme', 'themeAuto', 'themeGradient', 'accent', 'appIcon', 'homeIcon', 'accentColour', 'activityColours', 'messageDisplay', 'groupSpace', 'chatFont', 'underlineLinks', 'timeFormat', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf'])
 const KEPT_SESSION = new Set(['fresh:tried'])
 
 export async function signOut() {

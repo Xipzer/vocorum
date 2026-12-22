@@ -312,7 +312,7 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.link-item[data-tone='waiting'] .link-status { color: var(--accent-mark); }
+.link-item[data-tone='waiting'] .link-status { color: var(--waiting); }
 .link-item[data-tone='failed'] .link-status { color: var(--danger-text); }
 .link-source { color: var(--text-faint); font-weight: 400; }
 .link-last {

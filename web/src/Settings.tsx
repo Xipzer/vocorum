@@ -19,6 +19,7 @@ import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, save
 import { APP_ICONS, iconUrl, THEME_ICON, useAppIcon, useHomeIcon } from './app-icon.ts'
 import { setShowTouches, showingTouches } from './telemetry.ts'
 import { removeWallpaper, savedWallpaperDim, setWallpaper, setWallpaperDim, useWallpaper, WALLPAPER_DIMS } from './chat-wallpaper.ts'
+import { ACTIVITY_PAIRS, saveActivityPair, savedActivityPair, type ActivityPair } from './activity-colours.ts'
 import { ACCENT_PRESETS, ACCENT_SWATCHES, accentHex, chosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { resetColumns, useColumns } from './columns.ts'
 import { Avatar, GuildPicture } from './Avatar.tsx'
@@ -1169,6 +1170,7 @@ function AppearancePage() {
   // The accent, apart from the theme: a preset, a colour of his own, or (null) the theme's own.
   const [accent, setAccent] = useState(savedAccent)
   const [hexText, setHexText] = useState<string | null>(null)
+  const [activity, setActivity] = useState(savedActivityPair)
   const shown = useShownTheme()
   const [backdrop, setBackdrop] = useState(savedChatBackground)
   useLayoutEffect(() => setBackdrop(savedChatBackground()), [shown])
@@ -1248,6 +1250,16 @@ function AppearancePage() {
             </label>
           </div>
         )}
+      </Group>
+      <Group title="Activity colours" note="An agent at work, and one that waits for you.">
+        <div className="activity-sets" role="radiogroup" aria-label="Activity colours">
+          {([null, ...Object.keys(ACTIVITY_PAIRS)] as Array<ActivityPair | null>).map((pair) => (
+            <button key={pair ?? ''} type="button" role="radio" aria-checked={activity === pair} className={`activity-set${activity === pair ? ' on' : ''}`} onClick={() => (setActivity(pair), saveActivityPair(pair))}>
+              <span className="activity-pair" data-pair={pair ?? 'usual'} aria-hidden="true"><i /><i /></span>
+              {pair ? ACTIVITY_PAIRS[pair] : 'Default'}
+            </button>
+          ))}
+        </div>
       </Group>
       <Group title="Chat background" note="Behind the messages, in every theme. When both are on, the gradient sits over the dots.">
         <Item label="Dot pattern" note="A faint grid of dots across the chat.">
@@ -1907,7 +1919,7 @@ const USER_SECTIONS: NavItem[] = [
   { id: 'health', label: 'Setup and health', icon: 'check', keywords: 'hub setup health status doctor checks discord import migrate machines tailscale security level certificate service' },
 ]
 const APP_SECTIONS: NavItem[] = [
-  { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'default themes colour themes same as device theme vocorum og light ash dark onyx accent colour color cyan pink chat background dot pattern dots gradient wallpaper dim the picture app icon logo layout column widths linked sessions in the channel list time format clock 12-hour 24-hour am pm' },
+  { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'default themes colour themes same as device theme vocorum og light ash dark onyx accent colour color cyan pink activity colours working waiting dots blurple amber chat background dot pattern dots gradient wallpaper dim the picture app icon logo layout column widths linked sessions in the channel list time format clock 12-hour 24-hour am pm' },
   { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling always underline links reduce motion reduced animations visual density chat message display default compact cozy avatars space between message groups spacing preview' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push notifications this device test custom settings mute' },
   { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'send unsent messages when the hub is back waiting retry automatically offline hold join messages sent within seconds developer mode copy message id' },

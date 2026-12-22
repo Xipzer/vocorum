@@ -4,5 +4,5 @@
 .mark-trigger[data-filtered] { color:var(--accent-mark); background:var(--fill-selected); }
 /* The whole of the mark: in the list half of it lies beyond the edge, in a menu's card that half looked cut off. */
 .mark-swatch { flex:none;width:10px;height:10px;border-radius:50%;background:var(--text-strong); }
-.mark-swatch.s0 { background:var(--busy); } .mark-swatch.s1 { background:var(--accent-mark); } .mark-swatch.s2 { background:var(--danger); } .mark-swatch.s4 { background:transparent; border:1px solid var(--text-muted); }
+.mark-swatch.s0 { background:var(--busy); } .mark-swatch.s1 { background:var(--waiting); } .mark-swatch.s2 { background:var(--danger); } .mark-swatch.s4 { background:transparent; border:1px solid var(--text-muted); }
 .mark-empty { padding:8px; color:var(--text-muted); font-size:13px; }.mark-empty button {color:var(--accent-mark);}
