@@ -16,6 +16,8 @@ import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
 import { nameVersion, snowflakeGt, store, useMachineName, useStore, sessionCounts } from './store.ts'
 import { useNeeds } from './inbox-alerts.ts'
+import { useMessageAge } from './message-age.ts'
+import { keepRunClock } from './run-clock.ts'
 import { drawn } from './perf.ts'
 import { DashboardBody } from './Dashboard.tsx'
 import { useScrollAnchor } from './scroll-anchor.ts'
@@ -24,8 +26,8 @@ import { failureLine } from './retrying.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 
-function age(iso: string | number, now: number) {
-  const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))
+function age(ms: number) {
+  const s = Math.max(0, Math.round(ms / 1000))
   if (s < 60) return 'now'
   if (s < 3600) return `${Math.floor(s / 60)}m`
   if (s < 86_400) return `${Math.floor(s / 3600)}h`
@@ -84,11 +86,12 @@ export const useWaiting = () => useNeedsYou().waiting
 
 // Memoised: the Overview is drawn again for every message anywhere, and a row changes only with
 // its own session. So its props must keep their identity (see OverviewBody).
-const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving }: { session: SessionSummary; now: number; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: (session: SessionSummary, undo?: boolean) => void; arriving?: boolean }) {
+const Row = memo(function Row({ session, onOpen, names, onDismiss, arriving }: { session: SessionSummary; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: (session: SessionSummary, undo?: boolean) => void; arriving?: boolean }) {
   drawn('overview-row')
   // Fixed when the row is made: it fades in once, and a later redraw does not cut that short.
   const [fading] = useState(arriving === true)
   const machineName = useMachineName()
+  const ago = useMessageAge(session.since, at => age(Date.now() - at))
   const desktop = useDesktop()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -123,7 +126,7 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
           {title}
           {desktop && where}
         </span>
-        <span className="ov-age num">{age(session.since, now)}</span>
+        <span className="ov-age num">{ago}</span>
         {!desktop && where}
       </button>
       {desktop && dismiss}
@@ -161,8 +164,9 @@ const SECTIONS: Array<{ state: SessionSummary['state']; title: string; icon: Ico
 // Finished work is the least urgent: the newest few, the rest one click away.
 const DONE_SHOWN = 4
 
-// What needs you across the hub, as rows: the Dashboard's sessions (it draws the machines itself).
-export function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string) => void; only?: Exclude<SessionSummary['state'], 'idle'> }) {
+// What needs you across the hub, as rows: the Dashboard's sessions (it draws the machines itself). Memoised: the
+// Dashboard is drawn again for every reading of the machines and by its own clock, and none of that is in these rows.
+export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string) => void; only?: Exclude<SessionSummary['state'], 'idle'> }) {
   drawn('overview')
   const sessions = useStore((d) => d.sessions)
   const seen = useStore((d) => d.seen)
@@ -175,7 +179,6 @@ export function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [users, named],
   )
-  const [now, setNow] = useState(Date.now())
   // His Dismiss hides a row on this device only and offers Undo for 8s, as Notifications does: a hidden
   // Waiting row may be a question he still owes. Dismissals in a row add up; one Undo brings them all back.
   // A question answered from its row goes without one.
@@ -190,10 +193,6 @@ export function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string
     if (offer) setUndo((was) => [...was, done])
   } })
   const waiting = useWaiting()
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 30_000)
-    return () => window.clearInterval(id)
-  }, [])
   const list = Object.values(sessions)
   const sorted = SECTIONS.map((section) => ({
     ...section,
@@ -217,7 +216,7 @@ export function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string
     return { ...g, items: items.map(s => {
       const live = sessions[s.id]
       if (live?.state !== 'busy' || runKey(live) !== runKey(s)) return s
-      return live === s ? s : { ...s, model: live.model, lastStep: live.lastStep }
+      return live === s ? s : keepRunClock({ ...s, model: live.model, lastStep: live.lastStep }, live)
     }) }
   }) : sorted
   const hold = {
@@ -249,14 +248,14 @@ export function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string
           {group.items.length > 0 && (
             <div className={`ov-section ${group.state}`}>
               {group.state === 'busy' ? (
-                <Running items={group.items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={age} now={now} known={known.current} />
+                <Running items={group.items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={age} known={known.current} />
               ) : <>
                 <h3>
                   <Icon name={group.icon} size={16} className="ov-section-icon" />
                   {group.title} · <span className="num">{group.items.length}</span>
                 </h3>
                 {(group.state === 'done' && !allDone ? group.items.slice(0, DONE_SHOWN) : group.items).map((session) => (
-                  <Row key={session.state === 'waiting' ? `${session.id}:${requestKey(session)}` : session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} arriving={known.current !== null && !known.current.has(`${group.state}:${session.id}`)} />
+                  <Row key={session.state === 'waiting' ? `${session.id}:${requestKey(session)}` : session.id} session={session} onOpen={onOpen} names={names} onDismiss={onDismiss} arriving={known.current !== null && !known.current.has(`${group.state}:${session.id}`)} />
                 ))}
               </>}
               {group.state === 'done' && group.items.length > DONE_SHOWN && (
@@ -272,7 +271,7 @@ export function OverviewBody({ onOpen: openLatest, only }: { onOpen: (id: string
       {!only && extensions.map((e) => e.OverviewFooter && <e.OverviewFooter key={e.id} onOpen={onOpen} />)}
     </div>
   )
-}
+})
 
 export function Overview({ onMenu, onOpen, onSearch }: { onMenu: () => void; onOpen: (id: string) => void; onSearch: () => void }) {
   const sessions = useStore((d) => d.sessions)

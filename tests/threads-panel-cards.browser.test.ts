@@ -227,11 +227,11 @@ test.skipIf(!after)('cards: sections, order, edges, lines and the meta line', as
   expect(await line(ids.working)).toBe('bash pnpm vitest run tests/startup.test.ts')
   expect(await line(ids.tidy)).toBe('Tidy the README and fix the two broken badge links at the top')
   expect(await card(page, ids.cache).locator('.ov-line').evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))).toBe(2)
-  // Count and age; a working thread shows its run clock, not the 20 seconds since its last step.
+  // Count and age (whole days gone by: the last message is a few minutes short of one more); a working thread shows its run clock, not the 20 seconds since its last step.
   const meta = (id: string) => card(page, id).locator('.result-where').innerText().then((s) => s.replace(/\s+/g, ' ').trim())
   expect(await meta(ids.working)).toMatch(/^2 1[34]m$/)
-  expect(await meta(ids.tidy)).toBe('1 3d')
-  expect(await meta(ids.archived)).toBe('1 6d')
+  expect(await meta(ids.tidy)).toBe('1 2d')
+  expect(await meta(ids.archived)).toBe('1 5d')
   expect(await card(page, ids.buttons).locator('.action-row button').allInnerTexts()).toEqual(['Rebase', 'Squash'])
   expect(await card(page, ids.question).locator('.action-row').count()).toBe(0)
   expect(await panel(page).locator('.thread-row').evaluateAll((cards) => cards.filter((c) => /desk-pc|alice|sam/i.test(c.querySelector('.result-where')!.textContent!) || c.querySelector('.avatar')).length)).toBe(0)

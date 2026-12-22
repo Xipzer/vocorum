@@ -1,4 +1,6 @@
-import { useCallback, useSyncExternalStore } from 'react'
+import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import type { SessionSummary } from './api.ts'
+import { elapsedRun } from './run-clock.ts'
 
 // One timer for all mounted message ages. Only the rows crossing a minute,
 // hour or day boundary need a new label. Catch up after backgrounding.
@@ -70,4 +72,13 @@ export function agoIn(ms: number) {
 // The card and the thread list share the same compact age and refresh boundaries.
 export function useThreadAge(at: number | undefined) {
   return useMessageAge(at, time => agoIn(Date.now() - time))
+}
+
+/** How long a run has gone on, by the hub's clock (run-clock.ts); empty where it was never told. */
+export function useRunAge(session: SessionSummary | undefined, format: (ms: number) => string) {
+  const started = useMemo(() => {
+    const run = elapsedRun(session)
+    return run === null ? undefined : Date.now() - run
+  }, [session])
+  return useMessageAge(started, () => format(elapsedRun(session) ?? 0))
 }

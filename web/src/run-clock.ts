@@ -23,6 +23,13 @@ export function elapsedRun(s: Timed | undefined) {
   return sample ? sample.age + Math.max(0, performance.now() - sample.received) : null
 }
 
+/** A copy of a run's session keeps the run's clock. */
+export function keepRunClock<T extends Timed>(copy: T, of: Timed): T {
+  const sample = samples.get(of)
+  if (sample) samples.set(copy, sample)
+  return copy
+}
+
 export function forgetRunClocks() {
   samples = new WeakMap()
 }

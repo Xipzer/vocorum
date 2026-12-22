@@ -7,6 +7,7 @@ import type { SessionSummary } from './api.ts'
 import { EmbeddedPanels, Empty, InboxRead, Panel, PanelTabs, ScheduledPanel, type Jump } from './Panels.tsx'
 import { useKeepTab } from './tab-memory.ts'
 import { Icon } from './icons.tsx'
+import { useStable } from './stable.ts'
 import { OverviewBody, useNeedsYou, useWaiting } from './Overview.tsx'
 import { liveRows } from './live-rows.ts'
 import { TerminalPanel } from './Terminal.tsx'
@@ -313,7 +314,8 @@ export function DashboardBody({ onOpen }: { onOpen: (id: string) => void }) {
   return <ViewerDashboard key={viewer} onOpen={onOpen} />
 }
 
-function ViewerDashboard({ onOpen }: { onOpen: (id: string) => void }) {
+function ViewerDashboard({ onOpen: open }: { onOpen: (id: string) => void }) {
+  const { onOpen } = useStable({ onOpen: open })
   const machines = useStore((d) => d.machines)
   const sessions = useStore((d) => d.sessions)
   const [now, setNow] = useState(Date.now())

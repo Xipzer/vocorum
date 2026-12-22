@@ -5,7 +5,7 @@ import { extensions } from './extensions.tsx'
 import { Icon } from './icons.tsx'
 import { modelName, ProviderMark } from './providers.tsx'
 import { choices, stopRun, levelName, runKey, supportsStop, type Apply, type RunAction } from './run-actions.tsx'
-import { elapsedRun } from './run-clock.ts'
+import { useRunAge } from './message-age.ts'
 import { below, Sheet, usePress, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { store, useMachineName, useStore } from './store.ts'
@@ -14,7 +14,7 @@ import { useDesktop } from './viewport.ts'
 
 type Props = {
   items: SessionSummary[]; names: (s: string) => string; onOpen: (id: string) => void; onDismiss: (s: SessionSummary, undo?: boolean) => void
-  age: (iso: number, now: number) => string; now: number; known: Set<string> | null
+  age: (ms: number) => string; known: Set<string> | null
 }
 type Act = (kind: RunAction, runs: SessionSummary[], anchor: Element) => void
 const message = (e: unknown) => e instanceof Error ? e.message : String(e)
@@ -25,12 +25,12 @@ function StopButton({ runs, act, busy, icon = false }: { runs: SessionSummary[];
   return <button className={icon ? 'icon-button' : undefined} aria-label="Stop" title={canStop ? 'Stop the current run' : 'Stop is unavailable on this bot'} disabled={busy || !canStop} onClick={e => act('Stop', runs, e.currentTarget)}>{icon ? <Icon name="stop" size={18} /> : 'Stop'}</button>
 }
 
-const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected, selecting, busy, arriving, toggle, act }: Omit<Props, 'known' | 'items'> & {
+const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, selecting, busy, arriving, toggle, act }: Omit<Props, 'known' | 'items'> & {
   s: SessionSummary; selected: boolean; selecting: boolean; busy: boolean; arriving: boolean; toggle: (runs: SessionSummary[]) => void; act: Act
 }) {
   const [fade] = useState(arriving)
   const press = usePress(() => toggle([s]))
-  const elapsed = elapsedRun(s)
+  const elapsed = useRunAge(s, age)
   const title = names(s.title)
   const model = s.model
   const desktop = useDesktop()
@@ -38,7 +38,7 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, now, selected,
     <Icon name="close" size={16} />
   </button>
   // On touch the clock stands straight after the title, in the row's own line (running.css); a desktop keeps it at the row's end, where its tools come.
-  const clock = <span className="ov-age num">{elapsed !== null ? age(0, elapsed) : ''}</span>
+  const clock = <span className="ov-age num">{elapsed}</span>
   const body = (
     <>
       <button className="run-pick" role="checkbox" aria-label={`Select ${title}`} aria-checked={selected} onClick={() => toggle([s])}>

@@ -52,6 +52,7 @@ import { CodeCard } from './SettingsPeople.tsx'
 import { pageLeaves, pageRest, pageSlide } from './nav-slide.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
+import { useMessageAge, useRunAge } from './message-age.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useTablet, WIDE } from './viewport.ts'
 import { cadence } from './schedule-words.ts'
@@ -2415,13 +2416,13 @@ const SERVICE_LABEL: Record<Service['status'], string> = { running: 'Running', w
 const SERVICE_DOT: Record<Service['status'], string> = { running: 'ok', waiting: 'idle', stopped: 'idle', failed: 'failed', restarting: 'failed', starting: 'busy' }
 const short = (unit: string) => unit.replace(/\.(service|timer)$/, '')
 
-function since(iso: string | null): string {
-  if (!iso) return ''
-  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000)
+const since = (iso: string | null) => iso ? sinceMs(Date.now() - Date.parse(iso)) : ''
+function sinceMs(ms: number): string {
+  const s = Math.max(0, ms / 1000)
   if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.round(s / 60)}m`
-  if (s < 86_400) return `${Math.round(s / 3600)}h`
-  return `${Math.round(s / 86_400)}d`
+  if (s < 3600) return `${Math.floor(s / 60)}m`
+  if (s < 86_400) return `${Math.floor(s / 3600)}h`
+  return `${Math.floor(s / 86_400)}d`
 }
 
 function until(iso: string | null): string {
@@ -2913,8 +2914,9 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   const raw = state === 'waiting' ? session?.ask?.text : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
   const bareLine = names(raw || first?.content || '').replace(/^(question|error):\s*/i, '')
   const line = state === 'failed' ? (failureLine(session, bareLine) ?? '') : bareLine
-  const run = state === 'busy' ? elapsedRun(session) : null
+  const run = useRunAge(state === 'busy' ? session : undefined, sinceMs)
   const at = Number((BigInt(newest ?? thread.id) >> 22n) + 1420070400000n)
+  const age = useMessageAge(at, (time) => sinceMs(Date.now() - time))
   const mark = [edge && edge !== 'unread' && (waitsToRetry(session) ? 'Waiting to retry' : MARKS[EDGES.indexOf(edge)]), unread && 'Unread messages'].filter(Boolean).join(', ')
   return (
     <div ref={root} className="result thread-row panel-thread" data-thread={thread.id} data-edge={edge} data-unread={unread || undefined}>
@@ -2930,7 +2932,7 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
           <Icon name="chat" size={14} />
           {thread.message_count ?? 0}
         </span>
-        <span className="num">{since(new Date(run !== null ? Date.now() - run : at).toISOString())}</span>
+        <span className="num">{run || age}</span>
       </span>
       <Icon name="chevron" size={20} className="thread-chevron" />
     </div>
@@ -2973,12 +2975,6 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   })
   // The same status filter as the channel list, kept for this channel's panel alone.
   const [mask, setMask] = useThreadFilter(state?.me.id ?? '', `panel:${channelId}`)
-  // Ages and the run clock move on while the panel stays open.
-  const [, tick] = useState(0)
-  useEffect(() => {
-    const id = window.setInterval(() => tick((n) => n + 1), 30_000)
-    return () => window.clearInterval(id)
-  }, [])
   const channel = state?.channels.find((c) => c.id === channelId)
   // Threads start from a message in an agent's project channel, so that is where Create Thread goes.
   const creates = Boolean(state && channel && channel.type === 0 && machineOf(state, channel) && can(P.SEND_MESSAGES, channel) && can(P.CREATE_PUBLIC_THREADS, channel))
