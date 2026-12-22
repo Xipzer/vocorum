@@ -314,6 +314,30 @@ test('a start beside a copy writes what a refused disk may have dropped once mor
   db.close()
 })
 
+test('a start beside a copy does not begin when the disk refuses what an earlier run left once more', async () => {
+  const { file, log, write } = apart('twice.db')
+  write('CREATE TABLE a (n)')
+  const again = path.join(t.paths.root, 'twice-again.db')
+  for (const end of ['', '-wal']) fs.copyFileSync(`${file}${end}`, `${again}${end}`)
+  log.close()
+  const db = new DatabaseSync(again)
+  const reader = new DatabaseSync(again, { readOnly: true })
+  reader.exec('BEGIN')
+  reader.prepare('SELECT count(*) FROM a').get()
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(fs, 'fdatasyncSync').mockImplementation(() => { throw Object.assign(new Error('EIO: i/o error, fdatasync'), { code: 'EIO' }) })
+  const refused: Error[] = []
+  const off = onRefused((error) => refused.push(error))
+  expect(() => LogSync.start(db, again, () => {})).toThrow(/The disk refused to keep twice-again.db/)
+  off()
+  expect(refused.map((error) => (error.cause as Error).message)).toEqual(['EIO: i/o error, fdatasync'])
+  expect(said).toHaveBeenCalledTimes(1)
+  // Its log is not folded into the database either.
+  expect(db.prepare('PRAGMA wal_autocheckpoint').get()).toEqual({ wal_autocheckpoint: 0 })
+  expect(db.isTransaction).toBe(false)
+  reader.close()
+})
+
 test('a start does not wait for a copy that is reading the databases, and flushes together once it is done', async () => {
   const { Hub } = await import('../src/hub.ts')
   const readers = [t.paths.hubDb, t.paths.twinDb].map((file) => new DatabaseSync(file, { readOnly: true }))

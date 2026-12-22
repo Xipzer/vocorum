@@ -14,7 +14,8 @@
 // write and let the next flush succeed, so a later success proves nothing of what came before: from
 // there on every write is answered as not saved, and the log is not folded into its database either.
 // The hub starts again (onRefused): SQLite then reads the log with its checksums, and start() writes
-// all of it into the database before anything new is called saved.
+// all of it into the database before anything new is called saved. When the disk refuses that too,
+// that start ends as well.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -53,6 +54,17 @@ export async function settled(): Promise<void> {
 // What only reads makes nothing to keep. Anything else counts: a needless flush costs little.
 const READS = /^\s*(?:SELECT|PRAGMA|EXPLAIN|BEGIN|ROLLBACK)\b/i
 
+class Refused extends Error {}
+const refusal = (file: string, cause: unknown) => new Refused(`The disk refused to keep ${path.basename(file)}: nothing is saved until the hub starts again`, { cause })
+
+function refuse(db: DatabaseSync, refused: Refused) {
+  unproven.push(db)
+  // Nor does SQLite move this log into the database by itself.
+  if (db.isOpen) db.exec('PRAGMA wal_autocheckpoint = 0')
+  console.error('[sqlite]', refused)
+  for (const tell of listeners) tell(refused)
+}
+
 // False while another program reads the file, or a transaction is open here: nothing is waited for.
 function beginLogAgain(db: DatabaseSync): boolean {
   if (db.isTransaction) return false
@@ -76,6 +88,8 @@ function writeLeftAgain(db: DatabaseSync, file: string) {
       const left = fs.readFileSync(fd)
       for (let at = 0; at < left.length;) at += fs.writeSync(fd, left, at, left.length - at, at)
       fs.fdatasyncSync(fd)
+    } catch (cause) {
+      throw refusal(file, cause)
     } finally {
       fs.closeSync(fd)
     }
@@ -91,7 +105,7 @@ export class LogSync {
   private timer: ReturnType<typeof setTimeout> | null = null
   private cleaned = 0
   private cleaning = false
-  private refused: Error | null = null
+  private refused: Refused | null = null
 
   private constructor(
     private readonly db: DatabaseSync,
@@ -135,6 +149,11 @@ export class LogSync {
       }
     } catch (error) {
       if (fd !== null) fs.closeSync(fd)
+      // Whatever this run adds would stand behind bytes that may be gone: nothing begins on it.
+      if (error instanceof Refused) {
+        refuse(db, error)
+        throw error
+      }
       console.error(`[sqlite] ${path.basename(file)} waits for the disk in every write: its log cannot be flushed apart:`, error)
       return null
     }
@@ -177,12 +196,7 @@ export class LogSync {
   }
 
   private refuse(cause: Error) {
-    this.refused = new Error(`The disk refused to keep ${path.basename(this.file)}: nothing is saved until the hub starts again`, { cause })
-    unproven.push(this.db)
-    // Nor does SQLite move this log into the database by itself.
-    if (this.db.isOpen) this.db.exec('PRAGMA wal_autocheckpoint = 0')
-    console.error('[sqlite]', this.refused)
-    for (const tell of listeners) tell(this.refused)
+    refuse(this.db, (this.refused = refusal(this.file, cause)))
   }
 
   private clean() {
