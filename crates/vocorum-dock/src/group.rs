@@ -20,7 +20,10 @@ use sha2::{Digest, Sha256};
 use vodozemac::{Ed25519PublicKey, Ed25519Signature};
 
 use crate::sas::{fields, Verified};
-use crate::store::{DockProvider, StoreError};
+use crate::store::{DockProvider, StoreError, StoredMessage};
+
+mod copy;
+pub use copy::{copied, copies_due, copy_part, copy_wanted, expire_copies, late_sent, seal_copy, take_part, Due, Late, Manifest, Progress, Wanted, COPY_MAX, PART, SEALED_PART};
 
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
 const MAX_PAST_EPOCHS: usize = 5;
@@ -134,7 +137,9 @@ impl Identity {
         };
         let id = device_id(signer.public());
         let credential = CredentialWithKey { credential: BasicCredential::new(id.clone().into_bytes()).into(), signature_key: signer.public().into() };
-        Ok(Self { provider, signer, credential, id })
+        let me = Self { provider, signer, credential, id };
+        expire_copies(&me)?;
+        Ok(me)
     }
 
     /// A device in an in-memory store, for tests.
@@ -389,6 +394,8 @@ pub enum Event {
     Receipt { from: DeviceId, n: u64, ids: Vec<String>, from_other_person: bool, missing_before: u64 },
     /// An entry from another device of mine, in the self group: `kept` when it is for a dock this device is not in.
     Entry { from: DeviceId, dock: String, kept: bool },
+    /// About a history copy, from another device of mine, in the self group (3.5): `what` says what came of it.
+    Copy { from: DeviceId, dock: String, what: &'static str },
     /// The same message twice: dropped, nothing shown.
     Duplicate,
     /// From an epoch that is not here yet: keep it until its commit is (rule 5).
@@ -415,19 +422,32 @@ struct Payload {
     /// An entry (3.3, step 4): only in the self group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     s: Option<Entry>,
+    /// About a history copy (3.5): only in the self group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    c: Option<copy::Wire>,
     p: String,
 }
 
-/// Plain text inside the encryption, padded to a size bucket so the ciphertext tells only the bucket.
 fn seal_payload(n: u64, b: u64, id: &str, text: &str, receipt: &[String], entry: Option<&Entry>) -> Result<Vec<u8>, DockError> {
-    let s = entry.cloned();
-    let bare = serde_json::to_vec(&Payload { n, b, id: id.into(), t: text.into(), r: receipt.to_vec(), s: s.clone(), p: String::new() }).map_err(|_| DockError::Malformed)?;
-    let bucket = (bare.len().max(BODY_MIN / 2)).next_power_of_two();
-    if bucket > BODY_MAX / 2 {
+    seal_with(&Payload { n, b, id: id.into(), t: text.into(), r: receipt.to_vec(), s: entry.cloned(), c: None, p: String::new() })
+}
+
+/// Plain text inside the encryption, padded to a size bucket so the ciphertext tells only the bucket.
+fn seal_with(payload: &Payload) -> Result<Vec<u8>, DockError> {
+    let bare = serde_json::to_vec(payload).map_err(|_| DockError::Malformed)?;
+    let mut bucket = (bare.len().max(BODY_MIN / 2)).next_power_of_two();
+    // A late message is one that fitted, with its sender around it: it gets the room up to a whole body.
+    if payload.c.is_some() && bucket > BODY_MAX / 2 {
+        bucket = BODY_MAX - 1024;
+    } else if bucket > BODY_MAX / 2 {
         return Err(DockError::TooLong);
     }
-    let pad = "0".repeat(bucket - bare.len());
-    serde_json::to_vec(&Payload { n, b, id: id.into(), t: text.into(), r: receipt.to_vec(), s, p: pad }).map_err(|_| DockError::Malformed)
+    let pad = "0".repeat(bucket.checked_sub(bare.len()).ok_or(DockError::TooLong)?);
+    // The padding is the last field and was empty: it goes between its quotes.
+    let mut out = bare;
+    let end = out.len() - 2;
+    out.splice(end..end, pad.into_bytes());
+    Ok(out)
 }
 
 /// The envelope body: the MLS message's length, the message, zeros up to the next power of two (at least 256).
@@ -744,6 +764,7 @@ impl DockGroup {
         if let Some((action, devices)) = self.pending.take() {
             if action == "add" {
                 self.before = self.sent;
+                copy::owe(me, trust, &self.dock, self.repair, epoch as u64, &devices)?;
             }
             if action == "remove" {
                 for id in devices {
@@ -920,6 +941,7 @@ impl DockGroup {
             }
         }
         let is_repair = matches!(how, JoinAs::Repair { .. });
+        let was_added = matches!(how, JoinAs::Added);
         let late = matches!(how, JoinAs::Added | JoinAs::OwnFirst { .. });
         let group = staged.into_group(&me.provider).map_err(mls)?;
         for (person, key) in &pin_now {
@@ -940,6 +962,10 @@ impl DockGroup {
         let mut joined = Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), before: 0, late, pending: None, pending_hash: None, history: vec![], candidate: false };
         if is_repair {
             joined.record(-1, hash_b64url(welcome_bytes));
+        }
+        if was_added {
+            let people = copy::people_of(trust, &joined.members());
+            copy::expect(me, trust, dock, repair, joined.epoch() - 1, &maker, &people)?;
         }
         Ok(joined)
     }
@@ -997,9 +1023,11 @@ impl DockGroup {
                 self.record(-1, hash);
             }
             trust.highest_repair.insert(self.dock.clone(), self.repair);
+            copy::end_removed(me, trust)?;
             self.save(me)?;
             trust.save(me)
-        })
+        })?;
+        copy::sweep(me)
     }
 
     /// A text message, numbered inside the encryption, framed for the envelope.
@@ -1085,6 +1113,14 @@ impl DockGroup {
                         me.provider.set_meta(&entry_key(&entry.dock), &serde_json::to_vec(&held).map_err(|_| DockError::Malformed)?)?;
                     }
                     return Ok(Event::Entry { from: claimed, dock: entry.dock, kept });
+                }
+                if let Some(wire) = payload.c {
+                    if !is_own(&self.dock) {
+                        return Ok(Event::OutOfStep { sender: Some(claimed), reason: "a copy outside my own devices" });
+                    }
+                    let dock = wire.dock().to_string();
+                    let what = copy::take_wire(me, trust, &claimed, wire, None)?;
+                    return Ok(Event::Copy { from: claimed, dock, what });
                 }
                 if !payload.r.is_empty() {
                     let mine = trust.pins.get(me.id()).map(|p| &p.person);
@@ -1329,9 +1365,11 @@ impl DockGroup {
     pub fn merge_pending(&mut self, me: &Identity, trust: &mut Trust) -> Result<(), DockError> {
         me.provider.atomic(|| {
             self.merge_pending_inner(me, trust)?;
+            copy::end_removed(me, trust)?;
             self.save(me)?;
             trust.save(me)
-        })
+        })?;
+        copy::sweep(me)
     }
 
     /// The ordering hub took another commit for this epoch: drop mine, take theirs, and try again after.
@@ -1344,12 +1382,15 @@ impl DockGroup {
 
     /// Join from a Welcome (see `JoinAs`).
     pub fn join(me: &Identity, trust: &mut Trust, dock: &str, welcome: &[u8], how: JoinAs<'_>) -> Result<Self, DockError> {
-        me.provider.atomic(|| {
+        let group = me.provider.atomic(|| {
             let group = Self::join_inner(me, trust, dock, welcome, how)?;
+            copy::end_removed(me, trust)?;
             group.save(me)?;
             trust.save(me)?;
-            Ok(group)
-        })
+            Ok::<_, DockError>(group)
+        })?;
+        copy::sweep(me)?;
+        Ok(group)
     }
 
     /// A repair (6.4): see `repair_taken` for when it counts.
@@ -1372,7 +1413,8 @@ impl DockGroup {
             self.may_send(me)?;
             me.provider.bump_turn()?;
             let body = self.send_inner(me, id, text)?;
-            me.provider.save_message(&self.dock, id, me.id(), self.sent, text, now_ms())?;
+            let person = Trust::load(me)?.pins.get(me.id()).map(|p| p.person.clone()).unwrap_or_default();
+            me.provider.save_message(&self.dock, &StoredMessage { id: id.into(), sender: me.id().into(), person, n: self.sent, text: text.into(), at: now_ms(), repair: self.repair, epoch: self.epoch(), copied_from: None })?;
             me.provider.queue(&self.dock, id, self.repair, self.epoch(), &body)?;
             self.save(me)?;
             Ok(body)
@@ -1398,23 +1440,36 @@ impl DockGroup {
     /// Anything that came for this group. A message whose id is already in the store (sent again after a repair
     /// or a restored hub) shows once.
     pub fn receive(&mut self, me: &Identity, trust: &mut Trust, body: &[u8], confirmation: Option<&Confirmation>) -> Result<Event, DockError> {
-        me.provider.atomic(|| {
+        let event = me.provider.atomic(|| {
             let mut event = self.receive_inner(me, trust, body, confirmation)?;
             if let Event::Receipt { ids, from_other_person: true, .. } = &event {
                 me.provider.delivered(&self.dock, ids)?;
             }
             if let Event::Message { from, n, id, text, .. } = &event {
-                if me.provider.has_message(&self.dock, id)? {
+                let person = trust.pins.get(from).map(|p| p.person.clone()).unwrap_or_default();
+                let message = StoredMessage { id: id.clone(), sender: from.clone(), person, n: *n, text: text.clone(), at: now_ms(), repair: self.repair, epoch: sealed_epoch(body)?, copied_from: None };
+                if !copy::save_new(me, &self.dock, &message)? {
                     event = Event::Duplicate;
-                } else {
-                    me.provider.save_message(&self.dock, id, from, *n, text, now_ms())?;
                 }
+            }
+            if matches!(event, Event::Commit { .. }) {
+                copy::end_removed(me, trust)?;
             }
             self.save(me)?;
             trust.save(me)?;
-            Ok(event)
-        })
+            Ok::<_, DockError>(event)
+        })?;
+        if matches!(event, Event::Commit { .. } | Event::Copy { .. }) {
+            copy::sweep(me)?;
+        }
+        Ok(event)
     }
+}
+
+/// The epoch a message was sealed in, which openmls has checked when it opened it.
+fn sealed_epoch(body: &[u8]) -> Result<u64, DockError> {
+    let message = MlsMessageIn::tls_deserialize_exact(unframe(body)?).map_err(|_| DockError::Malformed)?;
+    Ok(message.try_into_protocol_message().map_err(|_| DockError::Malformed)?.epoch().as_u64())
 }
 
 /// Rule 5: the four answers to a message that will not decrypt.
@@ -1473,12 +1528,14 @@ pub fn undock(me: &Identity, trust: &mut Trust, dock: &str) -> Result<(), DockEr
         trust.hub_keys.retain(|person, _| people.contains(person));
         trust.stopped.remove(dock);
         trust.save(me)
-    })
+    })?;
+    copy::sweep(me)
 }
 
 /// "Delete our history on my devices", a choice of its own beside undocking.
 pub fn delete_history(me: &Identity, dock: &str) -> Result<(), DockError> {
-    me.provider.atomic(|| Ok(me.provider.forget_history(dock)?))
+    me.provider.atomic(|| Ok::<_, DockError>(me.provider.forget_history(dock)?))?;
+    copy::sweep(me)
 }
 
 pub fn b64(bytes: &[u8]) -> String {

@@ -3,7 +3,7 @@
 //! device's key, what it trusts, each dock's counters and pending change, the messages and the outbox.
 //! Nothing docked is written anywhere else.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use openmls_rust_crypto::RustCrypto;
@@ -45,6 +45,7 @@ pub struct DockProvider {
     crypto: RustCrypto,
     storage: SqliteStorageProvider<JsonCodec, Rc<Connection>>,
     db: Rc<Connection>,
+    copies: Option<PathBuf>,
 }
 
 impl OpenMlsProvider for DockProvider {
@@ -69,8 +70,19 @@ const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS dock_meta (key TEXT PRIMARY KEY, value BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS dock_groups (dock TEXT PRIMARY KEY, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS dock_messages (
-  dock TEXT NOT NULL, id TEXT NOT NULL, sender TEXT NOT NULL, n INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL,
-  PRIMARY KEY (dock, id));
+  dock TEXT NOT NULL, id TEXT NOT NULL, sender TEXT NOT NULL, person TEXT NOT NULL, n INTEGER NOT NULL, text TEXT NOT NULL,
+  at INTEGER NOT NULL, repair INTEGER NOT NULL, epoch INTEGER NOT NULL, copied_from TEXT, PRIMARY KEY (dock, id));
+-- An edit or a deletion (text NULL) of a message that may not be here yet. A deletion stays: nothing brings it back.
+CREATE TABLE IF NOT EXISTS dock_changes (dock TEXT NOT NULL, id TEXT NOT NULL, person TEXT, text TEXT, PRIMARY KEY (dock, id));
+-- The history copy (3.5). `manifest` holds the key: while it is there, so is the file.
+CREATE TABLE IF NOT EXISTS dock_copies_out (
+  dock TEXT NOT NULL, device TEXT NOT NULL, repair INTEGER NOT NULL, epoch INTEGER NOT NULL, state TEXT NOT NULL,
+  id TEXT, manifest TEXT, made INTEGER, PRIMARY KEY (dock, device));
+CREATE TABLE IF NOT EXISTS dock_copies_in (
+  dock TEXT PRIMARY KEY, device TEXT NOT NULL, repair INTEGER NOT NULL, epoch INTEGER NOT NULL, state TEXT NOT NULL,
+  id TEXT, manifest TEXT, got INTEGER NOT NULL DEFAULT 0, made INTEGER, landed INTEGER);
+CREATE TABLE IF NOT EXISTS dock_late (dock TEXT NOT NULL, device TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (dock, device, id));
+CREATE TABLE IF NOT EXISTS dock_early (seq INTEGER PRIMARY KEY AUTOINCREMENT, dock TEXT NOT NULL, device TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS dock_outbox (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, dock TEXT NOT NULL, id TEXT NOT NULL, repair INTEGER NOT NULL,
   epoch INTEGER NOT NULL, body BLOB NOT NULL, UNIQUE (dock, id));
@@ -103,10 +115,17 @@ impl DockProvider {
         SqliteStorageProvider::<JsonCodec, &mut Connection>::new(&mut db).run_migrations().map_err(|e| StoreError::Migration(e.to_string()))?;
         db.execute_batch(SCHEMA)?;
         let db = Rc::new(db);
-        Ok(Self { crypto: RustCrypto::default(), storage: SqliteStorageProvider::new(db.clone()), db })
+        let copies = path.map(|p| p.with_extension("copies"));
+        #[cfg(test)]
+        let copies = copies.or_else(|| Some(std::env::temp_dir().join(format!("vocorum-dock-copies-{}", hex(&key[..8])))));
+        Ok(Self { crypto: RustCrypto::default(), storage: SqliteStorageProvider::new(db.clone()), db, copies })
     }
 
-    #[cfg(test)]
+    /// Where sealed copies lie, beside the store. Every file there is sealed with a key that is only in the store.
+    pub(crate) fn copies(&self) -> Option<&Path> {
+        self.copies.as_deref()
+    }
+
     pub(crate) fn db(&self) -> &Connection {
         &self.db
     }
@@ -201,28 +220,64 @@ impl DockProvider {
         for key in [dock.to_string(), format!("{dock}#repair")] {
             self.db.execute("DELETE FROM dock_groups WHERE dock = ?1", [&key])?;
         }
-        self.db.execute("DELETE FROM dock_outbox WHERE dock = ?1", [dock])?;
+        for table in ["dock_outbox", "dock_copies_out", "dock_copies_in", "dock_late", "dock_early"] {
+            self.db.execute(&format!("DELETE FROM {table} WHERE dock = ?1"), [dock])?;
+        }
         Ok(())
     }
 
+    /// The messages go, and every copy of them: one that is on its way does not land. What was deleted stays known.
     pub(crate) fn forget_history(&self, dock: &str) -> Result<(), StoreError> {
-        self.db.execute("DELETE FROM dock_messages WHERE dock = ?1", [dock])?;
+        for table in ["dock_messages", "dock_late", "dock_early"] {
+            self.db.execute(&format!("DELETE FROM {table} WHERE dock = ?1"), [dock])?;
+        }
+        self.db.execute("DELETE FROM dock_changes WHERE dock = ?1 AND text IS NOT NULL", [dock])?;
+        for table in ["dock_copies_out", "dock_copies_in"] {
+            self.db.execute(&format!("UPDATE {table} SET state = 'closed', manifest = NULL WHERE dock = ?1"), [dock])?;
+        }
         Ok(())
     }
 
+    /// Whether this id was here: also when it was deleted since.
     pub(crate) fn has_message(&self, dock: &str, id: &str) -> Result<bool, StoreError> {
-        Ok(self.db.query_row("SELECT 1 FROM dock_messages WHERE dock = ?1 AND id = ?2", [dock, id], |_| Ok(())).optional()?.is_some())
+        Ok(self.db.query_row("SELECT 1 FROM dock_messages WHERE dock = ?1 AND id = ?2 UNION SELECT 1 FROM dock_changes WHERE dock = ?1 AND id = ?2 AND text IS NULL", [dock, id], |_| Ok(())).optional()?.is_some())
     }
 
-    pub(crate) fn save_message(&self, dock: &str, id: &str, sender: &str, n: u64, text: &str, at: i64) -> Result<(), StoreError> {
-        self.db.execute("INSERT INTO dock_messages (dock, id, sender, n, text, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (dock, id) DO NOTHING", params![dock, id, sender, n as i64, text, at])?;
+    pub(crate) fn save_message(&self, dock: &str, m: &StoredMessage) -> Result<(), StoreError> {
+        // An edit that came before its message counts only from the message's own person.
+        let edited: Option<String> = self.db.query_row("SELECT text FROM dock_changes WHERE dock = ?1 AND id = ?2 AND person = ?3", [dock, &m.id, &m.person], |r| r.get(0)).optional()?.flatten();
+        self.db.execute(
+            "INSERT INTO dock_messages (dock, id, sender, person, n, text, at, repair, epoch, copied_from) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT (dock, id) DO NOTHING",
+            params![dock, m.id, m.sender, m.person, m.n as i64, edited.as_ref().unwrap_or(&m.text), m.at, m.repair as i64, m.epoch as i64, m.copied_from],
+        )?;
+        self.db.execute("DELETE FROM dock_changes WHERE dock = ?1 AND id = ?2 AND text IS NOT NULL", [dock, &m.id])?;
+        Ok(())
+    }
+
+    /// An edit by a message's own person, kept until the message comes when it is not here yet. False: not theirs.
+    pub fn edit_message(&self, dock: &str, id: &str, person: &str, text: &str) -> Result<bool, StoreError> {
+        let author: Option<String> = self.db.query_row("SELECT person FROM dock_messages WHERE dock = ?1 AND id = ?2", [dock, id], |r| r.get(0)).optional()?;
+        match author {
+            Some(p) if p != person => Ok(false),
+            Some(_) => Ok(self.db.execute("UPDATE dock_messages SET text = ?3 WHERE dock = ?1 AND id = ?2", [dock, id, text])? > 0),
+            None => Ok(self.db.execute("INSERT INTO dock_changes (dock, id, person, text) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (dock, id) DO UPDATE SET person = excluded.person, text = excluded.text WHERE dock_changes.text IS NOT NULL", [dock, id, person, text])? > 0),
+        }
+    }
+
+    /// This person deletes a message on this device: it is gone, and neither a copy nor a late one brings it back.
+    pub fn delete_message(&self, dock: &str, id: &str) -> Result<(), StoreError> {
+        self.db.execute("INSERT INTO dock_changes (dock, id) VALUES (?1, ?2) ON CONFLICT (dock, id) DO UPDATE SET person = NULL, text = NULL", [dock, id])?;
+        self.db.execute("DELETE FROM dock_messages WHERE dock = ?1 AND id = ?2", [dock, id])?;
+        self.db.execute("DELETE FROM dock_late WHERE dock = ?1 AND id = ?2", [dock, id])?;
         Ok(())
     }
 
     /// The messages of a dock, oldest first.
     pub fn messages(&self, dock: &str) -> Result<Vec<StoredMessage>, StoreError> {
-        let mut stmt = self.db.prepare("SELECT id, sender, n, text, at FROM dock_messages WHERE dock = ?1 ORDER BY at, rowid")?;
-        let rows = stmt.query_map([dock], |r| Ok(StoredMessage { id: r.get(0)?, sender: r.get(1)?, n: r.get::<_, i64>(2)? as u64, text: r.get(3)?, at: r.get(4)? }))?;
+        let mut stmt = self.db.prepare("SELECT id, sender, person, n, text, at, repair, epoch, copied_from FROM dock_messages WHERE dock = ?1 ORDER BY at, rowid")?;
+        let rows = stmt.query_map([dock], |r| {
+            Ok(StoredMessage { id: r.get(0)?, sender: r.get(1)?, person: r.get(2)?, n: r.get::<_, i64>(3)? as u64, text: r.get(4)?, at: r.get(5)?, repair: r.get::<_, i64>(6)? as u64, epoch: r.get::<_, i64>(7)? as u64, copied_from: r.get(8)? })
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -251,9 +306,15 @@ impl DockProvider {
 pub struct StoredMessage {
     pub id: String,
     pub sender: String,
+    pub person: String,
     pub n: u64,
     pub text: String,
     pub at: i64,
+    /// The dock's repair and epoch it was sealed in: a new device of mine cannot open what is from before it came.
+    pub repair: u64,
+    pub epoch: u64,
+    /// The device of mine that copied it here: its word, never shown as the sender's signed one.
+    pub copied_from: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

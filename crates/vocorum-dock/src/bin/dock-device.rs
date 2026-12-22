@@ -72,6 +72,7 @@ fn event(e: Event) -> Value {
         Event::Commit { by, added, removed } => json!({"kind": "commit", "by": by, "added": added, "removed": removed}),
         Event::Receipt { from, n, ids, from_other_person, missing_before } => json!({"kind": "receipt", "from": from, "n": n, "ids": ids, "fromOtherPerson": from_other_person, "missingBefore": missing_before}),
         Event::Entry { from, dock, kept } => json!({"kind": "entry", "from": from, "dock": dock, "kept": kept}),
+        Event::Copy { from, dock, what } => json!({"kind": "copy", "from": from, "dock": dock, "what": what}),
         Event::Duplicate => json!({"kind": "duplicate"}),
         Event::Ahead => json!({"kind": "ahead"}),
         Event::TooOld => json!({"kind": "too old"}),

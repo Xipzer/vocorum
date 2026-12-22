@@ -4,19 +4,19 @@ use super::*;
 use crate::sas::DeviceInfo;
 use vodozemac::Ed25519SecretKey;
 
-const DOCK: &str = "dock-1";
+pub(super) const DOCK: &str = "dock-1";
 
-struct Person {
+pub(super) struct Person {
     name: &'static str,
     hub: Ed25519SecretKey,
 }
 
 impl Person {
-    fn new(name: &'static str) -> Self {
+    pub(super) fn new(name: &'static str) -> Self {
         Self { name, hub: Ed25519SecretKey::new() }
     }
 
-    fn confirm(&self, out: &Outgoing, repair: u64, epoch: u64) -> Confirmation {
+    pub(super) fn confirm(&self, out: &Outgoing, repair: u64, epoch: u64) -> Confirmation {
         Confirmation {
             dock: DOCK.into(),
             repair,
@@ -29,14 +29,14 @@ impl Person {
     }
 }
 
-struct Device {
-    me: Identity,
-    trust: Trust,
-    group: Option<DockGroup>,
+pub(super) struct Device {
+    pub(super) me: Identity,
+    pub(super) trust: Trust,
+    pub(super) group: Option<DockGroup>,
 }
 
 impl Device {
-    fn new(owner: &Person, alice: &Person, bob: &Person) -> Self {
+    pub(super) fn new(owner: &Person, alice: &Person, bob: &Person) -> Self {
         let me = Identity::new();
         let mut trust = Trust::default();
         trust.pin(owner.name, me.signature_key()).unwrap();
@@ -45,32 +45,32 @@ impl Device {
         Self { me, trust, group: None }
     }
 
-    fn g(&mut self) -> &mut DockGroup {
+    pub(super) fn g(&mut self) -> &mut DockGroup {
         self.group.as_mut().expect("in the group")
     }
 
-    fn send(&mut self, text: &str) -> Vec<u8> {
+    pub(super) fn send(&mut self, text: &str) -> Vec<u8> {
         let me = &self.me;
         self.group.as_mut().unwrap().send(me, &format!("id-{text}"), text).unwrap()
     }
 
-    fn receive(&mut self, body: &[u8], confirmation: Option<&Confirmation>) -> Event {
+    pub(super) fn receive(&mut self, body: &[u8], confirmation: Option<&Confirmation>) -> Event {
         let (me, trust) = (&self.me, &mut self.trust);
         self.group.as_mut().unwrap().receive(me, trust, body, confirmation).unwrap()
     }
 
-    fn merge(&mut self) {
+    pub(super) fn merge(&mut self) {
         let (me, trust) = (&self.me, &mut self.trust);
         self.group.as_mut().unwrap().merge_pending(me, trust).unwrap();
     }
 
-    fn knows(&mut self, person: &str, other: &Device) {
+    pub(super) fn knows(&mut self, person: &str, other: &Device) {
         self.trust.pin(person, other.me.signature_key()).unwrap();
     }
 }
 
 /// alice's laptop and bob's phone, docked after matching safety codes (rule 7).
-fn docked() -> (Person, Person, Device, Device) {
+pub(super) fn docked() -> (Person, Person, Device, Device) {
     let (alice, bob) = (Person::new("alice"), Person::new("bob"));
     let mut a1 = Device::new(&alice, &alice, &bob);
     let mut b1 = Device::new(&bob, &alice, &bob);
@@ -83,14 +83,14 @@ fn docked() -> (Person, Person, Device, Device) {
     (alice, bob, a1, b1)
 }
 
-fn text(event: Event) -> (String, u64) {
+pub(super) fn text(event: Event) -> (String, u64) {
     match event {
         Event::Message { text, missing_before, .. } => (text, missing_before),
         other => panic!("expected a message, got {other:?}"),
     }
 }
 
-fn out_of_step(event: &Event) -> &'static str {
+pub(super) fn out_of_step(event: &Event) -> &'static str {
     match event {
         Event::OutOfStep { reason, .. } => reason,
         other => panic!("expected out of step, got {other:?}"),
@@ -218,7 +218,7 @@ fn a_confirmation_for_other_devices_or_from_the_wrong_hub_is_refused() {
 }
 
 /// What my other device's entry would have told the new one (3.3, step 4), before the add.
-fn told(to: &Device, by: &Device) {
+pub(super) fn told(to: &Device, by: &Device) {
     let entry = by.group.as_ref().unwrap().entry(&by.trust, "");
     to.me.provider.set_meta(&entry_key(DOCK), &serde_json::to_vec(&Held { from: by.me.id().into(), entry }).unwrap()).unwrap();
 }
@@ -501,11 +501,11 @@ fn a_message_from_a_kept_past_epoch_names_its_sender_even_if_its_leaf_moved() {
     assert_eq!(b1.receive(&earlier, None), Event::FromRemoved);
 }
 
-fn file_device(dir: &std::path::Path, key: &[u8; 32]) -> Identity {
+pub(super) fn file_device(dir: &std::path::Path, key: &[u8; 32]) -> Identity {
     Identity::open(crate::store::DockProvider::open(Some(&dir.join("dock-store.db")), key).unwrap()).unwrap()
 }
 
-fn temp_dir(name: &str) -> std::path::PathBuf {
+pub(super) fn temp_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("vocorum-dock-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -973,7 +973,7 @@ fn undocking_drops_the_friends_pins_that_no_other_dock_needs_and_keeps_the_tombs
 
 // ---- My own devices (3.3): the self group, entries, and a new device added to a dock.
 
-const OWN: &str = "self-alice";
+pub(super) const OWN: &str = "self-alice";
 
 fn own_verified(dock: &str, key: &[u8], hub: &Person) -> Verified {
     let mut v = verified(dock, key);
@@ -982,7 +982,7 @@ fn own_verified(dock: &str, key: &[u8], hub: &Person) -> Verified {
 }
 
 /// alice's laptop (a1, docked with bob) makes her self group and approves her phone (a2) by its safety code.
-fn with_phone() -> (Person, Person, Device, Device, Device, DockGroup, DockGroup) {
+pub(super) fn with_phone() -> (Person, Person, Device, Device, Device, DockGroup, DockGroup) {
     let (alice, bob, mut a1, b1) = docked();
     let mut a2 = Device::new(&alice, &alice, &bob);
     let mut own1 = DockGroup::create(&a1.me, OWN, 0).unwrap();
@@ -1110,7 +1110,7 @@ fn an_entry_overtaken_by_a_change_is_asked_for_again_and_removal_goes_through_my
 }
 
 /// A third device of alice's, taken into her self group by the laptop; the phone takes the change.
-fn with_tablet(alice: &Person, bob: &Person, a1: &mut Device, a2: &mut Device, own1: &mut DockGroup, own2: &mut DockGroup) -> (Device, DockGroup) {
+pub(super) fn with_tablet(alice: &Person, bob: &Person, a1: &mut Device, a2: &mut Device, own1: &mut DockGroup, own2: &mut DockGroup) -> (Device, DockGroup) {
     let mut a3 = Device::new(alice, alice, bob);
     let v = own_verified(OWN, a3.me.signature_key(), alice);
     a1.trust.pin_own_verified(&a1.me, &v).unwrap();
@@ -1124,7 +1124,7 @@ fn with_tablet(alice: &Person, bob: &Person, a1: &mut Device, a2: &mut Device, o
 }
 
 /// The phone comes into the dock with bob, by its entry.
-fn phone_in_the_dock(alice: &Person, a1: &mut Device, a2: &mut Device, b1: &mut Device) {
+pub(super) fn phone_in_the_dock(alice: &Person, a1: &mut Device, a2: &mut Device, b1: &mut Device) {
     told(a2, a1);
     let epoch = a1.g().epoch();
     let out = a1.group.as_mut().unwrap().add_own_devices(&a1.me, &a1.trust, &[a2.me.key_package()]).unwrap();
