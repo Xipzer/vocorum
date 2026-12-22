@@ -261,6 +261,10 @@ fn held_back(app: &AppHandle) {
   }
 }
 
+/// How long an update waits, before the install and again before the restart, for the hand-over of the key.
+#[cfg(target_os = "macos")]
+const KEYCHAIN_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
+
 // Downloads the waiting update, installs it and restarts the app. `focus`: the person
 // asked for it, so the window comes back to the front. It returns only when the install
 // failed or waits for the device key, and then the update keeps waiting, to try again.
@@ -281,8 +285,31 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
     let _ = app.notification().builder().body(format!("Vocorum needs your password to install version {}.", update.version)).show();
   }
   Resume::save(app, focus);
+  #[cfg(target_os = "macos")]
+  let (hand_over, new_build) = {
+    let hub = app.state::<State>().hub();
+    let ready = tauri::async_runtime::spawn_blocking(move || hub.and_then(|hub| hub.before_update()));
+    // A keychain that does not answer must not keep this Mac from the version that may mend it.
+    let ready = tokio::time::timeout(KEYCHAIN_LIMIT, ready).await.ok().and_then(|r| r.ok()).flatten();
+    (ready, tauri::process::current_binary(&app.env()))
+  };
   match update.download_and_install(|_, _| {}, || {}).await {
-    Ok(()) => app.restart(),
+    Ok(()) => {
+      #[cfg(target_os = "macos")]
+      if let (Some(ready), Ok(new_build)) = (hand_over, new_build) {
+        let given = tauri::async_runtime::spawn_blocking(move || ready.give(&new_build));
+        let said = match tokio::time::timeout(KEYCHAIN_LIMIT, given).await {
+          Ok(Ok(Ok(()))) => None,
+          Ok(Ok(Err(error))) => Some(error),
+          Ok(Err(error)) => Some(error.to_string()),
+          Err(_) => Some("no answer in 15 s".into()),
+        };
+        if let Some(error) = said {
+          crate::hub::note(&app.state::<State>().dir, &format!("the update could not take the device key over, so macOS may ask for the password: {error}"));
+        }
+      }
+      app.restart()
+    }
     Err(error) => {
       eprintln!("[vocorum] update failed: {error}");
       let _ = Resume::take(&app.state::<State>().dir);

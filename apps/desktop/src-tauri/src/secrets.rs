@@ -98,12 +98,46 @@ impl Slots for Native {
     cut()?;
     entry(name).and_then(|e| e.set_secret(secret)).map_err(|e| e.to_string())
   }
+  #[cfg(target_os = "macos")]
+  fn delete(&self, name: &str) -> Result<(), String> {
+    delete_entry(name)
+  }
+  #[cfg(not(target_os = "macos"))]
   fn delete(&self, name: &str) -> Result<(), String> {
     cut()?;
     match entry(name).and_then(|e| e.delete_credential()) {
       Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
       Err(error) => Err(error.to_string()),
     }
+  }
+}
+
+/// Takes an entry of ours out of the keychain, whichever build made it. The store's own way (SecItemDelete)
+/// asks for the entry's owner first, and an entry an earlier build made then stays ("Invalid attempt to
+/// change the owner", -25244): after an update, Log Out left the key behind.
+#[cfg(target_os = "macos")]
+fn delete_entry(name: &str) -> Result<(), String> {
+  use core_foundation::base::TCFType;
+  use security_framework::os::macos::keychain::{SecKeychain, SecPreferencesDomain};
+  use security_framework::os::macos::keychain_item::SecKeychainItem;
+  use security_framework_sys::{base::errSecItemNotFound, keychain::SecKeychainFindGenericPassword, keychain_item::SecKeychainItemDelete};
+  let said = |status: i32| security_framework::base::Error::from_code(status).to_string();
+  let keychain = SecKeychain::default_for_domain(SecPreferencesDomain::User).map_err(|e| e.to_string())?;
+  let mut item = std::ptr::null_mut();
+  // The entry only, not the key in it: that would ask for leave to read it.
+  let found = unsafe {
+    SecKeychainFindGenericPassword(keychain.as_CFTypeRef(), SERVICE.len() as u32, SERVICE.as_ptr().cast(), name.len() as u32, name.as_ptr().cast(), std::ptr::null_mut(), std::ptr::null_mut(), &mut item)
+  };
+  match found {
+    0 => {
+      let item = unsafe { SecKeychainItem::wrap_under_create_rule(item) };
+      match unsafe { SecKeychainItemDelete(item.as_concrete_TypeRef()) } {
+        0 => Ok(()),
+        status => Err(said(status)),
+      }
+    }
+    status if status == errSecItemNotFound => Ok(()),
+    status => Err(said(status)),
   }
 }
 
@@ -198,6 +232,151 @@ fn settle(moves: &Moves, slots: &impl Slots, dir: &Path, account: &str) -> Optio
     eprintln!("[vocorum] the device key keeps its old rules for now: {error}");
   }
   Some(secret)
+}
+
+/// macOS gives a keychain entry only to the very build that made it: our app has no Apple team in its
+/// signature, so the entry names the build by its code hash. After an update the new build had to ask for
+/// the Mac's password, and on a locked Mac, where nobody can be asked, the app came back cut off from its
+/// hub (22 Dec; the entry of his Mac named ten builds, one password window each). Making an entry anew
+/// needs no leave. So the old build, which can still read the key, starts the new one as it lies on the
+/// disk with this argument, gives it the key through its standard input, and the new build makes the entry
+/// its own. The key is in no argument, no environment and no file.
+#[cfg(target_os = "macos")]
+pub const TAKE_KEY: &str = "--take-device-key";
+
+/// The new build's half: `given` is the entry's name, a line end, and the key. The entry goes and is made
+/// again as `rewrite` does it, so a cut at any step leaves the key in the entry or in its copy.
+#[cfg(any(target_os = "macos", test))]
+fn take_key(slots: &impl Slots, given: &[u8]) -> Result<(), String> {
+  let end = given.iter().position(|b| *b == b'\n').ok_or("no name")?;
+  let name = std::str::from_utf8(&given[..end]).map_err(|e| e.to_string())?;
+  let secret = &given[end + 1..];
+  if name.is_empty() || name.len() > 128 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') || secret.len() != 32 {
+    return Err("not a device key".into());
+  }
+  // A copy an earlier build left cannot be written over by this one, only taken away.
+  slots.delete(&spare_name(name))?;
+  rewrite(slots, name, secret)
+}
+
+/// Run by main() of the new build in place of the app. The exit status is the whole answer.
+#[cfg(target_os = "macos")]
+pub fn take_key_and_exit() -> ! {
+  use std::io::Read;
+  let mut given = Vec::new();
+  let read = std::io::stdin().take(256).read_to_end(&mut given).map_err(|e| e.to_string());
+  // No window may come up from here: the person asked for none and may not be there.
+  let quiet = security_framework::os::macos::keychain::SecKeychain::disable_user_interaction();
+  let taken = read.and_then(|_| native_store()).and_then(|()| take_key(&Native, &given));
+  drop(quiet);
+  if let Err(error) = &taken {
+    eprintln!("[vocorum] the device key was not taken over: {error}");
+  }
+  std::process::exit(if taken.is_ok() { 0 } else { 1 })
+}
+
+/// The old build's half, in two steps, because the updater deletes this build's own files once the new one
+/// is in their place. What the system tells a program about itself it reads from those files, the keychain's
+/// leave and our own signature alike: afterwards the answers are missing, or are the new build's. So the key
+/// and the rule a new build must meet are taken `before` the install, and `give` needs neither.
+#[cfg(target_os = "macos")]
+pub struct HandOver {
+  account: String,
+  secret: Vec<u8>,
+  /// This app's designated requirement (its identifier and its signer), by which macOS itself tells one app
+  /// from another.
+  ours: security_framework::os::macos::code_signing::SecRequirement,
+}
+
+// SAFETY: a SecRequirement never changes once it is made, and Core Foundation counts its owners atomically.
+#[cfg(target_os = "macos")]
+unsafe impl Send for HandOver {}
+
+#[cfg(target_os = "macos")]
+impl HandOver {
+  /// None: this profile keeps its key in a file, and there is nothing to hand over. No window comes up: a key
+  /// that needs leave now is not handed over, and the new build asks the person as it always did.
+  pub fn before(dir: &Path, account: &str) -> Result<Option<Self>, String> {
+    if in_own_folder() {
+      return Ok(None);
+    }
+    let ours = own_requirement()?;
+    let _quiet = security_framework::os::macos::keychain::SecKeychain::disable_user_interaction().map_err(|e| e.to_string())?;
+    let secret = get(dir, account).map_err(|e| e.message())?;
+    Ok(Some(HandOver { account: account.into(), secret, ours }))
+  }
+
+  /// After the install and before the restart. When it fails, the key is in the entry or in its copy, and the
+  /// new build asks the person if the entry is not its own.
+  pub fn give(self, new_build: &Path) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(new_build).arg(TAKE_KEY).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    // The key goes only to a process signed as this one is, asked of the running process and not of the file,
+    // which another program could change in between. An unsigned build, or one of another signer, gets nothing.
+    let sent = meets(child.id(), &self.ours)
+      .and_then(|()| child.stdin.take().ok_or("no way in".to_string()))
+      .and_then(|mut way| way.write_all(&[self.account.as_bytes(), b"\n", &self.secret].concat()).map_err(|e| e.to_string()));
+    if sent.is_err() {
+      let _ = child.kill();
+    }
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let ended = loop {
+      match child.try_wait() {
+        Ok(Some(status)) => break if status.success() { Ok(()) } else { Err(format!("the new build could not take it ({status})")) },
+        Ok(None) if std::time::Instant::now() < until => std::thread::sleep(std::time::Duration::from_millis(20)),
+        Ok(None) => {
+          let _ = child.kill();
+          let _ = child.wait();
+          break Err("the new build did not answer".into());
+        }
+        Err(error) => break Err(error.to_string()),
+      }
+    };
+    let result = sent.and(ended);
+    if result.is_err() {
+      // Stopped between the old entry and the new one: this build still has the key.
+      let _quiet = security_framework::os::macos::keychain::SecKeychain::disable_user_interaction().map_err(|e| e.to_string())?;
+      if matches!(Native.get(&self.account), Ok(None)) {
+        Native.set(&self.account, &self.secret)?;
+      }
+    }
+    result
+  }
+}
+
+/// This app's designated requirement, once the running code has been checked against it.
+#[cfg(target_os = "macos")]
+fn own_requirement() -> Result<security_framework::os::macos::code_signing::SecRequirement, String> {
+  use core_foundation::base::TCFType;
+  use security_framework::os::macos::code_signing::{Flags, SecCode, SecRequirement};
+  use security_framework_sys::code_signing::{SecCodeRef, SecRequirementRef};
+  #[link(name = "Security", kind = "framework")]
+  unsafe extern "C" {
+    // Takes a running code object as well as one on the disk.
+    fn SecCodeCopyDesignatedRequirement(code: SecCodeRef, flags: u32, requirement: *mut SecRequirementRef) -> i32;
+  }
+  let said = |e: security_framework::base::Error| format!("this app's own signature cannot be read ({e})");
+  let own = SecCode::for_self(Flags::NONE).map_err(said)?;
+  let mut requirement = std::ptr::null_mut();
+  let status = unsafe { SecCodeCopyDesignatedRequirement(own.as_concrete_TypeRef(), 0, &mut requirement) };
+  if status != 0 || requirement.is_null() {
+    return Err(said(security_framework::base::Error::from_code(status)));
+  }
+  let requirement = unsafe { SecRequirement::wrap_under_create_rule(requirement) };
+  own.check_validity(Flags::NONE, &requirement).map_err(said)?;
+  Ok(requirement)
+}
+
+/// Whether the running process `pid` is valid code that meets `requirement`.
+#[cfg(target_os = "macos")]
+fn meets(pid: u32, requirement: &security_framework::os::macos::code_signing::SecRequirement) -> Result<(), String> {
+  use security_framework::os::macos::code_signing::{Flags, GuestAttributes, SecCode};
+  let mut which = GuestAttributes::new();
+  which.set_pid(i32::try_from(pid).map_err(|e| e.to_string())?);
+  SecCode::copy_guest_with_attribues(None, &which, Flags::NONE)
+    .and_then(|code| code.check_validity(Flags::NONE, requirement))
+    .map_err(|e| format!("the new build is not signed as this one is ({e})"))
 }
 
 fn fallback_file(dir: &Path, account: &str) -> PathBuf {
@@ -323,6 +502,15 @@ pub fn get(dir: &Path, account: &str) -> Result<Vec<u8>, Unreadable> {
       }
     }
   }
+  // macOS: a take-over by a new build (take_key) that was cut short after the old entry went.
+  if cfg!(target_os = "macos") && matches!(native, Err(Unreadable::Gone(_))) {
+    if let Some(secret) = spare(&Native, account) {
+      if let Err(error) = Native.set(account, &secret) {
+        eprintln!("[vocorum] the device key stays in its copy for now: {error}");
+      }
+      return Ok(secret);
+    }
+  }
   match native {
     Ok(secret) => Ok(secret),
     Err(error) => {
@@ -337,10 +525,8 @@ pub fn get(dir: &Path, account: &str) -> Result<Vec<u8>, Unreadable> {
 
 pub fn delete(dir: &Path, account: &str) {
   if !in_own_folder() && native_store().is_ok() {
-    if let Ok(entry) = keyring_core::Entry::new(SERVICE, account) {
-      let _ = entry.delete_credential();
-    }
-    if cfg!(target_os = "ios") {
+    let _ = Native.delete(account);
+    if cfg!(any(target_os = "ios", target_os = "macos")) {
       let _ = Native.delete(&spare_name(account));
     }
   }
@@ -409,6 +595,64 @@ mod tests {
     fn delete(&self, name: &str) -> Result<(), String> {
       self.step().map(|()| { self.held.borrow_mut().remove(name); })
     }
+  }
+
+  // On a Mac, by hand (a login session, signed bundles made by the caller, a made-up entry). This test's binary
+  // is the program of a bundle, the old build. It takes the first step, exchanges its bundle for the one in
+  // VOCORUM_NEW_BUNDLE and deletes its own, as the updater does, and only then takes the second.
+  // VOCORUM_STEP: hand, or read (an untouched copy of the old build says what it finds, and clears up).
+  #[cfg(target_os = "macos")]
+  #[test]
+  #[ignore = "needs signed bundles and a login session"]
+  fn a_build_whose_files_are_gone_hands_the_key_over() {
+    use super::{native_store, HandOver, Native, Slots};
+    use std::os::unix::ffi::OsStrExt;
+    unsafe extern "C" {
+      fn renamex_np(from: *const std::ffi::c_char, to: *const std::ffi::c_char, flags: u32) -> i32;
+    }
+    native_store().unwrap();
+    let (name, key) = ("takeover-test", b"0123456789abcdef0123456789abcdef".to_vec());
+    if std::env::var("VOCORUM_STEP").unwrap() == "read" {
+      let _quiet = security_framework::os::macos::keychain::SecKeychain::disable_user_interaction();
+      println!("the entry, to the old build: {:?}", Native.get(name).map(|k| k.map(|k| k == key)));
+      println!("cleared: {:?} {:?}", Native.delete(name), Native.delete(&super::spare_name(name)));
+      return;
+    }
+    let exe = std::env::current_exe().unwrap();
+    let (own, new) = (exe.ancestors().nth(3).unwrap().to_path_buf(), std::path::PathBuf::from(std::env::var("VOCORUM_NEW_BUNDLE").unwrap()));
+    Native.set(name, &key).unwrap();
+    let ready = HandOver::before(std::path::Path::new("/nonexistent"), name).unwrap().unwrap();
+    let c = |p: &std::path::Path| std::ffi::CString::new(p.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { renamex_np(c(&new).as_ptr(), c(&own).as_ptr(), 2) }, 0);
+    std::fs::remove_dir_all(&new).unwrap();
+    println!("its own signature, asked too late: {:?}", super::own_requirement().map(|_| "answered"));
+    let from = std::time::Instant::now();
+    let given = ready.give(&exe);
+    println!("handed over: {given:?} in {} ms", from.elapsed().as_millis());
+    assert!(from.elapsed() < std::time::Duration::from_secs(12));
+    assert_eq!(given.is_ok(), std::env::var("VOCORUM_TAKES").unwrap() == "yes");
+  }
+
+  #[test]
+  fn a_new_build_takes_the_key_it_is_given_and_nothing_else() {
+    let key = b"0123456789abcdef\n123456789abcdef".to_vec();
+    let given = [b"k-1_A\n".as_slice(), &key].concat();
+    // Cut short at any step, the key is in the entry or in its copy.
+    for fail in 0..9 {
+      let slots = Fake { fail, ..Default::default() };
+      slots.held.borrow_mut().insert("k-1_A".into(), key.clone());
+      let taken = super::take_key(&slots, &given);
+      assert_eq!(taken.is_ok(), fail == 0 || fail == 8, "{fail}");
+      assert!(slots.held.borrow().values().any(|v| *v == key), "{fail}");
+    }
+    let slots = Fake::default();
+    slots.held.borrow_mut().insert("k.moving".into(), b"left by an earlier build".to_vec());
+    for bad in [b"".as_slice(), b"k", b"k\nshort", b"\n0123456789abcdef0123456789abcdef", b"../k\n0123456789abcdef0123456789abcdef", b"k\n0123456789abcdef0123456789abcdefg"] {
+      assert!(super::take_key(&slots, bad).is_err());
+    }
+    assert_eq!(slots.held.borrow().len(), 1);
+    super::take_key(&slots, b"k\n0123456789abcdef0123456789abcdef").unwrap();
+    assert_eq!(*slots.held.borrow(), HashMap::from([("k".to_string(), b"0123456789abcdef0123456789abcdef".to_vec())]));
   }
 
   #[test]

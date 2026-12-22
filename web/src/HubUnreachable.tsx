@@ -29,7 +29,15 @@ export function RetryRing({ state, left, whole }: { state: RetryState; left: num
   )
 }
 
-export function HubUnreachable({ state, left, whole, note, onTry, onGone }: { state: RetryState; left: number; whole: number; note: string; onTry: () => void; onGone: () => void }) {
+/** What the card says when the system keeps the app's sign-in key back (a locked Mac, a password window
+ *  nobody answered): the hub is not the trouble, and the person can end it. */
+export function keyLockedWords(platform: string | undefined): { title: string; note: string } {
+  if (platform === 'macos') return { title: 'Unlock your Mac', note: 'Vocorum needs its sign-in key from your Mac. If macOS asks for your password, enter it and choose Always Allow.' }
+  if (platform === 'linux') return { title: 'Unlock your keyring', note: 'Vocorum needs its sign-in key from this computer’s keyring. If a window asks for its password, enter it.' }
+  return { title: 'Unlock this device', note: 'Vocorum can read its sign-in key once this device is unlocked.' }
+}
+
+export function HubUnreachable({ state, left, whole, title = "Can't reach the hub", note, onTry, onGone }: { state: RetryState; left: number; whole: number; title?: string; note: string; onTry: () => void; onGone: () => void }) {
   const back = state === 'back'
   return (
     // The layer's own fade ends it (the words' and the ring's animations bubble here too).
@@ -37,7 +45,7 @@ export function HubUnreachable({ state, left, whole, note, onTry, onGone }: { st
       <div className="login-card" role={back ? undefined : 'alert'}>
         <div className="login-head">
           <RetryRing state={state} left={left} whole={whole} />
-          <h1>Can't reach the hub</h1>
+          <h1>{title}</h1>
           <p>{note}</p>
           {/* The seconds are not read out one by one; that the hub is back is. */}
           <p className="retry-status" role={back ? 'status' : undefined} aria-hidden={back ? undefined : true}>

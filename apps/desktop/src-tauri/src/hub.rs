@@ -185,14 +185,21 @@ pub enum HubError {
   /// The hub answered with this HTTP status and refused. The status is kept beside the words, so
   /// whoever passes the refusal on can say it as a number and nobody has to read it out of them.
   Answered(u16, String),
+  /// The system's key store keeps the sign-in key back for now: the person has to unlock it or allow it.
+  KeyLocked(String),
   Other(String),
 }
 
 impl HubError {
   pub fn message(&self) -> String {
     match self {
-      HubError::Unreachable(m) | HubError::Removed(m) | HubError::Answered(_, m) | HubError::Other(m) => m.clone(),
+      HubError::Unreachable(m) | HubError::Removed(m) | HubError::Answered(_, m) | HubError::KeyLocked(m) | HubError::Other(m) => m.clone(),
     }
+  }
+
+  /// The same as a code for the page, which then says what to do in place of "Can't reach the hub".
+  pub fn reason(&self) -> Option<&'static str> {
+    matches!(self, HubError::KeyLocked(_)).then_some("key-locked")
   }
 }
 
@@ -313,7 +320,10 @@ impl Hub {
   }
 
   fn signing_key(&self) -> Result<SigningKey, HubError> {
-    let secret = self.read_key().map_err(|e| HubError::Other(e.message()))?;
+    let secret = self.read_key().map_err(|e| match e {
+      Unreadable::Refused(_) => HubError::KeyLocked(e.message()),
+      _ => HubError::Other(e.message()),
+    })?;
     let bytes: [u8; 32] = secret.as_slice().try_into().map_err(|_| HubError::Other("The saved device key is damaged.".into()))?;
     Ok(SigningKey::from_bytes(&bytes))
   }
@@ -321,6 +331,16 @@ impl Hub {
   /// Whether the key store refuses the device key now: a new process could not sign in.
   pub fn key_refused(&self) -> bool {
     holds_update(&self.read_key())
+  }
+
+  /// The first step of handing the device key to the build an update brings (secrets::HandOver). It asks the
+  /// key store itself, not through read_key: an install that then fails leaves no refusal behind.
+  #[cfg(target_os = "macos")]
+  pub fn before_update(&self) -> Option<secrets::HandOver> {
+    secrets::HandOver::before(&self.dir, &self.config.key_id).unwrap_or_else(|error| {
+      note(&self.dir, &format!("the update will not get the device key from this version, so macOS may ask for the password: {error}"));
+      None
+    })
   }
 
   // A valid token, signing in first when there is none or the one held is near its end. A renewal

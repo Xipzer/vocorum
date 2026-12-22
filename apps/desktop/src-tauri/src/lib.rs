@@ -531,6 +531,8 @@ async fn sign_in(app: AppHandle, state: tauri::State<'_, State>) -> Result<(), S
   let hub = state.hub().ok_or("This app is not paired with a hub yet.")?;
   state.set_signed_out(&app, false).await;
   let hub = state.hub().unwrap_or(hub);
+  // A person's press: a key store that refused is asked now, not when its minute is over.
+  hub.ask_key_again();
   hub.token().await.map(|_| ()).map_err(|e| e.message())
 }
 
@@ -1024,6 +1026,11 @@ pub(crate) fn data_dir() -> Option<std::path::PathBuf> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+  // Started by the build it replaces, to take the device key over (secrets.rs): no app, no window.
+  #[cfg(target_os = "macos")]
+  if std::env::args_os().nth(1).is_some_and(|word| word == secrets::TAKE_KEY) {
+    secrets::take_key_and_exit();
+  }
   // The page's process compiles its script on the main thread, not on helper threads: on macOS 27 each
   // helper thread that ends leaves a 512 KB compiler arena mapped for good (about 1 GB a day on an
   // open chat). The page's process takes its settings from the environment the app was started

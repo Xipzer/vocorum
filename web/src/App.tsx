@@ -15,7 +15,7 @@ import { ago } from './SettingsKit.tsx'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { ErrorNote } from './ErrorNote.tsx'
 import { undoDelete, useDeletes } from './deferred-delete.ts'
-import { api, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
+import { api, ApiError, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { orNotDone, STOP_WAIT_MS, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, dmStatus, machineIcon } from './Avatar.tsx'
@@ -46,9 +46,9 @@ import { signOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
 import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById, useTyping } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
-import { native, shareOrigin } from './native.ts'
+import { appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
-import { HubUnreachable } from './HubUnreachable.tsx'
+import { HubUnreachable, keyLockedWords } from './HubUnreachable.tsx'
 import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
 import { HubUpdateBadge, useUpdateAction } from './HubUpdate.tsx'
@@ -3773,6 +3773,8 @@ export function App() {
   // A slow or unreachable hub tells us nothing about the last count.
   useAppBadge(phase === 'login' || (phase === 'ready' && noServer) ? 0 : null)
   const [error, setError] = useState('')
+  // The hub is not the trouble: the system keeps the app's sign-in key back.
+  const [keyLocked, setKeyLocked] = useState(false)
   // The hub's first answer can take long (a phone off home Wi-Fi, a dead kept connection, a hub
   // restarting): the first check is not waited on behind the splash for more than 3 s, and checks
   // never pile up behind one that still waits.
@@ -3808,6 +3810,7 @@ export function App() {
       setPhase('ready')
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+      setKeyLocked(e instanceof ApiError && e.reason === 'key-locked')
       setPhase('error')
     } finally {
       checking.current = false
@@ -3843,13 +3846,17 @@ export function App() {
     setBack(shown.current && !unreachable)
     shown.current = unreachable
   }, [unreachable])
+  const locked = keyLocked ? keyLockedWords(appPlatform()) : null
+  // The press has the app ask the system for its key at once; the tries by the clock wait for its minute.
+  const press = () => void (locked ? signInApp().catch(() => {}) : Promise.resolve()).then(check)
   const card = (unreachable || back) && (
     <HubUnreachable
       state={!unreachable ? 'back' : trying ? 'trying' : 'waiting'}
       left={left}
       whole={RETRY_MS / 1000}
-      note={phase !== 'error' || /can't reach the hub/i.test(error) ? 'Check this device is on your network. It tries again by itself.' : error}
-      onTry={() => void check()}
+      title={locked?.title}
+      note={locked ? locked.note : phase !== 'error' || /can't reach the hub/i.test(error) ? 'Check this device is on your network. It tries again by itself.' : error}
+      onTry={press}
       onGone={() => setBack(false)}
     />
   )

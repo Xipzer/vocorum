@@ -402,7 +402,8 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
   let sent = if launch {
     match tokio::time::timeout(Duration::from_secs(5), hub.send(method.clone(), &path_and_query, headers.clone(), body.clone())).await {
       Ok(Ok(response)) => Ok(response),
-      Ok(Err(HubError::Removed(m))) => Err(HubError::Removed(m)),
+      // New connections change nothing about these two.
+      Ok(Err(error @ (HubError::Removed(_) | HubError::KeyLocked(_)))) => Err(error),
       _ => {
         let _ = state.refresh(app).await;
         let hub = state.hub().unwrap_or(hub);
@@ -420,7 +421,10 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
       eprintln!("[vocorum] sign-in refused: {message}");
       return json_error(StatusCode::UNAUTHORIZED, "This device was signed out of the hub. Pair it again.");
     }
-    Err(error) => return json_error(StatusCode::BAD_GATEWAY, &error.message()),
+    Err(error) => {
+      let body = serde_json::json!({ "error": error.message(), "reason": error.reason() });
+      return reply(StatusCode::BAD_GATEWAY, "application/json", body.to_string().into_bytes());
+    }
   };
   let mut out = Response::builder().status(response.status().as_u16());
   for name in RETURN {

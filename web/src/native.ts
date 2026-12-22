@@ -34,6 +34,7 @@ export const appReady: Promise<Info | null> = native ? appInfo().catch(() => nul
 
 /** Whether the app around this page can do something an older app could not (see /app/info). */
 export const appCan = (feature: string) => Boolean(native && info?.features?.includes(feature))
+export const appPlatform = () => info?.platform
 export const iosApp = () => native && info?.platform === 'ios'
 
 // Links people share point at the hub's own address, not the app's internal one.
