@@ -1,0 +1,26 @@
+// A message of two characters (a > with no space) sent the drawing into an endless loop and froze the whole app,
+// at the first tap on its thread. Every short message made of marks is drawn, and comes to an end.
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, test } from 'vitest'
+import { Markdown } from '../web/src/markdown.tsx'
+import { plain } from '../web/src/text.ts'
+
+const MARKS = ['>', '-', '#', '*', '_', '~', '|', '`', '<', '[', '(', '\\', '1.', ' ', '\n', 'a', '┣', '⬥']
+const draw = (text: string) => renderToStaticMarkup(createElement(Markdown, { text, ctx: { userName: () => null, channelName: () => null } }))
+
+test('every message of one to three marks is drawn', () => {
+  let drawn = 0
+  for (const a of MARKS) for (const b of ['', ...MARKS]) for (const c of b ? ['', ...MARKS] : ['']) {
+    const text = a + b + c
+    expect(typeof draw(text), JSON.stringify(text)).toBe('string')
+    plain(text)
+    drawn++
+  }
+  expect(drawn).toBeGreaterThan(6000)
+  expect(draw('>a')).toContain('&gt;a')
+}, 60_000)
+
+test('a mark alone at a line start, inside other text and at its end', () => {
+  for (const m of MARKS) for (const text of [`before\n${m}`, `${m}x\nafter`, `- item\n${m}x`, `> quoted\n${m}`, '```\n' + m, `| a | b |\n|---|---|\n${m}x`]) expect(typeof draw(text), JSON.stringify(text)).toBe('string')
+})
