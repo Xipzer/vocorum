@@ -110,16 +110,16 @@ test.skipIf(!behaviour)('away from that computer it says where to go; a first me
     await p.locator('.composer textarea').fill('Hello, can you help me?')
     await p.locator('.composer textarea').press('Enter')
     if (!await p.locator('.message', { hasText: 'Hello, can you help me?' }).count()) await p.getByRole('button', { name: 'Send' }).tap()
-    await expect.poll(() => p.locator('.nobody-answers').innerText()).toBe('Your message is answered once an agent is connected. Open Vocorum on studio-pc to connect it.')
+    await expect.poll(async () => (await p.locator('.nobody-answers').innerText()).trim()).toBe('Your message is answered once an agent is connected. Open Vocorum on studio-pc to connect it.')
     expect(promised(f.hub.options.paths).ids).toHaveLength(1)
     // Nor is an answer promised to words of long ago, or in a channel the first agent does not read.
     await f.hub.twin.prisma.message.updateMany({ where: { channelId: home }, data: { timestamp: new Date(Date.now() - 2 * 3_600_000) } })
     await p.reload()
-    await expect.poll(() => p.locator('.nobody-answers').innerText()).toBe('No agent is connected yet. Open Vocorum on studio-pc to connect it.')
+    await expect.poll(async () => (await p.locator('.nobody-answers').innerText()).trim()).toBe('No agent is connected yet. Open Vocorum on studio-pc to connect it.')
     await f.hub.twin.prisma.message.updateMany({ where: { channelId: home }, data: { timestamp: new Date() } })
     s.local = { ...s.local, general: '140000000000000099' }
     await p.reload()
-    await expect.poll(() => p.locator('.nobody-answers').innerText()).toBe('No agent is connected yet. Open Vocorum on studio-pc to connect it.')
+    await expect.poll(async () => (await p.locator('.nobody-answers').innerText()).trim()).toBe('No agent is connected yet. Open Vocorum on studio-pc to connect it.')
     s.local = { ...s.local, general: home }
     // All of it stands above the message box.
     await expect.poll(async () => (await p.locator('.nobody-answers').boundingBox())!.y + (await p.locator('.nobody-answers').boundingBox())!.height).toBeLessThanOrEqual((await p.locator('.composer').boundingBox())!.y)
@@ -179,7 +179,7 @@ test.skipIf(!behaviour)('someone who is not the owner is told who can connect on
     expect(await p.locator('.nobody-answers').count()).toBe(0)
     await p.locator('.composer textarea').fill('Can somebody help me?')
     await p.locator('.composer textarea').press('Enter')
-    await expect.poll(() => p.locator('.nobody-answers').innerText()).toBe('No agent is connected yet. The owner can connect one.')
+    await expect.poll(async () => (await p.locator('.nobody-answers').innerText()).trim()).toBe('No agent is connected yet. The owner can connect one.')
     // Nothing is promised to them; to the owner, who can connect it, his message is.
     await f.go(mine, `#/c/${home}`)
     await mine.locator('.composer textarea').fill('Hello, can you help me?')
