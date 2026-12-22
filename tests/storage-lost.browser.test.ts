@@ -19,12 +19,25 @@ beforeAll(async () => {
   const bundle = await build({ bundle: true, write: false, format: 'iife', define: { 'process.env.NODE_ENV': '"production"' },
     stdin: { resolveDir: path.resolve(import.meta.dirname, '../web/src'), contents: `
       import { store } from './store.ts'
-      import { bindInput, inputHub } from './input-owner.ts'
+      import { api, ApiError } from './api.ts'
+      import { bindInput, draftOf, inputHub } from './input-owner.ts'
+      import { deliverVoice } from './voice-outbox.ts'
+      import { draftFiles } from './uploads.ts'
       import { voiceKey, sentKey, listVoice, saveVoice, saveFiles, loadFiles, forgetVoice } from './voiceDraft.ts'
       import { openMessages, keepPage, flushKept, keptRead, keptPage, forgetMessages } from './message-cache.ts'
       const me = { id: '31', username: 'Reader' }, state = { me, users: [me], bot: { id: '20' }, input_guild_id: '12', channels: [{ id: '71', type: 0 }], threads: [], features: ['message-nonce'] }
       bindInput(state); store.data.state = state
       const box = voiceKey(inputHub(state), me.id, '71'), text = (b) => b.text()
+      store.data.messages = { '71': { list: [], loading: false, hasMore: false } }
+      // The hub: away, or it takes what comes and says how much that was.
+      let away = true, took = []
+      api.upload = async (file, name) => {
+        if (away) throw new ApiError(0, 'Not reached')
+        took.push(name + ' ' + (await file.arrayBuffer()).byteLength)
+        return { id: String(1000000000000000000n + BigInt(took.length)), filename: name, size: file.size, url: '/x' }
+      }
+      api.send = async (id, body) => ({ id: '91', author: me, channel_id: '71', nonce: body.nonce, content: '', flags: 8192, attachments: [{ id: body.attachmentIds[0] }], embeds: [], mentions: [] })
+      const row = () => store.data.messages['71'].list.find((m) => m.local_voice), box71 = draftOf('71')
       let round = 0
       window.phone = {
         async keep() {
@@ -42,6 +55,25 @@ beforeAll(async () => {
           return { notes: await Promise.all(notes.map((d) => d.blob instanceof Blob ? text(d.blob) : 'not a Blob')), files: await Promise.all((files ?? []).map((f) => f.blob instanceof Blob ? text(f.blob) : 'not a Blob')) }
         },
         messages: async () => { await openMessages('20:31'); await keptRead(); return keptPage('71')?.map((m) => m.content) },
+        // With the hub away: a picture in the box, a note sent.
+        async wait() {
+          draftFiles.add(box71, [new File([new Uint8Array(50_000)], 'photo.png', { type: 'image/png' })])
+          await deliverVoice({ key: box, nonce: '900', name: 'voice-message.m4a', blob: new Blob([new Uint8Array(70_000)], { type: 'audio/mp4' }), meta: { durationSecs: 4, waveform: '' } })
+          await draftFiles.flushed()
+          return this.held()
+        },
+        // What of them can be read: the note as its row plays it, the picture as its tile draws it.
+        async held() {
+          const size = (url) => fetch(url).then((r) => r.arrayBuffer()).then((b) => b.byteLength, () => 'gone')
+          return { note: await size(row()?.local_voice.url), failed: row()?.local_failed ?? null, picture: await size(draftFiles.list(box71)[0]?.preview), error: draftFiles.list(box71)[0]?.error ?? null }
+        },
+        async back() {
+          away = false
+          window.dispatchEvent(new Event('online'))
+          draftFiles.resume()
+          for (let n = 0; n < 100 && took.length < 2; n++) await new Promise((go) => setTimeout(go, 50))
+          return took.sort()
+        },
         out: () => Promise.all([forgetVoice(), forgetMessages()]).then(() => 'gone'),
       }
     ` },
@@ -50,7 +82,8 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
-type Phone = { phone: { keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
+type Phone = { phone: { wait: () => Promise<Held>; held: () => Promise<Held>; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -59,24 +92,29 @@ const below = (pid: number): number[] => {
 }
 const storage = () => below(process.pid).filter((pid) => { try { return /NetworkProc/.test(fs.readFileSync(`/proc/${pid}/comm`, 'utf8')) } catch { return false } })
 
+async function start() {
+  const context = await webkit.launchPersistentContext(fs.mkdtempSync(path.join(profile, 'wk-')), { executablePath, serviceWorkers: 'block' })
+  const open = async () => {
+    const p = await context.newPage()
+    await p.route(/^http/, (r) => (r.request().url() === origin + '/' ? r.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }) : r.abort()))
+    await p.goto(origin)
+    await p.addScriptTag({ content: script })
+    return p
+  }
+  const p = await open()
+  const end = async () => {
+    const pids = storage()
+    expect(pids.length).toBeGreaterThan(0)
+    for (const pid of pids) process.kill(pid, 'SIGKILL')
+    await p.waitForTimeout(500)
+  }
+  const run = <K extends keyof Phone['phone']>(what: K) => p.evaluate((what) => (window as unknown as Phone).phone[what]() as Promise<unknown>, what) as ReturnType<Phone['phone'][K]>
+  return { context, open, end, run }
+}
+
 test.skipIf(!ready)('the storage process is ended under the page, twice: notes, files and messages are kept and read as before, and a sign-out takes them', async () => {
-  const context = await webkit.launchPersistentContext(profile, { executablePath, serviceWorkers: 'block' })
+  const { context, open, end, run } = await start()
   try {
-    const open = async () => {
-      const p = await context.newPage()
-      await p.route('**/*', (r) => (r.request().url() === origin + '/' ? r.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' }) : r.abort()))
-      await p.goto(origin)
-      await p.addScriptTag({ content: script })
-      return p
-    }
-    const p = await open()
-    const end = async () => {
-      const pids = storage()
-      expect(pids.length).toBeGreaterThan(0)
-      for (const pid of pids) process.kill(pid, 'SIGKILL')
-      await p.waitForTimeout(300)
-    }
-    const run = <K extends keyof Phone['phone']>(what: K) => p.evaluate((what) => (window as unknown as Phone).phone[what](), what) as ReturnType<Phone['phone'][K]>
     expect(await run('keep')).toBe(true)
     for (const n of ['1', '2']) {
       await end()
@@ -93,5 +131,16 @@ test.skipIf(!ready)('the storage process is ended under the page, twice: notes, 
     expect(await run('out')).toBe('gone')
     const after = await open()
     expect(await after.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).toEqual([])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a note and a picture that wait for the hub when it is ended can still be heard and seen, and go whole', async () => {
+  const { context, end, run } = await start()
+  try {
+    const whole = { note: 70_000, failed: null, picture: 50_000, error: null }
+    expect(await run('wait')).toEqual(whole)
+    await end()
+    await expect.poll(() => run('held')).toEqual(whole)
+    expect(await run('back')).toEqual(['photo.png 50000', 'voice-message.m4a 70000'])
   } finally { await context.close() }
 }, 60_000)

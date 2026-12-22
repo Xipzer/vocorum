@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from 'react'
 import { api, onAnswered, type Message } from './api.ts'
 import { hold } from './busy.ts'
+import { onBytesLost } from './device-db.ts'
 import { createDraftFiles, uploadName, type DraftFile, type Fetched } from './draft.ts'
 import { haptic } from './haptics.ts'
 import * as outbox from './outbox.ts'
@@ -180,6 +181,12 @@ const scan = () => {
   for (const o of outbox.uploadingNow()) carry(o)
   for (const nonce of carried.keys()) look(nonce)
 }
+onBytesLost(() => void draftFiles.renew().then(() => {
+  for (const [nonce, c] of carried) {
+    draftFiles.list(c.fileKey).forEach(picture)
+    outbox.redrawFiles(nonce)
+  }
+}))
 if (typeof window !== 'undefined') {
   // The hub can be reached again, or the store has just learnt who he is: what waited goes, and what an
   // earlier page left goes on.

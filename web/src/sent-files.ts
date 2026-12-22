@@ -3,6 +3,8 @@
 // files picked, at once and until the hub's have loaded: the hub makes a big screenshot's preview on first
 // view, a few at a time. Kept by the hub's attachment id; let go a while after the hub's copy has shown, and
 // the oldest first past a cap.
+import { onBytesLost } from './device-db.ts'
+
 const UPLOAD = 'upload-'
 export const uploadId = (key: string) => UPLOAD + key
 /** The key of a file still going up, by its id in the row. */
@@ -36,6 +38,9 @@ export function keepPicture(id: string, from: Blob | string) {
 }
 /** The address the picture `id` is drawn from while kept (the same one all along: decoded once). */
 export const keptPicture = (id: string) => kept.get(id)?.url
+
+// Drawn from the hub from now on, or from the file as read again (uploads.ts).
+onBytesLost(() => { for (const [id, k] of [...kept]) if (k.url.startsWith('blob:')) letGo(id) })
 
 /** The hub has it now: the picture kept under `from` is this attachment's. */
 export function pictureIs(from: string, id: string) {

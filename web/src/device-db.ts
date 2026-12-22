@@ -11,6 +11,17 @@ let frame: HTMLIFrameElement | undefined
 const way = () => frame?.contentWindow?.indexedDB ?? indexedDB
 const lost = (e: unknown) => /Indexed Database server lost/i.test(String((e as Error | null)?.message))
 
+const readers = new Set<() => void>()
+/** With that process go the bytes of every Blob the page holds, also of one it made itself: such a Blob cannot be
+ *  read, and sent as it is it is empty. Whoever holds one takes what the device keeps in its place. */
+export const onBytesLost = (read: () => void) => void readers.add(read)
+let telling = false
+function tell() {
+  if (telling) return
+  telling = true
+  setTimeout(() => { telling = false; for (const read of readers) read() }, 0)
+}
+
 async function ask<T>(request: (db: IDBFactory) => Promise<T>) {
   const was = way()
   try { return await request(was) } catch (e) {
@@ -52,7 +63,7 @@ export function keptDb(name: string, version: number, upgrade: Upgrade) {
     now.then((db) => {
       // A newer build in another tab may upgrade it: let go rather than block that tab.
       db.onversionchange = () => { db.close(); gone() }
-      db.onclose = gone
+      db.onclose = () => { gone(); tell() }
     }, gone)
     return now
   }

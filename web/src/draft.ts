@@ -383,6 +383,11 @@ export function createDraftFiles(deps: {
     waiting?.(job)
   }
 
+  // The kept file itself where it can be: a new one would be kept anew and the old one deleted, and what
+  // WebKit reads from storage cannot be read once its row is gone.
+  const fileOf = (blob: Blob, was: NonNullable<KeptFile['file']>) =>
+    blob instanceof File && blob.name === was.name && blob.type === (was.type || blob.type) ? blob : new File([blob], was.name, { type: was.type || blob.type, lastModified: was.lastModified })
+
   const revive = async (draft: string, k: KeptFile): Promise<DraftFile | null> => {
     let blob = k.blob
     let attachment = k.attachment
@@ -404,9 +409,7 @@ export function createDraftFiles(deps: {
       deps.onLost?.(draft, k.name)
       return null
     }
-    // The kept file itself where it can be: a new one would be kept anew and the old one deleted, and what
-    // WebKit reads from storage cannot be read once its row is gone.
-    const file = blob instanceof File && blob.name === k.file.name && blob.type === (k.file.type || blob.type) ? blob : new File([blob], k.file.name, { type: k.file.type || blob.type, lastModified: k.file.lastModified })
+    const file = fileOf(blob, k.file)
     return { key: k.key, file, name: k.name, description: k.description, spoiler: k.spoiler, ...(visual(file.type) && { preview: URL.createObjectURL(file) }), ...(attachment && { attachment }) }
   }
 
@@ -580,6 +583,24 @@ export function createDraftFiles(deps: {
           if (going) going.early = true
         }, left)
         patch(draft, u.key, { retryAt: performance.now() + left })
+      }
+    },
+    /** What the page holds of its files cannot be read any more (device-db.ts): the ones the device keeps are read
+     *  from there, and what the hub does not have yet goes up from its start. */
+    async renew() {
+      const lost = new Map([...drafts].flatMap(([, files]) => files.map((u) => [u.key, u.file] as const)))
+      copies.clear()
+      for (const draft of [...drafts.keys()]) {
+        await writes.get(draft)
+        for (const k of (await deps.keep.load(draft).catch(() => undefined)) ?? []) {
+          const at = home(draft, k.key), u = list(at).find((x) => x.key === k.key)
+          // Edited since, or never kept: what the page has is all there is.
+          if (!k.blob || !k.file || !u?.file || u.unsaved || u.file !== lost.get(k.key)) continue
+          const file = fileOf(k.blob, k.file)
+          if (u.preview) URL.revokeObjectURL(u.preview)
+          patch(at, k.key, { file, preview: visual(file.type) ? URL.createObjectURL(file) : undefined })
+          if (!u.attachment) start(at, k.key, true)
+        }
       }
     },
     /** A send the hub refused: its files go back into the box they were sent from, already up. */

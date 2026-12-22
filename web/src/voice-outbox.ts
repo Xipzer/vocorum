@@ -26,7 +26,8 @@ import { sendFeedback } from './haptics.ts'
 import { HOLD_AFTER, heldChanged, holdsSends, holdsUnsent, ownsUnsent } from './unsent.ts'
 import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { damagedHere, UnreadableFile } from './unreadable-file.ts'
-import { fromApp, heldKey, listVoice, loadVoice, recoverVoice, saveVoice, sentKey, upgradeVoice, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
+import { onBytesLost } from './device-db.ts'
+import { fromApp, heldKey, listVoice, loadVoice, readable, recoverVoice, saveVoice, sentKey, upgradeVoice, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
 import { waveformOf } from './waveform.ts'
 
 /** A kept recording and whether it is on its way now. */
@@ -312,6 +313,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
   })
   const run = async (): Promise<'sent' | 'waiting' | 'unsent'> => {
     let durable = false
+    d = { ...d, blob: (await readable(given)).blob }
     // Claim the reviewed revision inside the lock. Each later write, including
     // a repair or a late refusal, must still own our last successful write.
     let saved = retry ? given : undefined
@@ -394,6 +396,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         checkDestination()
         if (seen.has(key)) throw new Accepted()
         if (cut) throw damagedHere('voice note')
+        d = await readable(d)
         const attachment = (await api.upload(d.blob, d.name, meta)).id
         if (seen.has(key)) throw new Accepted()
         d = { ...d, attachment }
@@ -692,6 +695,20 @@ if (typeof window !== 'undefined') {
   })
   onTurns(() => {
     if (!resuming && parked.some((d) => !behind(d))) void resumeVoice()
+  })
+  // A note's row plays, and its Retry sends, what the device keeps. One on its way reads that itself (deliverVoice).
+  onBytesLost(async () => {
+    for (const [key, { draft: was }] of [...notes]) {
+      const old = urls.get(key), kept = was && await loadVoice(key).catch(() => undefined)
+      if (!kept || kept.nonce !== was.nonce) continue
+      if (old && urls.get(key) === old) {
+        urls.delete(key)
+        store.voiceNonce(voiceChannel(key), kept.nonce!, voiceOf(kept))
+        URL.revokeObjectURL(old)
+      }
+      const now = notes.get(key)
+      if (now?.draft === was && !now.sending) set(key, { ...now, draft: { ...was, blob: kept.blob } })
+    }
   })
   onBack(start)
   start()

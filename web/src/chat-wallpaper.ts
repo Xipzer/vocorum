@@ -4,7 +4,7 @@
 // about the person, so sign-out removes it (signout.ts).
 
 import { useSyncExternalStore } from 'react'
-import { dropDb, openDb } from './device-db.ts'
+import { dropDb, onBytesLost, openDb } from './device-db.ts'
 import { storable, unpack, withBlobs } from './idb-blobs.ts'
 
 const DB = 'vocorum-wallpaper'
@@ -130,4 +130,6 @@ export async function forgetWallpaper() {
 /** The picture's address while one is set (for its preview in Settings), else null. */
 export const useWallpaper = () => useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => url)
 
-if (typeof indexedDB !== 'undefined' && typeof localStorage !== 'undefined' && localStorage.getItem(ON) === 'on') void stored().then((blob) => blob && show(blob), () => {})
+const showKept = () => { if (typeof indexedDB !== 'undefined' && typeof localStorage !== 'undefined' && localStorage.getItem(ON) === 'on') void stored().then((blob) => blob && show(blob), () => {}) }
+showKept()
+onBytesLost(showKept)
