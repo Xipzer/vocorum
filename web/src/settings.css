@@ -740,6 +740,10 @@ select.settings-input {
   /* The edge in front leaves first and the other follows, so the knob stretches on its way, as Discord's. */
   transition: left var(--fast) var(--ease-out), right var(--move) var(--ease-out), background var(--fast);
 }
+/* Its place, while the hub has not said which it is. */
+.settings-switch.unknown {
+  visibility: hidden;
+}
 .settings-switch.on {
   background: var(--accent-mark);
   box-shadow: none;

@@ -105,6 +105,40 @@ test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be t
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('the first steps have their full height from their first frame, and never go back to asking', async () => {
+  for (const size of ['desktop', 'phone'] as const) {
+    const p = await f.page(size)
+    try {
+      const { local } = await machine(p, { here: false })
+      let states = 0
+      await rewriteState(p, (state) => ({ ...state, local_machine: ++states > 1 ? undefined : local }))
+      const late = async (ms: number) => new Promise((done) => setTimeout(done, ms))
+      await p.route('**/client/discord-copy', async (r) => { await late(400); await r.fulfill({ json: { hub: true, channels: {} } }) })
+      await p.route('**/client/setup/machine', async (r) => { await late(1500); await r.fallback() })
+      await p.addInitScript(() => {
+        const seen = new Set<string>()
+        Object.assign(window, { seen })
+        const look = () => {
+          const steps = document.querySelector('.welcome-steps')
+          if (steps) seen.add(`${Math.round(steps.getBoundingClientRect().height)} ${steps.querySelector('.welcome-connect [role=status]')?.textContent}`)
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      })
+      await f.go(p, `#/c/${home}`)
+      const sw = p.getByRole('switch', { name: 'Copy conversations to Discord' })
+      await sw.waitFor()
+      expect(await sw.isChecked()).toBe(true)
+      const before = states
+      f.hub.events.send('ACCESS_CHANGED', { guild_id: f.hub.options.config.guildId })
+      await expect.poll(() => states).toBeGreaterThan(before)
+      await p.waitForTimeout(500)
+      const seen = await p.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen])
+      expect(seen).toEqual([expect.stringContaining('No agent is connected yet. Open Vocorum on studio-pc')])
+    } finally { await p.context().close() }
+  }
+}, 60_000)
+
 test.skipIf(!behaviour)('a chat stands still from its first frame, before, while and after the hub is asked who answers', async () => {
   const owner = await pairedDevice(f.hub, 'laptop')
   const sent: string[] = []
@@ -176,8 +210,7 @@ test.skipIf(!behaviour)('away from that computer it says where to go; a first me
     expect(await card.getByRole('button', { name: 'Connect this computer' }).count()).toBe(0)
     expect(await p.locator('.nobody-answers').count()).toBe(0)
     await p.locator('.composer textarea').fill('Hello, can you help me?')
-    await p.locator('.composer textarea').press('Enter')
-    if (!await p.locator('.message', { hasText: 'Hello, can you help me?' }).count()) await p.getByRole('button', { name: 'Send' }).tap()
+    await p.getByRole('button', { name: 'Send' }).tap()
     await expect.poll(async () => (await p.locator('.nobody-answers').innerText()).trim()).toBe('Your message is answered once an agent is connected. Open Vocorum on studio-pc to connect it.')
     expect(promised(f.hub.options.paths).ids).toHaveLength(1)
     // Nor is an answer promised to words of long ago, or in a channel the first agent does not read.

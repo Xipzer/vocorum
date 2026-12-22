@@ -38,7 +38,11 @@ export const connectOffered = (d: typeof store.data) => d.state?.hub_owner === t
 
 // What the hub said last, to this viewer: the line under a first message starts with what the welcome
 // card above it was told already, and is read again.
-let heard: { local: LocalMachine; viewer: () => boolean } | null = null
+type Heard = { local: LocalMachine; viewer: () => boolean } | null
+let heard: Heard = null
+// And what came with the state last. A later state is without it when the hub was slow to look (it waits half
+// a second), which takes nothing back while there is no agent.
+let came: Heard = null
 
 /** Null: not offered (connectOffered). */
 export function useConnectComputer(): Connecting | null {
@@ -47,7 +51,9 @@ export function useConnectComputer(): Connecting | null {
   const [said, setLocal] = useState(() => heard?.viewer() ? heard.local : null)
   // Before it is asked, as it came with the state: the line stands in its place from the first frame.
   const first = useStore((d) => d.state?.local_machine ?? null)
-  const local = said ?? first
+  const agentless = useStore(noAgentYet)
+  if (first && came?.local !== first) came = { local: first, viewer: store.viewerGuard() }
+  const local = said ?? first ?? (agentless && came?.viewer() ? came.local : null)
   const hear = useCallback((next: LocalMachine, viewer: () => boolean) => {
     if (!viewer()) return
     heard = { local: next, viewer }

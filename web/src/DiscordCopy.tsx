@@ -15,15 +15,16 @@ const NOTE = 'On, Discord also stores every message here, pasted passwords inclu
 
 // Welcome can stay mounted behind Settings. Both show the last confirmed
 // value, and a read started before a write cannot replace its result.
-let current: { copy: Copy | null; saving: boolean } = { copy: null, saving: false }
+// `none`: the hub was asked and has none to give (an older one, or it could not be read).
+let current: { copy: Copy | null; saving: boolean; none?: boolean } = { copy: null, saving: false }
 let revision = 0
 const listeners = new Set<() => void>()
 const subscribe = (notify: () => void) => {
   listeners.add(notify)
   return () => void listeners.delete(notify)
 }
-function publish(copy: Copy | null, saving = false) {
-  current = { copy, saving }
+function publish(copy: Copy | null, saving = false, none = false) {
+  current = { copy, saving, none }
   for (const notify of listeners) notify()
 }
 store.onViewerChange(() => { revision++; publish(null) })
@@ -33,7 +34,7 @@ function useCopy(owner: boolean, scope: string) {
   // but only ask for settings once the viewer or ownership actually changes.
   const access = useStore(d => d.viewerVersion)
   const viewer = store.settingsViewer()
-  const { copy, saving } = useSyncExternalStore(subscribe, () => current)
+  const { copy, saving, none } = useSyncExternalStore(subscribe, () => current)
   const feedback = useFeedback()
   const [asking, setAsking] = useState<{ copy: Copy; scope: string; value: true | null } | null>(null)
   useEffect(() => setAsking(null), [access, scope])
@@ -41,7 +42,7 @@ function useCopy(owner: boolean, scope: string) {
     if (!owner || current.saving) return
     const read = ++revision
     // An older hub has no such route: nothing is shown.
-    void api.discordCopy().then(value => { if (revision === read) publish(value) }, () => { if (revision === read) publish(null) })
+    void api.discordCopy().then(value => { if (revision === read) publish(value) }, () => { if (revision === read) publish(null, false, true) })
   }, [owner, viewer])
   const save = (value: boolean | null) => {
     setAsking(null)
@@ -73,7 +74,7 @@ function useCopy(owner: boolean, scope: string) {
     )}
     <Feedback text={feedback.text} />
   </>
-  return { copy: owner ? copy : null, saving, choose, result }
+  return { copy: owner ? copy : null, asked: owner && !none, saving, choose, result }
 }
 
 // Turning it on asks first: a soft red Turn on beside Cancel, under the setting.
@@ -97,10 +98,11 @@ function AskOn({ follow, onYes, onNo }: { follow: boolean; onYes: () => void; on
 
 /** First steps and Server settings change the very same hub setting. */
 export function HubDiscordCopy({ state, welcome = false }: { state: HubState; welcome?: boolean }) {
-  const { copy, saving, choose, result } = useCopy(state.hub_owner === true, 'hub')
-  if (!copy) return null
+  const { copy, asked, saving, choose, result } = useCopy(state.hub_owner === true, 'hub')
+  // Among the first steps it has its place before the hub has said which it is: those above do not move.
+  if (!copy && !(welcome && asked)) return null
   const label = 'Copy conversations to Discord'
-  const toggle = <Switch label={label} checked={copy.hub} disabled={saving} onChange={choose} />
+  const toggle = copy ? <Switch label={label} checked={copy.hub} disabled={saving} onChange={choose} /> : <i className="settings-switch unknown" aria-hidden="true" />
   if (welcome) return <>
     <div className="welcome-step welcome-choice">
       <span className="welcome-icon"><Icon name="link" size={20} /></span>
