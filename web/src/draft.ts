@@ -1,12 +1,12 @@
 // The message box's draft per chat, as Discord keeps it: what is typed and the files added,
 // with their names, alt text, spoiler marks and uploads. Switching chats keeps it, and so
 // does closing the window, a relaunch or an app update. Text lives in localStorage under
-// `draft:<chat>`; the files under the same key in IndexedDB, as their bytes (up to a cap)
-// and the hub's upload id once there is one. Sending clears what was sent.
+// `draft:<chat>`; the files under the same key in IndexedDB, as their bytes (as far as the device
+// has room) and the hub's upload id once there is one. Sending clears what was sent.
 //
 // A file's upload carries on when its chat is left, and shows again on coming back. After a
 // reload a file comes back from its kept bytes, or else from the hub by its upload id; one
-// that was neither kept nor uploaded yet (bigger than the cap and still on its way) is gone.
+// that was neither kept nor uploaded yet (no room for it, and still on its way) is gone.
 //
 // A photo ticked in the iPhone app's library is in the draft too, but is not a file in the
 // page: the draft holds its id and shows the library's thumbnail, and the app sends the
@@ -130,7 +130,7 @@ export type LibraryItem = { id: string; kind: 'image' | 'video'; width: number; 
  *  reach the hub; it goes again by itself when the hub can be reached, and a send waits for it.
  *  `retryAt`: while it waits, when its timer tries again by itself (ms since 1970). */
 export type DraftFile = { key: string; file?: File; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string; /** That stands however often it is tried (unreadable-file.ts): no Retry. */ final?: boolean; progress?: number; waiting?: boolean; retryAt?: number; unsaved?: boolean }
-/** What a reload finds of it. No bytes: too big to keep, it comes back from the hub. */
+/** What a reload finds of it. No bytes: no room to keep them, it comes back from the hub. */
 export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; attachment?: Attachment; library?: LibraryItem }
 /** The photo library as the draft needs it (photos.ts): a thumbnail's address, which ids are
  *  still there, and the upload of one, with a way to stop it. */
@@ -140,6 +140,7 @@ export type FileKeep = { load: (draft: string) => Promise<KeptFile[] | undefined
 /** Back from the hub: its bytes, `null` when the hub no longer has it, `undefined` when it can't be reached. */
 export type Fetched = Blob | null | undefined
 
+// What is kept where the browser does not say how much room it has.
 export const FILE_KEPT_MAX = 10 * 1024 * 1024
 export const DRAFT_KEPT_MAX = 25 * 1024 * 1024
 
@@ -152,6 +153,7 @@ export const awaitsSend = (u: DraftFile) => Boolean(u.library) && !u.attachment 
 export const uploading = (u: DraftFile) => !u.attachment && !u.error && !u.waiting && !awaitsSend(u)
 const visual = (type: string) => /^(image|video)\//.test(type)
 const NONE: DraftFile[] = []
+const bytesOf = (files: KeptFile[]) => files.reduce((sum, k) => sum + (k.blob?.size ?? 0), 0)
 
 export function createDraftFiles(deps: {
   /** `progress`: told the part sent so far, 0 to 1. `stop`: ends it. */
@@ -170,6 +172,8 @@ export function createDraftFiles(deps: {
   unreached?: (e: unknown) => boolean
   /** Files taken out of a draft here, or sent: another window may show them too. */
   gone?: (draft: string, keys: readonly string[]) => void
+  /** The bytes the device can still give to kept files; undefined where it does not say. */
+  room?: () => Promise<number | undefined>
 }) {
   const drafts = new Map<string, DraftFile[]>()
   // Every file this page has had, sent and removed ones too.
@@ -207,12 +211,26 @@ export function createDraftFiles(deps: {
   }
 
   const list = (draft: string) => drafts.get(draft) ?? NONE
-  const kept = (files: DraftFile[]) => {
+  // The bytes each draft has on the device, as last written: its room beside what is still free.
+  const held = new Map<string, number>()
+  const caps = async (draft: string) => {
+    const room = await deps.room?.().catch(() => undefined)
+    if (room === undefined) return { file: FILE_KEPT_MAX, total: DRAFT_KEPT_MAX }
+    const total = Math.max(0, room) + (held.get(draft) ?? 0)
+    return { file: total, total }
+  }
+  const kept = (files: DraftFile[], cap: { file: number; total: number }) => {
     let total = 0
+    const fitting = new Set<string>()
+    // The ones the hub does not have yet first: another can come back from there.
+    for (const u of [...files.filter((u) => !u.attachment), ...files.filter((u) => u.attachment)]) {
+      if (!u.file || u.file.size > cap.file || total + u.file.size > cap.total) continue
+      total += u.file.size
+      fitting.add(u.key)
+    }
     return files.flatMap((u): KeptFile[] => {
       if (!u.file) return u.library ? [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, library: u.library, ...(u.attachment && { attachment: u.attachment }) }] : []
-      const fits = u.file.size <= FILE_KEPT_MAX && total + u.file.size <= DRAFT_KEPT_MAX
-      if (fits) total += u.file.size
+      const fits = fitting.has(u.key)
       if (!fits && !u.attachment) return []
       return [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, file: { name: u.file.name, type: u.file.type, lastModified: u.file.lastModified }, ...(fits && { blob: u.file }), ...(u.attachment && { attachment: u.attachment }) }]
     })
@@ -222,11 +240,14 @@ export function createDraftFiles(deps: {
   const persist = (draft: string) => {
     const next = Promise.all([writes.get(draft), restored.get(draft)]).then(async () => {
       if (writes.get(draft) !== next) return
-      const files = kept(list(draft))
+      const cap = await caps(draft)
+      if (writes.get(draft) !== next) return
+      const files = kept(list(draft), cap)
       const saved = new Set<string>()
       if (!unreadable.has(draft)) {
         try {
           await deps.keep.save(draft, files, (key) => had.has(key))
+          held.set(draft, bytesOf(files))
           for (const file of files) saved.add(file.key)
         } catch { /* a failed write leaves the draft in memory only */ }
       }
@@ -387,6 +408,7 @@ export function createDraftFiles(deps: {
         const saved = await deps.keep.load(draft).catch(() => { unreadable.add(draft); return undefined })
         if (!saved?.length) return
         for (const k of saved) had.add(k.key)
+        held.set(draft, bytesOf(saved))
         let back = (await Promise.all(saved.map((k) => revive(draft, k)))).filter((u): u is DraftFile => u !== null)
         // Photos deleted from the library, or no longer shared with the app, since they were ticked.
         const ids = back.flatMap((u) => (u.library ? [u.library.id] : []))

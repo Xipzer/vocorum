@@ -4,7 +4,7 @@ import { expect, test, vi } from 'vitest'
 import { createDraftFiles, DRAFT_KEPT_MAX, FILE_KEPT_MAX, type Fetched, type KeptFile } from '../web/src/draft.ts'
 import type { Attachment } from '../web/src/api.ts'
 
-function setup(opts: { hub?: Map<string, Blob>; disk?: Map<string, KeptFile[]> } = {}) {
+function setup(opts: { hub?: Map<string, Blob>; disk?: Map<string, KeptFile[]>; room?: () => Promise<number | undefined> } = {}) {
   const disk = opts.disk ?? new Map<string, KeptFile[]>()
   const hub = opts.hub ?? new Map<string, Blob>()
   const waiting: Array<{ name: string; finish: () => void; fail: (e: Error) => void }> = []
@@ -28,6 +28,7 @@ function setup(opts: { hub?: Map<string, Blob>; disk?: Map<string, KeptFile[]> }
     keep: { load: async (d) => disk.get(d), save: async (d, f) => void (f.length ? disk.set(d, structuredClone(f)) : disk.delete(d)) },
     hold: () => (held++, () => held--),
     onLost: (_d, name) => lost.push(name),
+    ...(opts.room && { room: opts.room }),
   })
   const settle = () => new Promise((r) => setTimeout(r, 0))
   return { files, disk, hub, waiting, lost, held: () => held, settle }
@@ -420,4 +421,40 @@ test('two waiting files and one answer: each has its one early try, 3 s after it
     expect([s.at('first.png'), s.at('second.png')]).toEqual([[0, 3000, 6000, 13_000], [0, 5000, 8000, 15_000]])
     expect([s.running('first.png'), s.running('second.png')]).toEqual([1, 1])
   } finally { vi.useRealTimers() }
+})
+
+test('with room on the device, a draft keeps every picked file past the fixed caps, and a reload has them all', async () => {
+  const s = setup({ room: async () => 200 * 1024 * 1024 })
+  const each = Math.floor(FILE_KEPT_MAX * 1.2)
+  const count = Math.ceil(DRAFT_KEPT_MAX / each) + 2
+  s.files.add('draft:a', Array.from({ length: count }, (_, i) => new File([new Uint8Array(each)], `f${i}.bin`)))
+  await s.files.flushed()
+  expect(s.disk.get('draft:a')!.filter((k) => k.blob).length).toBe(count)
+  const after = setup({ disk: s.disk })
+  await after.files.restore('draft:a')
+  expect(after.files.list('draft:a').map((u) => u.file?.size)).toEqual(Array(count).fill(each))
+})
+
+test('short of room, the bytes of files the hub does not have yet are kept before those it has', async () => {
+  const s = setup({ room: async () => DRAFT_KEPT_MAX })
+  const size = Math.floor(DRAFT_KEPT_MAX / 2)
+  s.files.add('draft:a', [new File([new Uint8Array(size)], 'up.bin'), new File([new Uint8Array(size)], 'a.bin'), new File([new Uint8Array(size)], 'b.bin')])
+  s.waiting[0]!.finish()
+  await s.settle()
+  await s.files.flushed()
+  expect(s.disk.get('draft:a')!.map((k) => [k.name, Boolean(k.blob)])).toEqual([['up.bin', false], ['a.bin', true], ['b.bin', true]])
+})
+
+test('a full device keeps what it already has through a reload and an edit, and says what is new is not saved', async () => {
+  const s = setup({ room: async () => 20 })
+  s.files.add('draft:a', [png('keep.png', 20)])
+  await s.files.flushed()
+  const reopened = setup({ room: async () => 0, disk: s.disk })
+  await reopened.files.restore('draft:a')
+  const [kept] = reopened.files.list('draft:a')
+  reopened.files.change('draft:a', kept!.key, { description: 'edited' })
+  reopened.files.add('draft:a', [png('no-room.png', 1)])
+  await reopened.files.flushed()
+  expect(reopened.disk.get('draft:a')?.map(k => [k.name, k.description, k.blob?.size])).toEqual([['keep.png', 'edited', 20]])
+  expect(reopened.files.list('draft:a').map(f => !!f.unsaved)).toEqual([false, true])
 })

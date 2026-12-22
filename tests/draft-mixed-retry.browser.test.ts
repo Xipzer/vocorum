@@ -44,6 +44,8 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`a rejected neighbo
   }
   try {
     await p.addInitScript(t => localStorage.setItem('theme', t), theme)
+    // A browser that does not say how much room it has: a file past the fixed cap is not kept.
+    await p.addInitScript(() => Object.defineProperty(navigator.storage, 'estimate', { value: async () => ({}) }))
     await p.routeWebSocket('**/*', ws => ws.send(JSON.stringify({ t: 'HELLO', s: 1, d: {} })))
     await p.route('**/*', async r => {
       const req = r.request(), url = new URL(req.url()), key = url.pathname

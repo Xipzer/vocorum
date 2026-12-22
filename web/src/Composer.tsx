@@ -634,6 +634,11 @@ const draftFiles = createDraftFiles({
   },
   keep: { load: loadFiles, save: (draft, files, mine) => saveFiles(draft, files, undefined, mine) },
   gone: tellFilesGone,
+  // Half of what the browser still gives this site: a picked file survives a reload whatever its size.
+  room: async () => {
+    const e = await navigator.storage?.estimate?.()
+    return e?.quota ? Math.max(0, (e.quota - (e.usage ?? 0)) / 2) : undefined
+  },
   // A file on its way up would be lost by a restart for an update or a move to a new build.
   hold: () => hold('upload'),
   onLost: (_draft, name) => store.fail(`${name} could not be restored to your draft.`),
