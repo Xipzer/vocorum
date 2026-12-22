@@ -170,7 +170,7 @@ test.skipIf(!ready)('a run that fails again says so, with why', async () => {
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!ready)('Clear takes a one-off that failed off the list; one that is refused says why and stays', async () => {
+test.skipIf(!ready)('Clear takes a one-off that failed off the list; one that is not cleared says so and stays', async () => {
   const { p, asked } = await open()
   try {
     await broken(p, 'bench-h102').getByRole('button', { name: 'Clear' }).click()
@@ -185,7 +185,7 @@ test.skipIf(!ready)('Clear takes a one-off that failed off the list; one that is
   try {
     await broken(no.p, 'bench-h102').getByRole('button', { name: 'Clear' }).click()
     await no.p.locator('.sheet-layer').getByRole('menuitem', { name: 'Clear' }).click()
-    await no.p.getByText('systemd said no').waitFor()
+    await no.p.getByText('bench-h102 was not cleared.').waitFor()
     expect(await broken(no.p, 'bench-h102').count()).toBe(1)
   } finally { await no.p.context().close() }
 }, 60_000)

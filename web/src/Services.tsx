@@ -17,7 +17,7 @@ import { clock, clockSeconds, dateTime, plain } from './text.ts'
 import { whileSeen } from './while-seen.ts'
 import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { FormError, PanelError } from './ErrorNote.tsx'
-import { because, failureText } from './failure.ts'
+import { because } from './failure.ts'
 
 const SERVICE_LABEL: Record<Service['status'], string> = { running: 'Running', waiting: 'Waiting', stopped: 'Stopped', failed: 'Failed', restarting: 'Crash loop', starting: 'Starting' }
 const SERVICE_DOT: Record<Service['status'], string> = { running: 'ok', waiting: 'idle', stopped: 'idle', failed: 'failed', restarting: 'failed', starting: 'busy' }
@@ -105,6 +105,7 @@ function question(s: Service, verb: ServiceVerb, job: boolean): { title: string;
   return { title: `${label} ${name}?`, label, subtitle: [up, hub].filter(Boolean).join(' ') || 'On the hub’s machine.', icon: verb === 'stop' ? 'stop' : verb === 'start' ? 'play' : 'retry', red: verb === 'stop' }
 }
 type Doing = { verb: ServiceVerb; target: string }
+const NOT_DONE: Record<ServiceVerb, string> = { start: 'did not start', stop: 'did not stop', restart: 'did not restart', clear: 'was not cleared' }
 function doings(s: Service, all: readonly Service[], clears: boolean): Array<Doing & { label: string; name: string; icon: 'pause' | 'stop' | 'play' | 'retry' | 'clear'; disabled?: boolean }> {
   const make = (verb: ServiceVerb, target = s.unit) => {
     const q = question(s, verb, target !== s.unit)
@@ -288,7 +289,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const question = useQuestion(all, (s, d) => {
     if (d.verb !== 'clear') open(s.unit)
     setOutcome(null)
-    store.controlService(d.target, d.verb).then((did) => { if (did) setOutcome({ unit: s.unit, did }) }, (e: unknown) => store.fail(e))
+    store.controlService(d.target, d.verb).then((did) => { if (did) setOutcome({ unit: s.unit, did }) }, (e: unknown) => store.fail(because(`${short(d.target)} ${NOT_DONE[d.verb]}.`, e)))
   })
   const status = (s: Service) => (s.kind === 'timer' ? scheduled(s, services ?? []) : s.status)
   const list = useMemo(() => (services ?? []).filter((s) => !s.timer), [services])
@@ -482,7 +483,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
                 // A quick job can finish with the same status. Its request
                 // still belongs in History, even without another list event.
                 .then((did) => { onOutcome(did ?? null); if (!signal.aborted) setRefresh(n => n + 1) })
-                .catch((e: Error) => { if (!signal.aborted) setError(failureText(e, `It did not ${doing.verb}.`)) })
+                .catch((e: Error) => { if (!signal.aborted) setError(because(`It ${NOT_DONE[doing.verb]}.`, e)) })
                 .finally(() => { if (!signal.aborted) setBusy(false) })
             },
           },
