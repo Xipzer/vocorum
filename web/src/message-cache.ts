@@ -70,10 +70,14 @@ export function openMessages(who: string) {
       if (!pages.has(e.channelId)) pages.set(e.channelId, e.messages)
     }
     await done(tx)
+    // Of a page too old to keep, or let go just before the app was closed, the pictures are still there.
+    previewsChanged()
   })().catch(() => {})
   return ready
 }
 
+// Not before the pages are read: the pictures of those still to come would count as in none.
+const picturesChanged = () => void ready.then(previewsChanged)
 // The pictures in the pages kept: their small copies are kept with them (kept-previews.ts).
 const picturesIn = new WeakMap<Message[], string[]>()
 previewsOf(() => {
@@ -93,7 +97,7 @@ export function keepOnly(who: string, readable: (channelId: string) => boolean) 
     const gone = [...pages.keys()].filter((id) => !readable(id))
     if (!gone.length) return
     for (const id of gone) { pages.delete(id); due.delete(id) }
-    previewsChanged()
+    picturesChanged()
     const tx = (await database()).transaction(STORE, 'readwrite')
     for (const id of gone) tx.objectStore(STORE).delete(`${who}:${id}`)
     await done(tx)
@@ -184,7 +188,7 @@ function changeKept(channelId: string, current: () => boolean, update: (rows: Me
   if (!next) return
   if (due.has(channelId)) void write(channelId)
   pages.set(channelId, next)
-  previewsChanged()
+  picturesChanged()
   const valid = () => generation === target && owner === who && current()
   const edit = async () => {
     const db = await database()
@@ -234,7 +238,7 @@ export function removeKeptMessages(channelId: string, ids: readonly string[]) {
 }
 
 function savePage(channelId: string, page: Message[]) {
-  previewsChanged()
+  picturesChanged()
   const before = due.has(channelId) ? due.get(channelId)!.before : pages.get(channelId)
   pages.set(channelId, page)
   due.set(channelId, { before, messages: page })

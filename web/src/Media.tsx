@@ -36,7 +36,7 @@ import { FormError, PanelError } from './ErrorNote.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { useVideoCopy } from './video-copy.ts'
 import { previewSize } from '../../src/preview-widths.ts'
-import { attachmentId, hasPreview, keepPreview, readPreview } from './kept-previews.ts'
+import { attachmentId, hasPreview, keepPreview, previewsRead, readPreview } from './kept-previews.ts'
 import { mediaType, SOUND } from '../../src/media-type.ts'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 
@@ -850,10 +850,11 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
   useLayoutEffect(() => {
     const img = ref.current!, id = attachmentId(url)
     // The hub's address of what it shows, also when that is the device's own copy (kept-previews.ts).
-    let blob = '', wanted = ''
+    let blob = '', wanted = '', reading = '', tried = ''
     const letGo = () => { if (blob) URL.revokeObjectURL(blob); blob = '' }
     const keep = (src: string) => { if (id) keepPreview(id, ...copyOf(id, src, img.clientWidth)) }
-    const fromDevice = (src: string) => readPreview(id!).then((kept) => {
+    const fromDevice = (src: string) => (reading = src, readPreview(id!)).then((kept) => {
+      if (reading === src) reading = ''
       if (wanted !== src) return void (kept && URL.revokeObjectURL(kept))
       letGo()
       if (kept) blob = kept
@@ -861,18 +862,28 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
     })
     const draw = (src: string) => {
       wanted = src
+      tried = ''
       if (id && standsIn(id, src)) return void fromDevice(src)
       letGo()
       if (img.getAttribute('src') !== src) img.src = src
       img.addEventListener('load', () => { if (wanted === src) keep(src) }, { once: true })
     }
-    // The hub is back: its own in place of a copy that only stood in for it.
-    redraw.current = () => { if (blob && wanted && !standsIn(id!, wanted)) draw(wanted) }
+    // The hub is back: its own in place of a copy that only stood in for it. It is away, or what is kept is known only
+    // now: the copy in place of what will not come.
+    redraw.current = () => {
+      if (!id || !wanted || reading === wanted) return
+      const stands = standsIn(id, wanted)
+      if (blob ? !stands : stands && !(img.complete && img.naturalWidth)) draw(wanted)
+    }
+    // The hub's own would not load, or the copy: the other one, once.
     lost.current = () => {
-      if (!id || !wanted || blob || !hasPreview(id, 1)) return false
-      void fromDevice(wanted)
+      if (!id || !wanted || tried === wanted || !(blob || hasPreview(id, 1))) return false
+      tried = wanted
+      if (blob) { letGo(); img.src = wanted } else void fromDevice(wanted)
       return true
     }
+    let shown = true
+    void previewsRead().then(() => { if (shown) redraw.current() })
     // A picture this device has just sent shows from its file until the hub's copy is there, never grey.
     let asked = ''
     const show = (src: string) => {
@@ -894,7 +905,7 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
     if (intrinsic) {
       if (sentPicture(url)) show(previewUrl(url, width, 550))
       else draw(previewUrl(url, width, 550))
-      return () => { asked = wanted = ''; letGo() }
+      return () => { shown = false; asked = wanted = ''; letGo() }
     }
     const resize = new ResizeObserver(() => {
       const w = img.clientWidth
@@ -918,10 +929,11 @@ export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic, 
         letGo()
       }
     }, true)
-    return () => { asked = wanted = ''; resize.disconnect(); unwatch(); letGo() }
+    return () => { shown = false; asked = wanted = ''; resize.disconnect(); unwatch(); letGo() }
   }, [url, width, intrinsic])
-  const online = useStore((d) => d.online)
-  useEffect(() => { if (online) redraw.current() }, [online])
+  // A hub in reach has not told its state yet: what is shown is still the device's (standsIn).
+  const here = useStore((d) => d.online && d.keptAt === undefined)
+  useEffect(() => redraw.current(), [here])
   const failed = () => {
     // Its file cannot be read any more, or not drawn here: the hub's copy.
     const img = ref.current

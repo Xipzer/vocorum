@@ -72,6 +72,62 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${siz
   } finally { await p.context().close() }
 }, 90_000)
 
+const change = (p: Page, database: string, store: string, how: 'spoil' | 'clear') => p.evaluate(([database, store, how]) => new Promise<void>((done) => {
+  const open = indexedDB.open(database!)
+  open.onsuccess = () => {
+    const tx = open.result.transaction(store!, 'readwrite'), all = tx.objectStore(store!)
+    if (how === 'clear') all.clear()
+    else { const keys = all.getAllKeys(); keys.onsuccess = () => { for (const key of keys.result) all.put(new Uint8Array(500).buffer, key) } }
+    tx.oncomplete = () => { open.result.close(); done() }
+  }
+}), [database, store, how])
+const addresses = (p: Page) => p.locator('.app > .chat .media-open img').evaluateAll((all) => (all as HTMLImageElement[]).map((img) => img.currentSrc))
+
+test.skipIf(!behaviour)('a copy that stood in gives way to the hub\'s own once the hub is back', async () => {
+  const { th, ids } = await thread()
+  const p = await f.page('desktop')
+  try {
+    let away = false
+    await p.routeWebSocket('**/client/events', (client) => { if (!away) client.connectToServer(); else void client.close() })
+    await f.go(p, `#/c/${th.id}`)
+    await kept(p, ids)
+    await expect.poll(() => startKept(p), { timeout: 15_000 }).toBe(true)
+    away = true
+    await p.route(/\/(client|attachments)\//, (r) => away ? r.abort() : r.fallback())
+    await p.reload()
+    await expect.poll(async () => (await addresses(p)).map((url) => url.startsWith('blob:')), { timeout: 15_000 }).toEqual([true, true])
+    away = false
+    await p.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect.poll(async () => (await addresses(p))[1], { timeout: 30_000 }).toMatch(/^http.*small\.png/)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('a copy that will not draw gives way to the hub\'s own', async () => {
+  const { th, ids } = await thread()
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await kept(p, ids)
+    await change(p, 'vocorum-previews', 'bytes', 'spoil')
+    await p.reload()
+    await expect.poll(() => drawn(p), { timeout: 15_000 }).toEqual([true, true])
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a copy whose message went as the app was closed goes at its next start', async () => {
+  const { th, ids } = await thread()
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await kept(p, ids)
+    await f.go(p, '#/settings')
+    await p.waitForTimeout(2_500)
+    await change(p, 'vocorum-messages', 'pages', 'clear')
+    await p.reload()
+    await kept(p, [])
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a copy goes with its message, and with its chat', async () => {
   const { th, large, ids } = await thread()
   const p = await f.page('desktop')

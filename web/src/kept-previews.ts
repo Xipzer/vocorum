@@ -60,6 +60,9 @@ export function openPreviews(who: string) {
   }).catch(() => {})
 }
 
+/** Once it is known what is kept. */
+export const previewsRead = () => ready
+
 export const attachmentId = (url: string) => /^\/attachments\/(\d+)(?:[/?]|$)/.exec(url)?.[1]
 /** Whether there is a copy of this picture at least this wide. */
 export const hasPreview = (id: string, width: number) => (rows.get(id)?.width ?? 0) >= width
@@ -76,7 +79,7 @@ export async function readPreview(id: string): Promise<string | null> {
     // Once a day is enough to know which was seen longest ago.
     if (Date.now() - row.seenAt > 86_400_000) {
       row.seenAt = Date.now()
-      void change((r) => void r.put(row)).catch(() => {})
+      void change((r) => { if (mine === generation && rows.get(id) === row) r.put(row) }).catch(() => {})
     }
     return URL.createObjectURL(new Blob([bytes], { type: row.type }))
   } catch { return null }
@@ -102,7 +105,7 @@ async function next() {
       waiting.delete(id)
       const who = owner, mine = generation
       if (!who || full) return
-      const current = () => mine === generation && named().has(id)
+      const current = () => mine === generation && !full && named().has(id)
       if (!current() || hasPreview(id, width)) continue
       try {
         const answer = await fetch(src, { credentials: 'same-origin' })
@@ -112,7 +115,7 @@ async function next() {
         if (!current() || !bytes.byteLength || bytes.byteLength > MAX_ONE || !(await roomFor(bytes.byteLength)) || !current()) continue
         const row: Row = { owner: who, id, width, type, size: bytes.byteLength, seenAt: Date.now() }
         await change((r, b) => { if (current()) { r.put(row); b.put(bytes, [who, id]) } })
-        if (mine === generation) rows.set(id, row)
+        if (mine === generation && !full) rows.set(id, row)
         await bound()
       } catch { /* not this time */ }
     }
@@ -138,6 +141,8 @@ async function bound() {
 async function makeRoom() {
   full = true
   waiting.clear()
+  // Short of space as the app starts: what is kept is not known yet.
+  await ready
   if (!rows.size) return
   rows.clear()
   // The whole store: deleting rows is a write too, which a full device can refuse.
@@ -150,11 +155,14 @@ let timer: ReturnType<typeof setTimeout> | undefined
 export function previewsChanged() {
   timer ??= setTimeout(() => {
     timer = undefined
-    const who = owner
-    if (!who || !rows.size) return
-    const still = named()
-    void remove(who, [...rows.keys()].filter((id) => !still.has(id)))
+    void ready.then(sweep)
   }, NAMES_AFTER_MS)
+}
+function sweep() {
+  const who = owner
+  if (!who || !rows.size) return
+  const still = named()
+  void remove(who, [...rows.keys()].filter((id) => !still.has(id)))
 }
 
 /** Signed out, or no longer allowed in. */
