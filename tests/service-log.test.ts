@@ -32,12 +32,14 @@ test('colours, bytes and several lines in one entry come out as plain lines; wha
 test('no key, token or password is in what is shown, however the program printed it', () => {
   const VALUE = 'Zq7Zq7Zq7Zq7Zq7Zq7Zq7Zq7'
   for (const line of [`API_KEY=${VALUE}`, `{"apiKey":"${VALUE}"}`, `Authorization: Bearer ${VALUE}`, `postgres://shop:${VALUE}@db/shop`, `key sk-ant-api03-${VALUE}`,
-    `Started node server.js --token ${VALUE} --port 80.`, `run --api-key "${VALUE} ${VALUE}"`, `--db-password '${VALUE}'`, `x -token ${VALUE}`]) {
+    `Started node server.js --token ${VALUE} --port 80.`, `run --api-key "${VALUE} ${VALUE}"`, `--db-password '${VALUE}'`, `x -token ${VALUE}`,
+    `sent {\\"apiKey\\":\\"${VALUE}\\"}`, `{"msg":"{\\"x-auth-token\\": \\"${VALUE}\\"}"}`, `spawn [ '--token', '${VALUE}' ]`, `["--db-password","${VALUE}"]`, `Cookie: theme=dark; session=${VALUE}`, `"set-cookie": "sid=${VALUE}; Path=/"`]) {
     const [shown] = texts(row(line))
     expect(shown, line).not.toContain(VALUE)
     expect(shown, line).toContain('[redacted]')
   }
   expect(texts(row('Started node server.js --token --port 80.'))).toEqual(['Started node server.js --token --port 80.'])
+  for (const line of ['sent {\\"name\\":\\"Sam\\",\\"sort_key\\":\\"at\\"}', "spawn [ '--port', '80' ]", 'cookie: none', 'no cookie was set']) expect(texts(row(line))).toEqual([line])
   // A value cut by what is shown of a long line.
   expect(texts(row(`${'x '.repeat(990)}API_KEY=${VALUE}`))[0]).not.toContain('Zq7')
   // A key block is an entry for each line, and the log may begin inside one.
