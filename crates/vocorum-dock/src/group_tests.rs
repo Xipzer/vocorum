@@ -538,7 +538,7 @@ fn the_store_comes_back_after_a_restart_and_holds_no_plain_text() {
         assert!(!bytes.windows(15).any(|w| w == b"SQLite format 3"));
     }
     assert!(matches!(crate::store::DockProvider::open(Some(&dir.join("dock-store.db")), &[8u8; 32]), Err(crate::store::StoreError::WrongKey)));
-    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -569,7 +569,9 @@ fn a_change_pending_at_a_crash_is_merged_after_the_restart_if_the_hub_took_it() 
     assert!(matches!(b1.receive(&frame(&commit).unwrap(), None), Event::Commit { .. }));
     let m = g.send(&me, "m1", "in the new epoch").unwrap();
     assert_eq!(text(b1.receive(&m, None)).0, "in the new epoch");
-    std::fs::remove_dir_all(&dir).ok();
+    // Closed first: Windows does not delete a file that is still open.
+    drop((g, me));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
