@@ -2695,6 +2695,8 @@ test.skipIf(!ready)('scheduled messages: schedule from the + menu, the channel s
   const dialog = p.getByRole('dialog', { name: 'Schedule message' })
   await dialog.waitFor()
   await dialog.getByLabel('Repeat').selectOption('weekdays')
+  // A repeat goes with his time zone and keeps its hour (cronFor): nothing here says otherwise.
+  expect(await dialog.innerText()).not.toMatch(/UTC|clocks/)
   await dialog.getByRole('button', { name: 'Schedule' }).click()
   await p.getByText(/^Scheduled: Weekdays at /).waitFor()
   await expect(box.inputValue()).resolves.toBe('')
