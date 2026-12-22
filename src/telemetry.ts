@@ -68,12 +68,17 @@ export const RELEASE_STATES = new Set(['closed', 'back', 'half', 'full', 'cut'])
 // Nothing else is kept of it.
 export const LANDING = ['jump-landing'] as const
 export const LANDING_STATES = new Set(['end', 'his'])
-export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE, ...LANDING] as const
+// The line "Studio is working · 2m 14s" went or began again while its run went on (web/src/run-line.ts
+// LINE_FAULTS): what it did (s), for how long or by how much (ms), and the seconds it had said (c).
+export const LINE = ['run-line'] as const
+export const LINE_STATES = new Set(['back', 'again', 'next'])
+export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE, ...LANDING, ...LINE] as const
 export type Kind = (typeof KINDS)[number]
 const GESTURE_KINDS = new Set<string>(GESTURES)
 const NATIVE_KINDS = new Set<string>(NATIVE)
 const RELEASE_KINDS = new Set<string>(RELEASE)
 const LANDING_KINDS = new Set<string>(LANDING)
+const LINE_KINDS = new Set<string>(LINE)
 // What a batch may be flagged as: "wrong", the gestures of the seconds before he marked that something felt wrong.
 export const FELT = new Set(['wrong'])
 
@@ -181,14 +186,14 @@ export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages
   const t = num(e['t'], 1.6e12, 1e13), m = num(e['m'], 0, 1e11)
   if (!k || t === undefined || m === undefined) return null
   const out: TelemetryEvent = { k, t, m }
-  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k), landing = LANDING_KINDS.has(k)
-  // A layer event names the layers that are open, one part each, joined by spaces. A gesture, a move, a sheet let go of or a jump's landing names nothing.
-  const v = cleanView(e['v'], pages), n = gesture || native || release || landing ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
+  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k), landing = LANDING_KINDS.has(k), line = LINE_KINDS.has(k)
+  // A layer event names the layers that are open, one part each, joined by spaces. A gesture, a move, a sheet let go of, a jump's landing or the working line names nothing.
+  const v = cleanView(e['v'], pages), n = gesture || native || release || landing || line ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
   if (v) out.v = v
   if (n) out.n = n
   // A state word of the kind's own vocabulary: what a sheet did is not a word of the other events, nor theirs of it.
-  if (!gesture && !native && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : STATES).has(e['s'])) out.s = e['s']
-  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : native ? NATIVE_FIELDS : gesture ? GESTURE_FIELDS : EVENT_FIELDS
+  if (!gesture && !native && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : STATES).has(e['s'])) out.s = e['s']
+  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : native ? NATIVE_FIELDS : gesture || line ? GESTURE_FIELDS : EVENT_FIELDS
   for (const [field, min, max] of FIELDS) {
     if (!fields.has(field)) continue
     const value = num(e[field], min, max)

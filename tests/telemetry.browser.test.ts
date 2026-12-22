@@ -159,6 +159,37 @@ test.skipIf(!ready)('the page says what it holds: rows, pictures by decoded and 
   }
 }, 60_000)
 
+test.skipIf(!ready)('the line that says who works tells when it went and came again in one run, and nothing before that', async () => {
+  await hub.telemetry.set(true)
+  await hub.telemetry.erase()
+  const p = await open('desktop', scene.busy)
+  try {
+    await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === 'on'))
+    const line = p.locator('.footer .working-for')
+    await scene.say('-# ┣ read src/config.ts')
+    await line.waitFor()
+    // A run with no clock is known by its steps, each for 18 s (working.ts STEP_FRESH_MS): the next one comes later.
+    await line.waitFor({ state: 'detached', timeout: 25_000 })
+    await sendNow(p)
+    await waitFor(() => events().some((e) => e.k === 'view'))
+    expect(events().filter((e) => e.k === 'run-line')).toEqual([])
+    await p.waitForTimeout(1500)
+    await scene.say('-# ┣ read src/plugins.ts')
+    await line.waitFor()
+    await p.waitForTimeout(100)
+    await sendNow(p)
+    await waitFor(() => events().some((e) => e.k === 'run-line'))
+  } finally {
+    await p.context().close()
+  }
+  const [fault, ...more] = events().filter((e) => e.k === 'run-line')
+  expect(more).toEqual([])
+  expect(fault).toMatchObject({ s: 'back', v: 'thread' })
+  expect(fault!.ms).toBeGreaterThanOrEqual(1400)
+  expect(fault!.c).toBeGreaterThanOrEqual(10)
+  expect(raw()).not.toContain(scene.busy)
+}, 90_000)
+
 test.skipIf(!ready)('erased on the hub, an open page drops what it had waiting and goes on recording', async () => {
   await hub.telemetry.set(true)
   const p = await open('desktop', scene.plain)

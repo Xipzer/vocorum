@@ -66,6 +66,8 @@ export async function composerScene(webDir: string, { open = false } = {}) {
     hub,
     plain: project.id,
     busy: busy.id,
+    /** The agent posts in its thread. */
+    say: (words: string) => busy.send(words),
     async stop() {
       await bot.destroy()
       await hub.stop()

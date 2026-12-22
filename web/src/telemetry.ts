@@ -14,6 +14,7 @@
 
 import { appReady } from './native.ts'
 import { displayTouches } from './show-touches.ts'
+import { onLineFault } from './run-line.ts'
 import { feltSince, onFeel, type FeltRecord, type GestureKind, type LandingRecord, type NativeKind, type ReleaseKind } from './perf.ts'
 
 // Each gesture perf.ts times (GESTURE_KINDS) is an event of its own kind: `ms` from the touch to the
@@ -22,7 +23,7 @@ import { feltSince, onFeel, type FeltRecord, type GestureKind, type LandingRecor
 // A sheet let go of (RELEASE_KINDS) keeps what the page decided on: `s` what the sheet did, `dy` how
 // far it had come, `sp` the last move's speed (px/ms), `gap` the ms from that move to the end of the
 // touch, `moves` the moves it saw.
-export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind']
+export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind']
 export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number }
 
 /** What the namer reads of an element: nothing that holds content. */
@@ -293,6 +294,9 @@ export class Recorder {
 
     // How each of his gestures felt (perf.ts), as it is done.
     this.off.push(onFeel((r) => { if (r.m > this.erasedThrough) this.add(felt(r)) }))
+
+    // The line that says who works went, or began again, in the middle of a run (run-line.ts).
+    this.off.push(onLineFault((fault) => this.add({ k: 'run-line', ...fault })))
 
     // Key presses as a count per burst, with the field they went to. Never which keys.
     let keys = 0, keysEnd = 0, keysIn: string | undefined

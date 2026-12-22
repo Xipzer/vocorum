@@ -22,6 +22,7 @@ import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Sticker
 import { jobMessage } from './JobCard.tsx'
 import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
+import { RunLine } from './run-line.ts'
 import { useWork, type Work } from './working.ts'
 import { AddedState, QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, useThreadQueue } from './queue.ts'
@@ -2071,12 +2072,16 @@ function Thinking({ name, since }: { name: string; since: string }) {
 // How long the run has gone, from its own start (working.ts), never from its last message or
 // typing. It sits on the line above the message box, which keeps its place: nothing joins or
 // leaves the end of the chat while the agent runs.
-function WorkingFor({ work }: { work: Work }) {
+function WorkingFor({ work, line }: { work: Work; line: RunLine }) {
   const [, tick] = useState(0)
+  const now = useRef(work)
+  now.current = work
   useEffect(() => {
-    const id = window.setInterval(() => tick((n) => n + 1), 1000)
-    return () => window.clearInterval(id)
-  }, [])
+    const say = () => line.says(now.current.began(), now.current.elapsed())
+    say()
+    const id = window.setInterval(() => { tick((n) => n + 1); say() }, 1000)
+    return () => { window.clearInterval(id); line.goes() }
+  }, [line])
   const s = Math.floor(work.elapsed() / 1000)
   return <span className="working-for"> · {s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`}</span>
 }
@@ -2147,6 +2152,7 @@ function JobHistory({ channelId, follow }: { channelId: string; follow: Followin
 // its panel.
 function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; scheduled: number; onJump?: (messageId: string) => void }) {
   const work = useWork(channelId)
+  const watch = useMemo(() => new RunLine(), [channelId])
   const offered = useDeliveryOffered(channelId)
   // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
   const jobs = useJobs(channelId)
@@ -2159,7 +2165,7 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
     <>
       {work.busy ? <WorkingDots /> : <span className="busy-dot" />}
       <span className="num" ref={words}>
-        {work.busy && <><strong>{together(work.names)}</strong> {are(work.names)} working<WorkingFor work={work} /></>}
+        {work.busy && <><strong>{together(work.names)}</strong> {are(work.names)} working<WorkingFor work={work} line={watch} /></>}
         {work.busy && work.typing.length > 0 && ' · '}
         {work.typing.length > 0 && typing}
       </span>

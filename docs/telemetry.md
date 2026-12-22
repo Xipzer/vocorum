@@ -59,6 +59,11 @@ and is never sent anywhere else.
   with `dy`, the px the list still is from its end, and `s`: `end` when the list is kept there, `his` when he
   has moved it himself since. It is kept and sent as the gestures are; the hub keeps that word and that number,
   bounded, and nothing else of it. `end` with more than a few px is a press that did not do what it says.
+- **The line that says who works:** "Studio is working · 2m 14s" should stand from a run's start to its end. When it goes
+  and comes back within one run, or its time falls, the page records one event `run-line` (`web/src/run-line.ts`): `s`
+  (`back` it was away, `again` its time fell within the run, `next` it went straight into another run whose time began
+  anew), `ms` for how long it was away or by how much it fell, and `c`, the seconds it had said. Never which thread or
+  agent. Nothing is recorded while the line does as it should.
 - **Felt wrong:** the app calls `feltWrong()` (`web/src/telemetry.ts`; window event `vocorum:felt-wrong`,
   sent when he shakes his phone) and the gestures of the last 10 s go at once as one batch flagged
   `felt: "wrong"`. Settings, Privacy, Felt wrong lists the latest marks.

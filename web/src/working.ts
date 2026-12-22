@@ -68,6 +68,8 @@ export type Work = {
   typing: string[]
   /** How long the run has gone, in ms, now (call again to read it later). */
   elapsed: () => number
+  /** When the run began, by the hub, as it says it now; null while it does not. */
+  began: () => number | null
 }
 
 export function useWork(channelId: string, row = false): Work {
@@ -107,6 +109,7 @@ export function useWork(channelId: string, row = false): Work {
     // An explicit agent stop can outlive its last typing pulse: that retired pulse is never a typing line.
     names: busy ? (bots.length ? bots.map(t => t.name) : [agent ?? 'The agent']) : [],
     typing: typers.filter(t => !t.bot).map(t => t.name),
+    began: () => store.data.sessions[channelId]?.runStartedAt ?? null,
     // The hub's clock where it has been sampled (run-clock.ts), else the run's start by this device's
     // clock, else when this device first saw it.
     elapsed: () => {
