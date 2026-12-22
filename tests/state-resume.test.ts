@@ -28,7 +28,7 @@ test('one edited thread among 500 transfers one row; insertion, moves and remova
   const hub = new StateCheckpoints()
   const ids = { me: { id: 'me' }, bot: { id: 'bot' }, device: { id: 'phone', name: 'Phone' } }
   const threads = Array.from({ length: 500 }, (_, i) => ({ id: String(i), type: 11, name: `Thread ${i}`, parent_id: 'one', permissions: '1024' }))
-  const fetch = (since: string): Snapshot => JSON.parse(JSON.stringify(hub.reply({ ...ids, threads }, 'me', 'phone', since)))
+  const fetch = (since: string): Snapshot => JSON.parse(hub.reply({ ...ids, threads }, {}, 'me', 'phone', since))
   const first = fetch('v2')
   const full = JSON.stringify(first).length
   const old = fetch('v1')

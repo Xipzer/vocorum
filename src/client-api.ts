@@ -34,6 +34,7 @@ import type { Hub } from './hub.ts'
 import { BOOKMARKS_MAX, sha256, type DeviceRow, type NotificationSetting } from './store.ts'
 import { DEFAULT_LEVEL } from './notifications.ts'
 import { readable, P, THREAD_TYPES } from './access.ts'
+import { SharedReads } from './shared-reads.ts'
 import { StateCheckpoints } from './state-checkpoints.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
@@ -71,6 +72,7 @@ export type ClientReaction = { emoji: string; count: number; me: boolean }
 export type ClientMessage = APIMessage & { reactions_summary?: ClientReaction[]; board_carrier?: true }
 
 type Body = Record<string, unknown>
+type View = Awaited<ReturnType<Hub['access']['view']>>
 export type Viewer = { userId: string; device: DeviceRow }
 const str = (value: unknown, name: string): string => {
   if (typeof value !== 'string' || value.length === 0) throw new HttpError(400, `${name} is required`)
@@ -137,7 +139,8 @@ function requireMessageDelete(userId: string, authorId: string, permissions: big
 }
 
 export class ClientApi {
-  private readonly checkpoints = new StateCheckpoints()
+  private readonly checkpoints: StateCheckpoints
+  private readonly states = new SharedReads<{ view: View } & Awaited<ReturnType<ClientApi['readState']>>>()
   private setupHealth: SetupHealth | null = null
   get health() {
     return (this.setupHealth ??= new SetupHealth(this.hub.options.paths, () => this.hub.discordServers.inventory(), {
@@ -166,7 +169,9 @@ export class ClientApi {
     private readonly hub: Hub,
     // The built app. A version that changes the app alone moves it (updates.ts serveApp).
     public webDir: string,
-  ) {}
+  ) {
+    this.checkpoints = new StateCheckpoints((json) => hub.relativize(json))
+  }
 
   private get prisma() {
     return this.hub.twin.prisma
@@ -211,9 +216,8 @@ export class ClientApi {
     let params: Record<string, string> | null
     if (method === 'GET' && pathname === '/client/state') {
       const since = req.headers['x-vocorum-state']
-      const state = await this.state(v, this.hub.atThisComputer(req))
-      return send(200, typeof since === 'string' && /^v[12](?:-|$)/.test(since)
-        ? this.checkpoints.reply(state, v.userId, v.device.id, since) : state)
+      const { state, own } = await this.sharedState(v, this.hub.atThisComputer(req), () => this.hub.auth.requireDevice(req))
+      return endJson(res, 200, this.checkpoints.reply(state, own, v.userId, v.device.id, typeof since === 'string' && /^v[12](?:-|$)/.test(since) ? since : undefined))
     }
     if (method === 'GET' && pathname === '/client/threads/touched') return send(200, await this.threadsTouched(v))
     if (method === 'GET' && (params = match('/client/threads/:id/panels', pathname))) {
@@ -830,18 +834,35 @@ export class ClientApi {
 
   // --- reads
 
-  async state(v: Viewer, here = false) {
-    // The reads below cross several stores. A permission change in between
-    // invalidates the whole result, including history and per-chat settings.
+  // One person's devices that ask together share one build of what they all get. What belongs to the
+  // device is put on for each of them, and each is checked for itself last, with nothing awaited
+  // between the check and its answer: signed in still, and no access changed since the build.
+  private async sharedState(v: Viewer, here: boolean, signedIn: () => Promise<DeviceRow>) {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const view = await this.hub.access.view(v.userId)
-      const state = await this.readState(v, view, here)
-      if (this.hub.access.isCurrent(view)) return state
+      const { view, state, computers } = await this.states.read(v.userId, async () => {
+        const view = await this.hub.access.view(v.userId)
+        return { view, ...(await this.readState(v.userId, view)) }
+      })
+      const push_subscribed = await this.pushSubscribed(v)
+      // The hub's own computer, where it has no agent yet (GET /client/setup/machine): the app draws the line
+      // under a message right the first time. To the owner alone, and it says whether he asks from that computer.
+      const local_machine = (computers.agent === 'none' || computers.agent === 'setup') && setsUpHere() && this.hub.access.isHubOwner(v.userId)
+        ? await localMachineAtOnce(this.hub.options.paths, here, computers, await this.hub.homeGeneral()) : undefined
+      const device = await signedIn()
+      if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId) throw new HttpError(401, 'Not signed in')
+      if (this.hub.access.isCurrent(view)) return { state, own: { device: { id: device.id, name: device.name }, notifications: { ...state.notifications, push_subscribed }, ...(local_machine && { local_machine }) } }
     }
     throw new HttpError(503, 'Channel access is changing. Try again.')
   }
 
-  private async readState(v: Viewer, view: Awaited<ReturnType<Hub['access']['view']>>, here: boolean) {
+  /** The whole state as one object, for a caller inside the hub. */
+  async state(v: Viewer, here = false) {
+    const { state, own } = await this.sharedState(v, here, async () => v.device)
+    return { ...state, ...own }
+  }
+
+  // Shared between a person's devices, so it knows the person alone, and nobody may write to it.
+  private async readState(userId: string, view: View) {
     const { config } = this.hub.options
     const guilds = this.hub.guilds.filter((g) => view.guilds.has(g.id))
     // Before the first count is read (thread-counts.ts).
@@ -853,7 +874,7 @@ export class ClientApi {
       .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1))
     const overwrites = await this.hub.store.overwrites()
     const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } } })
-    const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set([...members.map((m) => m.userId), v.userId, config.botUserId])] } } })
+    const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set([...members.map((m) => m.userId), userId, config.botUserId])] } } })
     const activeMachines = new Set((await this.hub.store.listBots()).filter((b) => !b.revokedAt).map((b) => b.machine))
     // Each machine's guilds, as syncBots puts its bot in them.
     const agentGuilds = new Set((await Promise.all([...activeMachines].map((machine) => this.hub.guildsOf(machine)))).flat())
@@ -883,35 +904,29 @@ export class ClientApi {
       }
       this.tips.keepOnly(new Set(everyChannel.flatMap((c) => c.lastMessageId ?? [])))
     }
-    const read = await this.hub.store.readState(v.userId)
+    const read = await this.hub.store.readState(userId)
     const links = this.hub.sessions.links.counts()
     const withPerms = (c: (typeof channels)[number]) => ({ ...channelToAPI(c), permission_overwrites: overwrites.get(c.id) ?? [], permissions: String(view.channels.get(c.id) ?? 0n) })
     const machines = await this.hub.sessions.machines()
     const computers = await this.hub.sessions.computers(machines)
     const categoryMachines = new Set(channels.filter((c) => c.type === ChannelType.GuildCategory).map((c) => this.hub.sessions.machineOf(c.name ?? '', c.guildId)?.toLowerCase()))
-    return {
-      device: { id: v.device.id, name: v.device.name },
-      history: this.hub.events.history((id) => ((view.listed.get(id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n, v.userId),
-      me: { id: v.userId },
+    const state = {
+      history: this.hub.events.history((id) => ((view.listed.get(id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n, userId),
+      me: { id: userId },
       // True for the person who runs the hub: services, bots and guild registration.
-      hub_owner: this.hub.access.isHubOwner(v.userId),
+      hub_owner: this.hub.access.isHubOwner(userId),
       // Whether anything answers here, for the first steps and the line under a message (computers.ts).
       agent: computers.agent,
-      // The hub's own computer, where it has no agent yet (GET /client/setup/machine): the app draws the line
-      // under a message right the first time. To the owner alone.
-      ...((computers.agent === 'none' || computers.agent === 'setup') && setsUpHere() && this.hub.access.isHubOwner(v.userId) && {
-        local_machine: await localMachineAtOnce(this.hub.options.paths, here, computers, await this.hub.homeGeneral()),
-      }),
-      inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
+      inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, 'suppress-embeds', 'threads-touched', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
+      features: [FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, 'suppress-embeds', 'threads-touched', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
-      ...(this.hub.access.isHubOwner(v.userId) && { telemetry: this.hub.telemetry.enabled, telemetry_gen: this.hub.telemetry.generation }),
+      ...(this.hub.access.isHubOwner(userId) && { telemetry: this.hub.telemetry.enabled, telemetry_gen: this.hub.telemetry.generation }),
       // The private Admin server (owner and admin agent only), so the app can mark it apart.
-      ...(this.hub.access.isHubOwner(v.userId) && this.hub.options.config.adminGuildId && { admin_guild_id: this.hub.options.config.adminGuildId }),
+      ...(this.hub.access.isHubOwner(userId) && this.hub.options.config.adminGuildId && { admin_guild_id: this.hub.options.config.adminGuildId }),
       bot: { id: config.botUserId },
       input_guild_id: config.guildId,
       // The guilds this person is in, primary first. Channels and threads carry guild_id.
@@ -933,53 +948,54 @@ export class ClientApi {
       guildCommands,
       // Keep a configured machine's assignment through disconnects. Availability
       // comes separately from the live fleet; a channel name is never a route.
-      general_agent: general && this.hub.access.isHubOwner(v.userId)
+      general_agent: general && this.hub.access.isHubOwner(userId)
         && channels.some(c => c.id === general.channelId && c.guildId === config.guildId && c.type === ChannelType.GuildText)
         && activeMachines.has(general.machine) && ![ADMIN_MACHINE, TALK_MACHINE].includes(general.machine.toLowerCase())
         && machines.some(m => m.name === general.machine) && await this.hub.machineInGuild(general.machine, config.guildId)
         ? { channel_id: general.channelId, machine: general.machine } : null,
       read: Object.fromEntries(Object.entries(read).filter(([id]) => visible.has(id))),
-      mentions: await this.hub.search.mentionCounts(v.userId, read, visible),
+      mentions: await this.hub.search.mentionCounts(userId, read, visible),
       // Absent for the seconds after a start in which they are not known yet: SESSION_LINKS follows.
       ...(links && { links: Object.fromEntries(Object.entries(links).filter(([id]) => visible.has(id))) }),
       sessionThreads: Object.fromEntries(Object.entries(await this.hub.sessions.links.sessionThreads()).filter(([, thread]) => visible.has(thread))),
-      favourites: (await this.hub.store.favourites(v.userId)).filter((id) => visible.has(id)),
-      closed_dms: Object.fromEntries(Object.entries(await this.hub.store.closedDms(v.userId)).filter(([id]) => visible.has(id))),
+      favourites: (await this.hub.store.favourites(userId)).filter((id) => visible.has(id)),
+      closed_dms: Object.fromEntries(Object.entries(await this.hub.store.closedDms(userId)).filter(([id]) => visible.has(id))),
       // Threads this person left (hidden from their sidebar until they join again).
-      left_threads: (await this.hub.store.leftThreads(v.userId)).filter((id) => visible.has(id)),
-      presence: await this.hub.presence.snapshotFor(v.userId),
+      left_threads: (await this.hub.store.leftThreads(userId)).filter((id) => visible.has(id)),
+      presence: await this.hub.presence.snapshotFor(userId),
       // Who is in which voice channel (people and bots), where the viewer can see it.
-      voice_states: await this.hub.voice.statesFor(v.userId),
+      voice_states: await this.hub.voice.statesFor(userId),
       // The Talk bot's user while one is live: a thread can be talked to aloud (voice.ts talk rooms).
       talk: this.hub.voice.talkBot,
-      notifications: await this.notificationState(v),
-      output: Object.fromEntries(Object.entries(await this.hub.store.outputViews(v.userId)).filter(([id]) => visible.has(id))),
-      machines: machines.map((m) => m.name).filter((name) => this.hub.access.isHubOwner(v.userId) || categoryMachines.has(name.toLowerCase())),
-      privacy: await this.hub.settings.privacy(v.userId),
+      notifications: await this.sharedNotifications(userId),
+      output: Object.fromEntries(Object.entries(await this.hub.store.outputViews(userId)).filter(([id]) => visible.has(id))),
+      machines: machines.map((m) => m.name).filter((name) => this.hub.access.isHubOwner(userId) || categoryMachines.has(name.toLowerCase())),
+      privacy: await this.hub.settings.privacy(userId),
       // The status this person chose and their custom status (Discord's user settings).
-      user_status: this.hub.presence.settingsOf(v.userId),
+      user_status: this.hub.presence.settingsOf(userId),
       // Per machine: hashes of its bot avatar and Discord server icon; images at
       // /client/machine-icons/:machine/avatar|guild_icon?v=<hash>.
-      machine_icons: await this.machineIconsFor(v),
+      machine_icons: await this.machineIconsFor(userId),
       // Each machine's own Discord bot (its Kimaki on Discord): messages by that user are the machine's.
-      machine_bots: await this.machineBotsFor(v),
+      machine_bots: await this.machineBotsFor(userId),
       // Direct messages the viewer is in (Discord's private_channels).
-      private_channels: await Promise.all(this.hub.dms.of(v.userId).map((dm) => this.hub.dms.toAPI(dm, v.userId))),
+      private_channels: await Promise.all(this.hub.dms.of(userId).map((dm) => this.hub.dms.toAPI(dm, userId))),
       // Discord user ids that are a hub user here (the owner's Discord account): resolve <@id> through it.
       user_aliases: this.hub.mirror.aliases(),
       // Where Workspace pages and the kit are served: a version's page_url and /kit/ are paths on it.
       // An empty string is this hub's own origin; frame a page from here, never from a guess.
       workspace_origin: this.hub.workspace.origin,
     }
+    return { computers, state }
   }
 
-  private async machineBotsFor(v: Viewer) {
-    const visible = await this.hub.visibleMachines(v.userId)
+  private async machineBotsFor(userId: string) {
+    const visible = await this.hub.visibleMachines(userId)
     return Object.fromEntries(Object.entries(await this.hub.mirror.machineBots()).filter(([machine]) => visible.has(machine.toLowerCase())))
   }
 
-  private async machineIconsFor(v: Viewer) {
-    const visible = await this.hub.visibleMachines(v.userId)
+  private async machineIconsFor(userId: string) {
+    const visible = await this.hub.visibleMachines(userId)
     return Object.fromEntries(Object.entries(await this.hub.machineIcons.list()).filter(([machine]) => visible.has(machine.toLowerCase())))
   }
 
@@ -996,15 +1012,22 @@ export class ClientApi {
   }
 
   async notificationState(v: Viewer) {
-    const { guilds, listed } = await this.hub.access.view(v.userId)
+    return { ...await this.sharedNotifications(v.userId), push_subscribed: await this.pushSubscribed(v) }
+  }
+
+  private async pushSubscribed(v: Viewer) {
+    return (await this.hub.store.pushSubscriptions()).some((s) => s.deviceId === v.device.id)
+  }
+
+  private async sharedNotifications(userId: string) {
+    const { guilds, listed } = await this.hub.access.view(userId)
     return {
       // A chat deleted before its setting went with it still has a row: it is nobody's to reset.
-      settings: Object.fromEntries(Object.entries(await this.hub.store.notificationSettings(v.userId)).filter(([id]) => guilds.has(id) || listed.has(id))),
+      settings: Object.fromEntries(Object.entries(await this.hub.store.notificationSettings(userId)).filter(([id]) => guilds.has(id) || listed.has(id))),
       default_level: DEFAULT_LEVEL,
       vapid_public_key: this.hub.notifications.keys.publicKey,
-      push_subscribed: (await this.hub.store.pushSubscriptions()).some((s) => s.deviceId === v.device.id),
       // Guilds where muted channels leave the sidebar (Discord's hide_muted_channels).
-      hide_muted: (await this.hub.store.hideMutedGuilds(v.userId)).filter((id) => guilds.has(id)),
+      hide_muted: (await this.hub.store.hideMutedGuilds(userId)).filter((id) => guilds.has(id)),
     }
   }
 
