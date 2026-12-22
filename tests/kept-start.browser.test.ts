@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { pairedDevice } from './helpers.ts'
 
 let f: Fold
 const shots = process.env['HUB_SCREENSHOTS']
@@ -38,6 +39,8 @@ const putAway = (p: Page) => p.evaluate(() => {
 const note = (p: Page) => p.locator('.offline-notice')
 const card = (p: Page) => p.getByRole('heading', { name: "Can't reach the hub" })
 const chat = (p: Page) => p.getByText('The reducer skipped turns with')
+/** Written from another device of his. */
+const say = (content: string, channel = f.demo.thread.id) => pairedDevice(f.hub, 'other').then((d) => d.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { content } })) as Promise<{ id: string }>
 
 /** A page that was open on the thread with the hub there, and then lost it. */
 async function kept(size: 'desktop' | 'phone' = 'desktop') {
@@ -158,6 +161,36 @@ test.skipIf(!behaviour)('another person, one from over two weeks ago, or half of
   expect(await chat(p).count()).toBe(0)
   await p.context().close()
 }, 60_000)
+
+// An alert is most often pressed on a phone whose private network is still waking: the app starts on what it
+// kept while the hub is on its way.
+test.skipIf(!behaviour)('an alert pressed on a cold start with a hub that comes late lands on its message', async () => {
+  const { p, lose, back } = await kept('phone')
+  await p.goto('about:blank'); await lose()
+  const m = await say('The words of the alert'); for (const n of [1, 2]) await say(`After it ${n}`)
+  await p.goto(`${f.origin}/#/c/${f.demo.thread.id}/${m.id}`)
+  await note(p).filter({ hasText: 'Last updated' }).waitFor({ timeout: 9000 })
+  await p.waitForTimeout(3000)
+  await back()
+  await p.locator(`#m-${m.id}`).waitFor({ timeout: 20_000 })
+  await expect.poll(() => p.locator(`#m-${m.id}`).evaluate((e) => { const b = e.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight }), { timeout: 6000 }).toBe(true)
+  expect(await p.locator('.snackbar').count()).toBe(0)
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour)('an alert of a chat the device does not know yet opens it once the hub is there', async () => {
+  const { p, lose, back } = await kept('phone')
+  await p.goto('about:blank'); await lose()
+  const made = await f.demo.kimaki.threads.create({ name: 'quite-new' })
+  await say('First words of a new thread', made.id)
+  await p.goto(`${f.origin}/#/c/${made.id}`)
+  await note(p).filter({ hasText: 'Last updated' }).waitFor({ timeout: 9000 })
+  await p.waitForTimeout(2000)
+  expect(await p.getByText('Channel unavailable').count()).toBe(0)
+  await back()
+  await p.getByText('First words of a new thread').first().waitFor({ timeout: 20_000 })
+  await p.context().close()
+}, 90_000)
 
 test.skipIf(!behaviour)('a hub that is back and refuses him says so', async () => {
   const { p, lose, back } = await kept('phone')

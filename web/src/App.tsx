@@ -3168,13 +3168,13 @@ function Main() {
     return () => window.removeEventListener('hashchange', followed)
   }, [current])
   sessionActions.scheduled = scheduledChannelId => setPanel({ kind: 'agents', tab: 'scheduled', scheduledChannelId })
-  const [jumpTo, setJumpTo] = useState<{ channelId: string; messageId: string; nonce: number } | null>(null)
+  const [jumpTo, setJumpTo] = useState<{ channelId: string; messageId: string; nonce: number; link?: boolean } | null>(null)
   // A message link (#/c/<channel>/<message>) opens the channel and jumps to the message.
   useEffect(() => {
     const onHash = () => {
       const m = /^#\/c\/(\d+)\/(\d+)/.exec(location.hash)
       if (!m) return
-      setJumpTo({ channelId: m[1]!, messageId: m[2]!, nonce: Date.now() })
+      setJumpTo({ channelId: m[1]!, messageId: m[2]!, nonce: Date.now(), link: true })
       history.replaceState(history.state, '', `#/c/${m[1]}`)
     }
     onHash()
@@ -3232,9 +3232,11 @@ function Main() {
     history.replaceState(history.state, '', `#/c/${to}`)
     window.dispatchEvent(new Event('hashchange'))
   }, [takenAway])
+  // Not while the lists are the ones this device kept: only the hub can say that a chat is not there.
+  const kept = useStore((d) => d.keptAt !== undefined)
   useEffect(() => {
-    if (current && /^\d+$/.test(current) && state && !routeListed && !takenAway?.[current]) void store.openById(current)
-  }, [current, Boolean(state), routeListed, lookupAccess])
+    if (current && /^\d+$/.test(current) && state && !kept && !routeListed && !takenAway?.[current]) void store.openById(current)
+  }, [current, Boolean(state), kept, routeListed, lookupAccess])
   // Discord's navigation keys. Alt+arrows walk the sidebar rows in the order shown.
   useEffect(() => {
     // From the URL, not React state: the route updates a task after the hash changes.
@@ -3504,6 +3506,9 @@ function Main() {
     reveal(channelId)
   }
   const routed = current && (state.channels.find((c) => c.id === current) ?? state.threads.find((c) => c.id === current) ?? opened[current])
+  // An alert pressed as the app starts names a message this device has not kept: the hub is asked for it once it is
+  // there, not refused it meanwhile.
+  const jumpNow = kept && jumpTo?.link && !store.data.messages[jumpTo.channelId]?.list.some((m) => m.id === jumpTo.messageId) ? null : jumpTo
   // Direct messages picked with none open: their own empty page, not some server's channel.
   const unresolved = Boolean(current && /^\d+$/.test(current) && !routed)
   const dmHome = !overview && !page && guildPick === DM_GUILD && !routed && !unresolved
@@ -3623,7 +3628,7 @@ function Main() {
               ctx={ctx}
               onMenu={() => {}}
               onModal={(m) => setModal(m)}
-              jumpTo={jumpTo?.channelId === channel.id ? jumpTo : null}
+              jumpTo={jumpNow?.channelId === channel.id ? jumpNow : null}
               onJumpStarted={(request) => setJumpTo((pending) => pending === request ? null : pending)}
               split={{ onClose, headless: true }}
               onSearch={() => setPanel({ kind: 'search' })}
@@ -3646,7 +3651,7 @@ function Main() {
           ctx={ctx}
           onMenu={showChannels}
           onModal={(m) => setModal(m)}
-          jumpTo={jumpTo?.channelId === channel.id ? jumpTo : null}
+          jumpTo={jumpNow?.channelId === channel.id ? jumpNow : null}
           onJumpStarted={(request) => setJumpTo((pending) => pending === request ? null : pending)}
           onSearch={() => setPanel({ kind: 'search', ...((!isDesktop() || isDm(channel)) && { channelId: channel.id }) })}
           open={panel && !(panel.kind === 'threads' && panel.modal) && (!('channelId' in panel) || panel.channelId === channel.id || panel.kind === 'threads') ? panel.kind : null}
