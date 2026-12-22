@@ -480,7 +480,8 @@
   position: fixed;
   z-index: var(--z-said);
   right: 16px;
-  top: calc(max(var(--window-top, 0px), env(safe-area-inset-top)) + 8px);
+  /* Under the header, so Search and its buttons stay in reach. */
+  top: calc(max(var(--window-top, 0px), env(safe-area-inset-top)) + var(--header) + 8px);
   display: grid;
   gap: 6px;
   max-width: min(380px, 100vw - 32px);

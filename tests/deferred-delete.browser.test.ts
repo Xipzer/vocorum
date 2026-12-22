@@ -518,3 +518,19 @@ for (const change of ['pagehide', 'persisted pagehide', 'tab close', 'reload', '
     } finally { release?.(); await x.close() }
   }, 30_000)
 }
+
+test.skipIf(!behaviour)('a delete left behind in another chat keeps its Undo in sight, under the header and not over Search', async () => {
+  const x = await fixture()
+  try {
+    await x.open()
+    await x.start()
+    await x.away()
+    const note = x.p.locator('.delete-notices .snackbar')
+    await note.waitFor()
+    const at = (await note.boundingBox())!, head = (await x.p.locator('.chat-header').first().boundingBox())!
+    expect(at.y).toBeGreaterThanOrEqual(head.y + head.height)
+    await note.getByRole('button', { name: 'Undo' }).click()
+    await note.waitFor({ state: 'detached' })
+    expect(await x.present()).toBe(true)
+  } finally { await x.close() }
+}, 60_000)
