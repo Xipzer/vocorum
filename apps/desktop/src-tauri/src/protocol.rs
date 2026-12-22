@@ -258,7 +258,8 @@ const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up"];
 const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport", "photos-video", "native-moves"];
 // The Mac, Windows and Linux apps.
 // "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
-const ON_DESKTOP: &[&str] = &["copy-image"];
+// "open-video": the open_video command opens an attached film in the computer's own player (films.rs).
+const ON_DESKTOP: &[&str] = &["copy-image", "open-video"];
 
 /// The feature words of the app built for `os` (std::env::consts::OS).
 fn features_on(os: &str) -> Vec<&'static str> {
@@ -465,7 +466,7 @@ mod tests {
     let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "app-icon"];
     was.sort();
     assert_eq!(ios, was);
-    for word in ["upload-pieces", "resumed", "copy-image", "workspace", "workspace-sites", "pair-code", "pair-advanced", "alerts"] {
+    for word in ["upload-pieces", "resumed", "copy-image", "open-video", "workspace", "workspace-sites", "pair-code", "pair-advanced", "alerts"] {
       for os in ["macos", "windows", "linux"] {
         assert!(features_on(os).contains(&word), "{os} lost {word}");
       }
@@ -473,7 +474,7 @@ mod tests {
     // The icon choices, on the Home Screen and in the Dock or taskbar (Linux says it only off Wayland).
     assert!(features_on("macos").contains(&"app-icon") && features_on("windows").contains(&"app-icon"));
     // What only a phone has stays off the desktop, and the other way round.
-    assert!(!features_on("macos").contains(&"photos") && !features_on("ios").contains(&"copy-image"));
+    assert!(!features_on("macos").contains(&"photos") && !features_on("ios").contains(&"copy-image") && !features_on("ios").contains(&"open-video"));
   }
 
   #[test]

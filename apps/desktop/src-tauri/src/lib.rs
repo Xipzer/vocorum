@@ -6,6 +6,7 @@ mod approval;
 mod bundles;
 mod events;
 mod felt;
+mod films;
 mod ground;
 mod hub;
 mod page;
@@ -192,7 +193,7 @@ async fn download(app: &AppHandle, url: Url) {
   let _ = app.opener().reveal_item_in_dir(&target);
 }
 
-async fn save(mut response: reqwest::Response, to: &std::path::Path) -> std::io::Result<()> {
+pub(crate) async fn save(mut response: reqwest::Response, to: &std::path::Path) -> std::io::Result<()> {
   use std::io::Write;
   let mut file = std::io::BufWriter::new(std::fs::File::create(to)?);
   while let Some(chunk) = response.chunk().await.map_err(std::io::Error::other)? {
@@ -202,7 +203,7 @@ async fn save(mut response: reqwest::Response, to: &std::path::Path) -> std::io:
 }
 
 // A file name that stays inside Downloads, whatever the hub's URL says.
-fn download_name(segment: &str) -> String {
+pub(crate) fn download_name(segment: &str) -> String {
   let name: String = percent_decode(segment).chars().map(|c| if c.is_alphanumeric() || " ._-()".contains(c) { c } else { '_' }).collect();
   let name = name.trim_start_matches('.').to_string();
   if name.is_empty() { "file".into() } else { name }
@@ -1132,6 +1133,7 @@ pub fn run() {
       voice_send,
       voice_close,
       copy_image,
+      films::open_video,
       workspace_origin,
       site_frame,
       set_focus,
