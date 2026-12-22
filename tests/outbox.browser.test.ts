@@ -1038,7 +1038,8 @@ test.skipIf(!ready)('a phone, as Discord\'s: a failed send is the message with o
     await write(page, 'zz-phone refused')
     const failed = page.locator('.messages .message.unsent')
     await failed.waitFor()
-    // The row: its words, dimmed, and the mark alone at its end, inside the row and beside the words.
+    // The row: its words, dimmed (they ease there), and the mark alone at its end, inside the row and beside the words.
+    await expect.poll(() => failed.locator('.markdown').evaluate((el) => getComputedStyle(el).opacity)).toBe('0.5')
     const row = await failed.evaluate((el) => {
       const r = el.getBoundingClientRect(), words = el.querySelector('.markdown')!, w = words.getBoundingClientRect(), m = el.querySelector('.send-failed-mark')!.getBoundingClientRect()
       const shown = (s: string) => [...el.querySelectorAll<HTMLElement>(s)].filter((x) => x.offsetParent !== null && x.getBoundingClientRect().width > 0).length
