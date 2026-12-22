@@ -19,8 +19,9 @@ import { api, ApiError, connectEvents, reconnectNow, signedIn, type Channel, typ
 import { hubAway } from './writes.ts'
 import { remindTime } from './remind.ts'
 import { orNotDone, STOP_WAIT_MS, useAwaySaid, useHubRestarting, whenHubAnswers } from './hub-away.ts'
+import { usePicture } from './picture.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
-import { Avatar, DmAvatar, dmStatus, machineIcon, StatusDot, useTypes } from './Avatar.tsx'
+import { Avatar, DmAvatar, dmStatus, guildPicture, machineIcon, StatusDot, useTypes } from './Avatar.tsx'
 import { Chat } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { Overview, useWaiting } from './Overview.tsx'
@@ -1099,7 +1100,17 @@ const STATE_LABEL: Record<string, string> = { waiting: 'waiting for you', failed
 function GuildBadge({ channel }: { channel: Channel }) {
   const guild = store.guilds().find((g) => g.id === (channel.guild_id ?? store.data.state?.guild.id))
   if (!guild) return null
-  return <span className={`rail-guild sheet-guild${guild.icon ? ' has-icon' : ''}`} data-long={(!guild.icon && [...initials(guild.name)].length > 2) || undefined}>{guild.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : initials(guild.name)}</span>
+  return <GuildMark guild={guild} className="sheet-guild" />
+}
+
+/** A server as its picture, or its initials where it has none or it did not load. */
+function GuildMark({ guild, className }: { guild: Guild; className?: string }) {
+  const [src, failed] = usePicture(guildPicture(guild)), letters = initials(guild.name)
+  return <span className={`rail-guild${className ? ` ${className}` : ''}${src ? ' has-icon' : ''}`} data-long={(!src && [...letters].length > 2) || undefined}>{src ? <img src={src} alt="" onError={failed} /> : letters}</span>
+}
+function CategoryIcon({ src: given }: { src: string }) {
+  const [src, failed] = usePicture(given)
+  return src && <img className="category-icon" src={src} alt="" onError={failed} />
 }
 
 // Discord's Move to: a submenu of the server's other categories; the channel goes in the one picked.
@@ -1379,7 +1390,7 @@ function GuildRail({ guilds, current, route, railPick, onGuild, onOpen, onPress 
           {admin && <i className="rail-line" aria-hidden />}
           <RailServer onPress={(el, at) => onPress(g.id, el, at)} className={`rail-item${g.id === open ? ' active' : ''}${unread ? ' unread' : ''}${admin ? ' admin' : ''}`} onClick={() => onGuild(g.id)} title={admin ? `${g.name}: only you and your admin agent` : g.name} aria-label={label} data-muted={muted || undefined} aria-current={g.id === open}>
             <i className="rail-pip"><i /></i>
-            <span className={`rail-guild${g.icon ? ' has-icon' : ''}`} data-long={(!g.icon && [...initials(g.name)].length > 2) || undefined}>{g.icon ? <img src={`/client/guild-icons/${g.id}?v=${g.icon}`} alt="" /> : initials(g.name)}</span>
+            <GuildMark guild={g} />
             {inVoice && <span className="rail-speaker" aria-hidden><Icon name="speaker" size={14} /></span>}
             <CountBadge count={count} className="rail-badge" />
           </RailServer>
@@ -2385,7 +2396,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                   {...source(category)}
                 >
                   <Icon name="down" size={14} />
-                  {desktop && machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon') && <img className="category-icon" src={machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon')!} alt="" />}
+                  {desktop && machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon') && <CategoryIcon src={machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon')!} />}
                   {category.name}
                 </PressButton>
                 </h3>
@@ -3588,7 +3599,7 @@ function Main() {
   if (roleSheet && !selectedRole) setRoleSheet(null)
   const holders = selectedRole && channel ? new Set(state.members?.[channel.guild_id ?? state.guild.id]?.filter(m => m.roles.includes(selectedRole.id)).map(m => m.user_id)) : null
   const placeGuild = overview || page || activeGuild === DM_GUILD ? null : (store.guilds().find((g) => g.id === activeGuild) ?? null)
-  const placeMark: PlaceMark | null = overview ? { glyph: 'eye' } : page ? null : activeGuild === DM_GUILD ? { glyph: 'chat' } : placeGuild?.icon ? { image: `/client/guild-icons/${placeGuild.id}?v=${placeGuild.icon}` } : { initials: initials(placeName) }
+  const placeMark: PlaceMark | null = overview ? { glyph: 'eye' } : page ? null : activeGuild === DM_GUILD ? { glyph: 'chat' } : { image: guildPicture(placeGuild), initials: initials(placeName) }
   const placeKey = JSON.stringify(placeMark)
   useEffect(() => {
     setPlace(placeName, placeMark)

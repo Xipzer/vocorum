@@ -21,7 +21,7 @@ import { profileSheet, userMenu, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { api, ApiError, call, type Bookmark, type Channel, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type Schedule, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type SessionLink, type SessionSummary } from './api.ts'
-import { AuthorAvatar, Avatar, StatusDot } from './Avatar.tsx'
+import { AuthorAvatar, Avatar, GuildPicture, StatusDot } from './Avatar.tsx'
 import { useOffer } from './offer.ts'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
@@ -1298,7 +1298,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
           { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(channel.id, readTo) },
         ]}>
           <button className="inbox-place" onClick={() => onJump(channel.id, first)}>
-          <span className="inbox-server">{guild?.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : server?.slice(0, 1)}</span>
+          <span className="inbox-server"><GuildPicture guild={guild}>{server?.slice(0, 1)}</GuildPicture></span>
           {desktop && <Icon name="chevron" size={12} />}
           <span className="cm-where">
             <span className="inbox-title"><span className="inbox-name" title={name}>{name}</span>

@@ -21,7 +21,7 @@ import { setShowTouches, showingTouches } from './telemetry.ts'
 import { removeWallpaper, savedWallpaperDim, setWallpaper, setWallpaperDim, useWallpaper, WALLPAPER_DIMS } from './chat-wallpaper.ts'
 import { ACCENT_PRESETS, ACCENT_SWATCHES, accentHex, chosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { resetColumns, useColumns } from './columns.ts'
-import { Avatar } from './Avatar.tsx'
+import { Avatar, GuildPicture } from './Avatar.tsx'
 import { CHAT_FONTS, GROUP_SPACES, playOnOpen, saveDisplay, savedDisplay, setPlayOnOpen, setUnderlineLinks, underlinesLinks, type Display } from './display.ts'
 import { ShortcutRows } from './Switcher.tsx'
 import { inputs, outputs, setDeaf, setInput, setMute, setNoise, setOutput, useVoice } from './voice.ts'
@@ -1554,7 +1554,7 @@ function ServerPage({ state }: { state: HubState }) {
     <Page title="Server overview">
       <Group note={allowed ? undefined : 'You need Manage server to change these.'}>
         <div className="settings-server">
-          <span className="settings-server-icon">{guild.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : <span>{guild.name.slice(0, 1).toUpperCase()}</span>}</span>
+          <span className="settings-server-icon"><GuildPicture guild={guild}><span>{guild.name.slice(0, 1).toUpperCase()}</span></GuildPicture></span>
           <div className="settings-item-text">
             <div className="settings-label">Server icon</div>
             <div className="settings-item-note">PNG, JPEG, GIF or WebP, up to 4 MB. Square works best.</div>

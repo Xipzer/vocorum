@@ -8,6 +8,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { invoke, native, whenStill } from './native.ts'
 import { UpdateReadyButton } from './UpdateCheck.tsx'
 import { HistoryButtons } from './HistoryButtons.tsx'
+import { usePicture } from './picture.ts'
 
 // An iPhone calls itself "like Mac OS X" and a large iPad "Macintosh": they are told apart by
 // touch, and get no title bar (a phone has no window to drag, and the bar pushed the page down).
@@ -16,9 +17,13 @@ const handheld = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigat
 export const chrome: 'mac' | 'windows' | 'linux' | null = !native || handheld ? null : /Mac OS X|Macintosh/.test(ua) ? 'mac' : /Windows/.test(ua) ? 'windows' : /Linux/.test(ua) && !/Android/.test(ua) ? 'linux' : null
 if (chrome) document.documentElement.dataset['chrome'] = chrome
 
+function ServerMark({ image, initials }: { image: string | null; initials: string }) {
+  const [src, failed] = usePicture(image)
+  return src ? <img className="titlebar-mark" src={src} alt="" onError={failed} /> : <i className="titlebar-mark">{initials}</i>
+}
 // Where you are (the server, Direct messages, Overview), set by the app as you move, with its
 // mark beside it as Discord shows the server's icon: a glyph, the server's image or its initials.
-export type PlaceMark = { glyph: IconName } | { image: string } | { initials: string }
+export type PlaceMark = { glyph: IconName } | { image: string | null; initials: string }
 let place: { text: string; mark: PlaceMark | null } = { text: '', mark: null }
 const listeners = new Set<() => void>()
 export function setPlace(text: string, mark: PlaceMark | null = null) {
@@ -71,7 +76,7 @@ export function TitleBar() {
     <WindowFrame className="titlebar">
       <HistoryButtons mac={chrome === 'mac'} />
       <span className="titlebar-place">
-        {mark && ('glyph' in mark ? <Icon name={mark.glyph} size={16} /> : 'image' in mark ? <img className="titlebar-mark" src={mark.image} alt="" /> : <i className="titlebar-mark">{mark.initials}</i>)}
+        {mark && ('glyph' in mark ? <Icon name={mark.glyph} size={16} /> : <ServerMark {...mark} />)}
         <span>{text}</span>
       </span>
       <div className="window-tools"><UpdateReadyButton /><div id="desktop-alerts" ref={setAlertsTarget} /></div>

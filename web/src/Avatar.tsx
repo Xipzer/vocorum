@@ -6,10 +6,11 @@
 // the hub kept hashes) it still tries, and falls back to the initial on a 404; the hub saying the
 // user changed (their picture arrived) asks again.
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { dmName, dmUser, machineOf, usePresence, userById, useStore, useTyping } from './store.ts'
 import type { Channel, HubState, Presence, User } from './api.ts'
 import { machineBotId } from './scope.ts'
+import { usePicture } from './picture.ts'
 
 // Pictures the hub said are not there (404), or that would not load however often they were asked
 // for, by user, so they show initials without asking again. Cleared on reconnect (a request that
@@ -177,6 +178,14 @@ export function Avatar({ id, name, size, version, src: given, machine, immediate
       }}
     />
   </>
+}
+
+type Pictured = { id: string; icon?: string | null }
+export const guildPicture = (guild: Pictured | null | undefined) => (guild?.icon ? `/client/guild-icons/${guild.id}?v=${guild.icon}` : null)
+/** A server's picture, or `children` where it has none or it did not load. */
+export function GuildPicture({ guild, children }: { guild: Pictured | null | undefined; children: ReactNode }) {
+  const [src, failed] = usePicture(guildPicture(guild))
+  return src ? <img src={src} alt="" onError={failed} /> : children
 }
 
 // A machine's picture (its Discord bot avatar or server icon), matched case-insensitively.
