@@ -33,6 +33,24 @@ test.skipIf(!behaviour)('an emoji he has used is offered first the next time, an
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a name typed from Discord is its emoji: closed with a colon, offered, and found in the picker', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await box(p).pressSequentially('Shipped :tad')
+    await expect.poll(async () => (await offered(p))[0]).toContain(':tada:')
+    await box(p).pressSequentially('a: today, at 12:30:45')
+    expect(await box(p).inputValue()).toBe('Shipped 🎉 today, at 12:30:45')
+    await box(p).fill('')
+    await box(p).pressSequentially('Run `x :key: y`')
+    expect(await box(p).inputValue()).toBe('Run `x :key: y`')
+    await box(p).fill('')
+    await p.locator('.composer .emoji-button').click()
+    await p.locator('.emoji-picker .search input').fill('thumbsup')
+    await expect.poll(() => p.locator('.emoji-picker .emoji-cell').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))).toEqual(['thumbs up'])
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('Shift and a click on + goes straight to the files', async () => {
   const p = await f.page('desktop')
   try {

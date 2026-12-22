@@ -23,7 +23,12 @@ type Groups = Group[]
 // One emoji stands for each standard group on the rail, in the order of emoji-data.ts.
 const GROUP_MARK: Record<string, string> = { 'Smileys & Emotion': '😀', 'People & Body': '👋', 'Animals & Nature': '🐻', 'Food & Drink': '🍔', 'Travel & Places': '✈️', Activities: '⚽', Objects: '💡', Symbols: '❤️', Flags: '🏳️' }
 let cache: Groups | null = null
-const load = async () => (cache ??= (await import('./emoji-data.ts')).EMOJI_GROUPS)
+let short: Record<string, string> = {}
+const load = async () => {
+  const [{ EMOJI_GROUPS }, { SHORT_NAMES }] = await Promise.all([import('./emoji-data.ts'), import('./emoji-names.ts')])
+  short = SHORT_NAMES
+  return (cache ??= EMOJI_GROUPS)
+}
 
 // A grid row's height, read from the grid's own style as it is measured (48 on a computer, 41 on
 // a phone, as Discord's: styles/32-emoji-picker.css). One picker is open at a time.
@@ -211,9 +216,9 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: PickCe
       ...groups.map((g) => ({ ...g, mark: emojify(GROUP_MARK[g.name] ?? g.emoji[0]?.[0] ?? '') })),
     ].filter((g) => g.emoji.length)
   }, [groups, server, names, used, favorites, serverName, guildIcon, available])
-  // Every name, lowered once, for the search.
-  const index = useMemo(() => [...server, ...(groups ?? []).flatMap((g) => g.emoji)].map((item) => [item, item[1].toLowerCase()] as const), [groups, server])
-  const shown = useMemo<Groups>(() => (term && groups ? [{ name: 'Results', emoji: index.filter(([, name]) => name.includes(term)).map(([item]) => item) }] : all), [term, groups, index, all])
+  // Every name, lowered once, for the search: Discord's short ones too ("tada").
+  const index = useMemo(() => [...server, ...(groups ?? []).flatMap((g) => g.emoji)].map((item) => [item, `${item[1]} ${short[item[0]] ?? ''}`.toLowerCase().replaceAll('_', ' ')] as const), [groups, server])
+  const shown = useMemo<Groups>(() => (term && groups ? [{ name: 'Results', emoji: index.filter(([, name]) => name.includes(term.replace(/[_:]+/g, ' ').trim())).map(([item]) => item) }] : all), [term, groups, index, all])
 
   const scroll = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLElement>(null)

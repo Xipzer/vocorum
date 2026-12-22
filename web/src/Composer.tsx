@@ -11,7 +11,7 @@ import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-doc
 import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
 import { EmojiDrawer, EmojiPicker, recentEmoji, rememberEmoji, savedTone, withTone } from './EmojiPicker.tsx'
-import { suggestEmoji } from './emoji-suggest.ts'
+import { closedEmoji, suggestEmoji, type Standard } from './emoji-suggest.ts'
 import { authorName, machineOf, shownAuthor, store, useStore } from './store.ts'
 import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
@@ -426,16 +426,23 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
 
 type Suggestion = { key: string; label: string; hint?: string; insert: string; glyph?: React.ReactNode }
 
-let emojiIndex: Array<[string, string]> | null = null
-const loadEmoji = async () => (emojiIndex ??= (await import('./emoji-data.ts')).EMOJI_GROUPS.flatMap((g) => g.emoji))
+let emojiIndex: Standard[] | null = null
+const loadEmoji = async () => {
+  const [{ EMOJI_GROUPS }, { SHORT_NAMES }] = await Promise.all([import('./emoji-data.ts'), import('./emoji-names.ts')])
+  return (emojiIndex ??= EMOJI_GROUPS.flatMap((g) => g.emoji.map(([emoji, name]) => [emoji, name, SHORT_NAMES[emoji]] as const)))
+}
 
 // The @, # or : word the caret is in, if any.
+/** A person in the tone he chose in the picker. */
+const toned = () => {
+  const tone = savedTone()
+  return (emoji: string) => (tone ? withTone([emoji, ''], tone)[0] : emoji)
+}
 function tokenAt(text: string, caret: number): { trigger: '@' | '#' | ':'; query: string; start: number } | null {
-  const m = /(^|[\s(])([@#:])([\w.-]{0,32})$/.exec(text.slice(0, caret))
+  const m = /(?:^|[\s(])(?:([@#])([\w.-]{0,32})|:([\w.+-]{2,32}))$/.exec(text.slice(0, caret))
   if (!m) return null
-  const trigger = m[2] as '@' | '#' | ':'
-  if (trigger === ':' && m[3]!.length < 2) return null
-  return { trigger, query: m[3]!.toLowerCase(), start: caret - m[3]!.length - 1 }
+  const query = m[2] ?? m[3]!
+  return { trigger: (m[1] ?? ':') as '@' | '#' | ':', query: query.toLowerCase(), start: caret - query.length - 1 }
 }
 
 // Pixel position of a caret offset inside a textarea (a mirror element with the same box).
@@ -1453,8 +1460,7 @@ export function Composer({
         .map((c) => ({ key: c.id, label: c.name ?? '', hint: hub.channels.find((p) => p.id === c.parent_id)?.name ?? undefined, insert: `<#${c.id}> `, glyph: hub.threads.includes(c) ? <Icon name="thread" size={16} /> : '#' }))
     }
     if (!emojiIndex) return []
-    const tone = savedTone()
-    return suggestEmoji(q, serverList.map((e) => ({ emoji: customTag(e), name: e.name })), emojiIndex, recentEmoji(), (emoji) => (tone ? withTone([emoji, ''], tone)[0] : emoji))
+    return suggestEmoji(q, serverList.map((e) => ({ emoji: customTag(e), name: e.name })), emojiIndex, recentEmoji(), toned())
       .map(({ emoji, name }) => ({ key: emoji, label: `:${name}:`, insert: customName(emoji) ? `:${name}: ` : `${emoji} `, glyph: emoji }))
   })()
   useEffect(() => setSuggestPick(0), [token?.trigger, token?.query])
@@ -1463,8 +1469,8 @@ export function Composer({
     revealChoice(suggestList.current?.querySelector<HTMLElement>('[aria-selected=true]'))
   }, [suggestPick, suggestions.length])
 
-  const replaceRange = (start: number, end: number, insert: string, select?: [number, number]) => {
-    const next = text.slice(0, start) + insert + text.slice(end)
+  const replaceRange = (start: number, end: number, insert: string, select?: [number, number], from = text) => {
+    const next = from.slice(0, start) + insert + from.slice(end)
     const [a, b] = select ?? [start + insert.length, start + insert.length]
     const direction = a === b ? undefined : textarea.current?.selectionDirection
     if (textarea.current) {
@@ -1473,6 +1479,16 @@ export function Composer({
     }
     editText(next)
     setCaret({ start: a, end: b })
+  }
+  // ":tada:" typed to its end is the emoji, as in Discord; a server's own stays its name until it is sent.
+  const closeEmoji = (value: string, at: number) => {
+    if (command || !emojiIndex) return void loadEmoji()
+    const closed = closedEmoji(value, at, serverList, emojiIndex)
+    if (!closed) return
+    const emoji = toned()(closed.emoji)
+    rememberEmoji(emoji)
+    replaceRange(closed.start, at, emoji, undefined, value)
+    return true
   }
   const chooseSuggestion = (s: Suggestion) => {
     if (!token) return
@@ -2355,9 +2371,10 @@ export function Composer({
                     endComposition(e.currentTarget, e.target.value, true)
                     return trackCaret()
                   }
-                  editText(e.target.value)
+                  const closed = (e.nativeEvent as InputEvent).data === ':' && closeEmoji(e.target.value, e.target.selectionStart)
+                  if (!closed) editText(e.target.value)
                   if (e.target.value) forkTyped(channelId)
-                  setCaret({ start: e.target.selectionStart, end: e.target.selectionEnd })
+                  if (!closed) setCaret({ start: e.target.selectionStart, end: e.target.selectionEnd })
                   setDismissed(null)
                 }}
                 onSelect={trackCaret}
