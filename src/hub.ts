@@ -34,6 +34,7 @@ import { machineGuilds, machineTrust } from './machine-trust.ts'
 import { handleShared } from './shared-services.ts'
 import { holdFolder, releaseFolder } from './folder-owner.ts'
 import { portOpening } from './switch-fence.ts'
+import { Charge } from './charge.ts'
 import { readJson, sendError, sendJson } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
 import { serveStatic } from './static.ts'
@@ -223,6 +224,7 @@ export class Hub {
   // Registered token key -> machine.
   private activeBotTokens = new Map<string, string>()
   private listeningAt = 0
+  private unguard: (() => void) | null = null
 
   /**
    * The bot a press or a command in this chat is for, on its way back after the hub started, is waited for:
@@ -564,8 +566,12 @@ export class Hub {
     // During an update's switch, said on the disk first (switch-fence.ts): until a hub opens its
     // port nothing can have been taken in, and a failed switch may then be undone. If it cannot be
     // said, the port stays closed and the start fails.
+    const charge = Charge.of(this.options.paths)
+    this.unguard = charge?.guard() ?? null
     await timed('port', () => (portOpening(this.options.paths), this.twin.listen()))
     this.listeningAt = Date.now()
+    // Without it the rest would write, and tell others. He can read meanwhile.
+    if (charge) await timed('permission to write', () => charge.permitted())
     await timed('sessions', () => this.sessions.start())
     await timed('search', () => this.search.start())
     await timed('presence', () => this.presence.start())
@@ -668,6 +674,7 @@ export class Hub {
     await this.dockListener?.close()
     this.dock?.close()
     this.store.close()
+    this.unguard?.()
     releaseFolder(this.options.paths)
   }
 

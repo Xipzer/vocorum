@@ -6,6 +6,7 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { NoThread, readAside } from 'discord-digital-twin/src/aside'
 import { LogSync, settled } from 'discord-digital-twin/src/log-sync'
+import { mayCommit, mayRun } from 'discord-digital-twin/src/may-write'
 
 export type InValue = null | string | number | bigint | boolean | Uint8Array | ArrayBuffer | Date
 export type InStatement = string | { sql: string; args?: InValue[] }
@@ -27,6 +28,8 @@ export class SqliteDb {
   private db: DatabaseSync
   private statements = new Map<string, StatementSync>()
   private log: LogSync | null = null
+  // Whether the open transaction holds a write (may-write.ts).
+  private wrote = false
   private emptying: ReturnType<typeof setTimeout> | null = null
 
   constructor(readonly file: string) {
@@ -78,6 +81,7 @@ export class SqliteDb {
   private run(input: InStatement): ResultSet {
     const { sql, args = [] } = typeof input === 'string' ? { sql: input, args: [] } : input
     const statement = this.prepare(sql)
+    if (mayRun(sql)) this.wrote = true
     const values = args.map(bind)
     if (statement.columns().length > 0) {
       const rows = statement.all(...values) as Row[]
@@ -114,6 +118,7 @@ export class SqliteDb {
   // All statements in one transaction ('write' takes the write lock at once).
   async batch(statements: InStatement[], mode: 'write' | 'read' | 'deferred' = 'deferred', check?: (read: (input: InStatement) => ResultSet) => boolean): Promise<ResultSet[]> {
     this.db.exec(mode === 'write' ? 'BEGIN IMMEDIATE' : 'BEGIN')
+    this.wrote = false
     try {
       // Compare under the same lock as the write, with no yield in between.
       if (check && !check(input => this.run(input))) {
@@ -121,6 +126,7 @@ export class SqliteDb {
         return []
       }
       const results = statements.map((s) => this.run(s))
+      if (this.wrote) mayCommit()
       this.db.exec('COMMIT')
       this.log?.ran('COMMIT')
       return results

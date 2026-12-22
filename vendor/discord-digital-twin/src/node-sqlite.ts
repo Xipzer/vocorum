@@ -9,6 +9,7 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { PrismaLibSql } from '@prisma/adapter-libsql'
 import { LogSync } from './log-sync.js'
+import { mayCommit, mayRun } from './may-write.js'
 
 type Value = null | string | number | bigint | boolean | Uint8Array | ArrayBuffer | Date
 type Statement = string | { sql: string; args?: Value[] }
@@ -23,6 +24,8 @@ type Entry = {
   users: number
   statements: Map<string, StatementSync>
   log: LogSync | null
+  // Whether the open transaction holds a write (may-write.ts).
+  wrote: boolean
   // Who is told of changed rows, by table, and the database's own count of other connections' writes.
   watchers: Map<string, Set<Changed>>
   others: { read: StatementSync; seen: number } | null
@@ -84,7 +87,7 @@ function connection(url: string) {
   const { file, key } = named(url)
   let entry = open.get(key)
   if (!entry) {
-    entry = { db: new DatabaseSync(file), users: 0, statements: new Map(), log: null, watchers: new Map(), others: null }
+    entry = { db: new DatabaseSync(file), users: 0, statements: new Map(), log: null, wrote: false, watchers: new Map(), others: null }
     open.set(key, entry)
   }
   entry.users++
@@ -130,6 +133,7 @@ class NodeSqliteClient {
 
   run(input: Statement): Result {
     const { sql, args = [] } = typeof input === 'string' ? { sql: input, args: [] } : input
+    if (mayRun(sql)) this.entry.wrote = true
     try {
       const statement = this.prepare(sql)
       const values = args.map(bind)
@@ -152,6 +156,7 @@ class NodeSqliteClient {
   }
 
   async executeMultiple(script: string) {
+    mayRun(script)
     try {
       this.entry.db.exec(script)
       this.entry.log?.ran(script)
@@ -175,13 +180,21 @@ class NodeSqliteClient {
   // The adapter serialises everything on this client while a transaction is open.
   async transaction(mode: 'deferred' | 'write' | 'read' = 'deferred') {
     this.entry.db.exec(mode === 'write' ? 'BEGIN IMMEDIATE' : 'BEGIN DEFERRED')
-    const { db, log } = this.entry
+    const { entry } = this
+    const { db, log } = entry
+    entry.wrote = false
     const run = (s: Statement) => this.run(s)
     return {
       run,
       execute: async (s: Statement) => run(s),
       commit: async () => {
         if (!db.isTransaction) return
+        try {
+          if (entry.wrote) mayCommit()
+        } catch (error) {
+          db.exec('ROLLBACK')
+          throw error
+        }
         db.exec('COMMIT')
         log?.ran('COMMIT')
       },

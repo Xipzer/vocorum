@@ -3,6 +3,7 @@
 import type http from 'node:http'
 import zlib from 'node:zlib'
 import { settled } from 'discord-digital-twin/src/log-sync'
+import { writeRefused } from 'discord-digital-twin/src/may-write'
 import { HttpError } from './auth.ts'
 
 export const JSON_LIMIT = 1024 * 1024
@@ -93,6 +94,9 @@ export function sendError(res: http.ServerResponse, error: unknown) {
     sendJson(res, 400, { error: 'Bad request' })
     return
   }
+  // Whatever it was called on its way here: nothing is written while another computer may be in charge.
+  const refused = writeRefused()
+  if (refused) return sendJson(res, 503, { error: refused, reason: 'not_in_charge' })
   console.error('[hub]', error)
   sendJson(res, 500, { error: 'Internal error' })
 }

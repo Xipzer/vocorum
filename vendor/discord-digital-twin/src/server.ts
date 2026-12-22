@@ -48,6 +48,7 @@ import type {
 } from 'discord-api-types/v10'
 import { DiscordGateway } from './gateway.js'
 import { settled } from './log-sync.js'
+import { writeRefused } from './may-write.js'
 import type { DigitalDiscord } from './index.js'
 import type { GatewayAuthorize, GatewayOfflineClients, GatewayState, UpgradeFallback } from './gateway.js'
 import type { DiscordVoiceServer } from './voice.js'
@@ -780,6 +781,8 @@ export function createServer({
       if (error instanceof Response) {
         return error
       }
+      const refused = writeRefused()
+      if (refused) return Response.json({ code: 0, message: refused }, { status: 503 })
       const message = getErrorMessage(error) || 'Internal Server Error'
       const details = getErrorStack(error) ?? message
       return Response.json(
