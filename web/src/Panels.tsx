@@ -713,6 +713,7 @@ function useMentions(guildId?: string, channelId?: string) {
   }, [access, guildId, channelId, again])
   // Dismissed on another of his devices: gone here too. Taken back there: read again.
   useEffect(() => {
+    let arrived: ReturnType<typeof setTimeout> | undefined
     const off = store.onEvent((type, data) => {
       if (type === 'RESYNC' || type === 'MENTIONS_RESTORED') {
         if (type === 'RESYNC') {
@@ -723,6 +724,13 @@ function useMentions(guildId?: string, channelId?: string) {
           queued.current.delete(id)
         }
         return setAgain(n => n + 1)
+      }
+      // A new one while the list is open. Several at once are one read.
+      if (type === 'MESSAGE_CREATE') {
+        const m = data as Message, { state } = store.data
+        if (state && !m.board_carrier && (!channelId || m.channel_id === channelId) && mentionsUser(m, state.me.id, rolesHere(state, m.channel_id)))
+          arrived ??= setTimeout(() => { arrived = undefined; setAgain(n => n + 1) }, 200)
+        return
       }
       if (type === 'MESSAGE_UPDATE' || type === 'MESSAGE_DELETE' || type === 'MESSAGE_DELETE_BULK') {
         const ids = new Set<string>(type === 'MESSAGE_DELETE_BULK' ? data.ids : [data.id])
@@ -746,8 +754,8 @@ function useMentions(guildId?: string, channelId?: string) {
       }
       setMentions((list) => list && list.filter((m) => !gone.has(m.message.id)))
     })
-    return () => void off()
-  }, [])
+    return () => { clearTimeout(arrived); off() }
+  }, [channelId])
   const unread = (m: Mention) => !m.read && !(seen[m.channel.id] && (seen[m.channel.id]!.length > m.message.id.length || (seen[m.channel.id]!.length === m.message.id.length && seen[m.channel.id]! >= m.message.id)))
   const list = channelId ? mentions?.filter(m => m.channel.id === channelId) : guildId ? mentions?.filter((m) => store.guildOf(m.channel.id) === guildId) : mentions
   // Unread ones stop counting on their chats at once; the hub's own counts follow.
