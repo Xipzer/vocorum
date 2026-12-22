@@ -305,20 +305,12 @@
 
 /* Message buttons, as Discord's (measured on his iPhone 17 Pro Max: "Phone ready, go" 120 x 32pt,
    13pt each side of the label, 8pt corners): sized to the label on every screen, in a row that
-   wraps; on a touch screen a press reaches 6pt above and below for a 44pt target. */
+   wraps. */
 .message .action-row .button {
-  position: relative;
   height: 32px;
   padding: 0 12px;
   border-radius: var(--r-control);
   font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
-}
-@media (pointer: coarse) {
-  .message .action-row .button::after {
-    content: '';
-    position: absolute;
-    inset: -6px 0;
-  }
 }
 /* Waiting for the bot: the label gives way to three dots in the same box. */
 .button-label {

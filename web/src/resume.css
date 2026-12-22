@@ -50,13 +50,7 @@
   /* The failure row's buttons, on their own row under the sentence, are drawn 36px with a 44pt
      touch area. */
   .resume-row:not(.resume-wait) .resume-buttons .button {
-    position: relative;
     height: 36px;
-  }
-  .resume-row:not(.resume-wait) .resume-buttons .button::after {
-    content: '';
-    position: absolute;
-    inset: -4px 0;
   }
 }
 

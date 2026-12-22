@@ -127,7 +127,7 @@
   .ov-choices.action-row > .button {
     max-width: 100%;
     height: auto;
-    min-height: var(--control);
+    min-height: var(--button-h);
     white-space: normal;
     overflow-wrap: anywhere;
   }

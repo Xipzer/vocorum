@@ -164,8 +164,7 @@
   padding: 46px 16px 0;
 }
 .sheet-layer.phone .profile-actions .button {
-  height: 44px;
-  font-size: 16px;
+  height: var(--button-h);
   background: var(--fill-control-hover);
   color: var(--text-strong);
   border-radius: var(--r-control);

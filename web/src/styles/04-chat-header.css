@@ -161,15 +161,25 @@ button.sub-topic:hover, button.channel-page-topic:hover {
 }
 
 
-/* A touch screen with the wide layout (an iPad): its buttons keep the wide layout's small look and
-   spacing (32px, as Discord's iPad app draws its own), and each takes a finger over 44pt round its
-   middle. One rule for every button and icon button, wherever it stands; `:where` so that a control
-   with its own place or its own ::before keeps them. (A tab's word has its `.reach` child, 52-accessibility.css.) */
-@media (pointer: coarse) and (min-width: 768px) and (min-height: 600px), (pointer: coarse) and (min-width: 768px) and (pointer: fine), (pointer: coarse) and (min-width: 768px) and (pointer: none) {
-  :where(.icon-button, .button) {
+/* A finger takes every button over 44pt round its middle, however small it is drawn: 40 on a phone, 32 in
+   a message or on an iPad (as Discord's apps draw their own). One rule, wherever a button stands; `:where`
+   so that a control with its own place or its own ::before keeps them. (A tab's word has its `.reach`
+   child, 52-accessibility.css.) A phone's icon buttons are drawn at their full 44. */
+@media (pointer: coarse) {
+  :where(.button) {
     position: relative;
   }
-  :where(.icon-button, .button)::before {
+  :where(.button)::before {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+}
+@media (pointer: coarse) and (min-width: 768px) and (min-height: 600px), (pointer: coarse) and (min-width: 768px) and (pointer: fine), (pointer: coarse) and (min-width: 768px) and (pointer: none) {
+  :where(.icon-button) {
+    position: relative;
+  }
+  :where(.icon-button)::before {
     content: '';
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2));

@@ -31,7 +31,6 @@
 /* Discord's phone buttons: 40 tall, a 14 semibold label. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .login-card .button.wide {
-    height: var(--button-h-touch);
     font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--font);
   }
 }

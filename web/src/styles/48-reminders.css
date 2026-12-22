@@ -73,7 +73,7 @@
   flex-basis: 100%;
 }
 .reminder-actions .button {
-  height: 32px;
+  height: var(--button-h);
   padding: 0 16px;
 }
 .scheduled-link {

@@ -2063,21 +2063,9 @@ select.settings-input {
   .settings-server .button,
   .settings-actions > .button.small,
   .settings-list-row > .button {
-    position: relative;
     height: 36px;
   }
-  .settings-item-control .button::after,
-  .settings-member-main > .button::after,
-  .settings-group-head .button::after,
-  .settings-server .button::after,
-  .settings-actions > .button.small::after,
-  .settings-list-row > .button::after {
-    content: '';
-    position: absolute;
-    inset: -4px 0;
-  }
   .updates-page .settings-item-control .button { height: var(--button-h-inline); }
-  .updates-page .settings-item-control .button::after { inset-block: var(--button-hit-inset); }
 }
 
 /* Thread names that last: the first title under the name, and the names in between. */

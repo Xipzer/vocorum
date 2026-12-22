@@ -171,7 +171,7 @@ button.member {
   .approval-code { padding-block: 0; }
   .approval-code code { padding-block: 13px; }
   .approval-code .icon-button { width: 44px; height: 44px; }
-  .approval-actions .button { min-height: 44px; height: auto; white-space: normal; overflow-wrap: anywhere; }
+  .approval-actions .button { min-height: var(--button-h); height: auto; white-space: normal; overflow-wrap: anywhere; }
 }
 .approval-outcome {
   display: flex;

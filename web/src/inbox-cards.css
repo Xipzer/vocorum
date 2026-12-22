@@ -70,7 +70,6 @@ html:not([data-desktop]) {
   & .reminder-when { flex-wrap: wrap; }
   & .reminder-when :is(svg, time) { flex: none; white-space: nowrap; }
   & .reminder-where { max-width: 100%; }
-  & .reminder-actions .button { min-height: 44px; }
   & .reminder-text, & .reminder-error { overflow-wrap: anywhere; }
 }
 

@@ -1,6 +1,6 @@
 // Rules every surface keeps, read on the surfaces themselves, so a new one cannot bring an old fault
-// back (recurring faults 13 and 24): no scrollbar where nothing scrolls or beside a page, and no
-// list with fewer rows to a screen than Discord's.
+// back (recurring faults 13, 20 and 24): no scrollbar where nothing scrolls or beside a page, no list with
+// fewer rows to a screen than Discord's, no button taller than Discord's and no icon too large for its words.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
@@ -126,3 +126,65 @@ test.skipIf(!classic)('the keyboard’s ring is whole wherever Tab goes', async 
     expect([...cut]).toEqual([])
   } finally { await p.context().close() }
 }, 120_000)
+
+// Discord's own (parity size-table.md): a button is 40 tall on its iPhone app with a 14 label, 40 at most on a
+// computer; a menu's icon is 20 beside 14 text, an iPhone sheet's 26 beside 16.
+const LARGEST = { computer: { button: 40, label: 16, icon: 20 / 14 }, phone: { button: 40, label: 14, icon: 26 / 16 } } as const
+const tooLarge = (p: Page, most: (typeof LARGEST)[keyof typeof LARGEST]) => p.evaluate((most) => {
+  const out: string[] = []
+  const shown = (el: Element) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+  const words = (el: Element) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())
+  const size = (el: Element) => parseFloat(getComputedStyle(el).fontSize)
+  for (const el of document.querySelectorAll<HTMLElement>('.button')) {
+    if (!shown(el)) continue
+    const s = getComputedStyle(el), height = el.offsetHeight, text = el.textContent!.trim().slice(0, 30)
+    // Words that need two lines make a button as tall as they are.
+    if (height > most.button && el.scrollHeight <= 48) out.push(`"${text}" is ${height} tall`)
+    if (text && size(el) > most.label) out.push(`"${text}" is written at ${s.fontSize}`)
+    if (matchMedia('(pointer: coarse)').matches) {
+      const reach = getComputedStyle(el, '::before')
+      if (height - (parseFloat(reach.top) || 0) - (parseFloat(reach.bottom) || 0) < 43.5) out.push(`"${text}" takes a finger over less than 44`)
+    }
+  }
+  for (const svg of document.querySelectorAll('svg')) {
+    const row = svg.closest('button, a, summary, h1, h2, h3, h4, label, [role=menuitem]')
+    // An icon button's number is a badge on it, not its words; over its word, as a tab's, an icon is not beside it.
+    if (!row || row.matches('.icon-button') || getComputedStyle(row).flexDirection === 'column' || !shown(svg)) continue
+    const texts = [row, ...row.querySelectorAll('*')].filter((t) => words(t) && shown(t) && !t.closest('.visually-hidden, .badge')).map(size)
+    const icon = svg.getBoundingClientRect().height
+    if (texts.length && icon <= 40 && icon / Math.max(...texts) > most.icon + 0.02) out.push(`an icon of ${icon} beside ${Math.max(...texts)} text: "${row.textContent!.trim().slice(0, 30)}"`)
+  }
+  return [...new Set(out)]
+}, most)
+for (const kind of ['computer', 'phone'] as const) {
+  test.skipIf(!classic)(`no button and no icon is larger than Discord's: ${kind}`, async () => {
+    const phone = kind === 'phone'
+    const p = await f.page(phone ? 'phone' : { width: 1440, height: 900 }, { theme: 'dark' })
+    const found: Record<string, string[]> = {}
+    const look = async (where: string) => { await p.waitForTimeout(150); const large = await tooLarge(p, LARGEST[kind]); if (large.length) found[where] = large }
+    try {
+      for (const [name, at] of [['channel', `#/c/${f.demo.website.id}`], ['agent channel', `#/c/${f.demo.kimaki.id}`], ['thread', `#/c/${f.demo.thread.id}`], ['dashboard', '#/overview']] as const) {
+        await f.go(p, at)
+        await look(name)
+      }
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      if (phone) {
+        await p.getByRole('button', { name: 'Channels' }).first().click()
+        await p.locator('.user-panel-me').click()
+        await p.locator('.profile-actions .button').first().waitFor()
+        await look('his card')
+        await p.locator('.profile-dock button').first().click()
+      } else await p.getByRole('button', { name: 'Open settings' }).first().click()
+      const rows = p.locator(phone ? '.settings-phone-row' : '.settings-nav-item').filter({ hasNotText: 'Log Out' })
+      await rows.first().waitFor()
+      for (let i = 0, n = await rows.count(); i < n; i++) {
+        const name = (await rows.nth(i).innerText()).split('\n')[0]!
+        await rows.nth(i).click()
+        await p.locator('.settings-group, .settings-item').first().waitFor()
+        await look(`Settings, ${name}`)
+        if (phone) { await p.getByRole('button', { name: 'Back' }).last().click(); await rows.first().waitFor() }
+      }
+      expect(found).toEqual({})
+    } finally { await p.context().close() }
+  }, 90_000)
+}

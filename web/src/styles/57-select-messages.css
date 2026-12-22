@@ -68,7 +68,6 @@
 .confirm-card > div { margin-top: 20px; display: flex; justify-content: flex-end; gap: 8px; }
 @media (pointer: coarse) {
   .pick-row .message { min-height: 44px; }
-  .selection-controls .button, .confirm-card .button { min-height: 44px; }
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) { .selection-dock { margin-bottom: max(8px, env(safe-area-inset-bottom)); } }
 

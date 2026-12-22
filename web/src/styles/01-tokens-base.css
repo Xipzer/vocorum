@@ -300,8 +300,8 @@
   --fs-meta: 12px;
   --lh-meta: 16px;
   /* Buttons: small 32, medium 40, large 44, a 14/18 medium label, 16/18 on medium. On a phone
-     Discord's buttons are 40 tall with a 14 semibold label: one drawn at that size keeps a 44 target
-     outside its box (--button-h-touch). Phones keep our 44 and padding elsewhere (not measured). */
+     every one is Discord's: 40 tall with a 14 semibold label (--button-h-touch, the phone block
+     below). A finger takes it over 44 round its middle (04-chat-header.css, one rule for all). */
   --fw-button: var(--fw-medium);
   --button-h: var(--control);
   --button-h-inline: 32px;
@@ -627,6 +627,9 @@ html:root[data-accent] {
     --hit: 44px;
     --control: 44px;
     --control-pad: 16px;
+    --button-h: var(--button-h-touch);
+    --button-h-md: var(--button-h-touch);
+    --button-h-lg: var(--button-h-touch);
     /* Discord's iPhone list panel (1943/001): raised with a 24pt top-left corner. */
     --list-panel: var(--bg-2);
     --list-panel-r: 24px;

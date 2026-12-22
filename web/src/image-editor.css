@@ -42,19 +42,6 @@
   min-height: 56px;
   padding: 0 12px;
 }
-/* Cancel and Done are ordinary buttons: 32 on a computer; on a phone Discord's 40 with the
-   44pt touch target kept outside the box. */
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .image-editor-head .button {
-    position: relative;
-    height: var(--button-h-touch);
-  }
-  .image-editor-head .button::after {
-    content: '';
-    position: absolute;
-    inset: calc((var(--button-h-touch) - var(--hit)) / 2) 0;
-  }
-}
 .image-editor-title {
   font: var(--fw-semibold) var(--fs-body) / 20px var(--font);
   color: var(--text-strong);
