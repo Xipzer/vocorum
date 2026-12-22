@@ -2,14 +2,13 @@
 // message's thread starts on (new-thread-model.ts). Tapping either opens the picker, a popover on
 // desktop and a sheet on a phone (Sheet), grouped as the thread menu's Model is.
 
-import { useEffect, useState } from 'react'
 import { Icon } from './icons.tsx'
 import { unavailable, vouched, waiting } from './ModelMenus.tsx'
 import { choiceName, knownLevels, knownModels, levelsFor, menuModels, modelCategories, notePick, type Level, type ModelChoice } from './models.ts'
-import { channelModel, makeChannelDefault, setChoice, takesModel, useChoice, type NewThreadChoice } from './new-thread-model.ts'
+import { makeChannelDefault, setChoice, takesModel, useChannelModel, useChoice, type NewThreadChoice } from './new-thread-model.ts'
 import { ProviderMark, modelName } from './providers.tsx'
 import { below, type SheetAction, type SheetSpec } from './Sheet.tsx'
-import { store, useStore } from './store.ts'
+import { store, useAgentOnline, useStore } from './store.ts'
 import { accessName } from './model-order.ts'
 
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? '' : value.charAt(0).toUpperCase() + value.slice(1))
@@ -25,13 +24,7 @@ export function NewThreadModel({ channelId, fixed, agent, openSheet }: {
 }) {
   const supported = useStore(() => takesModel(channelId))
   const choice = useChoice(channelId)
-  const [channel, setChannel] = useState<ModelChoice | null | undefined>(undefined)
-  useEffect(() => {
-    let live = true
-    setChannel(undefined)
-    channelModel(channelId).then((m) => { if (live) setChannel(m) }, () => { if (live) setChannel(null) })
-    return () => { live = false }
-  }, [channelId])
+  const channel = useChannelModel(channelId)
 
   const readOnly = !supported || !!fixed
   const picked = readOnly ? null : choice

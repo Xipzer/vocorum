@@ -200,6 +200,63 @@ for (const size of ['desktop', 'phone'] as const)
     await p.context().close()
   }, 60_000)
 
+test.skipIf(!runnable)('a pick made the channel default is what the row says from then on', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  const row = p.locator('.new-thread-model'), pill = row.locator('.model-pill')
+  await expect.poll(() => pill.innerText()).toContain('Claude Fable 5.2')
+  await pill.click()
+  await p.getByRole('menuitem', { name: /^Google/ }).click()
+  await p.getByRole('menuitemradio', { name: /Gemini 4 Pro/ }).click()
+  await expect.poll(() => pill.innerText()).toContain('Gemini 4 Pro')
+  await pill.click()
+  await p.getByRole('menuitem', { name: /^Make this the channel default/ }).click()
+  await expect.poll(() => row.getAttribute('class')).not.toContain('changed')
+  expect(await pill.innerText()).toContain('Gemini 4 Pro')
+  // Changed elsewhere since: at the next opening the bot's word counts (this one kept its own default).
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await expect.poll(() => row.count()).toBe(0)
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await expect.poll(() => pill.innerText()).toContain('Claude Fable 5.2')
+  await p.context().close()
+}, 60_000)
+
+// His bots restart with every roll-out: a channel opened just then lost its model row until the app was loaded again.
+test.skipIf(!runnable)('a bot that is away when a channel is opened: the row is there once the bot is back, and next time from the start', async () => {
+  const p = await f.page('phone', { theme: 'dark' })
+  let away = true, asked = 0
+  await p.route('**/client/autocomplete', async (route) => {
+    asked++
+    await (away ? route.fulfill({ json: { choices: [], unanswered: true } }) : route.continue()).catch(() => {})
+  })
+  const row = p.locator('.new-thread-model'), name = row.locator('.model-pill')
+  const box = p.locator('.composer textarea').first()
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await box.waitFor()
+  await expect.poll(() => row.count()).toBe(0)
+  expect(asked).toBe(1)
+
+  // The bot comes back while he looks at the channel.
+  const token = f.demo.bot.token!
+  await f.demo.bot.destroy()
+  await until(() => f.hub.twin.connectedGatewayTokens().size === 0, 'the bot is away')
+  // The hub tells who is there at most every 100 ms.
+  await p.waitForTimeout(500)
+  away = false
+  await f.demo.bot.login(token)
+  await expect.poll(() => name.innerText().catch(() => '')).toContain('Claude Fable 5.2')
+
+  // Away again: what the bot said last stands there from the first frame, and he can pick.
+  away = true
+  await p.reload()
+  await box.waitFor()
+  expect(await row.evaluateAll((all) => all.map((el) => getComputedStyle(el).visibility))).toEqual(['visible'])
+  await expect.poll(() => asked).toBeGreaterThan(2)
+  await p.waitForTimeout(300)
+  expect(await name.innerText()).toContain('Claude Fable 5.2')
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!runnable)('an older bot, whose /new-session takes no model: the row shows the channel model, read-only', async () => {
   await newSession(false)
   try {

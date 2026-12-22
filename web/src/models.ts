@@ -42,7 +42,7 @@ const listKey = (threadId: string) => {
   const state = store.data.state
   return state ? `model-list:${inputOwner(state)}:${keyOf(threadId)}` : null
 }
-const isChoice = (m: unknown): m is ModelChoice => {
+export const isChoice = (m: unknown): m is ModelChoice => {
   const c = m as Partial<ModelChoice> | null
   return typeof c === 'object' && c !== null && [c.value, c.name, c.provider, c.id].every((v) => typeof v === 'string')
 }

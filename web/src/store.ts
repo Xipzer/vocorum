@@ -3967,6 +3967,15 @@ export function usePresence(userId: string | null | undefined): Presence | undef
   const subscribe = useCallback((listener: () => void) => (userId ? store.onPresence(userId, listener) : () => {}), [userId])
   return useSyncExternalStore(subscribe, () => (userId ? store.presences[userId] : undefined))
 }
+// Whether the agent of this chat's project is connected to the hub; undefined where the chat names no machine.
+export function useAgentOnline(channelId: string): boolean | undefined {
+  return useSyncExternalStore(store.onPresences, () => {
+    const machine = machineOf(store.data.state, store.channel(channelId))
+    if (!machine) return undefined
+    for (const p of Object.values(store.presences)) for (const m of p.machines ?? []) if (m.machine === machine) return m.online
+    return undefined
+  })
+}
 // Everyone's presence, for a list of people: drawn again whenever anyone's moves.
 export function usePresences(): Record<string, Presence> {
   return useSyncExternalStore(store.onPresences, () => store.presences)

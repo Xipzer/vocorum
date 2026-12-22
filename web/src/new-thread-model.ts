@@ -5,11 +5,11 @@
 // bot's /new-session takes them. Never a message first and a switch after: the session would already
 // have started on the channel's model.
 
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { api, type Channel } from './api.ts'
 import { inputOwner } from './input-owner.ts'
-import { store } from './store.ts'
-import { parseChoice, type ModelChoice } from './models.ts'
+import { store, useAgentOnline } from './store.ts'
+import { isChoice, parseChoice, type ModelChoice } from './models.ts'
 
 export type NewThreadChoice = { model: string; variant?: string; /** As the bot's list names it. */ name?: string }
 
@@ -27,6 +27,7 @@ export const takesModel = (channelId: string) => has(channelId, 'new-session', '
 // --- The choice, per viewer and channel, in localStorage like the draft text.
 
 const listeners = new Set<() => void>()
+const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l) } }
 const keyOf = (channelId: string) => {
   const state = store.data.state
   return state ? `new-thread-model:${inputOwner(state)}:${channelId}` : null
@@ -65,24 +66,63 @@ export function setChoice(channelId: string, choice: NewThreadChoice | null) {
 }
 
 export function useChoice(channelId: string): NewThreadChoice | null {
-  return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, () => choiceFor(channelId))
+  return useSyncExternalStore(subscribe, () => choiceFor(channelId))
 }
 
-// --- The channel's model: the bot puts the model in use first in its list, unmarked.
+// --- The channel's model: the bot puts the model in use first in its list, unmarked. What it said last is
+// kept on the device, for the row to open on while the bot is asked, or while it is away.
+
+const said = new Map<string, ModelChoice | null>()
+const saidKey = (channelId: string) => {
+  const state = store.data.state
+  return state ? `channel-model:${inputOwner(state)}:${channelId}` : null
+}
+function hear(channelId: string, model: ModelChoice | null) {
+  said.set(channelId, model)
+  const key = saidKey(channelId)
+  if (key && model) try { localStorage.setItem(key, JSON.stringify(model)) } catch { /* Only a head start. */ }
+  for (const l of listeners) l()
+}
+function heard(channelId: string): ModelChoice | null | undefined {
+  const key = saidKey(channelId)
+  if (key && !said.has(channelId)) try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) || 'null')
+    if (isChoice(saved)) said.set(channelId, saved)
+  } catch { /* Only a head start. */ }
+  return said.get(channelId)
+}
 
 const defaults = new Map<string, Promise<ModelChoice | null>>()
-store.onViewerChange(() => defaults.clear())
+store.onViewerChange(() => { defaults.clear(); said.clear() })
 
 /** The model a new thread in this channel starts on with nothing picked: the bot's first choice. */
-export function channelModel(channelId: string): Promise<ModelChoice | null> {
+function channelModel(channelId: string): Promise<ModelChoice | null> {
   const key = `${store.data.viewerVersion ?? 0}:${store.data.accessVersion ?? 0}:${channelId}`
   const hit = defaults.get(key)
   if (hit) return hit
   const load = api.autocomplete(channelId, 'model', [{ name: 'model', type: 3, value: '' }], 'model')
-    .then((r) => { const first = r.choices.find((c) => /^[\w.:-]+\/[\w.:/-]+$/.test(String(c.value))); return first ? parseChoice(first) : null })
-  load.catch(() => defaults.delete(key))
+    .then((r) => {
+      // No answer is not "it has none": whoever asks next, asks the bot again.
+      if (r.unanswered) throw new Error('The bot did not answer.')
+      const first = r.choices.find((c) => /^[\w.:-]+\/[\w.:/-]+$/.test(String(c.value)))
+      return first ? parseChoice(first) : null
+    })
+  // Asked at once from two places it is one question; at the next opening it is asked again.
   defaults.set(key, load)
+  const over = () => { if (defaults.get(key) === load) defaults.delete(key) }
+  load.then(over, over)
   return load
+}
+
+/** The channel's model as last heard, asked for afresh here and when a bot that was away is back; undefined until anything is known. */
+export function useChannelModel(channelId: string): ModelChoice | null | undefined {
+  const online = useAgentOnline(channelId)
+  useEffect(() => {
+    let live = true
+    channelModel(channelId).then((m) => { if (live) hear(channelId, m) }, () => { if (live && !heard(channelId)) hear(channelId, null) })
+    return () => { live = false }
+  }, [channelId, online])
+  return useSyncExternalStore(subscribe, () => heard(channelId))
 }
 
 /** The message names an agent (`/x-agent`): its agent's model comes before the channel's. */
@@ -107,4 +147,5 @@ export async function makeChannelDefault(channelId: string, choice: NewThreadCho
   ])
   if (result && !result.acknowledged) throw new Error('The bot did not answer.')
   defaults.clear()
+  hear(channelId, parseChoice({ value: choice.model, name: choice.name ?? choice.model }))
 }
