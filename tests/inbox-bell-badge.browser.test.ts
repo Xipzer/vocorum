@@ -88,3 +88,40 @@ check('the bell\'s count overlaps the bell\'s lower-right and moves nothing, on 
   }
   for (const { context } of pages) await context.close()
 }, 120_000)
+
+// Discord's Inbox button swells once to 1.35 over 600 ms when something is added (motion index MOT022).
+check('the bell swells once when something new needs him: not for what was there, not when it goes, not with less motion', async () => {
+  const open = async (reducedMotion: 'reduce' | 'no-preference') => {
+    const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion })
+    const k = owner.cookie!.indexOf('=')
+    await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    const p = await context.newPage()
+    p.setDefaultTimeout(8000)
+    await p.addInitScript(() => {
+      const seen: unknown[] = [], animate = Element.prototype.animate
+      Object.assign(window, { swells: seen })
+      Element.prototype.animate = function (frames, options) {
+        if (typeof options === 'object' && options.id === 'inbox-swell') seen.push([(this as HTMLElement).classList.contains('inbox-button'), (frames as { scale: number[] }).scale, options.duration])
+        return animate.call(this, frames, options)
+      }
+    })
+    await p.goto(`${owner.origin}/#/overview`)
+    const count = p.locator('.user-panel > .inbox-button .num')
+    return { context, count, swells: () => p.evaluate(() => (window as unknown as { swells: unknown[] }).swells) }
+  }
+  await ask(1)
+  const calm = await open('reduce'), page = await open('no-preference')
+  const shown = asked > 99 ? '99+' : String(asked)
+  for (const { count } of [calm, page]) await expect.poll(() => count.textContent(), { timeout: 15_000 }).toBe(shown)
+  await new Promise((resolve) => setTimeout(resolve, 1000))
+  expect(await page.swells()).toEqual([])
+  await ask(1)
+  await expect.poll(page.swells).toEqual([[true, [1, 1.35, 1], 600]])
+  const token = readSecret(t.paths.adminToken)
+  const { requests } = await (await fetch(`http://127.0.0.1:${t.hub.port}/admin/requests`, { headers: { authorization: `Bearer ${token}` } })).json() as { requests: Array<{ id: string; status: string }> }
+  await owner.json(`/client/requests/${requests.find((r) => r.status === 'pending')!.id}/deny`, { method: 'POST' })
+  await new Promise((resolve) => setTimeout(resolve, 1000))
+  expect(await page.swells()).toHaveLength(1)
+  expect(await calm.swells()).toEqual([])
+  for (const { context } of [calm, page]) await context.close()
+}, 60_000)

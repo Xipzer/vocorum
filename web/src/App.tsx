@@ -9,7 +9,7 @@ import { favouriteActions, PinMark, usePinnedRows, type Pin } from './favourite-
 // App shell: passkey gate, channel list with sessions hung under projects,
 // message pane. On phones the list is a full screen and a thread pushes over it.
 
-import { createContext, useContext, memo, Fragment, Profiler, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, memo, Fragment, Profiler, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ago } from './SettingsKit.tsx'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
@@ -77,6 +77,7 @@ import { liveFleet, offersProjects } from './home-machine.ts'
 import { matchesTitle, wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
+import { reducedMotion } from './motion.ts'
 import { DESKTOP, PHONE, dropKeyboard, isDesktop, isPhone, isTablet, useDesktop, useMediaQuery } from './viewport.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { navFrame } from './nav-motion.ts'
@@ -616,8 +617,9 @@ function useAppBadge(count: number | null) {
 
 // The three marks of the user panel say what their counts count, the same three ways: a mouse's
 // hover and a keyboard's focus (Tooltips reads the title), and a hold on a touch screen (explain).
-function PanelMark({ kind, label, icon, onOpen, children }: { kind: string; label: string; icon: IconName; onOpen: () => void; children?: ReactNode }) {
-  const button = useRef<HTMLButtonElement>(null)
+function PanelMark({ kind, label, icon, onOpen, at, children }: { kind: string; label: string; icon: IconName; onOpen: () => void; at?: RefObject<HTMLButtonElement | null>; children?: ReactNode }) {
+  const own = useRef<HTMLButtonElement>(null)
+  const button = at ?? own
   const held = usePress(() => explain(button.current))
   return (
     <button ref={button} className={`icon-button ${kind}-button`} {...held} onClick={onOpen} aria-label={label} title={label}>
@@ -627,18 +629,37 @@ function PanelMark({ kind, label, icon, onOpen, children }: { kind: string; labe
   )
 }
 
+// Something new needs him: the button swells once, as Discord's Inbox does. What the app only learns as it
+// opens is not new, and what came while the hub was away is.
+function useSwell(count: number) {
+  const button = useRef<HTMLButtonElement>(null), was = useRef<number | null>(null)
+  const desktop = useDesktop()
+  const known = useStore((d) => {
+    const read = (list: 'requests' | 'reminders') => !!d.inboxReads?.[list] && d.inboxReads[list] !== 'loading'
+    return d.online && !d.pendingAccess && d.sessionsRead && read('reminders') && (d.state?.hub_owner === false || read('requests'))
+  })
+  useEffect(() => {
+    if (!known) return
+    const more = was.current !== null && count > was.current
+    was.current = count
+    if (more && desktop && !reducedMotion()) button.current?.animate({ scale: [1, 1.35, 1] }, { duration: 600, easing: 'ease-in-out', id: 'inbox-swell' })
+  }, [count, known])
+  return button
+}
+
 // The inbox bell: what is waiting on him, but for the agents (the robot's).
 function InboxButton({ desktop = false }: { desktop?: boolean }) {
   const inbox = useBarItems().find((i) => i.kind === 'inbox')!
   const count = inbox.count
+  const button = useSwell(count)
   if (desktop) return (
-    <button className="icon-button inbox-button" title="Inbox" aria-label={count ? `Inbox: ${count} waiting for you` : 'Inbox'} onClick={() => sessionActions.inbox?.()}>
+    <button ref={button} className="icon-button inbox-button" title="Inbox" aria-label={count ? `Inbox: ${count} waiting for you` : 'Inbox'} onClick={() => sessionActions.inbox?.()}>
       <Icon name="inbox" size={20} />
       <CountBadge count={count} />
     </button>
   )
   return (
-    <PanelMark kind="inbox" icon="bell" label={inbox.label} onOpen={inbox.open}>
+    <PanelMark at={button} kind="inbox" icon="bell" label={inbox.label} onOpen={inbox.open}>
       <CountBadge count={count} />
     </PanelMark>
   )

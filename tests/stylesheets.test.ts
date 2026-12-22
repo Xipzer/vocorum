@@ -140,6 +140,7 @@ test('a motion takes one of the shared speeds', () => {
 // said here.
 test('a motion a script runs takes a shared speed too', () => {
   const own: Record<string, string> = {
+    'App.tsx: 600': "how long Discord's Inbox button swells, from its stylesheet",
     'text.ts: 580': "Discord's paging and Jump to present on a computer, 60 fps captures",
     'text.ts: 300': "where a tap sends the list, nine jumps of Discord's iPhone app, 20 Dec",
     'sheet-move.ts: 1000': 'a scale a finger moves along, never played',
