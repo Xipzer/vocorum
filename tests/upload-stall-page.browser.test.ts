@@ -23,9 +23,13 @@ test.skipIf(!behaviour)('a message sent while its upload is never answered goes 
     await box.fill('zz-stuck caption')
     await box.press('Enter')
     await expect.poll(() => uploads).toBe(1)
-    // Two minutes after its last byte it counts as not reached, and goes again five seconds later.
-    await p.clock.runFor(122_000)
-    await p.locator('.upload-thumb.waiting').waitFor()
+    // Two minutes after its last byte it counts as not reached, and goes again three seconds later. Second by
+    // second, on a clock that stands still in between: else it has gone again before the test has looked.
+    await p.clock.pauseAt(await p.evaluate(() => Date.now()) + 1_000)
+    await p.clock.runFor(100_000)
+    expect(await p.locator('.upload-thumb.busy').count()).toBe(1)
+    await expect.poll(async () => { await p.clock.runFor(1_000); return p.locator('.upload-thumb.waiting').count() }).toBe(1)
+    expect(uploads).toBe(1)
     await p.clock.runFor(6_000)
     await expect.poll(() => box.inputValue()).toBe('')
     const row = p.locator('.messages .message', { hasText: 'zz-stuck caption' })
