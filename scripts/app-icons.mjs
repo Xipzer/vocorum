@@ -21,21 +21,20 @@ export const INK_BOX = { x: 9.75, y: 11.75, width: 28.5, height: 24.5 }
 // top and picks up the ground's colour at its foot. Every flat colour has a satin twin.
 // 'mercury' is a liquid silver ground under a satin mark.
 const FLAT = [
+  { id: 'blurple', name: 'Blurple', tile: '#5865f2', ink: '#ffffff' },
   { id: 'vocorum', name: 'Vocorum', tile: '#060608', ink: '#00d2ff' },
   { id: 'pink', name: 'Pink', tile: '#060608', ink: '#ff2e88' },
-  { id: 'blurple', name: 'Blurple', tile: '#5865f2', ink: '#ffffff' },
   { id: 'cyan', name: 'Cyan', tile: '#00d2ff', ink: '#060608' },
   { id: 'paper', name: 'Paper', tile: '#f2f3f5', ink: '#060608' },
   { id: 'onyx', name: 'Onyx', tile: '#000000', ink: '#ffffff' },
   { id: 'dusk', name: 'Dusk', tile: ['#0090af', '#ff2e88'], ink: '#ffffff' },
 ]
 const satin = (id) => ({ ...FLAT.find((c) => c.id === id), id: `${id}-satin`, name: `${FLAT.find((c) => c.id === id).name} Satin`, finish: 'satin' })
+// By finish, so what is alike stands together, and each finish in the same order of colours.
 export const COLOURWAYS = [
-  satin('blurple'),
+  ...FLAT.map((c) => satin(c.id)),
   { id: 'mercury', name: 'Mercury', tile: '#d9dbe3', ink: '#5865f2', finish: 'mercury' },
-  ...['vocorum', 'pink', 'cyan', 'paper', 'onyx'].map(satin),
   ...FLAT,
-  satin('dusk'),
 ]
 // Choices taken out, and the one each becomes: a device that kept one shows its twin.
 export const RETIRED = { 'blurple-liquid': 'blurple-satin', 'onyx-liquid': 'onyx-satin' }

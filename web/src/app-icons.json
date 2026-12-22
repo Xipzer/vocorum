@@ -1,17 +1,17 @@
 [
   { "id": "blurple-satin", "name": "Blurple Satin" },
-  { "id": "mercury", "name": "Mercury" },
   { "id": "vocorum-satin", "name": "Vocorum Satin" },
   { "id": "pink-satin", "name": "Pink Satin" },
   { "id": "cyan-satin", "name": "Cyan Satin" },
   { "id": "paper-satin", "name": "Paper Satin" },
   { "id": "onyx-satin", "name": "Onyx Satin" },
+  { "id": "dusk-satin", "name": "Dusk Satin" },
+  { "id": "mercury", "name": "Mercury" },
+  { "id": "blurple", "name": "Blurple" },
   { "id": "vocorum", "name": "Vocorum" },
   { "id": "pink", "name": "Pink" },
-  { "id": "blurple", "name": "Blurple" },
   { "id": "cyan", "name": "Cyan" },
   { "id": "paper", "name": "Paper" },
   { "id": "onyx", "name": "Onyx" },
-  { "id": "dusk", "name": "Dusk" },
-  { "id": "dusk-satin", "name": "Dusk Satin" }
+  { "id": "dusk", "name": "Dusk" }
 ]
