@@ -171,7 +171,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     if (!el) return
     // A light tap as it settles at its other height (a detent), as iOS's sheets.
     if (atHalf && (d.dy < -60 || speed < -0.55)) { follow(null); haptic('light'); setHalf(false); return 'full' }
-    if (resting && !atHalf && d.dy > 0 && d.dy < 260 && speed < 1 && (!picker || room.current > 0)) {
+    // One that fits whole has no half to go back to: a pull puts it away.
+    if (resting && !atHalf && d.dy > 0 && d.dy < 260 && speed < 1 && room.current > 0) {
       follow(null)
       haptic('light')
       el.scrollTop = 0
