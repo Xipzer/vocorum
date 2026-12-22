@@ -2757,15 +2757,24 @@ export function Chat({
   }, [placeholder])
   // Where he is, no more: how far that reads the chat is the store's (reached), which knows what is loaded.
   const onScreen = useCallback(() => Boolean(scroller.current?.clientHeight && !scroller.current.closest('[data-covered]')), [])
+  const looking = useCallback(() => Boolean(onScreen() && !place.current && !hasDestination && !waitingJump.current &&
+    !awaited.current(store.data.messages[channel.id]) && document.visibilityState === 'visible' && document.hasFocus()), [onScreen, hasDestination])
   const atEnd = useCallback(() => {
     const el = scroller.current
-    return Boolean(el && onScreen() && !place.current && !hasDestination && !waitingJump.current && !awaited.current(store.data.messages[channel.id]) && follow.state === 'end' &&
-      document.visibilityState === 'visible' && document.hasFocus() && isEnd(el))
-  }, [onScreen, hasDestination])
+    return Boolean(el && follow.state === 'end' && isEnd(el) && looking())
+  }, [looking])
+  // He has read the newest message once it stands in view to its last line, also a little short of the end, with
+  // only the room under it below the view: the chat stayed unread there until he scrolled those few px.
   const readVisibleEnd = useCallback(() => {
-    const last = renderedTail.current
-    if (last?.channel_id === channel.id && atEnd()) store.reached(channel.id, last.id)
-  }, [channel.id, atEnd])
+    const last = renderedTail.current, el = scroller.current
+    if (last?.channel_id !== channel.id || !el) return
+    const seen = () => {
+      if (typeof follow.state === 'object' || fromEnd(el) > el.clientHeight) return false
+      const foot = el.ownerDocument.getElementById(`m-${last.id}`)?.getBoundingClientRect(), view = el.getBoundingClientRect()
+      return Boolean(foot?.height && foot.bottom <= view.bottom + 1 && foot.bottom > view.top)
+    }
+    if (atEnd() || (seen() && looking())) store.reached(channel.id, last.id)
+  }, [channel.id, atEnd, looking])
   useEffect(() => store.follow(channel.id, { open: onScreen, atEnd }), [channel.id, onScreen, atEnd])
   useEffect(() => {
     // Returning to the same mounted chat from the phone list need not
@@ -3861,7 +3870,7 @@ export function Chat({
           if (drawn.current && follow.handOn()) left()
           else if (drawn.current && was === 'end' && !end) entering.current = false
           if (end && was !== 'end' && document.hasFocus()) setCaughtUp(true)
-          if (end) readVisibleEnd()
+          readVisibleEnd()
           // Back at the newest after reading far back: let the old pages go.
           if (end && !selection.picked && list.length > 2 * KEEP_AT_BOTTOM) store.trimMessages(channel.id, KEEP_AT_BOTTOM)
           measure(el)

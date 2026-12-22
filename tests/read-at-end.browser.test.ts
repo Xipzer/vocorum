@@ -274,6 +274,40 @@ test.skipIf(!behaviour)('a thread beside its channel is read at its own end, and
   } finally { await p.context().close() }
 }, 60_000)
 
+// A little short of the end, with the newest message in view to its last line and only the room under it below the
+// view: he has seen it. With that line out of view he has not.
+for (const mode of MODES)
+  test.skipIf(!behaviour)(`${mode.name}: the newest message in view to its last line is read, short of the very end; one cut off is not`, async () => {
+    const { channel } = await long()
+    const { p } = await open(mode, `#/c/${f.demo.website.id}`)
+    const box = p.locator('.app > .chat .chat-history')
+    const stop = (id: string, over: number) => box.evaluate((el, [id, over]) => {
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -60, bubbles: true }))
+      el.scrollTop += document.getElementById(`m-${id}`)!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom - over
+      return el.scrollHeight - el.clientHeight - el.scrollTop
+    }, [id, over] as const)
+    try {
+      await goto(p, `#/c/${channel.id}`)
+      await toEnd(p, mode)
+      await isRow(p, channel.id, 'read')
+      const room = await box.evaluate((el) => { const last = [...el.querySelectorAll('[id^="m-"]')].at(-1)!; return el.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom })
+      expect(room).toBeGreaterThan(8)
+      await stop(channel.lastMessageId!, 40)
+      await p.waitForTimeout(400)
+      const next = await channel.send('The next one\nin two lines')
+      await p.locator(`#m-${next.id}`).waitFor({ state: 'attached' })
+      await p.waitForTimeout(400)
+      await isRow(p, channel.id, 'unread')
+      await stop(next.id, 10)
+      await p.waitForTimeout(400)
+      await isRow(p, channel.id, 'unread')
+      // Read, its New line goes, and the list is that much shorter.
+      expect(await stop(next.id, -4)).toBeGreaterThan(3)
+      await isRow(p, channel.id, 'read')
+      await expect.poll(() => onHub(channel.id)).toBe(next.id)
+    } finally { await p.context().close() }
+  }, 60_000)
+
 test.skipIf(!behaviour)('the newest message of a channel was deleted: the end of what is left reads it', async () => {
   const { channel, sent, last: first } = await long(await ownChannel())
   await reader.json('/client/read', { method: 'PUT', json: { read: { [channel.id]: sent[5]!.id } } })
