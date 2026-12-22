@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type SetupHealth, type SetupHealthRow } from './api.ts'
 import { Icon } from './icons.tsx'
 import { noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
+import { LoadingRows } from './LoadingRows.tsx'
 import { liveFleet, offersProjects, visibleHome } from './home-machine.ts'
 import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
@@ -24,6 +25,7 @@ const GROUPS: Array<{ id: SetupHealthRow['group']; title: string }> = [
   { id: 'hub', title: 'Hub' },
 ]
 const MARK = { done: 'tick', todo: 'warn', problem: 'error' } as const
+const OUTLINE = [{ name: 150, lines: ['70%'] }, { name: 190, lines: ['55%'] }, { name: 120, lines: ['80%'] }] as const
 const ORDER = { problem: 0, todo: 1, done: 2 }
 // After he comes back from Discord's sign-in, read again this long after each read that found nothing new
 // (at 3 and 10 seconds) before saying nothing came back.
@@ -165,7 +167,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   }
   const hidden = checks.filter((r) => r.ignored).length
   const open = checks.filter((r) => r.state !== 'done' && !r.ignored).length
-  const summary = !health ? (checking ? 'Checking…' : '') : open ? `${open} ${open === 1 ? 'thing needs' : 'things need'} you.` : 'All set.'
+  const summary = !health ? '' : open ? `${open} ${open === 1 ? 'thing needs' : 'things need'} you.` : 'All set.'
   return (
     <Page title="Setup and health">
       <Group
@@ -184,6 +186,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
           </button>
         </div>
       )}
+      {!health && checking && <LoadingRows label="Checking setup and health" rows={OUTLINE} />}
       {health &&
         GROUPS.map((g) => {
           // Rows that need him first; the Discord comparison stays above the servers it found.

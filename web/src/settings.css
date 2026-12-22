@@ -485,6 +485,13 @@ html[data-chrome]:has(.settings-window) .titlebar {
 .settings-group-head-text > .settings-note:last-child {
   margin-bottom: 0;
 }
+/* What acts on the whole list stands apart from its last row. */
+.settings-list + .settings-actions {
+  margin-top: 16px;
+}
+.settings-input + .shortcut-row {
+  margin-top: 8px;
+}
 .settings-group-head > .settings-actions {
   flex: none;
   flex-wrap: nowrap;
@@ -550,6 +557,10 @@ html[data-chrome]:has(.settings-window) .titlebar {
 }
 .settings-item-control {
   flex: none;
+}
+/* A switch on a line of text would stand above its row's middle. */
+.settings-item-control > .settings-switch {
+  display: block;
 }
 .settings-actions {
   display: flex;

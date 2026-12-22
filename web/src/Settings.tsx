@@ -915,7 +915,7 @@ function DevicesPage() {
           (revokingOthers ? (
             <Confirm text={`Sign out ${others.length} other ${others.length === 1 ? 'device' : 'devices'}? Each will need a new pairing code.`} action="Sign out" onCancel={() => setRevokingOthers(false)} onConfirm={revokeOthers} />
           ) : (
-            <div className="settings-actions devices-others">
+            <div className="settings-actions">
               <button className="button small soft-danger" disabled={busy} onClick={() => { dismiss(); setRevokingOthers(true) }}>
                 Sign out of all other devices
               </button>
@@ -1861,7 +1861,7 @@ function AdvancedPage() {
 // Discord's two groups: what is about you (User Settings), and how this app behaves (App Settings).
 const USER_SECTIONS: NavItem[] = [
   { id: 'account', label: 'My Account', icon: 'user', keywords: 'profile display name username avatar picture name colour color device name' },
-  { id: 'devices', label: 'Devices', icon: 'phone', keywords: 'sessions sign out rename pair pairing code qr new device' },
+  { id: 'devices', label: 'Devices', icon: 'handset', keywords: 'sessions sign out rename pair pairing code qr new device' },
   { id: 'privacy', label: 'Privacy', icon: 'eye', keywords: 'show my status online offline show where i am activity presence' },
   { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'vault password api key token secret agent environment' },
   { id: 'health', label: 'Setup and health', icon: 'check', keywords: 'setup health status doctor checks discord import migrate machines tailscale security level certificate service' },

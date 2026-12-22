@@ -8,7 +8,7 @@ import { appCan, confirmSecretInApp, native } from './native.ts'
 import { confirmed as stepUp } from './step-up.ts'
 import { Confirm, Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
 import { Switch } from './Switch.tsx'
-import { useStore } from './store.ts'
+import { machineName, useStore } from './store.ts'
 import { dateTime } from './text.ts'
 
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/
@@ -27,8 +27,8 @@ function Machines({ all, picked, onChange }: { all: string[]; picked: string[]; 
   return (
     <>
       {all.map((m) => (
-        <Item key={m} label={m}>
-          <Switch label={`Agents on ${m} may use it`} checked={picked.includes(m.toLowerCase())} onChange={(on) => onChange(on ? [...picked, m.toLowerCase()] : picked.filter((p) => p !== m.toLowerCase()))} />
+        <Item key={m} label={machineName(m)}>
+          <Switch label={`Agents on ${machineName(m)} may use it`} checked={picked.includes(m.toLowerCase())} onChange={(on) => onChange(on ? [...picked, m.toLowerCase()] : picked.filter((p) => p !== m.toLowerCase()))} />
         </Item>
       ))}
     </>
@@ -42,8 +42,8 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
   const [value, setValue] = useState('')
   const [allowed, setAllowed] = useState(secret.machines)
   const feedback = useFeedback()
-  const last = secret.last_used ? `Last used ${ago(secret.last_used.at)} on ${secret.last_used.machine}` : 'Never used'
-  const where = secret.machines.length ? `Agents on ${secret.machines.join(', ')}` : 'No agent may use it yet'
+  const last = secret.last_used ? `Last used ${ago(secret.last_used.at)} on ${machineName(secret.last_used.machine)}` : 'Never used'
+  const where = secret.machines.length ? `Agents on ${secret.machines.map(machineName).join(', ')}` : 'No agent may use it yet'
   if (removing)
     return (
       <div className="settings-list-row">
