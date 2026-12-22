@@ -231,6 +231,5 @@
   .voice-tile-name .voice-mic {
     display: block;
     flex: none;
-    color: var(--text-strong);
   }
 }

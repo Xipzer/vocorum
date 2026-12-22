@@ -206,8 +206,6 @@ test('every box sized by its content is named, with what bounds it', () => {
 // their text as a bare node beside an icon and are cut plain until their component wraps it in an element.
 const ELLIPSIS_ON_A_ROW: Record<string, string> = {
   'styles/19-header-crumbs-search.css: .crumb-parent': 'its label carries the ellipsis (.crumb-parent-label)',
-  'styles/55-voice.css: .voice-tile-name': 'bare text beside the state icons (Voice.tsx)',
-  'styles/55-voice.css: .voice-activity': 'bare text beside the dots (Voice.tsx)',
   'styles/56-notifications.css: .notice-where': 'bare text (Notice.tsx)',
 }
 

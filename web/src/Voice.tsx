@@ -78,7 +78,7 @@ function Activity({ state, id, speaking, tile }: { state: HubState; id: string; 
         <b />
         <b />
       </i>
-      {text}
+      <span className="clip">{text}</span>
     </span>
   )
 }
@@ -305,7 +305,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
                   <Activity state={state} id={v.user_id} speaking={Boolean(voice.speaking[v.user_id])} tile />
                   <span className="voice-tile-name">
                     <StateIcons v={v} tile />
-                    <E>{nameOf(state, v.user_id)}</E>
+                    <span className="clip"><E>{nameOf(state, v.user_id)}</E></span>
                   </span>
                 </div>
               ))}

@@ -240,6 +240,12 @@ test.skipIf(!ready)('phone: the dock opens the chat as a full-height panel, and 
     // The narrowest phones: nothing leaves the screen, in the room, its chat or under the pill.
     await p.setViewportSize({ width: 320, height: 640 })
     expect(await overflow(p)).toEqual({ page: 0, list: 0, out: [] })
+    // What the agent is doing does not fit a narrow tile: it ends in dots inside its chip, not cut off by it.
+    const doing = view.locator('.voice-activity.tile > span')
+    expect(await doing.evaluate((e) => [e.scrollWidth > e.clientWidth, getComputedStyle(e).textOverflow, e.getBoundingClientRect().right <= e.parentElement!.getBoundingClientRect().right - 8])).toEqual([true, 'ellipsis', true])
+    // A name on its dark tag is light on Light too.
+    await p.evaluate(() => { document.documentElement.dataset['theme'] = 'light' })
+    expect(await view.locator('.voice-tile-name').first().evaluate((e) => getComputedStyle(e).color)).toBe('rgb(255, 255, 255)')
     // In the call the chat is a chip in the header, not in the dock.
     expect(await view.locator('.voice-controls').getByRole('button', { name: 'Show chat' }).count()).toBe(0)
     await view.locator('.chat-header').getByRole('button', { name: 'Show chat' }).tap()

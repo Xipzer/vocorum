@@ -76,18 +76,19 @@
   max-width: calc(100% - 24px);
   padding: 4px 10px;
   border-radius: var(--r-control);
-  background: rgb(0 0 0 / 0.55);
+  /* Dark on every theme, so its words are light on every theme. */
+  background: rgb(0 0 0 / 0.8);
   font: 600 14px/18px var(--font);
-  color: var(--text-strong);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: #fff;
   min-width: 0;
 }
 .voice-flag {
   flex: none;
   display: grid;
   color: var(--danger-icon);
+}
+.voice-tile-name .voice-flag {
+  color: #f87e7a;
 }
 .voice-error {
   margin: 0 16px 8px;
@@ -245,9 +246,6 @@ html[data-voice='on'] .side-main {
   min-width: 0;
   font: 400 12px/16px var(--font);
   color: var(--accent-mark);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .voice-activity.tile {
   position: absolute;
