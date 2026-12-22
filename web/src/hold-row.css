@@ -40,7 +40,7 @@
 }
 .hold-row-quick > .icon-button:active:not(:disabled)::before { background: var(--fill-control-press); }
 .hold-row-quick > .icon-button:focus-visible { outline: none; }
-.hold-row-quick > .icon-button:focus-visible::before { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hold-row-quick > .icon-button:focus-visible::before { outline: 2px solid var(--accent-mark); outline-offset: 2px; }
 .hold-row-quick > .icon-button > svg { position: relative; width: var(--row-glyph, 16px); height: var(--row-glyph, 16px); }
 /* Quiet at rest, the destructive ones too, in the icon button's own colour (most are destructive, and a
    list of red marks shouts): red is for the moment one is pressed, and for its item in the menu. */
@@ -51,4 +51,4 @@
 .hold-row[data-quick='2'] > .hold-row-a11y:focus-visible { right: 96px; }
 .hold-row :focus-visible { outline-offset: -2px; }
 /* A list that took the focus of a row gone with its control (live-rows.ts): the keyboard's place, shown. */
-[data-live-rows][data-row-focus]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+[data-live-rows][data-row-focus]:focus-visible { outline: 2px solid var(--accent-mark); outline-offset: -2px; }

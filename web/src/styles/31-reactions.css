@@ -29,7 +29,7 @@
 }
 .reaction.me {
   background: var(--reaction-mine-fill);
-  border-color: var(--accent);
+  border-color: var(--accent-mark);
   color: var(--reaction-mine-ink);
 }
 @media (hover: hover) {
@@ -38,7 +38,7 @@
     background: var(--fill-control-hover);
   }
   .reaction.me:hover {
-    border-color: var(--accent);
+    border-color: var(--accent-mark);
   }
 }
 /* A finger has no hover: a pressed pill shows it, as on Discord's phone app. */
@@ -48,7 +48,7 @@
     background: var(--fill-control-hover);
   }
   .reaction.me:active {
-    border-color: var(--accent);
+    border-color: var(--accent-mark);
     background: rgb(var(--accent-rgb) / 0.32);
   }
   .reactions-tab:not(.on):active {
@@ -212,8 +212,8 @@
 }
 .sheet-layer.phone .reactions-tab.on {
   background: rgb(var(--accent-rgb) / 0.2);
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-mark);
+  color: var(--accent-mark);
 }
 .sheet-layer.phone .reactions-users {
   padding: 4px 16px;

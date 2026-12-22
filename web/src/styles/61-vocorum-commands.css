@@ -9,7 +9,7 @@
   height: var(--control);
   border-radius: 50%;
   background: var(--bg-2);
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 .vcard {
   border-bottom: 1px solid var(--line-strong);
@@ -24,7 +24,7 @@
 }
 .vcard-head > svg {
   flex: none;
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 .vcard-title {
   flex: 1;
@@ -59,7 +59,7 @@
   cursor: pointer;
 }
 .vcard-choice.on {
-  border-color: var(--accent);
+  border-color: var(--accent-mark);
   color: var(--text-strong);
 }
 .vcard-swatch {

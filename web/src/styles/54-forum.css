@@ -38,7 +38,7 @@
   margin-left: 8px;
   vertical-align: 2px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent-mark);
 }
 .forum-post-meta {
   display: flex;
@@ -151,7 +151,7 @@ button.forum-tag {
   }
 }
 button.forum-tag[aria-pressed='true'] {
-  border-color: var(--accent);
+  border-color: var(--accent-mark);
   background: rgb(var(--accent-rgb) / 0.14);
   color: var(--text-strong);
 }

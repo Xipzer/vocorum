@@ -33,7 +33,7 @@
     content: '';
     position: absolute;
     inset: 0 3px;
-    background: var(--accent);
+    background: var(--accent-mark);
   }
   @media (hover: hover) {
     .thread-divider:hover::before {

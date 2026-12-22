@@ -18,7 +18,7 @@ export const ACCENT_NAMES: Record<AccentPreset, string> = { blurple: 'Blurple', 
 const KEY = 'accentColour'
 const OLD = 'accent'
 const HEX = /^#[0-9a-f]{6}$/
-const TOKENS = ['--accent', '--vocorum-accent', '--accent-rgb', '--accent-ink', '--on-accent', '--busy', '--busy-rgb']
+const TOKENS = ['--accent', '--vocorum-accent', '--accent-rgb', '--accent-ink', '--on-accent', '--accent-glyph', '--busy', '--busy-rgb']
 
 /** His choice for every theme: a preset's name, a hex, or null where nothing was chosen. */
 export function savedAccent(): string | null {
@@ -46,12 +46,18 @@ export function useChosenAccent(saved: string | null) {
 }
 
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
+/** How light the colour is, 0 to 1, as contrast is counted. */
+function luminance(hex: string) {
+  const [r, g, b] = channels(hex).map((c) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4)) as [number, number, number]
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
 /** The ink that reads better on the colour: near-black or white, by contrast. */
 export function accentInk(hex: string) {
-  const [r, g, b] = channels(hex).map((c) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4)) as [number, number, number]
-  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  const l = luminance(hex)
   return (l + 0.05) / 0.053 > 1.05 / (l + 0.05) ? '#0a0a0d' : '#ffffff'
 }
+/** The send arrow is white on every accent (Xipz) but one so light that white would not be seen. */
+const accentGlyph = (hex: string) => (1.05 / (luminance(hex) + 0.05) < 1.5 ? '#0a0a0d' : '#ffffff')
 
 function apply() {
   const root = document.documentElement
@@ -71,6 +77,7 @@ function apply() {
   root.style.setProperty('--accent-rgb', channels(hex).join(' '))
   root.style.setProperty('--accent-ink', ink)
   root.style.setProperty('--on-accent', ink)
+  root.style.setProperty('--accent-glyph', accentGlyph(hex))
   // Working is pink; with a pink accent it takes the cyan, so the two never read as one.
   if (value === 'pink') {
     root.style.setProperty('--busy', 'var(--cyan)')

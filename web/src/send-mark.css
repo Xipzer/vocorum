@@ -1,5 +1,5 @@
 .send-mark { flex: none; vertical-align: middle; }
-.send-mark.confirmed { color: var(--accent); }
+.send-mark.confirmed { color: var(--accent-mark); }
 :where(html:not([data-motion='reduce'])) .send-mark.pending {
   animation: send-turn 900ms linear infinite;
   animation-play-state: var(--ambient, running);

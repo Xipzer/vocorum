@@ -30,7 +30,7 @@
 }
 .mark-v {
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--accent-mark);
   stroke-width: 4.5;
   stroke-linecap: round;
   stroke-linejoin: round;

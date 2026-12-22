@@ -129,7 +129,7 @@
   bottom: 0;
   height: 3px;
   width: 100%;
-  background: var(--accent);
+  background: var(--accent-mark);
   transform-origin: left;
   animation: notice-bar linear forwards;
 }

@@ -224,7 +224,7 @@ html[data-desktop] .sidebar.with-rail::before {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent-mark);
 }
 .menu-item.red {
   color: var(--danger-text);

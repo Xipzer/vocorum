@@ -86,7 +86,7 @@
   min-width: 300px;
   max-width: calc(100vw - 48px);
   padding: 28px 32px;
-  border: 2px dashed var(--accent);
+  border: 2px dashed var(--accent-mark);
   border-radius: var(--r-float);
   background: var(--bg-2);
   box-shadow: var(--shadow-float);
@@ -96,7 +96,7 @@
 }
 .drop-card svg {
   margin-bottom: 8px;
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 .drop-card b {
   font: 600 20px/24px var(--font);

@@ -27,6 +27,7 @@ try {
     root.style.setProperty('--accent-rgb', rgb.join(' '))
     root.style.setProperty('--accent-ink', ink)
     root.style.setProperty('--on-accent', ink)
+    root.style.setProperty('--accent-glyph', 1.05 / (l + 0.05) < 1.5 ? '#0a0a0d' : '#ffffff')
     if (accent === 'pink') {
       root.style.setProperty('--busy', 'var(--cyan)')
       root.style.setProperty('--busy-rgb', '0 210 255')

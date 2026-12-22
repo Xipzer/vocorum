@@ -51,8 +51,8 @@
   66% { background-image: url('/emoji/twemoji-17/1f609.svg'); }
 }
 .emoji-picker .search:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--accent-mark);
+  box-shadow: 0 0 0 1px var(--accent-mark);
 }
 .emoji-picker .search input {
   flex: 1;

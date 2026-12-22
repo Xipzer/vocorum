@@ -96,7 +96,7 @@
   cursor: pointer;
 }
 .footer-line .reply-ping.on {
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 .footer-line .reply-ping + .icon-button {
   margin-left: 0;
@@ -390,7 +390,7 @@
 }
 .tab.on {
   color: var(--text-strong);
-  box-shadow: inset 0 -2px 0 var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent-mark);
 }
 .required {
   color: var(--danger-text);

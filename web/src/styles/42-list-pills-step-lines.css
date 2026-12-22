@@ -55,7 +55,7 @@
 .step-line {
   --tool: var(--text-faint);
 }
-.step-line.tool-shell { --tool: var(--accent); }
+.step-line.tool-shell { --tool: var(--accent-mark); }
 .step-line.tool-write { --tool: var(--step-write); }
 .step-line.tool-read { --tool: var(--step-read); }
 .step-line.tool-web { --tool: var(--step-web); }
@@ -99,7 +99,7 @@
   top: 50%;
   width: 0.42em;
   height: 0.42em;
-  background: var(--accent);
+  background: var(--accent-mark);
   border-radius: 1px;
   transform: translateY(-55%) rotate(45deg);
 }

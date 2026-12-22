@@ -34,7 +34,7 @@
   color: var(--text-strong);
 }
 .icon-button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-mark);
   outline-offset: 2px;
 }
 .icon-button:disabled {
@@ -114,7 +114,7 @@
 .user-panel-me:focus-visible,
 .member:focus-visible,
 .result:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-mark);
   outline-offset: -2px;
 }
 .category-name {
@@ -206,8 +206,8 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
   }
 }
 .search:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--accent-mark);
+  box-shadow: 0 0 0 1px var(--accent-mark);
 }
 .side-panel {
   --backdrop: var(--bg-2);
@@ -234,7 +234,7 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
   background: color-mix(in srgb, var(--accent), #000 20%);
 }
 .button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-mark);
   outline-offset: 2px;
 }
 .button:disabled {
@@ -250,8 +250,8 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
   background: var(--radio-well);
 }
 .sheet-item .sheet-radio.on {
-  background: var(--accent);
-  box-shadow: inset 0 0 0 6px var(--accent), inset 0 0 0 10px var(--accent-ink);
+  background: var(--accent-mark);
+  box-shadow: inset 0 0 0 6px var(--accent-mark), inset 0 0 0 10px var(--accent-ink);
 }
 /* A checkbox row (Hide muted channels): a 20px rounded square, filled accent with a tick when on. */
 .sheet-item .sheet-check {
@@ -267,7 +267,7 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
   color: var(--accent-ink);
 }
 .sheet-item .sheet-check.on {
-  background: var(--accent);
+  background: var(--accent-mark);
   box-shadow: none;
 }
 .sheet-item .sheet-check svg {
@@ -310,7 +310,7 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
 }
 .rail-item:focus-visible .rail-guild,
 .side-title:focus-visible .side-title-pill {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-mark);
   outline-offset: 2px;
 }
 .side-title:focus-visible {
@@ -336,7 +336,7 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
   color: var(--danger-text, var(--danger));
 }
 .message-actions > button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-mark);
   outline-offset: -2px;
 }
 /* Phone sheets: a real tap response. */

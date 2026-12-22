@@ -1,9 +1,9 @@
 /* The hub's update mark in the user panel: a standard icon button whose glyph carries the accent. */
-.user-panel > .hub-update-badge { color: var(--accent); }
+.user-panel > .hub-update-badge { color: var(--accent-mark); }
 
 /* An update in progress: how far the updater's steps have got. */
 .update-progress { height: 4px; margin: 0 0 12px; border-radius: 2px; background: var(--bg-4); overflow: hidden; }
-.update-progress > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width calc(var(--fast) * 3) var(--ease-out); }
+.update-progress > i { display: block; height: 100%; border-radius: inherit; background: var(--accent-mark); transition: width calc(var(--fast) * 3) var(--ease-out); }
 
 /* What's new: one card, a date (or version) heading per entry and plain lines under it,
    the same gap between every line and between every entry whatever their length. */
@@ -43,7 +43,7 @@
 .updates-page summary::-webkit-details-marker { display: none; }
 .updates-page summary > svg { color: var(--text-muted); }
 .updates-page details[open] > summary > svg:last-child { transform: rotate(90deg); }
-.updates-page summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.updates-page summary:focus-visible { outline: 2px solid var(--accent-mark); outline-offset: -2px; }
 @media (hover: hover) { .updates-page summary:hover { background: var(--fill-hover); } }
 .updates-page summary small, .update-state, .update-detail { font: 400 13px/18px var(--font); color: var(--text-muted); }
 .update-auto > .settings-item, .update-auto .settings-feedback { margin-inline: 16px; }

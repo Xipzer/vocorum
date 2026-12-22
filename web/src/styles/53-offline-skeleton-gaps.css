@@ -122,7 +122,7 @@ html:has(.settings-layer:not(.phone, .dialog)) .offline-notice {
   fill: none;
   stroke-width: 3;
   stroke-linecap: round;
-  stroke: var(--accent);
+  stroke: var(--accent-mark);
 }
 .retry-ring .track {
   stroke: var(--line-raised);

@@ -29,7 +29,7 @@
   color: var(--text-faint);
 }
 .cm-section.needs > .cm-section-head {
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 .cm-group {
   margin-top: 16px;
@@ -49,7 +49,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 3px;
-  background: var(--accent);
+  background: var(--accent-mark);
 }
 .cm-group-head {
   display: flex;
@@ -148,7 +148,7 @@
   margin-right: 4px;
 }
 .cm-dot.on {
-  background: var(--accent);
+  background: var(--accent-mark);
 }
 /* An FYI older than 2 days, read or not, is quieter than a read one: out of date. Unread, it keeps
    its dot. Hovered or opened, it is at full strength like any line. */

@@ -27,7 +27,7 @@
   border-radius: inherit;
   background: linear-gradient(to right, var(--edge, var(--line-raised)) 4px, transparent 4px) padding-box;
 }
-[data-edge='info'], [data-edge='running'] { --edge: var(--accent); }
+[data-edge='info'], [data-edge='running'] { --edge: var(--accent-mark); }
 [data-edge='waiting'], [data-edge='stale'] { --edge: var(--warn); }
 [data-edge='done'] { --edge: var(--ok); }
 [data-edge='failed'] { --edge: var(--danger); }

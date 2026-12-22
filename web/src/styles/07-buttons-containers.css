@@ -381,7 +381,7 @@
   color: var(--text-muted);
   font: 400 13px/18px var(--font);
 }
-.clicked-marker.primary { --tone: var(--accent); }
+.clicked-marker.primary { --tone: var(--accent-mark); }
 .clicked-marker.success { --tone: var(--success-button); }
 .clicked-marker.danger { --tone: var(--danger-fill); }
 .clicked-marker > svg { flex: none; color: var(--tone); }

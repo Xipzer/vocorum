@@ -8,7 +8,7 @@
 .db-machines ~ .db-copy { margin-top: 8px; padding-inline: 12px; }
 .db-machines + .db-copy { margin-top: 12px; }
 .button.ask-agent { flex: none; background: var(--fill-control-hover); height: 28px; padding: 0 10px; gap: 6px; font: 500 13px/18px var(--font); }
-.button.ask-agent > svg { color: var(--accent); }
+.button.ask-agent > svg { color: var(--accent-mark); }
 @media (hover: hover) { .button.ask-agent:hover { background: var(--fill-press); } }
 /* The card it opens (AskAgent.tsx): beside the button on a computer, a sheet on touch. */
 .sheet.ask-sheet { padding: 16px; }

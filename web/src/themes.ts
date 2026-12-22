@@ -49,7 +49,8 @@ function scan(): Found {
       if (rule instanceof CSSStyleRule) {
         for (const selector of rule.selectorText.split(',')) {
           const theme = THEME_RULE.exec(selector.trim())
-          if (theme && !themes.has(theme[1]!)) themes.set(theme[1]!, rule.style)
+          // A theme is the rule that sets its colours; others may change a token or two under its name.
+          if (theme && !themes.has(theme[1]!) && rule.style.getPropertyValue('--bg-2')) themes.set(theme[1]!, rule.style)
           const gradient = GRADIENT_RULE.exec(selector.trim())
           if (gradient && !gradients.has(gradient[1]!)) gradients.set(gradient[1]!, rule.style)
         }

@@ -197,7 +197,7 @@
   color: var(--text);
 }
 .image-editor-tool.on {
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 .image-editor-tool:disabled {
   opacity: var(--disabled-opacity);

@@ -90,7 +90,7 @@
   flex: none;
   border-radius: 50%;
   background: var(--bg-2);
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 /* The apps along the picker's foot (a phone, as Discord's iPhone app): a 32 disc a tab, a 24
    picture on it, 8 apart; the one whose section is at the top sits on the chat's darker ground. */
@@ -287,7 +287,7 @@
   padding: 0 8px;
   border-radius: var(--r-inline);
   background: rgb(var(--accent-rgb) / 0.16);
-  color: var(--accent);
+  color: var(--accent-mark);
   font: 600 15px/20px var(--font);
 }
 

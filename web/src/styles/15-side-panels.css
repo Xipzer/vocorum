@@ -46,7 +46,7 @@
   padding: 4px 0;
 }
 .token:hover {
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 .panel-meta {
   display: flex;
@@ -57,7 +57,7 @@
   color: var(--text-muted);
 }
 .panel-tabs {
-  --tab-ink: var(--tab-accent, var(--accent));
+  --tab-ink: var(--tab-accent, var(--accent-mark));
   position: relative;
   display: flex;
   gap: 14px;

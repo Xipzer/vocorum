@@ -356,14 +356,14 @@
   text-decoration-color: rgb(var(--tint-rgb) / 0.15);
 }
 .md-bullet {
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 .md-quote {
   color: var(--text-muted);
   font-style: italic;
 }
 .md-bar {
-  color: var(--accent);
+  color: var(--accent-mark);
   font-style: normal;
 }
 
@@ -393,7 +393,7 @@
   min-width: 0; max-width: 50%; overflow-wrap: anywhere;
   border-left: 1px solid var(--line-raised);
   border-radius: 0 3px 3px 0;
-  background: rgb(var(--accent-rgb) / .09); color: var(--accent);
+  background: rgb(var(--accent-rgb) / .09); color: var(--accent-mark);
 }
 /* Each part opens the bot's own picker for it (ModelBadge): the chip keeps its look, and a part
    takes the control states of an icon button as an overlay on its own colour. */
@@ -409,7 +409,7 @@ button.model-name:only-child { border-radius: 3px; }
 }
 button:is(.model-name, .model-effort):active,
 button:is(.model-name, .model-effort)[aria-busy='true'] { background-image: linear-gradient(var(--fill-control-press) 0 0); }
-button:is(.model-name, .model-effort):focus-visible { z-index: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
+button:is(.model-name, .model-effort):focus-visible { z-index: 1; outline: 2px solid var(--accent-mark); outline-offset: 1px; }
 /* A finger gets 44pt for each part, centred on it; the effort part, drawn later, wins where they meet. */
 @media (pointer: coarse) {
   button:is(.model-name, .model-effort)::after {

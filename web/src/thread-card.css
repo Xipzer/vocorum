@@ -92,7 +92,7 @@
   background: var(--state);
 }
 .thread-peek-chip[data-state='busy'] { --state: var(--busy); }
-.thread-peek-chip[data-state='waiting'] { --state: var(--accent); }
+.thread-peek-chip[data-state='waiting'] { --state: var(--accent-mark); }
 .thread-peek-chip[data-state='failed'] { --state: var(--danger); }
 .thread-peek-chip[data-state='done'] { --state: var(--text-muted); }
 .thread-peek-chip[data-state='idle'] { --state: var(--spine); }
@@ -116,7 +116,7 @@
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-muted);
 }
-.thread-peek-step.tool-shell { --tool: var(--accent); }
+.thread-peek-step.tool-shell { --tool: var(--accent-mark); }
 .thread-peek-step.tool-write { --tool: var(--step-write); }
 .thread-peek-step.tool-read { --tool: var(--step-read); }
 .thread-peek-step.tool-web { --tool: var(--step-web); }

@@ -186,7 +186,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   border-radius: 50%;
   /* As Discord's: a white disc, the tick in the theme's accent (his choice, 2 Dec). */
   background: #fff;
-  color: var(--accent);
+  color: var(--accent-mark);
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
 }
 .attach-tick > svg {
@@ -336,7 +336,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   width: 56px;
   height: 56px;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-glyph);
   border-radius: 16px;
   box-shadow: 0 4px 12px rgb(0 0 0 / 0.24);
   touch-action: none;

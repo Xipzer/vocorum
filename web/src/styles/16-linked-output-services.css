@@ -74,7 +74,7 @@
   margin-left: 1px;
 }
 .link-chip[data-needs='waiting'] {
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 .link-chip[data-needs='failed'] {
   color: var(--danger-text);
@@ -91,7 +91,7 @@
   background: var(--fill-control-press);
 }
 .link-chip:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-mark);
   outline-offset: 0;
 }
 /* The peek: the unfolded rows in the "More threads" popout; a session at work, waiting or
@@ -316,7 +316,7 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
-.link-item[data-tone='waiting'] .link-status { color: var(--accent); }
+.link-item[data-tone='waiting'] .link-status { color: var(--accent-mark); }
 .link-item[data-tone='failed'] .link-status { color: var(--danger-text); }
 .link-source { color: var(--text-faint); font-weight: 400; }
 .link-last {

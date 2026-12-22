@@ -96,7 +96,7 @@
   white-space: nowrap;
 }
 .login-card button.login-help {
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .login-card {
@@ -251,7 +251,7 @@
   height: 40px;
   border-radius: 50%;
   background: rgb(var(--accent-rgb) / 0.12);
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 .welcome-text {
   flex: 1;

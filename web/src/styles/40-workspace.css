@@ -36,7 +36,7 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--accent-mark);
     box-shadow: 0 0 0 2px var(--bg-2);
   }
 }
@@ -48,7 +48,7 @@
     height: 7px;
     margin-left: 2px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--accent-mark);
   }
 }
 .icon-button.with-dot::after {
@@ -59,7 +59,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent-mark);
   box-shadow: 0 0 0 2px var(--bg-2);
 }
 svg.flip {
@@ -164,7 +164,7 @@ svg.flip {
   height: 100%;
 }
 .pdf-page:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-mark);
   outline-offset: 2px;
 }
 .pdf-pager {
@@ -483,7 +483,7 @@ html:not([data-desktop]) {
   outline: none;
 }
 .wss-path:focus-within {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-mark);
   outline-offset: 2px;
 }
 .wss-width {
@@ -602,7 +602,7 @@ html:not([data-desktop]) {
   touch-action: none;
 }
 .workspace-pop[data-dragging] .wsp-resize {
-  background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px);
+  background: linear-gradient(90deg, transparent 3px, var(--accent-mark) 3px, var(--accent-mark) 5px, transparent 5px);
 }
 @media (hover: hover) {
   .wsp-resize:hover {

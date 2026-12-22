@@ -77,7 +77,7 @@
   --voice-key: var(--group-line);
   /* Your reaction: the accent at 20% under an accent count (Dark: Discord's 23.5% and light brand). */
   --reaction-mine-fill: rgb(var(--accent-rgb) / 0.2);
-  --reaction-mine-ink: var(--accent);
+  --reaction-mine-ink: var(--accent-mark);
   --danger-text: #ff8a96;
   /* A send the hub refused: its row's tint (FailedSend, 57-select-messages.css). */
   --text: #e3e3e9;
@@ -110,6 +110,14 @@
   --vocorum-accent: var(--cyan);
   --accent-rgb: 0 210 255;
   --accent-ink: #0a0a0d;
+  /* The white glyph on the send button and its kin (Xipz); accent.ts darkens it on a light accent. */
+  --accent-glyph: #ffffff;
+  /* The accent as a line, a word or a small shape on the theme's own surfaces. A chosen accent keeps
+     its hue and is only as light or dark as those surfaces need (3 to 1), so a focus ring or a
+     switch never disappears. The accent itself stays for fills that carry --accent-ink. */
+  --accent-mark: var(--accent);
+  --accent-mark-dark: 0.57;
+  --accent-mark-light: 1;
   --on-accent: #001018;
   --busy: var(--pink);
   --busy-rgb: 255 46 136;
@@ -202,7 +210,7 @@
   --r-inline: 4px;
   /* A mention pill in a message: a faint accent tint at rest, the solid accent on hover. Every theme sets all four. */
   --mention-bg: rgb(var(--accent-rgb) / 0.14);
-  --mention-text: var(--accent);
+  --mention-text: var(--accent-mark);
   --mention-hover-bg: rgb(var(--accent-rgb) / 0.9);
   --mention-hover-text: var(--accent-ink);
   /* A channel or thread pill's glyph, Discord's: a 1em square with 4px after it. */
@@ -563,6 +571,19 @@
   --busy-rgb: 0 210 255;
   --link: #6fdcff;
 }
+:root[data-theme='light'] {
+  --accent-mark-dark: 0;
+  --accent-mark-light: 0.6;
+}
+@supports (color: oklch(from red l c h)) {
+  :root[data-accent] {
+    --accent-mark: oklch(from var(--accent) clamp(var(--accent-mark-dark), l, var(--accent-mark-light)) c h);
+  }
+}
+/* Over a Discord theme's own white, which is for its own blurple. */
+html:root[data-accent] {
+  --rail-active-ink: var(--accent-ink);
+}
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root {
     /* Chat and full-width pages share the row below the status bar. Notices use it too. */
@@ -720,7 +741,7 @@ select {
    sheet (web/last-input-css.ts). The browser's own, for the rest, is off. */
 :where(:focus) { outline: none; }
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-mark);
   outline-offset: 2px;
 }
 a {

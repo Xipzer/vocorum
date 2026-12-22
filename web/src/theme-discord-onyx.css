@@ -20,7 +20,7 @@
   --voice-key: #222224;
   /* Your reaction: the accent at 20% under an accent count (Dark: Discord's 23.5% and light brand). */
   --reaction-mine-fill: rgb(var(--accent-rgb) / 0.2);
-  --reaction-mine-ink: var(--accent);
+  --reaction-mine-ink: var(--accent-mark);
   /* State fills over any surface: list hover #121213 and selected #242426 on #000000,
      message and member hover #121213 on #000000, menu hover #222225 on #121214. */
   --fill-hover: rgb(151 151 159 / 0.122);

@@ -86,7 +86,7 @@
     bottom: 0;
     left: 3px;
     width: 2px;
-    background: var(--accent);
+    background: var(--accent-mark);
     opacity: 0;
     transition: opacity var(--fast);
   }

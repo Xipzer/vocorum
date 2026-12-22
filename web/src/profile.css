@@ -142,7 +142,7 @@
 }
 .profile-message input:focus-visible {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--accent-mark);
 }
 
 /* Phones: the existing bottom sheet, the banner along its top under the grab. */
@@ -308,7 +308,7 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--accent-mark);
 }
 /* The sheet's foot bar (Sheet.tsx `foot`), over what scrolls in it. Where Discord's stands: 24 above the
    screen's edge on a phone with a home bar, 10 into its 34 (Discord iOS 2130/019: the dock's foot at

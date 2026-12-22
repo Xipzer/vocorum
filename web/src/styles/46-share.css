@@ -34,7 +34,7 @@
   max-width: none;
 }
 .share-list .switcher-item > svg:last-child {
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 .share-message {
   position: relative;

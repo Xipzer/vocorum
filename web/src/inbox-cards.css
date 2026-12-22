@@ -85,7 +85,7 @@ html[data-desktop] .side-panel.inbox-panel.popout {
   & .inbox-tabs { height: 42px; flex: none; padding: 0; box-shadow: inset 0 -1px var(--line-raised); }
   & .panel-tabs { width: 100%; height: 100%; gap: 8px; }
   & .panel-tabs .tab { flex: 1; min-width: 0; font: 600 14px/20px var(--font); padding: 0 0 8px; }
-  & .inbox-read-all[aria-pressed=true] { color: var(--tab-accent, var(--accent)); }
+  & .inbox-read-all[aria-pressed=true] { color: var(--tab-accent, var(--accent-mark)); }
   & .panel-body { padding: 16px; }
   & .panel-body > .panel-section:first-child { margin-top: 0; }
   & :is(.inbox-card,.result.thread-row) { border-radius: var(--r-group); background: var(--inbox-row); border: 1px solid var(--line-raised); }

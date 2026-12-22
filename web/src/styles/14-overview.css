@@ -132,7 +132,7 @@
   align-items: center;
   gap: 4px;
   font: 500 13px/18px var(--font);
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 /* A phone: the link is drawn as it is, one 18px line, and is 44pt to touch: up over the question
    it answers (which opens nothing by itself) and a little under. */

@@ -223,7 +223,7 @@ html:not([data-desktop]) {
   color: inherit;
 }
 .side-tool .mark-trigger[data-filtered] {
-  color: var(--accent);
+  color: var(--accent-mark);
 }
 button.side-tool::after,
 .side-tool .mark-trigger::after {

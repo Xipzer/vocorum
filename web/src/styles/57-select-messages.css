@@ -27,7 +27,7 @@
   border-radius: var(--r-inline);
   color: var(--accent-ink);
 }
-.picked .pick-mark { border-color: var(--accent); background: var(--accent); }
+.picked .pick-mark { border-color: var(--accent-mark); background: var(--accent-mark); }
 /* The tick draws in with Discord's small overshoot, where there is a pointer to watch it. */
 @media (hover: hover) {
   .picked .pick-mark > svg { animation: tick-in var(--tick-in) cubic-bezier(0.65, 0, 0.83, 0.83); }
@@ -37,7 +37,7 @@
   70% { transform: scale(1.1); }
   to { transform: scale(1); }
 }
-.message-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.message-choice:focus-visible { outline: 2px solid var(--accent-mark); outline-offset: -2px; }
 @media (hover: hover) { .message-choice:hover { background: var(--fill-hover); } }
 .selection-dock {
   flex: none;

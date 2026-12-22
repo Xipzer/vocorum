@@ -311,7 +311,7 @@ button img,
   right: 0;
   height: 2px;
   border-radius: 1px;
-  background: var(--accent);
+  background: var(--accent-mark);
   pointer-events: none;
 }
 .drop-before::before {
@@ -364,7 +364,7 @@ button img,
 .channel[data-thread-row].active:not(.unread) .channel-name { color: var(--selected-thread-text, var(--text-muted)); }
 /* One gutter mark, independent of the title's unread emphasis. */
 .channel[data-thread-activity='busy'] { --edge-colour: var(--busy); }
-.channel[data-thread-activity='waiting'] { --edge-colour: var(--accent); }
+.channel[data-thread-activity='waiting'] { --edge-colour: var(--accent-mark); }
 .channel[data-thread-activity='failed'] { --edge-colour: var(--danger); }
 .channel.unread::after,
 .channel[data-thread-activity]::after {
@@ -454,8 +454,8 @@ button img,
   border-bottom-left-radius: 6px;
 }
 .channel-pin { display: inline-flex; flex: none; color: var(--text-muted); }
-.channel[data-pin-drop=before] { box-shadow: inset 0 2px var(--accent); }
-.channel[data-pin-drop=after] { box-shadow: inset 0 -2px var(--accent); }
+.channel[data-pin-drop=before] { box-shadow: inset 0 2px var(--accent-mark); }
+.channel[data-pin-drop=after] { box-shadow: inset 0 -2px var(--accent-mark); }
 /* Thread names that last: the role line under the name, as the note under a name in Discord's DM
    list. The row grows by the line; the branch still meets the name. */
 .channel.has-role {
@@ -537,7 +537,7 @@ button img,
   background: var(--danger-fill, var(--danger));
 }
 .rail-presence.call {
-  background: var(--accent);
+  background: var(--accent-mark);
 }
 
 /* Discord's "+" at the right end of a category's header: beside the header, not in it, so the

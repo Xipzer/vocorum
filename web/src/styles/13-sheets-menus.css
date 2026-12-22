@@ -284,7 +284,7 @@ button.drawer-close {
   font-size: 0;
 }
 button.drawer-close:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-mark);
   outline-offset: -2px;
 }
 /* A touch dialog's way out where no X is drawn (SheetWayOut: a panel's sheet, an iPad's form sheet or
@@ -313,7 +313,7 @@ button.sheet-way-out:not(:focus-visible) {
   white-space: nowrap;
 }
 button.sheet-way-out:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-mark);
   outline-offset: -2px;
 }
 /* A panel that is a dialog takes focus as it opens (Panels.tsx): the card itself, with no ring. */
@@ -410,7 +410,7 @@ button.sheet-way-out:focus-visible {
   }
   /* Inside the row at either scroll edge. */
   .sheet-layer .sheet[role='menu'] .sheet-item:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--accent-mark);
     outline-offset: -2px;
   }
 }
@@ -471,7 +471,7 @@ button.sheet-way-out:focus-visible {
 .choice-sheet .sheet-item { height: auto; min-height: 32px; padding-block: 6px; }
 .choice-sheet .sheet-item-text { flex: 1; overflow-wrap: anywhere; }
 .choice-sheet .sheet-item[aria-selected=true] { background: var(--fill-selected); }
-.choice-sheet .sheet-item[aria-selected=true] > svg { color: var(--accent); }
+.choice-sheet .sheet-item[aria-selected=true] > svg { color: var(--accent-mark); }
 .choice-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 4px 0; flex: none; }
 .choice-foot .num, .choice-empty { font: 400 13px/18px var(--font); color: var(--text-muted); }
 .choice-foot .num { margin-right: auto; }
@@ -621,7 +621,7 @@ button.sheet-way-out:focus-visible {
   }
 }
 .sheet-quick:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-mark);
   outline-offset: -2px;
 }
 .sheet-quick.on {
@@ -653,7 +653,7 @@ button.sheet-way-out:focus-visible {
 }
 .sheet-layer.phone .sheet-quick.on {
   background: rgb(var(--accent-rgb) / 0.2);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-mark);
 }
 @media (hover: none) {
   .sheet-layer.phone .sheet-quick:not(:where([data-dragging] *, html[data-moving] *)):active {

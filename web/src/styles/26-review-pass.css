@@ -220,7 +220,7 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
   border-radius: 50%;
 }
 .sheet-item .sheet-radio.on {
-  border-color: var(--accent);
+  border-color: var(--accent-mark);
 }
 .sheet-item .sheet-sub-label {
   display: block;
