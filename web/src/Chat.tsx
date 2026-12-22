@@ -51,7 +51,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
-import { clock, fullStamp, headTime, pageStep, plain, summary, topicText, wallHue, motion } from './text.ts'
+import { clock, fullStamp, headTime, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
 import { Following, fromEnd, isEnd, wheelOn } from './follow.ts'
 import { CollapseHere } from './CollapseHere.tsx'
 import { followTouch, SLOP } from './gesture.ts'
@@ -2124,12 +2124,18 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
   const offered = useDeliveryOffered(channelId)
   // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
   const jobs = useJobs(channelId)
-  const { slot, words } = useActivityMotion(work.names.length > 0)
-  const said = work.names.length > 0 && (
+  const some = work.busy || work.typing.length > 0
+  const { slot, words } = useActivityMotion(some)
+  const are = (names: string[]) => (names.length > 1 ? 'are' : 'is')
+  // Beside an agent at work a person who types has a part of his own: both go on at once.
+  const typing = work.typing.length > 3 ? 'Several people are typing' : <><strong>{together(work.typing)}</strong> {are(work.typing)} typing</>
+  const said = some && (
     <>
       {work.busy ? <WorkingDots /> : <span className="busy-dot" />}
       <span className="num" ref={words}>
-        <strong>{work.names.join(', ')}</strong> {work.busy ? <>is working<WorkingFor work={work} /></> : 'is typing'}
+        {work.busy && <><strong>{together(work.names)}</strong> {are(work.names)} working<WorkingFor work={work} /></>}
+        {work.busy && work.typing.length > 0 && ' · '}
+        {work.typing.length > 0 && typing}
       </span>
     </>
   )

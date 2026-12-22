@@ -11,6 +11,7 @@ import type { SheetSpec } from './Sheet.tsx'
 import { authorName, store, useStore } from './store.ts'
 import { isPhone } from './viewport.ts'
 import { handling } from './perf.ts'
+import { together } from './text.ts'
 
 export type ReactionSummary = { emoji: string; count: number; me: boolean }
 
@@ -72,7 +73,7 @@ export function ReactionTip({ channelId, messageId, reaction, anchor }: { channe
   if (!users || !name) return null
   const shown = users.map((u) => who(u).name)
   const others = reaction.count - shown.length
-  const people = others > 0 ? `${shown.join(', ')} and ${others} other${others === 1 ? '' : 's'}` : shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0]
+  const people = together(others > 0 ? [...shown, `${others} other${others === 1 ? '' : 's'}`] : shown)
   return createPortal(
     <div ref={ref} className="tip reaction-tip" role="tooltip" style={{ left: anchor.left + anchor.width / 2, top: anchor.top }}>
       <span className="reaction-tip-emoji">{emojify(reaction.emoji, 't')}</span>

@@ -1,10 +1,20 @@
 // Drive the real client with controlled activity edges, including a switch
 // while the old channel's exit is still on screen.
+import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
+const people: string[] = []
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  const token = fs.readFileSync(f.hub.options.paths.adminToken, 'utf8').trim()
+  for (const username of ['alex', 'robin', 'sam', 'kim']) {
+    const res = await fetch(`${f.hub.localUrl}/admin/people`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ username, guilds: [f.demo.website.guildId] }) })
+    people.push(((await res.json()) as { user: { id: string } }).user.id)
+  }
+}, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 for (const mode of ['desktop', 'phone app', 'reduced', 'app setting'] as const) {
@@ -68,7 +78,7 @@ for (const mode of ['desktop', 'phone app', 'reduced', 'app setting'] as const) 
       emit('SCHEDULE_UPDATE', { ...schedule, status: 'cancelled' })
       await link.waitFor({ state: 'detached' })
 
-      emit('TYPING_START', { channel_id: id, user_id: f.owner, expires_in_ms: 800 })
+      emit('TYPING_START', { channel_id: id, user_id: people[0], expires_in_ms: 800 })
       await slot.getByText(/is typing/).waitFor()
       const typed = await edges()
       expect(typed > entry).toBe(!reduced)
@@ -98,3 +108,44 @@ for (const mode of ['desktop', 'phone app', 'reduced', 'app setting'] as const) 
     } finally { await p.context().close() }
   }, 30_000)
 }
+
+// A person who types while the agent works was named as working too ("Studio, alex is working"), and two who
+// typed were "alex, robin is typing" (R100).
+test.skipIf(!behaviour)('who types and who works are said apart, and he is never told of himself', async () => {
+  for (const size of ['desktop', 'phone'] as const) {
+    const p = await f.page(size, {}, { ios: size === 'phone' })
+    try {
+      const id = f.demo.website.id
+      let seq = 0, emit!: (t: string, d: object) => void
+      await p.routeWebSocket('**/client/events', ws => {
+        emit = (t, d) => ws.send(JSON.stringify({ t, s: seq++, d }))
+        emit('HELLO', {})
+      })
+      await f.go(p, `#/c/${id}`)
+      const slot = p.locator('.footer .status-line')
+      await slot.waitFor({ state: 'attached' })
+      const says = () => slot.locator('.footer-line:not([inert]) .num').allInnerTexts().then((all) => all.map((t) => t.replace(/\s+/g, ' ').trim()))
+      const types = (who: string, ms = 10_000) => emit('TYPING_START', { channel_id: id, user_id: who, expires_in_ms: ms })
+      const works = (working: boolean) => emit('SESSION_STATE', { id, state: working ? 'busy' : 'idle', activity: { source: 'agent', working, workers: false } })
+      types(f.owner)
+      await p.waitForTimeout(300)
+      expect(await says()).toEqual([])
+      types(people[0]!)
+      await expect.poll(says).toEqual(['alex is typing'])
+      types(people[1]!)
+      await expect.poll(says).toEqual(['alex and robin are typing'])
+      works(true)
+      await expect.poll(says).toEqual([expect.stringMatching(/^\S.* is working · \d+s · alex and robin are typing$/)])
+      types(f.demo.bot.user!.id)
+      await p.waitForTimeout(300)
+      expect(await says()).toEqual([expect.stringMatching(/^[^,]+ is working · \d+s · alex and robin are typing$/)])
+      types(people[2]!); types(people[3]!)
+      await expect.poll(says).toEqual([expect.stringMatching(/ is working · \d+s · Several people are typing$/)])
+      const line = await slot.boundingBox(), box = await p.locator('.composer textarea').first().boundingBox()
+      expect(line!.y + line!.height).toBeLessThanOrEqual(box!.y)
+      if (process.env['HUB_SCREENSHOTS']) await p.locator('.app > .chat .footer').screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/typing-${size}.png` })
+      works(false)
+      await expect.poll(says).toEqual(['Several people are typing'])
+    } finally { await p.context().close() }
+  }
+}, 60_000)

@@ -34,7 +34,9 @@ function useTypers(channelId: string) {
   const users = useStore((d) => d.state?.users)
   const [, expired] = useState(0)
   const now = Date.now()
-  const all = Object.entries(typing ?? {}).map(([id, until]) => {
+  // Not himself, at another device of his.
+  const me = useStore((d) => d.state?.me.id)
+  const all = Object.entries(typing ?? {}).filter(([id]) => id !== me).map(([id, until]) => {
     const user = users?.find((u) => u.id === id)
     const bot = Boolean(user?.bot)
     return { name: authorName(store.data.state?.machine_bots, user, machineOf(store.data.state, store.channel(channelId))), bot, until: until + (bot ? TYPING_GRACE_MS : 0) }
@@ -49,19 +51,21 @@ function useTypers(channelId: string) {
     const id = window.setInterval(() => {
       const now = Date.now()
       const users = store.data.state?.users
-      const still = Object.entries(store.data.typing[channelId] ?? {}).filter(([who, until]) => until + (users?.find((u) => u.id === who)?.bot ? TYPING_GRACE_MS : 0) > now)
+      const still = Object.entries(store.data.typing[channelId] ?? {}).filter(([who, until]) => who !== me && until + (users?.find((u) => u.id === who)?.bot ? TYPING_GRACE_MS : 0) > now)
       if (still.length !== live.length) expired((n) => n + 1)
     }, 1000)
     return () => window.clearInterval(id)
-  }, [any, channelId, live.length])
+  }, [any, channelId, live.length, me])
   return live
 }
 
 export type Work = {
   /** The agent works. */
   busy: boolean
-  /** Who the line names: the bots typing, else the thread's agent while it works, else the people typing. */
+  /** Who works: the bots typing, else the thread's agent. Nobody while it does not. */
   names: string[]
+  /** The people typing, beside the agent or without it. */
+  typing: string[]
   /** How long the run has gone, in ms, now (call again to read it later). */
   elapsed: () => number
 }
@@ -98,12 +102,11 @@ export function useWork(channelId: string, row = false): Work {
   const busy = useStore((d) => Boolean(channelId) && isWorking(d.sessions[channelId], evidence))
   if (!busy) seenSince.delete(channelId)
   else if (!seenSince.has(channelId)) seenSince.set(channelId, Date.now())
-  // An explicit agent stop can outlive its last typing pulse. Keep human
-  // typers, but never turn that retired pulse into a new typing line.
-  const names = busy ? (bots.length ? typers.map(t => t.name) : [agent ?? 'The agent']) : typers.filter(t => !t.bot).map(t => t.name)
   return {
     busy,
-    names,
+    // An explicit agent stop can outlive its last typing pulse: that retired pulse is never a typing line.
+    names: busy ? (bots.length ? bots.map(t => t.name) : [agent ?? 'The agent']) : [],
+    typing: typers.filter(t => !t.bot).map(t => t.name),
     // The hub's clock where it has been sampled (run-clock.ts), else the run's start by this device's
     // clock, else when this device first saw it.
     elapsed: () => {

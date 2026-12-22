@@ -112,6 +112,9 @@ export function componentText(components: Component[] | undefined): string {
     .join(' ')
 }
 
+/** "A", "A and B", "A, B and C". */
+export const together = (names: string[]) => [names.slice(0, -1).join(', '), ...names.slice(-1)].filter(Boolean).join(' and ')
+
 // What a message with no text carries, named for a one-line preview.
 function carried(message: Pick<Message, 'attachments' | 'flags' | 'voice_note' | 'local_voice'>): string {
   const first = message.attachments?.[0]
