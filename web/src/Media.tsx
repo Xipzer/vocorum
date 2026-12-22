@@ -20,10 +20,10 @@ import { hubShown, pictureLost, sentPicture, uploadKey, upSince } from './sent-f
 import { useSendingFile } from './uploads.ts'
 import { SendMark } from './SendMark.tsx'
 import { clock, leave, shortDate } from './text.ts'
-import { native } from './native.ts'
+import { appCan, invoke, native } from './native.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { copyPicture, useFileMenu, useImageMenu } from './image-menu.tsx'
-import { originalProblem } from './media-export.tsx'
+import { attachmentPath, originalProblem } from './media-export.tsx'
 import { isMobile, isPhone, useReducedMotion, useTablet } from './viewport.ts'
 import { reducedMotion } from './motion.ts'
 import { installPinch } from './pinch.ts'
@@ -537,7 +537,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
 
 function ViewerVideo({ item }: { item: Viewable }) {
-  const [failed, setFailed] = useState(false)
+  const [lack, hear] = useLack(item.width)
   const ref = useRef<HTMLVideoElement>(null)
   useLayoutEffect(() => {
     const viewer = ref.current!, inline = item.inline
@@ -551,14 +551,45 @@ function ViewerVideo({ item }: { item: Viewable }) {
     }
   }, [item.inline, item.url])
   return <>
-    <video ref={ref} controls onClick={stop} onError={() => setFailed(true)} onLoadedData={() => setFailed(false)} />
-    {failed && <div className="video-fallback" role="status" onClick={stop}>Unable to play video.</div>}
+    <video ref={ref} controls onClick={stop} {...hear} style={lack === 'picture' ? { ...still(lack, item.url), width: item.width!, aspectRatio: `${item.width} / ${item.height}` } : undefined} />
+    {lack && <VideoFallback lack={lack} url={item.url} />}
   </>
 }
 
-function VideoFallback({ url, name }: { url: string; name: string }) {
+// What a player cannot give: the whole file, or only its picture. A film whose picture this app has no
+// decoder for (H.264 in the Linux app, H.265 in many) loads without an error and plays its sound to an
+// empty box. `width`: the hub knows it has a picture; a film of sound alone lacks nothing.
+type Lack = 'file' | 'picture'
+function useLack(width?: number | null) {
+  const [lack, setLack] = useState<Lack | null>(null)
+  const look = (e: React.SyntheticEvent<HTMLVideoElement>) => setLack(width && !e.currentTarget.videoWidth ? 'picture' : null)
+  return [lack, { onError: () => setLack('file'), onLoadedData: look, onResize: look }] as const
+}
+// The hub's still stands where the picture would. (A poster goes when the sound starts.)
+const still = (lack: Lack | null, url: string): CSSProperties | undefined =>
+  lack === 'picture' && url.startsWith('/attachments/') ? { background: `#000 url("${url}${url.includes('?') ? '&' : '?'}poster=1") center / contain no-repeat` } : undefined
+
+/** `name`: offer the file too, where nothing beside it does. */
+function VideoFallback({ lack, url, name }: { lack: Lack; url: string; name?: string }) {
+  const [opening, setOpening] = useState<'yes' | 'failed' | null>(null)
+  const path = native && appCan('open-video') ? attachmentPath(url) : null
+  const open = () => {
+    setOpening('yes')
+    void invoke('open_video', { path }).then(() => setOpening(null), () => setOpening('failed'))
+  }
   return <div className="video-fallback" role="status" onClick={stop}>
-    Unable to play video. <a href={url} download={name}>Download</a>
+    {opening === 'failed' ? 'Unable to open it.' : lack === 'picture' ? 'Only the sound plays here.' : 'Unable to play video.'}
+    {path && opening !== 'failed' ? <> <button type="button" onClick={open} disabled={opening === 'yes'}>{opening ? 'Opening…' : 'Open in video player'}</button></>
+      : name && <> <a href={url} download={name}>Download</a></>}
+  </div>
+}
+
+/** A video in the Workspace, with the same words when it cannot be shown. */
+export function PlainVideo({ a, url, player }: { a: Attachment; url: string; player: React.RefObject<HTMLVideoElement> }) {
+  const [lack, hear] = useLack(a.width)
+  return <div className="plain-video">
+    <video ref={player} className="look-media" src={url} controls preload="metadata" {...hear} style={still(lack, url)} />
+    {lack && <VideoFallback lack={lack} url={url} />}
   </div>
 }
 
@@ -1182,7 +1213,7 @@ function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVi
 
 function VideoPlayer({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoElement | null) => void }) {
   const [shown, setShown] = useState(!isSpoiler(a))
-  const [failed, setFailed] = useState(false)
+  const [lack, hear] = useLack(a.width)
   const expand = (e: React.MouseEvent<HTMLButtonElement>) => {
     // Opening the viewer creates a second player. Never leave this one
     // playing underneath it, even when autoplay in the viewer is disabled.
@@ -1193,8 +1224,8 @@ function VideoPlayer({ a, onOpen }: { a: Attachment; onOpen: (inline: HTMLVideoE
   const style: CSSProperties | undefined = a.width && a.height ? { width: Math.round(a.width * Math.min(1, 550 / a.width, 350 / a.height)), aspectRatio: `${a.width} / ${a.height}` } : undefined
   return (
     <div className={`video-attachment${shown ? '' : ' spoiler'}`} style={style}>
-      {shown ? <InlineVideo src={a.url} firstFrame controls preload="metadata" playsInline onError={() => setFailed(true)} onLoadedData={() => setFailed(false)} /> : <CoveredStill url={a.url} />}
-      {shown && failed && <VideoFallback url={a.url} name={a.filename} />}
+      {shown ? <InlineVideo src={a.url} firstFrame controls preload="metadata" playsInline {...hear} style={still(lack, a.url)} /> : <CoveredStill url={a.url} />}
+      {shown && lack && <VideoFallback lack={lack} url={a.url} name={a.filename} />}
       {shown ? (
         <button className="video-expand icon-button" onClick={expand} aria-label="Open full screen" title="Open in viewer">
           <Icon name="external" size={16} />

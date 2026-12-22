@@ -356,9 +356,24 @@
   top: 50%;
   transform: translate(-50%, -50%);
 }
-.video-fallback a {
+.video-fallback :is(a, button) {
+  padding: 0;
   color: inherit;
+  font: inherit;
   text-decoration: underline;
+}
+.video-fallback button {
+  cursor: pointer;
+}
+.video-fallback button:disabled {
+  text-decoration: none;
+}
+.plain-video {
+  position: relative;
+  display: flex;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
 }
 .video-expand {
   position: absolute;

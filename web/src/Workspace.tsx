@@ -10,7 +10,7 @@ import { onBack } from './hub-away.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
 import { Icon } from './icons.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
-import { Lightbox, unavailableFile } from './Media.tsx'
+import { Lightbox, PlainVideo, unavailableFile } from './Media.tsx'
 import { originalProblem } from './media-export.tsx'
 import { LoadingMark } from './LoadingRows.tsx'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
@@ -375,7 +375,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
           ) : (
             <img key={url} className="look-image" src={url} alt={output.name} onClick={() => enlarge(attachment)} />
           ))}
-        {output.kind === 'video' && <video ref={media as React.RefObject<HTMLVideoElement>} className="look-media" src={url} controls preload="metadata" />}
+        {output.kind === 'video' && <PlainVideo a={attachment} url={url} player={media as React.RefObject<HTMLVideoElement>} />}
         {output.kind === 'audio' && <div className="look-audio"><AudioPlayer key={url} url={url} name={attachment.filename} media={media} /></div>}
         {/* Drawn by the app itself (PdfPages, pdf.js), in the browser and the apps alike. */}
         {output.kind === 'pdf' && <PdfPages key={attachment.id} file={attachment.id} url={url} name={output.name} download={attachment.filename} positions={positions} />}
