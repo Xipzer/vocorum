@@ -323,12 +323,12 @@ export async function hubAnswers(paths: HubPaths): Promise<boolean> {
 // moves what is there aside first. The hub must not be running.
 export async function restore(paths: HubPaths, dir: string, { replace = false } = {}) {
   const started = performance.now()
-  const source = path.resolve(dir)
+  let source = path.resolve(dir)
   for (const required of ['config.json', 'hub.db', 'twin.db', 'admin-token', 'signing-key']) if (!fs.existsSync(path.join(source, required))) throw new Error(`${source} is not a Vocorum backup (no ${required}).`)
   const manifest = readManifest(source)
   const root = path.resolve(paths.root)
   const { loadConfig } = await import('./config.ts')
-  const running = (pid: number | null) => new Error(`A hub is running from ${root}${pid ? ` (pid ${pid})` : ''}. Stop it first (vocorum uninstall --keep-data stops it and removes its service, or stop the service), then restore.`)
+  const running = (pid: number | null) => new Error(`A hub is running from ${root}${pid ? ` (pid ${pid})` : ''}. Stop it first (vocorum uninstall --yes stops it and removes its service; its data stays), then restore.`)
   // The folder is the restore's until it is done (folder-owner.ts): a hub that is starting there,
   // its port still closed, keeps it, and one that would start there now waits for the restore.
   const hold = () => {
@@ -344,7 +344,10 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     if (fs.readdirSync(root).some((name) => name !== OWNER_FILE)) {
       if (!replace) throw new Error(`${root} is not empty. Restore into an empty folder (set VOCORUM_DIR), or pass --replace to move what is there aside first.`)
       movedAside = `${root}.before-restore-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}`
+      const within = path.relative(fs.realpathSync(root), fs.realpathSync(source))
       fs.renameSync(root, movedAside)
+      // A backup in the hub's own folder (where `vocorum backup` puts it) moved with it.
+      if (!fs.existsSync(source)) source = path.join(movedAside, within)
       fs.rmSync(path.join(movedAside, OWNER_FILE), { force: true })
       fs.mkdirSync(root, { mode: 0o700 })
       hold()

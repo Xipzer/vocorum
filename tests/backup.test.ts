@@ -141,6 +141,29 @@ test('restore refuses a running hub and a folder in use, and --replace moves the
   await expect(restore(busy, work)).rejects.toThrow(/not a Vocorum backup/)
 })
 
+test.each([
+  ['by its own path', false, false],
+  ['by a link to the hub folder', false, true],
+  ['in a hub folder that is itself a link', true, true],
+] as const)('--replace takes a backup from the hub folder it moves aside, where `vocorum backup` puts one by default: %s', async (_, hubByLink, backupByLink) => {
+  const name = `own-${Number(hubByLink)}${Number(backupByLink)}`
+  const own = hubPaths(path.join(work, name))
+  await restore(own, path.join(work, 'b1'))
+  initHub(own, { port: 1 })
+  const link = path.join(work, `${name}-link`)
+  fs.symlinkSync(own.root, link, 'junction')
+  const kept = path.join(backupByLink ? link : own.root, 'backups', 'mine')
+  await backup(own, kept, { files: true })
+  const hub = hubByLink ? hubPaths(link) : own
+  const back = await restore(hub, kept, { replace: true })
+  expect(back.problems).toEqual([])
+  expect(back.counts).toEqual(back.manifest!.counts)
+  expect(fs.existsSync(path.join(hub.root, 'config.json'))).toBe(true)
+  // It moved with the rest, and the answer names where it is now.
+  expect(back.from).toBe(path.join(back.moved_aside!, 'backups', 'mine'))
+  expect(fs.existsSync(path.join(back.from, 'manifest.json'))).toBe(true)
+})
+
 test('a hub that crashed does not hold its folder: its process is gone, or its pid now belongs to another process', async () => {
   const left = hubPaths(path.join(work, 'crashed'))
   initHub(left, { port: 1 })
