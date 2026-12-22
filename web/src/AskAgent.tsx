@@ -97,7 +97,7 @@ export function useAskAgent() {
   return {
     ask: (ask: Ask, from: Element) => setOpen({ at: below(from), ask }),
     card: open && createPortal(
-      <Sheet onClose={() => setOpen(null)} spec={{ title: 'Ask an agent', at: open.at, tablet: true, groups: [], cardClass: 'ask-sheet', card: (finish) => (
+      <Sheet opening={open} onClose={() => setOpen(null)} spec={{ title: 'Ask an agent', at: open.at, tablet: true, groups: [], cardClass: 'ask-sheet', card: (finish) => (
         <><DrawerClose onClick={() => finish(() => {})} /><AskCard ask={open.ask} finish={finish} /></>
       ) }} />, document.body),
   }

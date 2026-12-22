@@ -68,6 +68,8 @@ const scrolled = (from: Element, top: Element) => {
 
 type Picker = { trigger: HTMLButtonElement; body: (finish: (run: () => void) => void, cancel: () => void) => ReactNode }
 
+/** `opening`: what stays the same from an opening to its end. Needed wherever the spec is made anew at each draw: without it
+ *  a draw that comes while the sheet leaves counts as the next opening, and the sheet comes back. */
 type SheetProps = { spec: SheetSpec & { signal?: AbortSignal }; onClose: () => void; picker?: Picker; opening?: object }
 
 /** Inside something that holds fixed layers to its own box: a phone's sheet (a page held in a

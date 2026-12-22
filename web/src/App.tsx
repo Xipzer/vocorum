@@ -3705,7 +3705,7 @@ function Main() {
         </section>
       )}
       {linkSheet && <Sheet spec={linkSheet} onClose={() => setLinkSheet(null)} />}
-      {selectedRole && roleSheet && holders && channel && <Sheet onClose={() => setRoleSheet(null)} spec={{
+      {selectedRole && roleSheet && holders && channel && <Sheet opening={roleSheet} onClose={() => setRoleSheet(null)} spec={{
         title: `@${selectedRole.name}`, at: roleSheet.at,
         groups: [holders.size ? peopleIn(state, channel).filter(u => holders.has(u.id)).map(user => ({
           label: user.global_name ?? user.username,

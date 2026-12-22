@@ -176,7 +176,7 @@ function useQuestion(all: Service[] | null, act: (s: Service, d: Doing) => void)
   const q = stands && question(stands.service, stands.doing.verb, stands.doing.target !== stands.service.unit)
   return {
     ask: (service: Service, doing: Doing, from: Element) => setAsked({ service, doing, at: below(from), facts: serviceTarget(all, service.unit) }),
-    sheet: stands && q && <Sheet onClose={() => setAsked(null)} spec={{ at: stands.at, title: q.title, subtitle: q.subtitle, confirm: true, groups: [[{ label: q.label, icon: q.icon, red: q.red, costly: true,
+    sheet: stands && q && <Sheet opening={stands} onClose={() => setAsked(null)} spec={{ at: stands.at, title: q.title, subtitle: q.subtitle, confirm: true, groups: [[{ label: q.label, icon: q.icon, red: q.red, costly: true,
       run: () => { if (serviceTarget(store.data.services, stands.service.unit) === stands.facts) act(stands.service, stands.doing) } }]] }} />,
   }
 }
