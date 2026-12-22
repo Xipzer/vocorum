@@ -22,7 +22,7 @@ import { removeWallpaper, savedWallpaperDim, setWallpaper, setWallpaperDim, useW
 import { ACCENT_PRESETS, ACCENT_SWATCHES, accentHex, chosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { resetColumns, useColumns } from './columns.ts'
 import { Avatar } from './Avatar.tsx'
-import { CHAT_FONTS, GROUP_SPACES, playOnOpen, saveDisplay, savedDisplay, setPlayOnOpen, type Display } from './display.ts'
+import { CHAT_FONTS, GROUP_SPACES, playOnOpen, saveDisplay, savedDisplay, setPlayOnOpen, setUnderlineLinks, underlinesLinks, type Display } from './display.ts'
 import { ShortcutRows } from './Switcher.tsx'
 import { canPickOutput, outputs, setDeaf, setMute, setNoise, setOutput, useVoice } from './voice.ts'
 import { saveChatBackground, savedChatBackground, type ChatBackground } from './chat-background.ts'
@@ -1280,7 +1280,7 @@ function Preview({ state }: { state: HubState }) {
   const me = state.users.find((u) => u.id === state.me.id)
   const name = me?.global_name ?? me?.username ?? 'You'
   const time = clock(new Date().toISOString())
-  const text = (t: string) => (
+  const text = (t: ReactNode) => (
     <div className="markdown">
       <div className="paragraph">{t}</div>
     </div>
@@ -1306,7 +1306,7 @@ function Preview({ state }: { state: HubState }) {
       {first('This is how messages look on this device.')}
       <div className="message compact">
         <span className="row-time">{time}</span>
-        <div className="message-body">{text('A second message joins the same group.')}</div>
+        <div className="message-body">{text(<>A second message joins the same group. Here’s a link: <a href="https://discord.com/accessibility" target="_blank" rel="noreferrer noopener">https://discord.com/accessibility</a></>)}</div>
       </div>
       {first('A new group starts after the space you choose.')}
     </div>
@@ -1315,6 +1315,7 @@ function Preview({ state }: { state: HubState }) {
 
 function AccessibilityPage({ state }: { state: HubState }) {
   const [display, setDisplay] = useState(savedDisplay)
+  const [underline, setUnderline] = useState(underlinesLinks)
   const set = (next: Partial<Display>) => {
     const value = { ...display, ...next }
     setDisplay(value)
@@ -1327,6 +1328,9 @@ function AccessibilityPage({ state }: { state: HubState }) {
       <Group title="Text readability" note="Saved on this device.">
         <Item stack label="Text size in chat" note="Adjust the size of the chat font.">
           <Slider label="Text size in chat" value={display.chatFont} stops={CHAT_FONTS} onChange={(chatFont) => set({ chatFont })} />
+        </Item>
+        <Item label="Always underline links">
+          <Switch label="Always underline links" checked={underline} onChange={(on) => { setUnderlineLinks(on); setUnderline(on) }} />
         </Item>
       </Group>
       <ReduceMotion />
@@ -1871,7 +1875,7 @@ const USER_SECTIONS: NavItem[] = [
 ]
 const APP_SECTIONS: NavItem[] = [
   { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'theme vocorum og dark accent colour color cyan pink chat background dot pattern dots gradient app icon logo layout column widths reduced motion time format clock 12-hour 24-hour am pm' },
-  { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling visual density chat message display default compact cozy avatars space between message groups spacing preview' },
+  { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling always underline links visual density chat message display default compact cozy avatars space between message groups spacing preview' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push test custom mute' },
   { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'developer mode copy message id send waiting messages retry automatically offline hold' },
   { id: 'voice', label: 'Voice & Video', icon: 'mic', keywords: 'call microphone mute deafen noise suppression audio output speaker playback' },

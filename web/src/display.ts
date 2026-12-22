@@ -14,6 +14,18 @@ export function setPlayOnOpen(on: boolean) {
   else localStorage.setItem('video:playOnOpen', '0')
 }
 
+/** Links in messages underlined at rest, not only under the pointer. */
+export const underlinesLinks = () => localStorage.getItem('underlineLinks') === 'on'
+export function setUnderlineLinks(on: boolean) {
+  if (on) localStorage.setItem('underlineLinks', 'on')
+  else localStorage.removeItem('underlineLinks')
+  applyUnderline()
+}
+function applyUnderline() {
+  if (underlinesLinks()) document.documentElement.dataset['underlineLinks'] = ''
+  else delete document.documentElement.dataset['underlineLinks']
+}
+
 export type Display = { messages: MessageDisplay; groupSpace: number; chatFont: number }
 
 const pick = (key: string, stops: readonly number[], fallback: number) => {
@@ -31,6 +43,7 @@ export function savedDisplay(): Display {
 
 export function applyDisplay(display: Display) {
   const root = document.documentElement
+  applyUnderline()
   if (display.messages === 'compact') root.dataset['messages'] = 'compact'
   else delete root.dataset['messages']
   // The default keeps the measured gaps (desktop and phone differ); a chosen space is exact.

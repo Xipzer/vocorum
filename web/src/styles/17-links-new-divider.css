@@ -7,6 +7,10 @@
 .markdown a {
   -webkit-touch-callout: none;
 }
+/* Always underline links (Accessibility): a web address in text, not the pills, which are shapes. */
+html[data-underline-links] .markdown a:not([class]) {
+  text-decoration: underline;
+}
 /* Discord's: a 1px rule across the lane with a "NEW" flag at its right end, 8px from each neighbour. */
 .new-divider {
   position: relative;
