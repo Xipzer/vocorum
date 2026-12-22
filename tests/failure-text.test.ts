@@ -21,6 +21,24 @@ test('a hub that broke and an engine say nothing of their own', () => {
   expect(reasonFor('Download failed')).toBeUndefined()
 })
 
+test('a hub that is away says so in the app too, and what it could not reach itself is named', () => {
+  // The app answers 502 with these words (protocol.rs); the first screen reads them to say what to check (App.tsx).
+  const away = refused(502, "Can't reach the hub. Check the connection and try again.")
+  expect(failureText(away)).toMatch(/can't reach the hub/i)
+  expect(because('The message was not pinned.', away)).toBe("The message was not pinned. Can't reach the hub. Check the connection and try again.")
+  expect(failureText(refused(504, 'The machine did not answer in time'))).toBe('The machine did not answer in time')
+  for (const raw of ['Bad gateway', 'connect ECONNREFUSED 127.0.0.1:41999', 'Could not check for updates: fetch failed']) expect(failureText(refused(502, raw))).toBe('That didn’t work.')
+})
+
+test('a browser\'s own error says nothing of its own, whatever its name', () => {
+  for (const name of ['QuotaExceededError', 'TransactionInactiveError', 'DataError', 'NotFoundError']) expect(failureText(new DOMException('The operation failed for an engine reason.', name)), name).toBe('That didn’t work.')
+})
+
+test('a change that may have been made is not said to be undone', () => {
+  const unsure = 'The hub did not answer. The change may have been made: check it before you try again.'
+  expect(because('The reminder was not saved.', refused(0, unsure, 'called-off'))).toBe(unsure)
+})
+
 test('the app\'s own words stay, and a press he called off says nothing', () => {
   expect(failureText(refused(0, "Can't reach the hub."))).toBe("Can't reach the hub.")
   expect(failureText(new Error('The picture could not be read.'))).toBe('The picture could not be read.')

@@ -20,6 +20,12 @@ export const reasonFor = (why: string | undefined) => (why ? KNOWN.find(([cause]
 
 const GONE = /^(unknown \w+|not found)\b/i, REFUSED = /^missing permissions?\b/i
 const ENGINE = new Set(['TypeError', 'SyntaxError', 'RangeError', 'ReferenceError', 'NetworkError', 'UnknownError', 'InvalidStateError'])
+// A browser has many names for its own (a full disk, a closed database): one class holds them all.
+const ofEngine = (error: Error) => ENGINE.has(error.name) || (typeof DOMException !== 'undefined' && error instanceof DOMException)
+// 502 and 504 also come from the app when the hub is away ("Can't reach the hub. …", protocol.rs) and from a hub whose
+// machine, or Discord, did not answer: that is a sentence. "connect ECONNREFUSED …" and "…: fetch failed" are none,
+// nor is "Bad gateway".
+const SENTENCE = /^[A-Z][^\s:_{}]*(\s+[^\s:_{}]+){2,}$/
 
 /** Why something failed, in words for him, or nothing. The app's own words are said as they are, and so is what the hub
  *  refuses in a sentence ("You can keep 500 bookmarks. Remove one to save another."). A hub that broke, an engine's
@@ -27,19 +33,21 @@ const ENGINE = new Set(['TypeError', 'SyntaxError', 'RangeError', 'ReferenceErro
 export function reasonOf(error: unknown): string {
   if (!(error instanceof Error)) return typeof error === 'string' ? error : ''
   const said = error.message.trim()
-  if (ENGINE.has(error.name)) return reasonFor(said) ?? ''
+  if (ofEngine(error)) return reasonFor(said) ?? ''
   // An ApiError's status; not imported, as this file is in the hub's own build too.
   const status = (error as { status?: unknown }).status
   if (typeof status !== 'number' || !status) return said
-  if (status === 500 || status === 502 || status === 504) return ''
+  if (status === 500 || ((status === 502 || status === 504) && !SENTENCE.test(said))) return ''
   return GONE.test(said) ? 'It is no longer there.' : REFUSED.test(said) ? 'You don’t have permission.' : said
 }
 
 // He called it off himself (writes.ts): there is nothing to say.
-const calledOff = (error: unknown) => error instanceof Error && !error.message && (error as { reason?: unknown }).reason === 'called-off'
+const calledOff = (error: unknown) => stopped(error) && !(error as Error).message
+// One that stopped on its way says itself what became of it: "The change may have been made" is not "It was not made."
+const stopped = (error: unknown) => error instanceof Error && (error as { reason?: unknown }).reason === 'called-off'
 
 /** A failure as he reads it; empty for a press he called off. */
 export const failureText = (error: unknown, fallback = 'That didn’t work.') => calledOff(error) || error === '' ? '' : reasonOf(error) || fallback
 
 /** `what` was not done, and why where there is a reason for him: "The message was not pinned. It is no longer there." */
-export const because = (what: string, error: unknown) => calledOff(error) ? '' : `${what} ${reasonOf(error)}`.trim()
+export const because = (what: string, error: unknown) => stopped(error) ? (error as Error).message : `${what} ${reasonOf(error)}`.trim()
