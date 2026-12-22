@@ -76,7 +76,7 @@ import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { navFrame } from './nav-motion.ts'
 import { lift, lower, navSlide, navSliding, navStop, navTurn, pageHold } from './nav-slide.ts'
 import { holdEdge } from './edge.ts'
-import { followSwipe, scrollsAcross } from './gesture.ts'
+import { followSwipe, scrollsAcross, swallowRelease } from './gesture.ts'
 import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill } from './list-pill.ts'
 import { LoadingMark } from './LoadingRows.tsx'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
@@ -430,9 +430,7 @@ function UserPanel({ state }: { state: HubState }) {
     const away = (e: PointerEvent) => {
       if (!(e.target instanceof Node) || panel.current?.contains(e.target) || (e.target instanceof Element && e.target.closest('.modal-layer, .sheet-layer, [role=dialog]'))) return
       setOpen(false)
-      const eat = (c: Event) => { c.preventDefault(); c.stopPropagation() }
-      document.addEventListener('click', eat, { capture: true, once: true })
-      window.setTimeout(() => document.removeEventListener('click', eat, true), 700)
+      swallowRelease()
     }
     document.addEventListener('pointerdown', away, true)
     return () => document.removeEventListener('pointerdown', away, true)

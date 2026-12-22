@@ -189,3 +189,17 @@ test.skipIf(!ready || !FILM || engine !== 'chromium')('film: one swipe to reply,
     await c.detach()
   } finally { await p.context().close() }
 }, 60_000)
+
+// The lift's own click is not a tap on the row, but the next tap is his: for 0.4 s after a swipe the app
+// ate it, so a tap on the reply bar's Cancel right after swiping by mistake did nothing.
+test.skipIf(!ready)('a tap straight after a swipe is heard', async () => {
+  const { p, row } = await open('phone', true)
+  try {
+    await swipe(row, { dx: -110 })
+    const cancel = p.locator('.footer-line', { hasText: 'Replying to' }).getByRole('button').last()
+    await cancel.waitFor({ timeout: 3000 })
+    const at = await cancel.evaluate((b) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+    await p.touchscreen.tap(at.x, at.y)
+    await expect.poll(() => replying(p).count(), { timeout: 1500 }).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
