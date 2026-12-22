@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { AgentUpdate, outdated, updateAgent } from '../src/agent-update.ts'
 import { loadConfig } from '../src/config.ts'
@@ -20,10 +21,16 @@ const linux = process.platform === 'linux'
 const config = () => ({ ...loadConfig(t.paths)!, port: Number(new URL(t.hub.localUrl).port) })
 const at = (name: string) => path.join(t.paths.root, name)
 const said = (name: string) => (fs.existsSync(at(name)) ? fs.readFileSync(at(name), 'utf8').trim().split('\n') : [])
+const DATA = ['kimaki-data/kimaki.db', 'opencode.db']
+const kept = () => DATA.map((file) => {
+  const db = new DatabaseSync(at(file), { readOnly: true })
+  try { return { tables: db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => r['name']), said: db.prepare('SELECT words FROM said').all().map((r) => r['words']) } } finally { db.close() }
+})
 const saves = () => JSON.parse(fs.readFileSync(at('agent-update.json'), 'utf8'))
 
-// A Kimaki that connects its bot to the hub and notes its version, or one that ends at once.
-function programs(dir: string, version: string, { lock = '{}', works = true, opencode = 'cli-linux-x64-baseline' } = {}) {
+// A Kimaki that connects its bot to the hub and notes its version, or one that ends at once; an
+// OpenCode that says what it is asked, or not. `changes`: both their databases, as new versions do.
+function programs(dir: string, version: string, { lock = '{}', works = true, opencode = 'cli-linux-x64-baseline', answers = true as boolean | 'once', changes = false } = {}) {
   const cli = path.join(dir, 'node_modules/kimaki/dist/cli.js')
   const bin = path.join(dir, `node_modules/@opencode/${opencode}/bin/opencode`)
   for (const file of [cli, bin]) fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -31,11 +38,23 @@ function programs(dir: string, version: string, { lock = '{}', works = true, ope
   fs.writeFileSync(cli, `
 const fs = require('node:fs')
 fs.appendFileSync(${JSON.stringify(at('ran'))}, '${version} ' + process.env.OPENCODE_PATH + '\\n')
+${changes ? `for (const file of ${JSON.stringify(DATA.map(at))}) { const db = new (require('node:sqlite').DatabaseSync)(file); db.exec('ALTER TABLE said RENAME TO said_anew; CREATE TABLE more (n)'); db.close() }` : ''}
 ${works ? '' : 'process.exit(1)'}
 const { Client } = require(${JSON.stringify(createRequire(import.meta.url).resolve('discord.js'))})
 new Client({ intents: [1], rest: { api: '${t.hub.localUrl}/api' } }).login(process.env.KIMAKI_BOT_TOKEN)
 `)
-  fs.writeFileSync(bin, `#!/bin/sh\necho "${version} $*" >> "${at('opencode-said')}"\necho "opencode v2.0.0"\n`, { mode: 0o755 })
+  fs.writeFileSync(bin, `#!/bin/sh
+echo "${version} $*" >> "${at('opencode-said')}"
+case "$*" in
+  "debug paths") echo "data       ${t.paths.root}"; echo "db         ${at('opencode.db')}" ;;
+  api*) ${answers === true ? '' : answers === 'once' ? `[ -f ${at('over')} ] && exit 1; [ "$2" = delete ] && touch ${at('over')}` : 'exit 1'}
+    case "$2" in
+      get) echo '{"data":[{"type":"shell","output":{"output":"it-works"}}]}' ;;
+      *) echo '{"data":{"id":"ses_look"}}' ;;
+    esac ;;
+  *) echo "opencode v2.0.0" ;;
+esac
+`, { mode: 0o755 })
 }
 const shipped = () => fs.readFileSync(path.join(PROGRAMS, 'package-lock.json'), 'utf8')
 
@@ -48,6 +67,13 @@ beforeAll(async () => {
   Object.assign(process.env, { PATH: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter), HOME: t.paths.root })
   if (!linux) return
   programs(own, 'first')
+  fs.mkdirSync(at('kimaki-data'), { recursive: true })
+  for (const file of DATA) {
+    const db = new DatabaseSync(at(file))
+    // The last words stand beside it, not in it, as they do when a program was just stopped.
+    db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE said (words); INSERT INTO said VALUES ('Hello from ${file}')`)
+    db.close()
+  }
   await kimakiSetup(config(), t.paths, { machine: 'desk', guilds: [], kimaki: path.join(own, 'node_modules/kimaki/dist/cli.js'), service: true, extraArgs: [] })
   await vi.waitFor(async () => expect((await t.hub.sessions.machines()).find((m) => m.name === 'desk')?.online).toBe(true), { timeout: 20_000 })
 }, 60_000)
@@ -95,6 +121,29 @@ test.skipIf(!linux)('new versions that do not run: the agent is back with the on
   expect(saves()).toMatchObject({ failed: 'switch' })
   expect(await look()).toEqual({ begun: [], says: { machine: 'desk', state: 'failed' } })
 }, 60_000)
+
+test.skipIf(!linux)('new versions that changed the databases and then do not run: the agent has those it had, too', async () => {
+  const before = kept()
+  expect(before.map((d) => d.said)).toEqual(DATA.map((file) => [`Hello from ${file}`]))
+  // Kimaki ends after it has changed them; then one that stays, whose OpenCode never answers.
+  for (const [broken, why] of [[{ works: false }, /did not come online/], [{ answers: false }, /OpenCode does not work/], [{ answers: 'once' }, /OpenCode did not go on working/]] as const) {
+    fs.rmSync(at('agent-update.json'), { force: true })
+    programs(at('kimaki.next'), 'changing', { lock: shipped(), changes: true, ...broken })
+    await expect(updateAgent(config(), t.paths, { waitMs: 3000, steadyMs: 200 })).rejects.toThrow(why)
+    expect(kept()).toEqual(before)
+    await vi.waitFor(() => expect(said('ran').slice(-2).map((l) => l.split(' ')[0])).toEqual(['changing', 'first']), { timeout: 10_000 })
+    expect(DATA.map((file) => fs.existsSync(`${at(file)}.part`))).toEqual([false, false])
+    expect(fs.readdirSync(own)).not.toContain('before')
+  }
+  // Nothing is kept where the disk would be full: the agent goes on as it is.
+  fs.rmSync(at('agent-update.json'))
+  programs(at('kimaki.next'), 'second', { lock: shipped() })
+  const tries = said('ran').length
+  const full = vi.spyOn(fs, 'statfsSync').mockReturnValue({ bavail: 10, bsize: 4096 } as never)
+  try { await expect(updateAgent(config(), t.paths, { waitMs: 3000, steadyMs: 200 })).rejects.toThrow(/MB free on the disk/) } finally { full.mockRestore() }
+  expect(said('ran')).toHaveLength(tries)
+  expect(saves()).toMatchObject({ failed: 'switch' })
+}, 90_000)
 
 test.skipIf(!linux)('new versions that run take their place; OpenCode is stopped too and found under a new name', async () => {
   fs.rmSync(at('agent-update.json'))

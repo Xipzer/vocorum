@@ -7,14 +7,16 @@
 //       ─▶ waits until no agent on this computer works or asks something: OpenCode ends their turns
 //       ─▶ job `kimaki update`             stops the agent, swaps the folders, starts it
 //
-// One that does not come back online within two minutes gets the version it had, and that version
-// of Vocorum does not try again by itself. The jobs outlive a hub that restarts meanwhile. A computer
+// New versions run when Kimaki is online and OpenCode does something when asked (agent-keep.ts), each
+// within two minutes. If not, the agent gets the versions it had, with the databases they had: new ones
+// may have changed those. That version of Vocorum does not try again by itself. The jobs outlive a hub that restarts meanwhile. A computer
 // that was turned off during the swap is brought to one whole copy when the hub starts; a job then
 // looks at new versions nobody saw online yet, or finishes going back.
 //
 // Each step is on the disk before the next begins, so a power cut leaves what a killed job leaves:
-// the new copy's files before it is kimaki.next, agent-update.json before the agent is stopped, each
-// of the two moves, that these versions failed before going back, and the lock before the files.
+// the new copy's files before it is kimaki.next, agent-update.json before the agent is stopped, the
+// copies of the databases before the first move, each of the two moves, that these versions failed before
+// going back, the databases before the old copy is moved back, and the lock before the files.
 //
 // An agent that is never idle, or a question left open for days, holds the swap for as long as it
 // lasts: Settings says since when, and the owner can do it at once.
@@ -23,6 +25,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ADMIN_MACHINE } from './admin.ts'
+import { databases, dropData, giveBackData, keepData, opencodeWorks, roomToKeep } from './agent-keep.ts'
 import { HttpError } from './auth.ts'
 import { loadConfig, type HubConfig, type HubPaths } from './config.ts'
 import { connecting, runs } from './connect-machine.ts'
@@ -151,12 +154,17 @@ export async function updateAgent(config: HubConfig, paths: HubPaths, { download
 async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs, goBack, failed }: { log: (line: string) => void; waitMs: number; steadyMs: number; goBack: boolean; failed: () => void }) {
   const { machine, envFile, kimaki } = user(paths)!
   const [own, next, old] = [ownPrograms(paths), nextTo(paths, 'next'), nextTo(paths, 'old')]
+  // The hub's OpenCode is only there when the person has none of his own.
+  const ownOne = () => {
+    const at = readEnv(envFile)['OPENCODE_PATH']
+    return at?.startsWith(own + path.sep) && fs.existsSync(at) ? at : null
+  }
   const stop = async () => {
     await stopAgent({ name: await kimakiService(paths), pid: path.join(paths.root, 'kimaki.pid'), port: Number(readEnv(envFile)['KIMAKI_LOCK_PORT']) })
-    // OpenCode runs on by itself. The hub's is only there when the person has none of his own.
+    // OpenCode runs on by itself.
     const { execFile } = await import('node:child_process')
-    const opencode = readEnv(envFile)['OPENCODE_PATH']
-    if (opencode?.startsWith(own + path.sep) && fs.existsSync(opencode)) await new Promise<void>((resolve) => execFile(opencode, ['service', 'stop'], { timeout: 30_000, windowsHide: true }, () => resolve()))
+    const opencode = ownOne()
+    if (opencode) await new Promise<void>((resolve) => execFile(opencode, ['service', 'stop'], { timeout: 30_000, windowsHide: true }, () => resolve()))
   }
   const start = async () => {
     // Its file may have another name in another version.
@@ -167,12 +175,16 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
   }
   const online = () => runs(config, paths, machine)
   const inPlace = unseen(paths)
+  // Asked while they run, and before anything is stopped.
+  const kept = inPlace ? [] : await databases(paths.root, ownOne())
+  if (!inPlace) roomToKeep(own, kept)
   if (!goBack) log(`Starting the agent on ${machine} with the new versions...`)
   try {
     if (goBack) throw new Error('It had not come online with the new versions.')
     if (!inPlace) {
       drop(old)
       await stop()
+      await keepData(own, kept)
       await move(own, old)
       await move(next, own)
     }
@@ -182,19 +194,32 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
       if (performance.now() > until) throw new Error('It did not come online with the new versions.')
       await new Promise((resolve) => setTimeout(resolve, 1000))
     }
+    // An OpenCode that does not run would only show at his first question.
+    const answers = performance.now() + waitMs
+    const works = async () => {
+      const opencode = ownOne()
+      return opencode === null || (await opencodeWorks(opencode, own))
+    }
+    while (!(await works())) {
+      if (performance.now() > answers) throw new Error('OpenCode does not work with the new versions.')
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+    }
     // One that ends again right away was online for a moment too.
     await new Promise((resolve) => setTimeout(resolve, steadyMs))
     if (!(await online())) throw new Error('It did not stay online with the new versions.')
+    if (!(await works())) throw new Error('OpenCode did not go on working with the new versions.')
   } catch (error) {
     log(`${(error as Error).message} Going back to the versions it had.`)
     // Said first: a computer turned off now goes on with the old ones, and does not try these again.
     failed()
     await stop()
     if (fs.existsSync(old)) {
+      try { giveBackData(old) } catch (e) { log(`Its databases could not be put back: ${(e as Error).message}`) }
       drop(own)
       await move(old, own)
     }
     await start()
+    dropData(own)
     throw error
   }
   drop(old)
