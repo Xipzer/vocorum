@@ -51,7 +51,7 @@ import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
-import { clock, fullStamp, headTime, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
+import { clock, fullStamp, headDay, headTime, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
 import { Following, fromEnd, isEnd, wheelOn } from './follow.ts'
 import { CollapseHere } from './CollapseHere.tsx'
 import { followTouch, SLOP } from './gesture.ts'
@@ -727,7 +727,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
         <E>{name}</E>
       </span>
       {message.author.bot && <BotTag />}
-      <span className="message-time" title={edited ?? fullStamp(message.timestamp)}>{headTime(message.timestamp)}</span>
+      <span className="message-time" title={edited ?? fullStamp(message.timestamp)}><span className="head-day">{headDay(message.timestamp)}</span>{clock(message.timestamp)}</span>
       {silent && <SilentMark />}
       {message.talk && <TalkMark />}
       {deliveryOf(message) && <QueueTag message={message} />}

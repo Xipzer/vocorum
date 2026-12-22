@@ -30,6 +30,10 @@
   text-align: right;
   white-space: nowrap;
 }
+/* The time alone, as Discord's: the day is on the line between the days, and it ran under the name here. */
+:root[data-messages='compact'] .message-head .head-day {
+  display: none;
+}
 :root[data-messages='compact'] .message-body > :not(.message-head, .markdown, .edited-tail),
 :root[data-messages='compact'] .message-body > .markdown > :not(.paragraph) {
   clear: left;

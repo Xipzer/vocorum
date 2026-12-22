@@ -169,13 +169,14 @@ export function wallHue(name: string): string {
 
 // A message's time as Discord's head shows it: the time today, "Yesterday at" the time, else
 // the date and the time.
-export function headTime(iso: string, now = new Date()): string {
+export const headTime = (iso: string, now?: Date) => headDay(iso, now) + clock(iso)
+/** The part of it before the time, empty today: compact messages show the time alone (60-compact-messages.css). */
+export function headDay(iso: string, now = new Date()): string {
   const at = new Date(iso)
   const yesterday = new Date(now)
   yesterday.setDate(now.getDate() - 1)
-  if (at.toDateString() === now.toDateString()) return clock(iso)
-  if (at.toDateString() === yesterday.toDateString()) return `Yesterday at ${clock(iso)}`
-  return `${shortDate(at)} ${clock(iso)}`
+  if (at.toDateString() === now.toDateString()) return ''
+  return at.toDateString() === yesterday.toDateString() ? 'Yesterday at ' : `${shortDate(at)} `
 }
 
 // Machine names as people say them: "desktop" reads "Desktop".
