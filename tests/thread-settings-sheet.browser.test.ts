@@ -90,7 +90,7 @@ for (const [mode, app] of MODES)
         const sheet = getComputedStyle(probe).backgroundColor
         probe.remove()
         const s = getComputedStyle(el)
-        return { top: Math.round(el.getBoundingClientRect().top), radius: s.borderTopLeftRadius, bg: s.backgroundColor, sheet }
+        return { top: Math.round(el.getBoundingClientRect().top), radius: s.borderTopLeftRadius, bg: getComputedStyle(el.querySelector('.settings-push.list')!).backgroundColor, sheet }
       })
       expect(look).toEqual({ top: 16, radius: '24px', bg: look.sheet, sheet: look.sheet })
       // Grouped as Discord's: what it says and how it tells him, then the rest, then Delete; each row

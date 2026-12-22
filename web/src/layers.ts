@@ -17,7 +17,7 @@ const stack: Entry[] = []
 const vacated = new Map<string, Entry[]>()
 
 /** A phone card: a sheet or page at the screen's height (a profile, a channel's page, Settings). */
-export type Card = { el: () => HTMLElement | null; /** Close it outright (not one page back). */ dismiss: () => void }
+export type Card = { el: () => HTMLElement | null; /** Close it outright (not one page back). */ dismiss: () => void; /** The next page of the card beneath, pushed in over it, and no card of its own (a channel's settings over its page). */ pushed?: () => boolean }
 
 // Cards stack as iOS's do (his ruling of 18 Dec): one opened over another leaves it in place, dimmed
 // and stepped back (data-under, styles/13-sheets-menus.css), and closing the top one comes back to
@@ -26,10 +26,14 @@ export type Card = { el: () => HTMLElement | null; /** Close it outright (not on
 function restack() {
   const cards = stack.filter((l) => l.card && !l.leaving)
   cards.forEach((l, i) => {
-    l.card!.el()?.toggleAttribute('data-under', i < cards.length - 1)
+    const over = cards[i + 1]?.card, pushed = Boolean(over?.pushed?.())
+    l.card!.el()?.toggleAttribute('data-under', Boolean(over) && !pushed)
+    l.card!.el()?.toggleAttribute('data-beneath', pushed)
     l.card!.el()?.toggleAttribute('data-over', i > 0)
   })
 }
+
+const alone = (card?: Card) => { for (const mark of ['data-under', 'data-beneath']) card?.el()?.removeAttribute(mark) }
 
 // A side panel or popout is `late`: it sits under every other layer whenever it opened, and
 // hears Escape on the way back up, after a focused field (a message edit, a reply) had it.
@@ -44,7 +48,7 @@ const watch = (heard: () => void) => { watchers.add(heard); return () => void wa
 /** `layerOpen`, kept in step: for what is drawn inside the app and would lie under a layer over it. */
 export const useLayerOpen = () => useSyncExternalStore(watch, layerOpen, () => false)
 
-export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: () => void; /** The card it took the place of: what opened that one. */ opener: () => HTMLElement | null | undefined; /** It becomes a card or stops being one (a rotation): in its place on the stack. */ setCard: (card: Card | undefined) => void }
+export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: () => void; /** The card it took the place of: what opened that one. */ opener: () => HTMLElement | null | undefined; /** It becomes a card or stops being one (a rotation): in its place on the stack. */ setCard: (card: Card | undefined) => void; /** The card under this one. */ below: () => HTMLElement | null }
 
 export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null; card?: Card; opener?: HTMLElement | null; /** What it is, the same each time it is drawn (see vacated). */ place?: string } = {}): Layer {
   const entry: Entry = { escape, key: options.key, late: Boolean(options.late), surface: options.surface, card: options.card, opener: options.opener, place: options.place }
@@ -74,16 +78,20 @@ export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent
       const at = stack.indexOf(entry)
       if (at >= 0 && entry.place) vacated.set(entry.place, stack.slice(at + 1))
       if (at >= 0) stack.splice(at, 1)
-      entry.card?.el()?.removeAttribute('data-under')
+      alone(entry.card)
       restack()
       uncover?.()
       tell()
     },
     opener: () => entry.opener,
     setCard: (card) => {
-      if (!card) entry.card?.el()?.removeAttribute('data-under')
+      if (!card) alone(entry.card)
       entry.card = card
       restack()
+    },
+    below: () => {
+      const cards = stack.filter((l) => l.card && !l.leaving)
+      return cards[cards.indexOf(entry) - 1]?.card!.el() ?? null
     },
   }
 }
@@ -407,7 +415,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
   const late = Boolean(options.late)
   const modal = Boolean(options.surface)
   const card = Boolean(options.card)
-  const [asCard] = useState<Card>(() => ({ el: () => live.current.card?.el() ?? null, dismiss: () => live.current.card?.dismiss() }))
+  const [asCard] = useState<Card>(() => ({ el: () => live.current.card?.el() ?? null, dismiss: () => live.current.card?.dismiss(), pushed: () => Boolean(live.current.card?.pushed?.()) }))
   useLayoutEffect(() => {
     if (!open) return
     const mine = (layer.current = openLayer(() => live.current.escape(), {
@@ -431,6 +439,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
     top: () => Boolean(layer.current?.top()),
     /** Off the stack before it unmounts: a layer on its way out. */ drop: () => layer.current?.close(),
     opener: () => layer.current?.opener(),
+    below: () => layer.current?.below() ?? null,
   }
 }
 

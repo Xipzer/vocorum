@@ -136,6 +136,16 @@
   transform-origin: 50% -160px;
   filter: brightness(var(--card-under));
 }
+/* Under the next page of the same sheet (a channel's settings over its page) it gives way to the left as the
+   Settings list does under a section, and comes back the same way (settings.css). Its own way in is named
+   again only so that it does not play twice. */
+.sheet-layer.phone .sheet.panel-sheet[data-uncovered] {
+  animation: sheet-in var(--sheet-move) var(--sheet-ease), settings-list-back 310ms cubic-bezier(.2, .8, .2, 1);
+}
+.sheet-layer.phone .sheet.panel-sheet[data-beneath] {
+  visibility: hidden;
+  animation: sheet-in var(--sheet-move) var(--sheet-ease), settings-list-under 440ms cubic-bezier(.2, .8, .2, 1);
+}
 /* That is all that dims it: the card over it brings no dark of its own, or his own profile would be all
    but black under Settings. What is behind both is dark already. */
 .sheet-layer.phone:has(> .sheet[data-over])::before { content: none; }
@@ -169,7 +179,9 @@
    goes as a pop-up sheet does, over its longer way (--popsheet-out-whole; Discord's, pulled down:
    217 ms, speeding up). */
 /* When settings opens over a channel drawer, the drawer becomes inert but still
-   paints. Keep it under settings (55), with fresh menus above both as usual. */
+   paints. Keep it under settings (55), with fresh menus above both as usual, until
+   settings has slid off it. */
+.sheet-layer.phone:has(> .sheet[data-uncovered]),
 [inert] .sheet-layer.phone:has(> .sheet.panel-sheet) {
   z-index: 54;
 }

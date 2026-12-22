@@ -95,6 +95,11 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   // The phone's Settings stack rises over the existing profile. Leave the
   // profile and its Back entry in place, out of reach until the stack leaves.
   const drawer = phone && !chrome && !sheet
+  // A channel's settings opened from its page are the next page of that sheet: pushed in over it from the
+  // right, and off again the same way (Discord's, film of 12 Dec). Anything else on a phone comes up from the
+  // foot and goes back down.
+  const pushes = phone && !chrome && Boolean(sheet && from)
+  const rises = phone && !chrome && !pushes
   const themeLabel = useThemeLabel(drawer)
   // A channel's settings opened from that stack takes its place over the same profile. An iPad's own
   // profile (its form card) stays beneath Settings the same way, out of reach until Settings leaves.
@@ -110,7 +115,16 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   const shut = () => {
     // A drawer keeps the focus and holds the app until it is down, but the card it was opened from
     // comes forward again as it falls, not after it.
-    if (drawer) {
+    if (pushes) {
+      const page = modal.below()
+      page?.toggleAttribute('data-uncovered', !taken.current)
+      modal.release()
+      // Taken off by a finger: both are already where Back would leave them.
+      if (!taken.current) return leave(layer.current, () => { page?.removeAttribute('data-uncovered'); closeRef.current() }, 310, true)
+      closeRef.current()
+      return taken.current()
+    }
+    if (rises) {
       modal.drop()
       return leave(layer.current, () => closeRef.current(), 440, true)
     }
@@ -189,7 +203,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     else if (stacked) pageEntry.back()
     else close()
   }
-  const modal = useModal(layer, escape, { hold: true, layer: scrim, card: phone ? { el: () => layer.current, dismiss: close } : null })
+  const modal = useModal(layer, escape, { hold: true, layer: scrim, card: phone ? { el: () => layer.current, dismiss: close, pushed: () => pushes } : null })
 
   // Focus into the layer: the current section's nav item, or on phones the page's back button.
   useEffect(() => {
@@ -336,7 +350,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   // The section a drawer opens on (Updates from the bar's arrow, Invite) is the root of its stack: it
   // rises with the drawer and is not pushed in from the right as well, which brought it in diagonally.
   // Once he leaves it, any section he picks is pushed as usual.
-  const root = useRef(drawer ? section : null)
+  const root = useRef(rises ? section : null)
   if (section !== root.current) root.current = null
   const rooted = section !== null && section === root.current
   // A pushed section taken off by a finger from the screen's left edge, as iOS's stack and Discord's
@@ -345,14 +359,18 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   const swiped = useRef(false)
   // After a swipe the list is already in place: none of its moves plays again.
   const settled = useRef(false)
+  // The list itself, pushed over its channel's page, is taken off the same way. Set by a finger that did:
+  // it puts the page in place, once the page is no longer beneath.
+  const taken = useRef<(() => void) | null>(null)
   useEffect(() => {
     const el = layer.current
-    if (!phone || section === null || !el) return
+    if (!phone || (section === null && !pushes) || !el) return
     let letGo: ((settle: boolean) => void) | null = null
     let held = false
     // Where a let-go is taking it: caught on its way back by the next finger, not on its way off.
     let going: { off: boolean; runs: Animation[] } | null = null
-    const parts = () => [el.querySelector<HTMLElement>('.settings-push.page'), el.querySelector<HTMLElement>('.settings-push.list')] as const
+    const list = el.querySelector<HTMLElement>('.settings-push.list')
+    const parts = () => section !== null ? [el.querySelector<HTMLElement>('.settings-push.page'), list] as const : [list, modal.below()] as const
     // How bright the list is with the page this much of the way off it (--list-under, settings.css).
     const lit = (off: number) => `brightness(calc(var(--list-under) + (1 - var(--list-under)) * ${off}))`
     const place = (x: number) => {
@@ -361,7 +379,12 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       if (page) page.style.transform = `translateX(${x}px)`
       if (list) { list.style.visibility = 'visible'; list.style.transform = `translateX(${-30 * (1 - x / w)}%)`; list.style.filter = lit(x / w) }
     }
-    const clear = () => { for (const p of parts()) if (p) { p.style.transform = ''; p.style.visibility = ''; p.style.filter = '' } }
+    const clear = (all: ReadonlyArray<HTMLElement | null> = parts()) => { for (const p of all) if (p) { p.style.transform = ''; p.style.visibility = ''; p.style.filter = '' } }
+    const off = () => {
+      if (section === null) return close()
+      swiped.current = true
+      returnToList()
+    }
     const down = (e: TouchEvent) => {
       if (e.touches.length !== 1 || e.touches[0]!.clientX >= 24 || !modal.top()) return
       letGo = followSwipe(e, {
@@ -369,8 +392,10 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
         past: el.clientWidth / 3,
         take() {
           if (going?.off) return false
-          const at = going ? new DOMMatrix(getComputedStyle(parts()[0] ?? el).transform).m41 : 0
-          for (const a of going?.runs ?? []) a.cancel()
+          // Caught wherever it is on its way, in or back.
+          const moving = parts().flatMap((p) => p?.getAnimations() ?? [])
+          const at = moving.length ? new DOMMatrix(getComputedStyle(parts()[0] ?? el).transform).m41 : 0
+          for (const a of moving) a.cancel()
           going = null
           held = true
           return at
@@ -383,7 +408,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           const gone = goes && lifted
           if (motion() === 'auto') {
             clear()
-            if (gone) { swiped.current = true; returnToList() }
+            if (gone) off()
             return
           }
           const timing = { duration: Math.max(120, 350 * (gone ? 1 - dx / w : dx / w)), easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' as const }
@@ -394,9 +419,10 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           going = { off: gone, runs }
           void Promise.all(runs.map((a) => a.finished)).then(() => {
             going = null
-            if (gone) { swiped.current = true; returnToList() }
-            clear()
-            for (const a of runs) a.cancel()
+            const rest = () => { clear([page, list]); for (const a of runs) a.cancel() }
+            if (gone && section === null) taken.current = rest
+            if (gone) off()
+            if (!taken.current) rest()
           }, () => {})
         },
       })
@@ -408,7 +434,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       if (held) clear()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phone, section])
+  }, [phone, section, pushes])
   // A channel's settings go with one pull down, as Discord's Thread Settings in its sheet (his film
   // of 12 Dec: the whole sheet gone in 217 ms): from anywhere on them, list or section, while what is
   // under the finger is at its top, they follow the finger down; let go past a quarter of the screen
@@ -435,7 +461,10 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       // Discord's sheet.
       if (gone) {
         leaving = true
-        modal.drop()
+        const page = modal.below()
+        // The page beneath a pushed one stays out of sight: it is going too.
+        if (pushes && page) page.style.visibility = 'hidden'
+        else modal.drop()
         fromRef.current?.()
       } else run.id = 'settings-return'
       void run.finished.then(() => {
@@ -476,7 +505,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     const dismiss = <SheetDismiss mode={goesBack ? 'pushed' : 'modal'} onClick={close} label={goesBack ? 'Back' : `Close ${label.toLowerCase()}`} />
     return createPortal(
       <>
-        <div ref={layer} className={`settings-layer phone${sheet && !compactFrame ? ' as-sheet' : ''}${drawer ? ' menu-drawer' : ''}`} role="dialog" aria-modal="true" aria-label={label}>
+        <div ref={layer} className={`settings-layer phone${sheet && !compactFrame ? ' as-sheet' : ''}${drawer ? ' menu-drawer' : ''}${pushes ? ' pushes' : rises ? ' rises' : ''}`} role="dialog" aria-modal="true" aria-label={label}>
           {compactFrame && <WindowFrame className="settings-window" />}
           <div className={`settings-push list${section !== null ? ` under${rooted ? ' root' : ''}` : swiped.current || settled.current ? ' still' : pushed.current ? ' back' : ''}`} inert={section !== null} aria-hidden={section !== null || undefined}>
             <header className="settings-phone-head">
@@ -524,7 +553,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
             </div>
           )}
         </div>
-        {drawer && <div ref={dimmed} className="settings-dim" />}
+        {rises && <div ref={dimmed} className="settings-dim" />}
       </>,
       document.body,
     )
