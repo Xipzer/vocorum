@@ -105,7 +105,7 @@ import { pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
-import { listOpened, useNeedsLight } from './arrivals.ts'
+import { listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
@@ -472,9 +472,11 @@ function LiveTools({ threadId, ctx }: { threadId: string; ctx: MarkdownContext }
   drawn('live-tools')
   const tools = useLiveRun(threadId)?.tools.filter((t) => t.status === 'running') ?? []
   const [shown, show] = useShown('progress')
+  const box = useRef<HTMLDivElement>(null), newest = tools.at(-1)
+  useStepArrives(box, newest && toolStep(newest))
   if (!tools.length) return null
   return (
-    <>
+    <div ref={box}>
       {tools.map((t) => (
         <div key={t.id} className="live-tool markdown">
           <div className={`subtext step-line tool-${toolKind(t.name)}`}>
@@ -485,17 +487,23 @@ function LiveTools({ threadId, ctx }: { threadId: string; ctx: MarkdownContext }
           {t.progress && shown && <LiveText text={t.progress} live className="step-text step-progress" />}
         </div>
       ))}
-    </>
+    </div>
   )
 }
+
+// A running tool as its step line will name it.
+const toolStep = (t: { name: string; title?: string | null }) => plain(t.title ? `${t.name} ${t.title}` : t.name)
 
 // The live part under the newest steps: the latest step line, unless the feed shows the same
 // tool running, then the feed's running tools.
 function LiveSteps({ entry, ctx, threadId }: { entry: StepEntry; ctx: MarkdownContext; threadId: string }) {
   const text = stepText(entry.line)
-  const shadowed = useLiveFact(threadId, (run) => !thoughtStep(entry.line) && Boolean(run?.tools.some((t) => t.status === 'running' && plain(t.title ? `${t.name} ${t.title}` : t.name) === text)))
+  const shadowed = useLiveFact(threadId, (run) => !thoughtStep(entry.line) && Boolean(run?.tools.some((t) => t.status === 'running' && toolStep(t) === text)))
+  const box = useRef<HTMLDivElement>(null)
+  // A thought's line changes as it is had; it is still the same step.
+  useStepArrives(box, thoughtStep(entry.line) ? entry.id : text)
   return (
-    <div className="steps-live">
+    <div ref={box} className="steps-live">
       {!shadowed && <StepRows lines={[entry]} ctx={ctx} live={threadId} />}
       <LiveTools threadId={threadId} ctx={ctx} />
     </div>

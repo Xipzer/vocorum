@@ -3,6 +3,7 @@
 // waits for it: never for what a chat opens with, never while the window is hidden, and not at all with
 // motion reduced. They move by transform and opacity, at the app's own speeds.
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { followed } from './follow.ts'
 import { motionAt, reducedMotion } from './motion.ts'
 
 const unseen = () => reducedMotion() || document.hidden
@@ -52,4 +53,20 @@ export function useRowLight(row: RefObject<HTMLElement | null>, waiting: boolean
     if (waiting && !was.current && row.current) light(row.current)
     was.current = waiting
   }, [row, waiting])
+}
+
+// A chat's newest step and when it came. The step lines and the live tools show the same step in turn.
+const steps = new WeakMap<Element, { key: string; at: number }>()
+/** The newest step comes up, if he is at the end of the chat. Steps that come faster than that just stand there. */
+export function useStepArrives(box: RefObject<HTMLElement | null>, key: string | undefined) {
+  useLayoutEffect(() => {
+    const rows = box.current?.querySelectorAll<HTMLElement>('.step-line'), row = rows?.[rows.length - 1], pane = row?.closest('.messages')
+    const last = pane && steps.get(pane)
+    if (!row || !pane || !key || key === last?.key) return
+    const at = performance.now()
+    steps.set(pane, { key, at })
+    const { ms } = motionAt(row, '--move', '--ease-out')
+    if (!listOf(row) || !followed(pane) || unseen() || (last && at - last.at < ms)) return
+    comesUp(row, 6)
+  }, [box, key])
 }

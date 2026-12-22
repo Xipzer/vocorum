@@ -39,6 +39,8 @@ const touch = () => window.matchMedia('(pointer: coarse)').matches
 // same reader as the chat's layout and ResizeObserver paths before doing so.
 const readers = new WeakMap<HTMLElement, Following>()
 export const readingList = (el: HTMLElement) => readers.get(el)?.reading(el) ?? false
+/** Whether the list keeps the reader at its newest message. */
+export const followed = (el: Element) => readers.get(el as HTMLElement)?.state === 'end'
 export const isEnd = (el: HTMLElement) => readers.get(el)?.atEnd(fromEnd(el)) ?? (fromEnd(el) <= END_MARGIN)
 
 // React also delivers wheels from portals and from scrollers inside a row.

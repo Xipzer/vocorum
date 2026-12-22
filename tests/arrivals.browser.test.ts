@@ -19,13 +19,15 @@ type Seen = { what: string; on: string; colour?: string }
 const watch = (p: Page) => p.evaluate(() => {
   const seen: Seen[] = [], known = new Set<Animation>()
   type Seen = { what: string; on: string; colour?: string }
-  Object.assign(window, { arrivals: seen })
+  const times: number[] = []
+  Object.assign(window, { arrivals: seen, times })
   new MutationObserver((records) => {
     for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.classList.contains('needs-light')) seen.push({ what: 'light', on: n.parentElement!.id || n.parentElement!.dataset['nav']!, colour: getComputedStyle(n).backgroundColor })
     for (const a of document.getAnimations()) {
       const e = a.effect as KeyframeEffect, el = e.target as HTMLElement | null
       if (known.has(a) || a instanceof CSSAnimation || a instanceof CSSTransition || !el?.closest('.messages')) continue
       known.add(a)
+      times.push(performance.now())
       seen.push({ what: `from ${String(e.getKeyframes()[0]!['transform'])} in ${String(e.getTiming().duration)}`, on: el.id || el.className })
     }
   }).observe(document.body, { childList: true, subtree: true })
@@ -73,5 +75,40 @@ for (const reduced of [false, true]) test.skipIf(!behaviour)(`a message that wai
     await p.getByText('or on Monday?').last().waitFor()
     await p.waitForTimeout(300)
     expect(await seen(p)).toHaveLength(3)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a new step comes up once; steps that come together, and the one a chat opens with, just stand there', async () => {
+  const thread = await talk('Steps')
+  await thread.send(Array.from({ length: 60 }, (_, i) => `Entry ${i + 1} is in order.`).join('\n'))
+  await thread.sendTyping()
+  await thread.send('-# ┣ read _docs/release.md_')
+  const p = await look(`#/c/${thread.id}`)
+  try {
+    const live = p.locator('.steps-live .step-line').last()
+    await live.waitFor()
+    await watch(p)
+    await p.waitForTimeout(500)
+    expect(await seen(p)).toEqual([])
+    await thread.send('-# ┣ shell _Find the moved file_')
+    await p.locator('.steps-live').getByText('Find the moved file').waitFor()
+    await expect.poll(() => seen(p)).toEqual([{ what: 'from translateY(6px) in 200', on: expect.stringContaining('step-line') }])
+    // Three at once: those that come within one motion of the last stand there.
+    await p.waitForTimeout(400)
+    await Promise.all(['edit _docs/release.md_', 'shell _Open every link_', 'read _README.md_'].map((step) => thread.send(`-# ┣ ${step}`)))
+    await p.locator('.steps').getByText('5 steps').or(p.locator('.steps').getByText('4 steps')).first().waitFor()
+    await p.waitForTimeout(400)
+    const times = await p.evaluate(() => (window as unknown as { times: number[] }).times)
+    expect(times.length).toBeGreaterThan(1)
+    for (const [i, at] of times.entries()) if (i) expect(at - times[i - 1]!).toBeGreaterThanOrEqual(199)
+    // Reading further up he is not at the end: nothing moves there.
+    await p.locator('.messages.chat-history').hover()
+    await p.mouse.wheel(0, -600)
+    await p.waitForTimeout(500)
+    const before = (await seen(p)).length
+    await thread.send('-# ┣ shell _Count the entries_')
+    await p.locator('.steps-live').getByText('Count the entries').waitFor({ state: 'attached' })
+    await p.waitForTimeout(300)
+    expect(await seen(p)).toHaveLength(before)
   } finally { await p.context().close() }
 }, 60_000)
