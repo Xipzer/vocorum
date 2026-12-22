@@ -8,7 +8,7 @@ use std::io::{BufRead, Write};
 use base64::engine::general_purpose::STANDARD_NO_PAD as B64;
 use base64::Engine;
 use serde_json::{json, Value};
-use vocorum_dock::group::{frame, is_own, undock, unframe, Confirmation, DockGroup, Entry, Event, Identity, JoinAs, Outgoing, Trust};
+use vocorum_dock::group::{copy_part, copy_wanted, frame, is_own, seal_copy, take_part, undock, unframe, Confirmation, Contest, DockGroup, Entry, Event, Identity, JoinAs, Outgoing, Progress, Trust};
 use vocorum_dock::sas::{Accept, Accepter, Confirmed, DeviceInfo, Established, Key, MacMsg, Start, Starter, StarterWaiting, Verified};
 use vocorum_dock::store::DockProvider;
 
@@ -247,6 +247,73 @@ impl Device {
                 let me = me.as_ref().ok_or("open first")?;
                 outgoing(&group(groups, me, v)?.remove_own_devices(me, trust, &ids).map_err(err)?)
             }
+            // A repair (6.4): made from fresh key packages, counted once the ordering hub took it, joined with its confirmation.
+            "makeRepair" => {
+                let kps = v["keyPackages"].as_array().ok_or("keyPackages is required")?.iter().map(|k| k.as_str().and_then(|k| B64.decode(k).ok()).ok_or("bad key package")).collect::<Result<Vec<_>, _>>()?;
+                let Device { me, groups, trust, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                let (next, out) = DockGroup::make_repair(me, trust, group(groups, me, v)?, &kps).map_err(err)?;
+                let mut answer = outgoing(&out)?;
+                answer["repair"] = next.repair().into();
+                Ok(answer)
+            }
+            "repairTaken" => {
+                let dock = s(v, "dock")?.to_string();
+                let me = self.me.as_ref().ok_or("open first")?;
+                let mut next = DockGroup::load_candidate(me, &dock).map_err(err)?.ok_or("no repair waits")?;
+                next.repair_taken(me, &mut self.trust).map_err(err)?;
+                self.groups.insert(dock, next);
+                Ok(json!({}))
+            }
+            "dropRepair" => {
+                DockGroup::drop_repair(self.me()?, s(v, "dock")?).map_err(err)?;
+                Ok(json!({}))
+            }
+            "joinRepair" => {
+                let dock = s(v, "dock")?.to_string();
+                let (welcome, confirmation) = (bytes(v, "welcome")?, parse::<Confirmation>(v, "confirm")?);
+                let Device { me, groups, trust, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                let previous = group(groups, me, v)?;
+                let next = DockGroup::join(me, trust, &dock, unframe(&welcome).map_err(err)?, JoinAs::Repair { previous, confirmation: &confirmation }).map_err(err)?;
+                let members = next.members();
+                groups.insert(dock, next);
+                Ok(json!({"members": members}))
+            }
+            // My confirmed removal of the device that removed me (6.3), and the same as it came from another device.
+            "contest" => Ok(json!({"contest": Contest::make(self.me()?, parse(v, "removal")?)})),
+            "applyContest" => {
+                let Device { me, trust, .. } = self;
+                Ok(json!({"held": parse::<Contest>(v, "contest")?.apply(me.as_ref().ok_or("open first")?, trust).map_err(err)?}))
+            }
+            "outbox" => Ok(json!({"ids": self.me()?.store().outbox(s(v, "dock")?).map_err(err)?.iter().map(|q| q.id.clone()).collect::<Vec<_>>()})),
+            "receipt" => {
+                let ids: Vec<String> = parse(v, "ids")?;
+                let Device { me, groups, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                Ok(json!({"body": B64.encode(group(groups, me, v)?.send_receipt(me, &ids).map_err(err)?)}))
+            }
+            "messages" => Ok(json!({"messages": self.me()?.store().messages(s(v, "dock")?).map_err(err)?.iter().map(|m| json!({"text": m.text, "copiedFrom": m.copied_from})).collect::<Vec<_>>()})),
+            // The history copy (3.5): sealed for `device`, told in the self group `own`, taken part by part.
+            "sealCopy" => {
+                let manifest = seal_copy(self.me()?, &self.trust, s(v, "dock")?, s(v, "device")?).map_err(err)?;
+                let Device { me, groups, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                let body = group(groups, me, &json!({"dock": s(v, "own")?}))?.send_copy(me, &manifest.id).map_err(err)?;
+                Ok(json!({"id": manifest.id, "parts": manifest.parts, "body": B64.encode(body)}))
+            }
+            "copyPart" => Ok(json!({"part": B64.encode(copy_part(self.me()?, s(v, "id")?, v["n"].as_u64().ok_or("n is required")?).map_err(err)?)})),
+            "copyWanted" => Ok(copy_wanted(self.me()?, s(v, "dock")?).map_err(err)?.map(|w| json!({"id": w.id, "from": w.from, "n": w.n, "parts": w.parts})).unwrap_or(Value::Null)),
+            "takePart" => Ok(match take_part(self.me()?, &self.trust, s(v, "dock")?, v["n"].as_u64().ok_or("n is required")?, &bytes(v, "part")?).map_err(err)? {
+                Progress::Want(n) => json!({"want": n}),
+                Progress::Landed => json!({"landed": true}),
+                Progress::Spoiled => json!({"spoiled": true}),
+            }),
+            "copyTaken" => {
+                let Device { me, groups, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                Ok(json!({"body": B64.encode(group(groups, me, &json!({"dock": s(v, "own")?}))?.send_copy_taken(me, s(v, "dock")?).map_err(err)?)}))
+            }
             "undock" => {
                 let dock = s(v, "dock")?.to_string();
                 self.groups.remove(&dock);
@@ -288,7 +355,7 @@ impl Device {
                 let Device { me, groups, .. } = self;
                 let me = me.as_ref().ok_or("open first")?;
                 let g = group(groups, me, v)?;
-                Ok(json!({"epoch": g.epoch(), "repair": g.repair(), "members": g.members()}))
+                Ok(json!({"epoch": g.epoch(), "repair": g.repair(), "members": g.members(), "pendingHash": g.pending_hash()}))
             }
             other => Err(format!("unknown command {other}")),
         }

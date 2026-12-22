@@ -225,7 +225,7 @@ pub(super) fn told(to: &Device, by: &Device) {
 }
 
 /// Three devices: alice's laptop and desktop, bob's phone.
-fn three() -> (Person, Person, Device, Device, Device) {
+pub(super) fn three() -> (Person, Person, Device, Device, Device) {
     let (alice, bob, mut a1, mut b1) = docked();
     let mut a2 = Device::new(&alice, &alice, &bob);
     a1.knows("alice", &a2);
