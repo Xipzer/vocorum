@@ -17,13 +17,14 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
-use tokio::sync::{mpsc, oneshot, Mutex};
+use tokio::sync::{mpsc, oneshot, Mutex, Notify};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use tokio_tungstenite::WebSocketStream;
 
-use crate::hub::{Hub, HubError};
+use crate::elsewhere::{self, Known, Place};
+use crate::hub::{Hub, HubConfig, HubError};
 
 #[derive(Default)]
 struct Inner {
@@ -41,6 +42,8 @@ struct Inner {
   piece_id: u64,
   shown: Shown,
   outage: Outage,
+  /// Told when a connection ends.
+  lost: Arc<Notify>,
 }
 
 /// The alerts this app has shown since it started, by the hub's id, newest last. The hub hears of them
@@ -245,8 +248,56 @@ impl Events {
   pub async fn start(&self, app: AppHandle, hub: Arc<Hub>) {
     self.stop().await;
     let events = self.clone();
-    let task = tauri::async_runtime::spawn(async move { events.run(app, hub).await });
+    let task = tauri::async_runtime::spawn(async move {
+      tokio::select! {
+        _ = events.run(app.clone(), hub.clone()) => {}
+        // It ends this task with a new one for the hub it went to.
+        (config, known) = events.elsewhere(&app, &hub) => {
+          tauri::async_runtime::spawn(async move { app.state::<crate::State>().move_to(&app, config, known).await });
+        }
+      }
+    });
     self.0.lock().await.task = Some(task);
+  }
+
+  /// Waits until the hub is on another computer, then says where (elsewhere.rs).
+  async fn elsewhere(&self, app: &AppHandle, hub: &Hub) -> (HubConfig, Known) {
+    let dir = app.state::<crate::State>().dir.clone();
+    let (here, mut known) = (Place::of(&hub.config), Known::load(&dir, &hub.config));
+    let lost = self.0.lock().await.lost.clone();
+    let mut wait = elsewhere::FIRST_ASK;
+    loop {
+      tokio::time::sleep(wait).await;
+      let connected = self.connected().await;
+      if connected {
+        let in_charge = match elsewhere::ask_here(hub).await {
+          Ok(Some(said)) => {
+            let before = known.clone();
+            let in_charge = known.learn(&here, &said);
+            if known != before {
+              known.save(&dir);
+            }
+            in_charge
+          }
+          Ok(None) => true,
+          Err(()) => {
+            wait = elsewhere::AGAIN;
+            continue;
+          }
+        };
+        if in_charge {
+          lost.notified().await;
+          wait = elsewhere::FIRST_ASK;
+          continue;
+        }
+      }
+      for place in known.others().to_vec() {
+        if let Some((config, said)) = elsewhere::ask_there(&hub.config, &place, &dir).await.filter(|(_, said)| known.takes(said)) {
+          return (config, known.moved(&here, &place, &said));
+        }
+      }
+      wait = if connected { elsewhere::AGAIN_HERE } else { elsewhere::AGAIN };
+    }
   }
 
   async fn run(&self, app: AppHandle, hub: Arc<Hub>) {
@@ -274,6 +325,7 @@ impl Events {
           inner.restarting = None;
         }
         inner.connected = false;
+        inner.lost.notify_one();
         inner.outage.add(ended.as_ref().err().map(String::as_str));
         (inner.outbox, inner.asks) = (None, None);
         if let Some(page) = &inner.page {

@@ -1,0 +1,169 @@
+// The hub on another computer (R046). When the one it runs on is gone, its owner can let a second one take over from
+// the newest copy: the same name, certificate and devices at another address. The hub in charge tells its apps the
+// other address beforehand; this file keeps it, and says when to go there.
+//
+// Two hubs may both answer: a computer that was only cut off comes back. So each hub has a number (the epoch), every
+// take-over a higher one, and the app never goes to a hub whose number is not higher than the highest it has seen.
+// From there it comes back in the same way: the other one is then the first.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::hub::{Hub, HubConfig};
+use crate::secrets;
+
+/// Without the hub for this long, the other computer is asked as well.
+pub const FIRST_ASK: Duration = Duration::from_secs(3);
+pub const AGAIN: Duration = Duration::from_secs(15);
+/// While this hub answers but says that it is not in charge.
+pub const AGAIN_HERE: Duration = Duration::from_secs(60);
+const ANSWER: Duration = Duration::from_secs(5);
+const PATH: &str = "/hub/in-charge";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+  pub address: String,
+  pub port: u16,
+}
+
+impl Place {
+  pub fn of(config: &HubConfig) -> Place {
+    Place { address: config.address.clone(), port: config.port }
+  }
+}
+
+/// What a hub says of itself. `others`: where else it may run, told only to a device that is signed in.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Said {
+  pub epoch: u64,
+  pub in_charge: bool,
+  pub others: Option<Vec<Place>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Known {
+  /// Which hub this is about: the hash of its CA.
+  hub: String,
+  epoch: u64,
+  others: Vec<Place>,
+}
+
+impl Known {
+  fn file(dir: &Path) -> PathBuf {
+    dir.join("elsewhere.json")
+  }
+
+  pub fn load(dir: &Path, config: &HubConfig) -> Known {
+    let kept = std::fs::read(Self::file(dir)).ok().and_then(|bytes| serde_json::from_slice::<Known>(&bytes).ok());
+    kept.filter(|known| known.hub == config.ca_sha256).unwrap_or_else(|| Known { hub: config.ca_sha256.clone(), ..Default::default() })
+  }
+
+  pub fn save(&self, dir: &Path) {
+    let _ = serde_json::to_vec(self).map(|bytes| secrets::write_private(&Self::file(dir), &bytes));
+  }
+
+  /// The hub at `here` answered. False: another one is in charge.
+  pub fn learn(&mut self, here: &Place, said: &Said) -> bool {
+    if said.epoch < self.epoch {
+      return false;
+    }
+    self.epoch = said.epoch;
+    if let Some(others) = &said.others {
+      self.others = others.iter().filter(|place| *place != here).cloned().collect();
+    }
+    said.in_charge
+  }
+
+  /// Another hub answered: whether the app goes there.
+  pub fn takes(&self, said: &Said) -> bool {
+    said.in_charge && said.epoch > self.epoch
+  }
+
+  /// What is known once the app is there: the hub it left is one of the others now.
+  pub fn moved(&self, from: &Place, to: &Place, said: &Said) -> Known {
+    let mut others: Vec<Place> = self.others.iter().filter(|place| *place != to && *place != from).cloned().collect();
+    others.push(from.clone());
+    Known { hub: self.hub.clone(), epoch: said.epoch, others }
+  }
+
+  pub fn others(&self) -> &[Place] {
+    &self.others
+  }
+}
+
+/// The hub this app is signed in to. None: one that nobody can take over from says nothing of it.
+pub async fn ask_here(hub: &Hub) -> Result<Option<Said>, ()> {
+  let answer = tokio::time::timeout(ANSWER, async {
+    let answer = hub.send(reqwest::Method::GET, PATH, Default::default(), Vec::new()).await.map_err(drop)?;
+    match answer.status() {
+      status if status.is_success() => answer.json::<Said>().await.map(Some).map_err(drop),
+      reqwest::StatusCode::NOT_FOUND => Ok(None),
+      _ => Err(()),
+    }
+  });
+  answer.await.unwrap_or(Err(()))
+}
+
+/// The hub at `place`, by the same name and certificate. Nothing of this device is told to it.
+pub async fn ask_there(config: &HubConfig, place: &Place, dir: &Path) -> Option<(HubConfig, Said)> {
+  let config = HubConfig { address: place.address.clone(), port: place.port, ..config.clone() };
+  let hub = Hub::new(config, dir).ok()?;
+  let said = tokio::time::timeout(ANSWER, async { hub.http.get(hub.url(PATH)).send().await.ok()?.error_for_status().ok()?.json::<Said>().await.ok() }).await.ok()??;
+  Some((hub.config, said))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn place(address: &str) -> Place {
+    Place { address: address.into(), port: 8443 }
+  }
+  fn said(epoch: u64, in_charge: bool, others: Option<Vec<Place>>) -> Said {
+    Said { epoch, in_charge, others }
+  }
+
+  #[test]
+  fn only_a_hub_in_charge_with_a_higher_number_is_gone_to() {
+    let (first, second) = (place("192.0.2.1"), place("192.0.2.2"));
+    let mut known = Known::default();
+    assert!(known.learn(&first, &said(4, true, Some(vec![first.clone(), second.clone()]))));
+    assert_eq!(known.others(), [second.clone()]);
+    // A copy that runs beside it, one that was started and is not in charge, an old one.
+    for there in [said(4, true, None), said(5, false, None), said(3, true, None)] {
+      assert!(!known.takes(&there), "{there:?}");
+    }
+    let there = said(5, true, None);
+    assert!(known.takes(&there));
+    // At the second: the first comes back as it was, and later in charge again.
+    let known = known.moved(&first, &second, &there);
+    assert_eq!(known.others(), [first.clone()]);
+    assert!(!known.takes(&said(4, true, None)));
+    assert!(known.takes(&said(6, true, None)));
+    assert_eq!(known.moved(&second, &first, &said(6, true, None)).others(), [second]);
+  }
+
+  #[test]
+  fn a_hub_with_a_lower_number_than_seen_is_not_in_charge_whatever_it_says() {
+    let (here, other) = (place("192.0.2.1"), place("192.0.2.2"));
+    let mut known = Known { epoch: 6, ..Default::default() };
+    assert!(!known.learn(&here, &said(5, true, Some(vec![other]))));
+    assert_eq!((known.epoch, known.others().len()), (6, 0));
+    assert!(!known.learn(&here, &said(7, false, None)));
+  }
+
+  #[test]
+  fn what_is_known_is_of_one_hub() {
+    let dir = std::env::temp_dir().join(format!("vocorum-elsewhere-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = |ca: &str| HubConfig { name: "hub".into(), address: "192.0.2.1".into(), port: 1, ca_der: "".into(), ca_sha256: ca.into(), key_id: "".into(), device_id: "".into(), device_name: "".into(), signed_out: false, approval_tag: None };
+    let mut known = Known::load(&dir, &config("one"));
+    known.learn(&Place::of(&config("one")), &said(2, true, Some(vec![place("192.0.2.2")])));
+    known.save(&dir);
+    assert_eq!(Known::load(&dir, &config("one")), known);
+    assert_eq!(Known::load(&dir, &config("two")).epoch, 0);
+    std::fs::remove_dir_all(dir).unwrap();
+  }
+}

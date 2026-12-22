@@ -8,6 +8,7 @@ mod bundles;
 mod dock;
 #[cfg(target_os = "macos")]
 mod enclave;
+mod elsewhere;
 mod events;
 mod felt;
 mod films;
@@ -133,6 +134,18 @@ impl State {
       self.events.start(app.clone(), hub).await;
     }
     Ok(())
+  }
+
+  /// Goes to the hub on another computer (elsewhere.rs). `known` last: without it the app is there and learns it again.
+  pub fn move_to<'a>(&'a self, app: &'a AppHandle, config: HubConfig, known: elsewhere::Known) -> futures_util::future::BoxFuture<'a, ()> {
+    // Boxed: the event stream that asks for this is started again by it.
+    Box::pin(async move {
+      if config.save(&self.dir).is_err() {
+        return;
+      }
+      known.save(&self.dir);
+      let _ = self.install(app, config).await;
+    })
   }
 
   pub async fn set_signed_out(&self, app: &AppHandle, signed_out: bool) {
