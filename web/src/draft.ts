@@ -16,7 +16,7 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import type { Attachment } from './api.ts'
 import { fileDraftKeys, onFileDraftChange } from './voiceDraft.ts'
-import { draftOf, writer } from './input-owner.ts'
+import { draftOf, storedInput, writer } from './input-owner.ts'
 
 // The list observes presence, not the draft itself. Only the affected rows
 // hear about a change, and only when the first thing arrives or the last goes.
@@ -92,6 +92,24 @@ export function writeDraft(key: string, text: string) {
     volatileText.delete(key)
   } catch { volatileText.set(key, text) }
   notePresence(key, textPresent, Boolean(text.trim()))
+}
+
+// Scheduling may clear only a saved, unambiguous copy. readDraft can mask
+// another window's words or migrate an old session copy during comparison.
+export function savedScheduleDraft(key: string, expected: string) {
+  if (volatileText.has(key) || !storedInput()) return false
+  try { return sessionStorage.getItem(key) === null && localStorage.getItem(key) === expected }
+  catch { return false }
+}
+
+export function clearScheduledDraft(key: string, expected: string) {
+  if (!savedScheduleDraft(key, expected)) return false
+  try {
+    localStorage.removeItem(key)
+    if (localStorage.getItem(key) !== null) return false
+  } catch { return false }
+  notePresence(key, textPresent, false)
+  return true
 }
 
 /** A photo or video in the phone's library, by the library's own id. */

@@ -34,5 +34,12 @@ export function currentInput() {
   return !retired
 }
 
+// A session-only viewer can still submit. Destructive storage cleanup also
+// needs positive evidence that the durable owner is the current one.
+export function storedInput() {
+  try { return !!bound && !retired && localStorage.getItem(active) === bound }
+  catch { return false }
+}
+
 export const draftOf = (id: string) => `draft:${bound}:${id}`
 export const writer = () => bound

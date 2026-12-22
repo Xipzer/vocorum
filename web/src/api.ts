@@ -1,3 +1,5 @@
+import type { Schedule as ScheduleReceipt } from '../../src/schedule-contract.ts'
+import type { ScheduleRequest } from './schedule-receipt.ts'
 // Client API + event socket. Cookies carry the device session (same origin).
 // In the app the same paths are served by Rust, which signs in with the device key.
 
@@ -517,7 +519,7 @@ export const api = {
   markRead: (read: Record<string, string>, keepalive = false, viewer?: string) => call('/client/read', { method: 'PUT', json: { read, viewer }, keepalive }),
   routines: () => call<{ machines: MachineRoutines[] }>('/client/routines'),
   schedules: () => call<{ schedules: Schedule[] }>('/client/schedules'),
-  schedule: (body: { channel_id: string; content: string; flags?: number; at?: number; cron?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'message', ...body, ...(body.cron && { zone: Intl.DateTimeFormat().resolvedOptions().timeZone }) } }),
+  schedule: (body: ScheduleRequest) => call<ScheduleReceipt>('/client/schedules', { method: 'POST', json: { kind: 'message', ...body } }, 200),
   remind: (body: { channel_id: string; message_id?: string | null; at: number; content?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'reminder', ...body } }),
   forget: (id: string, expectedStatus?: number, expect?: ScheduleOccurrence) => call('/client/schedules/' + id, { method: 'DELETE', ...(expect && { json: { expect } }) }, expectedStatus),
   snooze: (id: string, at: number, expectedStatus?: number, expect?: ScheduleOccurrence) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at, ...(expect && { expect }) } }, expectedStatus),

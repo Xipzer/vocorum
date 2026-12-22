@@ -3,7 +3,7 @@
 // suggestions, a formatting bar over a selection, Ctrl/Cmd+B/I/U, an emoji button,
 // dropped files and a character count near the limit.
 
-import { draftOf, inputGeneration, inputHub } from './input-owner.ts'
+import { currentInput, draftOf, inputGeneration, inputHub } from './input-owner.ts'
 import { beforeInvite, hasInvite, inviteOption, invitePrefix, inviteReplacement, reservedInvite, type DraftRange } from './invite-input.ts'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
@@ -21,7 +21,7 @@ import { heldKey, loadFiles, recordVoice, saveFiles, targetDraft, voiceFile, voi
 import { confirmedSend, type SendTarget } from './target-send.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
-import { createDraftFiles, fileKind, readDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
+import { clearScheduledDraft, createDraftFiles, fileKind, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion } from './text.ts'
 import { popSheetMotion, sheetMotion } from './motion.ts'
@@ -30,7 +30,7 @@ import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
 import { below, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
-import { api, onAnswered, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
+import { ApiError, api, onAnswered, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { Lightbox } from './Media.tsx'
 import { SendMark } from './SendMark.tsx'
@@ -40,6 +40,7 @@ import { FORK, SEND_AGAIN, useDeliveryOffered, useSendChoice, type SendAgain, ty
 import { DESK, HoldHint, InlineWays, pickedWay, pickWay, SpokenWays, useHoldWays } from './SendChoices.tsx'
 import { followFork, forkTyped } from './queue.ts'
 import * as outbox from './outbox.ts'
+import { matchesSchedule, type ScheduleRequest } from './schedule-receipt.ts'
 import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contract.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useHubRestarting } from './hub-away.ts'
@@ -946,6 +947,10 @@ export function Composer({
   const replyRevision = useRef(0)
   const voiceReply = useRef<{ nonce: string; revision: number } | null>(null)
   useLayoutEffect(() => { textRevision.current++ }, [draftKey, text, entry.revision])
+  // A press can call back into the render that saw its pointerdown. Only
+  // that render's words may be paired with the live revision refs.
+  const committed = useRef({ entry, text })
+  useLayoutEffect(() => { committed.current = { entry, text } })
   useLayoutEffect(() => { replyRevision.current++ }, [draftKey, replyTo?.id, replyPing])
   // Bind approval after the refused words have been put back. An edit,
   // even back to the same words, retires both the bar and any pending send.
@@ -1612,17 +1617,55 @@ export function Composer({
   const canSchedule = schedulesOn && !target && !localInput
   const canAttachText = !command && !localInput && text.trim()
   const scheduleChoice = useStore((d) => threadTakesDelivery(d.state, d.sessions[channelId]))
-  const schedule = async (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => {
-    const content = text
-    const { body, flags } = quiet(content)
-    const expanded = await expandEmoji(body, guildId)
-    if (generation !== inputGeneration()) return
-    const s = await api.schedule({ channel_id: channelId, content: expanded, ...(flags && { flags }), ...('cron' in when ? { cron: when.cron } : { at: when.at }), ...deliveryFields(when.delivery) })
-    store.upsertScheduled(s)
-    setText((t) => (t === content ? '' : t))
-    store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindTime(when.at)}.`)
-  }
-  const scheduleSheet = (at: SheetAt): SheetSpec => {
+  // Even if a peer changes the draft back to the submitted words, an
+  // observed replacement invalidates any earlier permission to remove it.
+  const peerRevision = useRef(0)
+  useLayoutEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === draftKey || event.key === null) peerRevision.current++
+    }
+    window.addEventListener('storage', changed)
+    return () => window.removeEventListener('storage', changed)
+  }, [draftKey])
+  // The Add menu can retain a callback before its submenu even opens.
+  // Keep the revision that goes with those words through every picker.
+  const scheduleOrigin = () => ({
+    revision: textRevision.current, field: textarea.current, peer: peerRevision.current,
+    saved: committed.current.entry === entry && committed.current.text === text &&
+      entry.key === draftKey && entry.text === text && !composition.current && savedScheduleDraft(draftKey, text),
+  })
+  const scheduleSheet = (at: SheetAt, origin = scheduleOrigin()): SheetSpec => {
+    const content = text, { revision, field, peer, saved } = origin
+    const owned = () => sameViewer() && currentInput() && draftOf(channelId) === draftKey
+    const schedule = async (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => {
+      const { body, flags } = quiet(content)
+      const expanded = await expandEmoji(body, guildId)
+      if (!owned()) return
+      const request: ScheduleRequest = {
+        channel_id: channelId, content: expanded, ...(flags && { flags }),
+        ...('cron' in when ? { cron: when.cron, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : { at: when.at }),
+        ...deliveryFields(when.delivery),
+      }
+      const uncertain = () => store.notice('Could not confirm the schedule. Check Scheduled before trying again.')
+      let s
+      try {
+        s = await api.schedule(request)
+      } catch (error) {
+        if (!owned()) return
+        if (error instanceof ApiError && error.status >= 400 && error.status < 500) throw error
+        return uncertain()
+      }
+      if (!owned()) return
+      if (!matchesSchedule(request, hub?.me.id, s)) return uncertain()
+      if (saved && peerRevision.current === peer && field && textarea.current === field && field.isConnected && field.value === content &&
+          !composition.current && textRevision.current === revision && clearScheduledDraft(draftKey, content)) {
+        // The checked removal already committed. Reflect it without a second
+        // write, and never replace an edit queued ahead of this update.
+        setEntry(previous => previous === entry ? { key: draftKey, text: '', revision: 0 } : previous)
+      }
+      store.upsertScheduled(s)
+      store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindTime(when.at)}.`)
+    }
     const now = new Date()
     const nine = (days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 9).getTime()
     const options = [
@@ -1641,10 +1684,15 @@ export function Composer({
       ],
     }
   }
+  // A long press runs the callback of the render that saw its pointerdown,
+  // about half a second later. Bind its origin to that same moment.
+  const pressOrigin = useRef<{ entry: typeof entry; origin: ReturnType<typeof scheduleOrigin> } | null>(null)
   const sendPress = usePress((at) => {
+    const held = pressOrigin.current
+    pressOrigin.current = null
     if (!canSchedule || !text.trim()) return
     if (uploads.length) return onError('Scheduled messages are text only. Remove the files to schedule it.')
-    setSheet(scheduleSheet(at))
+    setSheet(scheduleSheet(at, held?.entry === entry ? held.origin : undefined))
   })
   // Where the thread takes them, a hold on Send offers the ways (SendChoices.tsx) and Schedule
   // stays in the + menu; elsewhere a hold still schedules. A computer with a mouse has no Send:
@@ -1678,14 +1726,15 @@ export function Composer({
   // The + menu: attach, schedule and record from one place, like Discord's.
   const attach = useRef<HTMLButtonElement>(null)
   const [plusMenu, setPlusMenu] = useState<SheetSpec | null>(null)
-  const scheduleTyped = (at: SheetAt) => {
+  const scheduleTyped = (at: SheetAt, origin?: ReturnType<typeof scheduleOrigin>) => {
     if (!text.trim()) { onError('Write the message first, then schedule it.'); return textarea.current?.focus() }
     if (uploads.length) return onError('Scheduled messages are text only. Remove the files to schedule it.')
-    setSheet(scheduleSheet(at))
+    setSheet(scheduleSheet(at, origin))
   }
   const openPlusMenu = () => {
     const at = below(attach.current!, 'start')
     const revision = textRevision.current
+    const origin = canSchedule && text.trim() && !uploads.length ? scheduleOrigin() : undefined
     const attachText = () => {
       if (generation !== inputGeneration() || !textarea.current) return
       if (revision !== textRevision.current || textarea.current.value !== text) return store.notice('The message changed. Open Add again to attach it.')
@@ -1700,7 +1749,7 @@ export function Composer({
         { label: 'Upload a file', icon: 'file', run: () => fileInput.current?.click() },
         // Discord's, offered once there are words: the draft leaves the box and stands in it as message.txt.
         ...(canAttachText ? [{ label: 'Upload your message as a file', icon: 'file' as const, run: attachText }] : []),
-        ...(canSchedule ? [{ label: 'Schedule message', icon: 'clock' as const, run: () => scheduleTyped(at), more: () => (text.trim() && !uploads.length ? scheduleSheet(at) : null) }] : []),
+        ...(canSchedule ? [{ label: 'Schedule message', icon: 'clock' as const, run: () => scheduleTyped(at, origin), more: () => origin ? scheduleSheet(at, origin) : null }] : []),
         ...(!recording && !retained && takesVoice ? [{ label: 'Record voice message', icon: 'mic' as const, run: startRecording }] : []),
       ]],
     })
@@ -2547,6 +2596,7 @@ export function Composer({
               <button key={localInput ? 'local' : 'draft'} className="icon-button send" onPointerDownCapture={() => { pressedLocal.current = localInput }} {...(sendHold.props ?? { ...sendPress, onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
                 // Send keeps the box's caret and its keyboard up, as on Discord: a touch does not take the focus.
                 if (e.pointerType !== 'mouse' && document.activeElement === textarea.current) e.preventDefault()
+                pressOrigin.current = { entry, origin: scheduleOrigin() }
                 sendPress.onPointerDown(e)
               } })} onClick={e => {
                 if (sendHold.swallow() || (e.detail && pressedLocal.current !== localInput)) return
