@@ -119,3 +119,58 @@ test.skipIf(!behaviour)('a message taken back under a finger does not leave the 
     await expect.poll(() => left(p), { timeout: 3000 }).toBeLessThanOrEqual(1)
   } finally { await p.context().close() }
 }, 60_000)
+
+// He opens a chat a page behind: the arrow is offered while the messages between are loading, and once they are
+// in, the newest is less than a screen away.
+for (const by of ['finger', 'mouse'] as const) test.skipIf(!behaviour)(`the arrow stays under a ${by} that is on it when a page lands`, async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: `Pressed by ${by}` })
+  const post = async (n: number) => { for (let i = 0; i < n; i++) await thread.send(i % 7 !== 6 && i !== n - 1 ? `-# ┣ shell _check ${i}_` : `Record ${i}\nThe second line of record ${i}.`) }
+  await post(55)
+  const p = await f.page({ width: 440, height: 956 }, {}, { touch: by === 'finger', ios: by === 'finger' })
+  let land = () => {}
+  const landing = new Promise<void>((done) => { land = done })
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    await pane(p).locator('[id^="m-"]').last().waitFor()
+    await p.waitForTimeout(1200)
+    await p.evaluate((id) => { location.hash = `#/c/${id}` }, elsewhere.id)
+    await pane(p).locator(`#m-${away}`).waitFor()
+    await p.waitForTimeout(1500)
+    await p.goto('about:blank')
+    await post(70)
+    await p.route((url) => url.pathname === `/client/channels/${thread.id}/messages`, async (route) => {
+      const asked = new URL(route.request().url()).searchParams
+      if (asked.has('before') || asked.has('after')) await landing
+      await route.fallback().catch(() => {})
+    })
+    await f.go(p, `#/c/${elsewhere.id}`)
+    await pane(p).locator(`#m-${away}`).waitFor()
+    await p.waitForTimeout(800)
+    await p.evaluate((id) => { location.hash = `#/c/${id}` }, thread.id)
+    const arrow = p.locator(by === 'finger' ? '.present-button' : '.present-bar button')
+    const box = (await arrow.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2
+    if (by === 'mouse') { await p.mouse.move(x, y); await p.mouse.down() }
+    else await arrow.evaluate((button, { x, y }) => {
+      const doc = document as unknown as { createTouch?: (...a: unknown[]) => Touch; createTouchList?: (...t: Touch[]) => TouchList }
+      const old = (() => { try { new Touch({ identifier: 7, target: button, clientX: 0, clientY: 0 }); return false } catch { return true } })()
+      const at = old ? doc.createTouch!(window, button, 7, x, y, x, y) : new Touch({ identifier: 7, target: button, clientX: x, clientY: y })
+      const list = (t: Touch[]) => (old ? doc.createTouchList!(...t) : t) as unknown as Touch[]
+      const fire = (type: string, touch: string, on: Touch[]) => {
+        button.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: 'touch', clientX: x, clientY: y }))
+        button.dispatchEvent(new TouchEvent(touch, { bubbles: true, cancelable: true, composed: true, touches: list(on), targetTouches: list(on), changedTouches: list([at]) }))
+      }
+      fire('pointerdown', 'touchstart', [at])
+      Object.assign(window, { lift: () => fire('pointerup', 'touchend', []) })
+    }, { x, y })
+    land()
+    await p.waitForFunction(() => !document.querySelector('.chat-history .history-skeleton'))
+    await p.waitForTimeout(120)
+    const near = await pane(p).evaluate((el) => [el.scrollHeight - el.clientHeight - el.scrollTop, el.clientHeight])
+    expect(near[0]!, 'less than a screen from the newest, and not at it').toBeLessThan(near[1]!)
+    expect(near[0]!).toBeGreaterThan(100)
+    if (by === 'mouse') await p.mouse.up()
+    else await p.evaluate(() => (window as unknown as { lift(): void }).lift())
+    await expect.poll(() => left(p), { timeout: 3000 }).toBeLessThanOrEqual(1)
+    expect(await p.locator('.present-button').count()).toBe(0)
+  } finally { land(); await p.context().close() }
+}, 60_000)

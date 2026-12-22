@@ -2656,7 +2656,22 @@ export function Chat({
 
   const measure = (el: HTMLDivElement) => {
     // On the way to the end the reader has already asked for the present: no bar offers it again.
-    setAway(!follow.toEnd && fromEnd(el) > Math.max(el.clientHeight, 400))
+    const far = !follow.toEnd && fromEnd(el) > Math.max(el.clientHeight, 400)
+    setAway((was) => far || (was && pressed.current))
+  }
+  // A page that lands can bring the end within reach while his finger is on the arrow. A button taken away
+  // under a finger or the mouse gets no end to its press: it stays until that has been handled.
+  const pressed = useRef(false)
+  const pressPresent = () => {
+    pressed.current = true
+    const lift = new AbortController()
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => {
+      lift.abort()
+      requestAnimationFrame(() => {
+        pressed.current = false
+        if (scroller.current) measure(scroller.current)
+      })
+    }, { capture: true, signal: lift.signal })
   }
   // Jump to present, as Discord's: straight to the newest message. From far back, or above a stretch
   // that is not loaded, the list becomes its newest messages and is drawn at its end in the same frame
@@ -3443,7 +3458,7 @@ export function Chat({
             lies over the page, and holds fixed layers to itself: drawn in place there, a sheet had no dim, a
             tap beside it reached the chat, and it rode the box down with the keyboard. */}
         <HoldsLayers.Provider value>
-        <div className="jump-dock bottom">
+        <div className="jump-dock bottom" onPointerDownCapture={pressPresent}>
           {away && (
             <div className="present-bar">
               <span>You're viewing older messages</span>
