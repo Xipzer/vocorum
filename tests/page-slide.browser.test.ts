@@ -194,7 +194,8 @@ for (const way of ['Back', 'a swipe'] as const)
         const chats = () => finite().filter((a) => (a.effect as KeyframeEffect).target === chat && !(a.effect as KeyframeEffect).pseudoElement)
         if (back) document.querySelector<HTMLElement>('.chat-header .menu')!.click()
         else (window as unknown as { __liftOff: () => void }).__liftOff()
-        for (const a of finite()) a.currentTime = (a.effect!.getComputedTiming().endTime as number) / 3
+        // Held before the press: what is left of the slide can be over before a busy machine has the page there.
+        for (const a of finite()) { a.pause(); a.currentTime = (a.effect!.getComputedTiming().endTime as number) / 3 }
         const before = at()
         document.querySelector<HTMLElement>('.user-panel > .inbox-button')!.click()
         const page = () => document.getAnimations().find((a) => a.id === 'page-move')
