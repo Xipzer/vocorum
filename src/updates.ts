@@ -398,9 +398,10 @@ async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Check
     save(paths, { run: state })
     log(line)
   }
+  // A sign of life that cannot be written is a missed one: it must not end the update, nor what runs under it.
   const beat = setInterval(() => {
     state.beat_at = Date.now()
-    save(paths, { run: state })
+    try { save(paths, { run: state }) } catch (error) { log(`Could not note that the update is running: ${(error as Error).message}`) }
   }, BEAT_EVERY).unref()
   const backups = path.join(paths.root, 'backups')
   const { backup, readManifest, PARTIAL } = await import('./backup.ts')
