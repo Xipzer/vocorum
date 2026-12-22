@@ -66,7 +66,7 @@ for (const [name, size, touch] of [['a computer', { width: 1440, height: 900 }, 
     } finally { await p.context().close() }
   }, 90_000)
 
-test.skipIf(!behaviour)('the hub out of reach: one line in the shared error, and its Retry tries at once', async () => {
+test.skipIf(!behaviour)('the hub out of reach: one small pill on one line, and its Retry tries at once', async () => {
   // A phone's browser: the iPhone app's events come through its own bridge, not this socket.
   const p = await f.page({ width: 390, height: 844 }, { theme: 'dark' }, { touch: true })
   try {
@@ -76,11 +76,11 @@ test.skipIf(!behaviour)('the hub out of reach: one line in the shared error, and
     const cut = Date.now()
     await f.go(p, `#/c/${f.demo.thread.id}`)
     // (Connecting at first, calm; once a try has failed, the error.)
-    const note = p.locator('.offline-notice.error-note')
+    const note = p.locator('.offline-notice:not(.restarting):not(.leaving)')
     await note.waitFor({ timeout: 15_000 })
-    expect(await drawn(note)).toEqual({ shared: true, tinted: true, outlined: true, barred: true, oneLine: true, buttons: ['Retry'] })
-    expect(await note.locator('.error-note-text').innerText()).toBe('Couldn’t connect to the hub.')
-    expect(await note.locator('.error-note-text').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    // Discord's pill, not the card other errors are (Xipz, 22 Dec).
+    expect(await note.evaluate((el: HTMLElement) => [el.offsetHeight, parseFloat(getComputedStyle(el).borderRadius), el.offsetWidth < 300, el.hasAttribute('data-edge')])).toEqual([32, 16, true, false])
+    expect(await note.locator('.offline-words').innerText()).toBe('Couldn’t connect to the hub.')
     // Retry tries now, not when the doubling wait is due: refused from 0 to 9 s, the socket's next try of
     // its own is about 15 s in (0.5, 1, 2, 4 and 8 s apart).
     await p.waitForTimeout(Math.max(0, 9_000 - (Date.now() - cut)))

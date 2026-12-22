@@ -700,10 +700,12 @@ function InboxState({ message, inbox }: { message: Message; inbox: NonNullable<M
   )
 }
 
-const sizes = (sent: number, all: number) => (all < 1_048_576 ? `${Math.floor(sent / 1024)} of ${Math.ceil(all / 1024)} KB` : `${(sent / 1_048_576).toFixed(1)} of ${(all / 1_048_576).toFixed(1)} MB`)
+// Its bytes are said only for what takes a while.
+const BIG_UPLOAD = 5 * 1_048_576
+const sizes = (sent: number, all: number) => `${(sent / 1_048_576).toFixed(1)} of ${(all / 1_048_576).toFixed(1)} MB`
 
-// A message whose files are still going up (uploads.ts), as Discord's: how far they are with a bar, and Cancel,
-// which puts it all back in the box. Files that failed are the shared error: Retry sends them alone.
+// A message whose files are still going up (uploads.ts), as Discord's: each file has its own ring, and under them,
+// all at the left, a few words over a thin bar as wide as they are, then Cancel, which puts it all back in the box. Files that failed are the shared error: Retry sends them alone.
 function UploadingState({ message }: { message: Message }) {
   const up = useSendingFiles(message)
   const restarting = useHubRestarting()
@@ -722,8 +724,10 @@ function UploadingState({ message }: { message: Message }) {
   return (
     <div className="send-waiting upload-state" role="status">
       {up.waiting && <Icon name="clock" size={14} />}
-      <span className="upload-line-text">{up.waiting ? (restarting ? 'The hub is restarting' : 'Waiting for connection') : `Uploading ${up.done} of ${up.total} ${files} · ${up.size ? sizes(up.sent, up.size) : `${Math.round(up.part * 100)}%`}`}{up.unsaved && '. Keep this window open.'}</span>
-      {!up.waiting && <span className="upload-bar" role="progressbar" aria-label="Upload" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(up.part * 100)}><span style={{ width: `${up.part * 100}%` }} /></span>}
+      <span className="upload-lines">
+        <span className="upload-line-text num">{up.waiting ? (restarting ? 'The hub is restarting' : 'Waiting for connection') : `Uploading ${total > 1 ? `${up.done} of ${up.total} files` : `${Math.round(up.part * 100)}%`}${up.size >= BIG_UPLOAD ? ` · ${sizes(up.sent, up.size)}` : ''}`}{up.unsaved && '. Keep this window open.'}</span>
+        {!up.waiting && <span className="upload-bar" role="progressbar" aria-label="Upload" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(up.part * 100)}><span style={{ width: `${up.part * 100}%` }} /></span>}
+      </span>
       {up.waiting && <button className="link-button upload-line-act" onClick={() => up.files.forEach(retryFile)}>Retry</button>}
       <button className="link-button upload-line-act" onClick={cancel}>Cancel</button>
     </div>

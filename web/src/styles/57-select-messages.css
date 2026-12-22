@@ -119,5 +119,8 @@
 .upload-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .upload-line-act { position: relative; flex: none; margin-left: 4px; font-weight: var(--fw-medium); text-decoration: none; }
 @media (pointer: coarse) { .upload-line-act::after { content: ''; position: absolute; inset: calc((16px - var(--hit)) / 2) -8px; } }
-.upload-bar { position: relative; flex: 1 0 48px; max-width: 160px; height: 4px; border-radius: 2px; background: var(--line-raised); overflow: hidden; }
-.upload-bar > span { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+/* The bar hangs in the space under the words: the line is as high as the receipt that takes its place. */
+.upload-lines { position: relative; display: grid; min-width: 0; }
+.upload-lines:has(.upload-bar) { min-width: 96px; }
+.upload-bar { position: absolute; inset: calc(100% + 2px) 0 auto; height: 3px; border-radius: 2px; background: var(--line-raised); overflow: hidden; }
+.upload-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); }

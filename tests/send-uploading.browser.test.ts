@@ -1,5 +1,5 @@
 // A message with many pictures sent while they are still going up, as Discord: the message is in
-// the chat at once, dimmed, with "Uploading k of 13", the bytes and a bar, and Cancel, and the box is
+// the chat at once, dimmed, with "Uploading k of 13", the bytes, and Cancel, and the box is
 // free for the next one. A file that fails is marked on its tile; the message says which, with one Retry.
 import fs from 'node:fs'
 import os from 'node:os'

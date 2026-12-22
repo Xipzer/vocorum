@@ -49,8 +49,8 @@ async function open(mode: Mode, storage: Record<string, string> = {}, virtualClo
   return { p, ...gap }
 }
 const pills = (p: Page) => p.evaluate(() => (window as any).__pills as { at: number; text: string; alarm: boolean }[])
-// Its words: the line of the shared error (ErrorNote) when it is one, without its Retry button.
-const pillText = (p: Page) => p.evaluate(() => { const el = document.querySelector('.offline-notice'); return (el?.querySelector('.error-note-text') ?? el)?.textContent ?? '' })
+// Its words, without its buttons.
+const pillText = (p: Page) => p.evaluate(() => { const el = document.querySelector('.offline-notice'); return (el?.querySelector('.offline-words') ?? el)?.textContent ?? '' })
 
 // Full-width phone pages place the same notice under the same header, including the status bar.
 for (const notifications of [false, true]) test.skipIf(!behaviour || Boolean(stage))(`phone notice clears the ${notifications ? 'Notifications' : 'chat'} header`, async () => {

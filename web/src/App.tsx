@@ -9,7 +9,7 @@ import { favouriteActions, PinMark, usePinnedRows, type Pin } from './favourite-
 // App shell: passkey gate, channel list with sessions hung under projects,
 // message pane. On phones the list is a full screen and a thread pushes over it.
 
-import { createContext, useContext, memo, Fragment, Profiler, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { cloneElement, createContext, useContext, memo, Fragment, Profiler, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ago } from './SettingsKit.tsx'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
@@ -2713,19 +2713,26 @@ function OfflineNotice() {
   const shown = useAwaySaid()
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
-  if (keptAt === undefined && (online || !(shown || waiting))) return null
+  const away = !(keptAt === undefined && (online || !(shown || waiting)))
   const waits = <>{keptAt !== undefined && <> <span className="offline-age">Last updated {remindTime(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>
-  if (restarting || connecting) {
-    return (
-      <div className="offline-notice restarting" role="status">
-        <Icon name="retry" size={16} />
-        {connectionText(restarting)}{waits}
-        {waiting > 0 && <button className="link-button" onClick={callOffElsewhere}>Cancel</button>}
-      </div>
-    )
-  }
-  // It tries again by itself; Retry tries now.
-  return <ErrorNote className="offline-notice" role="status" retry={reconnectNow} actions={waiting ? [{ label: 'Cancel', run: callOffElsewhere }] : []}>Couldn’t connect to the hub.{waits}</ErrorNote>
+  const calm = Boolean(restarting || connecting)
+  // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now.
+  const pill = away ? (
+    <div className={`offline-notice${calm ? ' restarting' : ''}`} role="status">
+      {calm && <Icon name="retry" size={16} />}
+      <span className="offline-words">{calm ? connectionText(restarting) : 'Couldn’t connect to the hub.'}{waits}</span>
+      {waiting > 0 && <button className="offline-act" onClick={callOffElsewhere}>Cancel</button>}
+      {!calm && <button className="offline-act round" aria-label="Retry" title="Retry" onClick={reconnectNow}><Icon name="retry" size={14} /></button>}
+    </div>
+  ) : null
+  // Back: it goes up the way it came, with the words it had.
+  const last = useRef(pill)
+  if (pill) last.current = pill
+  const [left, setLeft] = useState(true)
+  useEffect(() => { if (away) setLeft(false) }, [away])
+  if (pill) return pill
+  if (left || !last.current || motion() === 'auto') return null
+  return cloneElement(last.current, { role: undefined, 'aria-hidden': true, inert: true, className: `${last.current.props.className} leaving`, onAnimationEnd: () => setLeft(true) })
 }
 
 const SCHEDULED_KEY = 'scheduledPanel'

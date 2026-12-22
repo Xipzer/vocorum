@@ -672,7 +672,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await sheet(page).waitFor({ state: 'detached' })
       await page.locator('.composer .send').tap()
       await expect.poll(() => rings(page)).toEqual(['50', '50'])
-      expect(await goingUp(page).locator('.upload-line-text').innerText()).toBe('Uploading 0 of 2 files · 50%')
+      expect(await goingUp(page).locator('.upload-line-text').innerText()).toBe('Uploading 0 of 2 files')
       expect(await goingUp(page).locator('.media-cell img').evaluateAll((all) => all.map((el) => new URL((el as HTMLImageElement).src).pathname))).toEqual(['/app/photos/thumb/P000-L0-001', '/app/photos/thumb/P001-L0-001'])
       expect([await thumbs.count(), await page.locator('.composer textarea').inputValue()]).toEqual([0, ''])
       await still(page, `sheet-${at}-sending`)

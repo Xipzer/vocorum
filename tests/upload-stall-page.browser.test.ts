@@ -28,7 +28,7 @@ test.skipIf(!behaviour)('a message sent while its upload is never answered goes 
     await p.clock.pauseAt(await p.evaluate(() => Date.now()) + 1_000)
     await p.clock.runFor(100_000)
     const row = p.locator('.messages .message', { hasText: 'zz-stuck caption' }), state = row.locator('.upload-state')
-    expect(await state.textContent()).toContain('Uploading 0 of 1 file')
+    expect(await state.textContent()).toContain('Uploading')
     await expect.poll(async () => { await p.clock.runFor(1_000); return state.textContent() }).toContain('Waiting for connection')
     expect(uploads).toBe(1)
     await p.clock.runFor(6_000)
