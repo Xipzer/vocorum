@@ -126,6 +126,8 @@ export type Channel = {
   title_history?: Array<{ name: string; at: string }>
   role_line?: string | null
   lifecycle?: 'live' | 'routine' | 'done' | null
+  /** Its bot says it only reports: an output feed for whoever has not chosen otherwise (store.isOutput). */
+  output?: boolean
 }
 export type ForumTag = { id: string; name: string; moderated: boolean; emoji_id: string | null; emoji_name: string | null }
 export type Overwrite = { id: string; type: 0 | 1; allow: string; deny: string }

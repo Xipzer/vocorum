@@ -27,7 +27,7 @@ import { drawn, listen } from './perf.ts'
 import { byKey } from './last-input.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
-import { byId, machineOf, useStore } from './store.ts'
+import { byId, machineOf, store, useStore } from './store.ts'
 import { displayName } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { agoAt, forgetScrolls, kindOf, stem, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
@@ -602,7 +602,7 @@ function FileFrame({ onAsk, ...frame }: FrameProps & { onAsk: (a: Attachment) =>
 // versions, choices and corrections, read from the hub's board and not from the carrier's file. He may
 // write to it (choose, correct) where he may write in the thread, as the board always allowed.
 function BoardFrame({ thread, channel, ctx, onJump, onCorrect, head }: { thread: string; channel: Channel | undefined; ctx: MarkdownContext; onJump: (channelId: string, messageId: string) => void; onCorrect: () => void; head: (tools: ReactNode) => ReactNode }) {
-  const outputOnly = useStore((d) => d.output[thread])
+  const outputOnly = useStore(() => channel && store.isOutput(channel))
   const writable = Boolean(channel && !outputOnly && !channel.thread_metadata?.archived && !channel.thread_metadata?.locked && can(P.SEND_MESSAGES_IN_THREADS, channel))
   const boardCtx = useMemo(() => ({ ...ctx, openMessage: onJump }), [ctx, onJump])
   return (

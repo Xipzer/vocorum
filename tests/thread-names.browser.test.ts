@@ -142,3 +142,41 @@ test.skipIf(!ready)('a thread shows its role under its name, what it was called 
   if (shots) await phone.screenshot({ path: `${shots}/names-phone-list.png` })
   await phone.context().close()
 }, 90_000)
+
+test.skipIf(!ready)('a thread whose bot says it only reports opens as a feed; his own choice wins over it, and is let go when it says the same', async () => {
+  const log = await demo.kimaki.threads.create({ name: 'Treasury' })
+  for (const n of [0.8, 1.1, 0.7, 0.9]) await log.send(`Burnt ${n} SOL of tokens`)
+  const p = await open(`#/c/${log.id}`)
+  const box = p.locator('.footer textarea'), allow = p.getByRole('button', { name: 'Allow replies' })
+  await box.waitFor()
+  await box.fill('Half a sentence')
+  await meta(log.id, { output: true })
+  await allow.waitFor()
+  expect(await box.count()).toBe(0)
+  await p.locator('.run-fold', { hasText: '3 more like this' }).waitFor()
+  if (shots) await p.screenshot({ path: `${shots}/feed-desktop.png` })
+  const chosen = async () => ((await owner.json('/client/state')) as { output: Record<string, boolean> }).output[log.id]
+  await allow.click()
+  await box.waitFor()
+  // What he was writing as the thread became a feed is still his.
+  expect(await box.inputValue()).toBe('Half a sentence')
+  await expect.poll(chosen).toBe(false)
+  await p.reload()
+  await box.waitFor()
+  await p.locator(`.sidebar [data-nav="${log.id}"]`).click({ button: 'right' })
+  await p.getByRole('menuitem', { name: 'Show as output feed' }).click()
+  await allow.waitFor()
+  await expect.poll(chosen).toBeUndefined()
+  // Its bot takes it back: a chat again.
+  await meta(log.id, { output: false })
+  await box.waitFor()
+  await p.context().close()
+  if (shots) {
+    await meta(log.id, { output: true })
+    const phone = await open('#/channels', true)
+    await phone.goto(`${owner.origin}/#/c/${log.id}`)
+    await phone.getByRole('button', { name: 'Allow replies' }).waitFor()
+    await phone.screenshot({ path: `${shots}/feed-phone.png` })
+    await phone.context().close()
+  }
+}, 60_000)

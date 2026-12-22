@@ -18,10 +18,12 @@ and `THREAD_UPDATE`, carries:
 - `lifecycle`: `"live"` while its agent works or has messages queued, `"done"` when archived,
   `"routine"` when a scheduled routine started it, else `null`. The hub works it out; a change
   comes as a `THREAD_UPDATE`.
+- `output`: `true` for a thread that only reports. Apps show it as an output feed (no message box,
+  look-alike posts folded behind the newest), unless the person chose to read it as a conversation.
 
 Search's `in:` filter also takes a name the thread had before.
 
-## Setting the role line and marking a routine
+## Setting the role line, marking a routine or a feed
 
 From a machine's hub bot, for a thread in its servers (not another machine's session):
 
@@ -30,17 +32,17 @@ PUT /hub/threads/{thread}/meta
 Authorization: Bot <the machine's hub bot credential>
 Content-Type: application/json
 
-{"role_line": "Keeps the hub's deploys green", "routine": true}
+{"role_line": "Keeps the hub's deploys green", "routine": true, "output": false}
 ```
 
-Both fields are optional; `role_line: null` clears it. White space is folded to single spaces and
+Every field is optional and one left out stays as it was; `role_line: null` clears it. White space is folded to single spaces and
 there is no length limit. The answer is the thread's fields as above.
 
 From a device, the thread's starter or anyone with Manage Threads:
 `PATCH /client/channels/{thread} {"role_line": "..."}`.
 
 A bot reads them back with `GET /hub/threads/meta` (`?thread=<id>` for one): `{threads: [{thread,
-name, original_title, role_line, lifecycle, machine}]}` for every thread in its servers, so it also
+name, original_title, role_line, lifecycle, output, machine}]}` for every thread in its servers, so it also
 knows a role line set from a device.
 
 ## First titles from before

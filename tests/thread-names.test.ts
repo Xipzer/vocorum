@@ -7,9 +7,12 @@ import { once } from 'node:events'
 import { ChannelType, Client, GatewayIntentBits, type CategoryChannel, type TextChannel, type ThreadChannel } from 'discord.js'
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { createClient } from '@libsql/client'
+import type { Hub } from '../src/hub.ts'
+import { ThreadNames } from '../src/thread-names.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
-type Fields = { id: string; name: string; original_title: string | null; title_history: Array<{ name: string; at: string }>; role_line: string | null; lifecycle: string | null }
+type Fields = { id: string; name: string; original_title: string | null; title_history: Array<{ name: string; at: string }>; role_line: string | null; lifecycle: string | null; output: boolean }
 type Frame = { t: string; d: Fields }
 const machine = 'fixture-runner'
 let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice
@@ -90,13 +93,40 @@ test('the role line: the machine bot or the owner sets it, every device hears it
   // A bot reads what a device set: all the threads of its servers, or one.
   await owner.json(`/client/channels/${th.id}`, { method: 'PATCH', json: { role_line: 'Set from his phone' } })
   const read = async (query = '') => ((await (await fetch(`${t.hub.localUrl}/hub/threads/meta${query}`, { headers: { authorization: `Bot ${token}` } })).json()) as { threads: Array<Record<string, unknown>> }).threads
-  expect((await read()).find((row) => row['thread'] === th.id)).toEqual({ thread: th.id, name: 'role line', original_title: 'role line', role_line: 'Set from his phone', lifecycle: null, machine })
+  expect((await read()).find((row) => row['thread'] === th.id)).toEqual({ thread: th.id, name: 'role line', original_title: 'role line', role_line: 'Set from his phone', lifecycle: null, output: false, machine })
   expect(await read(`?thread=${th.id}`)).toHaveLength(1)
   expect((await read()).length).toBeGreaterThan(1)
   expect((await fetch(`${t.hub.localUrl}/hub/threads/meta?thread=x`, { headers: { authorization: `Bot ${token}` } })).status).toBe(400)
   await owner.json(`/client/channels/${th.id}`, { method: 'PATCH', json: { role_line: null } })
   expect((await hub(`/hub/threads/${th.id}/meta`, 'PUT', { role_line: 5 })).status).toBe(400)
   expect((await hub('/hub/threads/123/meta', 'PUT', { role_line: 'x' })).status).toBe(404)
+})
+
+test('a thread that only reports: its bot says so, every device hears it, and it outlives a restart', async () => {
+  const th = await thread('treasury'), other = await thread('a chat')
+  expect((await hub(`/hub/threads/${th.id}/meta`, 'PUT', { output: true })).status).toBe(200)
+  await waitFor(() => updates(th.id).some((u) => u.output))
+  expect([(await state(th.id)).output, (await state(other.id)).output]).toEqual([true, false])
+  // What is left out stays, and one that is wrong changes nothing.
+  await hub(`/hub/threads/${th.id}/meta`, 'PUT', { routine: true })
+  expect((await hub(`/hub/threads/${th.id}/meta`, 'PUT', { output: false, routine: 'no' })).status).toBe(400)
+  expect(await state(th.id)).toMatchObject({ output: true, lifecycle: 'routine' })
+  const again = new ThreadNames(t.hub)
+  await again.start()
+  expect([again.fields(th.id, false).output, again.fields(other.id, false).output]).toEqual([true, false])
+  await hub(`/hub/threads/${th.id}/meta`, 'PUT', { output: false })
+  expect((await state(th.id)).output).toBe(false)
+})
+
+test('a hub whose thread facts are from before keeps them, and none of its threads is a feed', async () => {
+  const db = createClient({ url: 'file::memory:' })
+  await db.execute('CREATE TABLE thread_meta (thread TEXT PRIMARY KEY, role_line TEXT, routine INTEGER NOT NULL DEFAULT 0)')
+  await db.execute("INSERT INTO thread_meta VALUES ('1', 'Checks the deploys', 1)")
+  const names = new ThreadNames({ store: { db }, sessions: { summaryOf: () => undefined } } as unknown as Hub)
+  await names.start()
+  await names.start()
+  expect(names.fields('1', false)).toMatchObject({ role_line: 'Checks the deploys', lifecycle: 'routine', output: false })
+  db.close()
 })
 
 test('lifecycle: routine when a routine started it, live while its agent works, done when archived', async () => {

@@ -12,7 +12,7 @@ import type { Hub } from './hub.ts'
 
 export const THREAD_NAMES_FEATURE = 'thread-names'
 export type Lifecycle = 'live' | 'routine' | 'done'
-export type ThreadNameFields = { original_title: string | null; title_history: Array<{ name: string; at: string }>; role_line: string | null; lifecycle: Lifecycle | null }
+export type ThreadNameFields = { original_title: string | null; title_history: Array<{ name: string; at: string }>; role_line: string | null; lifecycle: Lifecycle | null; output: boolean }
 type Title = { name: string; at: number }
 
 const bad = (message: string): never => {
@@ -26,6 +26,8 @@ export class ThreadNames {
   private titles = new Map<string, Title[]>()
   private roles = new Map<string, string>()
   private routines = new Set<string>()
+  // Threads whose bot says they only report: shown as an output feed to whoever has not chosen otherwise.
+  private outputs = new Set<string>()
   // The lifecycle devices were last told, so a change is sent once.
   private told = new Map<string, Lifecycle | null>()
 
@@ -34,16 +36,18 @@ export class ThreadNames {
   async start() {
     const db = this.hub.store.db
     await db.execute('CREATE TABLE IF NOT EXISTS thread_titles (thread TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (thread, at, name))')
-    await db.execute('CREATE TABLE IF NOT EXISTS thread_meta (thread TEXT PRIMARY KEY, role_line TEXT, routine INTEGER NOT NULL DEFAULT 0)')
+    await db.execute('CREATE TABLE IF NOT EXISTS thread_meta (thread TEXT PRIMARY KEY, role_line TEXT, routine INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0)')
+    if (!(await db.execute('PRAGMA table_info(thread_meta)')).rows.some((r) => r['name'] === 'output')) await db.execute('ALTER TABLE thread_meta ADD COLUMN output INTEGER NOT NULL DEFAULT 0')
     this.titles.clear()
     for (const r of (await db.execute('SELECT thread, name, at FROM thread_titles ORDER BY at, rowid')).rows) {
       const thread = String(r['thread'])
       this.titles.set(thread, [...(this.titles.get(thread) ?? []), { name: String(r['name']), at: Number(r['at']) }])
     }
-    for (const r of (await db.execute('SELECT thread, role_line, routine FROM thread_meta')).rows) {
+    for (const r of (await db.execute('SELECT thread, role_line, routine, output FROM thread_meta')).rows) {
       const thread = String(r['thread'])
       if (r['role_line'] != null) this.roles.set(thread, String(r['role_line']))
       if (Number(r['routine'])) this.routines.add(thread)
+      if (Number(r['output'])) this.outputs.add(thread)
     }
   }
 
@@ -79,6 +83,7 @@ export class ThreadNames {
       title_history: list.map((t) => ({ name: t.name, at: new Date(t.at).toISOString() })),
       role_line: this.roles.get(thread) ?? null,
       lifecycle: this.lifecycle(thread, archived),
+      output: this.outputs.has(thread),
     }
   }
 
@@ -118,8 +123,8 @@ export class ThreadNames {
 
   private async saveMeta(thread: string) {
     await this.hub.store.db.execute({
-      sql: 'INSERT INTO thread_meta (thread, role_line, routine) VALUES (?, ?, ?) ON CONFLICT(thread) DO UPDATE SET role_line = excluded.role_line, routine = excluded.routine',
-      args: [thread, this.roles.get(thread) ?? null, this.routines.has(thread) ? 1 : 0],
+      sql: 'INSERT INTO thread_meta (thread, role_line, routine, output) VALUES (?, ?, ?, ?) ON CONFLICT(thread) DO UPDATE SET role_line = excluded.role_line, routine = excluded.routine, output = excluded.output',
+      args: [thread, this.roles.get(thread) ?? null, this.routines.has(thread) ? 1 : 0, this.outputs.has(thread) ? 1 : 0],
     })
   }
 
@@ -133,12 +138,13 @@ export class ThreadNames {
     this.titles.delete(thread)
     this.roles.delete(thread)
     this.routines.delete(thread)
+    this.outputs.delete(thread)
     this.told.delete(thread)
     await this.hub.store.db.execute({ sql: 'DELETE FROM thread_titles WHERE thread = ?', args: [thread] })
     await this.hub.store.db.execute({ sql: 'DELETE FROM thread_meta WHERE thread = ?', args: [thread] })
   }
 
-  // A machine's hub bot: PUT /hub/threads/:id/meta {role_line?, routine?} for a thread in its
+  // A machine's hub bot: PUT /hub/threads/:id/meta {role_line?, routine?, output?} for a thread in its
   // servers, and POST /hub/threads/titles {titles: [{thread, name, at?}]}, once, for the first
   // titles of threads renamed before the hub kept them.
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
@@ -177,10 +183,11 @@ export class ThreadNames {
     const owner = this.hub.sessions.summaryOf(thread)?.machine
     if (owner && owner !== machine) throw new HttpError(403, "This thread is another machine's")
     const body = await json(req)
-    if ('routine' in body) {
-      if (typeof body['routine'] !== 'boolean') bad('routine must be true or false')
-      if (body['routine']) this.routines.add(thread)
-      else this.routines.delete(thread)
+    const marks = [['routine', this.routines], ['output', this.outputs]] as const
+    for (const [name] of marks) if (name in body && typeof body[name] !== 'boolean') bad(`${name} must be true or false`)
+    for (const [name, threads] of marks) {
+      if (body[name] === true) threads.add(thread)
+      else if (body[name] === false) threads.delete(thread)
     }
     if ('role_line' in body) {
       if (body['role_line'] !== null && typeof body['role_line'] !== 'string') bad('role_line must be text or null')

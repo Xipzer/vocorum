@@ -230,6 +230,9 @@
   color: var(--text-faint);
   font-size: 13px;
 }
+.output-bar .link-button {
+  flex: none;
+}
 .output-bar .snackbar {
   position: absolute;
   left: 12px;

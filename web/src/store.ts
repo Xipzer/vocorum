@@ -3293,10 +3293,10 @@ class Store {
     return (guild ? state?.guildCommands?.[guild] : undefined) ?? state?.commands ?? []
   }
 
-  // Output-only view: the owner's choice. A locked thread is not a feed by itself: it stays a chat, with the
+  // Output-only view: the viewer's own choice, or else what the thread's bot says it is. A locked thread is not a feed by itself: it stays a chat, with the
   // box for who may manage threads and the locked banner alone for everyone else (perms.ts canSend).
   isOutput(channel: Channel): boolean {
-    return this.data.output[channel.id] ?? false
+    return this.data.output[channel.id] ?? channel.output ?? false
   }
 
   private outputWrites = new Map<string, boolean>()
@@ -3314,9 +3314,11 @@ class Store {
       while (viewer === this.data.viewerVersion && this.data.state?.me.id === user && this.channel(id)) {
         const next = this.outputWrites.get(key)!
         try {
-          await api.setOutput(id, next || null)
+          // Kept only where it differs from what the thread is by itself.
+          const chosen = next === (this.channel(id)?.output ?? false) ? null : next
+          await api.setOutput(id, chosen)
           if (viewer !== this.data.viewerVersion || this.data.state?.me.id !== user || !this.channel(id)) return
-          this.apply('OUTPUT_VIEW', { id, output: next || null })
+          this.apply('OUTPUT_VIEW', { id, output: chosen })
         } catch (error) {
           if (viewer === this.data.viewerVersion && this.data.state?.me.id === user && this.channel(id)) this.fail(error)
         }
