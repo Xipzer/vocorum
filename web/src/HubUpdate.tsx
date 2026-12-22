@@ -188,6 +188,7 @@ function DeviceDetails({ device, local, ready }: { device: DeviceInfo; local: Lo
   </dl>
 }
 const markers = { Current: 'check', 'On next open': 'clock', 'App update ready': 'download', Unknown: 'info' } satisfies Record<string, IconName>
+const tones = { Current: 'ok', 'On next open': 'info', 'App update ready': 'warn', Unknown: 'muted' } satisfies Record<keyof typeof markers, string>
 function deviceIcon(device: DeviceInfo): IconName {
   const platform = device.app?.platform ?? ''
   if (/ios|android/i.test(platform)) return /ipad|tablet/i.test(device.name) ? 'tablet' : 'handset'
@@ -229,7 +230,7 @@ function Devices({ status }: { status: Status }) {
           <summary>
             <Icon name={deviceIcon(d)} />
             <span className="update-name">{d.name}{d.current && <small>This device</small>}</span>
-            <span className="update-state"><Icon name={markers[label]} size={16} />{label}</span>
+            <span className="update-state" data-tone={tones[label]}><Icon name={markers[label]} size={16} />{label}</span>
             <Icon name="chevron" size={16} />
           </summary>
           <DeviceDetails device={d} local={here} ready={d.current ? ready : null} />

@@ -120,6 +120,20 @@ async function open(update: object | (() => object), options: Options = {}) {
   return page
 }
 
+// Which of the shared status words' colours each device state is drawn in, its mark with it.
+const tones = (p: Page) => p.locator('.update-state').evaluateAll((els) => {
+  const names = ['ok', 'warn', 'danger', 'info', 'muted']
+  const probe = document.createElement('i')
+  document.body.append(probe)
+  const of = names.map((n) => { probe.style.color = n === 'muted' ? 'var(--text-muted)' : `var(--${n}-text)`; return getComputedStyle(probe).color })
+  probe.remove()
+  if (new Set(of).size !== names.length) return [`the status colours are not all different: ${of.join(', ')}`]
+  return els.map((el) => {
+    const svg = el.querySelector('svg')
+    const at = names[of.indexOf(getComputedStyle(el).color)] ?? getComputedStyle(el).color
+    return svg && getComputedStyle(svg).color !== getComputedStyle(el).color ? `${at}, its mark not` : at
+  })
+})
 const status = (p: Page) => p.locator('.updates-page .settings-item-text').first().innerText()
 const button = (p: Page) => p.locator('.updates-page .settings-group').first().locator('button.button')
 const actions = (p: Page) => button(p).allInnerTexts()
@@ -404,6 +418,7 @@ check('devices use the published UI, never the running hub commit; technical det
   await p.context().close()
   const old = await open({ checked: checked([]) }, { devices, app: APP })
   await expect.poll(() => old.locator('.update-state').allInnerTexts()).toEqual(['App update ready', 'Unknown', 'Unknown', 'Unknown', 'Unknown'])
+  expect(await tones(old)).toEqual(['warn', 'muted', 'muted', 'muted', 'muted'])
   await old.context().close()
   const local = await open({ checked: checked([]), reach }, { devices: [device('Desktop', { source: 'bundle', seq: 11, commit: 'fedcba987654' }, true)], app: { ...APP, ready: null, pending: latest.seq } })
   await expect.poll(() => local.locator('.update-state').allInnerTexts()).toEqual(['On next open'])
@@ -420,6 +435,8 @@ check('a device shows the UI a page loaded and when, apart from what its shell w
   const p = await open({ checked: checked([]), reach }, { devices: list })
   try {
     await expect.poll(() => p.locator('.update-state').allInnerTexts()).toEqual(['Unknown', 'On next open', 'Current'])
+    // Current is done, On next open is on its way, Unknown is not known.
+    expect(await tones(p)).toEqual(['muted', 'info', 'ok'])
     const detail = async (i: number) => {
       const row = p.locator('.update-devices details').nth(i)
       await row.locator('summary').click()
