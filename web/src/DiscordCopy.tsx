@@ -9,6 +9,7 @@ import { Feedback, Group, Item, Radios, useFeedback } from './SettingsKit.tsx'
 import { Switch } from './Switch.tsx'
 import { store, THREAD_TYPES, useStore } from './store.ts'
 import { Icon } from './icons.tsx'
+import { Outlines } from './LoadingRows.tsx'
 
 type Copy = { hub: boolean; channels: Record<string, boolean> }
 const NOTE = 'On, Discord also stores every message here, pasted passwords included.'
@@ -99,8 +100,8 @@ function AskOn({ follow, onYes, onNo }: { follow: boolean; onYes: () => void; on
 /** First steps and Server settings change the very same hub setting. */
 export function HubDiscordCopy({ state, welcome = false }: { state: HubState; welcome?: boolean }) {
   const { copy, asked, saving, choose, result } = useCopy(state.hub_owner === true, 'hub')
-  // Among the first steps it has its place before the hub has said which it is: those above do not move.
-  if (!copy && !(welcome && asked)) return null
+  // It has its place before the hub has said which it is: what stands around it does not move.
+  if (!copy && !asked) return null
   const label = 'Copy conversations to Discord'
   const toggle = copy ? <Switch label={label} checked={copy.hub} disabled={saving} onChange={choose} /> : <i className="settings-switch unknown" aria-hidden="true" />
   if (welcome) return <>
@@ -122,8 +123,8 @@ export function HubDiscordCopy({ state, welcome = false }: { state: HubState; we
 type Choice = 'follow' | 'on' | 'off'
 /** Channel and thread settings: its own setting, or the one it follows (said with its value). */
 export function ChannelDiscordCopy({ state, channel }: { state: HubState; channel: Channel }) {
-  const { copy, saving, choose, result } = useCopy(state.hub_owner === true, channel.id)
-  if (!copy) return null
+  const { copy, asked, saving, choose, result } = useCopy(state.hub_owner === true, channel.id)
+  if (!copy) return asked ? <Group><Outlines of="setting" label="Loading this setting" /></Group> : null
   const thread = THREAD_TYPES.has(channel.type)
   const parent = channel.parent_id ? state.channels.find((c) => c.id === channel.parent_id) : undefined
   // Match DiscordCopy.copies: only the direct parent can override the hub.

@@ -1,7 +1,7 @@
 // What a chat's card in Unreads shows: how many messages he has not read, the newest of them and
 // where they begin. One read when the card opens; after that the live events keep it.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type Message } from './api.ts'
 import { snowflakeGt, store, useLast } from './store.ts'
 import { known } from './known.ts'
@@ -28,6 +28,20 @@ store.onEvent((type, d) => {
   if (type === 'MESSAGE_UPDATE' || type === 'MESSAGE_DELETE' || type === 'MESSAGE_DELETE_BULK') cards.revise((kept, key) => key.startsWith(`${d.channel_id}:`) ? undefined : kept)
 })
 
+// The cards whose messages could not be read. They say so once for all of them, above the list.
+const failed = new Map<string, () => void>()
+const watching = new Set<() => void>()
+const fail = (channelId: string, again?: () => void) => {
+  if (again ? failed.get(channelId) === again : !failed.has(channelId)) return
+  if (again) failed.set(channelId, again)
+  else failed.delete(channelId)
+  for (const tell of watching) tell()
+}
+const watch = (tell: () => void) => (watching.add(tell), () => void watching.delete(tell))
+export function useUnreadFailed() {
+  return { failed: useSyncExternalStore(watch, () => failed.size) > 0, retry: () => { for (const again of [...failed.values()]) again() } }
+}
+
 /** null: not read yet. */
 export function useUnreadLines(channelId: string, seen: string | undefined, show: number, off: boolean): UnreadLines | null {
   const [shown, setShown] = useState<UnreadLines | null>(() => off ? null : cardOf(channelId, seen) ?? null)
@@ -46,6 +60,7 @@ export function useUnreadLines(channelId: string, seen: string | undefined, show
     const fresh = (id: string) => !seen || snowflakeGt(id, seen)
     const publish = () => {
       if (!live) return
+      fail(channelId)
       const card = { lines, count: ids!.size, capped, first }
       cards.set(`${channelId}:${seen}`, card)
       setShown(card)
@@ -77,12 +92,15 @@ export function useUnreadLines(channelId: string, seen: string | undefined, show
         if (begins) first = begins
         publish()
       } catch {
-        if (live && turn === reading && !ids) setShown(NONE)
+        if (!live || turn !== reading || ids) return
+        setShown(NONE)
+        fail(channelId, again)
       } finally {
         if (turn === reading) heard = null
       }
     }
 
+    const again = () => { setShown(null); void read() }
     const gone = (these: string[]) => {
       for (const id of these) heard?.set(id, null)
       if (!ids) return
@@ -117,6 +135,7 @@ export function useUnreadLines(channelId: string, seen: string | undefined, show
     return () => {
       live = false
       check.current = undefined
+      fail(channelId)
       stop()
     }
   }, [channelId, seen, show, off])

@@ -7,8 +7,12 @@ import { api, type SecretInfo } from './api.ts'
 import { appCan, confirmSecretInApp, native } from './native.ts'
 import { confirmed as stepUp } from './step-up.ts'
 import { Confirm, Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
+import { FormError } from './ErrorNote.tsx'
+import { because } from './failure.ts'
+import { knownSecrets, useKnown, useWhenBack } from './known.ts'
+import { Outlines } from './LoadingRows.tsx'
 import { Switch } from './Switch.tsx'
-import { machineName, useStore } from './store.ts'
+import { machineName, store, useStore } from './store.ts'
 import { dateTime } from './text.ts'
 
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/
@@ -139,21 +143,28 @@ function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => v
 
 export function SecretsPage() {
   const machines = useStore((d) => d.state?.machines ?? [])
-  const [secrets, setSecrets] = useState<SecretInfo[] | null>(null)
-  const feedback = useFeedback()
-  const load = () => void feedback.run(async () => setSecrets((await api.secrets()).secrets))
+  const [secrets, setSecrets] = useState<SecretInfo[] | null>(() => knownSecrets.get('') ?? null)
+  useKnown(knownSecrets, '', secrets)
+  const [unread, setUnread] = useState<string | null>(null)
+  const load = () => {
+    const viewer = store.viewerGuard()
+    setUnread(null)
+    void api.secrets().then((r) => { if (viewer()) setSecrets(r.secrets) }, (e) => setUnread(because("Couldn't load your secrets.", e)))
+  }
+  useWhenBack(Boolean(unread), load)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, [])
   return (
     <Page title="Secrets">
       <Group note="Your agents use these without seeing them. Stored encrypted on your hub.">
+        {unread && <FormError className="settings-feedback bad" retry={load}>{unread}</FormError>}
+        {!secrets && !unread && <Outlines of="setting" rows={1} label="Loading your secrets" />}
         {secrets?.length === 0 && <div className="settings-item-note">No secrets yet.</div>}
         <div className="settings-list">
           {secrets?.map((s) => (
             <SecretRow key={s.name} secret={s} machines={machines} onChanged={(changed) => (changed ? setSecrets((list) => list?.map((x) => (x.name === changed.name ? changed : x)) ?? null) : load())} />
           ))}
         </div>
-        <Feedback text={feedback.text} />
       </Group>
       <AddSecret machines={machines} onAdded={load} />
     </Page>

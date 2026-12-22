@@ -107,18 +107,18 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
   const reactions = useStore((d) => d.messages[channelId]?.list.find((m) => m.id === messageId)?.reactions_summary) ?? NONE
   const [picked, setPicked] = useState(first)
   const current = reactions.find((r) => r.emoji === picked) ?? reactions[0]
-  const [shown, setShown] = useState<{ emoji: string; users: User[] } | null>(null)
+  const [shown, setShown] = useState<{ of: string; emoji: string; users: User[] } | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const job = useRef(0)
   const busy = useRef(false)
-  const list = shown && shown.emoji === current?.emoji ? shown.users : null
+  const list = shown && shown.of === messageId && shown.emoji === current?.emoji ? shown.users : null
   // Only the request made last is shown: a tab switch or a live change supersedes one in flight.
   const load = (emoji: string, after?: string) => {
     const mine = ++job.current
     busy.current = true
     setFailed(null)
     api.reactors(channelId, messageId, emoji, after, PAGE).then(
-      (page) => mine === job.current && setShown((s) => ({ emoji, users: after && s?.emoji === emoji ? [...s.users, ...page] : page })),
+      (page) => mine === job.current && setShown((s) => ({ of: messageId, emoji, users: after && s?.of === messageId && s.emoji === emoji ? [...s.users, ...page] : page })),
       (e: Error) => mine === job.current && setFailed(failureText(e)),
     ).finally(() => mine === job.current && (busy.current = false))
   }
@@ -127,7 +127,8 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
     // Commit the fallback tab. A removed emoji may be added again by someone
     // else later; that is not a request to switch back to it.
     setPicked(current?.emoji ?? '')
-    setShown(null)
+    // The same emoji's people stay until the new list is there.
+    setShown((s) => (s?.of === messageId && s.emoji === current?.emoji ? s : null))
     setFailed(null)
     if (current) load(current.emoji)
     return () => { job.current++; busy.current = false }
@@ -163,7 +164,7 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
           <li><ErrorNote retry={() => current && load(current.emoji)}>{failed}</ErrorNote></li>
         ) : (
           current && !list && (
-            <li><Outlines of="person" rows={3} label="Loading reactions" /></li>
+            <li className="reactions-loading"><Outlines of="person" rows={Math.min(current.count, 8)} label="Loading reactions" /></li>
           )
         )}
       </ul>

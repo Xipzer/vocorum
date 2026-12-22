@@ -5,11 +5,13 @@ import { api, type DeviceInfo, type HubUpdate } from './api.ts'
 import { ErrorNote } from './ErrorNote.tsx'
 import { deviceIcon } from './device-icon.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { knownDevices, useKnown, useWhenBack } from './known.ts'
+import { Outlines } from './LoadingRows.tsx'
 import { changeDays, firstLines, type ChangeDay } from './changelog.ts'
 import { deviceStatus, deviceUiRows } from './device-ui.ts'
 import { ago, Group, Item, message, Page, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
-import { useStore } from './store.ts'
+import { store, useStore } from './store.ts'
 import { clock, dateTime } from './text.ts'
 import { appInfo, invoke, native } from './native.ts'
 import { changeHub, checkUpdates, desktopUpdates, holdsApp, hubAsks, installDesktop, installingNow, runHolds, installHub, pending, useInterruption, useUpdates } from './updates.ts'
@@ -218,15 +220,18 @@ function DeviceDetails({ device, local, ready }: { device: DeviceInfo; local: Lo
 const markers = { Current: 'check', 'On next open': 'clock', 'App update ready': 'download', Unknown: 'info' } satisfies Record<string, IconName>
 const tones = { Current: 'ok', 'On next open': 'info', 'App update ready': 'warn', Unknown: 'muted' } satisfies Record<keyof typeof markers, string>
 function Devices({ status }: { status: Status }) {
-  const [devices, setDevices] = useState<DeviceInfo[]>([])
+  const [devices, setDevices] = useState<DeviceInfo[] | null>(() => knownDevices.get('') ?? null)
+  useKnown(knownDevices, '', devices)
   const [error, setError] = useState<string | null>(null)
   const [retry, setRetry] = useState(0)
+  useWhenBack(Boolean(error), () => setRetry(n => n + 1))
   const { hub, app } = status
   const [local, setLocal] = useState<LocalApp | null>(null)
   const [ready, setReady] = useState<number | null>(null)
   const latest = publishedBundle(hub?.reach)
   useEffect(() => {
     let live = true
+    const viewer = store.viewerGuard()
     // An older report alone does not say the app can run, or has downloaded, a new bundle.
     if (native) void appInfo().then(async info => {
       if (!live) return
@@ -237,16 +242,18 @@ function Devices({ status }: { status: Status }) {
       }
     }, () => { if (live) { setLocal(null); setReady(null) } })
     void api.devices().then(r => {
-      if (!live) return
-      setDevices(r.devices.filter(d => d.kind === 'app').sort((a, b) => Number(b.current) - Number(a.current)))
+      if (!live || !viewer()) return
+      setDevices(r.devices)
       setError(null)
     }, e => { if (live) setError(message(e)) })
     return () => { live = false }
   }, [hub?.checked, latest?.seq, retry])
-  if (!error && !devices.length) return null
+  const apps = devices?.filter(d => d.kind === 'app').sort((a, b) => Number(b.current) - Number(a.current))
+  if (!error && !apps) return <Group title="Devices"><Outlines of="setting" label="Loading your devices" /></Group>
+  if (!error && !apps?.length) return null
   return <Group title="Devices">
     {error ? <ErrorNote className="settings-feedback bad" retry={() => setRetry(n => n + 1)}>{error}</ErrorNote> : <div className="update-devices">
-      {devices.map(d => {
+      {apps?.map(d => {
         const here = d.current ? local : null
         const label = deviceStatus(d, latest, here, ready, Boolean(app) && !pending(hub).length && !status.installing)
         return <details key={d.id}>

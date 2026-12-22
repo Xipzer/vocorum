@@ -10,7 +10,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type SetupHealth, type SetupHealthRow } from './api.ts'
 import { Icon } from './icons.tsx'
 import { noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
-import { LoadingRows } from './LoadingRows.tsx'
+import { Outlines } from './LoadingRows.tsx'
+import { known, useKnown, useWhenBack } from './known.ts'
 import { liveFleet, offersProjects, visibleHome } from './home-machine.ts'
 import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
@@ -27,7 +28,7 @@ const GROUPS: Array<{ id: SetupHealthRow['group']; title: string }> = [
   { id: 'hub', title: 'Hub' },
 ]
 const MARK = { done: 'tick', todo: 'warn', problem: 'error' } as const
-const OUTLINE = [{ name: 150, lines: ['70%'] }, { name: 190, lines: ['55%'] }, { name: 120, lines: ['80%'] }] as const
+const knownHealth = known<SetupHealth>()
 const ORDER = { problem: 0, todo: 1, done: 2 }
 // After he comes back from Discord's sign-in, read again this long after each read that found nothing new
 // (at 3 and 10 seconds) before saying nothing came back.
@@ -80,10 +81,11 @@ export function takeSetupReturn(): boolean {
 }
 
 export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void }) {
-  const [health, setHealth] = useState<SetupHealth | null>(null)
-  const latest = useRef<SetupHealth | null>(null)
+  const [health, setHealth] = useState<SetupHealth | null>(() => knownHealth.get('') ?? null)
+  useKnown(knownHealth, '', health)
+  const latest = useRef<SetupHealth | null>(health)
   const [checking, setChecking] = useState(false)
-  const [failed, setFailed] = useState<{ text: string; retry: () => void } | null>(null)
+  const [failed, setFailed] = useState<{ text: string; retry: () => void; unread?: boolean } | null>(null)
   const [back] = useState(() => {
     const r = returned
     returned = null
@@ -125,8 +127,9 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
       }
       away.current = null
       setFailed({ text: "Discord's sign-in didn't come back to the hub. Open it from a browser that trusts your hub.", retry: servers })
-    }, () => setFailed({ text: "Couldn't check the hub.", retry: () => check(true) })).finally(() => setChecking(false))
+    }, () => setFailed({ text: "Couldn't check the hub.", retry: () => check(true), unread: true })).finally(() => setChecking(false))
   }, [servers])
+  useWhenBack(!!failed?.unread && !health, () => check(false))
   const [running, setRunning] = useState<string | null>(null)
   const [projects, setProjects] = useState<{ machine: string; existing: boolean } | null>(null)
   const run = (row: SetupHealthRow) => {
@@ -183,7 +186,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
       {failed && (
         <FormError className="settings-health-error" retry={failed.retry}>{failed.text}</FormError>
       )}
-      {!health && checking && <LoadingRows label="Checking setup and health" rows={OUTLINE} />}
+      {!health && checking && <Outlines of="setting" rows={5} label="Checking setup and health" />}
       {health &&
         GROUPS.map((g) => {
           // Rows that need him first; the Discord comparison stays above the servers it found.
