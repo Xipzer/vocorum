@@ -15,13 +15,14 @@ import { ago } from './SettingsKit.tsx'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { undoDelete, useDeletes } from './deferred-delete.ts'
-import { api, ApiError, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
+import { api, ApiError, connectEvents, reconnectNow, signedIn, type Channel, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { hubAway } from './writes.ts'
 import { remindTime } from './remind.ts'
 import { orNotDone, STOP_WAIT_MS, useAwaySaid, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { usePicture } from './picture.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, dmStatus, guildPicture, machineIcon, StatusDot, useTypes } from './Avatar.tsx'
+import { GuildMark, initials, ServerRail } from './ServerRail.tsx'
 import { Chat } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { Overview, useWaiting } from './Overview.tsx'
@@ -103,7 +104,7 @@ import { Notices } from './notices.tsx'
 import { callOffElsewhere, useWaitsElsewhere, waitsText } from './Waits.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from './Voice.tsx'
 import { TalkCall } from './Talk.tsx'
-import { toggleDeaf, toggleMute, useCallChannel } from './voice.ts'
+import { toggleDeaf, toggleMute } from './voice.ts'
 import { foldEnded, plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
 import { indexThreads, isActiveThread, newestThreadFirst, recentUntil, snowflakeTime } from './thread-list.ts'
 import { listAgo } from './Notifications.tsx'
@@ -1103,11 +1104,6 @@ function GuildBadge({ channel }: { channel: Channel }) {
   return <GuildMark guild={guild} className="sheet-guild" />
 }
 
-/** A server as its picture, or its initials where it has none or it did not load. */
-function GuildMark({ guild, className }: { guild: Guild; className?: string }) {
-  const [src, failed] = usePicture(guildPicture(guild)), letters = initials(guild.name)
-  return <span className={`rail-guild${className ? ` ${className}` : ''}${src ? ' has-icon' : ''}`} data-long={(!src && [...letters].length > 2) || undefined}>{src ? <img src={src} alt="" onError={failed} /> : letters}</span>
-}
 function CategoryIcon({ src: given }: { src: string }) {
   const [src, failed] = usePicture(given)
   return src && <img className="category-icon" src={src} alt="" onError={failed} />
@@ -1343,62 +1339,6 @@ function ThreadDivider() {
       write(panel, panel.offsetWidth + (e.key === 'ArrowLeft' ? 16 : -16))
       save(panel)
     }} />
-}
-
-function initials(name: string) {
-  const words = name.replace(/[^\p{L}\p{N}&\s]/gu, ' ').split(/\s+/).filter(Boolean)
-  // Discord's rule: the first letter of each word, so one word gives one letter.
-  return (words.length ? words.slice(0, 3).map((w) => [...w][0]) : ['?']).join('').toUpperCase()
-}
-
-// Servers down the left, like Discord: initials, a white pip for unread, red for mentions.
-// A server in the rail: a tap opens it; a long press (a phone) or a right click asks for its menu.
-function RailServer({ onPress, ...rest }: React.ComponentProps<'button'> & { onPress: (el: HTMLElement, at: { x: number; y: number }) => void }) {
-  const self = useRef<HTMLButtonElement>(null)
-  const press = usePress((at) => self.current && onPress(self.current, at))
-  return <button ref={self} data-rail-server="" {...rest} {...press} />
-}
-
-function GuildRail({ guilds, current, route, railPick, onGuild, onOpen, onPress }: { guilds: Guild[]; current: string; route: string | null; railPick: string | null; onGuild: (id: string) => void; onOpen: (id: string) => void; onPress: (id: string, el: HTMLElement, at: { x: number; y: number }) => void }) {
-  const columns = useColumns()
-  const narrow = useMediaQuery(PHONE)
-  const state = useStore((d) => d.state)!
-  const seen = useStore((d) => d.seen)
-  const lasts = useLasts()
-  const mentions = useStore((d) => d.mentions)
-  const callId = useCallChannel()
-  const call = callId && state.channels.find(c => c.id === callId)
-  const callGuild = call && (call.guild_id ?? state.guild.id)
-  const all = [...state.channels, ...state.threads]
-  // A rail entry above the line is open: no server shows as the open one.
-  const away = route === 'overview' || route === 'inbox' || Boolean(railPick)
-  const open = away ? null : current
-  return (
-    <div className="rail" role="navigation" aria-label="Servers" inert={!narrow && columns.rail.collapsed}>
-      {state.private_channels && <DmRail current={open} onGuild={onGuild} />}
-      <GlobalRail railPick={railPick} onOpen={onOpen} />
-      {[...guilds.filter((g) => g.id !== state.admin_guild_id), ...guilds.filter((g) => g.id === state.admin_guild_id)].map((g) => {
-        const admin = g.id === state.admin_guild_id
-        const mine = all.filter((c) => (c.guild_id ?? state.guild.id) === g.id)
-        const unread = g.id !== current && mine.some((c) => snowflakeGt(lasts[c.id], seen[c.id]) && !effective(state, c).mutedUntil)
-        const count = mine.reduce((sum, c) => sum + (mentions[c.id] ?? 0), 0)
-        const muted = (state.notifications?.settings[g.id]?.muted_until ?? 0) > Date.now()
-        const inVoice = g.id === callGuild
-        const label = `${g.name}${count ? `, ${count} mentions` : ''}${muted ? ', muted' : ''}${inVoice ? ', in voice' : ''}`
-        return (
-          <Fragment key={g.id}>
-          {admin && <i className="rail-line" aria-hidden />}
-          <RailServer onPress={(el, at) => onPress(g.id, el, at)} className={`rail-item${g.id === open ? ' active' : ''}${unread ? ' unread' : ''}${admin ? ' admin' : ''}`} onClick={() => onGuild(g.id)} title={admin ? `${g.name}: only you and your admin agent` : g.name} aria-label={label} data-muted={muted || undefined} aria-current={g.id === open}>
-            <i className="rail-pip"><i /></i>
-            <GuildMark guild={g} />
-            {inVoice && <span className="rail-speaker" aria-hidden><Icon name="speaker" size={14} /></span>}
-            <CountBadge count={count} className="rail-badge" />
-          </RailServer>
-          </Fragment>
-        )
-      })}
-    </div>
-  )
 }
 
 // Discord's Home button and, under it, a direct message with unread messages as its
@@ -2221,7 +2161,13 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
 
   return (
     <nav ref={sidebar} className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`} aria-label="Channels">
-      {guilds.length > 0 && <GuildRail guilds={guilds} current={guild} route={current} railPick={railPick} onGuild={onGuild} onOpen={onOpen} onPress={serverPress} />}
+      {guilds.length > 0 && (
+        // A rail entry above the line is open: no server shows as the open one.
+        <ServerRail current={guild} open={current === 'overview' || current === 'inbox' || railPick ? null : guild} onGuild={onGuild} onPress={serverPress} onLift={() => setSheet(null)}>
+          {state.private_channels && <DmRail current={current === 'overview' || current === 'inbox' || railPick ? null : guild} onGuild={onGuild} />}
+          <GlobalRail railPick={railPick} onOpen={onOpen} />
+        </ServerRail>
+      )}
       {guilds.length > 0 && <ColumnHandle id="rail" label="Server list" />}
       <div className="side-main" inert={sideFolded}>
       {column?.rail?.Column ? (

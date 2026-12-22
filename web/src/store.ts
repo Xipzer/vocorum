@@ -18,6 +18,7 @@ import { because, failureText } from './failure.ts'
 import { previewText } from '../../src/preview-text.ts'
 import { runWords } from '../../src/run-words.ts'
 import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
+import { afterStep, serversOf, shownOrder, withServers, type ServerItem, type ServerOrder, type ServerStep } from '../../src/server-order.ts'
 import { activitySummary } from './activity.ts'
 import { displayName, machineLabel, nameWith } from './text.ts'
 import { forkToOpen, receiveQueue } from './queue.ts'
@@ -131,6 +132,9 @@ type Data = {
   sessionsRead: boolean
   machines: MachineSummary[]
   favourites: string[]
+  /** The order of his servers as the hub keeps it, and his own changes it has not answered yet, which are shown
+   *  on top of it. Null: this hub keeps none. */
+  serverOrder: { kept: ServerOrder; steps: readonly ServerStep[] } | null
   closedDms: Record<string, number>
   mentions: Record<string, number>
   // Channels marked unread by hand, to the message: they stay unread while open.
@@ -316,7 +320,7 @@ type ThreadEdit = { thread: Channel; access: number | undefined; before: DmPrevi
 
 type Receipt = { at: string; base?: string; key?: string; member?: string }
 class Store {
-  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: {}, sessions: {}, sessionsRead: false, machines: [], favourites: [], closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, opened: {} }
+  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: {}, sessions: {}, sessionsRead: false, machines: [], favourites: [], serverOrder: null, closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, opened: {} }
   // Reads and bookmarks changed here or heard live: a state or bookmark list asked for before
   // the hub had one does not undo it.
   private reads = new Changes<Seen>()
@@ -727,7 +731,7 @@ class Store {
   saveStart() {
     clearTimeout(this.startTimer)
     this.startTimer = undefined
-    const { state, keptAt, pendingAccess, mentions, links, output, favourites, closedDms } = this.data
+    const { state, keptAt, pendingAccess, mentions, links, output, favourites, serverOrder, closedDms } = this.data
     if (!state?.guild || keptAt !== undefined || pendingAccess) return
     const owner = `${state.bot.id}:${state.me.id}`
     // Signed out in another window: nothing of him is written again. Nor is all of it at each look at another app.
@@ -750,7 +754,7 @@ class Store {
         // Direct messages stand among the channels already (loadState). Who is in a call is not kept: it is over by then.
         private_channels: undefined, voice_states: [], talk: null,
         // Only what the hub confirmed: a read it has not had yet is still to be told.
-        read: { ...this.remote }, mentions, links, output, favourites, closed_dms: closedDms,
+        read: { ...this.remote }, mentions, links, output, favourites, closed_dms: closedDms, server_order: serverOrder?.kept,
       },
     }, this.heardAt, () => document.hidden, () => lastOwner() === owner)
   }
@@ -942,7 +946,7 @@ class Store {
       const held = this.data.state && !handoff ? this.data.state : undefined
       if (held) for (const key of Object.keys(state) as Array<keyof HubState>) if (key !== 'history' && key !== 'user_status') Object.assign(state, { [key]: keepSame(held[key], state[key]) })
       // A hub that has just started leaves the links out and sends them when it knows them.
-      this.set({ state, keptAt: kept?.at, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? (switched ? {} : this.data.links), output: state.output ?? {} })
+      this.set({ state, keptAt: kept?.at, seen, favourites: state.favourites ?? [], serverOrder: state.server_order ? { kept: state.server_order, steps: switched ? [] : this.data.serverOrder?.steps ?? [] } : null, closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? (switched ? {} : this.data.links), output: state.output ?? {} })
       if (handoff) for (const reset of this.viewerCaches) reset()
       // The chats this device kept for this person on this hub (message-cache.ts): its bot is the hub's own.
       void openMessages(`${state.bot.id}:${state.me.id}`)
@@ -1364,6 +1368,17 @@ class Store {
       }
       if (current()) this.fail(error)
     }
+  }
+
+  // A server moved, put in a folder, or a folder changed: shown at once, on top of what the hub keeps.
+  async moveServer(step: ServerStep) {
+    if (!this.data.serverOrder) return
+    const viewer = this.viewerGuard()
+    const settle = (kept?: ServerOrder) => {
+      const now = this.data.serverOrder
+      if (viewer() && now) this.set({ serverOrder: { kept: kept && kept.revision >= now.kept.revision ? kept : now.kept, steps: now.steps.filter((s) => s !== step) } })
+    }
+    await this.choose(() => this.set({ serverOrder: { ...this.data.serverOrder!, steps: [...this.data.serverOrder!.steps, step] } }), settle, async () => settle(await api.moveServer(step)))
   }
 
   // Close DM (Discord's), or open it again: it leaves his list until a newer message comes.
@@ -3255,6 +3270,11 @@ class Store {
         } else this.set({ favourites })
         break
       }
+      case 'SERVER_ORDER_UPDATE': {
+        const kept = d as ServerOrder, now = this.data.serverOrder
+        if (now && kept.revision > now.kept.revision) this.set({ serverOrder: { ...now, kept } })
+        break
+      }
       case 'CLOSED_DMS_UPDATE':
         for (const key of this.notificationWrites.keys()) if (key.startsWith('dm:')) this.notificationWrites.delete(key)
         this.set({ closedDms: (d as { closed_dms: Record<string, number> }).closed_dms })
@@ -3348,10 +3368,30 @@ class Store {
   }
 
   // After a reconnect: refetch state and every loaded channel.
-  // Every guild on the hub, primary first; older hubs only send the one.
+  // His servers in his own order, wherever they are listed (the rail, Jump, Search); the admin server keeps the
+  // last place. Older hubs only send the one.
+  private orderedGuilds?: { from: Guild[] | undefined; by: Data['serverOrder']; list: Guild[] }
   guilds(): Guild[] {
-    const state = this.data.state
-    return state ? (state.guilds?.length ? state.guilds : [{ ...state.guild, icon: null }]) : []
+    const { state, serverOrder } = this.data
+    if (!state) return []
+    const from = state.guilds
+    if (!from?.length) return [{ ...state.guild, icon: null }]
+    if (this.orderedGuilds?.from !== from || this.orderedGuilds.by !== serverOrder) {
+      const byId = new Map(from.map((g) => [g.id, g]))
+      const list = serversOf(this.serverItems()).map((id) => byId.get(id)!)
+      const admin = from.find((g) => g.id === state.admin_guild_id)
+      this.orderedGuilds = { from, by: serverOrder, list: admin ? [...list, admin] : list }
+    }
+    return this.orderedGuilds.list
+  }
+
+  /** His servers and folders as they stand in the rail, the admin server apart. */
+  serverItems(): ServerItem[] {
+    const { state, serverOrder } = this.data
+    const ids = (state?.guilds ?? []).map((g) => g.id)
+    const steps = serverOrder?.steps ?? []
+    const items = steps.reduce<readonly ServerItem[]>(afterStep, withServers(serverOrder?.kept.items ?? [], ids))
+    return shownOrder(items, ids.filter((id) => id !== state?.admin_guild_id))
   }
 
   guildOf(channelId: string): string | undefined {

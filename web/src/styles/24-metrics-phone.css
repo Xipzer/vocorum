@@ -44,7 +44,7 @@
    The count sits inside the tile's lower right corner on both. */
 html:not([data-desktop]) {
   .rail {
-    gap: 12px;
+    --rail-gap: 12px;
   }
   .rail-guild {
     width: 48px;

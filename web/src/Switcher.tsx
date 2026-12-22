@@ -236,6 +236,7 @@ const SHORTCUTS: Array<[string, string]> = [
   [`${mod} C in the message list`, 'Copy the focused message or selected text'],
   ['Alt Enter in the message list', 'Mark unread from the focused message'],
   ['Shift Click in the emoji picker', 'Pick several emoji or reactions'],
+  [`${mod} D in the server list`, 'Move the focused server, then ↑ or ↓ and Space'],
   ...(native ? [[`${mod} + / −`, 'Zoom in or out'] as [string, string]] : []),
   ['Esc', 'Mark the open channel read'],
   ['Shift Esc', 'Mark the server read'],

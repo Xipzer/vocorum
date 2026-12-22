@@ -18,7 +18,8 @@ html[data-keyboard='open'] .footer {
   flex-direction: column;
   align-items: center;
   padding: max(12px, env(safe-area-inset-top)) 0 12px;
-  gap: 8px;
+  --rail-gap: 8px;
+  gap: var(--rail-gap);
   overflow-x: hidden;
   overflow-y: auto;
   /* Keep the left-edge pip in view even with classic scrollbars. */
@@ -27,6 +28,60 @@ html[data-keyboard='open'] .footer {
   touch-action: pan-y;
   /* No rule of its own, on any layout: the list beside it is a framed card (a computer's frame, a
      phone's panel) whose own hairline is the one edge between them, as Discord's. */
+}
+/* A server held by a finger is about to be moved (rail-drag.ts): the rail does not go along with it. */
+.rail[data-held] {
+  overflow-y: hidden;
+}
+html[data-rail-drag] {
+  cursor: grabbing;
+  user-select: none;
+}
+html[data-rail-drag] .rail-item {
+  cursor: inherit;
+}
+/* The name of the one that is moved is on its way with it. */
+html[data-rail-drag] .tip-layer {
+  display: none;
+}
+/* A server being moved, as Discord's: its picture is under the pointer, half clear, its place in the rail stays as an
+   empty tile, and a green line in the middle of a gap shows where it would land. */
+.rail-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-top);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.rail-item[data-lifted='pointer'] > :not(.rail-guild),
+.rail-item[data-lifted='pointer'] > .rail-guild > img {
+  visibility: hidden;
+}
+.rail .rail-item[data-lifted='pointer'] > .rail-guild.rail-guild {
+  border: 1px dashed color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--bg-3);
+  color: transparent;
+  opacity: 1;
+}
+.rail-item[data-lifted='key'] > .rail-guild {
+  opacity: 0.5;
+}
+.rail-item[data-drop]::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  width: 60px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ok);
+  pointer-events: none;
+}
+.rail-item[data-drop='before']::after {
+  top: calc(var(--rail-gap) / -2 - 2px);
+}
+.rail-item[data-drop='after']::after {
+  bottom: calc(var(--rail-gap) / -2 - 2px);
 }
 /* An icon that is a button is the button: no iOS image menu or image drag on a long press. */
 .rail img,

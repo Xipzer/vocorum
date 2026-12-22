@@ -7,6 +7,7 @@ import { appCan, connectNativeEvents, native, nativeAlertsOn, sendNativeFocus } 
 import type { DeviceLoaded, DeviceUi } from './device-ui.ts'
 import type { InboxReceipt } from './receipts.ts'
 import type { ReplicaReports } from '../../src/replica-health.ts'
+import type { ServerOrder, ServerStep } from '../../src/server-order.ts'
 import { StateReader } from './state-reader.ts'
 import { eventSequence } from './event-sequence.ts'
 import { whole } from './unreadable-file.ts'
@@ -206,6 +207,8 @@ export type HubState = {
   links?: Record<string, number>
   sessionThreads?: Record<string, string>
   favourites: string[]
+  /** The order of this person's servers and their folders; absent on a hub that keeps none. */
+  server_order?: ServerOrder
   /** Direct messages this person closed, and when: out of their list until a newer message. */
   closed_dms?: Record<string, number>
   // Threads you are a member of, and those you left (out of the sidebar unless open).
@@ -642,6 +645,8 @@ export const api = {
   threadMember: (threadId: string, joined: boolean) => repeated(`/client/channels/${threadId}/thread-members/@me`, { method: joined ? 'PUT' : 'DELETE' }),
   favourite: (channelId: string, on: boolean) => sentOnce(`/client/favourites/${channelId}`, { method: on ? 'PUT' : 'DELETE' }),
   reorderFavourites: (order: string[], previous: string[]) => call<{ favourites: string[] }>('/client/favourites', { method: 'PUT', json: { order, previous } }),
+  // Each step stands on the one before it, so none gives way to a later one.
+  moveServer: (step: ServerStep) => repeated<ServerOrder>('/client/server-order', { method: 'PATCH', json: step }, { sets: undefined }),
   closeDm: (channelId: string, closed: boolean) => repeated(`/client/closed-dms/${channelId}`, { method: closed ? 'PUT' : 'DELETE' }),
   /** For one that waits for a hub that is away (writes.ts). `gone`: why it is no longer wanted. `seen`: the control as he pressed it. */
   interaction: (body: { channelId: string; messageId?: string } & Record<string, unknown>, { gone, seen }: { gone?: () => string | undefined; seen?: Component } = {}) =>
