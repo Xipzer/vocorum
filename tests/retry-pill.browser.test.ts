@@ -1,6 +1,7 @@
 // "Couldn't connect to the hub" (R156, his iPhone, 22 Dec 19:15): Retry looked as if it had not been pressed, in an app it
 // tried nothing, and a finger on the pill's words reached what lay under it. Now a press shows its try until that has ended,
-// the pill takes every touch on it, and it stands where it covers no control. Both engines (FOLD_ENGINE=webkit).
+// the pill takes every touch on it, and it stands where it covers no control (notice-spot.ts). Both engines
+// (FOLD_ENGINE=webkit).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
@@ -122,3 +123,60 @@ test.skipIf(!behaviour)('a touch on the pill is the pill’s; as it leaves it ta
     expect(await reached(p, '.offline-notice.leaving')).toEqual([false, false, false, false, false])
   } finally { await p.context().close() }
 }, 60_000)
+
+/** The controls under the pill. A row of a list that scrolls is none: it comes out from under it. */
+const under = (p: Page) => p.evaluate((what) => {
+  const pill = document.querySelector<HTMLElement>(what)!, r = pill.getBoundingClientRect(), hit = new Set<string>()
+  const parts = [pill, ...pill.querySelectorAll<HTMLElement>('*')]
+  for (const el of parts) el.style.pointerEvents = 'none'
+  const scrolls = (el: Element | null): boolean => Boolean(el) && ((el!.scrollHeight > el!.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el!).overflowY)) || scrolls(el!.parentElement))
+  for (let x = r.left + 1; x < r.right; x += 6) for (let y = r.top + 1; y < r.bottom; y += 5) {
+    const el = document.elementFromPoint(x, y)?.closest('button, a, input, textarea, [role=button], [role=tab], [data-nav]')
+    if (el && !scrolls(el)) hit.add(el.getAttribute('aria-label') ?? el.textContent ?? el.tagName)
+  }
+  for (const el of parts) el.style.pointerEvents = ''
+  return { spot: pill.dataset['spot'], inside: r.top >= 0 && r.bottom <= innerHeight, hit: [...hit] }
+}, pill)
+const back = async (p: Page) => { await p.evaluate(() => history.back()); await p.waitForTimeout(500) }
+const search = (p: Page) => p.locator('.chat-header').getByRole('button', { name: /^Search/ }).locator('visible=true').first()
+
+test.skipIf(!behaviour)('a phone: it covers no control, in a chat, in the list and over every page', async () => {
+  const { p } = await open(PHONE, true)
+  try {
+    await expect.poll(() => under(p), { message: 'a chat' }).toEqual({ spot: 'head', inside: true, hit: [] })
+    await p.locator('.chat-header .chat-title').click()
+    await expect.poll(() => under(p), { message: 'its page' }).toEqual({ spot: 'foot', inside: true, hit: [] })
+    await back(p)
+    await search(p).click()
+    await expect.poll(() => under(p), { message: 'search in a chat' }).toEqual({ spot: 'foot', inside: true, hit: [] })
+    await back(p)
+    await p.locator('.chat-header .menu').click()
+    await expect.poll(() => under(p), { message: 'the list' }).toEqual({ spot: 'list', inside: true, hit: [] })
+    // The list's last row comes clear of it.
+    const gap = await p.evaluate((pill) => {
+      const list = document.querySelector('.side-main > .channel-list')!
+      list.scrollTop = list.scrollHeight
+      const last = [...list.querySelectorAll('.channel')].filter((el) => el.getClientRects().length).at(-1)!
+      return document.querySelector(pill)!.getBoundingClientRect().top - last.getBoundingClientRect().bottom
+    }, pill)
+    expect(gap).toBeGreaterThanOrEqual(0)
+    await p.locator('.user-panel .inbox-button').click()
+    await expect.poll(() => under(p), { message: 'Notifications' }).toEqual({ spot: 'foot', inside: true, hit: [] })
+    await back(p)
+    await p.locator('.sidebar .user-panel-me').click()
+    await expect.poll(() => under(p), { message: 'his own sheet' }).toMatchObject({ inside: true, hit: [] })
+  } finally { await p.context().close() }
+}, 120_000)
+
+for (const [name, size, touch] of [['an iPad', { width: 1376, height: 1032 }, true], ['a computer', { width: 1440, height: 900 }, false]] as const) test.skipIf(!behaviour)(`${name}: it covers no control either`, async () => {
+  const { p } = await open(size, touch, touch)
+  try {
+    await expect.poll(() => under(p), { message: 'a chat' }).toEqual({ spot: 'head', inside: true, hit: [] })
+    await p.locator('.user-panel .inbox-button').click()
+    await expect.poll(() => under(p), { message: 'Notifications' }).toMatchObject({ inside: true, hit: [] })
+    if (touch) await back(p)
+    else await p.keyboard.press('Escape')
+    await p.locator('.sidebar .user-panel-me').click()
+    await expect.poll(() => under(p), { message: 'his own card' }).toMatchObject({ inside: true, hit: [] })
+  } finally { await p.context().close() }
+}, 90_000)

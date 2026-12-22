@@ -320,10 +320,10 @@ test.skipIf(!ready)("settings: with the hub out of reach its pill waits at the f
   await dialog(q, 'Server settings').getByRole('button', { name: 'Notification settings', exact: true }).click()
   const title = dialog(q, 'Server settings').locator('.settings-title')
   await title.waitFor()
-  const [notice, heading] = await Promise.all([pill.boundingBox(), title.boundingBox()])
+  const heading = await title.boundingBox()
   // The title's line runs under where the pill would be; the pill is 24px above the window's foot instead.
   expect(heading!.y).toBeLessThan(56 + 32)
-  expect(Math.round(notice!.y + notice!.height)).toBe(800 - 24)
+  await expect.poll(async () => { const at = (await pill.boundingBox())!; return Math.round(at.y + at.height) }).toBe(800 - 24)
   await q.close()
 }, 60_000)
 

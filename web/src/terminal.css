@@ -95,6 +95,8 @@ html[data-shell][data-voice='on'] .side-main { --dock-space: calc(var(--panel-h)
   .shell-mark.on-page .tm-left { flex: none; }
   .app:has(> .shell-mark) > .chat > .chat-header { margin-bottom: calc(var(--hit) + 16px); }
   .app:has(> .shell-mark):has(> .call-pill) > .chat > .chat-header { margin-bottom: calc(2 * var(--hit) + 24px); }
+  .app:has(> .shell-mark) > .offline-notice { --spot-docked: calc(var(--hit) + 8px); }
+  .app:has(> .shell-mark):has(> .call-pill) > .offline-notice { --spot-docked: calc(2 * var(--hit) + 16px); }
   .shell-mark.on-page ~ .call-pill { top: calc(env(safe-area-inset-top) + var(--header) + var(--hit) + 16px); }
 }
 /* The iPhone app lays its keyboard over the page (keyboard.ts): the screen and the keys end above it. */

@@ -126,6 +126,9 @@
   .app:has(> .call-pill) > .chat > .chat-header {
     margin-bottom: calc(var(--hit) + 16px);
   }
+  .app:has(> .call-pill) > .offline-notice {
+    --spot-docked: calc(var(--hit) + 8px);
+  }
 }
 
 .voice-chips {

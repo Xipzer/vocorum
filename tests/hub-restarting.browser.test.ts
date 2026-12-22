@@ -53,7 +53,7 @@ const pills = (p: Page) => p.evaluate(() => (window as any).__pills as { at: num
 const pillText = (p: Page) => p.evaluate(() => { const el = document.querySelector('.offline-notice'); return (el?.querySelector('.offline-words') ?? el)?.textContent ?? '' })
 
 // Full-width phone pages place the same notice under the same header, including the status bar.
-for (const notifications of [false, true]) test.skipIf(!behaviour || Boolean(stage))(`phone notice clears the ${notifications ? 'Notifications' : 'chat'} header`, async () => {
+for (const notifications of [false, true]) test.skipIf(!behaviour || Boolean(stage))(notifications ? 'phone notice waits at the foot of Notifications' : 'phone notice clears the chat header', async () => {
   const { p, away, back } = await open({ name: 'iPhone app', size: 'phone', options: APP })
   try {
     const header = notifications ? '.inbox-panel > .panel-head' : '.chat > .chat-header'
@@ -66,11 +66,12 @@ for (const notifications of [false, true]) test.skipIf(!behaviour || Boolean(sta
     await away({ update: true })
     const notice = p.locator('.offline-notice.restarting')
     await notice.waitFor({ timeout: 10_000 })
+    // Under a chat's header; over a page at its foot, where none of its controls are (notice-spot.ts).
     const position = () => notice.evaluate((el, selector) => {
-      const bar = document.querySelector(selector)!.getBoundingClientRect()
-      return [bar.bottom, el.getBoundingClientRect().top - bar.bottom]
+      const bar = document.querySelector(selector)!.getBoundingClientRect(), at = el.getBoundingClientRect()
+      return [bar.bottom, el.dataset['spot'] === 'foot' ? innerHeight - at.bottom : at.top - bar.bottom]
     }, header)
-    expect(await position()).toEqual([56, 8])
+    expect(await position()).toEqual([56, notifications ? 24 : 8])
     // The ring stands clear of the words, which are bare text beside it.
     expect(await notice.locator('.wait-line').evaluate((el) => {
       const words = document.createRange()
@@ -79,7 +80,7 @@ for (const notifications of [false, true]) test.skipIf(!behaviour || Boolean(sta
     })).toBe(6)
     if (engine === 'chromium') {
       await safeArea(p, { top: 62, bottom: 34 })
-      await expect.poll(position).toEqual([118, 8])
+      await expect.poll(position).toEqual([118, notifications ? 58 : 8])
     }
     await back()
     await notice.waitFor({ state: 'detached' })

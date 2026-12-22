@@ -240,7 +240,7 @@ export function installKeyboardOverlay() {
   let restText = ''
   const rested = () => {
     const rest = keyboard ? liftFor(document.querySelector(`.app .chat > ${FOOT}`), keyboard) : 0
-    const text = `html[data-kb-overlay] .chat, html[data-kb-overlay] .sheet-layer.phone, html[data-kb-overlay] [data-kb-room] { --kb-rest: ${rest}px; --kb-up: ${keyboard}px; }`
+    const text = `html[data-kb-overlay] .chat, html[data-kb-overlay] .sheet-layer.phone, html[data-kb-overlay] .offline-notice, html[data-kb-overlay] [data-kb-room] { --kb-rest: ${rest}px; --kb-up: ${keyboard}px; }`
     if (text !== restText) restRule.replaceSync((restText = text))
     sheetRest = keyboard
   }

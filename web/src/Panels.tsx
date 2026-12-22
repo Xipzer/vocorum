@@ -514,7 +514,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   }, [form])
   // Escape reaches a panel last. A dialog is a layer like any other over the app: Escape is its own
   // before anything behind it hears the key, and Tab stays inside it.
-  offLayers.current = useLayer(true, close, { late: !dialog, key: covers ? (e) => keepTab(e, box.current) : undefined }).drop
+  offLayers.current = useLayer(true, close, { late: !dialog, box: () => box.current, key: covers ? (e) => keepTab(e, box.current) : undefined }).drop
   const dismiss = useRef(shut)
   dismiss.current = shut
   // The Inbox is the one page that a pull also puts away (nested-drawer holds its side entrance).

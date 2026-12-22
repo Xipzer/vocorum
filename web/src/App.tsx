@@ -131,6 +131,7 @@ import { W } from './menu-words.ts'
 import { failureText } from './failure.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { haptic } from './haptics.ts'
+import { useSpot, type Spot } from './notice-spot.ts'
 
 
 // Themes live in themes.ts (/theme.js applies the saved one before the first paint).
@@ -1609,7 +1610,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
         // and the bottom pill sits 6px above it (Discord). During a call the voice strip
         // floats above the panel, so it is the strip the pill has to clear; while rows are
         // picked the selection's bar stands under the list, above both, and it is the bar.
-        const panel = (document.querySelector('.side-main > .bulk-bar') ?? document.querySelector('.sidebar > .shell-mark') ?? document.querySelector('.voice-strip') ?? document.querySelector('.user-panel'))?.getBoundingClientRect()
+        const panel = (document.querySelector('.side-main > .bulk-bar') ?? document.querySelector('.offline-notice[data-spot="list"]') ?? document.querySelector('.sidebar > .shell-mark') ?? document.querySelector('.voice-strip') ?? document.querySelector('.user-panel'))?.getBoundingClientRect()
         const floor = panel && panel.top < box.bottom ? panel.top : box.bottom
         floorRef.current = panel ? panel.top : box.bottom
         // Rows occur in vertical order. Find where those past the edge end without measuring every
@@ -2711,7 +2712,7 @@ function useHubTry() {
   }
   return { ...tried, retry }
 }
-function OfflineNotice() {
+function OfflineNotice({ home }: { home: Spot }) {
   const online = useStore((d) => d.online)
   const connecting = useStore((d) => !d.eventsClosed)
   const restarting = useHubRestarting()
@@ -2720,6 +2721,8 @@ function OfflineNotice() {
   const keptAt = useStore((d) => d.keptAt)
   const shown = useAwaySaid()
   const { on, failed, retry } = useHubTry()
+  const box = useRef<HTMLDivElement>(null)
+  const spot = useSpot(box, home)
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
   const away = !(keptAt === undefined && (online || !(shown || waiting)))
@@ -2727,7 +2730,7 @@ function OfflineNotice() {
   const calm = Boolean(restarting || connecting)
   // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now.
   const pill = away ? (
-    <div className={`offline-notice${calm ? ' restarting' : ''}`} role="status" data-swipe="off">
+    <div key={spot} ref={box} className={`offline-notice${calm ? ' restarting' : ''}`} role="status" data-spot={spot} data-swipe="off">
       <span className="offline-words">{calm ? <WaitLine>{connectionText(restarting)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : 'Couldn’t connect to the hub.'}{waits}</span>
       {waiting > 0 && <button className="offline-act" onClick={callOffElsewhere}>Cancel</button>}
       {!calm && <button className="offline-act round" aria-label="Retry" title="Retry" aria-disabled={on || undefined} onClick={() => void retry()}><Waits on={on} failed={failed} soon icon="retry" size={14} /></button>}
@@ -3641,7 +3644,7 @@ function Main() {
 
   return (
     <div className="app">
-      <OfflineNotice />
+      <OfflineNotice home={phone && drawer ? 'list' : chatId && !page ? 'head' : 'foot'} />
       <Notices />
       <MediaExport />
       {/* Discord's first Tab stop: straight to the conversation. */}

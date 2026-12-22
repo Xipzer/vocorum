@@ -32,6 +32,24 @@
 :where(html:not([data-motion='reduce'])) .history-edge button:disabled svg { animation: history-edge-pull 360ms ease-out; }
 @keyframes history-edge-pull { 0% { transform: translateY(4px) rotate(90deg); } 55% { transform: translateY(-1px) rotate(90deg); } }
 
+/* Its three places (notice-spot.ts): under a chat's header and whatever hangs from that, over a phone's own bar in the
+   channel list, and at the window's foot. */
+@property --spot-head { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --spot-list { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --spot-foot { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.offline-notice {
+  --spot-under: 0px;
+  --spot-docked: 0px;
+  --spot-over: 0px;
+  --spot-head: calc(var(--chrome, 0px) + env(safe-area-inset-top) + var(--header) + 8px + var(--spot-docked) + var(--spot-under));
+  --spot-list: calc(var(--float-foot) + var(--panel-h) + 8px + var(--spot-over) + var(--kb-up, 0px));
+  --spot-foot: calc(max(env(safe-area-inset-bottom), var(--kb-up, 0px)) + 24px);
+}
+html[data-shell] .offline-notice { --spot-over: 56px; }
+html[data-voice='on'] .offline-notice { --spot-over: 64px; }
+html[data-shell][data-voice='on'] .offline-notice { --spot-over: 120px; }
+.app:has(> .chat > .jump-dock.top > .new-bar) > .offline-notice { --spot-under: 34px; }
+@media (pointer: coarse) { .app:has(> .chat > .jump-dock.top > .new-bar) > .offline-notice { --spot-under: 45px; } }
 .offline-notice, .copy-notice {
   position: fixed;
   top: calc(var(--chrome, 0px) + env(safe-area-inset-top) + var(--header) + 8px);
@@ -104,12 +122,11 @@ body:has(.offline-notice) .copy-notice { margin-top: 40px; }
   box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float);
 }
 
-/* Full-screen settings put a page's title where the pill would be: there it waits at the foot instead. */
-html:has(.settings-layer:not(.phone, .dialog)) .offline-notice {
-  --said-from: 100%;
-  top: auto;
-  bottom: calc(env(safe-area-inset-bottom) + 24px);
-}
+.offline-notice { top: var(--spot-head); }
+.offline-notice:is([data-spot='list'], [data-spot='foot']) { --said-from: calc(100% + 8px); top: auto; bottom: max(var(--spot-foot), var(--spot-bar, 0px)); }
+.offline-notice[data-spot='list'] { bottom: var(--spot-list); }
+/* The list's last row still scrolls up clear of it. */
+.app:has(> .offline-notice[data-spot='list']) .side-main > .channel-list::after { height: calc(var(--list-reveal, 0px) + 40px); }
 
 /* "Can't reach the hub" at launch (HubUnreachable.tsx): the sign-in card, as one layer over the
    window, so that when the hub answers it can fade into the app drawn under it with nothing moving. */

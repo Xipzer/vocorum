@@ -10,7 +10,7 @@ import { seize } from './gesture.ts'
 import { listen } from './perf.ts'
 import { handBack } from './live-rows.ts'
 
-type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; card?: Card; leaving?: boolean; opener?: HTMLElement | null; place?: string }
+type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; /** What it covers of the app: its card, without the dim. */ box?: () => HTMLElement | null; card?: Card; leaving?: boolean; opener?: HTMLElement | null; place?: string }
 const stack: Entry[] = []
 // A layer that is drawn as one thing on a phone and another beside a wider window (the channel's
 // page: a card, then a column) goes and comes back as he turns the phone. It comes back where it
@@ -66,10 +66,26 @@ const watch = (heard: () => void) => { watchers.add(heard); return () => void wa
 /** `layerOpen`, kept in step: for what is drawn inside the app and would lie under a layer over it. */
 export const useLayerOpen = () => useSyncExternalStore(watch, layerOpen, () => false)
 
+export type Area = { left: number; top: number; right: number; bottom: number }
+/** Where an element stands once its slide is over: its place in the layout, whatever moves it meanwhile. */
+export function restsAt(el: HTMLElement): Area {
+  let left = 0, top = 0
+  for (let at: HTMLElement | null = el; at; at = at.offsetParent as HTMLElement | null) { left += at.offsetLeft; top += at.offsetTop }
+  return { left, top, right: left + el.offsetWidth, bottom: top + el.offsetHeight }
+}
+/** The top one of the open layers' cards that covers this part of the window, or will once it has slid in. */
+export const layerOver = (area: Area) => stack.map((l) => (l.leaving ? null : l.box?.())).findLast((box) => {
+  if (!box?.isConnected) return false
+  const r = restsAt(box)
+  return r.left < area.right && r.right > area.left && r.top < area.bottom && r.bottom > area.top
+}) ?? null
+/** Told as a layer opens or goes. */
+export const watchLayers = watch
+
 export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: (clock?: Clock) => void; draw: (away: number | null, clock?: Clock) => void; /** The card it took the place of: what opened that one. */ opener: () => HTMLElement | null | undefined; /** It becomes a card or stops being one (a rotation): in its place on the stack. */ setCard: (card: Card | undefined) => void; /** The card under this one. */ below: () => HTMLElement | null }
 
-export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; /** Not drawn over anything: words typed in the focused field, which keeps the focus. */ typed?: boolean; surface?: () => HTMLElement | null; card?: Card; opener?: HTMLElement | null; /** What it is, the same each time it is drawn (see vacated). */ place?: string } = {}): Layer {
-  const entry: Entry = { escape, key: options.key, late: Boolean(options.late), surface: options.surface, card: options.card, opener: options.opener, place: options.place }
+export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; /** Not drawn over anything: words typed in the focused field, which keeps the focus. */ typed?: boolean; surface?: () => HTMLElement | null; box?: () => HTMLElement | null; card?: Card; opener?: HTMLElement | null; /** What it is, the same each time it is drawn (see vacated). */ place?: string } = {}): Layer {
+  const entry: Entry = { escape, key: options.key, late: Boolean(options.late), surface: options.surface, box: options.box, card: options.card, opener: options.opener, place: options.place }
   const over = options.place ? vacated.get(options.place)?.filter((l) => stack.includes(l)) : undefined
   if (options.place) vacated.delete(options.place)
   if (over?.length) stack.splice(Math.min(...over.map((l) => stack.indexOf(l))), 0, entry)
@@ -446,10 +462,10 @@ export function useFocusKept(root: RefObject<HTMLElement | null>, frame: string,
 }
 
 /** A layer for as long as `open`: Escape (and `key`) while it is the top one. */
-export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; typed?: boolean; surface?: () => HTMLElement | null; card?: Card | null; opener?: HTMLElement | null; place?: string } = {}) {
-  const live = useRef({ escape, key: options.key, surface: options.surface, card: options.card })
+export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; typed?: boolean; surface?: () => HTMLElement | null; box?: () => HTMLElement | null; card?: Card | null; opener?: HTMLElement | null; place?: string } = {}) {
+  const live = useRef({ escape, key: options.key, surface: options.surface, box: options.box, card: options.card })
   // A card that stops being one still names its element, for its step back to be undone.
-  live.current = { escape, key: options.key, surface: options.surface, card: options.card ?? (live.current.card && { ...live.current.card, dismiss: () => {} }) }
+  live.current = { escape, key: options.key, surface: options.surface, box: options.box, card: options.card ?? (live.current.card && { ...live.current.card, dismiss: () => {} }) }
   const layer = useRef<Layer | null>(null)
   const late = Boolean(options.late)
   const modal = Boolean(options.surface)
@@ -462,6 +478,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
       late,
       typed: options.typed,
       surface: modal ? () => live.current.surface?.() ?? null : undefined,
+      box: () => live.current.box?.() ?? null,
       card: card ? asCard : undefined,
       opener: options.opener,
       place: options.place,
@@ -499,6 +516,7 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
       options.key?.(e)
     },
     surface: () => options.layer?.current ?? root.current,
+    box: () => root.current,
     card: options.card,
     opener,
     place: options.place,
