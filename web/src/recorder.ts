@@ -26,6 +26,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
 import { layerOpen } from './layers.ts'
 import { mark, timed } from './perf.ts'
+import { chosenInput } from './voice.ts'
 import type { Going } from './busy-contract.ts'
 import type { recordVoice } from './voiceDraft.ts'
 
@@ -443,7 +444,7 @@ export class Recorder {
     const asked = performance.now()
     const busy = pageHeld()
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: chosenInput() })
       timed('mic-open', performance.now() - asked, 0)
       timed('mic-open-busy', busy(), 0)
     } catch (e) {

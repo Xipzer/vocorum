@@ -24,7 +24,7 @@ import { resetColumns, useColumns } from './columns.ts'
 import { Avatar } from './Avatar.tsx'
 import { CHAT_FONTS, GROUP_SPACES, playOnOpen, saveDisplay, savedDisplay, setPlayOnOpen, setUnderlineLinks, underlinesLinks, type Display } from './display.ts'
 import { ShortcutRows } from './Switcher.tsx'
-import { canPickOutput, outputs, setDeaf, setMute, setNoise, setOutput, useVoice } from './voice.ts'
+import { inputs, outputs, setDeaf, setInput, setMute, setNoise, setOutput, useVoice } from './voice.ts'
 import { saveChatBackground, savedChatBackground, type ChatBackground } from './chat-background.ts'
 import { saveLinkedList, useLinkedList } from './linked-list.ts'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
@@ -1791,16 +1791,19 @@ function Haptics() {
 function VoiceSettingsPage() {
   const voice = useVoice()
   const [devices, setDevices] = useState<Awaited<ReturnType<typeof outputs>>>([])
+  const [microphones, setMicrophones] = useState<typeof devices>([])
   const [play, setPlay] = useState(playOnOpen)
   const feedback = useFeedback()
   useEffect(() => {
-    if (!canPickOutput || !navigator.mediaDevices) return
+    if (!navigator.mediaDevices) return
     const media = navigator.mediaDevices
     let latest = 0
     const update = async () => {
       const request = ++latest
-      const choices = await outputs()
-      if (request === latest) setDevices(choices)
+      const [speakers, mics] = await Promise.all([outputs(), inputs()])
+      if (request !== latest) return
+      setDevices(speakers)
+      setMicrophones(mics)
     }
     void update()
     media.addEventListener('devicechange', update)
@@ -1808,7 +1811,7 @@ function VoiceSettingsPage() {
   }, [])
   return (
     <Page title="Voice & Video" stacked>
-      <Group title="Voice calls" note="Saved on this device. Voice messages use their own recording controls.">
+      <Group title="Voice calls" note="Saved on this device.">
         <Item label="Mute microphone" note={voice.listenOnly ? 'You joined this call as a listener.' : undefined}>
           <Switch label="Mute microphone" checked={voice.mute || voice.listenOnly} disabled={voice.listenOnly} onChange={setMute} />
         </Item>
@@ -1818,6 +1821,9 @@ function VoiceSettingsPage() {
       </Group>
       <Group title="Noise suppression">
         <Radios name="noise" label="Noise suppression" value={voice.noise} options={[{ id: 'standard', label: 'Standard' }, { id: 'none', label: 'None' }]} onChange={value => void feedback.run(() => setNoise(value))} />
+      </Group>
+      <Group title="Microphone" note={microphones.length > 1 ? 'For calls and voice messages.' : 'Calls and voice messages use the system microphone.'}>
+        {microphones.length > 1 && <Radios name="input" label="Microphone" value={microphones.some(d => d.id === voice.input) ? voice.input : 'default'} options={microphones} onChange={id => void feedback.run(() => setInput(id))} />}
       </Group>
       <Group title="Audio output" note={devices.length > 1 ? undefined : 'Calls use the system audio output.'}>
         {devices.length > 1 && <Radios name="output" label="Audio output" value={devices.some(d => d.id === voice.output) ? voice.output : 'default'} options={devices} onChange={id => void feedback.run(() => setOutput(id))} />}
@@ -1883,7 +1889,7 @@ const APP_SECTIONS: NavItem[] = [
   { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling always underline links visual density chat message display default compact cozy avatars space between message groups spacing preview' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push test custom mute' },
   { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'developer mode copy message id send waiting messages retry automatically offline hold' },
-  { id: 'voice', label: 'Voice & Video', icon: 'mic', keywords: 'call microphone mute deafen noise suppression audio output speaker playback' },
+  { id: 'voice', label: 'Voice & Video', icon: 'mic', keywords: 'call microphone mute deafen noise suppression input audio output speaker playback' },
   { id: 'keybinds', label: 'Keybinds', icon: 'keyboard', keywords: 'keyboard shortcuts keys hotkeys' },
   { id: 'updates', label: 'Updates', icon: 'download', keywords: 'check for updates update automatically version' },
 ]

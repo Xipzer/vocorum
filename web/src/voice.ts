@@ -285,9 +285,11 @@ function background(title: string | null) {
   document.addEventListener('visibilitychange', w.visible)
 }
 
-// `id`: that microphone or none. Without it the one he chose, or the system's when that one is not there.
+/** The microphone he chose, for calls and voice messages; the system's when that one is not there. */
+export const chosenInput = (): MediaTrackConstraints => ui.input ? { deviceId: ui.input } : {}
+// `id`: that microphone or none. Without it the chosen one.
 const openInput = (id?: string) => navigator.mediaDevices.getUserMedia({ audio: {
-  ...(id ? { deviceId: { exact: id } } : ui.input && { deviceId: ui.input }), noiseSuppression: ui.noise === 'standard', echoCancellation: true, autoGainControl: true, channelCount: 1,
+  ...(id ? { deviceId: { exact: id } } : chosenInput()), noiseSuppression: ui.noise === 'standard', echoCancellation: true, autoGainControl: true, channelCount: 1,
 } })
 
 const denied = 'No microphone access. You can still listen. Allow microphone access, then retry in Voice settings.'
