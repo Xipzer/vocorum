@@ -22,6 +22,7 @@
   margin: 8px 0 0;
   font: 400 16px/20px var(--font);
   color: var(--text-muted);
+  text-wrap: balance;
 }
 .login-card .button.wide {
   height: var(--button-h-md);

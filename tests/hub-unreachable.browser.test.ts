@@ -35,6 +35,17 @@ async function hold(p: Page) {
 const status = (p: Page) => p.locator('.retry-status').textContent()
 const seconds = async (p: Page) => Number(/in (\d) s/.exec((await status(p)) ?? '')?.[1] ?? NaN)
 
+test.skipIf(!behaviour)('on a phone the words wrap in even lines, not with one word alone on the last', async () => {
+  const { p } = await unreachable('phone')
+  const lines = await p.locator('.hub-unreachable .login-head > p').first().evaluate((words) => {
+    const range = document.createRange()
+    range.selectNodeContents(words)
+    return [...range.getClientRects()].map((r) => r.width)
+  })
+  expect(lines.length).toBe(2)
+  expect(Math.min(...lines) / Math.max(...lines)).toBeGreaterThan(0.6)
+})
+
 test.skipIf(!behaviour)('the ring counts down on the clock that makes the try: a try goes out when it reaches the end, and at no other time', async () => {
   const { p, tries } = await unreachable()
   // The card as it was: the same words, and Try again a plain button (not green, not the accent).
