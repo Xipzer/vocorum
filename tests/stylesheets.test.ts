@@ -98,6 +98,44 @@ test('no rule styles or restyles the whole page', () => {
   expect(wide).toEqual([])
 })
 
+// The app moves at five speeds, named in styles/01-tokens-base.css: thirty one-off times had grown there
+// (motion index, 21 Dec 2026). A new motion takes one of them. A time that stays its own is listed here
+// with why; a loop's round, a wait before a motion and a thing that only waits and is then there (1ms) are not speeds.
+test('a motion takes one of the shared speeds', () => {
+  const own: Record<string, string> = {
+    'last-read.css: last-read 1420ms linear': 'a tint that fades on one clock for every row',
+    'last-read.css: 1420ms !important': 'the same, with reduced motion: a tint is not motion',
+    'composer.css: rec-rise 500ms ease-out both': "Discord's film, 12 Dec",
+    'composer.css: translate 300ms cubic-bezier(0.32, 0.72, 0, 1)': 'the recorder, let go of by a finger',
+    'composer.css: translate 300ms cubic-bezier(0.32, 0.72, 0, 1), scale 300ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease': 'the recorder, let go of by a finger',
+    'send-choices.css: hold-fade 140ms ease-out both': "Xipz's ruling: the hold on Send stays as it is",
+    'send-choices.css: scale 120ms': "Xipz's ruling: the hold on Send stays as it is",
+    'send-choices.css: hold-rise 210ms cubic-bezier(.2,.8,.25,1) both': "Xipz's ruling: the hold on Send stays as it is",
+    'send-choices.css: hold-fade 160ms ease-out both': "Xipz's ruling: the hold on Send stays as it is",
+    'send-way.css: queue-why 900ms var(--ease-out)': 'a flash that points at a line, not a move',
+    'styles/03-user-panel.css: you-cog 1100ms linear both': "Discord's film of the cog",
+    'styles/36-loading.css: mark-draw 0.6s var(--ease-out) forwards': 'the loading mark draws itself once',
+    'styles/53-offline-skeleton-gaps.css: history-edge-pull 360ms ease-out': 'one bounce that says more is coming',
+    'styles/53-offline-skeleton-gaps.css: retry-drain 1s linear both': 'a countdown: it is a second',
+  }
+  const loose: string[] = []
+  const used = new Set<string>()
+  for (const file of files.filter((f) => f.endsWith('.css'))) {
+    const css = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const [, value] of css.matchAll(/[\s;{](?:transition|animation)(?:-duration)?:\s*([^;}]+)/g)) {
+      if (/\binfinite\b/.test(value!)) continue
+      // Each motion's first time is its length, the second its wait.
+      const timed = value!.replace(/var\([^()]*(?:\([^()]*\)[^()]*)*\)/g, 'V').replace(/calc\([^)]*\)/g, 'V').split(/,(?![^(]*\))/).some((one) => { const first = one.match(/\bV\b|(?<![\w.])[\d.]+m?s\b/)?.[0]; return !!first && first !== 'V' && parseFloat(first) * (first.endsWith('ms') ? 1 : 1000) > 1 })
+      if (!timed) continue
+      const at = `${file}: ${value!.trim().replace(/\s+/g, ' ')}`
+      if (own[at]) used.add(at)
+      else loose.push(at)
+    }
+  }
+  expect(loose).toEqual([])
+  expect(Object.keys(own).filter((k) => !used.has(k)), 'no longer there: take it off the list').toEqual([])
+})
+
 // Motion that never ends is held still while the window is not in use (styles/52-accessibility.css,
 // web/src/still.ts): every endless animation reads --ambient for its play state, after the shorthand
 // that would otherwise reset it.

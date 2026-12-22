@@ -186,7 +186,7 @@
 }
 .upload-thumb.file .upload-progress { right: auto; left: 8px; }
 .upload-progress.up {
-  animation: upload-up 150ms var(--ease-out) 380ms both;
+  animation: upload-up var(--fast) var(--ease-out) 380ms both;
 }
 @keyframes upload-up {
   to {
@@ -277,14 +277,14 @@
   flex: none;
   width: 60px;
   height: 60px;
-  animation: thumb-in 200ms var(--pop-ease);
+  animation: thumb-in var(--move) var(--pop-ease);
 }
 /* Coming, it grows in; going, it shrinks away where it was, out of the row (Composer.tsx sets its
    left), while the ones after it slide over into its place by a transform. */
 .upload-thumb.leaving {
   position: absolute;
   top: 24px;
-  animation: thumb-out 180ms var(--ease-out) forwards;
+  animation: thumb-out var(--move) var(--ease-out) forwards;
 }
 @keyframes thumb-in {
   from {
@@ -320,7 +320,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: filter var(--t-fast), opacity 200ms var(--ease-out);
+  transition: filter var(--t-fast), opacity var(--move) var(--ease-out);
 }
 .upload-thumb.busy :is(img, video) {
   opacity: 0.55;
@@ -660,7 +660,7 @@
   cursor: default;
 }
 .composer .send-ring circle {
-  transition: stroke-dasharray 120ms linear;
+  transition: stroke-dasharray var(--fast) linear;
 }
 /* Keep the lower glyph visible. Over the bin, or rising to the lock off its square, it loses its
    accent fill, as Discord's: in one step, never a square half there. */

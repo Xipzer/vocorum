@@ -4,9 +4,9 @@
   animation: send-turn 900ms linear infinite;
   animation-play-state: var(--ambient, running);
 }
-:where(html:not([data-motion='reduce'])) .send-mark .send-arc { transition: stroke-dashoffset 150ms ease-out; }
-:where(html:not([data-motion='reduce'])) .send-mark.confirmed path { transition: stroke-dashoffset 200ms ease-out 90ms; }
-:where(html:not([data-motion='reduce'])) .send-mark.confirmed { transition: color 180ms ease-out; }
+:where(html:not([data-motion='reduce'])) .send-mark .send-arc { transition: stroke-dashoffset var(--fast) ease-out; }
+:where(html:not([data-motion='reduce'])) .send-mark.confirmed path { transition: stroke-dashoffset var(--move) ease-out 90ms; }
+:where(html:not([data-motion='reduce'])) .send-mark.confirmed { transition: color var(--move) ease-out; }
 /* The confirmed voice row mounts fresh. Start its strokes where the
    pending ring left off instead of showing a finished tick immediately. */
 @starting-style {

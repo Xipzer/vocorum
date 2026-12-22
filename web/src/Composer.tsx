@@ -24,7 +24,7 @@ import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoic
 import { clearScheduledDraft, createDraftFiles, fileKind, onOtherDraft, readDraft, savedScheduleDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion } from './text.ts'
-import { popSheetMotion, reducedMotion, sheetMotion } from './motion.ts'
+import { motionAt, popSheetMotion, reducedMotion, sheetMotion } from './motion.ts'
 import { ImageEditor, editable } from './ImageEditor.tsx'
 import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
@@ -215,7 +215,7 @@ function useJustUp(busy: boolean, complete: boolean) {
 }
 
 // The thumbnails in the row, and for a moment those just removed, so they can shrink away.
-const THUMB_OUT = 180
+const thumbOut = () => motionAt(document.documentElement, '--move', '--ease-out')
 const NO_UPLOADS: Upload[] = []
 function useLeaving(uploads: Upload[], revoked: ReadonlySet<string>) {
   const [gone, setGone] = useState<Array<{ u: Upload; at: number }>>([])
@@ -230,7 +230,7 @@ function useLeaving(uploads: Upload[], revoked: ReadonlySet<string>) {
   }
   useEffect(() => {
     if (!gone.length) return
-    const id = window.setTimeout(() => setGone((g) => g.filter((x) => !gone.includes(x))), THUMB_OUT)
+    const id = window.setTimeout(() => setGone((g) => g.filter((x) => !gone.includes(x))), thumbOut().ms)
     return () => window.clearTimeout(id)
   }, [gone])
   const shown: Array<{ u: Upload; leaving: boolean }> = uploads.map((u) => ({ u, leaving: false }))
@@ -1198,6 +1198,7 @@ export function Composer({
     const now = row.scrollLeft
     const left = row.getBoundingClientRect().left
     const still = reducedMotion()
+    const slide = thumbOut()
     const next = new Map<string, number>()
     for (const el of row.querySelectorAll<HTMLElement>(':scope > .upload-thumb')) {
       const key = el.dataset['key']!, was = before.get(key)
@@ -1211,7 +1212,7 @@ export function Composer({
       const from = was - then - (el.offsetLeft - now) + shown
       if (Math.abs(from) < 0.5) continue
       for (const a of el.getAnimations()) if (a.id === 'thumb-slide') a.cancel()
-      el.animate([{ transform: `translateX(${from}px)` }, { transform: 'none' }], { id: 'thumb-slide', duration: THUMB_OUT, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
+      el.animate([{ transform: `translateX(${from}px)` }, { transform: 'none' }], { id: 'thumb-slide', duration: slide.ms, easing: slide.ease })
     }
     placed.current = next
     rowScroll.current = now

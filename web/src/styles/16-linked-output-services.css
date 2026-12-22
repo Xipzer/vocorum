@@ -208,7 +208,7 @@
   color: var(--text-faint);
 }
 .run-fold svg {
-  transition: transform 0.15s;
+  transition: transform var(--fold-turn) ease;
 }
 .run-fold[aria-expanded='true'] svg {
   transform: rotate(90deg);
@@ -259,7 +259,7 @@
   color: var(--text-faint);
 }
 .panel-section.fold svg {
-  transition: transform 0.15s;
+  transition: transform var(--fold-turn) ease;
 }
 .panel-section.fold[aria-expanded='true'] svg {
   transform: rotate(90deg);

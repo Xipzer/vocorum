@@ -170,12 +170,12 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   font: 500 11px/14px var(--font);
   color: var(--text);
 }
-/* The tick is on every photo, shown on a ticked one: it pops in over 160 ms and, unticked, goes
-   the way it came a little quicker, by its scale and opacity only. */
+/* The tick is on every photo, shown on a ticked one: it pops in and, unticked, goes the way it
+   came, by its scale and opacity only. */
 .attach-tick {
   transform: scale(0.4);
   opacity: 0;
-  transition: transform 120ms var(--pop-ease), opacity 120ms var(--pop-ease);
+  transition: transform var(--fast) var(--pop-ease), opacity var(--fast) var(--pop-ease);
   position: absolute;
   top: 6px;
   right: 6px;
@@ -203,7 +203,6 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 .attach-tile.on .attach-tick {
   transform: none;
   opacity: 1;
-  transition-duration: 160ms;
 }
 .attach-length {
   position: absolute;
@@ -326,7 +325,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   z-index: 3;
 }
 .attach-quick[inert] { opacity: 0; pointer-events: none; }
-:where(html:not([data-motion='reduce'])) .attach-quick { transition: opacity 250ms ease-out; }
+:where(html:not([data-motion='reduce'])) .attach-quick { transition: opacity var(--move) ease-out; }
 @starting-style { :where(html:not([data-motion='reduce'])) .attach-quick { opacity: 0; } }
 .attach-sheet:has(> .attach-quick:not([inert])) .attach-photos {
   padding-bottom: calc(144px + max(16px, env(safe-area-inset-bottom) - 9px));

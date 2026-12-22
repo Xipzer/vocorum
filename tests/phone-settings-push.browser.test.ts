@@ -59,7 +59,7 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   await hold(p)
   const entry = await moves(p)
   const { ms, ease } = entry[0]!
-  expect(ms).toBeGreaterThan(0)
+  expect(ms, 'the Page speed').toBe(370)
   expect(entry).toEqual([
     { name: 'settings-list-under', ms, ease, props: 'filter transform visibility' },
     { name: 'settings-page-in', ms, ease, props: 'transform' },
@@ -93,8 +93,7 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   await hold(p)
   const exit = await moves(p)
   const back = exit[0]!.ms
-  expect(back).toBeGreaterThan(0)
-  expect(back).toBeLessThan(ms)
+  expect(back, 'the Page speed, both ways').toBe(ms)
   expect(exit).toEqual([
     { name: 'settings-list-back', ms: back, ease, props: 'filter transform' },
     { name: 'settings-page-out', ms: back, ease, props: 'transform' },

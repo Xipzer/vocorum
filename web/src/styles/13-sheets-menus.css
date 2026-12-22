@@ -146,11 +146,11 @@
    Settings list does under a section, and comes back the same way (settings.css). Its own way in is named
    again only so that it does not play twice. */
 .sheet-layer.phone .sheet.panel-sheet[data-uncovered] {
-  animation: sheet-in var(--sheet-move) var(--sheet-ease), settings-list-back 310ms cubic-bezier(.2, .8, .2, 1);
+  animation: sheet-in var(--sheet-move) var(--sheet-ease), settings-list-back var(--page) var(--page-ease);
 }
 .sheet-layer.phone .sheet.panel-sheet[data-beneath] {
   visibility: hidden;
-  animation: sheet-in var(--sheet-move) var(--sheet-ease), settings-list-under 440ms cubic-bezier(.2, .8, .2, 1);
+  animation: sheet-in var(--sheet-move) var(--sheet-ease), settings-list-under var(--page) var(--page-ease);
 }
 /* That is all that dims it: the card over it brings no dark of its own, or his own profile would be all
    but black under Settings. What is behind both is dark already. */

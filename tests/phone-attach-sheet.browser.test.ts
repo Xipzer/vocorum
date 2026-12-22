@@ -602,13 +602,13 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await photos.nth(4).tap()
       await expect.poll(() => thumbs.count()).toBe(3)
       expect(await photos.evaluateAll((all) => all.slice(0, 6).map((el) => el.getAttribute('aria-pressed')))).toEqual(['true', 'false', 'true', 'false', 'true', 'false'])
-      // The tick pops in, as Discord's does, and goes the same way, a little quicker; with reduced
+      // The tick pops in, as Discord's does, and goes the same way; with reduced
       // motion it is simply there or not. Only an unticked photo's tick is hidden.
-      const tickMotion = (sel: string) => page.locator(sel).first().evaluate((el) => { const c = getComputedStyle(el); return [c.transitionProperty, c.transitionDuration, c.opacity] })
-      expect(await tickMotion('.attach-tile.on .attach-tick')).toEqual(['none', '0s', '1'])
+      const tickMotion = (sel: string) => page.locator(sel).first().evaluate((el) => { const c = getComputedStyle(el); return [c.transitionDuration, c.opacity] })
+      expect(await tickMotion('.attach-tile.on .attach-tick')).toEqual(['0s', '1'])
       await page.emulateMedia({ reducedMotion: 'no-preference' })
-      expect(await tickMotion('.attach-tile.on .attach-tick')).toEqual(['transform, opacity', '0.16s', '1'])
-      expect(await tickMotion('.attach-tile:not(.on):not(.camera):not(.more) .attach-tick')).toEqual(['transform, opacity', '0.12s, 0.12s', '0'])
+      await expect.poll(() => tickMotion('.attach-tile.on .attach-tick')).toEqual(['0.12s, 0.12s', '1'])
+      expect(await tickMotion('.attach-tile:not(.on):not(.camera):not(.more) .attach-tick')).toEqual(['0.12s, 0.12s', '0'])
       await page.emulateMedia({ reducedMotion: 'reduce' })
       const [tile, tick] = [await rect(page, '.attach-tile.on'), await rect(page, '.attach-tile.on .attach-tick')]
       expect([tick.w, tick.h, Math.round(tick.y - tile.y), Math.round(tile.right - tick.right)]).toEqual([24, 24, 6, 6])

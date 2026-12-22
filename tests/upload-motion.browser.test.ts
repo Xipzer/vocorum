@@ -229,7 +229,7 @@ for (const at of ['start', 'end'] as const) {
       for (const k of moved) {
         const slide = all.find((m) => m.target === k && m.name === 'script')
         expect(slide, `${k} slides`).toBeTruthy()
-        expect(slide!.duration).toBe(180)
+        expect(slide!.duration).toBe(200)
         expect(Math.abs(slide!.points[0]!.x - was[k]!)).toBeLessThanOrEqual(1)
         expect(Math.abs(slide!.points.at(-1)!.x - now[k]!)).toBeLessThanOrEqual(1)
         const lo = Math.min(was[k]!, now[k]!) - 1, hi = Math.max(was[k]!, now[k]!) + 1

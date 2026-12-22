@@ -399,8 +399,14 @@
      box is under 44 on a phone, its touch target stays 44 around it. */
   --header-icon: 32px;
   --header-back: 40px;
+  /* The app's five speeds (motion-index.md, 21 Dec 2026). A new motion takes one of these, never a
+     time of its own (tests/stylesheets.test.ts); one copied from a film says so in that test.
+     Quick, --fast: colour, arrows, small fades. Show, --move: a thing appears or opens.
+     Chat page, --nav and --nav-back: a chat over its list. Page, --page: Settings, Search and
+     Notifications, both ways, with what is beneath 30% to the left. Sheet, --sheet-* and --popsheet-*.
+     All but the measured ones move on --ease-out. */
   --fast: 120ms;
-  --move: 220ms;
+  --move: 200ms;
   --job-fill: 150ms;
   /* Discord's attachment turn, 13 opens across the two iPhone recordings:
      10% to 90% in 166 to 167 ms (attach-turn, 13 Dec). */

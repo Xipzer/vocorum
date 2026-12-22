@@ -124,13 +124,14 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       page?.toggleAttribute('data-uncovered', !taken.current)
       modal.release()
       // Taken off by a finger: both are already where Back would leave them.
-      if (!taken.current) return leave(layer.current, () => { page?.removeAttribute('data-uncovered'); closeRef.current() }, 310, true)
+      if (!taken.current) return leave(layer.current, () => { page?.removeAttribute('data-uncovered'); closeRef.current() }, motionAt(layer.current!, '--page', '--page-ease').ms, true)
       closeRef.current()
       return taken.current()
     }
     if (rises) {
-      modal.drop(layer.current ? motionAt(layer.current, '--settings-fall', '--settings-fall-ease') : undefined)
-      return leave(layer.current, () => closeRef.current(), 440, true)
+      const fall = motionAt(layer.current!, '--settings-fall', '--settings-fall-ease')
+      modal.drop(fall)
+      return leave(layer.current, () => closeRef.current(), fall.ms, true)
     }
     modal.release()
     leave(scrim.current ?? layer.current, () => closeRef.current())
@@ -415,7 +416,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
             if (gone) off()
             return
           }
-          const timing = { duration: Math.max(120, 350 * (gone ? 1 - dx / w : dx / w)), easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' as const }
+          const speed = motionAt(el, '--page', '--page-ease')
+          const timing = { duration: Math.max(120, speed.ms * (gone ? 1 - dx / w : dx / w)), easing: speed.ease, fill: 'forwards' as const }
           const runs = [
             page?.animate([{ transform: `translateX(${dx}px)` }, { transform: gone ? `translateX(${w}px)` : 'translateX(0)' }], timing),
             list?.animate([{ transform: `translateX(${-30 * (1 - dx / w)}%)`, filter: lit(dx / w) }, gone ? { transform: 'translateX(0)', filter: lit(1) } : { transform: 'translateX(-30%)', filter: lit(0) }], timing),

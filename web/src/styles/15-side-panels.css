@@ -104,7 +104,7 @@
 .panel-tabs[data-instant] > .tab {
   position: relative;
   box-shadow: none;
-  transition: background-color 300ms ease;
+  transition: background-color var(--fast) ease;
 }
 .panel-tabs[data-instant] > .tab::before,
 .panel-tabs[data-instant] > .tab::after {

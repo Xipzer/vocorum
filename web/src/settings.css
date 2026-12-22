@@ -1284,7 +1284,7 @@ select.settings-input {
   }
 }
 /* A section is pushed over the list as the app pushes a conversation over its list (navFrame in
-   App.tsx): in from the right over the whole width on the navigation curve, the list giving way
+   App.tsx), on the Page speed: in from the right over the whole width, the list giving way
    30% to the left and dimming a little beneath it; Back runs the same the other way. Transforms and a
    filter only: nothing is laid out. Once covered the list is not drawn at all. */
 .settings-layer.phone, .sheet:is([data-beneath], [data-uncovered]) {
@@ -1296,20 +1296,20 @@ select.settings-input {
   inset: 0;
   z-index: 1;
   background: var(--bg-1);
-  animation: settings-page-in var(--nav) var(--nav-ease);
+  animation: settings-page-in var(--page) var(--page-ease);
 }
 .settings-push.page.off {
-  animation: settings-page-out var(--nav) var(--nav-ease) forwards;
+  animation: settings-page-out var(--page) var(--page-ease) forwards;
 }
 .settings-push.list.under {
   visibility: hidden;
-  animation: settings-list-under var(--nav) var(--nav-ease);
+  animation: settings-list-under var(--page) var(--page-ease);
 }
 .settings-push.list.still {
   animation: none;
 }
 .settings-push.list.back {
-  animation: settings-list-back var(--nav) var(--nav-ease);
+  animation: settings-list-back var(--page) var(--page-ease);
 }
 @keyframes settings-page-in {
   from {
@@ -1453,7 +1453,7 @@ select.settings-input {
   border-radius: 40px 40px 0 0;
   background: var(--sheet);
 }
-.settings-layer.phone.rises { animation: settings-rise 460ms cubic-bezier(.2, .8, .2, 1); }
+.settings-layer.phone.rises { animation: settings-rise var(--page) var(--page-ease); }
 /* The dark behind it comes and goes with it. As the drawer's own shadow it was there in the first
    frame and gone in the last. It comes after the drawer in the page and under it on the screen, over
    the profile it was opened from (54, above). */
@@ -1463,23 +1463,13 @@ select.settings-input {
   z-index: 54;
   background: var(--scrim);
   pointer-events: none;
-  animation: fade 460ms cubic-bezier(.2, .8, .2, 1);
+  animation: fade var(--page) var(--page-ease);
 }
 .settings-layer[data-over] + .settings-dim { display: none; }
 .rises .settings-push.list:not(.under, .back) { animation: none; }
 /* The section it opened on rises with it (Settings.tsx, `rooted`): one way in, not up and across. */
 .rises > .settings-push.root { animation: none; }
 .menu-drawer .settings-push.page { background: var(--sheet); }
-/* Move the section and the list beneath it on the same curve. The quick
-   initial travel leaves a longer settle on entry than on the way back. */
-:where(html:not([data-motion='reduce'])) :is(.rises, .pushes) > :is(.settings-push.page, .settings-push.list.under) {
-  animation-duration: 440ms;
-  animation-timing-function: cubic-bezier(.2, .8, .2, 1);
-}
-:where(html:not([data-motion='reduce'])) :is(.rises, .pushes) > :is(.settings-push.page.off, .settings-push.list.back) {
-  animation-duration: 310ms;
-  animation-timing-function: cubic-bezier(.2, .8, .2, 1);
-}
 /* Closed, it falls (--settings-fall), what was dark behind it clearing with it. Drawn down by a finger it
    goes on at the finger's own speed (Settings.tsx settle). */
 .settings-layer.phone.rises[data-leaving] { animation: settings-fall var(--settings-fall) var(--settings-fall-ease) forwards; }
@@ -1525,8 +1515,8 @@ select.settings-input {
    section (styles/13-sheets-menus.css, data-beneath). */
 .settings-layer.phone.pushes { background: none; }
 .pushes > .settings-push.list { background: var(--sheet); }
-.pushes > .settings-push.list:not(.under, .back, .still) { animation: settings-page-in 440ms cubic-bezier(.2, .8, .2, 1); }
-.pushes[data-leaving] > .settings-push:not(.under) { animation: settings-page-out 310ms cubic-bezier(.2, .8, .2, 1) forwards; }
+.pushes > .settings-push.list:not(.under, .back, .still) { animation: settings-page-in var(--page) var(--page-ease); }
+.pushes[data-leaving] > .settings-push:not(.under) { animation: settings-page-out var(--page) var(--page-ease) forwards; }
 .settings-layer.phone.as-sheet .settings-push.page {
   background: var(--sheet);
 }
