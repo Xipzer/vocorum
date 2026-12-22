@@ -31,6 +31,9 @@ const load = async () => {
   return (cache ??= EMOJI_GROUPS)
 }
 
+/** A name and what is typed for it, on one footing: "flag: Wales", ":flag_wales:" and "flag wales" are the same. */
+const searched = (text: string) => text.toLowerCase().replace(/[\s_:]+/g, ' ').trim()
+
 // A grid row's height, read from the grid's own style as it is measured (48 on a computer, 41 on
 // a phone, as Discord's: styles/32-emoji-picker.css). One picker is open at a time.
 let ROW = 48
@@ -219,9 +222,9 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: PickCe
       ...groups.map((g) => ({ ...g, mark: emojify(GROUP_MARK[g.name] ?? g.emoji[0]?.[0] ?? '') })),
     ].filter((g) => g.emoji.length)
   }, [groups, server, names, used, favorites, serverName, guildIcon, available])
-  // Every name, lowered once, for the search: Discord's short ones too ("tada").
-  const index = useMemo(() => [...server, ...(groups ?? []).flatMap((g) => g.emoji)].map((item) => [item, `${item[1]} ${short[item[0]] ?? ''}`.toLowerCase().replaceAll('_', ' ')] as const), [groups, server])
-  const shown = useMemo<Groups>(() => (term && groups ? [{ name: 'Results', emoji: index.filter(([, name]) => name.includes(term.replace(/[_:]+/g, ' ').trim())).map(([item]) => item) }] : all), [term, groups, index, all])
+  // Every name, plain once, for the search: Discord's short ones too ("tada").
+  const index = useMemo(() => [...server, ...(groups ?? []).flatMap((g) => g.emoji)].map((item) => [item, searched(`${item[1]} ${short[item[0]] ?? ''}`)] as const), [groups, server])
+  const shown = useMemo<Groups>(() => (term && groups ? [{ name: 'Results', emoji: index.filter(([, name]) => name.includes(searched(term))).map(([item]) => item) }] : all), [term, groups, index, all])
 
   const scroll = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLElement>(null)
