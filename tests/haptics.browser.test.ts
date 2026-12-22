@@ -61,6 +61,9 @@ async function open(features: string[]): Promise<Page> {
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/#/c/${general}`)
   await page.locator('.message', { hasText: 'Note 2' }).waitFor()
+  // This hub has no agent. The line about it under the last message is shorter once the hub has answered, and the
+  // rows above move by its difference: a finger already down would then hold another place, and a press ends unfelt.
+  await page.locator('.nobody-answers', { hasNotText: 'Checking the hub computer.' }).waitFor()
   return page
 }
 const hold = async (page: Page, selector: string) => {
