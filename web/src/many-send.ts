@@ -44,7 +44,8 @@ async function resume(id: string, say: Say) {
     if (!answer.acknowledged) return say(id, { state: 'failed', why: "The bot didn't answer. Try again in the thread." })
     // Taken: the bot only says so (6). It writes its line anew when a newer run is going, or when the button is from
     // before it was restarted: with that line changed the thread no longer counts as failed, and nothing goes on.
-    if (answer.type !== 6 && !isActiveThread(store.data.sessions[id])) return await message(id, CONTINUE, say)
+    const goes = answer.type === 6 || isActiveThread(store.data.sessions[id]) || String(answer.data?.content).includes('A newer run started')
+    if (!goes) return await message(id, CONTINUE, say)
     say(id, { state: 'arrived' })
   } catch (e) { say(id, { state: 'failed', why: e instanceof Error ? e.message : String(e) }) }
 }

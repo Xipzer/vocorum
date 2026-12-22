@@ -179,14 +179,15 @@ check('Continue goes on with every thread that stopped; a message says for each 
 
 check('a stopped run goes on by its own Resume, one after the other; an expired one by a message; a login is left to him', async () => {
   const post = (id: string, cause: string) => f.demo.bot.rest.post(`/channels/${id}/messages`, { body: { content: '-# ✗ ECONNREFUSED: Unable to connect.', components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Resume', custom_id: `run-resume:${cause}` }] }] } })
-  const names = ['Local eval', 'Tidy the exports', 'Yesterday', 'Site copy'], [first, second, expired, login] = names.map((n) => ids[n]!)
-  await post(first!, 'a1:network'); await post(second!, 'a2:network'); await post(expired!, 'old:network'); await post(login!, 'a4:login')
+  const names = ['Local eval', 'Tidy the exports', 'Yesterday', 'Site copy', 'Rename the services'], [first, second, expired, login, newer] = names.map((n) => ids[n]!)
+  await post(first!, 'a1:network'); await post(second!, 'a2:network'); await post(expired!, 'old:network'); await post(login!, 'a4:login'); await post(newer!, 'new:network')
   const pressed: Array<{ id: string; at: number }> = []
   const onPress = (i: Interaction) => {
     if (!i.isButton() || !i.customId.startsWith('run-resume:')) return
     pressed.push({ id: i.customId, at: Date.now() })
     // As the bot does: taken, or its line written anew when the button is from before it was restarted.
-    void (i.customId.includes(':old:') ? i.update({ content: '-# ✗ ECONNREFUSED: Unable to connect.\n-# This Resume button has expired', components: [] }) : i.deferUpdate()).catch(() => {})
+    const line = i.customId.includes(':old:') ? 'This Resume button has expired' : i.customId.includes(':new:') ? 'A newer run started' : null
+    void (line ? i.update({ content: `-# ✗ ECONNREFUSED: Unable to connect.\n-# ${line}`, components: [] }) : i.deferUpdate()).catch(() => {})
   }
   // The demo's bot answers every button by itself: here this one does.
   const demo = f.demo.bot.listeners('interactionCreate')
@@ -198,14 +199,16 @@ check('a stopped run goes on by its own Resume, one after the other; an expired 
     const d = dialog(p)
     await show(p, 'Stopped on an error')
     await expect.poll(() => listed(p)).toEqual([...names].sort())
-    await d.getByRole('button', { name: 'Continue 4 threads' }).click()
-    await p.getByRole('dialog', { name: 'Continued 3 of 4 threads' }).waitFor()
+    await d.getByRole('button', { name: 'Continue 5 threads' }).click()
+    await p.getByRole('dialog', { name: 'Continued 4 of 5 threads' }).waitFor()
     await d.getByText("Not continued. The model's login expired. Log in again, then Resume here.").waitFor()
     await still(p, 'resumed')
-    expect(pressed.map((x) => x.id).sort()).toEqual(['run-resume:a1:network', 'run-resume:a2:network', 'run-resume:old:network'])
+    expect(pressed.map((x) => x.id).sort()).toEqual(['run-resume:a1:network', 'run-resume:a2:network', 'run-resume:new:network', 'run-resume:old:network'])
     for (let i = 1; i < pressed.length; i++) expect(pressed[i]!.at - pressed[i - 1]!.at).toBeGreaterThan(500)
     const said = (id: string) => f.hub.twin.prisma.message.findMany({ where: { channelId: id, authorId: f.owner }, orderBy: { id: 'asc' } }).then((all) => all.map((m) => m.content).at(-1))
     expect(await said(expired!)).toBe('Continue')
+    // Taken, or going already from another window: nothing is posted.
     expect(await said(second!)).not.toBe('Continue')
+    expect(await said(newer!)).not.toBe('Continue')
   } finally { f.demo.bot.off('interactionCreate', onPress); for (const l of demo) f.demo.bot.on('interactionCreate', l as () => void); await p.context().close() }
 }, 90_000)
