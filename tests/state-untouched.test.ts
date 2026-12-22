@@ -84,3 +84,25 @@ test('the store writes into nothing it was given, at a load and at what happens 
   expect(read.channels).toBe(given.channels)
   expect(read.presence).toBe(given.presence)
 })
+
+test('a return in which nothing changed reads again only the chat on screen; one that brought no answer reads them all', async () => {
+  const reader = new StateReader(), given = { ...wire(), history: { instance: 'a', versions: { 81: 4, 82: 7 } } } as HubStateIn
+  let down = false
+  vi.spyOn(api, 'state').mockImplementation(resume => down ? Promise.reject(new Error('no hub')) : reader.read(Boolean(resume), async since => since === 'v2'
+    ? { ...given, checkpoint: { id: 'one' } }
+    : { me: given.me, bot: given.bot, device: given.device, checkpoint: { id: 'one', base: since, reuse: Object.keys(given).filter(key => !['me', 'bot', 'device'].includes(key)) } }))
+  store.setOnline(true)
+  await store.loadState()
+  const read = vi.spyOn(store, 'loadMessages').mockResolvedValue(undefined as never)
+  const page = (version: number) => ({ list: [], hasMore: false, loading: false, staleFrom: '900', readAt: `31:a:${version}` })
+  store.data.messages = { 81: page(4), 82: page(7), 71: page(1) }
+  const hide = store.show('81')
+  try {
+    await store.resync()
+    expect(read.mock.calls.map(call => call[0])).toEqual(['81', '71'])
+    read.mockClear()
+    down = true
+    await store.resync()
+    expect(read.mock.calls.map(call => call[0]).sort()).toEqual(['71', '81', '82'])
+  } finally { hide(); store.data.messages = {} }
+})

@@ -3693,7 +3693,7 @@ class Store {
     this.set({ accessVersion: (this.data.accessVersion ?? 0) + 1, opened: {}, privateReplies: {} })
     forgetMissingImages()
     this.emit('RESYNC', { focus })
-    const previous = this.data.state
+    const previous = this.data.state, answers = this.snapshots
     // A state load that fails is tried again, and does not hold back the messages.
     window.clearTimeout(this.stateRetry)
     const resuming = this.resuming = Symbol()
@@ -3704,7 +3704,8 @@ class Store {
     this.flushReads()
     const next = this.data.state
     const prior = previous?.history, current = next?.history
-    const comparable = prior && current && prior !== current && prior.instance === current.instance && previous?.me.id === next?.me.id
+    // Counted, not told by the object: an answer in which nothing changed brings the history it had (state-reader.ts).
+    const comparable = prior && current && this.snapshots !== answers && prior.instance === current.instance && previous?.me.id === next?.me.id
     const first: string[] = [], rest: string[] = []
     for (const [id, page] of Object.entries(this.data.messages)) {
       if (this.shown.has(id)) first.push(id)
