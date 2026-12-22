@@ -1,6 +1,7 @@
 // What a card standing on the foot of a phone's screen does under a finger, the same for every one that is
-// moved from here. It follows the finger down (gesture.ts drawerPull); let go past a quarter of its height,
-// or thrown, it goes the rest of the way, the sooner the less is left; else it comes back. The dim behind it
+// moved from here. It follows the finger down (gesture.ts drawerPull); let go past a quarter of its height
+// (a low one: 80 px or half of it, so a menu of one row is not put away by a finger that slipped), or thrown,
+// it goes the rest of the way, the sooner the less is left; else it comes back. The dim behind it
 // and the card beneath go by the same value on the same clock, so nothing is left to jump at the end. Caught
 // on its way in or back it is the finger's, from where it is. With motion reduced it follows the finger the
 // same, and is gone, or back, at once. A card with more than one height says which it comes to rest at.
@@ -9,6 +10,7 @@ import { completesSwipe, drawerPull, goes } from './gesture.ts'
 import type { Clock } from './motion.ts'
 import { motion } from './text.ts'
 
+const SURE = 80
 // The whole of Discord's sheet gone in 217 ms, let go near its top (his film of 12 Dec).
 const OUT = 217, SHORTEST = 120, BACK = 250, EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
 const RETURN = 'sheet-return', GO = 'sheet-go'
@@ -86,7 +88,7 @@ export function cardMove(el: HTMLElement, card: Card) {
       if (!dy || !el.isConnected) return card.along?.(null)
       const h = height(), away = Math.max(0, Math.min(1, dy / h))
       const rests = cancelled ? undefined : card.rests?.(dy, velocity)
-      going = !rests && completesSwipe(cancelled, velocity, away > (card.past ?? 1 / 4), pulled > (card.flick ?? 0))
+      going = !rests && completesSwipe(cancelled, velocity, dy > Math.max(h * (card.past ?? 1 / 4), Math.min(SURE, h / 2)), pulled > (card.flick ?? 0))
       const clock = rests ?? { ms: motion() === 'auto' ? 0 : going ? Math.max(SHORTEST, (card.out?.() ?? OUT) * (1 - away)) : BACK, ease: EASE }
       const timing = { duration: clock.ms, easing: clock.ease, fill: 'forwards' as const }
       const run = el.animate([{ transform: `translateY(${dy}px)` }, { transform: `translateY(${going ? h : 0}px)` }], timing)

@@ -120,17 +120,17 @@ const snapshot = () => p.evaluate(() => {
     menu: document.querySelector('.settings-phone-list')?.scrollTop, section: document.querySelector('.settings-content')?.scrollTop,
     profile: profile?.scrollTop, inert: !!profile?.closest('[data-away]'), ...Reflect.get(window, 'calls') as { closed: number; from: number; action: number } }
 })
-async function finger(selector: string, centre = false, edge = false) {
-  const { x, y } = await p.locator(selector).evaluate((el, [centre, edge]) => {
+async function finger(selector: string, centre = false, edge = false, through = false) {
+  const { x, y } = await p.locator(selector).evaluate((el, [centre, edge, through]) => {
     const r = el.getBoundingClientRect(), x = edge ? 8 : Math.round(r.left + r.width / 2), y = Math.round(r.top + (centre ? r.height / 2 : 118))
-    if (!el.contains(document.elementFromPoint(x, y))) throw Error('Start outside ' + el.className)
+    if (el.contains(document.elementFromPoint(x, y)) === through) throw Error((through ? 'Still under the finger: ' : 'Start outside ') + el.className)
     return { x, y }
-  }, [centre, edge])
+  }, [centre, edge, through])
   await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
   return async (dy: number, dx = 0) => {
     await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] })
     // Chromium can acknowledge a native pan before delivering its move to the document.
-    if (selector === menu || selector === body) {
+    if (!through && (selector === menu || selector === body)) {
       await p.waitForFunction(point => document.body.dataset.point === point, `${x + dx},${y + dy}`)
     }
     await frame()
@@ -234,8 +234,11 @@ for (const theme of ['vocorum', 'dark']) {
     const move = await finger(q)
     await move(260)
     await interrupt('.settings-layer', false, 0.02)
-    const next = await finger(q)
+    // Let go of for good it takes no finger, and one that comes down on what is still drawn of it reaches nothing else.
+    const point = () => p.evaluate(() => document.body.dataset.point), last = await point()
+    const next = await finger(q, false, false, true)
     await next(252)
+    expect(await point()).toBe(last)
     const released = await lift()
     await oldDeadline()
     const after = await snapshot()
@@ -271,7 +274,7 @@ for (const theme of ['vocorum', 'dark']) {
     if (!reduced) await oldDeadline()
     const after = await lift()
     save(`regrab-${theme}-dismiss-${reduced}`, { held, after })
-    if (reduced) expect(held.y).toBe(0)
+    if (reduced) expect(held.y).toBe(250)
     expect(after).toMatchObject({ closed: 1, from: 1, y: null })
   })
 }
@@ -361,16 +364,22 @@ for (const theme of ['vocorum', 'dark']) {
   for (const reduced of [false, true]) check(`at-top cancellation and partial pull: ${theme}, reduced ${reduced}`, async () => {
     const q = await open(theme, 'section', reduced)
     const before = await snapshot(), pull = await finger(q)
-    const beyond = await pull(470), cancel = await lift(true)
+    const beyond = await pull(470)
+    await client.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+    await frame()
+    // With motion reduced it is the finger that moves it, and nothing after it: back at once.
+    if (reduced) expect(await snapshot()).toEqual(before)
+    await p.waitForTimeout(425)
+    const cancel = await snapshot()
     const again = await finger(q), partial = await again(56)
     await p.waitForTimeout(130)
     const released = await lift()
     save(`${theme}-top-${reduced}`, { before, beyond, cancel, partial, released })
-    expect([beyond.y, partial.y]).toEqual(reduced ? [0, 0] : [470, 56])
+    expect([beyond.y, partial.y]).toEqual([470, 56])
     expect([cancel, released]).toEqual([before, before])
   })
 
-  check(`reduced motion transfers scrolled distance without translating the shell: ${theme}`, async () => {
+  check(`reduced motion leaves the shell under the finger, from a scrolled list too, and gone at once: ${theme}`, async () => {
     const q = await open(theme, 'section', true)
     await position(q, 96)
     const pull = await finger(q)
@@ -382,9 +391,11 @@ for (const theme of ['vocorum', 'dark']) {
     await next(64)
     const held = await next(558)
     await p.waitForTimeout(130)
-    const released = await lift()
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await frame()
+    const released = await snapshot()
     save(`${theme}-reduced`, { crossed, reversed, held, released })
-    expect([crossed.y, reversed.y, held.y]).toEqual([0, 0, 0])
+    expect([crossed.y, reversed.y, held.y]).toEqual([136, 0, 462])
     expect.soft(reversed.section).toBe(32)
     expect(released).toMatchObject({ y: null, closed: 1, profile: 47, inert: false })
   })
