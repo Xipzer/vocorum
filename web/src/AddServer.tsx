@@ -38,10 +38,11 @@ export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; o
       const made = await send(api.createServer(name.trim()), 'The server was not created.')
       // The server is there whatever becomes of its picture.
       if (picture) await orNotDone(api.setGuildIcon(made.id, picture.file), 'The server was created without its icon.').catch(store.failed)
-      await store.loadState()
+      // And when it cannot be read just now: it shows once the hub is heard again.
+      const read = await store.loadState().then(() => true, () => false)
       if (!open.current) return
       close()
-      onMade(made.id)
+      if (read) onMade(made.id)
     } catch (e) {
       setError(failureText(e as Error, 'The server was not created.'))
       setBusy(false)

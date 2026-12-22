@@ -64,13 +64,37 @@ test.skipIf(!behaviour)('a name that is taken is said in the dialog, with what w
     const name = card(p).getByLabel('Server Name')
     await name.fill('taken')
     await name.press('Enter')
-    await card(p).getByText('There is already a server called taken').waitFor()
+    await card(p).getByText('There is already a server with this name.').waitFor()
     expect(await name.inputValue()).toBe('taken')
     await name.fill('')
     expect(await card(p).getByRole('button', { name: 'Create', exact: true }).isDisabled()).toBe(true)
     await p.keyboard.press('Escape')
     await card(p).waitFor({ state: 'detached' })
     expect(new URL(p.url()).hash).toContain(f.demo.kimaki.id)
+  } finally { await p.context().close() }
+}, 45_000)
+
+test.skipIf(!behaviour)('after a taken name another one is made; and once it is made, a read that fails keeps no dialog that says otherwise', async () => {
+  const p = await f.page('desktop')
+  await f.hub.store.addGuild('Used')
+  let away = false, tried = 0
+  await p.route((url) => url.pathname === '/client/state', (r) => (away ? (tried++, r.abort()) : r.continue()))
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await add(p).click()
+    const name = card(p).getByLabel('Server Name')
+    await name.fill('used')
+    await name.press('Enter')
+    await card(p).getByText('There is already a server with this name.').waitFor()
+    away = true
+    await name.fill('Unused')
+    await name.press('Enter')
+    await expect.poll(() => guild('Unused')).toBeTruthy()
+    await expect.poll(() => tried).toBeGreaterThan(0)
+    await card(p).waitFor({ state: 'detached' })
+    away = false
+    await p.reload()
+    await tile(p, (await guild('Unused'))!.id).waitFor()
   } finally { await p.context().close() }
 }, 45_000)
 
