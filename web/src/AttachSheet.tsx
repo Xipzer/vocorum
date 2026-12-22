@@ -11,6 +11,7 @@
 // through file inputs: what they give is a file, attached as any other.
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { fingerSpeed } from './finger-speed.ts'
 import { followTouch, holdTaps, longPress } from './gesture.ts'
 import { swallowRelease } from './Sheet.tsx'
 import { Icon, Tick, type IconName } from './icons.tsx'
@@ -220,7 +221,7 @@ export function AttachSheet({
   const panel = useRef<HTMLDivElement>(null)
   // `p`: where the drawer's top is, above its half height (negative: on its way down to close).
   const drag = useRef<{
-    y: number; x: number; p: number; on: boolean; last: { y: number; t: number }; v: number
+    y: number; x: number; p: number; on: boolean; last: { y: number; t: number }; speed: ReturnType<typeof fingerSpeed>
     grid: HTMLElement | null; scroll: number; native: boolean; caught?: boolean; fromFull: boolean
     width: number; height: number; free?: () => void
   } | null>(null)
@@ -396,7 +397,9 @@ export function AttachSheet({
   const begin = (y: number, x: number, t: number, grid: HTMLElement | null = null) => {
     measure()
     const scroll = Math.max(0, grid?.scrollTop ?? 0)
-    drag.current = { y, x, p: at.current, on: false, last: { y, t }, v: 0, grid, scroll, native: false,
+    const speed = fingerSpeed()
+    speed.start(y, t)
+    drag.current = { y, x, p: at.current, on: false, last: { y, t }, speed, grid, scroll, native: false,
       fromFull: at.current > 0, width: window.innerWidth, height: window.innerHeight }
   }
   // A settling drawer's displayed transform can still be far from the destination in React.
@@ -413,7 +416,7 @@ export function AttachSheet({
   const follow = (y: number, t: number) => {
     const d = drag.current!
     const step = d.last.y - y, top = fullAt()
-    if (t > d.last.t) d.v = (y - d.last.y) / (t - d.last.t)
+    d.speed.add(y, t)
     d.last = { y, t }
     let next = at.current + step
     // One continuous stroke. Only a stroke on a grid can spend the travel left over at full
@@ -448,7 +451,7 @@ export function AttachSheet({
       return
     }
     const top = fullAt(), now = at.current
-    const fresh = e.timeStamp - d.last.t < 100 ? d.v : 0
+    const fresh = d.speed.at(e.timeStamp)
     const heights = tall ? [0, top] : [0]
     let to: number | 'close'
     if (d.scroll > 0 && now === top) to = top

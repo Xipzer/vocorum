@@ -460,12 +460,12 @@ test.skipIf(!ready)('a phone: in the viewer one tap leaves the picture be, a dou
   await viewer.locator('.lightbox-stage.zoomed').waitFor()
   await viewer.getByRole('button', { name: 'Fit' }).tap()
   await expect.poll(() => viewer.locator('.lightbox-stage.zoomed').count()).toBe(0)
-  // Left: the next picture; right: back; a short nudge: stays.
+  // Left: the next picture; right: back; a short nudge that comes to rest: stays.
   await gesture(page, [[300, 420], [260, 422], [200, 424], [120, 426]])
   await expect.poll(meta).toMatch(/^2 of 3/)
   await gesture(page, [[100, 420], [160, 422], [220, 424], [280, 426]])
   await expect.poll(meta).toMatch(/^1 of 3/)
-  await gesture(page, [[200, 420], [185, 421], [170, 422]])
+  await gesture(page, [[200, 420], [185, 421], [176, 422], [172, 422], [170, 422], [170, 422], [170, 422], [170, 422]])
   await page.waitForTimeout(200)
   expect(await meta()).toMatch(/^1 of 3/)
   expect(await viewer.count()).toBe(1)

@@ -47,6 +47,7 @@ import { reduceMotionChosen, setReduceMotion } from './motion.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 import { listen } from './perf.ts'
+import { fingerSpeed } from './finger-speed.ts'
 import { completesSwipe, drawerPull, followTouch } from './gesture.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
@@ -349,7 +350,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     const el = layer.current
     if (!phone || section === null || !el) return
     let start: { x: number; y: number; t: number } | null = null
-    let dx = 0, on = false, last = { x: 0, t: 0 }, v = 0
+    let dx = 0, on = false
+    const speed = fingerSpeed()
     const parts = () => [el.querySelector<HTMLElement>('.settings-push.page'), el.querySelector<HTMLElement>('.settings-push.list')] as const
     // How bright the list is with the page this much of the way off it (--list-under, settings.css).
     const lit = (off: number) => `brightness(calc(var(--list-under) + (1 - var(--list-under)) * ${off}))`
@@ -365,8 +367,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       start = e.touches.length === 1 && f && f.clientX < 24 && modal.top() ? { x: f.clientX, y: f.clientY, t: e.timeStamp } : null
       on = false
       dx = 0
-      v = 0
-      last = { x: f?.clientX ?? 0, t: e.timeStamp }
+      speed.start(f?.clientX ?? 0, e.timeStamp)
       // The rest of this touch, to its end whatever ends it (gesture.ts).
       if (start) letGo = followTouch(e, { move, end: up })
     }
@@ -374,14 +375,13 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       const f = e.touches[0]
       if (!start || !f) return
       const x = f.clientX - start.x, y = f.clientY - start.y
+      speed.add(f.clientX, e.timeStamp)
       if (!on) {
         if (Math.abs(x) < 8 && Math.abs(y) < 8) return
         if (Math.abs(y) > Math.abs(x) || x < 0) return void (start = null)
         on = true
       }
       e.preventDefault()
-      if (e.timeStamp > last.t) v = (f.clientX - last.x) / Math.max(1, e.timeStamp - last.t)
-      last = { x: f.clientX, t: e.timeStamp }
       dx = Math.max(0, x)
       if (motion() !== 'auto') place(dx)
     }
@@ -390,7 +390,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       start = null
       const [page, list] = parts()
       const w = el.clientWidth || 1
-      const gone = completesSwipe(end.type !== 'touchend', end.timeStamp - last.t < 100 ? v : 0, dx > w / 3)
+      const gone = completesSwipe(end.type !== 'touchend', speed.at(end.timeStamp), dx > w / 3)
       if (motion() === 'auto') {
         clear()
         if (gone) { swiped.current = true; returnToList() }

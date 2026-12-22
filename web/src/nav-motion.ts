@@ -49,25 +49,3 @@ export function navTiming(navMs: number, ease: string, from: number, to: number,
   if (slope * x1 < 0.05) return { duration: base, easing: ease }
   return { duration, easing: `cubic-bezier(${x1}, ${Math.min(1, slope * x1).toFixed(3)}, 0.3, 1)` }
 }
-
-/** A finger's sideways speed (px per ms), read from the touch events' own times over the last
- *  60 ms: one move against the one before it, on whole-ms Date.now() stamps, read a burst of
- *  coalesced moves as a standstill or a jump. 0 once the finger has rested 100 ms. */
-export function fingerSpeed() {
-  let points: Array<{ x: number; t: number }> = []
-  return {
-    start(x: number, t: number) { points = [{ x, t }] },
-    add(x: number, t: number) {
-      points.push({ x, t })
-      // Keep one move at least 60 ms back: dropping the oldest whenever it is over 60 ms old
-      // left, after a pause in the events, two moves a few ms apart, and a let-go far faster than
-      // the finger (on his iPhone the chat then left at twice the finger's speed, 40b).
-      while (points.length > 2 && t - points[1]!.t >= 60) points.shift()
-    },
-    at(t: number) {
-      const a = points[0], b = points.at(-1)
-      if (!a || !b || b.t <= a.t || t - b.t > 100) return 0
-      return (b.x - a.x) / (b.t - a.t)
-    },
-  }
-}

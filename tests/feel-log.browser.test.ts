@@ -224,14 +224,14 @@ test.skipIf(!behaviour || engine === 'webkit')('in the app: a sheet let go of le
     await settle(p, '.sheet-layer.phone')
     expect(await sheet.count()).toBe(1)
 
-    // 90 px in 80 ms, then one more move of a single px before the lift: the last move is all but
-    // still, and it is the last move's speed that counts. Back. (A move that goes nowhere is not told
-    // to the page at all: the throw before it would stand.)
+    // 90 px in 80 ms, then slowed to a px a move for the 80 ms before the lift: the speed of the last
+    // 60 ms counts, and that is all but still. Back. (One such move alone is the finger rolling off the
+    // glass, and the throw before it stands: flick-release.browser.test.ts.)
     let at: number
     ;({ hand, y: at } = await pull(5))
-    await hand.move(at + 1, undefined, { quick: true })
+    for (let i = 1; i <= 5; i++) await hand.move(at + i, undefined, { quick: true })
     await hand.up({ quick: true })
-    await last(2, { dy: 91, v: 0.0625, gap: 8, moves: 6, out: 'back' })
+    await last(2, { dy: 95, v: 0.0625, gap: 8, moves: 10, out: 'back' })
     await settle(p, '.sheet-layer.phone')
     expect(await sheet.count()).toBe(1)
 

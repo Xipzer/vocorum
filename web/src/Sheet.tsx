@@ -16,6 +16,7 @@ import { sheetOpens } from './keyboard.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
 import { handling, listen, mark, released, type ReleaseOutcome } from './perf.ts'
+import { fingerSpeed } from './finger-speed.ts'
 import { dragging, drawerPull, longPress, SLOP } from './gesture.ts'
 import { popSheetMotion, settleAtOnce } from './motion.ts'
 import { store } from './store.ts'
@@ -134,11 +135,10 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // A finger come down on the dim, until it lifts.
   const outside = useRef<AbortController | null>(null)
   useEffect(() => () => outside.current?.abort(), [])
-  // A finger on the sheet: where it came down (`from`), where the sheet's drag starts from (`y`: a
-  // press on a control is the sheet's from the slop on), how far the sheet follows it, and its
-  // speed over the last move (`v`, px/ms, from the events' own times). `control`: it came down on
-  // a control.
-  const drag = useRef<{ x: number; from: number; y: number; dy: number; control?: boolean; moved?: boolean; last: { y: number; t: number }; v: number; moves: number } | null>(null)
+  // A pen or a mouse on the sheet: where the sheet's drag starts from (`y`: a
+  // press on a control is the sheet's from the slop on), how far the sheet follows it, when it last
+  // moved (`t`) and its speed. `control`: it came down on a control.
+  const drag = useRef<{ x: number; y: number; dy: number; control?: boolean; moved?: boolean; t: number; speed: ReturnType<typeof fingerSpeed>; moves: number } | null>(null)
   // Where a finger has the sheet (null: let go) is written straight to it, not through a render:
   // what is inside, an emoji grid at its largest, would be rendered again at each move. A sheet
   // with a half height also says how far (--sheet-dy), for what it keeps at the foot of the screen.
@@ -152,11 +152,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     unDrag.current = null
     const el = panel.current
     if (!d || !el) return
-    // How fast it was thrown: the last move's speed, if the finger was still moving as it lifted.
-    const speed = t - d.last.t < 100 ? d.v : 0
-    const out = settle(d, speed)
+    const out = settle(d, d.speed.at(t))
     // For his own record, once the sheet was the finger's: what it did, and on what (perf.ts released).
-    if (out && d.moved) released({ dy: d.dy, v: d.v, gap: t - d.last.t, moves: d.moves, out })
+    if (out && d.moved) released({ dy: d.dy, v: d.speed.at(d.t), gap: t - d.t, moves: d.moves, out })
   }
   // What it did is told back, for the record of the release.
   const settle = (d: { dy: number }, speed: number): ReleaseOutcome | undefined => {
@@ -638,7 +636,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           if (!at.closest('.grab, .sheet-head') && scrolled(at, e.currentTarget)) return
           // A second finger ends the drag of the first, as its lift would, and starts none.
           if (drag.current) return letGo(e.timeStamp)
-          drag.current = { x: e.clientX, from: e.clientY, y: e.clientY, dy: 0, control: Boolean(control), last: { y: e.clientY, t: e.timeStamp }, v: 0, moves: 0 }
+          const speed = fingerSpeed()
+          speed.start(e.clientY, e.timeStamp)
+          drag.current = { x: e.clientX, y: e.clientY, dy: 0, control: Boolean(control), t: e.timeStamp, speed, moves: 0 }
           // Ended by anything other than its lift, it settles as the lift would (gesture.ts).
           unDrag.current = dragging((at) => letGo(at.timeStamp))
           if (!control) e.currentTarget.setPointerCapture(e.pointerId)
@@ -647,8 +647,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           const d = drag.current
           if (!d) return
           d.moves++
-          if (e.timeStamp > d.last.t) d.v = (e.clientY - d.last.y) / (e.timeStamp - d.last.t)
-          d.last = { y: e.clientY, t: e.timeStamp }
+          d.speed.add(e.clientY, e.timeStamp)
+          d.t = e.timeStamp
           // A finger on a control has to mean it: past the slop, and more up or down than across
           // (across, it is a swipe of what is under it, a row of reactions say). It then takes the
           // sheet from where it is, with no jump, and the lift that ends the drag presses nothing.

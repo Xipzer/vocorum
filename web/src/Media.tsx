@@ -22,6 +22,8 @@ import { originalProblem } from './media-export.tsx'
 import { isPhone, useMediaQuery } from './viewport.ts'
 import { installPinch } from './pinch.ts'
 import { fromHub, PreviewInfo } from './preview-info.tsx'
+import { fingerSpeed } from './finger-speed.ts'
+import { completesSwipe } from './gesture.ts'
 import { listen } from './perf.ts'
 import { onReconnect, useFailed } from './hub-away.ts'
 import { previewSize } from '../../src/preview-widths.ts'
@@ -263,10 +265,10 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       page = 0
     }
     let still = false
-    // The speed of the last move, on the touch events' own time (timeStamp), which only runs forward
-    // at its own pace. Read from the wall clock, a clock set forward as the finger lifted (a network
-    // time correction) made a still finger of a fling.
-    let fling = { y: 0, t: 0, v: 0 }
+    // On the touch events' own time (timeStamp), which only runs forward at its own pace. Read from
+    // the wall clock, a clock set forward as the finger lifted (a network time correction) made a
+    // still finger of a fling.
+    const across = fingerSpeed(), along = fingerSpeed()
     const show = (y: number) => {
       const el = stage.current
       if (!el) return
@@ -291,7 +293,8 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
         return void (start = null)
       }
       start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY }
-      fling = { y: start.y, t: e.timeStamp, v: 0 }
+      across.start(start.x, e.timeStamp)
+      along.start(start.y, e.timeStamp)
       dy = 0
       dx = 0
       sideways = false
@@ -300,8 +303,8 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       if (!start) return
       const x = e.touches[0]!.clientX - start.x
       const y = e.touches[0]!.clientY - start.y
-      const now = e.timeStamp
-      if (now > fling.t) fling = { y: e.touches[0]!.clientY, t: now, v: (e.touches[0]!.clientY - fling.y) / (now - fling.t) }
+      across.add(e.touches[0]!.clientX, e.timeStamp)
+      along.add(e.touches[0]!.clientY, e.timeStamp)
       // A diagonal page turn can start with a few vertical pixels. Let the
       // dominant direction win until a deliberate pull is established.
       if (!sideways && Math.abs(dy) < 40 && Math.abs(x) > 12 && Math.abs(x) > Math.abs(y)) {
@@ -350,7 +353,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       if (start && sideways) {
         start = null
         sideways = false
-        const advance = Math.abs(dx) > Math.min(80, window.innerWidth * 0.2)
+        const advance = completesSwipe(false, across.at(e.timeStamp) * Math.sign(dx), Math.abs(dx) > Math.min(80, window.innerWidth * 0.2))
         const by = dx < 0 ? 1 : -1
         const finish = () => {
           reset()
@@ -368,7 +371,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       }
       if (!start || !dy) return void (start = null)
       start = null
-      const speed = e.timeStamp - fling.t < 100 ? fling.v : 0
+      const speed = along.at(e.timeStamp)
       const done = Math.abs(dy) > window.innerHeight * 0.25 || (Math.abs(speed) > 0.5 && Math.sign(speed) === Math.sign(dy))
       delete box.dataset['drag']
       if (!done) return reset()

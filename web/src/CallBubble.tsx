@@ -14,6 +14,7 @@ import { leave, setDeaf, setMute, useVoice } from './voice.ts'
 import { FOOT, keyboardLift, keyboardOverlay } from './keyboard.ts'
 import { listen } from './perf.ts'
 import { ringed } from './last-input.ts'
+import { fingerSpeed } from './finger-speed.ts'
 
 const SIZE = 64
 const EDGE = 12 // from the sides, the status bar and the home bar
@@ -90,7 +91,7 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
   const [poke, setPoke] = useState(0)
   // Motion lives in refs, the element's style and its animations: no render per frame.
   const m = useRef({ x: 0, y: 0, vx: 0, vy: 0, gx: 0, gy: 0, spot: remembered(), placed: false })
-  const drag = useRef<{ id: number; dx: number; dy: number; x0: number; y0: number; moved: boolean; trail: { t: number; x: number; y: number }[] } | null>(null)
+  const drag = useRef<{ id: number; dx: number; dy: number; x0: number; y0: number; moved: boolean; across: ReturnType<typeof fingerSpeed>; along: ReturnType<typeof fingerSpeed> } | null>(null)
   const dragged = useRef(false)
   const opened = useRef(open)
   opened.current = open
@@ -189,11 +190,16 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
       // Caught mid-flight: it stays where it is, under the finger.
       stop()
       s.vx = s.vy = 0
-      drag.current = { id: e.pointerId, dx: e.clientX - s.x, dy: e.clientY - s.y, x0: e.clientX, y0: e.clientY, moved: false, trail: [{ t: e.timeStamp, x: e.clientX, y: e.clientY }] }
+      const across = fingerSpeed(), along = fingerSpeed()
+      across.start(e.clientX, e.timeStamp)
+      along.start(e.clientY, e.timeStamp)
+      drag.current = { id: e.pointerId, dx: e.clientX - s.x, dy: e.clientY - s.y, x0: e.clientX, y0: e.clientY, moved: false, across, along }
     }
     const move = (e: PointerEvent) => {
       const d = drag.current
       if (!d || e.pointerId !== d.id) return
+      d.across.add(e.clientX, e.timeStamp)
+      d.along.add(e.clientY, e.timeStamp)
       if (!d.moved) {
         if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < SLOP) return
         d.moved = true
@@ -203,8 +209,6 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
       s.x = clamp(e.clientX - d.dx, 0, window.innerWidth - SIZE)
       s.y = clamp(e.clientY - d.dy, 0, window.innerHeight - SIZE)
       place()
-      d.trail.push({ t: e.timeStamp, x: e.clientX, y: e.clientY })
-      while (d.trail.length > 2 && e.timeStamp - d.trail[0]!.t > 100) d.trail.shift()
     }
     const up = (e: PointerEvent) => {
       const d = drag.current
@@ -214,12 +218,8 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
       // A drag the browser took back is followed by no click: the next tap is a tap.
       dragged.current = e.type !== 'pointercancel'
       delete el.dataset['dragging']
-      const a = d.trail[0]!
-      const b = d.trail[d.trail.length - 1]!
-      const dt = (b.t - a.t) / 1000
-      // A finger held still before letting go throws nothing.
-      const fresh = e.timeStamp - b.t < 100 && dt > 0
-      release(fresh ? (b.x - a.x) / dt : 0, fresh ? (b.y - a.y) / dt : 0)
+      // In px per second, as the spring it is let go into.
+      release(d.across.at(e.timeStamp) * 1000, d.along.at(e.timeStamp) * 1000)
     }
     face.addEventListener('pointerdown', down)
     const offMove = listen(face, 'pointermove', move)

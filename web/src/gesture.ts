@@ -14,6 +14,7 @@
 // usual caller, and also marks what it is on (data-press) so that text there is not selectable
 // on a touch screen (12-status-dots.css): where a long press means something, it is not a selection.
 
+import { fingerSpeed } from './finger-speed.ts'
 import { listen } from './perf.ts'
 
 export type Gesture = 'move' | 'press' | 'layer' | 'select'
@@ -239,9 +240,9 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
   /** A resize handle starts measuring at the first deliberate move. */
   resizeHandle?: boolean
   move: (dy: number, event: TouchEvent, first: boolean) => void
-  /** `last`, for a drag that took the drawer: the last move's speed as measured (`velocity` is it
-   *  only when the lift came soon enough after), the ms from that move to the end of the touch, and
-   *  the moves of the finger that were seen. For the record only (perf.ts released). */
+  /** `last`, for a drag that took the drawer: the speed at the last move (`velocity` is it only
+   *  when the lift came soon enough after), the ms from that move to the end of the touch, and the
+   *  moves of the finger that were seen. For the record only (perf.ts released). */
   end: (dy: number, velocity: number, cancelled: boolean, last?: { v: number; gap: number; moves: number }) => void
 } | null) {
   let stop: (() => void) | undefined
@@ -270,7 +271,10 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
       pull.returning?.cancel()
       pull.move(caught, e, false)
     }
-    let y = first.clientY, t = e.timeStamp, dy = caught, v = 0, vertical = false, owned = false, moves = 0
+    let y = first.clientY, t = e.timeStamp, dy = caught, travel = 0, vertical = false, owned = false, moves = 0
+    // How fast it draws the drawer: a stroke spent on a list in it is no throw.
+    const speed = fingerSpeed()
+    speed.start(0, t)
     const rise = Math.max(-caught, lists.length && lists[0]!.el !== host ? 0 : pull.rise ?? 0)
     // A resized viewport invalidates the captured edge and list ranges. The
     // original node may still receive a late lift after its replacement.
@@ -287,7 +291,7 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
         return
       }
       for (const { el, overflow } of lists) el.style.overflowY = overflow
-      pull.end(dy, velocity, cancelled, { v, gap, moves })
+      pull.end(dy, velocity, cancelled, { v: speed.at(t), gap, moves })
     }
     const free = followTouch(e, {
       move(m) {
@@ -303,7 +307,7 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
         }
         // Native scrolling and momentum until the top. Count displacement from the starting
         // offset, since scrollTop may already include the current event on the compositor.
-        const step = point.clientY - y, elapsed = m.timeStamp - t
+        const step = point.clientY - y
         y = point.clientY
         t = m.timeStamp
         const anchor = pull.resizeHandle && !owned && !caught
@@ -331,11 +335,12 @@ export function drawerPull(host: HTMLElement, begin: (target: Element) => {
         }
         const prior = dy
         dy = Math.max(-rise, next)
-        v = elapsed > 0 ? (anchor ? step : dy - prior) / elapsed : 0
+        travel += anchor ? step : dy - prior
+        speed.add(travel, t)
         pull.move(dy, m, taking)
       },
       end(at) {
-        finish(resized() || !('type' in at && at.type === 'touchend'), at.timeStamp - t < 100 ? v : 0, at.timeStamp - t)
+        finish(resized() || !('type' in at && at.type === 'touchend'), speed.at(at.timeStamp), at.timeStamp - t)
       },
     })
     stop = () => { free(); finish(true, 0) }

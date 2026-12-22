@@ -127,3 +127,33 @@ export async function holdUntil(hand: Finger, at: Point, opened: Locator, { lift
   await opened.first().waitFor()
   if (lift) await hand.up()
 }
+
+/** His median flick on the phone, as [how far, when] of each move: 101 px in 79 ms (the feel log),
+ *  a move each frame of a 120 Hz screen, and the finger rolling off the glass at its end: a last
+ *  move that goes nowhere. The lift comes 5 ms after it. */
+export const FLICK: ReadonlyArray<readonly [number, number]> = [[10, 8], [20, 16], [30, 24], [40, 32], [51, 40], [61, 48], [71, 55], [81, 63], [91, 71], [101, 79], [101, 87]]
+
+/** One finger's whole stroke from `from`, its events carrying the times given and not the machine's,
+ *  the same in Chromium and WebKit (dispatched in the page: WebKit takes no raw touches). `way`: the
+ *  direction the distances go. */
+export const stroke = (p: Page, from: { x: number; y: number }, way: 'up' | 'down' | 'left' | 'right', moves: ReadonlyArray<readonly [number, number]>) =>
+  p.evaluate(({ from, way, moves }) => {
+    // Loosely typed: this file is checked without the DOM's types too.
+    const w = globalThis as any, doc = w.document
+    const target = doc.elementFromPoint(from.x, from.y)
+    const old = (() => { try { new w.Touch({ identifier: 1, target, clientX: 0, clientY: 0 }); return false } catch { return true } })()
+    const touch = (x: number, y: number) => old ? doc.createTouch(w, target, 1, x, y, x, y) : new w.Touch({ identifier: 1, target, clientX: x, clientY: y })
+    const list = (t: unknown[]) => old ? doc.createTouchList(...t) : t
+    const start = w.performance.now()
+    const send = (type: string, x: number, y: number, t: number) => {
+      const one = touch(x, y), down = type === 'touchend' ? [] : [one]
+      const pointer = new w.PointerEvent(type === 'touchstart' ? 'pointerdown' : type === 'touchend' ? 'pointerup' : 'pointermove', { bubbles: true, cancelable: true, composed: true, pointerId: 53, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y })
+      const e = new w.TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: list(down), targetTouches: list(down), changedTouches: list([one]) })
+      for (const event of [pointer, e]) { Object.defineProperty(event, 'timeStamp', { value: start + t }); target.dispatchEvent(event) }
+    }
+    const at = (d: number): [number, number] => [from.x + (way === 'left' ? -d : way === 'right' ? d : 0), from.y + (way === 'up' ? -d : way === 'down' ? d : 0)]
+    send('touchstart', from.x, from.y, 0)
+    for (const [d, t] of moves) send('touchmove', ...at(d), t)
+    const [d, t] = moves.at(-1)!
+    send('touchend', ...at(d), t + 5)
+  }, { from, way, moves })
