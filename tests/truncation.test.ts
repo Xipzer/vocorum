@@ -178,6 +178,7 @@ const CONTENT_WIDE: Record<string, string> = {
   'styles/02-rail-sidebar.css: .sidebar [data-older-only] > .tree .channel.older': 'a count and the word older in the automatic track; the adjacent channel name gives way',
   'styles/39-threads-popout-relay.css: .threads-popout': 'capped by --threads-popout-max; its names give way (.threads-popout-name)',
   'styles/41-tables-block-rhythm.css: .md-table-card.boxed': 'a table\'s card, as wide as the table; the wrapper inside scrolls',
+  'styles/53-offline-skeleton-gaps.css: .offline-notice': 'the app\'s own words on the connection, capped at the window less 24px; its words give way (.error-note-text)',
   'styles/53-offline-skeleton-gaps.css: .copy-notice': 'clipboard status only, capped at the window less 24px and wraps',
   'styles/63-preview-info.css: .preview-info-pop': 'capped at min(320px, 80vw) and wraps',
   'media.css: .text-file': 'capped at 100% and clipped; its name gives way (.text-file-name)',

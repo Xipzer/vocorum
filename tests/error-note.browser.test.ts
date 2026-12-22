@@ -80,6 +80,7 @@ test.skipIf(!behaviour)('the hub out of reach: one line in the shared error, and
     await note.waitFor({ timeout: 15_000 })
     expect(await drawn(note)).toEqual({ shared: true, tinted: true, outlined: true, barred: true, oneLine: true, buttons: ['Retry'] })
     expect(await note.locator('.error-note-text').innerText()).toBe('Couldn’t connect to the hub.')
+    expect(await note.locator('.error-note-text').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     // Retry tries now, not when the doubling wait is due: refused from 0 to 9 s, the socket's next try of
     // its own is about 15 s in (0.5, 1, 2, 4 and 8 s apart).
     await p.waitForTimeout(Math.max(0, 9_000 - (Date.now() - cut)))
