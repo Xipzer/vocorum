@@ -88,7 +88,7 @@ test.skipIf(!behaviour)("an iPad: a message is the same under the trackpad, and 
     const sheet = ipad.p.locator('.sheet-layer.phone.tablet .sheet')
     await sheet.getByRole('menuitem', { name: 'Reply' }).waitFor()
     // A computer keeps all of it.
-    await computer.row.locator('.reaction').hover()
+    await computer.row.locator('.reaction').first().hover()
     await computer.row.locator('.message-actions').waitFor()
     await expect.poll(() => drawn(computer.row)).not.toEqual(computer.rest)
   } finally { await ipad.p.context().close(); await computer.p.context().close() }
