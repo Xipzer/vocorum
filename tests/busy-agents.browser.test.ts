@@ -674,9 +674,9 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
               wide: document.documentElement.scrollWidth <= innerWidth,
             }
           })
-          // A pair: the box and the user panel beside it end level, at Discord's heights (58, 56).
+          // A pair: the box and the user panel beside it end level and equally tall (58).
           expect([at.footer[0]! + at.footer[1]!, at.footer[1]], name).toEqual([at.panel[0]! + at.panel[1]!, 58])
-          expect(at.panel[1], name).toBe(56)
+          expect(at.panel[1], name).toBe(58)
           expect(at.room, name).toBe(24)
           seen.push({ chat: at.chat, top: at.footer[0]!, height: at.footer[1]! })
           // The line lies over the chat's kept room: above the box, no taller than the room, and ending
