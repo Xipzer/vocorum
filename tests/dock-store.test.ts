@@ -1,0 +1,176 @@
+// The hub's dock mailbox (src/dock.ts) on its own, against a temporary dock.db.
+
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { DOCK_LIMITS, DockError, DockStore, type DockLimits, type Envelope } from '../src/dock.ts'
+
+const dirs: string[] = []
+const stores: DockStore[] = []
+
+async function fresh(now = { t: 1_000_000 }, limits: Partial<DockLimits> = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-dock-'))
+  dirs.push(dir)
+  const store = await DockStore.open(path.join(dir, 'dock.db'), () => now.t, limits)
+  stores.push(store)
+  await store.createDock({ id: 'd1', peerAddress: 'peer.example:1', peerDockKey: 'k', peerCa: 'ca', role: 'sequencer' })
+  return { store, dir, now }
+}
+
+afterEach(() => {
+  for (const s of stores.splice(0)) s.close()
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true })
+})
+
+const nonce = () => crypto.randomBytes(16).toString('base64url')
+const body = (size = 256) => crypto.randomBytes(size).toString('base64')
+const mail = (over: Partial<Envelope> = {}): Envelope => ({ v: 1, dock: 'd1', kind: 'app', epoch: 3, to: 'group', nonce: nonce(), alert: true, body: body(), ...over })
+const status = async (p: Promise<unknown>) => p.then(() => 0, (e: unknown) => (e instanceof DockError ? e.status : -1))
+
+describe('dock mailbox', () => {
+  it('stores one copy per device and nonce, and a second try of the same nonce stores nothing', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    await store.addDevice('d1', 'desktop')
+    const m = mail()
+    expect(await store.deliver('d1', m)).toEqual({ stored: 2 })
+    expect(await store.deliver('d1', m)).toEqual({ stored: 0 })
+    const { items } = await store.mail('d1', 'laptop')
+    await store.ack('d1', 'laptop', { run: store.run, seq: items[0]!.seq })
+    expect(await store.deliver('d1', m)).toEqual({ stored: 0 })
+    expect((await store.mail('d1', 'laptop')).items).toEqual([])
+  })
+
+  it('addresses devices by route only, and the peer never needs a device id', async () => {
+    const { store } = await fresh()
+    const route = await store.addDevice('d1', 'laptop')
+    await store.addDevice('d1', 'desktop')
+    expect(route).not.toContain('laptop')
+    expect(await store.deliver('d1', mail({ to: [route] }))).toEqual({ stored: 1 })
+    expect((await store.mail('d1', 'desktop')).items).toEqual([])
+  })
+
+  it('refuses a body that is not padded, too large, or an unknown kind', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    expect(await status(store.deliver('d1', mail({ body: body(300) })))).toBe(400)
+    expect(await status(store.deliver('d1', mail({ body: body(100) })))).toBe(400)
+    expect(await status(store.deliver('d1', mail({ body: body(DOCK_LIMITS.body * 2) })))).toBe(413)
+    expect(await status(store.deliver('d1', mail({ kind: 'note' })))).toBe(400)
+    expect(await status(store.deliver('d1', mail({ dock: 'd2' })))).toBe(400)
+  })
+
+  it('answers 507 when the mailbox is full', async () => {
+    // Small limits, the same checks: by bytes, then by count.
+    const { store } = await fresh(undefined, { waitingBytes: 4 * 1024 })
+    await store.addDevice('d1', 'laptop')
+    for (let i = 0; i < 4; i++) await store.deliver('d1', mail({ body: body(1024) }))
+    expect(await status(store.deliver('d1', mail({ body: body(1024) })))).toBe(507)
+    const counted = (await fresh(undefined, { waitingItems: 3 })).store
+    await counted.addDevice('d1', 'laptop')
+    for (let i = 0; i < 3; i++) await counted.deliver('d1', mail())
+    expect(await status(counted.deliver('d1', mail()))).toBe(507)
+  })
+
+  it('a cursor from another run reads from the start', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    await store.deliver('d1', mail())
+    await store.deliver('d1', mail())
+    const first = await store.mail('d1', 'laptop')
+    const last = first.items.at(-1)!.seq
+    expect((await store.mail('d1', 'laptop', { run: first.run, after: last })).items).toEqual([])
+    const oldRun = first.run
+    await store.newRun()
+    expect((await store.mail('d1', 'laptop', { run: oldRun, after: last })).items).toHaveLength(2)
+    expect(await status(store.ack('d1', 'laptop', { run: oldRun, seq: last }))).toBe(409)
+  })
+
+  it('alerts only for app mail marked to alert, and not once it was read or taken', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    await store.deliver('d1', mail({ kind: 'receipt', alert: true }))
+    await store.deliver('d1', mail({ kind: 'commit', alert: true }))
+    expect(await store.owesAlert('d1', 'laptop')).toBe(false)
+    await store.deliver('d1', mail())
+    expect(await store.owesAlert('d1', 'laptop')).toBe(true)
+    const { run, items } = await store.mail('d1', 'laptop')
+    await store.ack('d1', 'laptop', { run, seq: items.at(-1)!.seq, read: true })
+    expect(await store.owesAlert('d1', 'laptop')).toBe(false)
+  })
+
+  it('takes the first commit of an epoch, answers the same hash again, and names the taken one to others', async () => {
+    const { store } = await fresh()
+    const h = (s: string) => crypto.createHash('sha256').update(s).digest('base64url')
+    expect(await store.takeCommit('d1', 4, h('a'))).toEqual({ accepted: true, hash: h('a') })
+    expect(await store.takeCommit('d1', 4, h('a'))).toEqual({ accepted: true, hash: h('a') })
+    expect(await store.takeCommit('d1', 4, h('b'))).toEqual({ accepted: false, hash: h('a') })
+    expect(await status(store.takeCommit('d1', 6, h('c')))).toBe(409)
+    expect(await store.takeCommit('d1', 5, h('c'))).toEqual({ accepted: true, hash: h('c') })
+  })
+
+  it('only the ordering hub orders commits', async () => {
+    const { store } = await fresh()
+    await store.createDock({ id: 'd2', peerAddress: 'p', peerDockKey: 'k', peerCa: 'ca', role: 'follower' })
+    expect(await status(store.takeCommit('d2', 1, 'x'.repeat(43)))).toBe(409)
+  })
+
+  it('undock drops mail, routes, epochs and the outbox at once, keeps a closed row, and refuses anything later', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    await store.deliver('d1', mail())
+    await store.queueForPeer('d1', mail())
+    await store.takeCommit('d1', 1, 'x'.repeat(43))
+    await store.undock('d1')
+    for (const table of ['dock_mail', 'dock_devices', 'dock_outbox', 'dock_epochs']) expect((await store.db.execute(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0]!['n']).toBe(0)
+    expect((await store.backupRows())[0]).toMatchObject({ id: 'd1', state: 'undocked', peer_address: null, peer_ca: null })
+    expect(await status(store.deliver('d1', mail()))).toBe(410)
+    expect(await status(store.addDevice('d1', 'laptop'))).toBe(410)
+  })
+
+  it('a device signed out at the hub loses its rows and mail, also through the sweep', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    await store.addDevice('d1', 'desktop')
+    await store.deliver('d1', mail())
+    await store.sweepDevices(new Set(['desktop']))
+    expect((await store.db.execute("SELECT COUNT(*) AS n FROM dock_mail WHERE device = 'laptop'")).rows[0]!['n']).toBe(0)
+    expect((await store.db.execute("SELECT COUNT(*) AS n FROM dock_devices WHERE device = 'laptop'")).rows[0]!['n']).toBe(0)
+    expect((await store.mail('d1', 'desktop')).items).toHaveLength(1)
+  })
+
+  it('the outbox backs off up to 15 minutes and keeps trying', async () => {
+    const { store, now } = await fresh()
+    const m = mail()
+    await store.queueForPeer('d1', m)
+    for (let i = 0; i < 30; i++) {
+      const [due] = await store.dueForPeer()
+      expect(due?.nonce).toBe(m.nonce)
+      await store.peerFailed(m.nonce)
+      now.t += 15 * 60_000
+    }
+    await store.sentToPeer(m.nonce)
+    expect(await store.dueForPeer()).toEqual([])
+  })
+
+  it('forgets taken nonces and untaken mail after 30 days', async () => {
+    const { store, now } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    await store.deliver('d1', mail())
+    now.t += DOCK_LIMITS.holdMs + 1
+    await store.sweep()
+    expect((await store.db.execute('SELECT COUNT(*) AS n FROM dock_mail')).rows[0]!['n']).toBe(0)
+  })
+
+  it('keeps a body only until it is taken, and backups see no mail', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    await store.deliver('d1', mail())
+    const { run, items } = await store.mail('d1', 'laptop')
+    await store.ack('d1', 'laptop', { run, seq: items[0]!.seq })
+    expect((await store.db.execute('SELECT body FROM dock_mail')).rows[0]!['body']).toBeNull()
+    expect(Object.keys((await store.backupRows())[0]!).sort()).toEqual(['id', 'peer_address', 'peer_ca', 'role', 'state'])
+  })
+})
