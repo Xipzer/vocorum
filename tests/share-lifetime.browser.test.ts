@@ -163,6 +163,13 @@ for (const theme of ['vocorum', 'dark']) {
       await x.choose('website')
       await x.send()
       await x.dialog.locator('.share-error').waitFor()
+      // Said as every other error: our words, the raw reason only as its title, Retry where it can work.
+      const error = x.dialog.locator('.share-error.error-note')
+      expect.soft(await error.locator('.error-note-text').innerText()).toBe('Message not sent.')
+      expect.soft(await error.getAttribute('title')).toBe('Synthetic response')
+      expect.soft(await error.getByRole('button', { name: 'Retry' }).count()).toBe(1)
+      expect.soft(Math.min(...await x.dialog.locator('.share-list [role=option]').evaluateAll(rows => rows.map(r => r.getBoundingClientRect().height)))).toBeGreaterThanOrEqual(44)
+      if (process.env['FOLD_OUT']) await p.screenshot({ path: `${process.env['FOLD_OUT']}/share-error-${theme}.png` })
       const saved = (await meta(p)).attempt
       expect(saved.indices).toEqual([0, 2])
       expect(await x.rows.getByRole('button', { name: /^Actions for/ }).count()).toBe(0)
@@ -183,6 +190,7 @@ for (const theme of ['vocorum', 'dark']) {
       expect(await x.rows.count()).toBe(2)
       await x.send()
       await x.dialog.locator('.share-error').waitFor()
+      expect.soft(await x.dialog.locator('.share-error').getByRole('button', { name: 'Retry' }).count(), 'refused for good').toBe(0)
       expect(x.posts[0]).toMatchObject({ target: f.demo.website.id, content: 'first', bytes: ['red', 'blue'], nonce: saved.nonce, enforce: true })
       expect(x.posts[1]).toEqual(x.posts[0])
       await (await x.remove(0)).tap()

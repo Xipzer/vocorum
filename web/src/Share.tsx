@@ -11,6 +11,7 @@ import { focusHome, liveRows } from './live-rows.ts'
 import { useDesktop } from './viewport.ts'
 import { Icon } from './icons.tsx'
 import { store } from './store.ts'
+import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { exclusive, nonceNow, once, sender, stands } from './outbox.ts'
 
 const SHARE_CACHE = 'vocorum-share'
@@ -61,6 +62,9 @@ export const discardShare = (shared?: Shared) => exclusive(SHARE_CACHE, async ()
   if (info?.id === shared.id && info.owner === shared.owner) await caches.delete(SHARE_CACHE)
 })
 
+// The share is no longer this dialog's to send, in words for him.
+class Taken extends Error {}
+
 export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSent: (channelId: string) => void; onClose: () => void }) {
   const desktop = useDesktop()
   const [query, setQuery] = useState('')
@@ -72,7 +76,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
   const [busy, setBusy] = useState(false)
   const [attempt, setAttempt] = useState(shared.attempt)
   const frozen = busy || (!!attempt && !attempt.refused)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ text: string; detail?: string; retry?: boolean } | null>(null)
   const uploaded = useRef(new Map<File, string>())
   const editor = useRef<HTMLDivElement>(null)
 
@@ -92,8 +96,8 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
         if (await caches.has(SHARE_CACHE)) return metadata(await caches.open(SHARE_CACHE))
       })
       if (!current()) return false
-      if (info?.id !== shared.id || info.owner !== shared.owner) throw new Error('This share has been replaced.')
-      if (info.attempt?.nonce !== item.nonce || info.attempt.refused) throw new Error('This share is open in another window.')
+      if (info?.id !== shared.id || info.owner !== shared.owner) throw new Taken('This share has been replaced.')
+      if (info.attempt?.nonce !== item.nonce || info.attempt.refused) throw new Taken('This share is open in another window.')
       return true
     }
     setBusy(true)
@@ -102,11 +106,11 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
     try {
       // Commit the chosen subset and text before an upload or post can leave.
       saved = await exclusive(SHARE_CACHE, async () => {
-        if (!(await caches.has(SHARE_CACHE))) throw new Error('This share has already been closed.')
+        if (!(await caches.has(SHARE_CACHE))) throw new Taken('This share has already been closed.')
         const cache = await caches.open(SHARE_CACHE)
         const info = await metadata(cache)
-        if (!current() || info?.id !== shared.id || shared.owner !== info.owner) throw new Error('This share has been replaced.')
-        if (info.attempt?.nonce !== attempt?.nonce || info.attempt?.refused !== attempt?.refused) throw new Error('This share is open in another window.')
+        if (!current() || info?.id !== shared.id || shared.owner !== info.owner) throw new Taken('This share has been replaced.')
+        if (info.attempt?.nonce !== attempt?.nonce || info.attempt?.refused !== attempt?.refused) throw new Taken('This share is open in another window.')
         if (attempt && !attempt.refused) return attempt
         const next = { target, text, indices: files.map((file) => shared.indices[shared.files.indexOf(file)]!), nonce: nonceNow() }
         await cache.put('/share/meta', Response.json({ ...info, attempt: next }))
@@ -137,7 +141,9 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
           if (current() && info?.id === shared.id && info.owner === shared.owner && info.attempt?.nonce === refused.nonce) await cache.put('/share/meta', Response.json({ ...info, attempt: refused }))
         }).catch(() => store.fail('Keep this share open. Could not save the changed status.'))
       }
-      setError(e instanceof Error ? e.message : String(e))
+      const detail = e instanceof Error ? e.message : String(e)
+      const reason = reasonFor(detail)
+      setError(e instanceof Taken ? { text: detail } : { text: reason ? `Not sent: ${reason}` : 'Message not sent.', detail, retry: !stands(e) })
       setBusy(false)
     }
   }
@@ -201,7 +207,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
           }
         }} />
       </div>
-      {error && <div className="error share-error">{error}</div>}
+      {error && <ErrorNote className="share-error" detail={error.detail} retry={error.retry ? () => void send() : undefined}>{error.text}</ErrorNote>}
     </Dialog>
   )
 }
