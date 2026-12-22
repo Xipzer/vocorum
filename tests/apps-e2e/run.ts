@@ -141,6 +141,11 @@ try {
       await hub.hub.store.db.execute("DELETE FROM sessions WHERE kind = 'bearer'")
       const answer = await page.eval<string>(`window.__TAURI_INTERNALS__.invoke('check_app_update').then(() => 'checked', (e) => String(e))`)
       if (answer !== 'checked') throw new Error(answer)
+      // The live connection is still the ended session's, which gets no alerts: the hub closes it at its
+      // next look (every half minute), and the app is back with its new session.
+      const old = new Set(hub.hub.events.connections().map((c) => c.session?.token))
+      await hub.hub.events.endExpired()
+      await until('the app on its new session', async () => hub.hub.events.connections().some((c) => c.kind === 'app' && c.session && !old.has(c.session.token)))
     })
     if (win?.occupied) skip('shows a native notification', beside)
     else await check('shows a native notification', async () => {
@@ -186,6 +191,7 @@ try {
         const info = await fetch('/app/info').then((r) => r.json())
         if (!(info.features ?? []).includes('upload-pieces')) return { status: 0, body: 'this app does not say it takes pieces', kept: false }
         const begin = await fetch('/app/upload', { method: 'POST', headers: { 'content-type': 'video/mp4', 'x-filename': encodeURIComponent('app test ${tag}.mp4') } }).then((r) => r.json())
+        if (!begin.id) return { status: 0, body: 'not begun: ' + JSON.stringify(begin), kept: false }
         const piece = new Uint8Array(8 * 1024 * 1024)
         for (let n = 0; n < 5; n++) {
           piece[0] = n + 1
