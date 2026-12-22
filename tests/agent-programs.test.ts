@@ -1,6 +1,7 @@
 // What the hub downloads for a computer without an agent: fixed versions, every file checked, no
 // script of a package run; and the hub's own OpenCode is used only where the computer has none.
 
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -27,6 +28,8 @@ test('fixed versions from npm, each file with its checksum, none that runs a scr
     expect(p.resolved, name).toMatch(/^https:\/\/registry\.npmjs\.org\//)
     expect(p.hasInstallScript, name).toBeUndefined()
   }
+  // Tried for real, the way back too: node scripts/try-agent-programs.mjs --from <the last release>
+  expect(read('tried.json')).toMatchObject({ lock: crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, 'package-lock.json'))).digest('hex'), to: { kimaki: dependencies['kimaki'] } })
   // One OpenCode for each kind of computer: npm takes the one that fits.
   expect(Object.keys(optionalDependencies)).toHaveLength(6)
 })

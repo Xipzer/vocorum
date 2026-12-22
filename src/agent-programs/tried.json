@@ -1,0 +1,12 @@
+{
+  "lock": "3d5a0577da687ee89fe93cfd3c82c49be191c06e8c1d8806d6ff13723f1ce74c",
+  "from": {
+    "kimaki": "1.12.0",
+    "opencode": "2.4.6"
+  },
+  "to": {
+    "kimaki": "1.13.0",
+    "opencode": "2.5.1"
+  },
+  "on": "2026-12-22"
+}
