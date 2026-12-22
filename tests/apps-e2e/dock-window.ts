@@ -22,12 +22,12 @@ const linux = platform === 'linux' ? await import('./linux.ts') : null
 const win = platform === 'windows' ? await import('./windows.ts') : null
 win?.prepareWindows()
 
-type Side = { hub: ThrowawayHub; phone: TestDevice }
+type Side = { hub: ThrowawayHub; phone: TestDevice; mayConfirm(): Promise<void> }
 async function side(): Promise<Side> {
   const hub = await throwawayHub()
   const phone = await pairedDevice(hub.hub, 'Test phone')
-  await markConfirmer(hub.hub.dock!, (await hub.hub.store.listDevices()).find((d) => d.name === 'Test phone')!.id, null)
-  return { hub, phone }
+  const { id } = (await hub.hub.store.listDevices()).find((d) => d.name === 'Test phone')!
+  return { hub, phone, mayConfirm: () => markConfirmer(hub.hub.dock!, id, null) }
 }
 
 // Runs in the page: what a person sees and presses, by its words.
@@ -51,7 +51,7 @@ const kit = `(() => {
   }
 })()`
 
-const windows: Array<{ name: string; confirms: string[]; shot(what: string): Promise<void>; stop(): Promise<void> }> = []
+const windows: Array<{ name: string; confirms: string[]; shot(what: string): Promise<void>; how(): Promise<string>; stop(): Promise<void> }> = []
 async function open(of: Side, name: string) {
   const link = await of.hub.pairLink(name)
   if (win) await win.waitForEnrolment(link, of.hub.hub.privateListener!.files.cert)
@@ -73,6 +73,8 @@ async function open(of: Side, name: string) {
     async menu(item: string) { await x.press('Docked chats menu'); await x.press(item) },
     async write(to: string, text: string) { await x.fill(`Message ${to}`, text); await run.eval('window.__k.enter()') },
     codes: () => run.eval<string[]>(`[...document.querySelectorAll('.dock-code b')].map((b) => b.innerText)`),
+    // For a failure: whether the page draws at all, and what the app says.
+    how: () => run.eval<string>(`Promise.race([Promise.all([window.__TAURI_INTERNALS__.invoke('dock_state').catch(String), new Promise((r) => { const t = setTimeout(() => r('no frame'), 1500); requestAnimationFrame(() => { clearTimeout(t); r('draws') }) })]), new Promise((r) => setTimeout(() => r('the app does not answer'), 5000))]).then((v) => JSON.stringify([v, document.visibilityState, document.hasFocus()]))`),
     digits: () => run.eval<string | null>(`document.querySelector('.dock-digits output')?.textContent ?? null`),
     async shot(what: string) {
       if (shots && run.screenshot) { fs.mkdirSync(shots, { recursive: true }); await sleep(300); fs.writeFileSync(path.join(shots, `${name.replaceAll(' ', '-')}-${++count}-${what}.png`), await run.screenshot({ width: 1200, height: 800 })) }
@@ -107,6 +109,13 @@ try {
   sides.push(await side(), await side())
   const [one, two] = sides as [Side, Side]
   const a = await open(one, 'Home laptop')
+  // No device of his may confirm yet: the window says so.
+  await a.press('Set up')
+  await a.says('None of your other devices may confirm for this one yet.')
+  await a.shot('no-confirmer')
+  for (const s of [one, two]) await s.mayConfirm()
+  step('said when no device may confirm')
+
   // The first request is taken back: it is gone from the phone.
   a.hold = true
   await a.press('Set up')
@@ -204,6 +213,7 @@ try {
   code = 1
   console.log(`FAIL  after ${done}: ${e instanceof Error ? e.message : e}`)
   for (const x of windows) await x.shot('failed').catch(() => {})
+  for (const x of windows) console.log(x.name, await x.how().catch(String))
 } finally {
   for (const x of windows) await x.stop().catch(() => {})
   for (const s of sides) await s.hub.stop().catch(() => {})
