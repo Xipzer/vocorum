@@ -151,3 +151,37 @@ test.skipIf(!behaviour)('a press in the moment the pointer arrives leaves no lab
     expect(await drawn('.machines-button')).toEqual([])
   } finally { await p.context().close() }
 })
+
+// One part tells every cut text in full (recurring fault 14): no list or card has to remember a title.
+test.skipIf(!ready)('text cut short is shown whole under a resting mouse; text that fits, or has its own title, is not', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  const whole = 'A name long enough that a narrow column has to cut it short'
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.evaluate((whole) => {
+      const box = document.createElement('div')
+      box.style.cssText = 'position:fixed;left:500px;top:300px;z-index:9999;width:160px;background:#000;color:#fff'
+      const line = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:8px 0'
+      box.innerHTML = `<div id="cut" style="${line}"><b>${whole}</b></div><div id="fits" style="${line}">Short</div><div id="titled" title="Own" style="${line}">${whole}</div>`
+        + `<div id="clamped" style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden">${whole} ${whole}</div>`
+      document.body.append(box)
+    }, whole)
+    const tip = p.locator('.tip:not(.out)')
+    await p.locator('#cut b').hover({ position: { x: 20, y: 8 } })
+    await tip.waitFor()
+    expect((await tip.innerText()).trim()).toBe(whole)
+    // Moving within it keeps the one tip.
+    await p.locator('#cut').hover({ position: { x: 60, y: 3 } })
+    expect(await tip.count()).toBe(1)
+    for (const id of ['#fits', '#titled']) {
+      await p.locator(id).hover({ position: { x: 20, y: 12 } })
+      await p.waitForTimeout(700)
+      expect(await tip.count(), id).toBe(0)
+    }
+    await p.locator('#clamped').hover({ position: { x: 20, y: 12 } })
+    await tip.waitFor()
+    expect((await tip.innerText()).trim()).toBe(`${whole} ${whole}`)
+    await p.mouse.move(30, 700)
+    await expect.poll(() => tip.count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)

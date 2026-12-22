@@ -1124,7 +1124,7 @@ function Wallpaper() {
         }} />
         <div className="settings-actions">
           {picture && (
-            <button className="button medium danger" onClick={() => void feedback.run(removeWallpaper)}>
+            <button className="button medium soft-danger" onClick={() => void feedback.run(removeWallpaper)}>
               Remove
             </button>
           )}

@@ -22,6 +22,17 @@ const ROW_DELAY = 400
 /** `wide`: a sentence, not a control's label (`data-tip-wide` on what it explains): it may be wider than a label's 190px. */
 type Tip = { text: string; anchor: HTMLElement; beside: boolean; out?: boolean; wide: boolean }
 
+/** The nearest text under the pointer that its column cuts short, unless what it is in says it already. */
+function cutText(target: Element): HTMLElement | null {
+  let el = target
+  for (let up = 0; up < 3 && el instanceof HTMLElement; up++, el = el.parentElement!) {
+    const style = getComputedStyle(el)
+    const cut = style.textOverflow === 'ellipsis' ? el.scrollWidth > el.clientWidth : style.webkitLineClamp !== 'none' && el.scrollHeight > el.clientHeight + 2
+    if (cut) return el.closest('[title], input, textarea') ? null : el
+  }
+  return null
+}
+
 function label(el: HTMLElement): string {
   const title = el.getAttribute('title')
   if (title) {
@@ -100,8 +111,7 @@ export function Tooltips() {
     let current: HTMLElement | null = null
     // A tip on screen or on its way out: with none, a hide (every scroll of anything) does nothing.
     let up = false
-    const show = (el: HTMLElement, now: boolean) => {
-      const text = label(el)
+    const show = (el: HTMLElement, now: boolean, text = label(el)) => {
       // A control with nothing to say (a thread row has its own card) ends the last one's tip.
       if (!text) return hide()
       current = el
@@ -109,7 +119,7 @@ export function Tooltips() {
       const place = () => {
         if (current !== el || !el.isConnected) return
         up = true
-        setTip({ text, anchor: el, beside: el.matches(BESIDE), wide: 'tipWide' in el.dataset })
+        setTip({ text, anchor: el, beside: el.matches(BESIDE), wide: 'tipWide' in el.dataset || !el.matches(SCOPE) })
       }
       // Moving between controls keeps the tooltip up without waiting again.
       if (now || !el.matches('.channel-list *') || performance.now() - lastHidden < 600) place()
@@ -129,9 +139,18 @@ export function Tooltips() {
     const over = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return
       const el = (e.target as HTMLElement).closest<HTMLElement>(SCOPE)
-      if (el === current) return
-      if (el && raises(el)) show(el, false)
-      else if (current && !reached(current)) hide()
+      if (el ? el === current : current?.contains(e.target as Node)) return
+      if (el && raises(el)) return show(el, false)
+      if (current && !reached(current)) hide()
+      // Text cut short says the whole of itself once the pointer rests on it. Nothing is measured before.
+      clearTimeout(timer)
+      if (el || !raises(e.target as Element)) return
+      timer = window.setTimeout(() => {
+        const cut = e.target instanceof Element && !current && cutText(e.target)
+        const text = cut ? cut.innerText.trim() : ''
+        // A whole message under a two line preview is for opening, not for a tip.
+        if (cut && text.length <= 600) show(cut, true, text)
+      }, ROW_DELAY)
     }
     const focus = (e: FocusEvent) => {
       const el = (e.target as HTMLElement).closest?.<HTMLElement>(SCOPE)
