@@ -211,13 +211,12 @@ test.skipIf(!ready)('swipe left on a chat pulls no member list in (Members only 
 
 test.skipIf(!ready)('swipe right still goes back to the list, and neither swipe fights a sideways scroller', async () => {
   const page = await phone()
-  const code = (await box(page, '.codeblock pre'))!
-  const table = (await box(page, '.md-table-wrap'))!
-  for (const r of [code, table]) {
-    const y = r.y + r.height / 2
-    await drag(page, [r.x + r.width - 20, y], [r.x + r.width - 240, y])
-    await drag(page, [r.x + 20, y], [r.x + 240, y])
-  }
+  // Off its start: at it there is nothing to scroll back to, and the swipe is Back's (swipe-owner.browser).
+  const wide = page.locator('.md-table-wrap').first()
+  await wide.evaluate((el) => { el.scrollLeft = 120 })
+  const r = (await wide.boundingBox())!, y = r.y + r.height / 2
+  await drag(page, [r.x + r.width - 20, y], [r.x + r.width - 240, y])
+  await drag(page, [r.x + 20, y], [r.x + 60, y])
   await page.waitForTimeout(300)
   expect(await page.locator(members).count()).toBe(0)
   expect(await page.locator('.sidebar.open').count()).toBe(0)

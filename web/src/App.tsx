@@ -72,7 +72,7 @@ import { navScrollTo, navScrolls, onNavRest } from './nav-scroll.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { navFrame, navTiming } from './nav-motion.ts'
 import { castEdge, holdEdge } from './edge.ts'
-import { followSwipe } from './gesture.ts'
+import { followSwipe, scrollsAcross } from './gesture.ts'
 import { DOCK_SETTLE_MS, PILL_HOLD_MS, PILL_NEAR_PX, PILL_SETTLE_MS, springPill } from './list-pill.ts'
 import { LoadingMark } from './components.tsx'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
@@ -729,14 +729,10 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
     if (!enabled || !isPhone()) return
     const root = document.documentElement
     const parts = () => [document.querySelector<HTMLElement>('.sidebar.open'), document.querySelector<HTMLElement>('.app > .chat')] as const
-    const sideways = (el: Element | null) => {
-      for (; el && el !== document.body; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true
-      return false
-    }
     let letGo: ((settle: boolean) => void) | null = null
     const down = (e: TouchEvent) => {
       const t = e.target instanceof Element ? e.target : null
-      if (e.touches.length !== 1 || !t?.closest('.sidebar.open') || t.closest('input, textarea, .sheet-layer, .overlay, [data-swipe="off"]') || sideways(t) || !parts()[1]) return
+      if (e.touches.length !== 1 || !t?.closest('.sidebar.open') || t.closest('input, textarea, .sheet-layer, .overlay, [data-swipe="off"]') || scrollsAcross(t, -1) || !parts()[1]) return
       const width = window.innerWidth
       const still = motion() === 'auto'
       letGo = followSwipe(e, {
@@ -790,13 +786,9 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
     const root = document.documentElement
     const nav = () => document.querySelector<HTMLElement>('.sidebar')
     const page = () => document.querySelector<HTMLElement>('main > .chat, .app > .chat, section.chat')
-    // Anything that scrolls sideways keeps the gesture: code blocks, tables, rails (not the
-    // sideways scroller of the list and the chat, nav-scroll.ts).
-    const scrolls = (el: Element | null) => {
-      for (; el && el !== document.body && !el.matches('.app'); el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true
-      return false
-    }
-    const skip = (el: EventTarget | null) => !(el instanceof Element) || Boolean(el.closest('.codeblock, pre, .sheet-layer, .overlay, .settings-layer, .lightbox, input, textarea, video, audio, .composer, [data-swipe="off"]')) || scrolls(el)
+    // What still scrolls back under the finger keeps it: wide code, a table, a rail (not the sideways
+    // scroller of the list and the chat, nav-scroll.ts).
+    const skip = (el: EventTarget | null) => !(el instanceof Element) || Boolean(el.closest('.sheet-layer, .overlay, .settings-layer, .lightbox, input, textarea, video, audio, .composer, [data-swipe="off"]')) || scrollsAcross(el, 1, el.closest('.app'))
     let letGo: ((settle: boolean) => void) | null = null
     const down = (e: TouchEvent) => {
       if (e.touches.length !== 1 || skip(e.target)) return

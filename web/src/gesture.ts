@@ -260,6 +260,17 @@ type Swipe = {
   end: (along: number, velocity: number, goes: boolean, lifted: boolean) => void
 }
 
+/** Whether something from `el` up to `stop` scrolls sideways under a finger going `way`, and so has the swipe. By what
+ *  it can do, not by what it is: code that wraps scrolls nowhere, and wide code or a table at its end has nowhere to
+ *  go on to. There the swipe is the page's, as it goes on from one scroller to the next on iOS. */
+export function scrollsAcross(el: Element | null, way: 1 | -1, stop: Element | null = null) {
+  for (; el && el !== stop && el !== document.body; el = el.parentElement) {
+    const room = el.scrollWidth - el.clientWidth
+    if (room > 1 && (way > 0 ? el.scrollLeft > 1 : el.scrollLeft < room - 1) && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true
+  }
+  return false
+}
+
 /** How much more across than up or down a move is before it is a swipe. */
 const ACROSS = 1.5
 

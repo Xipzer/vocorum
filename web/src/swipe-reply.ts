@@ -6,10 +6,10 @@
 //
 // It is the touch's only when it is plainly sideways and leftward. Up and down stay the list's
 // scroll; a press held still stays the hold's (the message menu); a selection, a field, a player,
-// anything that scrolls sideways (code, a table) or keeps its own gestures ([data-swipe=off]) keeps
-// the touch; rightward is Back's (the left edge, App.tsx), never this one's.
+// anything that still scrolls that way (wide code, a table) or keeps its own gestures ([data-swipe=off])
+// keeps the touch; rightward is Back's (the left edge, App.tsx), never this one's.
 
-import { followSwipe } from './gesture.ts'
+import { followSwipe, scrollsAcross } from './gesture.ts'
 import { solidPath } from './icons.tsx'
 import { listen } from './perf.ts'
 
@@ -18,12 +18,8 @@ export const REPLY_AT = 64
 /** How far it can go: past the catch point it gives like rubber up to this. */
 const REPLY_MAX = 96
 
-const SKIP = 'input, textarea, select, [contenteditable=true], video, audio, pre, .codeblock, table, .sheet-layer, .lightbox, .overlay, [data-swipe="off"], [data-drag-handle]'
+const SKIP = 'input, textarea, select, [contenteditable=true], video, audio, .sheet-layer, .lightbox, .overlay, [data-swipe="off"], [data-drag-handle]'
 
-const sideways = (el: Element | null, stop: Element) => {
-  for (; el && el !== stop; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true
-  return false
-}
 // Past the catch point the row gives less the further it is pulled.
 const rubber = (x: number) => x <= REPLY_AT ? x : REPLY_AT + ((x - REPLY_AT) * (REPLY_MAX - REPLY_AT)) / (x - REPLY_AT + (REPLY_MAX - REPLY_AT))
 
@@ -33,7 +29,7 @@ export function swipeToReply(list: HTMLElement, reply: (id: string) => void): ()
   return listen(list, 'touchstart', (e: TouchEvent) => {
     if (e.touches.length !== 1 || !(e.target instanceof Element)) return
     const row = e.target.closest<HTMLElement>('.message[data-reply]')
-    if (!row || !list.contains(row) || e.target.closest(SKIP) || sideways(e.target, row)) return
+    if (!row || !list.contains(row) || e.target.closest(SKIP) || scrollsAcross(e.target, -1, row)) return
     if (!window.getSelection()?.isCollapsed) return
     const first = e.touches[0]!
     // The left edge is Back's, wherever it goes.

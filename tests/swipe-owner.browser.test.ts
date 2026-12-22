@@ -118,3 +118,51 @@ test.skipIf(!behaviour)('as the app on a phone, the first tap after a swipe to r
     expect(taken).toBe(true)
   } finally { await p.context().close() }
 }, 60_000)
+
+// Six swipes back that began on a code block did nothing (his iPhone, 22 Dec): code and tables kept every
+// swipe by their name. They keep the ones they scroll with.
+test.skipIf(!behaviour)('as the app on a phone, code and tables keep a swipe only while they scroll with it', async () => {
+  const room = await f.demo.kimaki.threads.create({ name: 'Code and a table' })
+  await room.send('```ts\nconst short = 1\n```')
+  await room.send('```\nconst wrapped = ' + 'word '.repeat(60) + '\n```')
+  await room.send(`| Key | Value |\n| --- | --- |\n| wide | ${'x'.repeat(120)} |`)
+  await room.send('The last one.')
+  await f.hub.events.flush()
+  const p = await phone()
+  // On the block itself, near its left or its right edge.
+  const at = async (el: ReturnType<Page['locator']>, side: 'left' | 'right') => { const b = (await el.boundingBox())!; return { x: side === 'left' ? b.x + 12 : Math.min(W - 40, b.x + b.width - 12), y: b.y + b.height / 2 } }
+  const open = async () => {
+    await f.go(p, `#/c/${room.id}`)
+    await p.getByText('The last one.').waitFor()
+    await settle(p)
+  }
+  const rest = async () => { await p.waitForTimeout(600); await settle(p) }
+  // Back to the chat this one was opened from.
+  const left = async () => !new URL(p.url()).hash.includes(room.id)
+  const quoted = p.locator('.footer-line', { hasText: 'Replying to' })
+  const code = p.locator('.chat .codeblock pre'), table = p.locator('.chat .md-table-wrap')
+  try {
+    for (const nth of [0, 1]) {
+      await open()
+      expect(await code.nth(nth).evaluate((el) => el.scrollWidth - el.clientWidth), 'code wraps on a phone').toBeLessThanOrEqual(1)
+      await stroke(p, await at(code.nth(nth), 'right'), 'left', slow(100))
+      await rest()
+      expect.soft(await quoted.count(), `code ${nth}: a swipe to the left replies`).toBe(1)
+      await stroke(p, await at(code.nth(nth), 'left'), 'right', slow(W * 0.42))
+      await rest()
+      expect.soft(await left(), `code ${nth}: a swipe to the right goes back`).toBe(true)
+    }
+    await open()
+    expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth), 'a table that scrolls').toBeGreaterThan(100)
+    // Drawn away from its start it has both; at its start it has nothing to go back to.
+    await table.evaluate((el) => { el.scrollLeft = 60 })
+    await stroke(p, await at(table, 'left'), 'right', slow(W * 0.42))
+    await stroke(p, await at(table, 'right'), 'left', slow(100))
+    await rest()
+    expect([await left(), await p.locator('.message[data-reply-armed]').count()], 'the table scrolls').toEqual([false, 0])
+    await table.evaluate((el) => { el.scrollLeft = 0 })
+    await stroke(p, await at(table, 'left'), 'right', slow(W * 0.42))
+    await rest()
+    expect(await left(), 'at its start the swipe goes back').toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)
