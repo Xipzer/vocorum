@@ -313,6 +313,8 @@ export class DockStore {
       const row = run({ sql: 'SELECT state, peer_ca FROM docks WHERE id = ?', args: [dock] }).rows[0]
       if (row?.['state'] === 'undocked') throw new DockError(410, 'This dock was undocked here')
       if (row && row['peer_ca'] !== peer.ca) throw new DockError(409, 'Another hub holds this dock')
+      // The same link on a second device of his would put it in the dock with no key: it joins as an added device.
+      if (row && !run({ sql: 'SELECT 1 FROM dock_devices WHERE dock = ? AND device = ?', args: [dock, device] }).rows[0]) throw new DockError(409, 'This link was taken on another of your devices')
       if (!row) run({ sql: "INSERT INTO docks (id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created, waiting) VALUES (?, ?, NULL, ?, 'follower', 'joining', 1, ?, 1)", args: [dock, peer.address, peer.ca, this.now()] })
       run({ sql: 'INSERT INTO dock_devices (dock, device, route) VALUES (?, ?, ?) ON CONFLICT (dock, device) DO NOTHING', args: [dock, device, crypto.randomBytes(16).toString('base64url')] })
       return !row || row['state'] === 'joining'
@@ -321,7 +323,16 @@ export class DockStore {
 
   // The answer to hello is in: the dock opens, waiting for the code.
   async joined(dock: string, dockKey: string) {
-    await this.db.execute({ sql: "UPDATE docks SET peer_dock_key = ?, state = 'open' WHERE id = ? AND state = 'joining'", args: [dockKey, dock] })
+    // Its day starts now: tried while the other hub was off and taken late, it would otherwise be swept mid-code.
+    await this.db.execute({ sql: "UPDATE docks SET peer_dock_key = ?, state = 'open', created = ? WHERE id = ? AND state = 'joining'", args: [dockKey, this.now(), dock] })
+  }
+
+  // The link is truly used or run out: the row was never a dock here, so it goes rather than being undocked.
+  async notJoined(dock: string) {
+    await this.db.batch([
+      { sql: "DELETE FROM dock_devices WHERE dock = ? AND EXISTS (SELECT 1 FROM docks WHERE id = ? AND state = 'joining')", args: [dock, dock] },
+      { sql: "DELETE FROM docks WHERE id = ? AND state = 'joining'", args: [dock] },
+    ], 'write')
   }
 
   // The port the listener first had: the link and the other hub's kept address name it, so it never moves.

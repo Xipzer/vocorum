@@ -10,6 +10,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
+import net from 'node:net'
 import path from 'node:path'
 import tls from 'node:tls'
 import { execFile } from 'node:child_process'
@@ -64,9 +65,14 @@ export function parseAddress(address: unknown): { host: string; port: number } |
   if (typeof address !== 'string' || address.length === 0 || address.length > 255) return null
   const at = address.lastIndexOf(':')
   if (at <= 0) return null
-  const host = address.slice(0, at).replace(/^\[(.*)\]$/, '$1')
+  const raw = address.slice(0, at)
+  const v6 = /^\[([0-9A-Fa-f:.]+)\]$/.exec(raw)
+  // An allow-list (Reviewer): a name or IPv4 of letters, digits, dots and hyphens, or an IPv6 in brackets.
+  if (!v6 && !/^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252}[A-Za-z0-9])?$/.test(raw)) return null
+  const host = v6 ? v6[1]! : raw
+  if (v6 && net.isIPv6(host) === false) return null
   const port = Number(address.slice(at + 1))
-  if (!host || host.includes('/') || !/^\d{1,5}$/.test(address.slice(at + 1)) || port <= 0 || port > 65535) return null
+  if (!/^\d{1,5}$/.test(address.slice(at + 1)) || port <= 0 || port > 65535) return null
   return { host, port }
 }
 
@@ -173,6 +179,8 @@ export class DockListener {
         resolve()
       })
     })
+    // Stays after binding: an error event with no listener would stop the hub.
+    server.on('error', (error) => console.warn(`vocorum: dock listener (${String(error.message)})`))
     if (port !== 0) await bind(port)
     else {
       // The first port is kept for good, so it is chosen outside the range every outgoing connection takes its port
@@ -336,7 +344,8 @@ export class DockListener {
     const answer = await this.exchange({ address: link.address, ca: link.fingerprint }, `/dock/v1/${link.dock}/hello`, { token: link.token, address: this.address(), dockKey: this.identity.dockKey }).catch((error: unknown) => {
       throw new DockError(502, error instanceof PinError ? 'Not the hub of this link' : 'Could not be reached')
     })
-    if (answer.status === 404 || answer.status === 429) throw new DockError(410, 'Used or run out')
+    if (answer.status === 429) throw new DockError(429, 'Try again in a minute')
+    if (answer.status === 404) throw new DockError(410, 'Used or run out')
     if (answer.status !== 200) throw new DockError(502, 'Could not be reached')
     let dockKey: unknown
     try {

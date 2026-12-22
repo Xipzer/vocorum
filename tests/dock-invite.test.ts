@@ -274,3 +274,36 @@ test('a dock.db from before the waiting column opens and gets it', async () => {
   cleanup.push(() => store.close())
   expect(await store.list()).toEqual([{ id: 'd-old', role: 'sequencer', state: 'open', fault: null }])
 })
+
+test('Reviewer\'s run of three hubs: a second device, a late take, a sixth press, a used link, a bad address', async () => {
+  const now = { t: 1_000_000_000 }
+  const [a, b] = [await hub('a'), await hub('b', now)]
+  const made = await a.store.invite('alice-laptop', 'r')
+  const read = readLink(makeLink(a.listener.address(), made.dock, a.listener.fingerprint(), made.token))!
+  // Tried while the other hub was off, taken almost a day later: its day starts when it is taken.
+  await b.store.join(read.dock, 'bob-laptop', { ca: read.fingerprint, address: read.address })
+  now.t += 23 * 3600_000 + 59 * 60_000
+  await b.store.joined(read.dock, (await b.listener.knock(read)).dockKey)
+  now.t += 2 * 60_000
+  await b.store.sweep()
+  expect((await b.store.list())[0]!.state).toBe('waiting for the code')
+  // The same link on a second device of his: refused, it joins as an added device.
+  await expect(b.store.join(read.dock, 'bob-desktop', { ca: read.fingerprint, address: read.address })).rejects.toMatchObject({ status: 409 })
+  // A link truly used: the joining row goes, nothing lingers in his list.
+  const c = await hub('c')
+  await c.store.join(read.dock, 'carol-laptop', { ca: read.fingerprint, address: read.address })
+  await expect(c.listener.knock(read)).rejects.toMatchObject({ status: 410 })
+  await c.store.notJoined(read.dock)
+  expect(await c.store.list()).toEqual([])
+  // A sixth press within a minute: not dead, just too soon.
+  const other = await a.store.invite('alice-laptop', 'r2')
+  const wrong = readLink(makeLink(a.listener.address(), other.dock, a.listener.fingerprint(), crypto.randomBytes(32).toString('base64url')))!
+  for (let i = 0; i < 5; i++) await expect(c.listener.knock(wrong)).rejects.toMatchObject({ status: 410 })
+  await expect(c.listener.knock(wrong)).rejects.toMatchObject({ status: 429, message: 'Try again in a minute' })
+})
+
+test('an address is a name, an IPv4 or an IPv6 in brackets, with a port, nothing else', async () => {
+  const { parseAddress } = await import('../src/dock-listener.ts')
+  for (const good of ['127.0.0.1:1', 'dock.example.ts.net:443', '[fd7a:115c::1]:4100']) expect(parseAddress(good)).not.toBeNull()
+  for (const bad of ['a\u0000b:1', 'a b:1', 'a\nb:1', '[zz::1]:1', 'host:0', 'host:65536', 'host', ':1', '-a:1', 'a/b:1', 'x'.repeat(256) + ':1']) expect(parseAddress(bad)).toBeNull()
+})
