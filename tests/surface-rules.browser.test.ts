@@ -335,3 +335,40 @@ test.skipIf(!classic)('what the app says for a moment slides in from the edge it
     await expect.poll(() => came('copy-notice')).toBeCloseTo(-1, 1)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!classic)('nothing as wide as a phone has a blurred shadow: WebKit works it out in the first frame of its slide', async () => {
+  const p = await f.page('phone', { theme: 'dark' }, { touch: true, ios: true })
+  const found: Record<string, string> = {}
+  const look = async (where: string) => {
+    await p.waitForTimeout(400)
+    for (const [what, shadow] of await p.evaluate(() => [...document.querySelectorAll('body *')].flatMap((el) => {
+      const r = el.getBoundingClientRect(), shadow = getComputedStyle(el).boxShadow
+      if (r.width < innerWidth * 0.95 || r.height < 200 || shadow === 'none') return []
+      // Each layer's blur is its third length; an inset one stays inside.
+      const large = shadow.split(/,(?![^(]*\))/).filter((layer) => !layer.includes('inset') && parseFloat(layer.match(/-?[\d.]+px/g)?.[2] ?? '0') >= 20)
+      return large.length ? [[String(el.className), large.join()]] : []
+    }))) found[`${where}: ${what}`] = shadow!
+  }
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await look('chat')
+    await p.locator('.composer .emoji-button').first().tap()
+    await p.locator('.emoji-picker').waitFor()
+    await look('emoji')
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await look('list')
+    await p.locator('.sidebar .side-title').tap()
+    await look('server menu')
+    await p.getByRole('menuitem', { name: /^Create channel$/i }).tap()
+    await p.getByRole('dialog', { name: 'Create Channel' }).waitFor()
+    await look('dialog')
+    await p.getByRole('dialog', { name: 'Create Channel' }).getByRole('button', { name: 'Cancel' }).tap()
+    await p.waitForTimeout(500)
+    await p.locator('.user-panel-me').tap()
+    await look('profile')
+    await p.locator('.profile-dock button').tap()
+    await look('settings')
+    expect(found).toEqual({})
+  } finally { await p.context().close() }
+}, 60_000)

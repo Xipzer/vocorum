@@ -122,7 +122,8 @@
     max-width: none;
     border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
     padding-bottom: env(safe-area-inset-bottom);
-    box-shadow: var(--shadow-float);
+    /* As every sheet on a phone (13-sheets-menus.css): the dim parts it from the app, and a blur as wide as the screen costs its first frame. */
+    box-shadow: none;
     animation: sheet-in var(--sheet-move) var(--sheet-ease);
   }
   /* The sheet keeps its own compact metrics; the centred dialog above follows Discord's. */
