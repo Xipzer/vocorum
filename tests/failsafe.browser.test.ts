@@ -119,3 +119,17 @@ test.skipIf(!ready)('when the whole window fails, it says where under Details, a
     expect(JSON.stringify(one)).not.toContain('Sam')
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('what broke the app may break the telling of it too: the page with Reload still stands', async () => {
+  const p = await f.page('phone', {}, { ios: true })
+  try {
+    await f.go(p, `#/c/${threads['Parts']}`)
+    await p.getByText('the one after').first().waitFor()
+    await p.waitForFunction(() => document.documentElement.dataset['recording'] === 'on')
+    // The state itself is what cannot be read, for the app and for whoever asks which kind of page this is.
+    await p.evaluate(() => { Array.prototype.find = () => { throw new TypeError('no list') } })
+    await p.evaluate((id) => { location.hash = `#/c/${id}` }, threads['Marks']!)
+    await whole(p).waitFor({ timeout: 10_000 })
+    expect(await p.getByRole('button', { name: 'Reload' }).count()).toBe(1)
+  } finally { await p.context().close() }
+}, 60_000)

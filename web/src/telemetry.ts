@@ -434,11 +434,14 @@ type HubWord = { telemetry?: boolean; telemetry_gen?: number; hub_owner?: boolea
 let current: Recorder | null = null
 let placeKind: (id: string) => string | undefined = () => undefined
 
-/** Keeps what is known of something that could not be drawn, while recording is on, and hands it back to show. */
-export function fault(s: Fault['s'], error: unknown, parts?: string | null): Fault {
-  const f = faultOf(s, error, parts)
-  current?.fault(f)
-  return f
+/** Keeps what is known of something that could not be drawn, while recording is on, and hands it back to show.
+ *  Never throws: what broke the app may break this as well, and then the page that offers Reload would go too. */
+export function fault(s: Fault['s'], error: unknown, parts?: string | null): string {
+  try {
+    const f = faultOf(s, error, parts), text = faultText(f)
+    current?.fault(f)
+    return text
+  } catch { return '' }
 }
 
 // This device and this page only. Turning off recording also clears the opt-in.

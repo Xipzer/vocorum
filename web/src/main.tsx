@@ -17,7 +17,7 @@ import { markDesktop } from './viewport.ts'
 import { installRegionFocus } from './region-focus.ts'
 import { rendered } from './perf.ts'
 import { store } from './store.ts'
-import { fault, faultText, installTelemetry } from './telemetry.ts'
+import { fault, installTelemetry } from './telemetry.ts'
 import './outbox.ts'
 import { TitleBar } from './TitleBar.tsx'
 import { UpdateCheck } from './UpdateCheck.tsx'
@@ -54,7 +54,7 @@ class AppBoundary extends Component<{ children: ReactNode }> {
   componentDidCatch(error: unknown, info: ErrorInfo) {
     if (this.caught) return
     this.caught = true
-    this.setState({ why: faultText(fault('app', error, info.componentStack)) })
+    this.setState({ why: fault('app', error, info.componentStack) })
   }
   render() {
     if (!this.state.failed) return this.props.children
