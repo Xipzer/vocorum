@@ -134,7 +134,7 @@ for (const [where, size] of [['a desktop window', 'desktop'], ['the phone app', 
       expect((await frame(outcome)).left).toBe(expected.left)
       await outcome.locator('summary').click()
       expect(await frame(outcome)).toEqual(expected)
-      expect(await card(p, 'stalled').locator('.job-fresh').evaluate((n) => getComputedStyle(n).color)).toBe(await token(p, '--warn'))
+      expect(await card(p, 'stalled').locator('.job-fresh').evaluate((n) => getComputedStyle(n).color)).toBe(await token(p, '--warn-text'))
     } finally {
       await p.context().close()
     }

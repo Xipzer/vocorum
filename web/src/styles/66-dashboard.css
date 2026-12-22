@@ -32,7 +32,7 @@
   .db-machines .db-machine { padding-right: 8px; }
   .db-machines .db-meter { grid-template-columns: 46px 32px minmax(0, 1fr) auto; gap: 4px; }
 }
-.db-machine.warn { --state: var(--warn); }
+.db-machine.warn { --state: var(--warn-text); }
 .db-machine.bad { --state: var(--danger-text); }
 .db-machine.idle { --state: var(--text-faint); }
 
@@ -45,7 +45,7 @@
 .db-machine.bad .db-failed, .db-machine.bad .db-machine-state { color: var(--danger-text); }
 .db-meters { display: grid; gap: 8px; }
 .db-meter { --state: var(--text-muted); display: grid; grid-template-columns: 56px 40px minmax(0, 1fr) auto; align-items: center; gap: 8px; font: 400 12px/16px var(--font); color: var(--text-muted); }
-.db-meter.warn { --state: var(--warn); }
+.db-meter.warn { --state: var(--warn-text); }
 .db-meter.bad { --state: var(--danger-text); }
 .db-meter-value { color: var(--text-strong); font-weight: 600; text-align: right; }
 .db-meter-track, .db-limit-track { position: relative; height: 4px; border-radius: 2px; background: var(--fill-control-hover); overflow: hidden; }
@@ -87,7 +87,7 @@
 .db-using-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .db-using-acct .provider-mark, .db-using-open { flex: none; }
 .db-using-open { color: var(--text-faint); margin-right: -2px; }
-.db-using-acct.close .db-using-name { color: var(--warn); }
+.db-using-acct.close .db-using-name { color: var(--warn-text); }
 .db-using-acct.stopped .db-using-name { color: var(--danger-text); }
 .db-using-acct.none .db-using-name { color: var(--text-faint); }
 button.db-using-acct[aria-expanded='true'], button.db-using-acct:focus-visible { background: var(--fill-press); }
@@ -98,14 +98,14 @@ button.db-using-acct[aria-expanded='true'], button.db-using-acct:focus-visible {
 .db-using-said { min-width: 0; }
 .db-acct { --state: var(--text-muted); padding: 12px 0; min-height: 84px; }
 .db-acct + .db-acct { box-shadow: 0 -1px 0 var(--line); }
-.db-acct.close { --state: var(--warn); }
+.db-acct.close { --state: var(--warn-text); }
 .db-acct.stopped { --state: var(--danger-text); }
 .db-acct-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
 .db-acct-mark { display: grid; place-items: center; width: 20px; height: 20px; flex: none; color: var(--text-faint); }
 .db-acct-name { flex: 1; min-width: 0; font: 600 14px/20px var(--font); color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The machine a login is saved on, when the accounts span machines: a quiet tag beside the name. */
 .db-acct-state { flex: none; font: 500 12px/16px var(--font); color: var(--text-muted); }
-.db-acct-state.close { color: var(--warn); }
+.db-acct-state.close { color: var(--warn-text); }
 .db-acct-state.stopped { color: var(--danger-text); }
 .db-acct-kind { margin: 0 0 2px 28px; font: 400 12px/16px var(--font); color: var(--text-faint); }
 /* Where it is active, said in words (Xipz 19 Dec: every card read "in use"). */
@@ -124,8 +124,8 @@ button.db-using-acct[aria-expanded='true'], button.db-using-acct:focus-visible {
 }
 .db-limit { --state: var(--text-muted); display: grid; grid-template-columns: 86px minmax(0,1fr) minmax(44px,auto) 95px; grid-template-areas: 'label track num when'; align-items: center; column-gap: 8px; margin-left: 28px; font: 400 12px/18px var(--font); color: var(--text-muted); }
 .db-limit + .db-limit { margin-top: 6px; }
-.db-limit.warn { --state: var(--warn); }
-.db-limit.bad { --state: var(--warn); }
+.db-limit.warn { --state: var(--warn-text); }
+.db-limit.bad { --state: var(--warn-text); }
 .db-limit-label { grid-area: label; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .db-limit-track { grid-area: track; }
 .db-limit-num { grid-area: num; text-align: right; overflow-wrap: anywhere; }
@@ -154,7 +154,7 @@ button.db-using-acct[aria-expanded='true'], button.db-using-acct:focus-visible {
 .db-log-line { display: grid; grid-template-columns: 8ch minmax(0, 1fr); gap: 10px; }
 .db-log-line .num { color: var(--text-faint); }
 .db-log-line > span:last-child { overflow-wrap: anywhere; }
-.db-log-line.warn > span:last-child { color: var(--warn); }
+.db-log-line.warn > span:last-child { color: var(--warn-text); }
 .db-log-line.error > span:last-child { color: var(--danger-text); }
 .db-log > .db-quiet { margin-top: 6px; }
 

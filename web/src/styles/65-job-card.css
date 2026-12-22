@@ -45,10 +45,10 @@
 /* Its state is its left edge (card-edges.css, data-edge from JobCard.tsx); the outline stays neutral. */
 .job-card.stalled .job-fresh,
 .job-entry.stalled {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 :is(.job-card, .job-line).stalled .job-track > i {
-  background: var(--warn);
+  background: var(--warn-text);
 }
 /* The two sections share the height available above the composer. */
 .waiting-jobs {

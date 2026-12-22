@@ -2,7 +2,7 @@
 .side-panel .replicas { display: grid; padding: 0 var(--page-inset) 12px; }
 .replica { overflow-wrap: anywhere; }
 .replica i { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--ok); }
-.replica.amber { color: var(--warn); }
+.replica.amber { color: var(--warn-text); }
 .replica.red { color: var(--danger-text); }
 .replica:is(.red,.amber) i { background: currentColor; }
 .replica small { display: block; margin-left: 13px; color: var(--text-muted); font-size: 12px; }
