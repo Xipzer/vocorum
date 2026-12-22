@@ -176,6 +176,43 @@ for (const mode of ['phone', 'desktop'] as const) {
     await p.context().close()
   }, 90_000)
 
+  // Xipz, 15 Dec: "infinite loop where the last character ... is restored". A keyboard on the glass sends
+  // edits and no Backspace key; one held down takes a word at a time, and its delete repeats on an empty box.
+  test.skipIf(!behaviour)(`${mode}: a slash query deleted on the on-screen keyboard stays deleted`, async () => {
+    const { p, errors } = await open(mode, `#/c/${f.demo.thread.id}`)
+    const box = p.locator('.composer textarea').first()
+    await box.focus()
+    const edit = (command: string, value?: string) => box.evaluate(async (_, [command, value]) => {
+      document.execCommand(command!, false, value)
+      await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+    }, [command, value] as const)
+    for (const query of ['/', '/i', '/inv', '/invite', '/invite ', '/pins', '/nothing-here']) {
+      for (const char of query) await edit('insertText', char)
+      expect.soft(await box.inputValue(), `${mode} ${query}: typed`).toBe(query)
+      expect.soft(await box.evaluate((el) => el === document.activeElement), `${mode} ${query}: the box keeps its keyboard`).toBe(true)
+      for (let left = query.length - 1; left >= 0; left--) {
+        await edit('delete')
+        expect.soft(await box.inputValue(), `${mode} ${query}: deleted to ${left}`).toBe(query.slice(0, left))
+      }
+      for (let i = 0; i < 3; i++) await edit('delete')
+      await p.waitForTimeout(400)
+      expect.soft(await box.inputValue(), `${mode} ${query}: stays empty`).toBe('')
+      for (const char of query) await edit('insertText', char)
+      await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(1, el.value.length))
+      if (query.length > 1) await edit('delete')
+      expect.soft(await box.inputValue(), `${mode} ${query}: a word taken`).toBe('/')
+      await edit('delete')
+      await p.waitForTimeout(400)
+      expect.soft(await box.inputValue(), `${mode} ${query}: the slash after a word`).toBe('')
+    }
+    expect.soft(await p.locator('.palette.commands').count(), `${mode}: no list left`).toBe(0)
+    await settled(p, errors, `${mode} slash deleted`)
+    await p.reload()
+    await box.waitFor()
+    expect.soft(await box.inputValue(), `${mode}: nothing kept`).toBe('')
+    await p.context().close()
+  }, 90_000)
+
   test.skipIf(!behaviour)(`${mode}: the model pill tapped fast opens one picker, and a picked start sent twice starts one thread`, async () => {
     const { p, tap, errors } = await open(mode, `#/c/${f.demo.kimaki.id}`)
     const pill = '.new-thread-model .model-pill'

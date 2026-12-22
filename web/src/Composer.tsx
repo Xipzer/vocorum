@@ -845,7 +845,7 @@ export function Composer({
       commit(next)
     }
   }
-  useLayer(typedInvite && !inviting, () => setInviteInput(null))
+  useLayer(typedInvite && !inviting, () => setInviteInput(null), { typed: true })
   // A send the hub held back as a secret (SecretGuard.tsx): its words and how to send them again.
   const [guard, setGuard] = useState<{ nonce: string; text: string; spans: SecretSpan[]; resend: (content: string, secretOk: boolean) => Promise<void> } | null>(null)
   const guardOwner = useRef<{ nonce: string; revision: number } | undefined>(undefined)

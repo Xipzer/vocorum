@@ -68,7 +68,7 @@ export const useLayerOpen = () => useSyncExternalStore(watch, layerOpen, () => f
 
 export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: (clock?: Clock) => void; draw: (away: number | null, clock?: Clock) => void; /** The card it took the place of: what opened that one. */ opener: () => HTMLElement | null | undefined; /** It becomes a card or stops being one (a rotation): in its place on the stack. */ setCard: (card: Card | undefined) => void; /** The card under this one. */ below: () => HTMLElement | null }
 
-export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null; card?: Card; opener?: HTMLElement | null; /** What it is, the same each time it is drawn (see vacated). */ place?: string } = {}): Layer {
+export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; /** Not drawn over anything: words typed in the focused field, which keeps the focus. */ typed?: boolean; surface?: () => HTMLElement | null; card?: Card; opener?: HTMLElement | null; /** What it is, the same each time it is drawn (see vacated). */ place?: string } = {}): Layer {
   const entry: Entry = { escape, key: options.key, late: Boolean(options.late), surface: options.surface, card: options.card, opener: options.opener, place: options.place }
   const over = options.place ? vacated.get(options.place)?.filter((l) => stack.includes(l)) : undefined
   if (options.place) vacated.delete(options.place)
@@ -86,7 +86,7 @@ export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent
   restack()
   tell()
   // A phone's keyboard goes down under a menu, sheet, dialog, settings or panel.
-  dropKeyboard()
+  if (!options.typed) dropKeyboard()
   // Opened under a finger (a long press, a hold): the rest of that touch is not the app's.
   if (!entry.late) seize()
   const uncover = entry.surface ? cover() : undefined
@@ -446,7 +446,7 @@ export function useFocusKept(root: RefObject<HTMLElement | null>, frame: string,
 }
 
 /** A layer for as long as `open`: Escape (and `key`) while it is the top one. */
-export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null; card?: Card | null; opener?: HTMLElement | null; place?: string } = {}) {
+export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; typed?: boolean; surface?: () => HTMLElement | null; card?: Card | null; opener?: HTMLElement | null; place?: string } = {}) {
   const live = useRef({ escape, key: options.key, surface: options.surface, card: options.card })
   // A card that stops being one still names its element, for its step back to be undone.
   live.current = { escape, key: options.key, surface: options.surface, card: options.card ?? (live.current.card && { ...live.current.card, dismiss: () => {} }) }
@@ -460,6 +460,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
     const mine = (layer.current = openLayer(() => live.current.escape(), {
       key: (e) => live.current.key?.(e),
       late,
+      typed: options.typed,
       surface: modal ? () => live.current.surface?.() ?? null : undefined,
       card: card ? asCard : undefined,
       opener: options.opener,
