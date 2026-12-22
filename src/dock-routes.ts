@@ -19,6 +19,7 @@ type Send = (status: number, value: unknown) => void
 export type DockStepUp = { options: (purpose: string) => Promise<unknown>; confirmed: (purpose: string, body: Record<string, unknown>) => Promise<unknown> }
 
 const ACTIONS = new Set(['add', 'remove', 'repair'])
+const openPurpose = (dock: string, untold: string[]) => `dock-open:${crypto.createHash('sha256').update(JSON.stringify([dock, [...untold].sort()])).digest('base64url')}`
 const sha = (text: string) => crypto.createHash('sha256').update(text).digest('base64url')
 const WINDOW_MS = 5 * 60_000
 
@@ -64,17 +65,57 @@ const actPurpose = (docks: string[], action: string, devices: string[]) => `dock
 
 // What a passkey is asked for. Inviting and accepting let another person's hub in, so they take one, as adding a device
 // does (Reviewer, 22 Dec); undocking and withdrawing never do. A change's purpose names the hash of its statement.
+// The safety code between a device in my own group and a new device of mine, before the new one is in it (Reviewer,
+// 22 Dec). In memory, like the windows: a restart means starting the code again. Only safety-code steps, only between
+// two signed-in devices of one person, one of them in the group; the hub names the sender. One run per new device,
+// 16 steps of 4 KB, gone after 10 minutes; three failed runs and that device must be paired again. It gives no place
+// in the group, no other mail and no alert.
+type OwnRun = { member: string; fresh: string; until: number; steps: number; waiting: Array<{ from: string; to: string; body: string }> }
+type OwnLine = { runs: Map<string, OwnRun>; failed: Map<string, number> }
+const ownLines = new WeakMap<DockStore, OwnLine>()
+const RUN_MS = 10 * 60_000
+const RUN_STEPS = 16
+const STEP_BYTES = 4096
+const RUN_TRIES = 3
+function ownLine(dock: DockStore, members: string[]) {
+  let line = ownLines.get(dock)
+  if (!line) ownLines.set(dock, (line = { runs: new Map(), failed: new Map() }))
+  const now = Date.now()
+  for (const [fresh, run] of line.runs) {
+    if (members.includes(fresh)) line.runs.delete(fresh)
+    else if (run.until <= now) {
+      line.runs.delete(fresh)
+      line.failed.set(fresh, (line.failed.get(fresh) ?? 0) + 1)
+    }
+  }
+  return line
+}
+
+// The first dock may make the group of my own devices with the same press (Reviewer, 22 Dec): `own: 'self-…'`.
+const OWN_ID = /^self-[A-Za-z0-9_-]{16,64}$/
+function ownAlong(body: Record<string, unknown>) {
+  if (body['own'] === undefined) return null
+  if (typeof body['own'] !== 'string' || !OWN_ID.test(body['own'])) throw new HttpError(400, 'Not a group of your own devices')
+  return body['own']
+}
+const withOwn = (purpose: string, own: string | null) => (own ? `${purpose}+own:${own}` : purpose)
+
 function purposeOf(body: Record<string, unknown>, dock: DockStore, device: string): Promise<string> | string {
-  if (body['for'] === 'invite') return 'dock-invite'
+  if (body['for'] === 'invite') return withOwn('dock-invite', ownAlong(body))
   if (body['for'] === 'accept') {
     const link = readLink(body['link'])
     if (!link) throw new HttpError(400, 'Not a dock link')
-    return acceptPurpose(link)
+    return withOwn(acceptPurpose(link), ownAlong(body))
+  }
+  // Opening a restored group of my own devices while some have not told: the purpose names them (Reviewer, 22 Dec).
+  if (body['for'] === 'open') {
+    if (typeof body['dock'] !== 'string') throw new HttpError(400, 'dock is required')
+    return dock.untold(body['dock']).then((untold) => openPurpose(body['dock'] as string, untold))
   }
   if (body['for'] === 'own') return 'dock-own'
   if (body['for'] === 'act') return actPurpose(docksOf(body['docks']), actionOf(body['action']), devicesOf(body['devices']))
   if (body['for'] === 'confirm') return statementOf(body, dock, device).then((s) => `dock-confirm:${sha(s)}`)
-  throw new HttpError(400, 'for is invite, accept, act or confirm')
+  throw new HttpError(400, 'for is invite, accept, own, open, act or confirm')
 }
 
 async function statementOf(body: Record<string, unknown>, dock: DockStore, device: string) {
@@ -96,6 +137,11 @@ const turnOf = (value: unknown) => {
 export async function dockClientRoute(dock: DockStore, device: string, owner: boolean, req: http.IncomingMessage, method: string, pathname: string, send: Send, samePerson: (device: string) => Promise<boolean>, listener: DockListener | null, stepUp: DockStepUp): Promise<boolean> {
   if (!pathname.startsWith('/client/docks')) return false
   // Only a device in my own group invites or accepts (change 1: a new device has no docks of its own).
+  // The group of my own devices made with the first dock's press, unless I have one already; then I must be in it.
+  const makeOwnAlong = async (own: string) => {
+    if (!(await dock.ownGroup(samePerson))) await dock.createOwn(own, device, samePerson)
+    await inOwnGroup()
+  }
   const inOwnGroup = async () => {
     const own = await dock.ownGroup(samePerson)
     if (!own) throw new HttpError(409, 'Make the group of your own devices first')
@@ -136,8 +182,47 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       send(200, { until: Date.now() + WINDOW_MS })
       return true
     }
-    // An invite: the link holds where this hub's listener is, its certificate's fingerprint, the dock and a one-time
-    // token, nothing else. The same attempt again takes the old link back and gives a new one.
+    // The safety-code line for a new device of mine (see ownLine).
+    if (pathname === '/client/docks/own/sas' && (method === 'POST' || method === 'GET')) {
+      const own = await dock.ownGroup(samePerson)
+      if (!own) throw new HttpError(409, 'Make the group of your own devices first')
+      const line = ownLine(dock, own.devices)
+      if (method === 'GET') {
+        const mine: Array<{ from: string; body: string }> = []
+        for (const run of line.runs.values()) {
+          run.waiting = run.waiting.filter((m) => (m.to === device ? (mine.push({ from: m.from, body: m.body }), false) : true))
+        }
+        send(200, { steps: mine })
+        return true
+      }
+      const body = await readJson<{ to?: unknown; body?: unknown; failed?: unknown }>(req, 2 * STEP_BYTES)
+      if (typeof body.to !== 'string' || body.to === device || !(await samePerson(body.to))) throw new HttpError(400, 'to is another signed-in device of yours')
+      const inGroup = [own.devices.includes(device), own.devices.includes(body.to)]
+      if (inGroup[0] === inGroup[1]) throw new HttpError(409, 'One of the two devices must be in your group, the other not')
+      const [member, fresh] = inGroup[0] ? [device, body.to] : [body.to, device]
+      if ((line.failed.get(fresh) ?? 0) >= RUN_TRIES) throw new HttpError(403, 'Pair this device again')
+      let run = line.runs.get(fresh)
+      // The device in the group ends a run that did not match: it counts as failed.
+      if (body.failed === true) {
+        if (run && device === member) {
+          line.runs.delete(fresh)
+          line.failed.set(fresh, (line.failed.get(fresh) ?? 0) + 1)
+        }
+        send(200, { ok: true })
+        return true
+      }
+      if (typeof body.body !== 'string' || body.body.length === 0 || body.body.length > STEP_BYTES) throw new HttpError(400, 'A step of at most 4 KB')
+      if (!run) {
+        if (device !== member) throw new HttpError(409, 'The device in your group starts')
+        line.runs.set(fresh, (run = { member, fresh, until: Date.now() + RUN_MS, steps: 0, waiting: [] }))
+      }
+      if (run.member !== member) throw new HttpError(409, 'Another run for this device is going on')
+      if (run.steps >= RUN_STEPS) throw new HttpError(429, 'Too many steps: start again')
+      run.steps++
+      run.waiting.push({ from: device, to: body.to, body: body.body })
+      send(200, { ok: true })
+      return true
+    }
     // The group of my own devices (3.3), made by the first one with the passkey.
     if (method === 'POST' && pathname === '/client/docks/own') {
       const body = await readJson<Record<string, unknown>>(req)
@@ -147,12 +232,16 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       send(200, { dock: body['dock'] })
       return true
     }
+    // An invite: the link holds where this hub's listener is, its certificate's fingerprint, the dock and a one-time
+    // token, nothing else. The same attempt again takes the old link back and gives a new one.
     if (method === 'POST' && pathname === '/client/docks') {
       if (!listener) throw new HttpError(503, 'The dock listener is off')
-      const body = await readJson<{ attempt?: unknown }>(req)
+      const body = await readJson<{ attempt?: unknown } & Record<string, unknown>>(req)
       if (typeof body.attempt !== 'string') throw new HttpError(400, 'attempt is required')
-      await inOwnGroup()
-      await stepUp.confirmed('dock-invite', body)
+      const own = ownAlong(body)
+      if (!own) await inOwnGroup()
+      await stepUp.confirmed(withOwn('dock-invite', own), body)
+      if (own) await makeOwnAlong(own)
       const made = await dock.invite(device, body.attempt)
       send(200, { dock: made.dock, link: makeLink(listener.address(), made.dock, listener.fingerprint(), made.token), expires: made.expires })
       return true
@@ -162,8 +251,10 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       const body = await readJson<{ link?: unknown }>(req)
       const link = readLink(body.link)
       if (!link) throw new HttpError(400, 'Not a dock link')
-      await inOwnGroup()
-      await pressed(dock, device, stepUp, acceptPurpose(link), body as Record<string, unknown>)
+      const own = ownAlong(body as Record<string, unknown>)
+      if (!own) await inOwnGroup()
+      await pressed(dock, device, stepUp, withOwn(acceptPurpose(link), own), body as Record<string, unknown>)
+      if (own) await makeOwnAlong(own)
       // The row first (joining), then hello: a crash between them is finished by the same link again.
       // Already docked with this link (pressed again a day later): nothing to knock for.
       if (!(await dock.join(link.dock, device, { ca: link.fingerprint, address: link.address }))) {
@@ -215,6 +306,17 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       if (envelope.kind === 'welcome' && envelope.repair !== 0 && !listener?.repairConfirmed(envelope)) throw new HttpError(403, 'A repair takes the passkey')
       if (envelope.kind === 'commit' || envelope.kind === 'welcome') send(200, await dock.submit(p['id']!, envelope, { device }, body.welcome))
       else send(200, await dock.fromDevice(p['id']!, device, envelope))
+      return true
+    }
+    // A restored group of my own devices with a device away (a laptop in a drawer): opened by a device that told its
+    // own list, with the passkey for exactly the devices that have not told. No repair: it would remove the away one.
+    p = match('/client/docks/:id/open', pathname)
+    if (p && method === 'POST') {
+      const body = await readJson<Record<string, unknown>>(req)
+      const untold = await dock.untold(p['id']!)
+      await stepUp.confirmed(openPurpose(p['id']!, untold), body)
+      await dock.openOwn(p['id']!, device, untold)
+      send(200, { ok: true })
       return true
     }
     // A device tells the changes it took (section 11), its newest 1,024 at most, oldest first, and only to a restored

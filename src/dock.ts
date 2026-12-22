@@ -316,6 +316,24 @@ export class DockStore {
     })
   }
 
+  // The devices of a restored group of my own devices that have not told their list yet.
+  async untold(dock: string) {
+    return (await this.db.execute({ sql: "SELECT v.device FROM dock_devices v JOIN docks d ON d.id = v.dock WHERE v.dock = ? AND d.role = 'self' AND d.state = 'restored' AND v.reported = 0 ORDER BY v.device", args: [dock] })).rows.map((r) => String(r['device']))
+  }
+
+  // Opened by a device that told its own list, for exactly the devices the passkey named (Reviewer, 22 Dec).
+  async openOwn(dock: string, device: string, untold: string[]) {
+    await this.tx((run) => {
+      const row = run({ sql: 'SELECT role, state, fault FROM docks WHERE id = ?', args: [dock] }).rows[0]
+      if (!row || row['role'] !== 'self' || row['state'] !== 'restored') throw new DockError(409, 'Not a restored group of your own devices')
+      if (row['fault'] !== null) throw new DockError(409, 'The lists differ: a repair is needed')
+      if (!run({ sql: 'SELECT 1 FROM dock_devices WHERE dock = ? AND device = ? AND reported = 1', args: [dock, device] }).rows[0]) throw new DockError(409, 'Tell your own list first')
+      const now = run({ sql: 'SELECT device FROM dock_devices WHERE dock = ? AND reported = 0 ORDER BY device', args: [dock] }).rows.map((r) => String(r['device']))
+      if (JSON.stringify(now) !== JSON.stringify([...untold].sort())) throw new DockError(409, 'Who has not told changed: press again')
+      run({ sql: "UPDATE docks SET state = 'open' WHERE id = ?", args: [dock] })
+    })
+  }
+
   async isOwn(dock: string) {
     return Boolean((await this.db.execute({ sql: "SELECT 1 FROM docks WHERE id = ? AND role = 'self'", args: [dock] })).rows[0])
   }

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, expect, test } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { DockError, DockStore, bodyHash, type Envelope } from '../src/dock.ts'
 import { confirmStatement } from '../src/dock-listener.ts'
 import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
@@ -127,3 +127,76 @@ test('a repair takes the passkey at the hub too: without it nobody uses up the n
   expect(await give(change('d1', 1, -1, 'other', JSON.stringify({ ...said, signature })).envelope)).toBe(403)
   expect(await give(change('d1', 1, -1, 'repair', JSON.stringify({ ...said, signature })).envelope)).toBe(200)
 }, 60_000)
+
+test('a device away after a restore: the group opens by the passkey of one that told, naming exactly who did not', async () => {
+  const live = await opened()
+  const own = ownId()
+  await live.createOwn(own, 'laptop', async (d) => d === 'laptop')
+  for (const d of ['phone', 'drawer']) await live.addDevice(own, d)
+  const back = await opened()
+  await back.restoreDocks(await live.backupRows())
+  expect(await back.untold(own)).toEqual(['drawer', 'laptop', 'phone'])
+  await expect(back.openOwn(own, 'phone', ['drawer', 'laptop'])).rejects.toMatchObject({ status: 409, message: 'Tell your own list first' })
+  await back.learn(own, [], 'device', 'phone')
+  await back.learn(own, [], 'device', 'laptop')
+  // The press named the drawer and the laptop; the laptop told since: press again.
+  await expect(back.openOwn(own, 'phone', ['drawer', 'laptop'])).rejects.toMatchObject({ status: 409, message: 'Who has not told changed: press again' })
+  await back.openOwn(own, 'phone', await back.untold(own))
+  expect((await back.list()).find((d) => d.id === own)?.state).toBe('open')
+  await expect(back.openOwn(own, 'phone', [])).rejects.toMatchObject({ status: 409 })
+})
+
+describe('at the routes', () => {
+  let t: Awaited<ReturnType<typeof startTestHub>>
+  let laptop: TestDevice
+  let tablet: TestDevice
+  let tabletId: string
+  const post = (d: TestDevice, p: string, json: unknown) => d.fetch(p, { method: 'POST', json })
+  async function passkey(d: TestDevice, json: Record<string, unknown>) {
+    const { challengeId, options } = await d.json('/client/docks/passkey', { method: 'POST', json })
+    return { challengeId, response: d.authenticator.authenticate(options, d.origin) }
+  }
+  beforeAll(async () => {
+    process.env['VOCORUM_DOCK'] = '1'
+    t = await startTestHub()
+    laptop = await pairedDevice(t.hub, 'laptop')
+    const before = new Set((await t.hub.store.listDevices()).map((d) => d.id))
+    tablet = await pairedDevice(t.hub, 'tablet')
+    tabletId = (await t.hub.store.listDevices()).find((d) => !before.has(d.id))!.id
+  }, 60_000)
+  afterAll(async () => {
+    delete process.env['VOCORUM_DOCK']
+    await t.cleanup()
+  })
+
+  test('the first invite makes the group of my own devices with the same press', async () => {
+    const own = ownId()
+    const plain = await passkey(laptop, { for: 'invite' })
+    expect((await post(laptop, '/client/docks', { attempt: 'a', own, ...plain })).status).toBe(400)
+    const made = await post(laptop, '/client/docks', { attempt: 'a', own, ...(await passkey(laptop, { for: 'invite', own })) })
+    expect(made.status).toBe(200)
+    expect(await t.hub.dock!.ownGroup(async (d) => d !== tabletId)).toMatchObject({ id: own })
+    // Later invites take no group along; one named again changes nothing.
+    expect((await post(laptop, '/client/docks', { attempt: 'b', own: ownId(), ...(await passkey(laptop, { for: 'invite', own: ownId() })) })).status).toBe(400)
+  })
+
+  test('the safety code for a new device of mine runs on a line of its own: only steps, one run, then pair again', async () => {
+    // The new device cannot start, nor talk to itself.
+    expect((await post(tablet, '/client/docks/own/sas', { to: (await t.hub.store.listDevices()).find((d) => d.name === 'laptop')!.id, body: 'start' })).status).toBe(409)
+    const laptopId = (await t.hub.store.listDevices()).find((d) => d.name === 'laptop' && d.id !== tabletId)!.id
+    expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: 'start' })).status).toBe(200)
+    expect((await tablet.json('/client/docks/own/sas')).steps).toEqual([{ from: laptopId, body: 'start' }])
+    expect((await tablet.json('/client/docks/own/sas')).steps).toEqual([])
+    expect((await post(tablet, '/client/docks/own/sas', { to: laptopId, body: 'accept' })).status).toBe(200)
+    expect((await laptop.json('/client/docks/own/sas')).steps).toEqual([{ from: tabletId, body: 'accept' }])
+    expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: 'x'.repeat(4097) })).status).toBe(400)
+    for (let i = 2; i < 16; i++) expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: `s${i}` })).status).toBe(200)
+    expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: 'one more' })).status).toBe(429)
+    // Three runs that did not match: that device is paired again.
+    for (let i = 0; i < 3; i++) {
+      expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, failed: true })).status).toBe(200)
+      if (i < 2) expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: 'start' })).status).toBe(200)
+    }
+    expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: 'start' })).status).toBe(403)
+  })
+})
