@@ -610,7 +610,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!fingers)(`returning from v
 }, 45_000)
 
 test.skipIf(!fingers)('phone, as the app: however a hold ends, everything is back at rest, Send\'s square full and nothing left moving', async () => {
-  const { p, at, touch, slide, notes } = await phone()
+  const { p, at, touch, slide, drop, notes } = await phone()
   try {
     // Every animation in the box once it should have settled, but for the red dot's blink and the
     // live strip's newest bars rising (one every 100ms, as long as it records).
@@ -618,6 +618,8 @@ test.skipIf(!fingers)('phone, as the app: however a hold ends, everything is bac
     const atRest = async () => {
       await pageWait(p, 500)
       expect(await moving()).toEqual([])
+      // What stands at the box's start, the bin or the +, is its own size.
+      expect(await p.locator('.composer :is(.rec-trash, .attach)').evaluateAll((all) => all.map((el) => getComputedStyle(el).scale))).toEqual(['none'])
       const send = p.locator('.composer .mic').first()
       expect(await send.evaluate((el) => [getComputedStyle(el).translate, el.style.getPropertyValue('--rec-shut')])).toEqual(['none', ''])
     }
@@ -634,6 +636,11 @@ test.skipIf(!fingers)('phone, as the app: however a hold ends, everything is bac
     expect(await painted(await p.locator('.composer .mic.send').evaluate((el) => getComputedStyle(el).backgroundColor))).toEqual(await painted(accent))
     await p.getByRole('button', { name: 'Discard voice message' }).tap()
     await p.locator('.recording-label').waitFor({ state: 'detached' })
+    await atRest()
+    // Onto the bin, let go there: nothing recorded, and the + that comes in its place was never drawn larger.
+    await touch('touchStart')
+    await p.locator('.recording-label[aria-busy="false"]').waitFor()
+    await drop(false)
     await atRest()
     // Up near the lock and back, let go on the bar: sent, and the mic at rest.
     const before = await notes()

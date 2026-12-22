@@ -2351,7 +2351,8 @@ export function Composer({
             }}
           >
             {recording ? (
-              <button ref={trash} data-row-action="" className={`icon-button rec-trash${rec.zone === 'trash' ? ' over' : ''}`} onClick={() => recorder.cancel()} aria-label="Discard voice message" title="Discard (Esc)">
+              // Its own element: the size a finger drew it to stays with it, and never passes to the + in its place.
+              <button key="bin" ref={trash} data-row-action="" className={`icon-button rec-trash${rec.zone === 'trash' ? ' over' : ''}`} onClick={() => recorder.cancel()} aria-label="Discard voice message" title="Discard (Esc)">
                 <TrashGlyph />
               </button>
             ) : (
