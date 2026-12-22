@@ -4,7 +4,7 @@
 // each thread opened shows its own, and a page with no thread shows them all until a thread is open again.
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { askAbout, firstOf, StartedRows, useStartedPrograms, type Started } from './StartedPrograms.tsx'
+import { askAbout, firstOf, StartedRows, useStartedPrograms, useStopStarted, type Started } from './StartedPrograms.tsx'
 import { api, type Service, type ServiceEvent, type ServiceOutcome, type ServiceVerb } from './api.ts'
 import { AskButton, useAskAgent, type Ask } from './AskAgent.tsx'
 import { openSiteInWorkspace } from './board-route.ts'
@@ -116,7 +116,7 @@ function doings(s: Service, all: readonly Service[], clears: boolean): Array<Doi
     return [...(job ? [{ ...make('start', job.unit), ...(runs && { label: 'Running', disabled: true }) }] : []), make(s.status === 'stopped' ? 'start' : 'stop')]
   }
   if (s.status === 'failed' && oneOff(s)) return clears ? [make('clear')] : []
-  if (['running', 'starting', 'restarting', 'waiting'].includes(s.status)) return [make('restart'), make('stop')]
+  if (['running', 'starting', 'restarting', 'waiting'].includes(s.status)) return [make('restart'), ...(s.keeps ? [] : [make('stop')])]
   return [make('start'), ...(s.status === 'failed' && clears ? [make('clear')] : [])]
 }
 
@@ -284,7 +284,8 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   useEffect(load, [])
   const allSites = useLaunchedSites()
   const sites = allSites && (threadId ? allSites.filter((x) => x.thread === threadId) : narrowed ? [] : allSites)
-  const everyStarted = useStartedPrograms()
+  const { rows: everyStarted, told } = useStartedPrograms()
+  const stopping = useStopStarted(told)
   const started = (everyStarted ?? []).filter((p) => !narrowed || ('thread' in narrowed ? p.thread === narrowed.thread : narrowed.agent.toLowerCase() === host?.machine?.toLowerCase()))
   const asking = useAskAgent()
   // An action from the list opens that service, where what came of it is said. A cleared one-off is gone: the list is where that shows.
@@ -330,7 +331,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
     <>
       <h3 className="db-list-head service-head">Started by agents <span className="num">{found.length}</span><span className="db-list-says num">{room(found.reduce((sum, p) => sum + p.memory, 0))}</span></h3>
       <div className="db-card">
-        <StartedRows rows={few ? firstOf(found) : found} onOpen={onOpen} onAsk={(p, from) => asking.ask(askAbout(p), from)} />
+        <StartedRows rows={few ? firstOf(found) : found} onOpen={onOpen} onAsk={(p, from) => asking.ask(askAbout(p), from)} onStop={stopping.ask} />
         {few && firstOf(found).length < found.length && <button type="button" className="service-project" onClick={() => { setFilter('by agents'); listBox.current?.scrollTo(0, 0) }}><b>Show all {found.length}</b></button>}
       </div>
     </>
@@ -392,6 +393,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
         )}
       </div>
       {question.sheet}
+      {stopping.sheet}
       {asking.card}
     </Panel>
   )

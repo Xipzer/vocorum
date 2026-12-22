@@ -249,10 +249,10 @@ export type LinkExchange = { messageId: string; channelId: string; authorId: str
 export type LinkWait = { side: 'here' | 'there'; text: string; since: string }
 export type SessionLink = { id: string; kind: LinkKind; count: number; last: string; messageId: string; messageChannelId: string; out?: string; in?: string; exchange?: LinkExchange; waits?: LinkWait[] }
 export type ServiceStatus = 'running' | 'waiting' | 'stopped' | 'failed' | 'restarting' | 'starting'
-export type Service = { unit: string; kind: 'service' | 'timer'; description: string; status: ServiceStatus; sub: string; pid: number | null; since: string | null; restarts: number; enabled: boolean; transient: boolean; version: string | null; next: string | null; threads: string[]; agents?: string[]; timer: string | null; runs: string | null; schedule?: string | null; lastRun?: { at: string; ok: boolean; error: string | null } | null; project?: string | null; memory?: number | null }
+export type Service = { unit: string; kind: 'service' | 'timer'; description: string; status: ServiceStatus; sub: string; pid: number | null; since: string | null; restarts: number; enabled: boolean; transient: boolean; version: string | null; next: string | null; threads: string[]; agents?: string[]; timer: string | null; runs: string | null; schedule?: string | null; lastRun?: { at: string; ok: boolean; error: string | null } | null; project?: string | null; memory?: number | null; keeps?: true }
 /** What an action on a service did (src/services.ts); a hub that says it also takes `clear`. */
 /** Something an agent's command left running on the hub's machine (src/started-programs.ts). */
-export type StartedProgram = { id: string; name: string; age: number; memory: number; port: number | null; thread: string | null }
+export type StartedProgram = { id: string; name: string; age: number; memory: number; port: number | null; thread: string | null; /** It can be stopped from here: not the hub, a bot or OpenCode, and not from an older hub. */ stops?: boolean }
 export type ServiceOutcome = { unit: string; verb: ServiceVerb; status: ServiceStatus | null; at: number; stopped: string | null; since: string | null; ran: number | null }
 export type ServiceVerb = 'start' | 'stop' | 'restart' | 'clear'
 /** Where the services run: the machine by name when its bot said it is this computer, and its memory. */
@@ -611,6 +611,7 @@ export const api = {
   links: (channelId: string) => call<{ links: SessionLink[] }>(`/client/channels/${channelId}/links`),
   services: () => call<{ available: boolean; services: Service[]; host?: ServicesHost; replicas?: ReplicaReports }>('/client/services'),
   startedPrograms: () => call<{ programs: StartedProgram[] }>('/client/services/programs'),
+  stopPrograms: (ids: string[]) => call<{ results: Array<'stopped' | 'gone' | 'refused' | 'left'>; programs: StartedProgram[] }>('/client/services/programs/stop', { method: 'POST', json: { ids }, limit: 60_000 }),
   serviceEvents: (unit: string) => call<{ events: ServiceEvent[]; usage?: { memory: number | null; cpu: number | null } }>(`/client/services/${encodeURIComponent(unit)}/events`),
   serviceLog: (unit: string) => call<{ lines: LogLine[] }>(`/client/services/${encodeURIComponent(unit)}/log`),
   serviceControl: (unit: string, verb: ServiceVerb) => call<{ services: Service[]; outcome?: ServiceOutcome }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST', limit: 120_000 }),

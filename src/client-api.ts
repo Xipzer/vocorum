@@ -660,6 +660,11 @@ export class ClientApi {
     if (pathname.startsWith('/client/services') && !this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner manages services')
     if (method === 'GET' && pathname === '/client/services') return send(200, { available: await this.hub.sessions.services.available, services: this.hub.sessions.services.list(), host: this.hub.sessions.services.host(), replicas: await readReplicaStatus(this.hub.options.paths.root) })
     if (method === 'GET' && pathname === '/client/services/programs') return send(200, { programs: await this.hub.sessions.services.programs() })
+    if (method === 'POST' && pathname === '/client/services/programs/stop') {
+      const { ids } = await readJson<{ ids?: unknown }>(req)
+      if (!Array.isArray(ids) || !ids.length || ids.length > 50 || !ids.every((id) => typeof id === 'string' && /^[\w.:@-]{1,120}$/.test(id))) throw new HttpError(400, 'ids must be a list of programs')
+      return send(200, await this.hub.sessions.services.stopPrograms([...new Set(ids as string[])]))
+    }
     if ((params = match('/client/services/:unit/events', pathname)) && method === 'GET') {
       const unit = decodeURIComponent(params['unit']!)
       return send(200, { events: await this.hub.store.serviceEvents(unit), usage: this.hub.sessions.services.usage(unit) })

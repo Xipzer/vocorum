@@ -4,7 +4,7 @@
 // restarted, new version) and the threads whose commands name the unit
 // (found through an index of the messages that may name one: message-units.ts).
 
-import { agentPrograms, type AgentProgram } from './started-programs.ts'
+import { agentPrograms, pidRunsUs, stopProgram, type AgentProgram } from './started-programs.ts'
 import { maskSecrets } from './mask-secrets.ts'
 import { HttpError } from './auth.ts'
 import { readJson } from './http.ts'
@@ -63,6 +63,8 @@ export type ServiceSummary = {
   project?: string | null
   // Bytes it holds now, while it runs.
   memory?: number | null
+  // The hub, a Kimaki bot or OpenCode: it can be started again from here, not stopped.
+  keeps?: true
 }
 /** What an action did, by systemd's own times: when it went down and came up, and how long it had run before. */
 export type ServiceOutcome = { unit: string; verb: ServiceVerb; status: ServiceStatus | null; at: number; stopped: string | null; since: string | null; ran: number | null }
@@ -201,6 +203,10 @@ export class Services {
   // What the devices were last sent of each unit, as text: a poll sends what differs from it.
   private sent = new Map<string, string>()
   readonly available: Promise<boolean>
+  // Which units run the hub, a Kimaki bot or OpenCode, by the process that was looked at.
+  private running = new Map<string, { pid: number; us: boolean }>()
+  // The unit the hub itself runs in.
+  private own = (() => { try { return fs.readFileSync('/proc/self/cgroup', 'utf8').trim().split('/').at(-1) } catch { return undefined } })()
   private userDir = path.join(os.homedir(), '.config/systemd/user')
   // Processor time used, as of the last two looks: what a service takes now (share of one core).
   private cpu = new Map<string, { at: number; nsec: number; share: number | null }>()
@@ -291,13 +297,18 @@ export class Services {
       const before = this.units.get(unit)
       const invocation = u['InvocationID'] || null
       this.sampleCpu(unit, u['CPUUsageNSec'])
+      const pid = Number(u['MainPID']) || null
+      // Looked at once for each process; between two runs what it was stands.
+      const was = this.running.get(unit)
+      const keeps = was && (pid === null || pid === was.pid) ? was.us : pid !== null && (unit === this.own || (await pidRunsUs(pid, process.env['VOCORUM_PROC'])))
+      if (pid !== null) this.running.set(unit, { pid, us: keeps })
       const next: ServiceSummary & Private = {
         unit,
         kind,
         description: u['Description'] && u['Description'] !== unit ? u['Description'] : '',
         status,
         sub: u['SubState'] ?? '',
-        pid: Number(u['MainPID']) || null,
+        pid,
         since,
         restarts: Number(u['NRestarts']) || 0,
         enabled: u['UnitFileState'] === 'enabled',
@@ -313,6 +324,7 @@ export class Services {
         ...(kind === 'service' && triggeredBy.has(unit) && { lastRun: await this.lastRun(u, status) }),
         project: threads.map((id) => this.hub.sessions.summaryOf(id)?.project).find(Boolean) ?? null,
         memory: steadyMemory(before?.memory, status === 'running' && /^\d+$/.test(u['MemoryCurrent'] ?? '') ? Number(u['MemoryCurrent']) : null),
+        ...(keeps && { keeps }),
         fileMtime,
         invocation,
       }
@@ -327,6 +339,7 @@ export class Services {
     for (const unit of [...this.units.keys()].filter((unit) => !seen.has(unit))) {
       this.units.delete(unit)
       this.cpu.delete(unit)
+      this.running.delete(unit)
       await this.hub.store.addServiceEvent({ unit, at: now, kind: 'removed', detail: null })
       // Who said they set it up goes with it: the owners kept are of listed units only.
       await this.hub.store.dropServiceOwners(unit)
@@ -377,6 +390,18 @@ export class Services {
     if (!this.started || performance.now() - this.started.at > 10_000) this.started = { at: performance.now(), found: agentPrograms(new Set(this.units.keys()), { root: process.env['VOCORUM_PROC'] })
       .then((all) => all.map(({ session, ...p }) => ({ ...p, thread: this.links?.threadOf(session) ?? null }))) }
     return this.started.found
+  }
+
+  /** Stops what agents' commands left running, by the ids the list gave. */
+  async stopPrograms(ids: string[]) {
+    const units = new Set(this.units.keys()), listed = new Map((await this.programs()).map((p) => [p.id, p]))
+    const results = await Promise.all(ids.map(async (id) => {
+      const result = await stopProgram(id, units, { root: process.env['VOCORUM_PROC'] })
+      console.log(`[services] owner stopped ${listed.get(id)?.name ?? 'a program'} (${id}) of thread ${listed.get(id)?.thread ?? 'none'}: ${result}`)
+      return result
+    }))
+    this.started = null
+    return { results, programs: await this.programs() }
   }
 
   /** The machine the services run on, by the name its bot said this computer has, and its memory. */
@@ -529,6 +554,7 @@ export class Services {
   async control(unit: string, verb: ServiceVerb): Promise<ServiceOutcome> {
     const before = this.units.get(unit)
     if (!UNIT.test(unit) || !before) throw new Error('Unknown service')
+    if (verb === 'stop' && before.keeps) throw new HttpError(409, 'The hub, a bot or OpenCode is not stopped from here')
     if (verb === 'clear' && before.status !== 'failed') throw new HttpError(409, 'It has not failed')
     const at = Date.now()
     await this.hub.store.addServiceEvent({ unit, at, kind: `${verb} requested`, detail: 'from the hub' })

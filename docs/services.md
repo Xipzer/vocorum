@@ -11,6 +11,8 @@ that agents started. Source: `src/services.ts` (hub), `web/src/Services.tsx` (ap
   `stopped` are counts and filters in one.
 - A row's actions come with the pointer or the keyboard, or by holding it on a phone. An action asks
   first; the service's page then says what it did, by systemd's own times.
+- **Stop** is not offered for the hub's own unit, a Kimaki bot or OpenCode, and the hub refuses it: from the app they could
+  not be started again. They can be restarted.
 - **Clear** (`systemctl --user reset-failed`) takes the mark off a unit that failed. It is refused for
   any other, and it starts and stops nothing.
 
@@ -23,6 +25,15 @@ that agents started. Source: `src/services.ts` (hub), `web/src/Services.tsx` (ap
 and its memory); `GET /client/services/<unit>/events` gives its history and what it takes now
 (`usage`: memory, and processor time as a share of one core). Memory moves with every look: a service
 is sent to open apps again for it only once it is a tenth, and 16 MB, off what they have.
+
+## Started by agents
+
+What agents' commands left running for ten minutes or more without being a service: a preview server, a watcher, a
+download (`src/started-programs.ts`). `GET /client/services/programs` gives `{programs: [{id, name, thread, age, memory,
+port, stops}]}`. `POST /client/services/programs/stop {ids}` ends them, for the hub's owner: the processes of that one
+command are asked to end, and after five seconds ended. It answers with a result for each (`stopped`, `gone`, `left`,
+`refused`) and the list as it is then. `stops` is false, and a stop refused, when the hub, a Kimaki bot or OpenCode is part
+of what the command started. The app names the program and the thread it came from before it asks for it.
 
 ## Who set one up
 

@@ -56,8 +56,8 @@ const broken = (p: Page, name: string) => panel(p).locator('.service-broken', { 
 const row = (p: Page, name: string) => panel(p).locator('.service-hold', { hasText: name })
 const words = async (l: ReturnType<Page['locator']>) => (await l.innerText()).replace(/\s+/g, ' ').trim()
 
-type Setup = { size?: 'desktop' | 'phone'; theme?: string; services?: Service[]; host?: object | null; fail?: string; programs?: StartedProgram[]; log?: () => LogLine[] | null }
-async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62e9 }, fail, programs, log }: Setup = {}) {
+type Setup = { size?: 'desktop' | 'phone'; theme?: string; services?: Service[]; host?: object | null; fail?: string; programs?: StartedProgram[]; log?: () => LogLine[] | null; left?: string[] }
+async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62e9 }, fail, programs, log, left = [] }: Setup = {}) {
   const p = await f.page(size, { theme })
   const asked: string[] = []
   let list = services
@@ -67,6 +67,13 @@ async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.de
     const [unit, verb] = new URL(r.request().url()).pathname.split('/').slice(3).map(decodeURIComponent) as [string, string]
     if (verb === 'log') { asked.push(`log ${unit}`); const lines = log?.(); return lines ? r.fulfill({ json: { lines } }) : r.fulfill({ status: 502, json: { error: 'The log was not read' } }) }
     if (r.request().method() === 'GET') return r.fulfill({ json: { events: history(unit), usage: { memory: null, cpu: unit === 'shop-api.service' ? 0.034 : 0 } } })
+    if (unit === 'programs') {
+      const { ids } = r.request().postDataJSON() as { ids: string[] }
+      asked.push(`stop ${ids.join(' ')}`)
+      if (fail) return r.fulfill({ status: 500, json: { error: fail } })
+      programs = programs!.filter((x) => !ids.includes(x.id) || left.includes(x.id))
+      return r.fulfill({ json: { results: ids.map((id) => (left.includes(id) ? 'left' : 'stopped')), programs } })
+    }
     asked.push(`${verb} ${unit}`)
     if (fail) return r.fulfill({ status: 500, json: { error: fail } })
     const at = Date.now(), was = list.find((s) => s.unit === unit)!
@@ -280,11 +287,11 @@ test.skipIf(!ready || engine === 'webkit')('phone: what is broken has its action
 async function leftRunning(): Promise<StartedProgram[]> {
   const closed = f.demo.kimaki.threads.cache.find((t) => t.name === 'Shop pictures') ?? await f.demo.kimaki.threads.create({ name: 'Shop pictures', autoArchiveDuration: 10080 })
   if (!closed.archived) await closed.setArchived(true)
-  const it = (id: string, name: string, thread: string | null, age: number, more: Partial<StartedProgram> = {}): StartedProgram => ({ id, name, thread, age, memory: 40 * MB, port: null, ...more })
+  const it = (id: string, name: string, thread: string | null, age: number, more: Partial<StartedProgram> = {}): StartedProgram => ({ id, name, thread, age, memory: 40 * MB, port: null, stops: true, ...more })
   return [
     it('a', 'http-server', f.demo.thread.id, 3 * 86_400, { port: 5188 }), it('b', 'vite', closed.id, 2 * 86_400, { port: 4183, memory: 300 * MB }),
     it('c', 'Shell command', f.demo.thread.id, 7200), it('d', 'Shell command', f.demo.thread.id, 5400), it('e', 'train.py', '999999999999999999', 3600, { memory: 2.1e9 }),
-    it('f', 'rsync', null, 1800), it('g', 'watch.py', f.demo.thread.id, 900), it('h', 'ffmpeg', f.demo.thread.id, 700),
+    it('f', 'rsync', null, 1800, { stops: false }), it('g', 'watch.py', f.demo.thread.id, 900), it('h', 'ffmpeg', f.demo.thread.id, 700),
   ]
 }
 const group = (p: Page) => panel(p).locator('.service-row.started')
@@ -310,7 +317,7 @@ test.skipIf(!ready || stills)('started by agents: the last group, what a closed 
     // A search finds one by its name or its port.
     await panel(p).getByLabel('Find a service').fill('4183')
     await expect.poll(async () => [await group(p).count(), await panel(p).locator('.service-row').count()]).toEqual([1, 1])
-    // Its thread is asked; nothing here ends it.
+    // Its thread is asked.
     await group(p).hover()
     await panel(p).getByRole('button', { name: 'Ask agent about vite' }).click()
     const ask = p.getByRole('dialog', { name: 'Ask an agent' })
@@ -328,6 +335,56 @@ test.skipIf(!ready || stills)('started by agents: the last group, what a closed 
     await ask.waitFor({ state: 'detached' })
     await group(p).click()
     await expect.poll(() => p.url()).toContain(f.demo.thread.id)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: started by agents: Stop says what it is and whose before it stops it; what is not for the app is only asked about`, async () => {
+  const { p, asked } = await open({ size, programs: await leftRunning(), left: ['d'] })
+  const layer = p.locator('.sheet-layer')
+  const act = async (name: string, action: string) => {
+    const it = group(p).filter({ hasText: name })
+    await it.scrollIntoViewIfNeeded()
+    if (size === 'desktop') { await it.hover(); await panel(p).getByRole('button', { name: `${action} ${name}`, exact: true }).click() }
+    else { await it.dispatchEvent('contextmenu'); await layer.locator('.sheet-item', { hasText: action }).tap() }
+  }
+  const stop = async (title: string, says: string) => {
+    await layer.locator('.sheet-head', { hasText: title }).waitFor()
+    expect(await words(layer.locator('.sheet-head').last())).toBe(`${title} ${says}`)
+    if (stills && title.includes('vite')) await still(p, `services-stop-${size}`)
+    await layer.locator('.sheet-item', { hasText: 'Stop' }).last().click()
+    await layer.waitFor({ state: 'detached' })
+  }
+  try {
+    await expect.poll(() => group(p).count()).toBe(5)
+    await act('vite', 'Stop')
+    expect(asked).toEqual([])
+    await stop('Stop vite?', 'Started in “Shop pictures”, closed since. Up for 2 days, on port 4183.')
+    await expect.poll(() => group(p).filter({ hasText: 'vite' }).count()).toBe(0)
+    await p.getByText('vite stopped.').waitFor()
+    // Several of a kind are one row and one question; what stays is said and stays listed.
+    await act('Shell command', 'Stop')
+    await stop('Stop 2 × Shell command?', `Started in “${f.demo.thread.name}”. Up for 2 hours.`)
+    await p.getByText('Shell command did not stop.').waitFor()
+    await expect.poll(() => words(group(p).filter({ hasText: 'Shell command' }))).not.toContain('2×')
+    expect(asked).toEqual(['stop b', 'stop c d'])
+    if (size === 'desktop') {
+      await panel(p).getByLabel('Find a service').fill('rsync')
+      await group(p).filter({ hasText: 'rsync' }).hover()
+      await panel(p).getByRole('button', { name: 'Ask agent about rsync' }).waitFor()
+      expect(await panel(p).getByRole('button', { name: 'Stop rsync' }).count()).toBe(0)
+    }
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('the hub, a bot and OpenCode are restarted from here, and not stopped', async () => {
+  const { p } = await open({ services: [one('hub', { keeps: true, threads: [] }), one('stt')] })
+  try {
+    for (const [name, says] of [['hub', ['Restart']], ['stt', ['Restart', 'Stop']]] as const) {
+      await row(p, name).locator('.service-row').click()
+      await panel(p).locator('.service-actions').waitFor()
+      expect((await panel(p).locator('.service-actions > .button:not(.ask-agent)').allInnerTexts()).map((t) => t.trim())).toEqual(says)
+      await panel(p).getByRole('button', { name: 'All services' }).click()
+    }
   } finally { await p.context().close() }
 }, 60_000)
 

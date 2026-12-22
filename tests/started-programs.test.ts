@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { agentPrograms, programName } from '../src/started-programs.ts'
+import { agentPrograms, programName, runsUs, stopProgram } from '../src/started-programs.ts'
 
 let root: string
 const UP = 1_000_000, HOUR = 3600
@@ -48,9 +48,9 @@ afterAll(() => fs.rmSync(root, { recursive: true, force: true }))
 test('one entry for each command left running, oldest first, with its age, memory and port', async () => {
   const found = await agentPrograms(new Set(['opencode.service', 'shop-api.service']), { root })
   expect(found).toEqual([
-    { id: 'run-u1.scope', name: 'vite', session: A, age: 50 * HOUR, memory: 10 * 1024 * 1024, port: 4183 },
-    { id: `30-${(UP - 2 * HOUR) * 100}`, name: 'price-watch.py', session: B, age: 2 * HOUR, memory: 20 * 1024 * 1024, port: null },
-    { id: 'run-u2.scope', name: 'Shell command', session: B, age: HOUR, memory: 20 * 1024 * 1024, port: null },
+    { id: 'run-u1.scope', name: 'vite', session: A, age: 50 * HOUR, memory: 10 * 1024 * 1024, port: 4183, stops: true },
+    { id: `30-${(UP - 2 * HOUR) * 100}`, name: 'price-watch.py', session: B, age: 2 * HOUR, memory: 20 * 1024 * 1024, port: null, stops: true },
+    { id: 'run-u2.scope', name: 'Shell command', session: B, age: HOUR, memory: 20 * 1024 * 1024, port: null, stops: true },
   ])
   // Neither a command line nor the environment leaves this file.
   expect(JSON.stringify(found)).not.toMatch(/hunter2|sk-ant|user:pass|TOKEN|preview/)
@@ -87,4 +87,67 @@ test('a key given to a program is never taken for its name', () => {
   expect(name('bash', '-o', 'pipefail', 'x.sh')).toBe('x.sh')
   expect(name('bash', '-e', '/srv/bin/nightly')).toBe('nightly')
   expect(name('bunx', '--bun', 'vite')).toBe('vite')
+})
+
+const UNITS = new Set(['opencode.service', 'shop-api.service'])
+/** Ends a made-up program when it is asked to, unless it is one that does not listen to that. */
+function killer(deaf: number[] = [], onTerm?: (pid: number) => void) {
+  const sent: string[] = []
+  const kill = (pid: number, signal: NodeJS.Signals) => {
+    sent.push(`${signal} ${pid}`)
+    if (signal === 'SIGTERM') onTerm?.(pid)
+    if (signal === 'SIGKILL' || !deaf.includes(pid)) fs.rmSync(path.join(root, String(pid)), { recursive: true, force: true })
+  }
+  return { sent, kill }
+}
+
+test('stopping one ends its own processes and no others; what does not listen is ended after a while, with what it started meanwhile', async () => {
+  const command = () => {
+    made(120, { comm: 'bash', args: ['bash', 'watch.sh'], session: A, group: 'run-u20.scope', age: HOUR })
+    made(121, { parent: 120, comm: 'node', args: ['node', '/srv/watch.js'], session: A, group: 'run-u20.scope', age: HOUR })
+  }
+  command()
+  let k = killer()
+  const options = () => ({ root, waitMs: 300, kill: k.kill })
+  expect(await stopProgram('run-u20.scope', UNITS, options())).toBe('stopped')
+  expect(k.sent).toEqual(['SIGTERM 120', 'SIGTERM 121'])
+  expect(await stopProgram('run-u20.scope', UNITS, options())).toBe('gone')
+  // One that stays, and starts another as it is asked to end.
+  command()
+  k = killer([121], (pid) => { if (pid === 121) made(122, { parent: 121, comm: 'node', args: ['node', '/srv/again.js'], session: A, group: 'run-u20.scope', age: 1 }) })
+  expect(await stopProgram('run-u20.scope', UNITS, options())).toBe('stopped')
+  expect(k.sent).toEqual(['SIGTERM 120', 'SIGTERM 121', 'SIGKILL 121', 'SIGKILL 122'])
+  // A number that is another program's by now is left alone.
+  command()
+  k = killer([], (pid) => { if (pid === 120) made(121, { comm: 'firefox', session: B, group: 'app.scope', age: 5 }) })
+  expect(await stopProgram('run-u20.scope', UNITS, options())).toBe('stopped')
+  expect(k.sent).toEqual(['SIGTERM 120'])
+  fs.rmSync(path.join(root, '121'), { recursive: true })
+  // Every other entry is still there, and one that is no command of an agent's is not found.
+  expect((await agentPrograms(UNITS, { root })).map((p) => p.id)).toHaveLength(3)
+  for (const id of ['shop-api.service', 'session-2.scope', '10-0', '1', '']) expect(await stopProgram(id, UNITS, options()), id).toBe('gone')
+})
+
+test('the hub, a Kimaki bot and OpenCode are not stopped, nor what they run in', async () => {
+  const k = killer(), none: number[] = []
+  const inScope = async (more: Made, self?: number) => {
+    made(130, { comm: 'bash', args: ['bash', 'run.sh'], session: A, group: 'run-u30.scope', age: HOUR })
+    made(131, { parent: 130, group: 'run-u30.scope', ...more })
+    const listed = (await agentPrograms(UNITS, { root, self })).find((p) => p.id === 'run-u30.scope')
+    const said = [listed?.stops, await stopProgram('run-u30.scope', UNITS, { root, self, waitMs: 0, kill: (pid) => void none.push(pid) })]
+    fs.rmSync(path.join(root, '131'), { recursive: true })
+    return said
+  }
+  // OpenCode also where it does not carry the session on.
+  for (const more of [
+    { comm: 'opencode', args: ['/srv/x/.opencode/bin/opencode', 'serve'], age: HOUR }, { comm: 'opencode', session: A, age: HOUR }, { comm: 'opencode-pty', age: HOUR },
+    { comm: 'MainThread', args: ['node', '/srv/x/kimaki-v1/kimaki/dist/cli.js', '--data-dir', '/x'], session: A, age: HOUR }, { comm: 'MainThread', args: ['node', '/usr/lib/node_modules/.bin/kimaki'], session: A, age: HOUR },
+    { comm: 'MainThread', args: ['node', '--optimize-for-size', '/srv/dist/hub.mjs'], session: A, age: HOUR }, { comm: 'node', args: ['node', './bin/vocorum.js', 'start'], session: A, age: 5 },
+  ]) expect(await inScope(more), JSON.stringify(more)).toEqual([false, 'refused'])
+  expect(await inScope({ comm: 'node', args: ['node', 'anything.js'], session: A, age: HOUR }, 131)).toEqual([false, 'refused'])
+  expect([none, k.sent]).toEqual([[], []])
+  // Not by a folder's name, or a word further on.
+  expect(runsUs(['node', '/src/vocorum/node_modules/vite/bin/vite.js', '--root', '/src/vocorum'], 'node')).toBe(false)
+  expect(runsUs(['rg', 'x', '/src/kimaki'], 'rg')).toBe(false)
+  fs.rmSync(path.join(root, '130'), { recursive: true })
 })
