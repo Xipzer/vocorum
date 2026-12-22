@@ -1806,9 +1806,9 @@ export function createServer({
         const body = (await request.json()) as RESTPatchAPIGuildChannelPositionsJSONBody
         const moves = body.map(entry => ({ channelId: entry.id, position: entry.position ?? undefined, parentId: entry.parent_id }))
         // Every entry is checked against the rows read inside the transaction: nothing is written
-        // unless all of them are channels of this guild.
+        // unless all of them, and the categories they go to, are channels of this guild.
         await channelPositions(params.guild_id, moves, async () => rows => {
-          if (moves.every(({ channelId }) => rows.has(channelId))) return
+          if (moves.every(({ channelId, parentId }) => rows.has(channelId) && (parentId == null || rows.has(parentId)))) return
           throw new Response(
             JSON.stringify({ code: 10003, message: 'Unknown Channel', errors: {} }),
             { status: 404, headers: { 'Content-Type': 'application/json' } },
@@ -1835,6 +1835,9 @@ export function createServer({
             { status: 404, headers: { 'Content-Type': 'application/json' } },
           )
         }
+        const parentId = body.parent_id != null ? String(body.parent_id) : null
+        const category = parentId ? await prisma.channel.findUnique({ where: { id: parentId }, select: { guildId: true } }) : null
+        if (parentId && category?.guildId !== params.guild_id) throw invalidForm('parent_id', 'Category does not exist')
         const channelId = generateSnowflake()
         const type = body.type ?? ChannelType.GuildText
         const tags = FORUM_TYPES.has(type) ? readAvailableTags((body as { available_tags?: unknown }).available_tags ?? [], []) : []
@@ -1847,7 +1850,7 @@ export function createServer({
             ...(FORUM_TYPES.has(type) && { availableTags: JSON.stringify(tags) }),
             name: body.name,
             topic: body.topic ?? null,
-            parentId: body.parent_id != null ? String(body.parent_id) : null,
+            parentId,
             position: body.position ?? 0,
             rateLimitPerUser: body.rate_limit_per_user ?? 0,
           },

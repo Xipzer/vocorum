@@ -99,6 +99,20 @@ test('a machine puts no thread or channel of its server under a channel of anoth
   expect(await t.hub.twin.prisma.channel.findMany({ where: { parentId: room!.id } })).toEqual([])
 })
 
+test('nor as a bot: a channel made or moved goes under a category of its own server only', async () => {
+  const theirs = await t.hub.twin.prisma.channel.create({ data: { id: '3234567890600', guildId: other.id, type: 4, name: 'Theirs' } })
+  const mine = await t.hub.twin.prisma.channel.create({ data: { id: '3234567890601', guildId: own.id, type: 4, name: 'Mine' } })
+  const channels = (method: string, json: unknown) => hubCall(semi, `/api/v10/guilds/${own.id}/channels`, { method, json })
+  expect((await channels('POST', { name: 'planted', parent_id: theirs.id })).status).toBe(400)
+  const made = await channels('POST', { name: 'made here', parent_id: mine.id })
+  expect(made.status).toBe(200)
+  const { id } = await made.json() as { id: string }
+  expect((await channels('PATCH', [{ id, parent_id: theirs.id }])).status).toBe(404)
+  expect((await channels('PATCH', [{ id, parent_id: null }])).status).toBe(204)
+  expect((await channels('PATCH', [{ id, parent_id: mine.id }])).status).toBe(204)
+  expect(await t.hub.twin.prisma.channel.findMany({ where: { parentId: theirs.id } })).toEqual([])
+})
+
 test('a semi-trusted machine brings people of its server, and renames nobody the hub knows', async () => {
   const say = (id: string, author: Record<string, unknown>) => hubCall(semi, `/hub/mirror/messages/${id}`, { method: 'PUT', json: { channel_id: '3234567890123', author, content: 'hello', timestamp: new Date().toISOString() } })
   await t.hub.twin.mirrorUser({ id: '4234567890123', username: 'mira', globalName: 'Mira' })
