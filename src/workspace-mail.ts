@@ -1,7 +1,7 @@
 // An email an agent is unsure of, put beside its thread for the hub's owner to check: it goes out only on his press
 // (docs/workspace-mail.md). The hub never sends a mail and holds no mail password. It keeps the draft and one press, and
 // lets the machine that made the draft claim that press once; the machine then has the mailbox's program send its own copy.
-import { MAIL_KIND, MAIL_LATE_MS, type ItemMail, type MailDraft, type MailFile, type MailState, type OpenForm } from './form-types.ts'
+import { MAIL_KIND, MAIL_LATE_MS, MAIL_OVER_MS, type ItemMail, type MailDraft, type MailFile, type MailState, type OpenForm } from './form-types.ts'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
 import type { InStatement, ResultSet } from './sqlite.ts'
@@ -193,6 +193,8 @@ export class WorkspaceMail {
     if (what === 'open') return { data, back: async () => {} }
     const { from } = PRESS[what], sending = row.state === 'sending'
     if ((what === 'was-sent' || what === 'not-sent') && sending && Date.now() - (row.pressed ?? 0) < MAIL_LATE_MS) throw new HttpError(409, 'This draft is on its way')
+    // Away from the hub is not away from Outlook: a program that has started goes on.
+    if (what === 'not-sent' && sending && Date.now() - (row.pressed ?? 0) < MAIL_OVER_MS) throw new HttpError(409, 'It may still be on its way. Look in Sent again in a few minutes.')
     // One that is there may still be at it, or says by itself what became of it.
     const machine = await this.machine(thread, id)
     if (what === 'not-sent' && sending && (await this.hub.sessions.machines()).some((m) => m.online && m.name.toLowerCase() === machine?.toLowerCase())) throw new HttpError(409, `${machine} is connected and may still be sending it. Try again in a while.`)

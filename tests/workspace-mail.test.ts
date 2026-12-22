@@ -255,12 +255,19 @@ test('not found in Sent, with its machine away: it is over, with no new version;
   await press(thread.id, 'ann', 1, 1, 'not-sent')
   expect(await state('ann')).toMatchObject({ state: 'refused', note: 'Not sent, as you found. If it should still go, ask for a new draft.' })
   expect(await report(thread.id, 'ann', 1, 1, 'sent')).toBe(409)
-  await t.hub.store.db.execute({ sql: 'UPDATE workspace_mail SET pressed=? WHERE thread=? AND id=?', args: [Date.now() - 121_000, thread.id, 'late'] })
+  const pressedBefore = (ms: number) => t.hub.store.db.execute({ sql: 'UPDATE workspace_mail SET pressed=? WHERE thread=? AND id=?', args: [Date.now() - ms, thread.id, 'late'] })
+  await pressedBefore(301_000)
   // Connected, it may still be at it.
   expect([(await press(thread.id, 'late', 1, 1, 'not-sent'))[0], (await state('late')).state]).toEqual([409, 'sending'])
   const machines = await t.hub.sessions.machines()
   const away = vi.spyOn(t.hub.sessions, 'machines').mockResolvedValue(machines.map((m) => ({ ...m, online: false })))
-  try { await press(thread.id, 'late', 1, 1, 'not-sent') } finally { away.mockRestore() }
+  try {
+    // Away from the hub, its mail program may still be running: a minute to start and three to send.
+    await pressedBefore(240_000)
+    expect([(await press(thread.id, 'late', 1, 1, 'not-sent'))[0], (await state('late')).state]).toEqual([409, 'sending'])
+    await pressedBefore(301_000)
+    await press(thread.id, 'late', 1, 1, 'not-sent')
+  } finally { away.mockRestore() }
   expect((await state('late')).state).toBe('refused')
   expect(await claim(thread.id, 'late', 1, 1, 'claim-one')).toBe(409)
   expect(await report(thread.id, 'late', 1, 1, 'sent', { claim: 'claim-two' })).toBe(409)

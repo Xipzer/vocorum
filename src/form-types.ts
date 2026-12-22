@@ -8,6 +8,9 @@ export type OpenForm = { thread_id: string; id: string; title: string; machine: 
 export const MAIL_KIND = 'email'
 // This long after his press its machine should have said what became of it: from then on he may say it himself.
 export const MAIL_LATE_MS = 120_000
+// This long after it nothing started for that press can still be sending: a minute to start, three for the mail program
+// (Kimaki's SEND_MS), and some to spare. Only then can "It was not sent" be true for good, whatever its machine does.
+export const MAIL_OVER_MS = 300_000
 export type MailState = 'waiting' | 'sending' | 'changing' | 'unsure' | 'sent' | 'bounced' | 'refused' | 'replaced'
 export type MailPerson = { address: string; name?: string; /** No mail with this address was found in the mailbox. */ new?: true }
 export type MailFile = { name: string; size: number; content_type: string; url: string }

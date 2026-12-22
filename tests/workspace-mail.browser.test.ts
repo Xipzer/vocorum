@@ -181,6 +181,11 @@ test.skipIf(!behaviour)('one nobody confirmed for two minutes says so, and he ca
     f.demo.workspaceAnswer.silent = true
     await p.reload()
     await expect.poll(() => pane(p).innerText()).toContain('Not confirmed yet')
+    await button(p, 'It was sent').waitFor()
+    expect(await button(p, 'It was not sent').count()).toBe(0)
+    await f.hub.store.db.execute({ sql: 'UPDATE workspace_mail SET pressed=? WHERE thread=?', args: [Date.now() - 301_000, work.id] })
+    await p.reload()
+    await button(p, 'It was not sent').waitFor()
     await button(p, 'It was sent').click()
     await expect.poll(() => pane(p).innerText(), { timeout: 15_000 }).toContain('Handed to Outlook')
   } finally { f.demo.workspaceAnswer.silent = false; await p.context().close() }
