@@ -83,6 +83,8 @@ const SURFACES: Surface[] = [
     const key = await p.evaluate(async () => { const s = await (await fetch('/client/state')).json(); return `recent-searches:${s.bot.id}:${s.device.id}:${s.me.id}` })
     await p.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify(['flamingo feathers', 'heron'])), { key })
     await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
+    // An iPad opens a chat's Search on its people; the whole server's has Recent.
+    if (!phone) await p.getByRole('button', { name: 'Search the whole server', exact: true }).filter({ visible: true }).first().tap()
     return p.locator('.search-recent', { hasText: 'flamingo feathers' })
   } },
   { name: 'queue', menu: ['Move First', 'Delete'], never: /^(Delete|Remove|Move first|Actions for|More)\b/i, quick: ['Delete'], open: async (p) => { await strip(p, `#/c/${queueThread}`, '.wait-panel[data-open] .queue-row'); return p.locator('.wait-panel[data-open] .queue-row').nth(1) } },
