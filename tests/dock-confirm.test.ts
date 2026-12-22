@@ -1,13 +1,16 @@
 // Who may do a Dock act and with whose press (dock-protocol.md 6e, Reviewer 22 Dec 15:50): the store's key at the hub,
 // the mark "may confirm for others", and a confirm given on another device.
 import crypto from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { DockStore } from '../src/dock.ts'
 import { markConfirmer } from '../src/dock-confirm.ts'
-import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { openSqlite } from '../src/sqlite.ts'
+import { outsideWriters } from '../src/switch-fence.ts'
+import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let phone: TestDevice
@@ -104,6 +107,47 @@ test('signing out a device wipes its key from the file and the WAL, also when a 
     expect((await t.hub.dock!.db.execute({ sql: 'SELECT 1 FROM dock_keys WHERE device = ?', args: [id] })).rows).toEqual([])
     expect(holds(Buffer.from(key, 'base64'))).toBe(false)
   }
+})
+
+test('while something reads the file, a sign-out answers at once and the key leaves the WAL after the reader', async () => {
+  const { device: pc, id } = await paired('pc')
+  const { key } = await pc.json('/client/docks/key', { method: 'POST', json: await press(pc, { for: 'key' }) })
+  const wal = () => fs.readFileSync(path.join(t.paths.root, 'dock.db-wal')).includes(Buffer.from(key, 'base64'))
+  const reader = new DatabaseSync(path.join(t.paths.root, 'dock.db'), { readOnly: true })
+  reader.exec('BEGIN')
+  reader.prepare('SELECT count(*) FROM dock_keys').get()
+  const began = performance.now()
+  await t.hub.dock!.removeDevice(id)
+  expect(performance.now() - began).toBeLessThan(1000)
+  expect(wal()).toBe(true)
+  // The wait for a lock is as it was.
+  expect((await t.hub.dock!.db.execute('PRAGMA busy_timeout')).rows[0]!['timeout']).toBe(5000)
+  await new Promise((done) => setTimeout(done, 2500))
+  expect(wal()).toBe(true)
+  reader.close()
+  await waitFor(() => !wal(), { timeout: 5000 })
+})
+
+test('after the disk refused a log, nothing is moved from it into the database', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const file = path.join(t.paths.root, 'refused.db')
+  const db = openSqlite(file)
+  await db.execute('PRAGMA journal_mode = WAL')
+  db.flushTogether()
+  await db.execute('CREATE TABLE a (n)')
+  await db.emptyLog()
+  const real = fs.fdatasync
+  let left = 1
+  const disk = vi.spyOn(fs, 'fdatasync').mockImplementation(((fd: number, done: (error: Error | null) => void) => (left-- > 0 ? void setImmediate(() => done(Object.assign(new Error('EIO'), { code: 'EIO' }))) : real(fd, done))) as typeof fs.fdatasync)
+  await db.execute('INSERT INTO a VALUES (1)')
+  const [before, log] = [fs.readFileSync(file), fs.readFileSync(`${file}-wal`)]
+  expect(log.length).toBeGreaterThan(0)
+  // The first flush is refused; later ones succeed and prove nothing.
+  for (let i = 0; i < 2; i++) await expect(db.emptyLog()).rejects.toThrow('nothing is saved')
+  expect(fs.readFileSync(file).equals(before)).toBe(true)
+  expect(fs.readFileSync(`${file}-wal`).equals(log)).toBe(true)
+  disk.mockRestore()
+  db.close()
 })
 
 test('a device paired a moment ago, with its key in a file, confirms for nobody and cannot give itself the mark', async () => {
@@ -225,4 +269,22 @@ test('the command on the hub\'s computer marks a device by its id, and only one 
   const again = await DockStore.open(path.join(t.paths.root, 'dock.db'))
   expect((await again.db.execute('SELECT device FROM dock_confirmers')).rows).toHaveLength(2)
   again.close()
+})
+
+test.runIf(process.platform === 'linux')('the command holds off an update\'s switch for as long as it has dock.db open', async () => {
+  const { id } = await paired('ipad')
+  const other = new DatabaseSync(path.join(t.paths.root, 'dock.db'))
+  // The command waits for this lock with dock.db open and the hub's own database closed again.
+  other.exec('BEGIN IMMEDIATE')
+  const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'dock', 'confirmer', id], { env: { ...process.env, VOCORUM_DIR: t.paths.root }, stdio: 'ignore' })
+  const ended = new Promise<number | null>((done) => child.on('exit', done))
+  const holds = () => fs.readdirSync('/proc/' + child.pid + '/fd').some((fd) => { try { return fs.readlinkSync(`/proc/${child.pid}/fd/${fd}`).endsWith('/dock.db') } catch { return false } })
+  await waitFor(() => holds())
+  await new Promise((done) => setTimeout(done, 300))
+  const during = outsideWriters(t.paths)
+  other.exec('ROLLBACK')
+  other.close()
+  expect(during).toEqual([child.pid])
+  expect(await ended).toBe(0)
+  expect(outsideWriters(t.paths)).toEqual([])
 })

@@ -512,8 +512,7 @@ export class DockStore {
       // A restored self group waiting only for the device just signed out opens now (Hub, 22 Dec).
       { sql: "UPDATE docks SET state = 'open' WHERE role = 'self' AND state = 'restored' AND EXISTS (SELECT 1 FROM dock_devices v WHERE v.dock = docks.id) AND NOT EXISTS (SELECT 1 FROM dock_devices v WHERE v.dock = docks.id AND v.reported = 0)", args: [] },
     ], 'write')
-    // secure_delete wipes the page, not the older copy of it in the WAL.
-    if (key) await this.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    if (key) await this.db.emptyLog()
   }
 
   async devicesOf(dock: string) {
@@ -1017,7 +1016,7 @@ export class DockStore {
       { sql: 'DELETE FROM dock_epochs WHERE dock = ?', args: [dock] },
       { sql: 'DELETE FROM dock_welcomes WHERE dock = ?', args: [dock] },
     ], 'write')
-    await this.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+    await this.db.emptyLog()
   }
 
   // Taken nonces after 30 days. Mail nobody took after 30 days: that device loses its route in that dock in the same

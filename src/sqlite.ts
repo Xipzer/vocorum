@@ -5,7 +5,7 @@
 
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { NoThread, readAside } from 'discord-digital-twin/src/aside'
-import { LogSync } from 'discord-digital-twin/src/log-sync'
+import { LogSync, settled } from 'discord-digital-twin/src/log-sync'
 
 export type InValue = null | string | number | bigint | boolean | Uint8Array | ArrayBuffer | Date
 export type InStatement = string | { sql: string; args?: InValue[] }
@@ -13,6 +13,8 @@ export type Row = Record<string, unknown>
 export type ResultSet = { rows: Row[]; rowsAffected: number; lastInsertRowid: bigint | undefined }
 
 const CACHE = 300
+// How soon a log that another program or the second thread was reading is emptied again.
+const BUSY_AGAIN_MS = 2000
 
 function bind(value: InValue): null | string | number | bigint | Uint8Array {
   if (typeof value === 'boolean') return value ? 1 : 0
@@ -25,6 +27,7 @@ export class SqliteDb {
   private db: DatabaseSync
   private statements = new Map<string, StatementSync>()
   private log: LogSync | null = null
+  private emptying: ReturnType<typeof setTimeout> | null = null
 
   constructor(readonly file: string) {
     this.db = new DatabaseSync(file)
@@ -33,6 +36,29 @@ export class SqliteDb {
   // From here a write does not wait for the disk itself: settled() does (log-sync.ts). WAL mode only.
   flushTogether() {
     this.log ??= LogSync.start(this.db, this.file, (log) => { this.log = log })
+  }
+
+  // What was deleted leaves the log too: secure_delete wipes the page in the file, not the older copy of it in the log.
+  // Never waits for a reader: while there is one it is tried again, beside the caller, until it is done; a start of the
+  // hub empties the log anyway. Rejects when the disk refused the log: nothing is moved from it then (log-sync.ts).
+  async emptyLog(): Promise<void> {
+    await settled()
+    if (!this.db.isOpen || this.emptyNow()) return
+    this.emptying ??= setTimeout(() => {
+      this.emptying = null
+      this.emptyLog().catch((error) => console.error('[sqlite] what was deleted is still in the log until the hub starts again:', error))
+    }, BUSY_AGAIN_MS).unref()
+  }
+
+  private emptyNow(): boolean {
+    if (this.db.isTransaction) return false
+    const { timeout } = this.db.prepare('PRAGMA busy_timeout').get() as { timeout: number }
+    this.db.exec('PRAGMA busy_timeout = 0')
+    try {
+      return !(this.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number }).busy
+    } finally {
+      this.db.exec(`PRAGMA busy_timeout = ${timeout}`)
+    }
   }
 
   private prepare(sql: string) {
@@ -105,6 +131,8 @@ export class SqliteDb {
   }
 
   close() {
+    if (this.emptying) clearTimeout(this.emptying)
+    this.emptying = null
     this.statements.clear()
     const proven = this.log?.close() !== false
     this.log = null

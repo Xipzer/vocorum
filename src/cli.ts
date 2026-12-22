@@ -717,19 +717,26 @@ async function main() {
       const devices = (await withStore((store) => store.listDevices())).filter((d) => !d.revokedAt)
       const { DockStore } = await import('./dock.ts')
       const { confirmers, markConfirmer } = await import('./dock-confirm.ts')
-      const dock = await DockStore.open(file)
+      const { outsideWriter } = await import('./switch-fence.ts')
+      // As outsideStore: not into a copy that an update's switch may throw away.
+      const release = outsideWriter(paths)
       try {
-        if (sub === 'confirmer') {
-          const device = devices.find((d) => d.id === name)
-          if (!device || (device.userId !== null && device.userId !== config.ownerUserId)) throw new Error('usage: dock confirmer <id>, one of your own signed-in devices. See: devices list')
-          if (!(await withStore((store) => store.canConfirm(device.id)))) throw new Error(`"${device.name}" has no passkey, Touch ID, Face ID or Windows Hello to confirm with.`)
-          await markConfirmer(dock, device.id, null)
+        const dock = await DockStore.open(file)
+        try {
+          if (sub === 'confirmer') {
+            const device = devices.find((d) => d.id === name)
+            if (!device || (device.userId !== null && device.userId !== config.ownerUserId)) throw new Error('usage: dock confirmer <id>, one of your own signed-in devices. See: devices list')
+            if (!(await withStore((store) => store.canConfirm(device.id)))) throw new Error(`"${device.name}" has no passkey, Touch ID, Face ID or Windows Hello to confirm with.`)
+            await markConfirmer(dock, device.id, null)
+          }
+          const marked = await confirmers(dock)
+          for (const m of marked) console.log(`${m.device}\t${devices.find((d) => d.id === m.device)?.name ?? 'signed out'}\tsince ${ago(m.at)}`)
+          if (marked.length === 0) console.log('No device may confirm for others.')
+        } finally {
+          dock.close()
         }
-        const marked = await confirmers(dock)
-        for (const m of marked) console.log(`${m.device}\t${devices.find((d) => d.id === m.device)?.name ?? 'signed out'}\tsince ${ago(m.at)}`)
-        if (marked.length === 0) console.log('No device may confirm for others.')
       } finally {
-        dock.close()
+        release()
       }
       return
     }
