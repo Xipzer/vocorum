@@ -136,6 +136,28 @@ test('a motion takes one of the shared speeds', () => {
   expect(Object.keys(own).filter((k) => !used.has(k)), 'no longer there: take it off the list').toEqual([])
 })
 
+// The same for a motion a script runs: its time is read from the stylesheet (motionAt, sheetMotion) or
+// said here.
+test('a motion a script runs takes a shared speed too', () => {
+  const own: Record<string, string> = {
+    'text.ts: 580': "Discord's paging and Jump to present on a computer, 60 fps captures",
+    'text.ts: 300': "where a tap sends the list, nine jumps of Discord's iPhone app, 20 Dec",
+    'sheet-move.ts: 1000': 'a scale a finger moves along, never played',
+    'Settings.tsx: Math.max(120, speed.ms * (gone ? 1 - dx / w : dx / w))': 'Page, over the way that is left',
+    'Media.tsx: 160': "a picture let go of: Discord's is not filmed yet",
+    "keyboard.ts: px('--kb-duration') || 250": "the keyboard's own time, told by iOS",
+    'edge.ts: 1000': 'a scale a finger moves along, never played',
+    'AttachSheet.tsx: 450': 'how long a photo is held, no motion',
+    'CallBubble.tsx: (path.length - 1) * STEP * 1000': 'a spring worked out from how it was thrown',
+  }
+  const found = files.filter((f) => /\.tsx?$/.test(f)).flatMap((file) => {
+    const code = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/[^\n]*/g, '')
+    return [...code.matchAll(/\b(?:duration|ms):\s*((?:[^,()}\n]|\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\))+)/g)].map((m) => m[1]!.trim()).filter((v) => /(?<![\w.])\d{2,}/.test(v)).map((v) => `${file}: ${v}`)
+  })
+  expect(found.filter((at) => !own[at])).toEqual([])
+  expect(Object.keys(own).filter((at) => !found.includes(at)), 'no longer there: take it off the list').toEqual([])
+})
+
 // Motion that never ends is held still while the window is not in use (styles/52-accessibility.css,
 // web/src/still.ts): every endless animation reads --ambient for its play state, after the shorthand
 // that would otherwise reset it.

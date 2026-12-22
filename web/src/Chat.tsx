@@ -2173,7 +2173,7 @@ function useActivityMotion(active: boolean) {
     const animations = targets.map((el, i) => el.animate([
       { transform: 'translateY(12px)', clipPath: `inset(-6px -6px ${12 - gaps[i]!}px)`, opacity: 0 },
       { transform: 'translateY(0)', clipPath: `inset(-6px -6px ${-gaps[i]!}px)`, opacity: 1 },
-    ], { duration: 100, easing: 'ease-in-out', direction: active ? 'normal' : 'reverse', fill: tail ? 'both' : 'none' }))
+    ], { duration: motionAt(root, '--fast', '--ease-out').ms, easing: 'ease-in-out', direction: active ? 'normal' : 'reverse', fill: tail ? 'both' : 'none' }))
     if (tail) animations[0]!.onfinish = animations[0]!.oncancel = () => tail.remove()
     return () => { animations.forEach(a => a.cancel()); tail?.remove() }
   }, [active])
