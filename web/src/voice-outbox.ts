@@ -18,7 +18,6 @@ import { appLetGo } from './app-mic.ts'
 import { inputHub, writer } from './input-owner.ts'
 import { ApiError, api, within, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Delivery } from './busy-contract.ts'
-import { noteAttachment } from './recording.ts'
 import { RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
 import { followFork } from './queue.ts'
 import { can, canSend, P } from './perms.ts'
@@ -499,16 +498,6 @@ const sentIn = (channelId: string) => {
 }
 /** His sent notes of this chat, as their rows show them. */
 const waitingIn = (channelId: string) => sentIn(channelId).map((d) => ({ nonce: d.nonce!, content: '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: voiceOf(d), ...(d.failed !== undefined && { failed: d.failed, final: d.final }), waiting: Boolean(d.wanted) && !pressed.has(d.key) }))
-// Only an older hub may omit the nonce. Match one take in this viewer's chat by the
-// uploaded recording, reply and delivery, never by the usually empty message text.
-function legacyVoiceNonce(message: Message) {
-  if (keepsNonces()) return
-  const attachment = noteAttachment(message)
-  if (!attachment) return
-  const matches = sentIn(message.channel_id).filter(d => d.attachment === attachment.id &&
-    d.reply === message.message_reference?.message_id && d.delivery === deliveryOf(message))
-  return matches.length === 1 ? matches[0]!.nonce : undefined
-}
 /** Save audio: the recording as a file, from this device. */
 const saveAudio = (d: VoiceDraft) => {
   const a = document.createElement('a')
@@ -521,7 +510,6 @@ if (typeof window !== 'undefined') {
   // The chat shows his notes that wait or failed, as rows, and the hub's copy of one takes its
   // row's place: then the hub has it, whether or not the answer to the send ever came.
   store.senders.push({
-    legacyVoiceNonce,
     waitingIn,
     arrived: function arrived(nonce, message): boolean | void {
       const state = store.data.state

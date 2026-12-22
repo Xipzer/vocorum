@@ -22,7 +22,7 @@ import { displayName, machineLabel, nameWith } from './text.ts'
 import { forkToOpen, receiveQueue } from './queue.ts'
 import { goTo } from './layers.ts'
 import { leave as leaveCall } from './voice.ts'
-import { deliveryOf, forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
+import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './Sheet.tsx'
 import { api, reportTyping, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 import { callOff } from './writes.ts'
@@ -64,13 +64,6 @@ const KEEP_HIDDEN = 100
 // Discord's IS_VOICE_MESSAGE flag.
 const IS_VOICE = 1 << 13
 
-// A hub without nonces must still identify the same files, reply and delivery choice.
-// In particular an empty caption says nothing about which photo was posted.
-export function matchesLegacySend(m: Message, content: string, files: Message['attachments'] = [], reply?: string, delivery?: Delivery) {
-  return !m.nonce && !((m.flags ?? 0) & IS_VOICE) && m.content === content &&
-    m.message_reference?.message_id === reply && deliveryOf(m) === delivery &&
-    files.length === m.attachments.length && files.every((file, i) => file.id === m.attachments[i]!.id)
-}
 export const KEEP_AT_BOTTOM = 200
 
 const unfinished = (m: Message) => m.local || m.pending || m.local_voice
@@ -1932,7 +1925,6 @@ class Store {
     // false: the local row under this nonce is a different send of the sender's (the slot was
     // reused, as after a handoff). The row stays and the hub's copy shows beside it.
     arrived: (nonce: string, m: Message) => boolean | void
-    legacyVoiceNonce?: (message: Message) => string | undefined
   }> = []
 
   /** The hub took the message the outbox sent with this nonce: its copy takes the sending row's place. */
@@ -2035,21 +2027,9 @@ class Store {
     if (prior && laterEdit(prior, m)) return
     m = this.receipts.row(this.data.state?.me.id, m, prior)
     if (!unfinished(m) && !m.private_reply && !m.board_carrier) this.historyChanged(m.channel_id, m.id, m)
-    // An HTTP confirmation has already removed its own local row. It must not claim
-    // another pending send with the same words, even on an older hub.
-    let local: Message | undefined
-    if (!known && !sent && m.author.id === this.data.state?.me.id) {
-      if (m.nonce) local = page.list.find(row => row.local && row.nonce === m.nonce)
-      else if ((m.flags ?? 0) & IS_VOICE) {
-        // A local player holds a blob URL, not the uploaded attachment identity.
-        const nonce = this.senders.find(sender => sender.legacyVoiceNonce)?.legacyVoiceNonce?.(m)
-        if (nonce) local = page.list.find(row => row.local && row.local_voice && row.nonce === nonce)
-      } else if (!this.data.state?.features?.includes('message-nonce')) {
-        const matches = page.list.filter(row => row.local && !row.local_voice &&
-          matchesLegacySend(m, row.content, row.attachments, row.message_reference?.message_id, deliveryOf(row)))
-        if (matches.length === 1) local = matches[0]
-      }
-    }
+    // An HTTP confirmation has already removed its own local row. Only the nonce says which one this is:
+    // the same words, files and reply can be another send.
+    let local = !known && !sent && m.nonce && m.author.id === this.data.state?.me.id ? page.list.find(row => row.local && row.nonce === m.nonce) : undefined
     // Back from a sleep, other people's messages wait for the newest page: shown now, one
     // would stand right under what was loaded, as if nothing had been missed in between.
     // For a bounded time: once the catch-up is overdue they are shown, behind a gap.

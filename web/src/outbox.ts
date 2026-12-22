@@ -6,10 +6,9 @@
 // Once: each message carries a nonce, as Discord's do, sent with `enforce_nonce`. A hub that keeps
 // them (feature `message-nonce`) answers a send it already has with that message and makes no
 // second, so after a lost answer the message is simply sent again; one it had and that was deleted
-// since answers 410, and the row goes without a resend. With an older hub the message is looked
-// for in the chat before it is sent again: his own, after what the chat held when he wrote it,
-// with the same words. Only one window sends at a
-// time (a lock), reading the list afresh for each message.
+// since answers 410, and the row goes without a resend. To a hub that keeps none, one that may have
+// arrived goes again only when he says so. Only one window sends at a time (a lock), reading the
+// list afresh for each message.
 //
 // A send the hub refuses (not one it never heard) stays, as Discord's: its row is marked failed
 // with the hub's reason and offers Retry and Delete (FailedSend in Chat.tsx); it is kept on the list,
@@ -30,7 +29,7 @@ import { FileGuardRefused, fileRevision, loadFiles, saveFiles, takeFiles } from 
 import { photoLibrary } from './photos.ts'
 import { bits, P } from './perms.ts'
 import { heldSpans } from './SecretGuard.tsx'
-import { matchesLegacySend, snowflakeGt, store } from './store.ts'
+import { store } from './store.ts'
 import { sendFeedback } from './haptics.ts'
 import { keptPicture, pictureIs, uploadId } from './sent-files.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
@@ -52,8 +51,6 @@ export type Outgoing = Going & {
   /** Original file bytes or library ids, retained until the message is confirmed. */
   fileKey?: string
   descriptions?: Record<string, string>
-  /** The newest message the chat held when he wrote it. */
-  after?: string
   /** A send of it went out and its answer never came: the hub may have it. */
   tried?: boolean
   /** He chose to send it although it looks like it holds a key (the hub's secret_ok). */
@@ -97,7 +94,7 @@ function stored(key: string) {
 function complete(o: Outgoing | null): o is Outgoing {
   const id = (v: unknown) => typeof v === 'string' && /^\d+$/.test(v)
   if (!o || o.owner !== sender() || !id(o.nonce) || !id(o.author) || !id(o.channelId) || typeof o.content !== 'string') return false
-  if ([o.after, o.emoji].some(v => v !== undefined && !id(v))) return false
+  if (o.emoji !== undefined && !id(o.emoji)) return false
   if (!goingOk(o)) return false
   if (o.flags !== undefined && !Number.isSafeInteger(o.flags)) return false
   if (o.reply !== undefined && (!id(o.reply?.id) || typeof o.reply.ping !== 'boolean')) return false
@@ -570,14 +567,12 @@ export function onRefused(channelId: string, listener: Refusal) {
 
 /** Sends a typed message, now or when the hub can be reached. Shows it at once. The promise
  *  settles if this page is still open when the hub answers. */
-type Intent = Omit<Outgoing, 'nonce' | 'author' | 'after' | 'owner'>
+type Intent = Omit<Outgoing, 'nonce' | 'author' | 'owner'>
 type Commit = { saved: false; error: string } | { saved: true; answer: Promise<Message> }
 export function send(o: Intent, replyTo?: Message, nonce = nonceNow()): Commit {
   const me = store.data.state?.me.id
   if (!me) return { saved: false, error: "Can't reach the hub. Check the connection and try again." }
-  const page = store.data.messages[o.channelId]
-  const after = page?.list.findLast((m) => !m.local)?.id ?? (store.data.state?.channels.some((c) => c.id === o.channelId) ? store.lasts[o.channelId] : undefined)
-  const entry: Outgoing = { ...o, nonce, author: me, owner: sender()!, ...(after && { after }) }
+  const entry: Outgoing = { ...o, nonce, author: me, owner: sender()! }
   try {
     localStorage.setItem(PREFIX + entry.nonce, JSON.stringify(entry))
   } catch {
@@ -719,9 +714,6 @@ let inFlight: Outgoing | undefined
 // under its nonce: the hub answers with the message it has, or takes it now. Without an end, one request
 // that died without a word held every later message back, in every chat and window, until a reload.
 const ANSWER_WAIT = 20_000
-// A hub without nonces cannot tell a second copy, so it is given longer.
-const ANSWER_WAIT_OLD = 90_000
-const answerWait = () => (keepsNonces() ? ANSWER_WAIT : ANSWER_WAIT_OLD)
 // The send now with the hub. `asking` ends its request; `received` only stops waiting for its answer: the
 // message is in the chat, and what waits behind it goes now.
 let asking: AbortController | undefined
@@ -822,9 +814,6 @@ async function sendAll() {
     try {
       if (next.emoji) await spellOut(next)
       if (!activeWriter(next.owner, generation)) return
-      const had = next.tried && !keepsNonces() ? await already(next) : undefined
-      if (!activeWriter(next.owner, generation)) return
-      if (!inFlight) continue
       // Enumerating localStorage is not a snapshot. Another window can
       // replace or cancel this entry while we read its neighbours.
       if (!pending(next)) {
@@ -832,12 +821,13 @@ async function sendAll() {
         if (read().some(row => row.nonce === next.nonce && !row.failed)) return
         continue
       }
-      // Marked before it leaves: a page closed or reloaded while it is on its way may have sent
-      // it, and the next page asks a hub without nonces before sending it again.
-      if (!had && !next.tried && !keepsNonces()) {
+      // A hub without nonces would make a second copy: one that may have arrived there goes again only on his
+      // word. Marked before it leaves, since the page can end while it is on its way.
+      if (!keepsNonces()) {
+        if (next.tried) throw new Unconfirmed()
         if (!update(next.nonce, o => sameAttempt(o, next) ? { ...o, tried: true } : undefined)) continue
       }
-      const posted = had ?? (await postWithRecovery(next, generation))
+      const posted = await postWithRecovery(next, generation)
       if (!activeWriter(next.owner, generation)) return
       interrupted.delete(next.nonce)
       failures = 0
@@ -856,7 +846,6 @@ async function sendAll() {
       if (!inFlight) continue
       if (!pending(next)) { settle(next, new Gone('This send was cancelled.')); return }
       if (unreached(e)) {
-        // It may have arrived (marked above): before it goes again, a hub without nonces is asked.
         interrupted.add(next.nonce)
         retryLater()
         return
@@ -881,7 +870,7 @@ async function sendAll() {
   }
 }
 
-const post = (o: Outgoing) => Promise.race([new Promise<undefined>(seen => { received = () => seen(undefined) }), within(answerWait() + o.content.length / 2, (signal) => api.send(o.channelId, {
+const post = (o: Outgoing) => Promise.race([new Promise<undefined>(seen => { received = () => seen(undefined) }), within(ANSWER_WAIT + o.content.length / 2, (signal) => api.send(o.channelId, {
   content: o.content,
   ...once(o.nonce),
   ...(o.attachments?.length && { attachmentIds: o.attachments.map((a) => a.id) }),
@@ -945,21 +934,9 @@ const claim = (id: string) => {
   try { localStorage.setItem(CLAIMED, JSON.stringify([...claimed().filter((x) => x !== id), id].slice(-100))) } catch { /* only a guard */ }
 }
 
-// His own message after what the chat held when he wrote it, with this nonce, or (where the hub
-// keeps none) with these words and not one that an earlier send from here turned out to be.
-async function already(o: Outgoing): Promise<Message | undefined> {
-  const { messages } = await within(ANSWER_WAIT, (signal) => o.after ? api.messagesAfter(o.channelId, o.after, undefined, signal) : api.messages(o.channelId, undefined, signal))
-  const mine = messages.filter((m) => m.channel_id === o.channelId && m.author.id === o.author && (!o.after || snowflakeGt(m.id, o.after)))
-  const byNonce = mine.find((m) => m.nonce === o.nonce)
-  if (byNonce) return byNonce
-  const taken = new Set(claimed())
-  const candidates = mine.filter(m => !m.nonce && m.content === o.content && !taken.has(m.id))
-  const exact = candidates.filter(m => matchesLegacySend(m, o.content, o.attachments, o.reply?.id, o.delivery))
-  if (exact.length === 1) return exact[0]
-  if (candidates.length) throw new AmbiguousReceipt('Could not confirm this send. Check the chat before retrying.')
+class Unconfirmed extends Error {
+  constructor() { super('Could not confirm this send. Check the chat before retrying.') }
 }
-
-class AmbiguousReceipt extends Error {}
 
 function done(o: Outgoing, posted: Message) {
   settle(o, posted)
@@ -1001,7 +978,7 @@ async function recoverAttachments(o: Outgoing): Promise<DraftFile[]> {
 }
 
 const sameIntent = (row: Outgoing, o: Outgoing) => row.nonce === o.nonce && row.channelId === o.channelId &&
-  row.author === o.author && row.owner === o.owner && row.fileKey === o.fileKey && row.after === o.after &&
+  row.author === o.author && row.owner === o.owner && row.fileKey === o.fileKey &&
   row.delivery === o.delivery && row.content === o.content && row.flags === o.flags && row.secretOk === o.secretOk &&
   row.reply?.id === o.reply?.id && row.reply?.ping === o.reply?.ping &&
   row.attachments?.length === o.attachments?.length && !row.attachments?.some((a, i) =>
@@ -1056,8 +1033,7 @@ async function refuse(o: Outgoing, error: Error, confirmedDenial = false) {
   const listening = boxes.get(o.channelId)
   if (!restore || (o.attachments?.length && (!listening?.size || files.length !== o.attachments.length))) {
     const final = (stands(error) && !o.fileKey) || error instanceof UnreadableFile
-    // An ambiguous legacy lookup stops here. Only the person's explicit Retry may post it.
-    update(o.nonce, (x) => ({ ...x, failed: error.message || 'Message failed to send', ...(final && { final }), ...(error instanceof AmbiguousReceipt && { tried: false }) }))
+    update(o.nonce, (x) => ({ ...x, failed: error.message || 'Message failed to send', ...(final && { final }), ...(error instanceof Unconfirmed && { tried: undefined }) }))
     store.failNonce(o.channelId, o.nonce, error.message || 'Message failed to send', final)
     return
   }

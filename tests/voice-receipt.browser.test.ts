@@ -98,38 +98,7 @@ for (const delivery of [undefined, 'queue', 'fork'] as const) {
     }
     expect(disk.size).toBe(0)
   })
-
-  test(`a unique older hub attachment confirms despite HTTP loss: ${delivery ?? 'interrupt'}`, async () => {
-    const { result, response, post } = await held(draft('502', delivery))
-    echo(receipt({ delivery }))
-    response.reject(new ApiError(0, 'Lost'))
-    expect(await result).toBe('sent')
-    expect(local()).toEqual([])
-    expect(disk.size).toBe(0)
-    expect(post).toHaveBeenCalledTimes(1)
-  })
 }
-
-test('a late legacy receipt selects the second failed take by its uploaded attachment', async () => {
-  const post = vi.spyOn(api, 'send').mockRejectedValue(new ApiError(409, 'Review'))
-  const first = draft('601'), second = draft('602')
-  await voice.deliverVoice(first)
-  vi.mocked(api.upload).mockResolvedValueOnce(upload('222'))
-  await voice.deliverVoice(second)
-  echo(receipt({ attachments: [upload('222')] }))
-  expect(local()).toEqual(['601'])
-  expect([...disk.keys()]).toEqual([sentKey(first.key, '601')])
-  expect(post).toHaveBeenCalledTimes(2)
-})
-
-test('a duplicate legacy upload identity cannot choose either failed note', async () => {
-  vi.spyOn(api, 'send').mockRejectedValue(new ApiError(409, 'Review'))
-  await voice.deliverVoice(draft('603'))
-  await voice.deliverVoice(draft('604'))
-  echo(receipt())
-  expect(local()).toEqual(['603', '604'])
-  expect(disk.size).toBe(2)
-})
 
 test('a gateway-confirmed recording cannot be reuploaded on a stale file-gone answer', async () => {
   modern()
@@ -143,23 +112,6 @@ test('a gateway-confirmed recording cannot be reuploaded on a stale file-gone an
   expect(api.upload).toHaveBeenCalledTimes(1)
   expect(post).toHaveBeenCalledTimes(1)
   expect(rows().some(row => row.id === m.id)).toBe(false)
-})
-
-test('a genuine file-gone repair transfers legacy matching to the replacement', async () => {
-  const post = vi.spyOn(api, 'send').mockRejectedValueOnce(new ApiError(400, 'Expired', 'file-gone'))
-  const replacement = Promise.withResolvers<Message>(), started = Promise.withResolvers<void>()
-  post.mockImplementationOnce(() => { started.resolve(); return replacement.promise })
-  vi.mocked(api.upload).mockResolvedValueOnce(upload('111')).mockResolvedValueOnce(upload('222'))
-  const result = voice.deliverVoice(draft('606'))
-  await started.promise
-  echo(receipt({ id: '90' }))
-  const before = local()
-  echo(receipt({ attachments: [upload('222')] }))
-  replacement.reject(new ApiError(0, 'Lost'))
-  expect(await result).toBe('sent')
-  expect(before).toEqual(['606'])
-  expect(local()).toEqual([])
-  expect(post.mock.calls.map(([, body]) => [body.nonce, body.attachmentIds])).toEqual([['606', ['111']], ['606', ['222']]])
 })
 
 for (const scenario of ['missing nonce', 'wrong reply', 'wrong delivery', 'missing file', 'wrong owner', 'wrong nonce'] as const) {

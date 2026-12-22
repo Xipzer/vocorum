@@ -33,13 +33,12 @@ async function begin(features = ['message-nonce']) {
   // As the page loads it, with the window's events: a return of the connection is heard.
   vi.resetModules()
   vi.doMock('../web/src/api.ts', () => ({ api, ApiError, within }))
-  vi.doMock('../web/src/store.ts', () => ({ store, matchesLegacySend, snowflakeGt }))
+  vi.doMock('../web/src/store.ts', () => ({ store }))
   vi.doMock('../web/src/input-owner.ts', () => owner)
   outbox = await import('../web/src/outbox.ts')
   store.senders.splice(0, store.senders.length, { waitingIn: outbox.waitingIn, arrived: outbox.arrived })
 }
 const { within } = await import('../web/src/api.ts')
-const { matchesLegacySend, snowflakeGt } = await import('../web/src/store.ts')
 const owner = await import('../web/src/input-owner.ts')
 
 beforeEach(() => {
@@ -143,21 +142,29 @@ test('an answer that comes after its send went again counts once and takes no ot
   expect(waiting()).toBe(1)
 })
 
-test('a hub without nonces is not sent a second copy when the connection returns; past the longer wait the chat is asked first', async () => {
+test('a hub without nonces gets a second copy only on his word', async () => {
   await begin([])
   const post = vi.spyOn(api, 'send').mockImplementation(never)
-  let had: Message[] = []
-  const asked = vi.spyOn(api, 'messages').mockImplementation(async () => ({ messages: had, hasMore: false }))
-  outbox.send({ channelId, content: 'one' })
+  const read = vi.spyOn(api, 'messages')
+  const sent = outbox.send({ channelId, content: 'one' })
+  if (!sent.saved) throw new Error(sent.error)
+  sent.answer.catch(() => {})
   await vi.advanceTimersByTimeAsync(0)
   events.dispatchEvent(new Event('online'))
   await vi.advanceTimersByTimeAsync(60_000)
+  // Nothing says whether it arrived: the same words in the chat can be another message of his.
+  const row = outbox.waitingIn(channelId)[0]!
+  expect(row.failed).toBe('Could not confirm this send. Check the chat before retrying.')
   expect(post).toHaveBeenCalledTimes(1)
-  expect(asked).not.toHaveBeenCalled()
-  had = [message(channelId, { content: 'one' })]
-  await vi.advanceTimersByTimeAsync(35_000)
-  expect(asked).toHaveBeenCalledTimes(1)
-  expect(post).toHaveBeenCalledTimes(1)
+  expect(read).not.toHaveBeenCalled()
+  // What he writes after it goes.
+  post.mockImplementation(async (channel, body) => message(channel, body as { content: string }))
+  outbox.send({ channelId, content: 'two' })
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(said(post)).toEqual(['one', 'two'])
+  outbox.retry(row.nonce)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(said(post)).toEqual(['one', 'two', 'one'])
   expect(waiting()).toBe(0)
 })
 

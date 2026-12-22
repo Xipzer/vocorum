@@ -122,44 +122,6 @@ for (const other of ['photo', 'delivery', 'reply', 'no file'] as const) test(`no
   expect(post).toHaveBeenCalledTimes(1)
 })
 
-test('an old hub can confirm its matching text after a lost reply without another send', async () => {
-  store.data.state!.features = []
-  const post = vi.spyOn(api, 'send').mockRejectedValue(new ApiError(0, 'Lost'))
-  vi.spyOn(api, 'messages').mockResolvedValue({ messages: [message({ content: 'Hello', attachments: [] })], hasMore: false })
-  const sent = send({ channelId, content: 'Hello' })
-  if (!sent.saved) throw new Error(sent.error)
-  await drain()
-  await drain()
-  expect((await sent.answer).id).toBe('81')
-  expect(post).toHaveBeenCalledTimes(1)
-})
-
-for (const kind of ['exact', 'other photo', 'other delivery', 'two candidates', 'mixed history'] as const) test(`older photo recovery: ${kind}`, async () => {
-  store.data.state!.features = []
-  const post = vi.spyOn(api, 'send').mockRejectedValueOnce(new ApiError(0, 'Lost')).mockResolvedValue(message({ delivery: 'queue' }))
-  const candidates = [message({ delivery: kind === 'other delivery' ? 'fork' : 'queue', attachments: [photo(kind === 'other photo' ? '333' : '111')] })]
-  if (kind === 'two candidates') candidates.push(message({ id: '82', delivery: 'queue' }))
-  if (kind === 'mixed history') candidates.push(message({ id: '82', nonce: '300', delivery: 'fork' }))
-  vi.spyOn(api, 'messages').mockResolvedValue({ messages: candidates, hasMore: false })
-  const sent = await commit('queue')
-  if (!sent.saved) throw new Error(sent.error)
-  const outcome = sent.answer.then(m => m.id, () => 'review')
-  await drain()
-  await drain()
-  expect(post).toHaveBeenCalledTimes(1)
-  const matched = kind === 'exact' || kind === 'mixed history'
-  expect(await outcome).toBe(matched ? '81' : 'review')
-  if (!matched) {
-    expect(staged.size).toBe(1)
-    const pending = waitingIn(channelId)[0]!
-    expect(pending.failed).toBeTruthy()
-    retry(pending.nonce)
-    await drain()
-    expect(post.mock.calls[1]?.[1]).toMatchObject({ nonce: pending.nonce, delivery: 'queue', attachmentIds: ['111'] })
-  }
-  expect(staged.size).toBe(0)
-})
-
 test('a replaced durable intent cannot be overwritten or submitted by the stale repair', async () => {
   const started = Promise.withResolvers<void>(), replacement = Promise.withResolvers<Attachment>()
   upload.mockImplementation(() => { started.resolve(); return replacement.promise })

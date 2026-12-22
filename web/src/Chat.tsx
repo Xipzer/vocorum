@@ -759,7 +759,7 @@ function SendState({ message, onSheet }: { message: Message; onSheet: (spec: She
       <button className="failed-mark send-failed-mark" aria-label={`${title}${why ? `: ${why}` : ''}. Options`} aria-haspopup="menu" onClick={(e) => onSheet(unsentSheet(message, actions, below(e.currentTarget, 'start')))}>!</button>
       <ErrorNote className="send-failed-note" role="none" retry={actions.retry} detail={why}
         actions={[...(actions.more ?? []).map((a) => ({ label: a.label, run: a.run })), { label: 'Delete', run: actions.discard, danger: true }]}>
-        {reasonFor(why) ? `${actions.retry ? 'Not sent' : 'Can’t be sent'}: ${reasonFor(why)}` : actions.retry ? 'Message not sent.' : 'Message can’t be sent.'}
+        {why && /check the chat/i.test(why) ? 'Not confirmed. Check the chat first.' : reasonFor(why) ? `${actions.retry ? 'Not sent' : 'Can’t be sent'}: ${reasonFor(why)}` : actions.retry ? 'Message not sent.' : 'Message can’t be sent.'}
       </ErrorNote>
     </div>
   )
