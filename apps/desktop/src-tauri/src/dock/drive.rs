@@ -11,9 +11,10 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 use tokio::sync::oneshot;
 
+use super::codes::told;
 use super::desk::Desk;
 use super::keys::{unlock, AtHub};
-use super::press::{Digits, Line};
+use super::press::{digits_shown, Digits, Line};
 use super::shelf::Shelves;
 
 fn out(v: Value) {
@@ -75,7 +76,7 @@ fn drive() {
     runtime.spawn(async move {
       let result = match said["do"].as_str().unwrap_or_default() {
         "unlock" => {
-          let show = |d: Digits| out(json!({ "news": { "kind": "digits", "digits": d.map(|d| d.0) } }));
+          let show = |d: Digits| out(json!({ "news": digits_shown(&d) }));
           unlock(&desk.shelves, &AtHub { line: desk.line.as_ref(), show: &show }).await.map(|u| json!(u))
         }
         "shut" => {
@@ -89,7 +90,8 @@ fn drive() {
       };
       out(match result {
         Ok(ok) => json!({ "id": said["id"], "ok": ok }),
-        Err(error) => json!({ "id": said["id"], "error": error }),
+        // `told` is what the page gets.
+        Err(error) => json!({ "id": said["id"], "told": told(&error), "error": error }),
       });
     });
   }
