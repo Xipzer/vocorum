@@ -903,7 +903,8 @@ async function discordCommand(sub: string | undefined, rest: string[], flags: Re
   }
   if (sub === 'purge') {
     const config = requireConfig()
-    const { executePlan, loadPlan, makePlan, summarise } = await import('./discord/purge.ts')
+    const { executePlan, loadPlan, makePlan, refuseWhileClosed, summarise } = await import('./discord/purge.ts')
+    refuseWhileClosed()
     const planId = str(flags['execute'])
     if (planId) {
       const plan = loadPlan(paths, planId)

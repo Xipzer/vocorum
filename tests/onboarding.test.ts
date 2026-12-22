@@ -4,13 +4,14 @@
 // purge plans only what the hub holds, executes exactly the reviewed plan, and
 // never touches a message whose files the hub has not copied.
 
+import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
 import { importDiscord, scan } from '../src/discord/import.ts'
-import { executePlan, loadPlan, makePlan, summarise, writeReport } from '../src/discord/purge.ts'
+import { CLOSED, executePlan, loadPlan, makePlan, summarise, writeReport } from '../src/discord/purge.ts'
 import { DiscordRest } from '../src/discord/rest.ts'
 import { doctor } from '../src/doctor.ts'
 import { duration, pairingLinks } from '../src/onboard-cli.ts'
@@ -80,6 +81,19 @@ test('import keeps Discord ids, pages past 100 messages, verifies every channel 
   const third = await importDiscord(rest, config(), hub.paths, { guilds: [guildId], log: () => {} })
   expect(third.guilds[guildId]!.messages_created).toBe(1)
   expect(await hub.hub.twin.prisma.message.findUnique({ where: { id: later } })).not.toBeNull()
+})
+
+test('while it is closed, no plan is made or run against Discord itself, and the command says why before it asks for a token', async () => {
+  const real = new DiscordRest('not-a-token')
+  const asked: string[] = []
+  real.call = (async (method: string, route: string) => (asked.push(`${method} ${route}`), { status: 200, data: { id: '1' }, code: null, message: null })) as typeof real.call
+  await expect(makePlan(real, config(), hub.paths, { guild: guildId, olderThanDays: 0, authors: ['bot'], keep: [], threads: true, kimakiKeep: false })).rejects.toThrow(CLOSED)
+  await expect(executePlan(real, hub.paths, { id: 'a', messages: [[channelId, posted[0]!, 1]], threads: [threadId] } as never, { log: () => {} })).rejects.toThrow(CLOSED)
+  expect(asked).toEqual([])
+  for (const args of [[guildId], ['--execute', 'aaaaaaaaaaaa'], ['--execute', 'aaaaaaaaaaaa', '--detach']]) {
+    const run = spawnSync(process.execPath, ['bin/vocorum.js', 'discord', 'purge', ...args], { encoding: 'utf8', env: { ...process.env, VOCORUM_DIR: hub.paths.root, VOCORUM_DISCORD_API: '' } })
+    expect([run.status, run.stderr]).toEqual([1, expect.stringContaining(CLOSED)])
+  }
 })
 
 test('purge plans only what the hub holds, and never a message whose files it lacks', async () => {

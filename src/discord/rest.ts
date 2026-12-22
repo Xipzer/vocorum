@@ -17,7 +17,7 @@ export class DiscordRest {
 
   constructor(
     private readonly token: string,
-    private readonly base = DISCORD_API,
+    readonly base = DISCORD_API,
   ) {}
 
   async call<T = unknown>(method: string, path: string, body?: unknown, reason?: string): Promise<DiscordResult<T>> {

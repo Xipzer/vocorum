@@ -17,7 +17,15 @@ import { createClient } from '@libsql/client'
 import type { HubConfig, HubPaths } from '../config.ts'
 import { findSecrets, jobDir, openHubDb, openTwin, readJson, writeJson } from './local.ts'
 import { componentFiles } from '../mirror-files.ts'
-import { DiscordRest, snowflakeTime, THREAD_TYPES } from './rest.ts'
+import { DISCORD_API, DiscordRest, snowflakeTime, THREAD_TYPES } from './rest.ts'
+
+// Closed on 22 December 2026: 552 voice notes on the owner's hub had no audio, and a plan took them for lost already. No
+// plan is made or run against Discord itself until every file it would delete is proven to be here. Tests have a
+// Discord of their own on this machine.
+export const CLOSED = 'Deleting on Discord is closed for now: Vocorum does not hold every file it would delete there yet. Nothing was deleted.'
+export function refuseWhileClosed(api: string | undefined = DISCORD_API) {
+  if (!api || !['127.0.0.1', 'localhost', '[::1]'].includes(new URL(api).hostname)) throw new Error(CLOSED)
+}
 
 export type PurgeOptions = {
   guild: string
@@ -78,6 +86,7 @@ async function kimakiKeptThreads(): Promise<Set<string>> {
 const CDN = /^https:\/\/(cdn\.discordapp\.com|media\.discordapp\.net)\//
 
 export async function makePlan(rest: DiscordRest, config: HubConfig, paths: HubPaths, options: PurgeOptions): Promise<Plan> {
+  refuseWhileClosed(rest.base ?? '')
   const me = await rest.get<{ id: string }>('/users/@me')
   const authors = new Set<string>()
   for (const a of options.authors) {
@@ -227,6 +236,7 @@ async function stillOnDiscord(rest: DiscordRest, channel: string): Promise<Set<s
 }
 
 export async function executePlan(rest: DiscordRest, paths: HubPaths, plan: Plan, { log = console.log, workers = 4 }: { log?: (line: string) => void; workers?: number } = {}) {
+  refuseWhileClosed(rest.base ?? '')
   const dir = jobDir(paths, 'purge')
   const doneFile = path.join(dir, `done-${plan.id}.txt`)
   const actionsFile = path.join(dir, `actions-${plan.id}.jsonl`)
