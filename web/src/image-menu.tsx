@@ -93,7 +93,7 @@ export async function copyPicture(url: string, name: string, source?: HTMLElemen
   }
 }
 
-export function imageMenu(url: string, name: string, at: { x: number; y: number }, source?: HTMLElement, forward?: () => void): SheetSpec {
+export function imageMenu(url: string, name: string, at: { x: number; y: number }, source?: HTMLElement, forward?: () => void, show?: () => void): SheetSpec {
   const copy = () => copyPicture(url, name, source)
   // Discord marks only Open, with an arrow at its end; a phone's and an iPad's sheet line their rows up on icons, so each has one there.
   const phone = isMobile()
@@ -105,6 +105,8 @@ export function imageMenu(url: string, name: string, at: { x: number; y: number 
         { label: W.copyImage, duringTap: true, ...(phone ? { icon: 'image' as const } : {}), run: () => void copy() },
         { label: 'Save Image', duringTap: true, ...(phone ? { icon: 'download' as const } : {}), run: () => saveImage(url, name, source) },
         ...(forward ? [{ label: 'Forward', icon: 'forward' as const, run: forward }] : []),
+        // A computer has it as a button on the picture under the pointer.
+        ...(phone && show ? [{ label: 'Open in Workspace', icon: 'sidebar' as const, run: show }] : []),
       ],
       [
       { label: W.copyMediaLink, duringTap: true, ...(phone ? { icon: 'link' as const } : {}), run: () => void copyMediaLink(url, source) },
@@ -117,8 +119,8 @@ export function imageMenu(url: string, name: string, at: { x: number; y: number 
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
 
 /** Pictures and file rows own their presses instead of opening the message menu. */
-export function useImageMenu(image: { url: string; name: string } | null, forward?: () => void) {
-  return useMediaMenu(image && ((at, source) => imageMenu(image.url, image.name, at, source, forward)))
+export function useImageMenu(image: { url: string; name: string } | null, forward?: () => void, show?: () => void) {
+  return useMediaMenu(image && ((at, source) => imageMenu(image.url, image.name, at, source, forward, show)))
 }
 
 export function useFileMenu(url: string, name: string, show: (() => void) | null | undefined) {

@@ -703,9 +703,16 @@ html:not([data-desktop]) {
     opacity: 1;
   }
 }
+/* Under a finger a picture stays whole: "Open in Workspace" is a row of its hold menu, and a file's
+   card opens it. A film has no such menu and keeps the button. */
 @media (hover: none) {
   .media-cell .open-in-workspace {
     opacity: 1;
+  }
+  .media-cell[data-picture] .open-in-workspace,
+  .file-row .open-in-workspace,
+  .text-file-foot .open-in-workspace {
+    display: none;
   }
 }
 .file-row .open-in-workspace {

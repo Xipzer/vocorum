@@ -381,6 +381,12 @@ img.emoji.jumbo {
   position: absolute;
   inset: -5px;
 }
+/* 44 px to a finger, inwards: past the card's edge the block would cut it off. */
+@media (hover: none) {
+  .codeblock .codeblock-copy::after {
+    inset: -5px -5px -17px -17px;
+  }
+}
 .codeblock .codeblock-copy:active {
   background: var(--code-tool-press);
   color: var(--text-strong);

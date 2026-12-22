@@ -18,7 +18,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!run)(`Workspace: scrolling
   await t.send({ files: [file('map.md')] })
   const post = await t.send({ files: [file('coast.md')] })
   const sheet = p.locator('.wsp-sheet'), body = sheet.locator('.look-body')
-  const start = p.locator(`#m-${post.id}`).getByRole('button', { name: 'Open in Workspace' })
+  const start = p.locator(`#m-${post.id}`).locator('button.text-file-name')
   const draft = p.locator('.app > .chat .composer textarea').first()
   const text = 'Review\nStill editing'
   const at = async () => p.evaluate(() => {
@@ -141,7 +141,7 @@ for (const theme of ['vocorum', 'dark']) for (const cancel of [false, true]) {
       await f.go(p, `#/c/${t.id}`)
       const draft = p.locator('.app > .chat .composer textarea').first()
       await draft.fill('Keep my place')
-      await p.locator(`#m-${post.id}`).getByRole('button', { name: 'Open in Workspace' }).press('Enter')
+      await p.locator(`#m-${post.id}`).locator('button.text-file-name').press('Enter')
       await sheet.locator('.look-doc h1').waitFor()
       await p.emulateMedia({ reducedMotion: 'no-preference' })
       await sheet.evaluate(el => {
@@ -205,7 +205,7 @@ for (const theme of ['vocorum', 'dark']) for (const action of ['resize', 'file',
       await f.go(p, `#/c/${t.id}`)
       const draft = p.locator('.app > .chat .composer textarea').first()
       await draft.fill('New draft')
-      await p.locator(`#m-${post.id}`).getByRole('button', { name: 'Open in Workspace' }).press('Enter')
+      await p.locator(`#m-${post.id}`).locator('button.text-file-name').press('Enter')
       await sheet.locator('.look-doc h1').waitFor()
       await p.emulateMedia({ reducedMotion: 'no-preference' })
       await touch('touchStart', 645)

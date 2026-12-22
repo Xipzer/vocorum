@@ -297,7 +297,7 @@ async function touchDrag(cdp: CDPSession, x: number, from: number, to: number, m
 test.skipIf(!behaviour || engine !== 'chromium')('phone: a bottom sheet at 40%, 90% and full, following the finger', async () => {
   const p = await f.page('phone')
   await openThread(p)
-  await p.locator(`#m-${sent.md!.id}`).getByRole('button', { name: 'Open in Workspace' }).click()
+  await p.locator(`#m-${sent.md!.id} button.text-file-name`).click()
   await pop(p).locator('.look-doc h1', { hasText: 'Release report' }).waitFor()
   const H = 844
   await expect.poll(async () => Math.round((await rect(p, '.workspace-pop')).height)).toBe(Math.round(H * 0.4))

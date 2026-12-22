@@ -761,7 +761,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace }: { item: Viewabl
   const [loaded, setLoaded] = useState<{ width: number; height: number } | null>(null)
   const own = item.width && item.height ? { width: item.width, height: item.height } : loaded
   const cap: CSSProperties | undefined = !fit && own ? { maxWidth: own.width, maxHeight: own.height } : undefined
-  const image = useImageMenu(shown && !item.video ? item : null)
+  const image = useImageMenu(shown && !item.video ? item : null, undefined, onWorkspace)
   const description = shown && !item.video ? item.alt?.trim() || undefined : undefined
   const actions = image.open && <button type="button" className="image-actions desk-only" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" size={18} /></button>
   if (failed && shown)
@@ -851,7 +851,7 @@ export function Mosaic({ items, spoilers, onOpen, single = { maxW: 550, maxH: 35
 // "Open in Workspace": the file in the Workspace popover beside the chat (WorkspacePopover.tsx).
 function WorkspaceButton({ run, size = 20 }: { run: () => void; size?: number }) {
   return (
-    <button className="icon-button open-in-workspace" onClick={run} aria-label="Open in Workspace" title="Open in Workspace">
+    <button className="icon-button open-in-workspace" data-opens-workspace="" onClick={run} aria-label="Open in Workspace" title="Open in Workspace">
       <Icon name="sidebar" size={size} />
     </button>
   )
@@ -878,14 +878,14 @@ export function WorkspaceCard({ threadId, item, v, kind, title }: { threadId: st
       <div className="file-row">
         <FileGlyph kind={kind === 'html' ? 'page' : 'file'} />
         <div className="file-meta">
-          <button className="file-link" onClick={open} title={title}>
+          <button className="file-link" data-opens-workspace="" onClick={open} title={title}>
             {title}
           </button>
           <span className="file-bytes num">
             {kind === 'html' ? 'Page' : 'Document'} in the Workspace{v > 1 ? ` · version ${v}` : ''}
           </span>
         </div>
-        <button className="button ws-card-open" onClick={open}>
+        <button className="button ws-card-open" data-opens-workspace="" onClick={open}>
           Open
         </button>
       </div>
@@ -903,7 +903,7 @@ function FileRow({ a, kind = 'file', children }: { a: Attachment; kind?: string;
       <FileGlyph kind={kind} />
       <div className="file-meta">
         {shown ? (
-          <button type="button" className="file-link" {...press} onClick={shown} title={a.filename}>
+          <button type="button" className="file-link" data-opens-workspace="" {...press} onClick={shown} title={a.filename}>
             {a.filename}
           </button>
         ) : (
@@ -958,6 +958,8 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
       .catch(() => { if (!request.signal.aborted) setFailure('Could not load this file.') })
     return () => request.abort()
   }, [a.url, a.size, attempt])
+  const shownThere = workspaceRun(a)
+  const { press, menu } = useFileMenu(a.url, a.filename, shownThere)
   const lang = TEXT_LANG[ext(a.filename)] ?? ''
   const md = lang === 'md' && !source && text !== null
   // Measured again whenever the box or what it holds changes size: a narrower window, a code block unfolded.
@@ -1007,7 +1009,11 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
           </button>
         )}
         <span className="text-file-meta">
-          <span className="text-file-name">{a.filename}</span>
+          {shownThere ? (
+            <button type="button" className="text-file-name" data-opens-workspace="" {...press} onClick={shownThere} title={a.filename}>{a.filename}</button>
+          ) : (
+            <a className="text-file-name" {...press} href={a.url} target="_blank" rel="noreferrer noopener" title={a.filename}>{a.filename}</a>
+          )}
           <span className="file-bytes num">
             {bytes(a.size)}
             {text !== null && ` · ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}`}
@@ -1019,14 +1025,15 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
           </button>
         )}
         {text !== null && <>
-          {workspaceRun(a) && <WorkspaceButton run={workspaceRun(a)!} size={24} />}
-          <a className="icon-button" href={a.url} target="_blank" rel="noreferrer noopener" aria-label="View whole file" title="View whole file">
+          {shownThere && <WorkspaceButton run={shownThere} size={24} />}
+          <a className="icon-button text-file-whole" href={a.url} target="_blank" rel="noreferrer noopener" aria-label="View whole file" title="View whole file">
             <Icon name="external" size={24} />
           </a>
           <a className="icon-button" href={a.url} download={a.filename} aria-label={`Download ${a.filename}`} title="Download">
             <Icon name="download" size={24} />
           </a>
         </>}
+        {menu}
       </div>
     </div>
   )

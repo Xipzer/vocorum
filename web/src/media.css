@@ -442,6 +442,40 @@ button.file-link {
     text-decoration: underline;
   }
 }
+/* A finger opens the file anywhere on its card; what else stands there is 44 px to it. */
+@media (hover: none) {
+  .file-row,
+  .text-file-foot {
+    position: relative;
+  }
+  .file-link::after,
+  a.text-file-name::after,
+  button.text-file-name::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .file-box:not(.audio) .file-link::after {
+    inset: -17px;
+  }
+  .file-row > :is(a, button),
+  .text-file-foot > :is(a, button) {
+    position: relative;
+    z-index: 1;
+  }
+  .file-row > .file-download {
+    width: 44px;
+    height: 44px;
+    margin: -2px -10px -2px 0;
+  }
+  .text-file-foot > .icon-button.icon-button {
+    width: 44px;
+    height: 44px;
+  }
+  .text-file-foot > .text-file-whole {
+    display: none;
+  }
+}
 .file-bytes {
   color: var(--text-faint);
   font: 400 12px/16px var(--font);
@@ -549,6 +583,13 @@ button.file-link {
   flex-direction: column;
 }
 .text-file-name {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
   font: 500 14px/18px var(--font);
   color: var(--text);
   overflow: hidden;

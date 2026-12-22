@@ -263,7 +263,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   // Enter on the opener should reach the popover even when that button
   // goes away. A Workspace restored by navigation must not take the draft.
   useLayoutEffect(() => {
-    if (byKey() && opener?.matches('button') && (opener.matches('.chat-header .fold') || opener.getAttribute('aria-label') === 'Open in Workspace')) {
+    if (byKey() && opener?.matches('button:is(.chat-header .fold, [data-opens-workspace])')) {
       box.current?.focus({ preventScroll: true })
     }
   }, [opener])
