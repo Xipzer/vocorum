@@ -85,6 +85,9 @@ pub struct Resume {
   minimized: bool,
   maximized: bool,
   place: Option<(i32, i32, u32, u32)>,
+  /// The app's own lock was shut (lock.rs): it is after the restart too.
+  #[serde(default)]
+  pub shut: bool,
 }
 
 impl Resume {
@@ -92,15 +95,19 @@ impl Resume {
     dir.join("resume.json")
   }
 
-  fn save(app: &AppHandle, focus: bool) {
-    let window = app.get_webview_window(crate::MAIN);
-    let is = |f: fn(&tauri::WebviewWindow) -> tauri::Result<bool>| window.as_ref().is_some_and(|w| f(w).unwrap_or(false));
+  /// How a window is now.
+  pub fn of(window: Option<&tauri::WebviewWindow>, focus: bool) -> Resume {
+    let is = |f: fn(&tauri::WebviewWindow) -> tauri::Result<bool>| window.is_some_and(|w| f(w).unwrap_or(false));
     let (minimized, maximized) = (is(|w| w.is_minimized()), is(|w| w.is_maximized()));
-    let place = window.as_ref().filter(|_| !minimized && !maximized).and_then(|w| {
+    let place = window.filter(|_| !minimized && !maximized).and_then(|w| {
       let (at, size) = (w.outer_position().ok()?, w.inner_size().ok()?);
       Some((at.x, at.y, size.width, size.height))
     });
-    let resume = Resume { open: window.is_some(), focus, minimized, maximized, place };
+    Resume { open: window.is_some(), focus, minimized, maximized, place, shut: false }
+  }
+
+  fn save(app: &AppHandle, focus: bool) {
+    let resume = Resume { shut: lock_is_shut(app), ..Self::of(app.get_webview_window(crate::MAIN).as_ref(), focus) };
     if let Ok(bytes) = serde_json::to_vec(&resume) {
       let _ = std::fs::write(Self::file(&app.state::<State>().dir), bytes);
     }
@@ -125,6 +132,15 @@ impl Resume {
       let _ = window.minimize();
     }
   }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+fn lock_is_shut(app: &AppHandle) -> bool {
+  crate::lock::is_shut(app)
+}
+#[cfg(not(any(target_os = "macos", windows)))]
+fn lock_is_shut(_: &AppHandle) -> bool {
+  false
 }
 
 // "Update automatically" in Settings is a marker file next to the hub record.

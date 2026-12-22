@@ -161,6 +161,7 @@ class PhotosPlugin: Plugin {
       // Heard by the app's Rust side (Photos::listen), which tells the hub.
       self.memory = MemoryWarning { [weak self] now in _ = try? self?.trigger("memory-warning", data: now) }
       _ = self.haptics
+      Lock.shared.start()
     }
     try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("photo-uploads", isDirectory: true))
   }
@@ -179,6 +180,25 @@ class PhotosPlugin: Plugin {
   private var readable: Bool {
     let s = status()
     return s == "granted" || s == "limited"
+  }
+
+  // The app's own lock (lock.rs, Lock.swift).
+  @objc public func lockState(_ invoke: Invoke) {
+    DispatchQueue.main.async { invoke.resolve(Lock.shared.state()) }
+  }
+
+  @objc public func lockSet(_ invoke: Invoke) throws {
+    let minutes = try invoke.parseArgs(LockArgs.self).minutes
+    DispatchQueue.main.async {
+      Lock.shared.set(minutes) { state, error in
+        if let state = state { invoke.resolve(state) } else { invoke.reject(error ?? "Not confirmed.") }
+      }
+    }
+  }
+
+  @objc public func lockLook(_ invoke: Invoke) throws {
+    let look = try invoke.parseArgs(LookArgs.self)
+    DispatchQueue.main.async { Lock.shared.look(look); invoke.resolve() }
   }
 
   // The alert last tapped, once ({} when none): photos.rs alert_taps.

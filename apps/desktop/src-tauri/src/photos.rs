@@ -21,6 +21,13 @@ use tauri::AppHandle;
 
 type Reply = Response<Cow<'static, [u8]>>;
 
+/// The Swift side, for the parts of the app that are not photos.
+#[cfg(target_os = "ios")]
+pub fn plugin(app: &AppHandle) -> tauri::State<'_, vocorum_photos::Photos<tauri::Wry>> {
+  use tauri::Manager;
+  app.state()
+}
+
 #[cfg(not(target_os = "ios"))]
 const ELSEWHERE: &str = "The photo library is only in the iPhone and iPad app.";
 

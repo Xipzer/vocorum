@@ -13,6 +13,7 @@ import { installKeyboardDock, installKeyboardOverlay } from './keyboard.ts'
 import { installStatusTap } from './status-tap.ts'
 import { installStill } from './still.ts'
 import { playFromBlobs } from './linux-media.ts'
+import { installAppLock } from './AppLock.tsx'
 import { installHubFresh, linuxApp, native } from './native.ts'
 import { markDesktop } from './viewport.ts'
 import { installRegionFocus } from './region-focus.ts'
@@ -29,6 +30,7 @@ installKeyboardOverlay()
 installStatusTap()
 installStill()
 installHubFresh()
+installAppLock()
 markDesktop()
 installRegionFocus()
 installEmojiCopy()

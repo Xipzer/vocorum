@@ -9,6 +9,7 @@ mod felt;
 mod films;
 mod ground;
 mod hub;
+mod lock;
 mod page;
 mod pairing;
 mod photos;
@@ -230,6 +231,10 @@ fn percent_decode(text: &str) -> String {
 }
 
 pub fn show_main(app: &AppHandle) {
+  #[cfg(any(target_os = "macos", windows))]
+  if lock::holds(app) {
+    return;
+  }
   // From here a UI bundle on trial has a window to draw in (bundles.rs).
   app.state::<State>().bundles.shown();
   // He is opening the app: if the hub's stream is down and waiting out a retry, it is tried now.
@@ -247,11 +252,40 @@ pub fn show_main(app: &AppHandle) {
     if data_dir().is_none() {
       let _ = window.set_focus();
     }
+    #[cfg(any(target_os = "macos", windows))]
+    lock::lift(app);
     return;
   }
   if let Err(error) = build_main(app) {
     eprintln!("[vocorum] could not open the window: {error}");
   }
+  #[cfg(any(target_os = "macos", windows))]
+  lock::lift(app);
+}
+
+/// Where the app's web views keep their data, and on Windows the arguments of the one browser they share: a
+/// second window with others is refused by WebView2.
+pub fn own_store<'a, M: Manager<tauri::Wry>>(builder: WebviewWindowBuilder<'a, tauri::Wry, M>) -> WebviewWindowBuilder<'a, tauri::Wry, M> {
+  // Rasterise page tiles on the CPU, keeping GPU compositing. On a wide window the
+  // GPU tile cache alone cost more than the rest of the view. This setter replaces
+  // Wry's arguments, so retain its WebView2 defaults (wry 0.57.3, autoplay enabled).
+  #[cfg(windows)]
+  let builder = builder.additional_browser_args(concat!(
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
+    "--autoplay-policy=no-user-gesture-required --disable-gpu-rasterization"
+  ));
+  let Some(dir) = data_dir() else { return builder };
+  // Apple's web view ignores that folder, so there a test profile gets its own web
+  // store by identifier. Without it a test run shares the person's drafts and sign-in.
+  #[cfg(any(target_os = "macos", target_os = "ios"))]
+  let builder = {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(dir.to_string_lossy().as_bytes());
+    let mut id = [0u8; 16];
+    id.copy_from_slice(&hash[..16]);
+    builder.data_store_identifier(id)
+  };
+  builder.data_directory(dir.join("webview"))
 }
 
 fn build_main(app: &AppHandle) -> tauri::Result<()> {
@@ -299,23 +333,7 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
       PermissionKind::Microphone => PermissionResponse::Allow,
       _ => PermissionResponse::Deny,
     });
-  let builder = match data_dir() {
-    Some(dir) => builder.data_directory(dir.join("webview")),
-    None => builder,
-  };
-  // Apple's web view ignores that folder, so there a test profile gets its own web
-  // store by identifier. Without it a test run shares the person's drafts and sign-in.
-  #[cfg(any(target_os = "macos", target_os = "ios"))]
-  let builder = match data_dir() {
-    Some(dir) => {
-      use sha2::{Digest, Sha256};
-      let hash = Sha256::digest(dir.to_string_lossy().as_bytes());
-      let mut id = [0u8; 16];
-      id.copy_from_slice(&hash[..16]);
-      builder.data_store_identifier(id)
-    }
-    None => builder,
-  };
+  let builder = own_store(builder);
   // iOS lays a bar with two arrows and a tick over the keyboard for a web page's fields. A chat
   // has one field: the bar took a row and covered the line being typed. No bar, as in Discord.
   #[cfg(target_os = "ios")]
@@ -348,14 +366,7 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
     .hidden_title(true)
     .traffic_light_position(tauri::LogicalPosition::new(12.0, 16.0));
   #[cfg(windows)]
-  let builder = builder.decorations(false).shadow(true)
-    // Rasterise page tiles on the CPU, keeping GPU compositing. On a wide window the
-    // GPU tile cache alone cost more than the rest of the view. This setter replaces
-    // Wry's arguments, so retain its WebView2 defaults (wry 0.57.3, autoplay enabled).
-    .additional_browser_args(concat!(
-      "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
-      "--autoplay-policy=no-user-gesture-required --disable-gpu-rasterization"
-    ));
+  let builder = builder.decorations(false).shadow(true);
   #[cfg(target_os = "linux")]
   let builder = builder.theme(Some(tauri::Theme::Dark));
   let window = builder.build()?;
@@ -1140,6 +1151,9 @@ pub fn run() {
       hub_socket_send,
       hub_socket_close,
       hub_fresh,
+      lock::lock_state,
+      lock::lock_set,
+      lock::lock_look,
       forget_hub,
       events_subscribe,
       events_unsubscribe,
@@ -1199,7 +1213,11 @@ pub fn run() {
         #[cfg(desktop)]
         resume: Mutex::new(updates::Resume::take(&dir)),
       };
+      #[cfg(any(target_os = "macos", windows))]
+      app.manage(lock::Lock::new(&dir, state.resume.lock().is_ok_and(|r| r.as_ref().is_some_and(|r| !r.shut))));
       app.manage(state);
+      #[cfg(any(target_os = "macos", windows))]
+      lock::watch(app.handle());
       let handle = app.handle().clone();
       #[cfg(desktop)]
       films::tidy(&handle);
@@ -1299,7 +1317,11 @@ pub fn run() {
         // With "Update automatically" on, a waiting update installs now that nothing is open.
         #[cfg(desktop)]
         updates::install_if_automatic(app);
+        #[cfg(any(target_os = "macos", windows))]
+        lock::leave(app);
       }
+      #[cfg(any(target_os = "macos", windows))]
+      RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == lock::COVER => lock::in_front(app),
       // He is back at the app: a page that was left after it kept losing its process gets another try.
       // The key store, if it refused the device key (a locked Mac), is asked again at once.
       RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == MAIN => {

@@ -3053,6 +3053,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e48e0b8b339e0d9d2ed4416b7f93f9d4daadff7d4dd797f89867cde11aeac607"
 dependencies = [
+ "block2",
  "objc2",
  "objc2-foundation",
 ]
@@ -5552,6 +5553,7 @@ version = "0.2.13"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.23.1",
+ "block2",
  "bytes",
  "core-foundation 0.10.1",
  "ed25519-dalek",
@@ -5560,6 +5562,7 @@ dependencies = [
  "getrandom 0.4.3",
  "image",
  "keyring-core",
+ "libc",
  "objc2",
  "objc2-foundation",
  "objc2-local-authentication",
@@ -5589,6 +5592,7 @@ dependencies = [
  "webkit2gtk",
  "webview2-com",
  "windows",
+ "windows-future",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
 ]

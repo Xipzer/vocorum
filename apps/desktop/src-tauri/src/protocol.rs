@@ -72,6 +72,9 @@ pub fn handle(app: &AppHandle, request: Request<Vec<u8>>, responder: UriSchemeRe
   if path == "/app/info" {
     return responder.respond(info(app));
   }
+  if path == "/app/lock" {
+    return responder.respond(reply(StatusCode::OK, "text/html; charset=utf-8", crate::lock::page(app).into_bytes()));
+  }
   // The Simulator test's result, where the test reads it (see lib.rs).
   #[cfg(all(target_os = "ios", target_abi = "sim"))]
   if path == "/app/e2e/report" {
@@ -243,7 +246,8 @@ fn mime(path: &str) -> &'static str {
 const EVERYWHERE: &[&str] = &["upload-pieces", "resumed", "workspace", "workspace-sites", "pair-code", "pair-advanced", "hub-fresh", "hub-socket", "alerts"];
 // Where the app has an approval key to answer with (approval.rs: Touch ID, Face ID, Windows Hello; Linux has none).
 // "step-up": confirm_step_up answers the hub's confirm routes (secrets, a machine's terminal) with the approval key.
-const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up"];
+// "app-lock": lock_state, lock_set and lock_look keep the app's own lock (lock.rs).
+const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up", "app-lock"];
 // The iPhone and iPad app.
 // "photos": the attach sheet's library (src/photos.rs); "photos-pick": iOS's own picker; "photos-edit": GET /app/photos/thumb/<id>?edit=1&w=N gives a picture at up to 4096 px for the page's editor.
 // "keyboard": the web view itself ends at the keyboard's top (photos/ios/Sources/Keyboard.swift).
@@ -459,11 +463,12 @@ mod tests {
       // The three the desktop app had and did not say (12 Dec); confirming needs an approval key, which Linux lacks.
       assert!(words.contains(&"hub-fresh") && words.contains(&"hub-socket"), "{os}");
       assert_eq!(words.contains(&"step-up"), os != "linux", "{os}");
+      assert_eq!(words.contains(&"app-lock"), os != "linux", "{os}");
     }
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
-    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "app-icon"];
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "app-icon", "app-lock"];
     was.sort();
     assert_eq!(ios, was);
     for word in ["upload-pieces", "resumed", "copy-image", "open-video", "workspace", "workspace-sites", "pair-code", "pair-advanced", "alerts"] {

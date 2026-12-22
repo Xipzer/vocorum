@@ -49,7 +49,7 @@ final class Host: UIViewController {
   }
 
   @objc private func ready() {
-    guard let webview = webview, let window = webview.window, presentedViewController == nil, parent?.presentedViewController == nil else { return }
+    guard !Lock.shared.covers, let webview = webview, let window = webview.window, presentedViewController == nil, parent?.presentedViewController == nil else { return }
     if let scene = window.windowScene, scene.keyWindow == nil { window.makeKey() }
     webview.becomeFirstResponder()
   }
