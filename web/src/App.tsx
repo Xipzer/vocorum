@@ -2845,6 +2845,9 @@ function Main() {
   const viewer = navigationViewer(state)
   const guildKey = `guild:${viewer}`, lastKey = `lastByGuild:${viewer}`
   const [guildPick, setGuildPick] = useState(() => localStorage.getItem(guildKey) ?? '')
+  // Each server's last chat as this start found it: with no address the app opens where it was closed, as Discord
+  // does. Read once, so the first entry stays that chat when Back returns to it.
+  const closedAt = useMemo(() => JSON.parse(localStorage.getItem(lastKey) ?? '{}') as Record<string, string>, [lastKey])
   // Opening a channel moves the sidebar to its server and remembers it as that server's last.
   // A page (#/x/<id>) is in no server: the sidebar stays where it is.
   // An unlisted destination has no known server until its lookup succeeds.
@@ -3528,7 +3531,8 @@ function Main() {
     setJumpTo({ channelId, messageId, nonce: Date.now() })
     reveal(channelId)
   }
-  const routed = current && (state.channels.find((c) => c.id === current) ?? state.threads.find((c) => c.id === current) ?? opened[current])
+  const wanted = current ?? (/^#?\/?$/.test(location.hash) ? closedAt[guildPick] : undefined)
+  const routed = wanted && (state.channels.find((c) => c.id === wanted) ?? state.threads.find((c) => c.id === wanted) ?? opened[wanted])
   // An alert pressed as the app starts names a message this device has not kept: the hub is asked for it once it is
   // there, not refused it meanwhile.
   const jumpNow = kept && jumpTo?.link && !store.data.messages[jumpTo.channelId]?.list.some((m) => m.id === jumpTo.messageId) ? null : jumpTo
