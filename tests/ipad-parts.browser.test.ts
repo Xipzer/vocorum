@@ -83,3 +83,17 @@ test.skipIf(!ready)('an iPad: the Threads tab is one column of cards from the ta
     expect(await page.locator('.panel-section').first().evaluate((el) => Math.round(el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft)))).toBe(16)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('an iPad: the + is an X while its drawer is open', async () => {
+  const p = await open(f.demo.website.id)
+  try {
+    const plus = p.locator('.composer .attach').filter({ visible: true }).first()
+    await plus.tap()
+    await p.locator('.attach-sheet').waitFor()
+    await p.waitForTimeout(500)
+    const turned = () => plus.locator('svg').first().evaluate((el) => { const m = new DOMMatrix(getComputedStyle(el).transform); return Math.round(Math.atan2(m.b, m.a) * 180 / Math.PI) })
+    expect(await turned()).toBe(45)
+    await plus.tap()
+    await expect.poll(turned).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)

@@ -494,8 +494,8 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   }
 }
 
-/* While the sheet is open the + is an X: the same glyph, turned (a 12pt X, as Discord's). */
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+/* While the sheet is open the + is an X: the same glyph, turned (a 12pt X, as Discord's), on an iPad too. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .composer .attach > svg {
     /* One continuous transform: reversing it starts at the angle on screen. */
     will-change: transform;
