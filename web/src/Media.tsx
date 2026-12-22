@@ -19,7 +19,7 @@ import { clock, leave, shortDate } from './text.ts'
 import { native } from './native.ts'
 import { copyPicture, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { originalProblem } from './media-export.tsx'
-import { isPhone, useMediaQuery } from './viewport.ts'
+import { isMobile, isPhone, useMediaQuery, useTablet } from './viewport.ts'
 import { installPinch } from './pinch.ts'
 import { fromHub, PreviewInfo } from './preview-info.tsx'
 import { fingerSpeed } from './finger-speed.ts'
@@ -68,7 +68,7 @@ export { isSpoiler }
  *  saves when the picture is a view of a file (a PDF's page): the file itself, not the picture. */
 export type Viewable = { url: string; name: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string } }
 /** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
-export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void }
+export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void; react?: (at: DOMRect) => void }
 
 // A separate button, never part of the picture's open or long-press target.
 // The description can be much longer than its tile, so give it a scrolling dialog.
@@ -130,7 +130,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
     const tile = cell?.querySelector<HTMLImageElement>('.media-open img')
     return tile?.naturalWidth ? tile : null
   }
-  const tileAt = (i: number) => isPhone() ? previewAt(i) : null
+  const tileAt = (i: number) => isMobile() ? previewAt(i) : null
   const onClose = () => {
     const selected = current.current
     const box = layer.current, img = picture.current, tile = tileAt(selected)
@@ -180,7 +180,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
         }
         void img.decode().then(full, full)
       }
-      if (isPhone() && !layer.current.hasAttribute('data-mosaic')) {
+      if (isMobile() && !layer.current.hasAttribute('data-mosaic')) {
         layer.current.dataset['mosaic'] = ''
         if (tileFrame(img, tile)) img.dataset['opening'] = ''
       }
@@ -188,7 +188,10 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
     return () => { live = false; img.onerror = null; img.removeAttribute('src') }
   }, [item.url, index])
   const step = (by: number) => setIndex((i) => (i + by + items.length) % items.length)
-  const image = useImageMenu(item.video ? null : item)
+  // An iPad's is Discord's iPad app's: X, the picture's menu, and who posted it at the foot.
+  const tablet = useTablet()
+  const forward = posted?.forward && (() => { closed(current.current); posted.forward!() })
+  const image = useImageMenu(item.video ? null : item, tablet ? forward : undefined)
   // The top layer while open: Esc closes, the arrows step, Tab stays inside, and focus goes
   // back to the picture's thumbnail afterwards.
   useModal(layer, () => onClose(), {
@@ -239,7 +242,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   useEffect(() => pinched.current?.reset(), [index, item.url])
-  // Phones: a vertical swipe throws the picture away; a short, slow one lets it spring back.
+  // Phones and iPads: a vertical swipe throws the picture away; a short, slow one lets it spring back.
   const zoomed = useRef(false)
   zoomed.current = zoom !== null
   // A sideways swipe steps to the next or previous picture.
@@ -284,7 +287,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
       if (stage.current) stage.current.style.translate = ''
     }
     const down = (e: TouchEvent) => {
-      if (!isPhone()) return
+      if (!isMobile()) return
       if (turn) reset()
       // Zoomed by a pinch (data-pinched, pinch.ts) a finger moves the picture, not throws it.
       const pinched = box.hasAttribute('data-pinched') || (window.visualViewport?.scale ?? 1) > 1.01
@@ -417,7 +420,18 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
   }, [index, item.url, items.length, zoom])
   return <>{createPortal(
     <div ref={layer} className="lightbox" role="dialog" aria-modal="true" aria-label={item.name} onClick={onClose}>
-      <div className="lightbox-bar" onClick={stop}>
+      {tablet ? <div className="lightbox-bar" onClick={stop}>
+        <button ref={close} className="icon-button" onClick={onClose} aria-label="Close" title="Close (Esc)">
+          <Icon name="close" size={24} />
+        </button>
+        <span className="lightbox-count num">{items.length > 1 && `${index + 1} of ${items.length}`}</span>
+        {!item.video && item.alt?.trim() && <ImageDescription text={item.alt} />}
+        {onJump && <button className="viewer-action viewer-jump" onClick={onJump} aria-label="Jump to message" title="Jump to message">Jump</button>}
+        {(item.video || item.file) && <a className="icon-button" href={item.file?.url ?? item.url} download={item.file?.name ?? item.name} aria-label="Download" title="Download">
+          <Icon name="download" size={24} />
+        </a>}
+        {image.open && <button type="button" className="icon-button" aria-haspopup="menu" aria-label="Image actions" title="Image actions" onClick={image.open}><Icon name="more" size={24} /></button>}
+      </div> : <div className="lightbox-bar" onClick={stop}>
         {posted && (
           <span className="lightbox-by desk-only">
             {posted.avatar}
@@ -441,7 +455,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
           </button>
         )}
         {posted?.forward && (
-          <button className="viewer-action desk-only" onClick={() => { const forward = posted.forward!; closed(current.current); forward() }} aria-label="Forward" title="Forward">
+          <button className="viewer-action desk-only" onClick={forward} aria-label="Forward" title="Forward">
             <Icon name="forward" size={22} /> Forward
           </button>
         )}
@@ -456,7 +470,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
         <button ref={close} className="icon-button" onClick={onClose} aria-label="Close" title="Close (Esc)">
           <Icon name="close" size={24} />
         </button>
-      </div>
+      </div>}
       <div ref={stage} className={`lightbox-stage${zoom ? ' zoomed' : ''}${items.length === 1 && !item.video && !onSize ? ' lone-picture' : ''}`}>
         {item.video ? (
           <ViewerVideo key={item.url} item={item} />
@@ -492,6 +506,14 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
           </button>
         </>
       )}
+      {tablet && posted && <div className="lightbox-foot" onClick={stop}>
+        {posted.avatar}
+        <span className="lightbox-author">{posted.name}</span>
+        <time className="num" dateTime={new Date(posted.at).toISOString()}>{stamp(posted.at)}</time>
+        {posted.react && <button type="button" className="lightbox-react" onClick={e => { const at = (tiles ?? e.currentTarget).getBoundingClientRect(); closed(current.current); posted.react!(at) }}>
+          <Icon name="smile" size={20} /> React
+        </button>}
+      </div>}
     </div>,
     document.body,
   )}{image.menu}</>

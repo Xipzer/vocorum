@@ -1097,6 +1097,7 @@ const MessageItem = memo(function MessageItem({
       avatar: <Avatar id={message.author.id} name={authorName(bots, message.author, message.author.bot ? botName : null)} size="inline" version={users.find((u) => u.id === message.author.id)?.avatar} machine={message.author.bot ? botName : null} />,
       at: message.timestamp,
       forward: () => setDialog('forward'),
+      react: setPicker,
     }),
     [privateReply, message.local, message.author, message.timestamp, bots, botName, users, icons],
   )

@@ -81,7 +81,7 @@ for (const [mode, size, flags] of [
       const open = first.locator('.media-open')
       await (touch ? open.tap() : open.click())
       await viewer.waitFor()
-      expect(await viewer.locator('.lightbox-meta').textContent()).toMatch(/^1 of 2/)
+      expect(await viewer.locator('.lightbox-meta, .lightbox-count').textContent()).toMatch(/^1 of 2/)
       expect(await viewer.locator('.lightbox-bar').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
       if (stage) await p.screenshot({ path: `${shots}/viewer-${mode}-${theme}.png` })
       const read = viewer.getByRole('button', { name: 'Image description' })
@@ -92,7 +92,8 @@ for (const [mode, size, flags] of [
       else await description.getByRole('button', { name: 'Close' }).click()
       await description.waitFor({ state: 'detached' })
       if (!touch) expect(await read.evaluate(el => el === document.activeElement)).toBe(true)
-      await viewer.getByRole('button', { name: 'Next' }).click()
+      // An iPad's viewer has no arrows for a finger: a swipe turns its pages.
+      await (mode.startsWith('tablet') ? p.keyboard.press('ArrowRight') : viewer.getByRole('button', { name: 'Next' }).click())
       expect(await read.count()).toBe(0)
       await p.keyboard.press('ArrowRight')
       expect(await viewer.locator('img').getAttribute('alt')).toBe(alt)
