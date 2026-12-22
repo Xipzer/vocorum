@@ -138,11 +138,10 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
         ) : upload.error ? (
           <div className="upload-error" role="alert">
             <Icon name="warn" size={24} />
-            {/* The tile is small: the short word here, the reason on hover and for screen readers. */}
+            {/* Why is under it, cut at three lines: whole on hover and for screen readers. */}
             <span title={upload.error} aria-label={`Upload failed: ${upload.error}`}>
               Upload failed
             </span>
-            {/* A touch screen has no hover: there the reason is written out (composer.css). */}
             <small className="upload-reason" aria-hidden>
               {upload.error}
             </small>

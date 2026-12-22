@@ -153,9 +153,9 @@
   padding: 0 12px;
   font-size: 13px;
 }
-/* Why it failed: a tooltip where there is a pointer to hover with, written out where there is none. */
+/* Why it failed. */
 .upload-error > .upload-reason {
-  display: none;
+  display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
@@ -163,9 +163,6 @@
   color: var(--text-muted);
 }
 @media (hover: none), (pointer: coarse) {
-  .upload-error > .upload-reason {
-    display: -webkit-box;
-  }
   /* The taller block starts below the tile's buttons, and leaves its mark to the red words and edge. */
   .upload-error {
     padding-top: 40px;

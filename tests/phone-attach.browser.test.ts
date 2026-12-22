@@ -475,7 +475,7 @@ test.skipIf(!ready)('desktop keeps its tiles inside the box, and a failed tile i
     expect(await page.locator('.upload-tile').first().getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Preview first.png', 'Spoiler Attachment', 'Modify Attachment', 'Remove Attachment'])
     await page.mouse.move(0, 0)
     if (shots) await page.locator('.footer').screenshot({ path: path.join(shots, 'attach-desktop-footer.png'), animations: 'disabled' })
-    // A failed upload: "Upload failed" and Retry on the tile, the reason in its tooltip and for screen readers.
+    // A failed upload: "Upload failed", why, and Retry, all on the tile and clear of its buttons.
     await page.route('**/client/uploads', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'The hub has no room left for this file.' }) }))
     await pick(page, [png('big.png')])
     const failed = page.locator('.upload-tile.failed .upload-error')
@@ -483,7 +483,11 @@ test.skipIf(!ready)('desktop keeps its tiles inside the box, and a failed tile i
     await page.unroute('**/client/uploads')
     expect(await failed.getAttribute('role')).toBe('alert')
     expect(await failed.locator('span').first().evaluate((el) => [el.textContent!.trim(), (el as HTMLElement).title, el.getAttribute('aria-label')])).toEqual(['Upload failed', 'The hub has no room left for this file.', 'Upload failed: The hub has no room left for this file.'])
-    expect(await failed.locator('.upload-reason').isVisible()).toBe(false)
+    expect(await failed.locator('.upload-reason').isVisible()).toBe(true)
+    expect(await failed.locator('.upload-reason').innerText()).toBe('The hub has no room left for this file.')
+    const [mark, retry, bar, whole] = [await failed.locator('svg').first().boundingBox(), await failed.getByRole('button').boundingBox(), await page.locator('.upload-tile.failed .upload-actions').boundingBox(), await page.locator('.upload-tile.failed').boundingBox()]
+    expect(mark!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height)
+    expect(retry!.y + retry!.height).toBeLessThan(whole!.y + whole!.height - 30)
     await page.mouse.move(0, 0)
     if (shots) await page.locator('.footer').screenshot({ path: path.join(shots, 'attach-desktop-failed.png'), animations: 'disabled' })
     await failed.getByRole('button', { name: 'Retry' }).click()
