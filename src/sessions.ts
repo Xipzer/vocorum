@@ -238,10 +238,13 @@ function saidIn(turn: LiteMessage[], asking: LiteMessage, ownerId: string) {
 const PRESSED = /^-# clicked "([\s\S]+)"$/
 const pressOf = (m: LiteMessage) => (m.components.length ? undefined : PRESSED.exec(m.content.trim())?.[1])
 
+// The last thing said above a message.
+const saidAbove = (turn: LiteMessage[], at: number) => turn.slice(0, at).findLast((m) => !isToolOnly(m) && !m.components.length && !pressOf(m) && plainText(m.content.replace(FOOTER, '')))
+
 // What buttons sent as a message of their own stand under, whole: where the last thing said above them tells him about one
 // of them; else what it asks; else its last words.
 function wordsAbove(turn: LiteMessage[], at: number, labels: string[]) {
-  const said = turn.slice(0, at).findLast((m) => !isToolOnly(m) && !m.components.length && !pressOf(m) && plainText(m.content.replace(FOOTER, '')))
+  const said = saidAbove(turn, at)
   // Spoilers are covered in the whole text first: one can run over several paragraphs.
   const parts = said && hideSpoilers(said.content.replace(FOOTER, '')).split(/\n\s*\n/).map(plainText).filter(Boolean) || []
   return parts.findLast((part) => labels.some((label) => part.includes(label))) ?? parts.findLast((part) => part.includes('?')) ?? parts.at(-1) ?? ''
@@ -289,8 +292,10 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
     const body = plainText(whole)
     const choices = choicesOf(asking), above = !body && choices ? before(turn, asking, choices) : ''
     const draftInTurn = turn.some((m) => m.attachments.some((a) => /\.(md|eml)$/i.test(a.filename ?? '')))
-    // A question too long to be read whole here is answered where it can be read.
-    const openOnly = Boolean(choices && (draftInTurn || whole.length > PLAIN_MAX || /\bsudo\b/.test(body) || choices.some((c) => RISKY.test(c.label))))
+    // A question too long to be read whole here is answered where it can be read, and so is one about sudo: also where only
+    // its code says so, or what stands above buttons sent alone.
+    const sudo = /\bsudo\b/.test(whole) || (!body && /\bsudo\b/.test(saidAbove(turn, turn.indexOf(asking))?.content ?? ''))
+    const openOnly = Boolean(choices && (draftInTurn || whole.length > PLAIN_MAX || sudo || choices.some((c) => RISKY.test(c.label))))
     // Buttons not offered here are not sent along: with no words anywhere, their labels are the question.
     return { state: 'waiting', since: asking.timestamp, ask: { text: clip(body || (openOnly && askWords({ text: '', before: above, choices })) || '', 160), messageId: asking.id, ...(above && { before: above }), ...(said !== asking && { saidIn: said.id }), ...(choices && !openOnly && { choices }), ...(openOnly && { openOnly }) } }
   }

@@ -129,6 +129,15 @@ describe('deriveState', () => {
     expect(state(bot('Two things. Land it?', {}, 20), bot('-# clicked "Yes"', {}, 9), bot('', { components: buttons('Blue') }, 5)).ask).toMatchObject({ before: 'Two things. Land it?' })
   })
 
+  test('a sudo question is answered where it can be read, also when its buttons come alone', () => {
+    const ask = (words: string) => deriveState([owner('go'), bot(words), bot('', { components: buttons('Yes', 'Not now') })], OWNER, { now: NOW }).ask
+    for (const words of ['May I run sudo apt upgrade?', 'This needs sudo once.\n\nMay I go on?', 'May I run this?\n```\nsudo apt upgrade\n```', `<@${OWNER}> may I run sudo apt upgrade?`]) {
+      expect(ask(words)).toMatchObject({ openOnly: true })
+      expect(ask(words)).not.toHaveProperty('choices')
+    }
+    expect(ask('May I restart it?')).toMatchObject({ choices: [{ label: 'Yes' }, { label: 'Not now' }] })
+  })
+
   test('buttons sent under a message that asks nothing carry the last of what it said', () => {
     const ask = (words: string) => deriveState([owner('go'), bot(words), bot('', { components: buttons('Known, let it in', 'Post it here') })], OWNER, { now: NOW }).ask
     expect(ask('A login came from the new office.\n\n**Known** lets it in. Where should the link go?\n\nBoth are ready.')).toMatchObject({ text: '', before: 'Known lets it in. Where should the link go?' })
