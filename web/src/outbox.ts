@@ -925,7 +925,8 @@ windows?.addEventListener('message', (e: MessageEvent<Handed>) => {
   if (!('refused' in e.data)) return
   const { refused, error, denied } = e.data
   const mine = answers.get(refused)?.intent
-  if (!mine || !pending(mine)) return
+  // That chat is no longer open here: the window that asks may have it, and has the files as well.
+  if (!mine || !boxes.get(mine.channelId)?.size || !pending(mine)) return
   void refuse(mine, new ApiError(error.status, error.message, error.reason, error.body), denied).then(() => {
     if (!pending(mine)) windows.postMessage({ taken: refused } satisfies Handed)
   })

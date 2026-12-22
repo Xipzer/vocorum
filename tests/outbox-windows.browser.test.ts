@@ -77,6 +77,28 @@ test.skipIf(!behaviour)('written in a window that has closed since: the words ar
   } finally { await there.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('the window it was written in shows another chat by then: the words and the file come back where the chat is open', async () => {
+  const { here, there, site, on } = await pair(secret)
+  const file = there.locator('li.upload-tile[aria-label="held.txt"]')
+  try {
+    await here.locator('.composer input[type=file]').setInputFiles({ name: 'held.txt', mimeType: 'text/plain', buffer: Buffer.from('held') })
+    await write(here, 'key zz-secret-3 here')
+    await expect.poll(() => kept(here)).toBe(2)
+    await here.evaluate(id => { location.hash = `#/c/${id}` }, f.demo.thread.id)
+    await there.evaluate(id => { location.hash = `#/c/${id}` }, site)
+    await expect.poll(() => rows(there, 'zz-secret-3').count()).toBe(1)
+    on()
+    await there.getByText('Send anyway').waitFor({ timeout: 5_000 })
+    expect(await box(there).inputValue()).toBe('key zz-secret-3 here')
+    expect(await file.count()).toBe(1)
+    expect(await kept(there)).toBe(0)
+    await there.reload()
+    await file.waitFor()
+    expect(await box(there).inputValue()).toBe('key zz-secret-3 here')
+    expect(await onHub(there, site, 'zz-secret-3')).toEqual([])
+  } finally { await here.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a refusal met by another window marks the message here, and deleting it there takes it away here', async () => {
   const { here, there, site, on } = await pair(r => r.fulfill({ status: 500, json: { error: 'The hub had a fault' } }))
   try {
