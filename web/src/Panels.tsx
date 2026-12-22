@@ -2251,7 +2251,7 @@ export function RequestCard({ request }: { request: HubRequest }) {
       )}
       <div className="request-meta">
         from {request.origin}
-        {pending ? ` · expires ${expiry(request.expires_at)}` : ` · ${DECIDED[request.status]}${failure ? `: ${failure}` : ''}`}
+        {pending ? ` · expires ${expiry(request.expires_at)}` : failure ? <> · <span className="request-failure">{DECIDED[request.status]}: {failure}</span></> : ` · ${DECIDED[request.status]}`}
       </div>
       <FormError>{error}</FormError>
       {invite && <InviteOutcome request={request} invite={invite} />}
