@@ -210,6 +210,7 @@ mod imp {
   /// stands there and asks.
   pub fn holds(app: &AppHandle) -> bool {
     if !lock(app).gate().back(system::now()) {
+      page_seen(app, true);
       return false;
     }
     cover(app, true);
@@ -224,7 +225,6 @@ mod imp {
     }
     if lock(app).full.swap(false, Ordering::SeqCst) {
       if let Some(main) = app.get_webview_window(crate::MAIN) {
-        let _ = AsRef::<tauri::Webview>::as_ref(&main).show();
         let _ = main.set_fullscreen(true);
       }
     }
@@ -244,6 +244,7 @@ mod imp {
     if let (false, Some(cover)) = (shut, app.get_webview_window(COVER)) {
       if let Some(main) = app.get_webview_window(crate::MAIN) {
         crate::updates::Resume::of(Some(&cover), false).apply(&main);
+        page_seen(app, true);
         let _ = main.show();
       }
       lift(app);
@@ -345,15 +346,24 @@ mod imp {
     }
   }
 
+  /// The page is told whether it is on screen: in a hidden window alone, Windows' web view still calls itself
+  /// visible, and the hub would take him to be reading.
+  fn page_seen(app: &AppHandle, seen: bool) {
+    if let Some(main) = app.get_webview_window(crate::MAIN) {
+      let page: &tauri::Webview = main.as_ref();
+      let _ = if seen { page.show() } else { page.hide() };
+    }
+  }
+
   /// Out of sight, its page as it was. A Mac window that fills its screen leaves an empty black screen when it
-  /// is hidden: its page goes at once, the window once it is a window again.
+  /// is hidden: it goes once it is a window again.
   fn put_away(app: &AppHandle, main: &tauri::WebviewWindow) {
+    page_seen(app, false);
     if !cfg!(target_os = "macos") || !main.is_fullscreen().unwrap_or(false) {
       let _ = main.hide();
       return;
     }
     lock(app).full.store(true, Ordering::SeqCst);
-    let _ = AsRef::<tauri::Webview>::as_ref(main).hide();
     let _ = main.set_fullscreen(false);
     let (app, main) = (app.clone(), main.clone());
     tauri::async_runtime::spawn(async move {
