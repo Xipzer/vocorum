@@ -14,7 +14,7 @@ import { clock, dayTime, displayName, fullStamp, headDay, shortDate } from '../t
 import { useStore } from '../store.ts'
 import { isDesktop } from '../viewport.ts'
 import { CodeGrid, DeviceRow, whoReads } from './DockParts.tsx'
-import { deviceName, keepDraft, KINDS, nameOf, openAsk, OWN, parts, personOf, pick, read, readOlder, run, said as why, send, stillHere, theirs, unlock, useDock } from './dock.ts'
+import { deviceName, keepDraft, KINDS, nameOf, openAsk, OWN, parts, personOf, pick, read, readOlder, run, said as why, send, standing, stillHere, theirs, unlock, useDock } from './dock.ts'
 import type { Device, Dock, Job, Kind, Line, Message, Said } from './shapes.ts'
 
 export function DockPage({ onMenu }: { onMenu: () => void }) {
@@ -31,7 +31,7 @@ export function DockPage({ onMenu }: { onMenu: () => void }) {
         {open && dock?.compared && dock.state !== 'undocked' && (
           <div className="chat-actions">
             <button className="icon-button" onClick={() => openAsk({ kind: 'people', dock: dock.id })} aria-label="Who can read this" title="Who can read this"><Icon name="members" /></button>
-            {!dock.removed && <button className="icon-button" onClick={menu} aria-label="More" title="More"><Icon name="more" /></button>}
+            {standing(dock) !== 'out' && <button className="icon-button" onClick={menu} aria-label="More" title="More"><Icon name="more" /></button>}
           </div>
         )}
       </header>
@@ -45,7 +45,8 @@ function chatMenu(dock: Dock): SheetSpec['groups'] {
   return [
     [
       { label: 'Name and devices', icon: 'pencil', run: () => openAsk({ kind: 'people', dock: dock.id }) },
-      { label: 'Make the chat anew', icon: 'retry', run: () => openAsk({ kind: 'repair', dock: dock.id }) },
+      // One that stopped for all can only be ended.
+      ...(standing(dock) === 'stopped' ? [] : [{ label: 'Make the chat anew', icon: 'retry' as const, run: () => openAsk({ kind: 'repair', dock: dock.id }) }]),
     ],
     [{ label: 'Undock', icon: 'leave', red: true, run: () => openAsk({ kind: 'undock', dock: dock.id }) }],
   ]
@@ -186,10 +187,11 @@ function Told({ dock, other, onAgree }: { dock: Dock; other: Device[]; onAgree: 
 
 type Stop = { words: string; act?: 'repair' | 'undock' | 'forget'; label?: string }
 function stopOf(d: Dock): Stop | null {
-  if (d.state === 'undocked') return { words: 'Undocked. The chat stays on this device until you delete it.', act: 'forget', label: 'Delete chat' }
-  if (d.removed) return { words: nameOf(d, d.removed) ? `This device was taken out by ${nameOf(d, d.removed)}.` : 'This device was taken out of the chat.' }
-  if (d.stopped || d.fault?.code === 'stopped') return { words: 'One of the devices was taken out by another it had taken out itself. Undock, then dock again with a new code.', act: 'undock', label: 'Undock' }
-  if (d.fault?.repair) return { words: `${nameOf(d, d.fault.by) ? `${nameOf(d, d.fault.by)} is` : 'The devices are'} out of step. Nothing can be sent until the chat is made anew.`, act: 'repair', label: 'Make it anew' }
+  const is = standing(d), by = nameOf(d, d.removed), at = nameOf(d, d.fault?.by ?? null)
+  if (is === 'undocked') return { words: 'Undocked. The chat stays on this device until you delete it.', act: 'forget', label: 'Delete chat' }
+  if (is === 'out') return { words: by ? `This device was taken out by ${by}.` : 'This device was taken out of the chat.', act: 'forget', label: 'Delete chat' }
+  if (is === 'stopped') return { words: 'One of the devices was taken out by another it had taken out itself. Undock, then dock again with a new code.', act: 'undock', label: 'Undock' }
+  if (is === 'repair') return { words: `${at ? `${at} is` : 'The devices are'} out of step. Nothing can be sent until the chat is made anew.`, act: 'repair', label: 'Make it anew' }
   return null
 }
 function Stopped({ dock, stop }: { dock: Dock; stop: Stop }) {

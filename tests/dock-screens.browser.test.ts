@@ -290,11 +290,28 @@ test.skipIf(!ready)('after an undock nobody is named who may not have done it, a
   await change(page, { list: list([gone]) })
   await page.getByText(/^Copied (?!from)/).waitFor()
   expect(await page.locator('.dock-page').innerText()).not.toMatch(/Sam undocked|A new device/)
-  // Taken out of the chat: nothing for him to do here, and nothing offered that this device cannot do.
+  await page.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('a device taken out can delete the chat, but one that stopped for all is undocked from there too', async () => {
+  const page = await open(fake({ list: list([dock({ label: 'Sam', stopped: true, removed: 'gone' })]), said: { 'dock-sam': SAID } }))
+  await row(page, 'Sam').click()
+  const foot = page.locator('.dock-foot')
+  await foot.getByRole('button', { name: 'Undock' }).waitFor()
+  await row(page, 'Sam').getByText('Needs you').waitFor()
+  expect(await page.getByRole('button', { name: 'Delete chat' }).count()).toBe(0)
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByText('Name and devices').waitFor()
+  expect(await page.getByText('Make the chat anew').count()).toBe(0)
+  await page.keyboard.press('Escape')
+  // Taken out, and no more than that: nothing is offered that this device cannot do.
   await change(page, { list: list([dock({ label: 'Sam', removed: 'gone' })]) })
   await page.getByText('This device was taken out of the chat.').waitFor()
   await row(page, 'Sam').getByText('Removed').waitFor()
   expect(await page.getByRole('button', { name: 'More', exact: true }).count()).toBe(0)
+  await foot.getByRole('button', { name: 'Delete chat' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect.poll(() => calls(page)).toEqual([['forget', { dock: 'dock-sam' }]])
   await page.context().close()
 }, 60_000)
 

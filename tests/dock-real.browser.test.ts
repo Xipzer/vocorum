@@ -204,6 +204,10 @@ test.skipIf(!on)('from set-up to undocked, all of it on the page', async () => {
   await b.says('Alex removed a device: Home desktop')
   await c.says(/This device was taken out by/)
   await shot(c.page, 'taken-out')
+  // Its copy is his to delete there.
+  await c.press('Delete chat')
+  await c.page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect.poll(() => c.page.locator('.dock-row', { hasText: 'Sam' }).count(), { timeout: 20_000 }).toBe(0)
 
   // Made anew, then undocked by the friend.
   await a.page.locator('.dock-row', { hasText: 'Sam' }).click()
@@ -214,6 +218,8 @@ test.skipIf(!on)('from set-up to undocked, all of it on the page', async () => {
   await shot(a.page, 'anew')
   await write(a, 'Sam', 'after it')
   await b.says('after it')
+  // Deleted there, it stays away while the chat goes on.
+  expect(await c.page.locator('.dock-row', { hasText: 'Sam' }).count()).toBe(0)
   await b.press('More')
   await b.page.getByText('Undock', { exact: true }).click()
   await b.press('Undock')

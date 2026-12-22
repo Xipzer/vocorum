@@ -3,17 +3,17 @@
 import { Icon } from '../icons.tsx'
 import { below, type SheetSpec } from '../Sheet.tsx'
 import { listAgo } from '../Notifications.tsx'
-import { chats, DOCK_ROUTE, lock, openAsk, OWN, personOf, show, useDock, useDocked } from './dock.ts'
+import { chats, DOCK_ROUTE, lock, openAsk, OWN, personOf, show, standing, useDock, useDocked } from './dock.ts'
 import type { Dock } from './shapes.ts'
 
 /** What stands between him and writing there, in a word or two for the row. */
 function waits(d: Dock) {
-  if (d.state === 'undocked') return 'Undocked'
+  const is = standing(d)
+  if (is === 'undocked') return 'Undocked'
   if (!d.compared) return 'Compare'
   // Nothing for him to do here any more.
-  if (d.removed) return 'Removed'
-  if (d.stopped || d.fault?.repair || d.fault?.code === 'stopped') return 'Needs you'
-  return null
+  if (is === 'out') return 'Removed'
+  return is && 'Needs you'
 }
 
 export function DockList({ current, touch, onOpen, onSheet }: { current: string | null; touch: boolean; onOpen: (route: string) => void; onSheet: (spec: SheetSpec) => void }) {
@@ -65,7 +65,7 @@ export function DockList({ current, touch, onOpen, onSheet }: { current: string 
               </span>
             ) : <>
               <span className="channel-name">{personOf(d)}</span>
-              {word && <span className={`dock-word${d.state === 'undocked' || d.removed ? ' over' : ''}`}>{word}</span>}
+              {word && <span className={`dock-word${['undocked', 'out'].includes(standing(d) ?? '') ? ' over' : ''}`}>{word}</span>}
             </>}
             {d.unread > 0 && !here(d.id) && <span className="badge num">{d.unread > 99 ? '99+' : d.unread}</span>}
           </button>

@@ -222,6 +222,14 @@ export function nameOf(d: Dock | undefined, id: string | null): string | null {
 }
 /** The other person: his own word for them, else the name of their device, else what is known: nobody yet. */
 export const personOf = (d: Dock) => d.label || theirs(d).find((x) => x.name)?.name || 'New docked chat'
+/** What stands in the way of writing in a chat, the first that counts. Several can be set at once: one that stopped for all
+ *  also when this device was taken out of it, because then he can still end it from here. */
+export function standing(d: Dock): 'undocked' | 'stopped' | 'out' | 'repair' | null {
+  if (d.state === 'undocked') return 'undocked'
+  if (d.stopped || d.fault?.code === 'stopped') return 'stopped'
+  if (d.removed) return 'out'
+  return d.fault?.repair ? 'repair' : null
+}
 export const chats = (list: List | null) => list?.docks.filter((d) => !d.own) ?? []
 /** A program running as that person reads along there; what a device did not say counts as such. */
 export const readsAlong = (d: Device) => d.kind === 'windows' || d.kind === 'linux' || d.kind === 'unknown' || d.kind === null
