@@ -88,6 +88,30 @@ check('one that loads or plays by itself gets it too, from where it was to start
   await p.close()
 })
 
+// WebKitGTK's player loses its place in a file it was told to load whole (linux-media.ts says why).
+check('a file is opened for its length first, whatever its player asks for, and is played after that', async () => {
+  const { p } = await open('?bare')
+  await p.addInitScript(() => {
+    const w = window as unknown as { said: string[] }, { play } = HTMLMediaElement.prototype
+    w.said = []
+    HTMLMediaElement.prototype.play = function () { w.said.push(`play, length ${this.readyState > 0 ? 'known' : 'not known'}`); return play.call(this) }
+    const src = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')!
+    Object.defineProperty(HTMLMediaElement.prototype, 'src', { ...src, set(this: HTMLMediaElement, to: string) { if (to.startsWith('blob:')) w.said.push(`file, preload ${this.preload}${this.autoplay ? ', by itself' : ''}`); src.set!.call(this, to) } })
+  })
+  await p.goto(origin)
+  for (const [attributes, played] of [['preload="auto"', true], ['preload="none"', true], ['preload="auto" autoplay', false], ['', true]] as const) {
+    await p.evaluate(() => { (window as unknown as { said: string[] }).said = [] })
+    await player(p, `${attributes} src="/attachments/1/a.wav"`)
+    if (played) await p.evaluate(() => document.querySelector('audio')!.play())
+    await expect.poll(async () => (await now(p)).playing).toBe(true)
+    const [said, left] = await p.evaluate(() => { const a = document.querySelector('audio')!; return [(window as unknown as { said: string[] }).said, [a.getAttribute('preload'), a.autoplay]] })
+    expect(said, attributes).toEqual(['file, preload metadata', 'play, length known'])
+    expect(left, attributes).toEqual([/preload="(\w+)"/.exec(attributes)?.[1] ?? null, attributes.includes('autoplay')])
+    await p.evaluate(() => document.querySelector('audio')!.remove())
+  }
+  await p.close()
+})
+
 check('a pause, or its row gone, while the file is on its way: it does not start', async () => {
   const { p } = await open()
   for (const end of ['pause', 'remove'] as const) {

@@ -12,6 +12,7 @@
 // writes it (release.json and the files). Linux needs tauri-driver and WebKitWebDriver
 // (VOCORUM_E2E_WEBDRIVER); Windows runs from WSL with node on Windows.
 
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -218,6 +219,22 @@ try {
       if (size < 2000) throw new Error('only ' + size + ' bytes of ' + rec.mimeType)
       return size + ' bytes of ' + rec.mimeType
     })()`))
+    // The player's own buffer lost its place in any video over 2 MB after a jump (web/src/linux-media.ts).
+    // VP8 and Opus: no build of the app is without them. `-b:v` with noise makes 5 s about 5 MB.
+    if (linux) await check('a video goes on after a jump, there and back', async () => {
+      const file = path.join(run!.dir, `jump ${tag}.webm`)
+      execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=8,noise=alls=40:allf=t', '-f', 'lavfi', '-i', 'sine=440:d=8', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '8M', '-g', '60', '-c:a', 'libopus', file])
+      if (fs.statSync(file).size < 3 << 20) throw new Error('the film is too small to show it')
+      await channel.send({ content: `e2e film ${tag}`, files: [file] })
+      await until('the film in the chat', () => page.eval<boolean>(`Boolean(document.querySelector('.messages .video-attachment video'))`))
+      const went = await page.eval<number[]>(`(async () => {
+        const film = [...document.querySelectorAll('.messages .video-attachment video')].at(-1), wait = (ms) => new Promise((r) => setTimeout(r, ms)), went = []
+        film.muted = true; await film.play()
+        for (const to of [5, 0.1, 3]) { film.currentTime = to; await wait(2500); went.push(film.currentTime - to) }
+        film.pause(); return went
+      })()`)
+      if (went.some((s) => s < 0.5 || s > 3)) throw new Error(`2.5 s after a jump to 5, 0.1 and 3 s it had gone on ${went.map((s) => s.toFixed(1)).join(', ')} s`)
+    })
     // After the memory checks: 40 MB pass through the page here.
     await check('sends a 40 MB file to the hub in pieces', async () => {
       const result = await page.eval<{ status: number; body: string; kept: boolean }>(`(async () => {

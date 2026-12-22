@@ -2,6 +2,11 @@
 // address (error 4; it takes http, file and blob), while fetch reads it as any other. There a player
 // gets the same file as a `blob:` at the moment it would load it, and not before. It is done here for
 // every player of the page, so none needs to know. Nothing of this is installed anywhere else.
+//
+// A player that asks for the whole file at once (`preload` auto, which playing by itself or before its length is
+// known means too) gets a buffer of 2 MB that wraps round, and GStreamer goes on reading there what it has written
+// over: after a jump back a video of more than that stands still, or is at its end (gstreamer issues 208 and 3505).
+// Asked for the length only, WebKit makes no such buffer. So each file is loaded that way first, and then as asked.
 
 type Given = { player: WeakRef<HTMLMediaElement>; from: string; blob: string; shown: boolean }
 
@@ -37,6 +42,16 @@ export function playFromBlobs() {
     }
   }
 
+  // The player has its length, or an error of its own, or another file by now.
+  const opened = (player: HTMLMediaElement, blob: string) => new Promise<void>((done) => {
+    const see = (e: Event) => {
+      if (e.type === 'emptied' && player.getAttribute('src') === blob) return
+      for (const type of ['loadedmetadata', 'error', 'emptied']) player.removeEventListener(type, see)
+      done()
+    }
+    for (const type of ['loadedmetadata', 'error', 'emptied']) player.addEventListener(type, see)
+  })
+
   const fetched = async (player: HTMLMediaElement, src: string, url: URL) => {
     const time = player.currentTime
     const file = await fetch(url.pathname + url.search, { credentials: 'same-origin' }).then((r) => (r.ok ? r.blob() : null)).catch(() => null)
@@ -47,9 +62,20 @@ export function playFromBlobs() {
     }
     const blob = URL.createObjectURL(file)
     given.add({ player: new WeakRef(player), from: src, blob, shown: player.isConnected })
+    const { autoplay } = player, preload = player.getAttribute('preload')
+    player.autoplay = false
+    player.preload = 'metadata'
     player.src = blob + url.hash
     if (time) player.currentTime = time
     free()
+    await opened(player, blob + url.hash)
+    const now = player.getAttribute('src')
+    // With another file it has been told anew how to load.
+    if (now !== null && now !== blob + url.hash) return true
+    if (preload === null) player.removeAttribute('preload')
+    else player.setAttribute('preload', preload)
+    player.autoplay = autoplay
+    if (autoplay && now) void play.call(player).catch(() => {})
     return true
   }
   const give = (player: HTMLMediaElement, { src, url }: { src: string; url: URL }) => {
