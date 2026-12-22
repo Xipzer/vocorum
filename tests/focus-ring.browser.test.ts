@@ -30,7 +30,7 @@ const kit = (p: Page) => p.addInitScript(() => {
       const drawn: string[] = []; let tried = 0
       for (const el of document.querySelectorAll<HTMLElement>(focusable)) {
         const b = el.getBoundingClientRect()
-        if (el.matches(':read-write, :disabled') || el.closest('[inert]') || !b.width || !b.height || b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) continue
+        if (el.matches(':read-write, :disabled') || el.closest('[inert], [aria-hidden="true"]') || !b.width || !b.height || b.bottom < 0 || b.top > innerHeight || b.right < 0 || b.left > innerWidth) continue
         ;(document.activeElement as HTMLElement | null)?.blur?.()
         const rest = look(el)
         el.focus({ preventScroll: true })

@@ -115,7 +115,7 @@ check('full-screen server settings own the window controls and restore the chat 
     await p.keyboard.press('Escape')
     await layer.waitFor({ state: 'detached' })
     await p.locator('.titlebar-place').waitFor()
-    expect(await p.locator('#root').getAttribute('inert')).toBeNull()
+    expect(await p.locator('#root').getAttribute('aria-hidden')).toBeNull()
   } finally { await context.close() }
 }, 30_000)
 

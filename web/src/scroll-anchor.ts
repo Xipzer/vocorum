@@ -31,7 +31,7 @@ export function scrollList(el: Element, run: () => void, target?: Element) {
     done()
     // A growing list can move the destination past the old scroll limit.
     // Only finish a still-hidden target, never a jump the reader interrupted.
-    if (!target || !el.isConnected || !el.contains(target) || el.closest('[aria-hidden="true"]')) return
+    if (!target || !el.isConnected || !el.contains(target) || el.closest('[data-covered], [data-leaving]')) return
     const view = el.getBoundingClientRect(), row = target.getBoundingClientRect()
     if (row.top < view.top || row.bottom > view.bottom) target.scrollIntoView({ block: 'center', behavior: 'instant' })
   }

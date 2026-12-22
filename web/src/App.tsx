@@ -82,7 +82,7 @@ initColumns()
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, VocorumGlyph, type IconName } from './icons.tsx'
 import { iconUrl, THEME_ICON, useHomeIcon } from './app-icon.ts'
-import { afterLanding, goTo, layerOpen, linkEntry, passingEntry, useLayer, writeEntry } from './layers.ts'
+import { afterLanding, coverPane, goTo, layerOpen, linkEntry, passingEntry, useLayer, writeEntry } from './layers.ts'
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
@@ -2733,7 +2733,7 @@ function Main() {
     let keyboard = false
     for (const el of document.querySelectorAll<HTMLElement>('.app > .sidebar, .app > section')) {
       const covered = phone && (el.classList.contains('sidebar') ? !drawer : drawer)
-      if ((el.getAttribute('aria-hidden') === 'true') !== covered) {
+      if (el.hasAttribute('data-covered') !== covered) {
         if (covered) {
           // A focused descendant can keep the outgoing pane exposed to
           // assistive technology. Transfer keyboard navigation, not a tap.
@@ -2742,8 +2742,8 @@ function Main() {
             keyboard = byKey() && active.matches('button')
             active.blur()
           }
-          el.setAttribute('aria-hidden', 'true')
-        } else el.removeAttribute('aria-hidden')
+        }
+        coverPane(el, covered)
       }
     }
     if (keyboard && document.activeElement === document.body) {
@@ -3243,7 +3243,7 @@ function Main() {
         if (!button) return
         e.preventDefault()
         // A second press can close its own picker, but cannot operate a composer under a dialog.
-        if (!layerOpen() || (button.getAttribute('aria-expanded') === 'true' && !button.closest('[inert]'))) button.click()
+        if (!layerOpen() || (button.getAttribute('aria-expanded') === 'true' && !button.closest('[inert], [aria-hidden="true"]'))) button.click()
       } else if (layerOpen()) {
         return
       } else if (mod && !e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key) && isDesktop() && !typing(e) && !e.isComposing && e.keyCode !== 229) {

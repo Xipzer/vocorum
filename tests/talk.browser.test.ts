@@ -312,13 +312,13 @@ test.skipIf(!ready)('phone: the call screen is a layer: focus in and back, Back 
   let screen = await opened()
   const url = page.url()
   await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('.talk-screen'))), { timeout: 2000 }).toBe(true)
-  expect.soft(await page.locator('#root').getAttribute('inert'), 'app behind inert').toBe('')
+  expect.soft(await page.locator('#root').getAttribute('aria-hidden'), 'app behind taken from him').toBe('true')
   // Back minimises it, and the page stays where it was; focus is on the circle again.
   await page.goBack()
   await face.waitFor({ timeout: 3000 })
   expect(page.url()).toBe(url)
   await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('call-bubble-face')), { timeout: 2000 }).toBe(true)
-  expect(await page.locator('#root').getAttribute('inert')).toBeNull()
+  expect(await page.locator('#root').getAttribute('aria-hidden')).toBeNull()
   // Held on the call screen, then the screen goes (Escape) before he lets go: the mic is off again.
   screen = await opened()
   const mic = screen.locator('.talk-screen-control').first()

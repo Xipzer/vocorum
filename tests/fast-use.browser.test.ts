@@ -106,7 +106,7 @@ async function settled(p: Page, errors: string[], what: string) {
     layers: document.querySelectorAll('.sheet-layer').length,
     leaving: document.querySelectorAll('.sheet-layer .sheet.leaving, .sheet-layer.leaving').length,
     box: Boolean(document.querySelector('.composer textarea')),
-    inert: [...document.querySelectorAll('[inert]')].filter((el) => !el.closest('.sheet-layer')).map((el) => el.className).slice(0, 3),
+    inert: [...document.querySelectorAll('[inert], #root[aria-hidden]')].filter((el) => !el.closest('.sheet-layer')).map((el) => el.className).slice(0, 3),
     stuckNav: document.documentElement.hasAttribute('data-nav-pop'),
   }))
   expect.soft(errors, `${what}: errors on the page`).toEqual([])

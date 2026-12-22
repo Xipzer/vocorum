@@ -2497,7 +2497,7 @@ export function Chat({
     wasPlaceholder.current = placeholder
   }, [placeholder])
   // Where he is, no more: how far that reads the chat is the store's (reached), which knows what is loaded.
-  const onScreen = useCallback(() => Boolean(scroller.current?.clientHeight && !scroller.current.closest('[aria-hidden="true"]')), [])
+  const onScreen = useCallback(() => Boolean(scroller.current?.clientHeight && !scroller.current.closest('[data-covered]')), [])
   const atEnd = useCallback(() => {
     const el = scroller.current
     return Boolean(el && onScreen() && !place.current && !hasDestination && !waitingJump.current && follow.state === 'end' &&
@@ -2515,14 +2515,14 @@ export function Chat({
     const visibility = new MutationObserver(() => {
       // Back to Channels keeps this chat mounted. Retire its destination
       // on departure, even if the same chat reopens before the reply lands.
-      if (chat?.getAttribute('aria-hidden') === 'true') {
+      if (chat?.hasAttribute('data-covered')) {
         jumping.current++
         waitingJump.current = null
         history.supersede()
         store.release(channel.id)
       } else readVisibleEnd()
     })
-    if (chat) visibility.observe(chat, { attributes: true, attributeFilter: ['aria-hidden'] })
+    if (chat) visibility.observe(chat, { attributes: true, attributeFilter: ['data-covered'] })
     window.addEventListener('focus', readVisibleEnd)
     document.addEventListener('visibilitychange', readVisibleEnd)
     return () => {

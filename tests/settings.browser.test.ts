@@ -167,7 +167,7 @@ test.skipIf(!ready)('settings: server notification default, Esc closes', async (
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })
   // The app behind is usable again.
-  expect(await page.evaluate(() => document.getElementById('root')?.hasAttribute('inert'))).toBe(false)
+  expect(await page.evaluate(() => document.getElementById('root')?.hasAttribute('aria-hidden'))).toBe(false)
 })
 
 test.skipIf(!ready)('settings: a secret is added by name, shown only after the passkey, and removed', async () => {
@@ -295,7 +295,7 @@ test.skipIf(!ready)('settings: user settings are a centred dialog, server settin
   await page.mouse.click(10, 400)
   await expect.poll(() => page.evaluate(() => (window as unknown as { faded?: boolean }).faded === true)).toBe(true)
   await user.waitFor({ state: 'detached' })
-  expect(await page.evaluate(() => document.getElementById('root')?.hasAttribute('inert'))).toBe(false)
+  expect(await page.evaluate(() => document.getElementById('root')?.hasAttribute('aria-hidden'))).toBe(false)
 
   await openServerSettings(page)
   await expect.poll(() => box('.settings-layer')).toEqual([0, 0, 1280, 800])

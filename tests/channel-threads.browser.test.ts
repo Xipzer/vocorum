@@ -287,7 +287,7 @@ test.skipIf(!behaviour)('See all, from the channel preview or from "N older", op
     expect(Math.abs(box.x + box.width / 2 - 720)).toBeLessThanOrEqual(1)
     expect(box.width).toBe(680)
     expect(await p.locator('.overlay').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0.72)')
-    expect(await p.evaluate(() => document.getElementById('root')!.hasAttribute('inert'))).toBe(true)
+    expect(await p.evaluate(() => document.getElementById('root')!.hasAttribute('aria-hidden'))).toBe(true)
     // Focus starts in the search field; the header has the title and a close button.
     await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Search thread names')
     await modal(p).getByRole('heading', { name: 'Threads' }).waitFor()
@@ -307,7 +307,7 @@ test.skipIf(!behaviour)('See all, from the channel preview or from "N older", op
     await p.keyboard.press('Escape')
     await modal(p).waitFor({ state: 'detached' })
     await expect.poll(() => row(p, ids['vocorum']!).evaluate((el) => el === document.activeElement)).toBe(true)
-    expect(await p.evaluate(() => document.getElementById('root')!.hasAttribute('inert'))).toBe(false)
+    expect(await p.evaluate(() => document.getElementById('root')!.hasAttribute('aria-hidden'))).toBe(false)
 
     // From "20 older": the same dialog; a press on the backdrop closes it.
     await away(p)

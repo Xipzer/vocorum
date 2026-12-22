@@ -39,7 +39,7 @@ const met = (p: Page, host: string, from: string) => p.evaluate(([host, from]) =
     role: el?.getAttribute('role') ?? null,
     modal: el?.getAttribute('aria-modal') ?? null,
     named: Boolean(el?.getAttribute('aria-label')),
-    behind: Boolean(shown('.app > .chat')?.closest('[inert]')) && Boolean(shown('.sidebar')?.closest('[inert]')),
+    behind: Boolean(shown('.app > .chat')?.closest('[inert], [aria-hidden="true"]')) && Boolean(shown('.sidebar')?.closest('[inert], [aria-hidden="true"]')),
     itself: Boolean(el?.closest('[inert]')),
     inside: Boolean(el && active && el.contains(active)),
     opener: Boolean(active && active === shown(from!)),
@@ -79,7 +79,7 @@ for (const s of SURFACES) {
       await p.keyboard.press('Enter')
       await gone(p, s)
       expect(await met(p, s.host, s.from)).toMatchObject({ open: false, opener: true })
-      expect(await p.locator('.app > .chat').filter({ visible: true }).first().evaluate(el => Boolean(el.closest('[inert]')))).toBe(false)
+      expect(await p.locator('.app > .chat').filter({ visible: true }).first().evaluate(el => Boolean(el.closest('[inert], [aria-hidden="true"]')))).toBe(false)
     } finally { await p.context().close() }
   }, 60_000)
 

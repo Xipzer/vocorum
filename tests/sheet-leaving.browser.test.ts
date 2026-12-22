@@ -17,7 +17,7 @@ beforeAll(async () => { if (behaviour) f = await startFold() }, 60_000)
 afterAll(async () => { if (f) await f.stop() })
 
 // What the page holds inert beside the sheet, as a list that can be compared.
-const heldNow = (p: Page) => p.evaluate(() => [...document.querySelectorAll('[inert]:not(.agents-panel)')].map((el) => `${el.tagName.toLowerCase()}.${el.className}`).sort())
+const heldNow = (p: Page) => p.evaluate(() => [...document.querySelectorAll('[inert]:not(.agents-panel), #root[aria-hidden], .app > [aria-hidden=true]:not(.agents-panel, .panel-shield)')].map((el) => `${el.tagName.toLowerCase()}.${el.className}`).sort())
 
 // The Agents sheet open over a phone's list and at rest, and what was held before it opened.
 async function sheetOpen(p: Page) {

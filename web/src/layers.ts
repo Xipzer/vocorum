@@ -125,9 +125,8 @@ export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent
 // nothing, selects nothing and starts no long press or swipe in what is behind. What is drawn
 // over the layer (a banner, the title bar) is still itself: there the layer is under the finger
 // too. It is settled here for every modal, so one built later has it without code of its own.
-// (Not the inert attribute: it has the whole app styled and laid out again as it changes, 40 to
-// 50 ms on a long list, in the frame the sheet opens. A dialog and settings, which also take the
-// app from the keyboard and from reading, hold it with holdApp.)
+// (Not the inert attribute, here nor in holdApp: it has the whole app styled and laid out again as it
+// changes, 40 to 50 ms on a long list, in the frame the sheet opens and in the one it goes.)
 /** A press on a layer over the page (a sheet, a modal, a dialog), which may be drawn far from what
  *  opened it (HoldRow's menu is over the whole screen): never "somewhere else" to what lies under it. */
 export const onLayer = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('.modal-layer, .sheet-layer, [role=dialog]'))
@@ -267,17 +266,39 @@ if (typeof window !== 'undefined') {
 
 // --- the app behind a modal
 
-let holds = 0
+// Who holds what. Not read out, and out of the keys' way (keepTab): a finger is kept out by what lies over it.
+const held = new Map<Element, number>()
+const voice = (el: Element) => (held.has(el) || el.hasAttribute('data-covered') ? el.setAttribute('aria-hidden', 'true') : el.removeAttribute('aria-hidden'))
+// Focus that some code of the app's own asks for behind a modal goes back to where it was.
+const kept = (el: Element) => [...held.keys()].some((h) => h.contains(el))
+const keepOut = (e: FocusEvent) => {
+  const to = e.target, from = e.relatedTarget
+  if (!(to instanceof HTMLElement) || !kept(to)) return
+  if (from instanceof HTMLElement && from.isConnected && !kept(from)) from.focus({ preventScroll: true })
+  else to.blur()
+}
+function holdAll(all: Element[]): () => void {
+  if (!held.size && all.length) document.addEventListener('focusin', keepOut)
+  for (const el of all) { held.set(el, (held.get(el) ?? 0) + 1); voice(el) }
+  return () => {
+    for (const el of all.splice(0)) {
+      const left = held.get(el)! - 1
+      if (left) held.set(el, left)
+      else held.delete(el)
+      voice(el)
+    }
+    if (!held.size) document.removeEventListener('focusin', keepOut)
+  }
+}
+/** A phone's pane under another (App.tsx): the chat under the list, the list under a chat. */
+export function coverPane(pane: Element, on: boolean) {
+  pane.toggleAttribute('data-covered', on)
+  voice(pane)
+}
 /** The app behind a modal takes no focus, clicks or reading until every holder lets go. */
 export function holdApp(): () => void {
   const root = document.getElementById('root')
-  if (++holds === 1) root?.setAttribute('inert', '')
-  let held = true
-  return () => {
-    if (!held) return
-    held = false
-    if (--holds === 0) root?.removeAttribute('inert')
-  }
+  return holdAll(root ? [root] : [])
 }
 
 /** A modal drawn inside the app (a panel's form sheet or popover, which is no portal) cannot hold the
@@ -285,19 +306,16 @@ export function holdApp(): () => void {
  *  root, but for what `keep` names (its own dim, which a tap must still reach). */
 export function holdAround(el: HTMLElement, keep?: (beside: Element) => boolean): () => void {
   const root = document.getElementById('root')
-  const held: Element[] = []
+  const all: Element[] = []
   if (root?.contains(el)) {
     for (let at: Element = el; at !== root && at.parentElement; at = at.parentElement) {
       for (const beside of at.parentElement.children) {
         if (beside === at || beside.hasAttribute('inert') || keep?.(beside)) continue
-        beside.setAttribute('inert', '')
-        held.push(beside)
+        all.push(beside)
       }
     }
   }
-  return () => {
-    for (const beside of held.splice(0)) beside.removeAttribute('inert')
-  }
+  return holdAll(all)
 }
 
 const coarse = () => window.matchMedia('(pointer: coarse)').matches
@@ -466,7 +484,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
 }
 
 /** A modal layer over `root`: on the stack, Tab kept inside, and focus back to what opened it
- *  when it goes. `hold` makes the app behind inert. `release()` does the going early, for a
+ *  when it goes. `hold` takes the app behind from him (holdApp). `release()` does the going early, for a
  *  layer that animates out: from then the keys are no longer its own. `layer`: all that it
  *  draws, where `root` is only its card (the dim round a sheet is the sheet's too): a touch
  *  outside it, where it is not under the finger, is refused. */

@@ -185,11 +185,11 @@
    rises from the foot with a slow deceleration and no overshoot, within 5px of rest at 370 ms. It
    goes as a pop-up sheet does, over its longer way (--popsheet-out-whole; Discord's, pulled down:
    217 ms, speeding up). */
-/* When settings opens over a channel drawer, the drawer becomes inert but still
+/* When settings opens over a channel drawer, the drawer is held but still
    paints. Keep it under settings (55), with fresh menus above both as usual, until
    settings has slid off it. */
 .sheet-layer.phone:has(> .sheet[data-uncovered]),
-[inert] .sheet-layer.phone:has(> .sheet.panel-sheet) {
+[aria-hidden=true] .sheet-layer.phone:has(> .sheet.panel-sheet) {
   z-index: 54;
 }
 .sheet-layer.phone:has(> .sheet.panel-sheet)::before {

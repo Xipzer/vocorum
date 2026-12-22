@@ -607,7 +607,7 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
     video.load()
   }
   const refresh = () => {
-    if (document.hidden || !video.isConnected || root?.hasAttribute('inert') || pane?.matches('[inert], [aria-hidden="true"]') ||
+    if (document.hidden || !video.isConnected || root?.hasAttribute('aria-hidden') || pane?.matches('[inert], [aria-hidden="true"]') ||
         (viewers.size && Array.from(viewers).at(-1) !== viewer)) return release()
     if (video.hasAttribute('src')) return
     // A lazy player can report the saved time without decoding it and stall on
@@ -629,7 +629,7 @@ function playback(video: HTMLVideoElement, src: string, position: Position, { au
     if (!cover && (pane || root)) {
       cover = new MutationObserver(refresh)
       if (pane) cover.observe(pane, { attributeFilter: ['aria-hidden', 'inert'] })
-      if (root) cover.observe(root, { attributeFilter: ['inert'] })
+      if (root) cover.observe(root, { attributeFilter: ['aria-hidden'] })
     }
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('pagehide', release)

@@ -12,7 +12,7 @@ afterAll(async () => { if (f) await f.stop() })
 // How far a tap still lands on each control, across and down through its middle, counted to 22
 // each way from its middle.
 const reach = (p: Page, sel: string) => p.evaluate((sel) => [...document.querySelectorAll<HTMLElement>(sel)]
-  .filter((el) => el.getClientRects().length && !el.closest('[inert]'))
+  .filter((el) => el.getClientRects().length && !el.closest('[inert], [aria-hidden="true"]'))
   .map((el) => {
     const r = el.getBoundingClientRect()
     const cx = r.x + r.width / 2, cy = r.y + r.height / 2

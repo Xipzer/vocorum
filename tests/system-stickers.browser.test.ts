@@ -171,7 +171,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
       await dialog.waitFor({ state: 'detached' })
       await group.getByRole('img', { name: 'Now unavailable' }).waitFor()
       expect(await group.getByRole('button').count()).toBe(0)
-      expect(await p.locator('#root[inert], .sheet-layer').count()).toBe(0)
+      expect(await p.locator('#root[aria-hidden], .sheet-layer').count()).toBe(0)
       await check()
     } finally { await p.context().close() }
   })

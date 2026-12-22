@@ -147,7 +147,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 834]) {
         if (swap) { await reopen(); await expect.poll(() => box.inputValue()).toBe('') }
         else expect(await box.inputValue()).toBe(draft)
         await shot(swap ? 'drag-viewer' : 'drag-permission')
-        expect(await p.locator('.reply-ping, .sheet-layer, #root[inert]').count()).toBe(0)
+        expect(await p.locator('.reply-ping, .sheet-layer, #root[aria-hidden]').count()).toBe(0)
       }
       switched = false; await refresh(); await reopen()
       await expect.poll(() => box.inputValue()).toBe(draft)
@@ -226,7 +226,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 834]) {
       expect(await box.inputValue()).toBe(revised)
       await change('a')
       expect(await box.inputValue()).toBe(draft)
-      expect(await p.locator('.sheet-layer, .attach-sheet, #root[inert]').count()).toBe(0)
+      expect(await p.locator('.sheet-layer, .attach-sheet, #root[aria-hidden]').count()).toBe(0)
       expect(errors).toEqual([])
     } finally { await p.context().close() }
   }, 25_000)

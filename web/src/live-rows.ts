@@ -101,7 +101,7 @@ export const focusHome = {
         // Disabled while its request is away (Chromium then drops its focus to the page), or inert while
         // its row leaves: it is still the row's, so the list takes the focus when the row goes, unless
         // something takes it first.
-        if (action.matches(':disabled') || action.closest('[inert]')) document.addEventListener('focusin', () => watch.disconnect(), { once: true })
+        if (action.matches(':disabled') || action.closest('[inert], [aria-hidden=true]')) document.addEventListener('focusin', () => watch.disconnect(), { once: true })
         else watch.disconnect()
       })
     }, { once: true })

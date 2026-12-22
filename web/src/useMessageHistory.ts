@@ -204,7 +204,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
         if (moving) return void moving.then(settled)
         a.scroll = el.scrollTop
         keepAnchor(a, el, true, follow.wheelMoved(el) && follow.state === 'free' && el.scrollTop > 0 &&
-          !follow.holding(el) && !el.closest('[aria-hidden="true"]') && document.visibilityState === 'visible')
+          !follow.holding(el) && !el.closest('[data-covered]') && document.visibilityState === 'visible')
       }
       void ready.then(settled)
       return () => { current = false }

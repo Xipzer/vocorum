@@ -74,12 +74,12 @@ for (const [mode, app] of MODES) {
         expect(Math.round(844 - (dock.y + dock.height))).toBe(Math.max(16, bottom - 10))
       await settings.tap()
       await p.locator('.settings-phone-list').waitFor()
-      expect(await sheet.evaluate(el => !!el.closest('[inert]'))).toBe(true)
+      expect(await sheet.evaluate(el => !!el.closest('[inert], [aria-hidden="true"]'))).toBe(true)
       await p.keyboard.press('Escape')
       await p.locator('.settings-layer').waitFor({ state: 'detached' })
       expect(await settings.evaluate(el => {
         const r = el.getBoundingClientRect()
-        return !el.closest('[inert]') && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        return !el.closest('[inert], [aria-hidden="true"]') && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
       })).toBe(true)
       } finally { await p.context().close() }
     }

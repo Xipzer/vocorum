@@ -290,7 +290,7 @@ export async function sane(p: Page, errors: string[], what: string, { chat = fal
     layers: document.querySelectorAll('.sheet-layer').length,
     leaving: document.querySelectorAll('.sheet-layer .sheet.leaving, .sheet-layer.leaving').length,
     box: Boolean(document.querySelector('.composer textarea')),
-    inert: [...document.querySelectorAll('[inert]')].filter((el) => !el.closest('.sheet-layer') && el.getBoundingClientRect().width > 0 && !el.matches('.rail, .sidebar, .chat, .page, .members-panel')).length,
+    inert: [...document.querySelectorAll('[inert], #root[aria-hidden]')].filter((el) => !el.closest('.sheet-layer') && el.getBoundingClientRect().width > 0 && !el.matches('.rail, .sidebar, .chat, .page, .members-panel')).length,
     stuckNav: document.documentElement.hasAttribute('data-nav-pop'),
   }))
   expect.soft(errors, `${what}: errors on the page`).toEqual([])
