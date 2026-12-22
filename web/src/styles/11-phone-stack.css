@@ -171,6 +171,15 @@
   .overlay {
     place-items: end stretch;
     padding: 0;
+    background: none;
+  }
+  /* Its dim by itself: it clears as the card is drawn down, and the card stays as it is. */
+  .overlay::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--scrim);
   }
   .modal {
     max-width: none;

@@ -5,6 +5,7 @@
 // one of them is here, and a new one is one line. As the app on a phone, in both engines.
 // And none of them switches a part of the page off as a whole (`inert`) as it comes or goes: WebKit then styles,
 // lays out and paints all of that part again, 40 ms in a chat of 60, in the frame the move should begin.
+// And what goes, goes: neither the card nor the dark behind it is there in one frame and not in the next.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
@@ -68,6 +69,31 @@ const away = async (p: Page) => {
 // A panel in a sheet is that sheet.
 const cards = (p: Page) => p.locator(CARD).locator('visible=true').evaluateAll((all, CARD) => all.filter((el) => !el.parentElement!.closest(CARD)).length, CARD)
 const switched = (p: Page) => p.evaluate(() => [...new Set((window as unknown as { switched: string[] }).switched.splice(0))])
+// Each frame until the top card is gone: how much of it stands on the screen, and how dark it is behind it (0 to 1).
+const film = (p: Page) => p.evaluate((CARD) => {
+  const el = [...document.querySelectorAll<HTMLElement>(CARD)].filter((el) => el.getClientRects().length && !el.parentElement!.closest(CARD)).at(-1)!
+  const layer = el.closest('.sheet-layer, .overlay'), tall = el.offsetHeight
+  const dark = (of: Element | null, part?: string) => {
+    const s = of && getComputedStyle(of, part)
+    return s && (!part || s.content !== 'none') && s.display !== 'none' && s.backgroundColor !== 'rgba(0, 0, 0, 0)' ? Number(s.opacity) : 0
+  }
+  const last = { card: 1, dark: 0, frames: 0 }
+  ;(window as unknown as { last: typeof last }).last = last
+  const step = () => {
+    if (!el.isConnected) return
+    const outer = layer ? Number(getComputedStyle(layer).opacity) : 1
+    // Down, or off to the right (a page).
+    const r = el.getBoundingClientRect(), left = Math.min((innerHeight - r.top) / tall, (innerWidth - r.left) / r.width)
+    last.card = Math.max(0, Math.min(1, left)) * Number(getComputedStyle(el).opacity) * outer
+    last.dark = Math.max(dark(layer) * outer, dark(layer, '::before') * outer, dark(document.querySelector('.settings-dim')), dark(document.querySelector('.panel-shield')))
+    last.frames++
+    requestAnimationFrame(step)
+  }
+  step()
+}, CARD)
+// The dark behind a panel is still there until it is gone (Panels.tsx PanelShield): to go with it, as a dialog's.
+const DARK_STAYS = new Set(['Agents'])
+const last = (p: Page) => p.evaluate(() => (window as unknown as { last: { card: number; dark: number; frames: number } }).last)
 // The top one: its box, its visible X if it has one, and a row in it a finger can take.
 const top = (p: Page) => p.evaluate((CARD) => {
   const all = [...document.querySelectorAll<HTMLElement>(CARD)].filter((el) => el.getClientRects().length && !el.closest('[data-leaving]') && !el.parentElement!.closest(CARD))
@@ -98,6 +124,7 @@ for (const [name, open] of Object.entries(SHEETS))
         expect(t.x, `${t.what}: no X`).toEqual([])
         await p.evaluate(() => { (window as unknown as { behind: string[] }).behind.length = 0 })
         expect.soft(await switched(p), `${name}: switched off as it came`).toEqual([])
+        await film(p)
         if (way === 'flick') {
           expect(t.row, `${t.what}: a row to take, ${t.y}`).not.toBeNull()
           await stroke(p, t.row!, 'down', FLICK)
@@ -107,6 +134,8 @@ for (const [name, open] of Object.entries(SHEETS))
           await p.touchscreen.tap(195, Math.round(t.y / 2))
         } else await p.evaluate(() => history.back())
         await expect.poll(() => cards(p), { message: `${name}, ${way}: gone` }).toBe(n - 1)
+        const end = await last(p)
+        if (way === 'flick') expect.soft(Math.max(end.card, DARK_STAYS.has(name) ? 0 : end.dark), `${name}, ${way}: in its last frame ${JSON.stringify(end)}`).toBeLessThan(0.35)
         await rest(p)
         expect(await p.evaluate(() => (window as unknown as { behind: string[] }).behind), `${name}, ${way}: nothing pressed behind it`).toEqual([])
         expect.soft(await switched(p), `${name}, ${way}: switched off as it went`).toEqual([])
