@@ -21,9 +21,9 @@ const WORKED: NodeJS.Platform[] = ['linux']
 export const setsUpHere = (platform = process.platform) => WORKED.includes(platform)
 export type ConnectStage = 'install' | 'setup' | 'start' | 'ready' | 'failed'
 /** `pid`: who is doing it; none yet while the hub starts its job. */
-type Progress = { machine: string; stage: ConnectStage; gotMb?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; at: string; /** When this try was started. */ began?: string; pid?: number }
+type Progress = { machine: string; stage: ConnectStage; gotMb?: number; saved?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; at: string; /** When this try was started. */ began?: string; pid?: number }
 /** What the owner's page shows. `needs`: what is downloaded first, null when it is all there. `here`: he is at that computer. */
-export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; /** Home #general, where the first agent answers. */ general: string | null; stage: ConnectStage | null; failed: Progress['failed'] | null }
+export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; /** It has come in; the share of its files that is on the disk. Null where that takes no time. */ saved: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; /** Home #general, where the first agent answers. */ general: string | null; stage: ConnectStage | null; failed: Progress['failed'] | null }
 
 const progressFile = (paths: HubPaths) => path.join(paths.root, 'connect.json')
 // Written by the owner's Cancel while it downloads; the job, which sees it, ends and takes everything back.
@@ -139,7 +139,7 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
     say({ stage })
     if (!(await hasPrograms(paths))) {
       log('Getting Kimaki and OpenCode into the hub\'s folder...')
-      await installPrograms(paths, (gotMb) => say({ stage, gotMb }), () => fs.existsSync(cancelFile(paths)))
+      await installPrograms(paths, (gotMb, saved) => say({ stage, gotMb, saved }), () => fs.existsSync(cancelFile(paths)))
     }
     // Another computer may have taken the name while it downloaded.
     machine = before.here ?? options.machine ?? (await known(paths)).free
@@ -187,6 +187,7 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
     needs: going(progress) || (await hasPrograms(paths)) ? null : PROGRAMS_SIZE,
     // Counted with npm's own notes about the files, which are a little more.
     gotMb: stopped || progress?.gotMb === undefined ? null : Math.min(progress.gotMb, PROGRAMS_SIZE.downloadMb),
+    saved: stopped ? null : (progress?.saved ?? null),
     ofMb: PROGRAMS_SIZE.downloadMb,
     here,
     machine,

@@ -13,7 +13,7 @@ import { promised } from '../src/connect-machine.ts'
 import { memberDevice, pairedDevice, rewriteState } from './helpers.ts'
 import { behaviour, ready, shots, signedContext, stage, startEmptyFold, stills } from './fold-kit.ts'
 
-type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; here: boolean; machine: string | null; state: string; byHand: boolean; general: string | null; stage: string | null; failed: string | null }
+type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; saved: number | null; here: boolean; machine: string | null; state: string; byHand: boolean; general: string | null; stage: string | null; failed: string | null }
 let f: Awaited<ReturnType<typeof startEmptyFold>>
 let home = ''
 let casey: Awaited<ReturnType<typeof memberDevice>> | undefined
@@ -27,10 +27,10 @@ beforeAll(async () => {
 afterAll(async () => { await f?.stop() })
 
 const machine = async (p: Page, first: Partial<Local>) => {
-  const s = { local: { computer: 'studio-pc', needs: { downloadMb: 190, diskMb: 600 }, gotMb: null, ofMb: 190, here: true, machine: null, state: 'none', byHand: false, general: home, stage: null, failed: null, ...first } as Local, posts: 0, cancels: 0 }
+  const s = { local: { computer: 'studio-pc', needs: { downloadMb: 190, diskMb: 600 }, gotMb: null, saved: null, ofMb: 190, here: true, machine: null, state: 'none', byHand: false, general: home, stage: null, failed: null, ...first } as Local, posts: 0, cancels: 0 }
   await p.route('**/client/setup/machine', (r) => {
     if (r.request().method() === 'POST') { s.posts++; s.local = { ...s.local, state: 'setup', stage: 'install', machine: 'studio-pc' } }
-    if (r.request().method() === 'DELETE') { s.cancels++; s.local = { ...s.local, state: 'none', stage: null, machine: null, gotMb: null } }
+    if (r.request().method() === 'DELETE') { s.cancels++; s.local = { ...s.local, state: 'none', stage: null, machine: null, gotMb: null, saved: null } }
     return r.fulfill({ status: r.request().method() === 'POST' ? 202 : 200, json: s.local })
   })
   return s
@@ -66,6 +66,11 @@ test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be t
     const [bar, filled] = await Promise.all(['.connect-progress', '.connect-progress > i'].map((at) => card.locator(at).evaluate((el) => { const r = el.getBoundingClientRect(); return { width: r.width, height: r.height } })))
     expect([bar!.height, filled!.height]).toEqual([4, 4])
     expect(filled!.width / bar!.width).toBeCloseTo(84 / 190, 1)
+    // On Windows and a Mac its files are then saved one by one, which can take minutes.
+    s.local = { ...s.local, gotMb: 190, saved: 0.426 }
+    await expect.poll(() => card.innerText(), { timeout: 5_000 }).toContain('Kimaki is downloaded. Saving it on this computer: 42%.')
+    expect(await card.innerText()).not.toContain('MB.')
+    expect(await card.locator('.connect-progress').evaluate((el) => el.firstElementChild!.getBoundingClientRect().width / el.getBoundingClientRect().width)).toBeCloseTo(0.426, 1)
     // Cancelled, and as before; then again.
     await card.getByRole('button', { name: 'Cancel' }).click()
     await expect.poll(() => card.innerText()).toContain('No agent is connected yet.')

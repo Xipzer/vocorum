@@ -71,6 +71,7 @@ export function useConnectComputer(): Connecting | null {
   }
   const there = theirs ? ' Start Kimaki the way you set it up there.' : local.here ? '' : ` Open Vocorum on ${local.machine ?? local.computer} to ${again ? 'try again' : `${stopped ? 'start' : 'connect'} it`}.`
   const line = failed ? 'The hub could not start this. Try again.'
+      : working && local.saved != null ? `Kimaki is downloaded. Saving it on this computer: ${Math.floor(100 * local.saved)}%.`
       : working ? `${LINE[local.stage!]!}${local.stage === 'install' ? ` ${local.gotMb ?? 0} of ${local.ofMb} MB.` : ''}`
       : again ? `${FAILED[local.failed ?? 'setup']!}${there || (local.failed === 'install' ? ' Check the internet connection, then try again.' : '')}`
       : `${stopped ? `The agent on ${local.machine} is not running.` : 'No agent is connected yet.'}${there}`
@@ -82,7 +83,7 @@ export function useConnectComputer(): Connecting | null {
     general: local.general,
     longest: ANSWERED + there,
     // The line above it says the same in words.
-    bar: working && local.stage === 'install' && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${100 * (local.gotMb ?? 0) / local.ofMb}%` }} /></span>,
+    bar: working && local.stage === 'install' && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${100 * (local.saved ?? (local.gotMb ?? 0) / local.ofMb)}%` }} /></span>,
     // Only the download is taken back; what comes after it is quick, and is his to stop in Setup and health.
     button: working && local.here && local.stage === 'install' ? (
       <button type="button" className="button small" onClick={() => tell(api.cancelConnect)}>Cancel</button>

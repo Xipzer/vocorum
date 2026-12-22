@@ -99,6 +99,12 @@ test('a folder other programs wrote is flushed whole, also where the system cann
   vi.spyOn(fs.promises, 'open').mockImplementation((at, ...rest) => { opened.push(path.relative(dir, String(at)).replaceAll(path.sep, '/')); return open(at, ...rest) })
   const saved = process.env['PATH']
   process.env['PATH'] = root
-  try { await flushTree(dir) } finally { process.env['PATH'] = saved }
-  expect(opened.sort()).toEqual(['a/b/three', 'a/two', 'one'])
+  const at = vi.fn()
+  try {
+    await flushTree(dir, { at })
+    expect(opened.sort()).toEqual(['a/b/three', 'a/two', 'one'])
+    expect(at.mock.calls.map(([share]) => Math.round(share * 3))).toEqual([1, 2, 3])
+    await expect(flushTree(dir, { signal: AbortSignal.abort() })).rejects.toThrow(/abort/i)
+    expect(opened).toHaveLength(3)
+  } finally { process.env['PATH'] = saved }
 })

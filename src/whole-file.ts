@@ -39,17 +39,25 @@ export function flushNames(dir: string) {
   }
 }
 
-/** Every file in it, which other programs wrote, is on the disk: before the folder gets the name that says it is whole. */
-export async function flushTree(dir: string): Promise<void> {
+/**
+ * Every file in it, which other programs wrote, is on the disk: before the folder gets the name that says it is whole.
+ * `at`: called with the share done where that takes a while. `signal`: stops it.
+ */
+export async function flushTree(dir: string, { at = () => {}, signal }: { at?: (share: number) => void; signal?: AbortSignal } = {}): Promise<void> {
   // All at once (syncfs): for the 30,000 files of a downloaded Kimaki under a second, one by one minutes.
   if (process.platform === 'linux' && await promisify(execFile)('sync', ['-f', dir]).then(() => true, () => false)) return
-  for (const entry of await fs.promises.readdir(dir, { withFileTypes: true })) {
-    const at = path.join(dir, entry.name)
-    if (entry.isDirectory()) await flushTree(at)
-    else if (entry.isFile()) {
-      const file = await fs.promises.open(at, process.platform === 'win32' ? 'r+' : 'r')
+  const all = (await fs.promises.readdir(dir, { withFileTypes: true, recursive: true })).map((entry) => ({ entry, file: path.join(entry.parentPath, entry.name) }))
+  const files = all.filter(({ entry }) => entry.isFile())
+  let next = 0, done = 0
+  // Several together share one write of the disk's journal.
+  await Promise.all(Array.from({ length: 16 }, async () => {
+    while (next < files.length) {
+      signal?.throwIfAborted()
+      const file = await fs.promises.open(files[next++]!.file, process.platform === 'win32' ? 'r+' : 'r')
       try { await file.sync() } finally { await file.close() }
+      at(++done / files.length)
     }
-  }
+  }))
+  for (const { entry, file } of all) if (entry.isDirectory()) flushNames(file)
   flushNames(dir)
 }

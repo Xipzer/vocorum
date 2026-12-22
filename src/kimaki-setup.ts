@@ -129,8 +129,8 @@ export function ownOpencode(paths: HubPaths): string | null {
 
 export const hasPrograms = async (paths: HubPaths) => (await findKimaki(paths)) !== null && (await findOpencode(paths)) !== null
 
-/** `got`: called as it downloads, with the megabytes so far. `cancelled`: asked meanwhile; it then stops and leaves nothing. */
-export async function installPrograms(paths: HubPaths, got: (mb: number) => void = () => {}, cancelled: () => boolean = () => false): Promise<void> {
+/** `got`: called as it downloads, with the megabytes so far, then with the share that is on the disk (flushTree). `cancelled`: asked meanwhile; it then stops and leaves nothing. */
+export async function installPrograms(paths: HubPaths, got: (mb: number, saved?: number) => void = () => {}, cancelled: () => boolean = () => false): Promise<void> {
   const dir = await fetchPrograms(paths, got, cancelled)
   fs.rmSync(ownPrograms(paths), { recursive: true, force: true })
   fs.renameSync(dir, ownPrograms(paths))
@@ -139,7 +139,7 @@ export async function installPrograms(paths: HubPaths, got: (mb: number) => void
 }
 
 /** The same, up to a whole folder beside its place, which it returns. */
-export async function fetchPrograms(paths: HubPaths, got: (mb: number) => void = () => {}, cancelled: () => boolean = () => false): Promise<string> {
+export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: number) => void = () => {}, cancelled: () => boolean = () => false): Promise<string> {
   // Beside its place until it is whole: a computer turned off half-way leaves no Kimaki that cannot run.
   const dir = `${ownPrograms(paths)}.part`
   const cache = path.join(dir, 'download')
@@ -149,7 +149,8 @@ export async function fetchPrograms(paths: HubPaths, got: (mb: number) => void =
   const size = (at: string): number => fs.readdirSync(at, { withFileTypes: true }).reduce((sum, e) => {
     try { return sum + (e.isDirectory() ? size(path.join(at, e.name)) : fs.statSync(path.join(at, e.name)).size) } catch { return sum }
   }, 0)
-  const timer = setInterval(() => { try { got(Math.round(size(cache) / 1e6)) } catch {} }, 2_000)
+  let mb = 0
+  const timer = setInterval(() => { try { got(mb = Math.round(size(cache) / 1e6)) } catch {} }, 2_000)
   const stop = new AbortController()
   const asked = setInterval(() => { if (cancelled()) stop.abort() }, 300)
   const beside = path.join(path.dirname(process.execPath), WINDOWS ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js')
@@ -168,7 +169,15 @@ export async function fetchPrograms(paths: HubPaths, got: (mb: number) => void =
     }
     // Kept when it fails: the next try carries on with the files that have come in.
     fs.rmSync(cache, { recursive: true, force: true })
-    await flushTree(dir)
+    let said = 0
+    await flushTree(dir, {
+      signal: stop.signal,
+      at: (share) => {
+        if (Date.now() - said < 1_000) return
+        said = Date.now()
+        got(mb, share)
+      },
+    })
     return dir
   } catch (error) {
     if (stop.signal.aborted) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
