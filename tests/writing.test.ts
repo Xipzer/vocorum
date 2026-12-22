@@ -48,7 +48,7 @@ async function windowFor(device: TestDevice, channel: string | null = dm, initia
   await flushed()
   return {
     socket, focus, flushed, frames,
-    // The hub gives a scope once somebody else is looking.
+    // The hub gives a scope where somebody else may read the chat.
     ready: () => waitFor(() => frames.findLast(m => m.t === 'WRITING_READY')),
     starts: () => frames.filter(m => m.t === 'TYPING_START'),
     stops: () => frames.filter(m => m.t === 'TYPING_STOP'),
@@ -251,24 +251,36 @@ test('in a channel and a thread each person sees who else types, two at once, an
   }
 })
 
-test('a window with nobody else looking is given nothing to type with, until somebody comes', async () => {
-  const channel = await makeChannel('alone')
+test('a window is given something to type with where another person may read, whether or not anybody looks', async () => {
+  const channel = await makeChannel('together')
   const hidden = await makeChannel('hidden', P.VIEW_CHANNEL)
+  await owner.json(`/client/channels/${hidden}/permissions/${otherId}`, { method: 'PUT', json: { type: 1, allow: '0', deny: String(P.VIEW_CHANNEL) } })
   await t.hub.store.addBot('station')
   await t.hub.reload()
   const machine = (await owner.json('/client/dms', { method: 'POST', json: { machine: 'station' } })).id as string
   const unrelated = (await peer.json('/client/dms', { method: 'POST', json: { user_id: otherId } })).id as string
-  // His own second window, and a window that names a chat it may not open, are nobody.
-  for (const chat of [channel, hidden, machine, unrelated]) await windowFor(owner, chat)
+  await windowFor(owner, channel).then(w => w.ready())
+  // Where only he and agents are, and in a chat he may not open, nothing; others who name his chat change nothing.
   for (const chat of [hidden, machine]) await windowFor(peer, chat)
-  const windows = await Promise.all([channel, hidden, machine, unrelated].map(chat => windowFor(owner, chat)))
+  const windows = await Promise.all([hidden, machine, unrelated].map(chat => windowFor(owner, chat)))
   await settled()
   for (const w of windows) expect(w.heard('WRITING_READY')).toBe(false)
-  const late = await windowFor(peer, channel)
+  // Read again when the rules change: now one of them may.
+  await rule(hidden, 0n)
   await windows[0]!.ready()
-  windows[0]!.focus(channel, 1)
-  await waitFor(() => late.starts().length)
-  for (const w of windows.slice(1)) expect(w.heard('WRITING_READY')).toBe(false)
+})
+
+test('nobody is told that an Invisible person opens a chat', async () => {
+  await owner.json('/client/me', { method: 'PATCH', json: { status: 'invisible' } })
+  const friend = await windowFor(peer)
+  await friend.ready()
+  await waitFor(() => friend.heard('SESSION_LINKS'))
+  await settled()
+  const before = friend.frames.length
+  const mine = await windowFor(owner)
+  await mine.ready()
+  await settled()
+  expect(friend.frames.slice(before).map(m => m.t)).toEqual([])
 })
 
 test('who may not write there tells nobody, and who may not read there is told nothing more', async () => {

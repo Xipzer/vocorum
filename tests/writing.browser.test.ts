@@ -157,12 +157,7 @@ test.skipIf(!behaviour)(`two people and an agent: each sees who else types, and 
   const f = await startFold()
   const { hub, demo } = f
   try {
-    const peer = await memberDevice(hub, 'robin')
-    const login = peer.device.tailscaleLogin
-    const context = await f.browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': login } })
-    await signedContext(context, peer.device.cookie!, peer.device.origin, login)
-    const his = await f.page('desktop', {}), theirs = await context.newPage()
-    theirs.setDefaultTimeout(10_000)
+    const his = await f.page('desktop', {})
     const pulses: string[] = []
     watchSockets(his, { sent(frame, url) {
       if (!url.endsWith('/client/events')) return
@@ -175,7 +170,7 @@ test.skipIf(!behaviour)(`two people and an agent: each sees who else types, and 
     const line = (p: typeof his) => p.locator('.footer .footer-line:not([inert])').allInnerTexts().then(all => all.join(' ').replace(/\s+/g, ' ').trim())
     const box = (p: typeof his) => p.locator('.composer textarea')
 
-    // Nobody else looks at the thread: he types and nothing leaves his window.
+    // Only he and the agent can read the thread: he types and nothing leaves his window.
     const thread = demo.thread.id
     await f.go(his, `#/c/${thread}`)
     await box(his).pressSequentially('Only the agent reads this')
@@ -183,6 +178,12 @@ test.skipIf(!behaviour)(`two people and an agent: each sees who else types, and 
     expect(pulses).toEqual([])
     await box(his).fill('')
 
+    const peer = await memberDevice(hub, 'robin')
+    const login = peer.device.tailscaleLogin
+    const context = await f.browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': login } })
+    await signedContext(context, peer.device.cookie!, peer.device.origin, login)
+    const theirs = await context.newPage()
+    theirs.setDefaultTimeout(10_000)
     const channel = (await peer.device.json('/client/state')).channels.find((c: { id: string; type: number }) => c.type === 0 && c.id !== demo.kimaki.id).id
     for (const id of [channel, thread]) {
       await Promise.all([f.go(his, `#/c/${id}`), f.go(theirs, `#/c/${id}`)])

@@ -5,7 +5,8 @@
 //
 // The native shell repeats its last focus on reconnect and on coming back into view. So each time a window
 // opens a chat the hub gives it a scope (WRITING_READY), and only a new pulse in that scope is typing. It is
-// given once somebody else is looking: a window with nobody to tell sends nothing.
+// given where another person with a device may read the chat, looking or not: given only while somebody looks,
+// it would tell him the moment an Invisible person opens it. Where only he and agents are, his window sends nothing.
 import { randomUUID } from 'node:crypto'
 import type { WebSocket } from 'ws'
 import { P, THREAD_TYPES, type View } from './access.ts'
@@ -131,8 +132,10 @@ export class Writing {
     this.changed.clear()
     if (!chats.size) return
     const types = new Map((await this.hub.twin.prisma.channel.findMany({ where: { id: { in: [...chats.keys()] } }, select: { id: true, type: true, locked: true } })).map(c => [c.id, c]))
+    const asks = [...this.writers.values()].some(w => !w.given && chats.has(w.channel))
+    const joined = new Set(asks ? (await this.hub.store.listDevices()).filter(d => !d.revokedAt).map(d => this.hub.userOf(d)) : [])
     const views = new Map<string, View>()
-    for (const user of new Set([...chats.values()].flatMap(people => [...people]))) {
+    for (const user of new Set([...joined, ...[...chats.values()].flatMap(people => [...people])])) {
       const view = await this.hub.access.view(user).catch(() => undefined)
       if (view) views.set(user, view)
     }
@@ -147,22 +150,24 @@ export class Writing {
       const reads = (user: string) => may(user, P.VIEW_CHANNEL)
       const writes = (user: string) => reads(user) && !!chat && !this.hub.dms.closedNote(channel) &&
         may(user, THREAD_TYPES.has(chat.type) ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES) && (!chat.locked || may(user, P.MANAGE_THREADS))
-      this.show(channel, reads, writes)
+      this.show(channel, reads, writes, [...joined].filter(reads))
     }
   }
 
-  // The people whose rights decide: who has the chat open or on screen, once that is more than one, or a notice is still shown.
+  // The people whose rights decide: who has the chat open or on screen, once that is more than one, a notice is
+  // still shown, or a window waits for its scope.
   private people(channel: string) {
     const people = new Set<string>()
-    let told = false
+    let open = false
     for (const to of this.windows.values()) {
-      if (shows(to, channel) || this.writers.get(to)?.channel === channel) people.add(to.userId)
-      if (this.shown.get(to)?.has(channel)) told = true
+      const writer = this.writers.get(to)
+      if (shows(to, channel) || writer?.channel === channel) people.add(to.userId)
+      if (this.shown.get(to)?.has(channel) || (writer?.channel === channel && !writer.given)) open = true
     }
-    return people.size > 1 || told ? people : new Set<string>()
+    return people.size > 1 || open ? people : new Set<string>()
   }
 
-  private show(channel: string, reads: (user: string) => boolean, writes: (user: string) => boolean) {
+  private show(channel: string, reads: (user: string) => boolean, writes: (user: string) => boolean, readers: string[]) {
     const now = performance.now()
     const typing = new Map<string, Notice>()
     for (const [from, notice] of this.active) {
@@ -171,16 +176,14 @@ export class Writing {
       if (!writes(notice.user)) this.end(from)
       else if (notice.begun && notice.until > now && notice.until > (typing.get(notice.user)?.until ?? 0)) typing.set(notice.user, notice)
     }
-    const readers = new Set<string>()
-    for (const to of this.windows.values()) if (shows(to, channel) && reads(to.userId)) readers.add(to.userId)
     for (const [socket, to] of this.windows) {
       const writer = this.writers.get(to)
-      if (writer?.channel === channel && !writer.given && writes(to.userId) && [...readers].some(user => user !== to.userId)) {
+      if (writer?.channel === channel && !writer.given && writes(to.userId) && readers.some(user => user !== to.userId)) {
         writer.given = true
         this.deliver(socket, 'WRITING_READY', { channel_id: channel, user_id: to.userId, scope: writer.scope })
       }
       const before = this.shown.get(to)?.get(channel)
-      const after = new Map(shows(to, channel) && readers.has(to.userId) ? [...typing].filter(([user]) => user !== to.userId) : [])
+      const after = new Map(shows(to, channel) && reads(to.userId) ? [...typing].filter(([user]) => user !== to.userId) : [])
       for (const user of before?.keys() ?? []) if (!after.has(user)) this.deliver(socket, 'TYPING_STOP', { channel_id: channel, user_id: user })
       for (const [user, notice] of after) {
         if (before?.get(user) !== notice) this.deliver(socket, 'TYPING_START', { channel_id: channel, user_id: user, expires_in_ms: Math.ceil(notice.until - now) })
