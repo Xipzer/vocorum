@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url'
 import { HttpError } from './auth.ts'
 import { previewSize } from './preview-widths.ts'
 import { soundFormat, soundWaves } from './sound-waves.ts'
+import { COPY_TYPE, VIDEO_FORMATS, VideoCopies } from './video-copies.ts'
 import type { AttachmentRow, HubStore } from './store.ts'
 
 // Sized previews (?width=), like Discord's media proxy: a 4000 px photo shown at
@@ -106,7 +107,11 @@ export class AttachmentStore {
     private readonly store: HubStore,
     // Absolute base for URLs inside messages (Kimaki fetches them).
     private readonly baseUrl: () => string,
-  ) {}
+  ) {
+    this.videos = new VideoCopies(dir)
+  }
+
+  readonly videos: VideoCopies
 
   private previews = new Map<string, Promise<string | null>>()
   private failedPreviews = new Set<string>()
@@ -245,6 +250,7 @@ export class AttachmentStore {
 
   // Out again, with its previews.
   async forget(id: string) {
+    this.videos.forget(id)
     await this.store.db.execute({ sql: 'DELETE FROM attachments WHERE id = ?', args: [id] })
     if (/^\d+$/.test(id)) await fs.promises.rm(path.join(this.dir, id), { recursive: true, force: true })
   }
@@ -345,6 +351,7 @@ export class AttachmentStore {
   // spoilered picture drawn blurred does not give its name away. Only a picture made by the hub (a
   // webp at most that wide, without the original's metadata) or a video still; never the original,
   // which stays on the named address with everything else.
+  // `?playable=1` on the named address: the video's copy that every app can play (video-copies.ts), or 404.
   // `?waves=1` on the named address: a sound's loudness bytes (sound-waves.ts), or 404, never the sound.
   async serve(req: http.IncomingMessage, res: http.ServerResponse, { authorized, cache = true }: { authorized: boolean; cache?: boolean }): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -359,7 +366,9 @@ export class AttachmentStore {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found')
       return
     }
-    const preview = width ? await this.preview(row, width, { always: byId }) : null
+    // Only one that is there: making it is asked for apart (POST …/playable).
+    const copy = !byId && !width && url.searchParams.get('playable') === '1' ? this.videos.fileOf(id) : null
+    const preview = copy ?? (width ? await this.preview(row, width, { always: byId }) : null)
     // A missing encoder or invalid clip must never turn a poster request into a video download.
     if ((typeof width === 'string' || byId) && !preview) {
       res.writeHead(404, { 'cache-control': 'no-store' }).end()
@@ -392,7 +401,7 @@ export class AttachmentStore {
     }
     res.writeHead(range ? 206 : 200, {
       // Never the uploader's type for anything else: a file must not become a script or page on this origin.
-      'content-type': waves ? 'application/octet-stream' : width === 'poster' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
+      'content-type': copy ? COPY_TYPE : waves ? 'application/octet-stream' : width === 'poster' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
       'content-length': range ? range[1] - range[0] + 1 : stat.size,
       'accept-ranges': 'bytes',
       ...(range && { 'content-range': `bytes ${range[0]}-${range[1]}/${stat.size}` }),
@@ -419,8 +428,6 @@ function findFfmpeg(): Promise<string | null> {
 
 // What browsers record, and the one ffmpeg demuxer each may be read with.
 const RECORDED_FORMATS: Record<string, string> = { 'audio/webm': 'matroska', 'video/webm': 'matroska', 'audio/mp4': 'mov', 'audio/x-m4a': 'mov', 'video/mp4': 'mov' }
-
-const VIDEO_FORMATS: Record<string, string> = { 'video/mp4': 'mov', 'video/quicktime': 'mov', 'video/webm': 'matroska', 'video/x-matroska': 'matroska' }
 
 // Images from their header; videos (mp4, mov, webm) through ffprobe when it is
 // installed, limited to that one demuxer. Otherwise no size.

@@ -47,7 +47,7 @@ const STORED = ['attachments', 'media', 'apps']
 // under these other names, and is no part of a backup. Pictures (media) are written in place when
 // someone changes theirs, so they are copied: a link would change every earlier backup with them.
 const LINKED = new Map<string, (parts: string[]) => boolean>([
-  ['attachments', (parts) => parts[0] === '.incoming' || (parts.at(-2) === '.previews' && parts.at(-1)!.endsWith('.tmp.webp'))],
+  ['attachments', (parts) => parts[0] === '.incoming' || (parts.at(-2) === '.previews' && (parts.at(-1)!.endsWith('.tmp.webp') || parts.at(-1)!.startsWith('playable.')))],
   ['apps', (parts) => parts[0]!.startsWith('.publish-')],
 ])
 

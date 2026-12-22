@@ -28,6 +28,7 @@ import { channelToAPI, deleteRevision, isoTimestamp, messageToAPI, roleToAPI, us
 import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/server'
 import { toOggOpus } from './attachments.ts'
 import { ATTEMPTS_FEATURE, attemptOf } from './attempts.ts'
+import { COPY_TYPE, type VideoCopy } from './video-copies.ts'
 import { HttpError } from './auth.ts'
 import { initHub, loadConfig } from './config.ts'
 import { sendDownload } from './app-releases.ts'
@@ -124,6 +125,7 @@ const SERVER_ORDER_FEATURE = 'server-order'
 const SEARCH_SCOPE_FEATURE = 'search-scope'
 // A sound's address takes ?waves=1 for its shape (attachments.ts). An older hub would answer with the whole sound.
 const SOUND_WAVES_FEATURE = 'sound-waves'
+const VIDEO_COPIES_FEATURE = 'video-copies'
 const SEARCH_TOOLS_FEATURE = 'search-tools'
 
 const badDelivery = (): never => {
@@ -530,6 +532,16 @@ export class ClientApi {
         return send(200, await this.editMessage(v, params['id']!, params['mid']!, body))
       }
       if (method === 'DELETE') return send(204, await this.deleteMessage(v, params['id']!, params['mid']!))
+    }
+    // A copy of a video of this message that every app can play: asked for by an app that cannot show it (video-copies.ts).
+    if (method === 'POST' && (params = match('/client/channels/:id/messages/:mid/playable/:file', pathname))) {
+      const { id: channelId, mid, file } = params as { id: string; mid: string; file: string }
+      const message = await this.messageIn(v, channelId, mid, P.READ_MESSAGE_HISTORY)
+      const row = /^\d{1,20}$/.test(file) && [message.attachments, message.components, message.extra].some((part) => part?.includes(`/attachments/${file}/`)) ? await this.hub.store.getAttachment(file) : null
+      if (!row || !(await this.hub.attachments.whole(row))) throw new HttpError(404, 'Unknown attachment')
+      const about = { channel_id: channelId, message_id: mid, attachment_id: file }
+      const url = (copy: VideoCopy) => copy.state === 'ready' ? { url: `/attachments/${file}/${encodeURIComponent(row.filename)}?playable=1`, content_type: COPY_TYPE } : {}
+      return send(200, await this.hub.attachments.videos.want(row, (copy) => this.hub.events.send('VIDEO_COPY', { ...about, ...copy, ...url(copy) }, { channelId })).then((copy) => ({ ...copy, ...url(copy) })))
     }
     if ((params = match('/client/channels/:id/messages/:mid/poll', pathname)) && (method === 'GET' || method === 'PUT')) {
       const body = method === 'PUT' ? await readJson(req, 4096) : null
@@ -970,7 +982,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
+      features: [FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.

@@ -645,6 +645,7 @@ export class Hub {
     this.terminal.stop()
     this.machineLive.stop()
     await this.files.stop()
+    await this.attachments.videos.stop()
     this.siteRelay.close()
     await this.privateListener?.stop()
     await this.search.stop()
