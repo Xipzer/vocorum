@@ -80,6 +80,7 @@ import { can, canSend, isHubOwner, P } from './perms.ts'
 import { swipeToReply } from './swipe-reply.ts'
 import { drawn, handling, landed, listen, mark, ownScroll, rendered, timed } from './perf.ts'
 import { keptPage } from './message-cache.ts'
+import { sentAt } from './per-message.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, wholeSteps, type StepEntry, type ThoughtStep } from './steps.ts'
 import { useToldSteps } from './told-steps.ts'
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
@@ -1921,7 +1922,7 @@ type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Me
 
 // Whether `message` joins the group `prev` is in, so it shows no head of its own.
 // A turn said aloud (talk) keeps its head, where its mark is shown.
-const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !prev.private_reply && !message.private_reply && !keepsHead(message) && !message.talk && prev.author.id === message.author.id && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && new Date(message.timestamp).getTime() - new Date(prev.timestamp).getTime() < 7 * 60_000)
+const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !prev.private_reply && !message.private_reply && !keepsHead(message) && !message.talk && prev.author.id === message.author.id && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && sentAt(message) - sentAt(prev) < 7 * 60_000)
 
 // `gaps`: no group runs across one. A gap lies between the rows on either side of the message
 // it was recorded after, whether or not that message is a row here.
@@ -1932,9 +1933,17 @@ function items(list: Message[], gaps?: Gap[], reveal?: string): Item[] {
   // The newest steps, until the message after them is met: those two messages say which steps are meant.
   let fold: Extract<Item, { kind: 'steps' }> | undefined
   let skip = 0
+  // The day the rows are in, from its midnight to the next.
+  let day = 0, nextDay = 0
+  const enter = (sent: number) => {
+    day = new Date(sent).setHours(0, 0, 0, 0)
+    nextDay = new Date(day).setDate(new Date(day).getDate() + 1)
+  }
   for (const [at, message] of list.entries()) {
     if (at < skip) continue
-    if (!prev || new Date(prev.timestamp).toDateString() !== new Date(message.timestamp).toDateString()) {
+    const sent = sentAt(message)
+    if (!prev || sent < day || sent >= nextDay) {
+      enter(sent)
       out.push({ kind: 'day', id: `day-${message.id}`, label: dayLabel(message.timestamp) })
       prev = undefined
     }
@@ -1972,6 +1981,7 @@ function items(list: Message[], gaps?: Gap[], reveal?: string): Item[] {
       if (end - at >= 2 && next && next.author.id === message.author.id && isFailure(next)) {
         out.push({ kind: 'retries', id: message.id, messages: list.slice(at, end), head: !follows(prev, message) })
         prev = before = list[end - 1]
+        enter(sentAt(before!))
         skip = end
         continue
       }

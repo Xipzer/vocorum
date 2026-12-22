@@ -13,6 +13,7 @@ import { originalProblem } from './media-export.tsx'
 import { LoadingMark } from './LoadingRows.tsx'
 import { shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
+import { perMessage } from './per-message.ts'
 import { listen } from './perf.ts'
 import { snowflakeGt, store, useStore } from './store.ts'
 import { useAsked } from './board-asks.ts'
@@ -405,8 +406,12 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
   return { version, tools, body }
 }
 
+const asksFor = (me: string | undefined) => perMessage((m) => m.author.bot && (hasOpen(m.components) || Boolean(me && speaksTo(m.content, me))))
+let asking = { me: undefined as string | undefined, of: asksFor(undefined) }
+
 export function workspaceWaiting(list: Message[] | undefined, me: string | undefined) {
-  return (list ?? []).some((m) => m.author.bot && (hasOpen(m.components) || (me && speaksTo(m.content, me))))
+  if (asking.me !== me) asking = { me, of: asksFor(me) }
+  return (list ?? []).some(asking.of)
 }
 
 /** The Workspace's dot, wherever the way to it is drawn (its button, the phone's title, the channel

@@ -6,6 +6,7 @@
 // "Switch model" select with the same id.
 
 import type { Component, Message } from './api.ts'
+import { perMessage } from './per-message.ts'
 
 export type ResumeCause = 'network' | 'blocked' | 'login' | 'request' | 'wait' | 'account' | 'model'
 export type ResumeControl = { attempt: string; cause: ResumeCause; model: string | null }
@@ -118,10 +119,10 @@ export function waitFor(ms: number) {
 
 const FAILURE = /^\s*(-#\s+)?[×✗✕❌]\uFE0F?\s/u
 
-export function isRetryOnly(m: Message) {
+export const isRetryOnly = perMessage((m) => {
   if (!m.author.bot || m.attachments.length || m.components?.length || m.embeds.length || !m.content) return false
   return m.content.split('\n').every((l) => !l.trim() || RETRY.test(l.trim()))
-}
+})
 
 export const isFailure = (m: Message) => m.author.bot && FAILURE.test(m.content)
 

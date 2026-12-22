@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 import type { Message } from '../web/src/api.ts'
+import { sentAt } from '../web/src/per-message.ts'
+import { isRetryOnly } from '../web/src/resume.ts'
 import { isToolOnly, stepEntries, stepLines, stepText, thoughtStep, wholeSteps } from '../web/src/steps.ts'
 
 const fixture: Record<string, string[]> = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/kimaki-steps.json'), 'utf8'))
@@ -76,4 +78,26 @@ test('a stretch its machine told keeps the lines only the chat has, each where i
     { id: at(5_000), line: '-# shell finished: Build it' },
     { id: 't/2/d', line: '-# ┣ shell _Run the check_' },
   ])
+})
+
+// An open chat asks these of every loaded row each time a message arrives or changes: a row's words
+// are read once, however long the chat is, and a changed message is read again.
+const row = (content: string) => {
+  let reads = 0
+  const m = { id: '1', timestamp: '2026-12-22T00:00:00.000Z', author: { id: '2', bot: true }, attachments: [], components: [], embeds: [], get content() { reads++; return content } } as unknown as Message
+  return { m, reads: () => reads }
+}
+
+test.each([['tool steps', isToolOnly, '-# ┣ shell ls'], ['a retry', isRetryOnly, '-# retrying in 2s (attempt #3)']])('%s: a row is read once, and a changed one again', (_, is, words) => {
+  const shown = row(words)
+  expect(is(shown.m)).toBe(true)
+  const once = shown.reads()
+  for (let i = 0; i < 100; i++) is(shown.m)
+  expect(shown.reads()).toBe(once)
+  expect(is(row('Done.').m)).toBe(false)
+  expect(is({ ...shown.m, content: 'Done.' })).toBe(false)
+})
+
+test('the time a message was sent is what its timestamp says', () => {
+  expect(sentAt(row('Done.').m)).toBe(Date.UTC(2026, 11, 22))
 })

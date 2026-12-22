@@ -5,6 +5,7 @@
 // once to "-# thought · 34s · <headline>" (or "-# thought · 34s") when it ends.
 
 import type { Message, ThreadStep } from './api.ts'
+import { perMessage } from './per-message.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { plain } from './text.ts'
 
@@ -16,11 +17,11 @@ const THOUGHT = /^-#\s*[*_]{0,2}(thinking\b|thought(?=\s*·\s*\d))(.*)$/
 export const isToolLine = (line: string) => TOOL_LINE.test(line)
 
 // A bot message made only of tool lines.
-export function isToolOnly(m: Message) {
+export const isToolOnly = perMessage((m) => {
   if (!m.author.bot || m.attachments.length || m.components?.length || m.embeds.length || !m.content) return false
   const lines = m.content.split('\n').filter((l) => l.trim())
   return lines.length > 0 && lines.every((l) => TOOL_LINE.test(l))
-}
+})
 
 // `text`: a thought's words, where its machine told them.
 export type StepEntry = { line: string; id: string; text?: string }
