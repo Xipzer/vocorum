@@ -32,8 +32,8 @@ export async function onceRead<T>(read: () => Promise<T | undefined>): Promise<T
     if (now !== undefined) return now
   }
 }
-/** Whether its bytes can be read now. */
-export const opens = (file: Blob) => file.slice(-1).arrayBuffer().then(() => true, () => false)
+/** Whether its bytes can be read now: storage that lost them refuses, or ends early without a word. */
+export const opens = (file: Blob) => file.slice(-1).arrayBuffer().then((last) => last.byteLength === Math.min(1, file.size), () => false)
 
 async function ask<T>(request: (db: IDBFactory) => Promise<T>) {
   const was = way()

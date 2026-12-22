@@ -403,7 +403,9 @@ export function createDraftFiles(deps: {
     // It may be sent meanwhile, or come back: it lies with the draft it is in by now, once that is written.
     const at = home(draft, key)
     await writes.get(at)
-    const blob = (await deps.keep.load(at))?.find((k) => k.key === key)?.blob
+    // Of an edited picture only the bytes of that edit: one that could not be stored left those from before it there.
+    const edit = list(at).find((u) => u.key === key)?.file?.lastModified
+    const blob = (await deps.keep.load(at))?.find((k) => k.key === key && k.file?.lastModified === edit)?.blob
     if (home(draft, key) !== at) return undefined
     if (!blob || blob.size !== file.size) return null
     return await opens(blob) ? blob : undefined

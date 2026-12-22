@@ -524,3 +524,29 @@ test('a file sent while its bytes are read again from the device is found with t
   expect(files.list('send:1')[0]!.error).toBeUndefined()
   expect(await files.settled(key)).toMatchObject({ id: '1' })
 })
+
+for (const [how, read] of [['refuses', () => Promise.reject(new Error('lost'))], ['ends early without a word', () => Promise.resolve(new ArrayBuffer(0))]] as const) test(`storage that ${how}: a file goes on with the device's bytes, and an edited one never with those from before the edit`, async () => {
+  const dead = (file: File) => Object.assign(file, { slice: () => ({ arrayBuffer: read }) })
+  const disk = new Map<string, KeptFile[]>(), sent: Blob[] = []
+  let full = false
+  const files = createDraftFiles({
+    upload: async (file) => {
+      sent.push(file)
+      if (!(await file.slice(-1).arrayBuffer().catch(() => null))?.byteLength) throw new UnreadableFile('gone')
+      return { id: '1', filename: 'plan.png', url: '', size: 4 } as Attachment
+    },
+    fetchBack: async () => undefined,
+    keep: {
+      load: async (draft) => disk.get(draft),
+      save: async (draft, kept) => { if (full) throw new Error('full'); disk.set(draft, kept.map((k) => ({ ...k, blob: new File(['abcd'], k.name, { lastModified: k.file!.lastModified }) }))) },
+    },
+  })
+  files.add('draft:a', [dead(new File(['abcd'], 'plan.png', { lastModified: 1 }))])
+  await expect.poll(() => files.list('draft:a')[0]?.attachment?.id).toBe('1')
+  // The device has no room for the edit: it still has the picture from before, of the same size.
+  full = true
+  sent.length = 0
+  files.replaceFile('draft:a', files.list('draft:a')[0]!.key, dead(new File(['efgh'], 'plan.png', { lastModified: 2 })))
+  await expect.poll(() => files.list('draft:a')[0]?.error, { timeout: 20_000 }).toBe('gone')
+  expect(sent).toHaveLength(1)
+}, 30_000)
