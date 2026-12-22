@@ -736,6 +736,16 @@ select {
   font: inherit;
   color: var(--text);
 }
+/* One arrow for every list of choices, a little in from the edge: each engine draws its own, and
+   hard against the edge. A field gives its colour as background-color, to keep it. */
+select {
+  --select-room: 34px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a3a3ae' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  padding-right: var(--select-room);
+}
 /* The one ring, and only while he moves with the keyboard: the build reads :focus-visible as that, in every
    sheet (web/last-input-css.ts). The browser's own, for the rest, is off. */
 :where(:focus) { outline: none; }

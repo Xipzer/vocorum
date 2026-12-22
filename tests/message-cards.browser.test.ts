@@ -120,6 +120,31 @@ test.skipIf(!ready)('on a phone the picture viewer shows a short name whole', as
   } finally { await p.context().close() }
 })
 
+test.skipIf(!ready)('every list of choices has one arrow, clear of its edge, with its words in the middle', async () => {
+  const p = await f.page('desktop')
+  const look = (select: ReturnType<typeof p.locator>) => select.evaluate((e) => {
+    const s = getComputedStyle(e)
+    return { own: s.appearance === 'none' && s.backgroundImage.includes('svg'), room: parseFloat(s.paddingRight) >= 24, flex: s.display.includes('flex') }
+  })
+  const right = { own: true, room: true, flex: false }
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.user-panel-me').click()
+    await p.getByRole('button', { name: /^Status:/ }).click()
+    await p.getByRole('button', { name: 'Set Custom Status' }).click()
+    expect(await look(p.getByRole('dialog', { name: 'Set a custom status' }).getByRole('combobox'))).toEqual(right)
+    await p.keyboard.press('Escape')
+    // The role editor's was a flex box by a class it shared with the Add a device card: its words stood at the top.
+    expect(await p.evaluate((guild) => fetch(`/client/guilds/${guild}/roles`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Orchard' }) }).then((r) => r.ok), f.demo.website.guildId)).toBe(true)
+    await p.locator('.side-title').click()
+    await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
+    const layer = p.getByRole('dialog', { name: 'Server settings' })
+    await layer.getByRole('button', { name: 'Roles', exact: true }).click()
+    await layer.getByRole('button', { name: 'Edit Orchard' }).click()
+    expect(await look(layer.getByLabel('Add a member to this role'))).toEqual(right)
+  } finally { await p.context().close() }
+})
+
 test('a job counted in percent says its percent once', () => {
   const job = { label: 'Index rebuild', state: 'running' as const, value: 40, max: 100, unit: '%', detail: null } as unknown as Parameters<typeof amount>[0]
   expect(amount(job)).toBe('40%')

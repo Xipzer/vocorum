@@ -360,7 +360,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
               ))}
             </div>
             {editable && ctx.canGrantRole(role) && others.length > 0 && (
-              <select className="settings-input settings-select settings-add" aria-label="Add a member to this role" value="" onChange={(e) => {
+              <select className="settings-input settings-select settings-add-member" aria-label="Add a member to this role" value="" onChange={(e) => {
                 const member = others.find(m => m.user_id === e.target.value)
                 if (member) setHolder(member, true)
               }}>
