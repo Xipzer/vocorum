@@ -234,3 +234,16 @@ test.skipIf(!classic)('a switch\'s knob stretches on its way, both ways, and is 
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!classic)('the face on the emoji button grows under the pointer with Discord\'s spring, and rests at 1.14', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.composer .emoji-button').hover()
+    const face = p.locator('.composer .emoji-button .emoji-hover')
+    const sizes = await face.evaluate(async (el) => { const all: number[] = []; for (const end = performance.now() + 500; performance.now() < end;) { all.push(parseFloat(getComputedStyle(el).scale)); await new Promise(requestAnimationFrame) } return all })
+    expect(sizes.at(-1)).toBeCloseTo(1.14)
+    expect(Math.max(...sizes)).toBeGreaterThan(1.15)
+  } finally { await p.context().close() }
+}, 60_000)

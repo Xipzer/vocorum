@@ -138,6 +138,7 @@ html[data-motion='reduce'] {
   --pill-shrink: 0ms;
   --rec-back: 0ms;
   --tick-in: 0ms;
+  --spring-in: 0ms;
   --sheet-move: 0ms;
   --sheet-out: 0ms;
   --popsheet-in: 0ms;

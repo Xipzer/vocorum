@@ -36,16 +36,18 @@
     display: block;
     width: 22px;
     height: 22px;
+    scale: 1.14;
     filter: grayscale(1);
     background: center / contain no-repeat url('/emoji/twemoji-17/1f604.svg');
   }
 }
 @media (hover: hover) and (pointer: fine) {
   :where(html:not([data-motion='reduce'])) .emoji-button:hover .emoji-hover {
-    animation: emoji-faces 1.5s steps(1) infinite;
-    animation-play-state: var(--ambient, running);
+    animation: emoji-faces 1.5s steps(1) infinite, emoji-grow var(--spring-in) var(--spring);
+    animation-play-state: var(--ambient, running), running;
   }
 }
+@keyframes emoji-grow { from { scale: 1; } }
 @keyframes emoji-faces {
   33% { background-image: url('/emoji/twemoji-17/1f60e.svg'); }
   66% { background-image: url('/emoji/twemoji-17/1f609.svg'); }

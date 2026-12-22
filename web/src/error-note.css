@@ -52,5 +52,7 @@
 .offline-notice.error-note { height: auto; max-width: calc(100vw - 24px); pointer-events: auto; }
 .offline-notice.error-note .error-note-acts { flex-basis: auto; margin-left: auto; }
 /* Why a form was not saved, or a list not read: there is room for it, so it is read in full. */
-.error-note.in-full { max-width: none; }
+/* In a form it slides out from under the field it is about. */
+.error-note.in-full { max-width: none; animation: error-out var(--spring-in) var(--spring); }
+@keyframes error-out { from { transform: translateY(-8px); opacity: 0; } }
 .error-note.in-full .error-note-text { white-space: normal; overflow-wrap: anywhere; }

@@ -34,6 +34,7 @@
   height: var(--dot, 10px);
   border-radius: 50%;
   background: var(--text-faint);
+  transition: background-color var(--move);
 }
 /* Discord's status shapes: a moon for idle, a bar for Do Not Disturb, a ring for offline and invisible. */
 .presence.online,

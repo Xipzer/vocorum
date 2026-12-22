@@ -568,6 +568,10 @@
      arrives and gone about 100 ms after it leaves. */
   --pill-shrink: 100ms;
   --tick-in: 300ms;
+  /* Discord's spring, as filmed on the list's pills (list-pill.ts): over by a quarter, back, still. For a small thing
+     that answers or arrives: a face under the pointer, an error under its field. */
+  --spring: linear(0, 0.55 8%, 1 16%, 1.22 23%, 1.25 28%, 1.22 34%, 1.12 42%, 1 55%, 0.96 67%, 0.99 83%, 1);
+  --spring-in: 215ms;
   color-scheme: dark;
   font-family: var(--font);
   font-feature-settings: 'cv11', 'ss01';
