@@ -86,6 +86,21 @@ export async function lastCall(paths: HubPaths, config: HubConfig, withinMs = 60
   }
 }
 
+// Asks the running hub to hand out the app of `version` from now on (updates.ts serveApp). False: it does
+// not run, or it is another program than that version's.
+export async function serveApp(paths: HubPaths, version: string): Promise<boolean> {
+  const config = loadConfig(paths)
+  if (!config || typeof (await hubLatency(config, paths)) !== 'number') return false
+  const res = await fetch(`http://127.0.0.1:${config.port}/admin/app`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${readSecret(paths.adminToken)}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ version }),
+    signal: AbortSignal.timeout(30_000),
+  }).catch(() => null)
+  await res?.arrayBuffer().catch(() => null)
+  return res?.ok === true
+}
+
 // Restarts this hub (its service, or its background process) and waits until it answers, for
 // `within` seconds (an update's start has more to do first: update-stage.ts startAllowance).
 // `lastCallMs`: how long the uploads in progress get first (lastCall); 0 when the caller has made

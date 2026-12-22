@@ -14,6 +14,7 @@
 // Only if it does not start on that are the databases put back, from the copy
 // made as the hub stopped for the switch.
 
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
@@ -123,10 +124,31 @@ async function upstream(repo: string): Promise<{ remote: string; branch: string 
   return 'This checkout has no remote to update from. It is updated by hand.'
 }
 
+// What the hub's process is made of: two checkouts alike in it, both built, differ in the app alone.
+const PROGRAM = ['dist/hub.mjs', 'dist/schema.sql', 'bin', 'src/agent-programs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']
+const programIn = (repo: string) => {
+  try {
+    return crypto.createHash('sha256').update(fs.readFileSync(path.join(repo, PROGRAM[0]!))).digest('hex')
+  } catch {
+    return null
+  }
+}
+function sameProgram(a: string, b: string) {
+  const files = (repo: string) => PROGRAM.flatMap((name) => {
+    const stat = fs.statSync(path.join(repo, name), { throwIfNoEntry: false })
+    if (!stat) return []
+    return stat.isDirectory() ? (fs.readdirSync(path.join(repo, name), { recursive: true }) as string[]).map((file) => path.join(name, file)).filter((file) => fs.statSync(path.join(repo, file)).isFile()) : [name]
+  }).sort()
+  const [one, two] = [files(a), files(b)]
+  return one.includes(PROGRAM[0]!) && one.join('\n') === two.join('\n') && one.every((file) => fs.readFileSync(path.join(a, file)).equals(fs.readFileSync(path.join(b, file))))
+}
+
 const gitCheckout: UpdateSource = {
   runs: () => true,
   commit: (repo) => git(repo, ['rev-parse', 'HEAD']),
   installedAt: headMoved,
+  // Once its app has been put in the checkout (newApp).
+  appOf: async (repo, target) => ((await git(repo, ['rev-parse', 'HEAD'])) === target ? repo : null),
 
   // Asks the remote what is newest. Reads only; nothing in the checkout changes.
   async look(repo) {
@@ -159,6 +181,7 @@ const gitCheckout: UpdateSource = {
   // nothing the hub runs. A failure of the switch brings the previous version back on the data as
   // it is: nearly every migration only adds tables and columns, so the previous version runs on
   // it, and nothing anyone sent is lost, whether during the build or to the version that failed.
+  // A version in which only the app is new goes in while the hub runs on.
   // The databases are put back only when the previous version says it cannot run on them (a data
   // shape it does not know) and the new one never opened its port (switch-fence.ts), so took
   // nothing in; never for a start that only failed or took too long, which says nothing about the data.
@@ -183,6 +206,7 @@ const gitCheckout: UpdateSource = {
     try {
       step('build', 'Building the new version beside the running one')
       await build(stage)
+      if (sameProgram(repo, stage) && (await newApp(paths, repo, stage, found, step))) return
       step('check', 'Starting the new version on a copy of the hub\'s data')
       await rehearse(paths, stage, backup)
       step('restart', 'Switching the hub to it')
@@ -299,6 +323,35 @@ function ownPackages(repo: string) {
       throw new Error(`${place} in ${repo} is a link to another folder (${target}), so installing here would change that one. Remove the link and run again: it installs its own.`)
     }
   }
+}
+
+// Puts the app of `stage` in the checkout and has the running hub hand it out from now on. False, with the
+// checkout as it was: no hub runs, or one started before the last build, and it takes a restart.
+async function newApp(paths: HubPaths, repo: string, stage: string, found: Found & { target: string }, step: (name: string, line: string) => void): Promise<boolean> {
+  const { serveApp } = await import('./setup.ts')
+  const app = path.join(repo, 'web/dist')
+  const [next, old] = [`${app}.next`, `${app}.old`]
+  for (const dir of [next, old]) fs.rmSync(dir, { recursive: true, force: true })
+  fs.cpSync(path.join(stage, 'web/dist'), next, { recursive: true })
+  step('app', 'Putting the new app in place')
+  await git(repo, ['merge', '--ff-only', '--quiet', found.target])
+  try {
+    fs.renameSync(app, old)
+    fs.renameSync(next, app)
+    if (await serveApp(paths, found.target)) {
+      // Built now, for whoever asks whether the checkout moved after its build (staleBuild).
+      fs.utimesSync(path.join(repo, 'dist/hub.mjs'), new Date(), new Date())
+      fs.rmSync(old, { recursive: true, force: true })
+      return true
+    }
+  } catch {}
+  if (fs.existsSync(old)) {
+    fs.rmSync(app, { recursive: true, force: true })
+    fs.renameSync(old, app)
+  }
+  fs.rmSync(next, { recursive: true, force: true })
+  await git(repo, ['reset', '--hard', '--quiet', found.current.commit])
+  return false
 }
 
 // The packages the checkout's lockfile names.
@@ -472,6 +525,8 @@ export class Updates {
   private timer: NodeJS.Timeout | null = null
   // The folder of the version that runs. A version that changes the app alone moves it (serveApp).
   private repo = path.resolve(import.meta.dirname, '..')
+  // What this process was started from: a checkout can be built again under a hub that runs on.
+  private readonly program = programIn(this.repo)
   private checking: Promise<Checked> | null = null
   private quiet: NodeJS.Timeout | null = null
   // When this hub last started an updater: begun as a wall stamp, to know the run it wrote (stored
@@ -568,7 +623,7 @@ export class Updates {
   // serves that app from now on, and its open pages hear of it (web fresh.ts). Nothing restarts.
   async serveApp(version: unknown) {
     const folder = typeof version === 'string' ? ((await source(this.repo).appOf?.(this.repo, version)) ?? null) : null
-    if (!folder) throw new HttpError(409, 'That version is not ready, or its hub is another program: it is installed with a restart')
+    if (!folder || programIn(folder) !== this.program) throw new HttpError(409, 'That version is not ready, or its hub is another program: it is installed with a restart')
     this.repo = folder
     this.hub.api.webDir = path.join(folder, 'web/dist')
     this.hub.telemetry.readApp()

@@ -5,6 +5,7 @@
 // stand-ins, and git moves a real checkout.
 
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -327,6 +328,7 @@ test('a version in which only the app is new goes in at once and restarts nothin
   const next = path.join(work, 'next-app')
   fs.mkdirSync(path.join(next, 'web/dist/assets'), { recursive: true })
   fs.writeFileSync(path.join(next, 'web/dist/index.html'), '<!doctype html><title>the next app</title>')
+  Object.assign(t.hub.updates, { program: null })
   fs.writeFileSync(path.join(next, 'web/dist/assets/index-next.css'), '.brand-new-part{}')
   const old = 'a'.repeat(40), target = 'b'.repeat(40)
   const release = (commit: string, title: string) => ({ commit, date: '2026-12-01T11:00:00+00:00', title, notes: [] })
@@ -702,6 +704,74 @@ test('a failed install keeps everything the hub took in: the previous version co
 
   } finally {
     machine.pnpm = machine.restart = machine.web = null
+    await t.cleanup()
+  }
+})
+
+test('a hub installed with git takes a version in which only the app is new and runs on; one in which the hub is new restarts it', async () => {
+  const { initHub } = await import('../src/config.ts')
+  const t = await startTestHub()
+  initHub(t.paths, { port: t.hub.port })
+  const source = path.join(work, 'app-upstream')
+  const published = path.join(work, 'app-origin.git')
+  const repo = path.join(work, 'app-hub')
+  fs.mkdirSync(source)
+  git(source, 'init', '-q', '-b', 'main')
+  const release = (title: string, part: 'app' | 'hub') => {
+    fs.writeFileSync(path.join(source, `${part}.txt`), title)
+    git(source, 'add', '-A')
+    git(source, 'commit', '-q', '-m', `${title}\n\n- ${title}.`)
+  }
+  fs.writeFileSync(path.join(source, '.gitignore'), 'dist\n')
+  release('First app', 'app')
+  release('First hub', 'hub')
+  execFileSync('git', ['clone', '-q', '--bare', source, published])
+  git(source, 'remote', 'add', 'origin', published)
+  execFileSync('git', ['clone', '-q', published, repo])
+  // What a build makes of a checkout: the hub from the hub's files, the app from the app's.
+  const built = (cwd: string) => {
+    for (const [out, of] of [['dist/hub.mjs', 'hub.txt'], ['web/dist/index.html', 'app.txt']] as const) {
+      fs.mkdirSync(path.dirname(path.join(cwd, out)), { recursive: true })
+      fs.writeFileSync(path.join(cwd, out), fs.readFileSync(path.join(cwd, of)))
+    }
+  }
+  machine.pnpm = (args, cwd) => (args[0] === 'build' ? built(cwd) : undefined)
+  machine.restart = async () => {}
+  machine.asked = []
+  const startedFrom = (hub: string) => Object.assign(t.hub.updates, { repo, program: createHash('sha256').update(hub).digest('hex') })
+  startedFrom('First hub')
+  t.hub.api.webDir = path.join(repo, 'web/dist')
+  try {
+    built(repo)
+    const owner = await pairedDevice(t.hub, 'owner-laptop')
+    const page = async () => (await owner.fetch('/')).text()
+    expect(await page()).toBe('First app')
+    for (const title of ['Second app', 'Third app']) {
+      release(title, 'app')
+      git(source, 'push', '-q', 'origin', 'main')
+      expect(await apply(t.paths, repo)).toMatchObject({ status: 'done', step: 'app' })
+      expect(await page()).toBe(title)
+      expect(machine.asked).toEqual([])
+      expect(git(repo, 'rev-parse', 'HEAD')).toBe(git(source, 'rev-parse', 'HEAD'))
+      expect(await staleBuild(repo)).toBe(false)
+      expect(fs.readdirSync(path.join(repo, 'web'))).toEqual(['dist'])
+    }
+
+    // The checkout was built again under this hub: it runs another program than the checkout holds.
+    release('Fourth app', 'app')
+    git(source, 'push', '-q', 'origin', 'main')
+    startedFrom('The hub before')
+    expect(await apply(t.paths, repo)).toMatchObject({ status: 'done', step: 'restart' })
+    expect(machine.asked).toHaveLength(2)
+
+    startedFrom('First hub')
+    machine.asked = []
+    release('Second hub', 'hub')
+    git(source, 'push', '-q', 'origin', 'main')
+    expect(await apply(t.paths, repo)).toMatchObject({ status: 'done', step: 'restart' })
+    expect(machine.asked).toHaveLength(2)
+  } finally {
+    machine.pnpm = machine.restart = null
     await t.cleanup()
   }
 })
