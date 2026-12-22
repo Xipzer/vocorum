@@ -14,7 +14,7 @@ export function LockedBanner({ channel }: { channel: Channel }) {
   const unlock = () => {
     setBusy(true)
     void whenHubAnswers(() => api.patchThread(channel.id, { locked: false }), 'The thread was not unlocked.')
-      .catch(store.say)
+      .catch(store.failed)
       .finally(() => setBusy(false))
   }
   return (

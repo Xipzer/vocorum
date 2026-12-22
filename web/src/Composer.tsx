@@ -650,7 +650,7 @@ const draftFiles = createDraftFiles({
   keep: { load: loadFiles, save: saveFiles },
   // A file on its way up would be lost by a restart for an update or a move to a new build.
   hold: () => hold('upload'),
-  onLost: (_draft, name) => store.notice(`${name} could not be restored to your draft.`),
+  onLost: (_draft, name) => store.fail(`${name} could not be restored to your draft.`),
   // No connection, or the hub restarting: the file waits and goes again, as a typed message does.
   unreached: outbox.unreached,
   library: async () => {
@@ -1596,9 +1596,9 @@ export function Composer({
   const addFiles = (files: FileList | File[]) => {
     if (!files.length) return
     if (command) {
-      if (!command.options.some(o => o.type === 11)) store.notice('This command doesn’t take files.')
-      else if (files.length > 1) store.notice('No files added. Add one file at a time.')
-      else if (!slash.takeFile(files[0]!)) store.notice('File not added. Choose a file option in the command.')
+      if (!command.options.some(o => o.type === 11)) store.fail('This command doesn’t take files.')
+      else if (files.length > 1) store.fail('No files added. Add one file at a time.')
+      else if (!slash.takeFile(files[0]!)) store.fail('File not added. Choose a file option in the command.')
       return
     }
     glideRow.current = true
@@ -1646,7 +1646,7 @@ export function Composer({
         ...('cron' in when ? { cron: when.cron, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : { at: when.at }),
         ...deliveryFields(when.delivery),
       }
-      const uncertain = () => store.notice('Could not confirm the schedule. Check Scheduled before trying again.')
+      const uncertain = () => { store.notice('Could not confirm the schedule. Check Scheduled before trying again.') }
       let s
       try {
         s = await api.schedule(request)
@@ -1737,7 +1737,7 @@ export function Composer({
     const origin = canSchedule && text.trim() && !uploads.length ? scheduleOrigin() : undefined
     const attachText = () => {
       if (generation !== inputGeneration() || !textarea.current) return
-      if (revision !== textRevision.current || textarea.current.value !== text) return store.notice('The message changed. Open Add again to attach it.')
+      if (revision !== textRevision.current || textarea.current.value !== text) return store.fail('The message changed. Open Add again to attach it.')
       addFiles([new File([text], 'message.txt', { type: 'text/plain' })])
       setText('')
     }
@@ -1916,7 +1916,7 @@ export function Composer({
   const addPhotos = (chosen: Photo[]) => {
     if (!library || !chosen.length) return false
     if (command || currentTarget.current !== pickerTarget) {
-      store.notice('Photos not added. The message box changed. Choose them again.')
+      store.fail('Photos not added. The message box changed. Choose them again.')
       return false
     }
     glideRow.current = true
@@ -1927,7 +1927,7 @@ export function Composer({
     photoRequest.current = request
     void request.then(chosen => {
       if (!chosen.length || !sameViewer()) return
-      if (photoRequest.current !== request) return store.notice('Photos not added. The message box changed. Choose them again.')
+      if (photoRequest.current !== request) return store.fail('Photos not added. The message box changed. Choose them again.')
       addPhotos(chosen)
     }, () => {}).finally(() => { if (photoRequest.current === request) photoRequest.current = null })
   }
@@ -1999,7 +1999,7 @@ export function Composer({
     // not the underlying message (which may consist solely of attachments).
     if (inviting || composition.current) return
     if (typedInvite) {
-      if (!own.includes(inviteCommand)) return store.notice('You can’t invite people from this chat.')
+      if (!own.includes(inviteCommand)) return store.fail('You can’t invite people from this chat.')
       return chooseCommand(inviteCommand)
     }
     const delivery = deliveryNow(way)
@@ -2392,7 +2392,7 @@ export function Composer({
             <input ref={fileInput} type="file" multiple hidden onClick={() => { fileTarget.current = pickerTarget }} onChange={(e) => {
                 const owner = fileTarget.current
                 fileTarget.current = null
-                if (owner && owner !== currentTarget.current && e.target.files?.length) store.notice('Files not added. The message box changed. Choose them again.')
+                if (owner && owner !== currentTarget.current && e.target.files?.length) store.fail('Files not added. The message box changed. Choose them again.')
                 else if (e.target.files) addFiles(e.target.files)
                 e.target.value = ''
               }} />

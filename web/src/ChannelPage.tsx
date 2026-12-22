@@ -59,7 +59,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onCreate,
       extra={
         <span className="channel-page-acts">
           <button className="icon-button" onClick={onSearch} aria-label="Search"><Icon name="search" size={22} /></button>
-          <button className="icon-button" onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), (text) => store.notice(text), setSheet, 'header'))} aria-label="Notifications"><Icon name="bell" size={22} /></button>
+          <button className="icon-button" onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notifications"><Icon name="bell" size={22} /></button>
           {(thread || can(P.MANAGE_CHANNELS, channel)) && <button className="icon-button" onClick={() => channelSettingsFrom(channel.id, onClose)} aria-label={thread ? 'Edit thread' : 'Edit channel'}><Icon name="gear" size={22} /></button>}
           <button className={`icon-button${waiting ? ' with-dot' : ''}`} onClick={(e) => (isTablet() ? sessionActions.options?.({ at: below(e.currentTarget), open: setSheet, leave: onClose }) : onMore())} aria-label="More options" aria-description={waiting ? 'Workspace needs you' : undefined}><Icon name="more" size={22} /></button>
         </span>

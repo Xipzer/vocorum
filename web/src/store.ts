@@ -2,7 +2,6 @@
 // REST API and the event socket.
 
 import { keepClicked } from './chosen.ts'
-import { noticeGuard, showActionResult } from './action-notice.tsx'
 import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError } from './api.ts'
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
@@ -97,6 +96,12 @@ function retained(page: ChannelMessages, keep: number, cut?: string) {
   return { ...page, list: tail, hasMore: true, gaps: openGaps(tail, page.gaps) }
 }
 
+export type NoticeAction = { label: string; run: () => void }
+/** `chat`: whose box it stands over, when that chat is on screen. `here`: it goes when he leaves that chat.
+ *  `pill`: a word at the head of the window (Copied), with nothing to press. */
+type NoticeMore = { chat?: string; here?: boolean; pill?: boolean }
+export type Notice = NoticeMore & { text: string; bad?: boolean; action?: NoticeAction }
+
 type InboxList = 'bookmarks' | 'reminders' | 'requests'
 type Data = {
   inboxReads?: Partial<Record<InboxList, 'loading' | 'failed' | 'ready'>>
@@ -147,10 +152,8 @@ type Data = {
   // This person's bookmarked messages, newest first; null until loaded.
   bookmarks: Bookmark[] | null
   routines: MachineRoutines[]
-  // A short confirmation ("Reminder set for 15:40"), shown for a few seconds.
-  notice: string | null
-  // What the notice offers to do ("Open"), when it offers something.
-  noticeAction: { label: string; run: () => void } | null
+  // What the app says for a moment (notices.tsx draws it).
+  notice: Notice | null
   linked: Record<string, SessionLink[]>
   // Chats opened by their link that no list shows (a test fixture: the hub's src/fixtures.ts);
   // null: asked for, and the hub has none by that id for this person.
@@ -309,7 +312,7 @@ type ThreadEdit = { thread: Channel; access: number | undefined; before: DmPrevi
 
 type Receipt = { at: string; base?: string; key?: string; member?: string }
 class Store {
-  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: {}, sessions: {}, sessionsRead: false, machines: [], favourites: [], closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, noticeAction: null, opened: {} }
+  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: {}, sessions: {}, sessionsRead: false, machines: [], favourites: [], closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, opened: {} }
   // Reads and bookmarks changed here or heard live: a state or bookmark list asked for before
   // the hub had one does not undo it.
   private reads = new Changes<Seen>()
@@ -818,8 +821,9 @@ class Store {
         this.recentCreates.clear()
         // An unmatched author receipt is private to the previous connection.
         this.receipts = new Receipts()
+        this.covered = null
         this.set({ messages: {}, held: {}, typing: {}, bookmarks: null, scheduled: [], reminders: null, changingReminders: {}, reminderNotes: {},
-          inboxReads: {}, requests: [], deciding: {}, notice: null, noticeAction: null })
+          inboxReads: {}, requests: [], deciding: {}, notice: null })
         this.linkReads.clear()
         this.privacyWrites.clear()
         this.set({ privacyDraft: {} })
@@ -1268,11 +1272,11 @@ class Store {
         const saved = await this.readFavourites()
         if (saved) {
           const confirmed = saved.length === order.length && saved.every((id, i) => order[i] === id)
-          if (warn && !confirmed && this.data.favourites === saved) this.say(error as Error)
+          if (warn && !confirmed && this.data.favourites === saved) this.fail(error)
           return
         }
       }
-      if (current()) this.say(error as Error)
+      if (current()) this.fail(error)
     }
   }
 
@@ -2378,7 +2382,7 @@ class Store {
     }
     if (!Object.keys(gone).length) return
     this.set({ withdrawn: gone })
-    if (open) this.notice('That conversation is no longer available to you.')
+    if (open) this.fail('That conversation is no longer available to you.')
   }
 
   // A chat the lists do not have, asked for by id (#/c/<id>): kept apart from them, so it shows
@@ -2410,13 +2414,13 @@ class Store {
     if (existing) return existing
     const from = location.hash
     const account = this.data.state?.me.id
-    const viewer = this.viewerGuard(), mounted = noticeGuard()
+    const viewer = this.viewerGuard(), mounted = this.noticeWindow()
     const current = () => viewer() && choice === this.dmChoice && location.hash === from && this.data.state?.me.id === account
     const key = `${this.accountEpoch}:${account}:${'machine' in to ? `machine:${to.machine.toLowerCase()}` : to.recipient_id}`
     const load = this.openingDms.get(key) ?? api.openDm(to).finally(() => this.openingDms.delete(key))
     this.openingDms.set(key, load)
     const c = await load.catch(error => {
-      if (feedback === 'notice' && current() && mounted()) this.dismissDmError = showActionResult(false, 'Could not open the conversation. Try again.')
+      if (feedback === 'notice' && current() && mounted()) this.dismissDmError = this.fail('Could not open the conversation. Try again.', { pill: true })
       throw error
     })
     if (!current()) throw new DOMException('Navigation changed', 'AbortError')
@@ -3281,27 +3285,57 @@ class Store {
           if (viewer !== this.data.viewerVersion || this.data.state?.me.id !== user || !this.channel(id)) return
           this.apply('OUTPUT_VIEW', { id, output: next || null })
         } catch (error) {
-          if (viewer === this.data.viewerVersion && this.data.state?.me.id === user && this.channel(id)) this.say(error as Error)
+          if (viewer === this.data.viewerVersion && this.data.state?.me.id === user && this.channel(id)) this.fail(error)
         }
         if (this.outputWrites.get(key) === next) break
       }
     } finally { this.outputWrites.delete(key) }
   }
 
-  private noticeTimer = 0
-  // For a choice made from a menu, which has nowhere else to say why it failed.
   receiveInboxAlerts(receipt: { viewer: string; revision: number; keys: string[] }) {
     const state = this.data.state
     if (!state?.inbox_alerts || receipt.viewer !== `${state.bot.id}:${state.me.id}` || receipt.revision <= state.inbox_alerts.revision) return
     this.set({ state: { ...state, inbox_alerts: { revision: receipt.revision, keys: receipt.keys } } })
   }
 
-  readonly say = (error: Error) => this.notice(error.message)
+  // What a press did, or that it failed and why. The last one said is the one shown; the call's answer
+  // takes back its own and no other. A failure that offers something to press comes back after it.
+  private covered: Notice | null = null
+  notice(text: string, action?: NoticeAction, more?: NoticeMore) {
+    return this.tell({ text, ...(action && { action }), ...more })
+  }
+  fail(why: unknown, { action, ...more }: NoticeMore & { action?: NoticeAction } = {}) {
+    return this.tell({ text: why instanceof Error ? why.message : String(why), bad: true, ...(action && { action }), ...more })
+  }
+  /** For a .catch(), with nothing to add. */
+  readonly failed = (why: unknown) => void this.fail(why)
+  private tell(notice: Notice) {
+    const last = this.data.notice
+    if (last?.bad && last.action) this.covered = last
+    this.set({ notice })
+    return () => this.clearNotice(notice)
+  }
+  /** What failed in this chat is done after all. */
+  madeGood(chat: string) { for (const n of [this.covered, this.data.notice]) if (n?.bad && n.chat === chat) this.clearNotice(n) }
+  /** He left this chat: what was said for it alone goes. */
+  leftChat(chat: string) { for (const n of [this.covered, this.data.notice]) if (n?.here && n.chat === chat) this.clearNotice(n) }
+  clearNotice(notice: Notice) {
+    if (this.covered === notice) this.covered = null
+    if (this.data.notice !== notice) return
+    this.set({ notice: this.covered })
+    this.covered = null
+  }
 
-  notice(text: string, action?: { label: string; run: () => void }) {
-    window.clearTimeout(this.noticeTimer)
-    this.set({ notice: text, noticeAction: action ?? null })
-    this.noticeTimer = window.setTimeout(() => this.set({ notice: null, noticeAction: null }), 3000)
+  // A result belongs to the window that asked for it: with that one closed there is nowhere to say it.
+  private noticeOwner = 0
+  ownNotices() {
+    this.noticeOwner++
+    return () => { this.noticeOwner++; this.dropNotices() }
+  }
+  private dropNotices() { this.covered = null; if (this.data.notice) this.set({ notice: null }) }
+  noticeWindow() {
+    const owner = this.noticeOwner
+    return () => owner === this.noticeOwner
   }
 
   upsertScheduled(s: Schedule) {

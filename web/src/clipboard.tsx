@@ -1,21 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { noticeGuard, showActionResult } from './action-notice.tsx'
+import { store } from './store.ts'
 
 // A menu has normally closed by the time the clipboard answers. Show its
 // result over the current view, without keeping any copied content there.
 let dismiss: (() => void) | undefined
 let latest = 0
+const pill = (ok: boolean, label: string) => (ok ? store.notice(label, undefined, { pill: true }) : store.fail(label, { pill: true }))
 
 export function showCopyResult(ok: boolean, label: string) {
   latest++
-  dismiss = showActionResult(ok, label)
+  dismiss = pill(ok, label)
 }
 
 // Text and images share one clipboard. Retire the previous notice at the
 // next press, even if that write is refused or finishes out of order.
 export function beginCopy() {
   const attempt = ++latest
-  const current = noticeGuard()
+  const current = store.noticeWindow()
   dismiss?.()
   return () => attempt === latest && current()
 }
@@ -27,11 +28,11 @@ export async function copyText(text: string, label = 'Copied', current?: () => b
   try {
     await navigator.clipboard.writeText(text)
   } catch {
-    if (valid()) dismiss = showActionResult(false, 'Could not copy. Try again.')
+    if (valid()) dismiss = pill(false, 'Could not copy. Try again.')
     return false
   }
   if (!valid()) return false
-  if (label) dismiss = showActionResult(true, label)
+  if (label) dismiss = pill(true, label)
   return true
 }
 

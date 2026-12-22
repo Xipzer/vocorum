@@ -255,7 +255,7 @@ export function CodeCard({ code, expires, note, qr, current }: { code: string; e
     if (!valid()) return
     try { await navigator.share({ url }) }
     catch (e) {
-      if (valid() && !(e instanceof DOMException && e.name === 'AbortError')) store.notice('Could not share the invite. Try Copy link.')
+      if (valid() && !(e instanceof DOMException && e.name === 'AbortError')) store.fail('Could not share the invite. Try Copy link.')
     }
   }
   return (

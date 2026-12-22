@@ -99,7 +99,7 @@ function StatusCard() {
       label="Status"
       value={chosen}
       options={(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => ({ id: s, label: STATUS_TEXT[s], dot: s }))}
-      onPick={(status) => void store.setUserStatus({ status }).catch(store.say)}
+      onPick={(status) => void store.setUserStatus({ status }).catch(store.failed)}
     />
   )
 }
@@ -274,7 +274,7 @@ function MuteCard({ channelId, close }: Ctx) {
   if (!state || !chat) return null
   const muted = effective(state, chat).mutedUntil
   const set = (until: number | null, said: string) =>
-    void store.setNotification(channelId, { muted_until: until }).then(() => (close(), store.notice(said)), store.say)
+    void store.setNotification(channelId, { muted_until: until }).then(() => (close(), store.notice(said)), store.failed)
   if (muted) {
     return (
       <>
@@ -297,7 +297,7 @@ function NotificationsCard({ channelId }: Ctx) {
   const own = state.notifications?.settings[channelId]?.level ?? null
   // What it follows when it has no level of its own: the level above it.
   const above = effective(state, { ...chat, id: '__none__' } as typeof chat).level
-  const set = (level: NotifyLevel | null) => void store.setNotification(channelId, { level }).catch(store.say)
+  const set = (level: NotifyLevel | null) => void store.setNotification(channelId, { level }).catch(store.failed)
   return (
     <Choices
       label="Notifications"
@@ -321,7 +321,7 @@ function RemindCard({ channelId, close }: Ctx) {
         close()
         store.notice(`Reminder set for ${remindTime(r.at)}.`)
       },
-      store.say,
+      store.failed,
     )
   return <Choices label="Remind me" value={'' as string} options={options.map((o) => ({ id: o.label, label: `${o.label} · ${remindTime(o.at).replace(/^Tomorrow /, '')}` }))} onPick={(id) => set(options.find((o) => o.label === id)!.at)} />
 }
@@ -398,7 +398,7 @@ const STATE_WORDS: Record<string, string> = { busy: 'Working', waiting: 'Waiting
 function LinksCard({ channelId, close }: Ctx) {
   const links = useStore((d) => d.linked[channelId])
   const sessions = useLinkedSessions(channelId)
-  useEffect(() => void store.loadLinks(channelId).catch(store.say), [channelId])
+  useEffect(() => void store.loadLinks(channelId).catch(store.failed), [channelId])
   if (!links) return <p className="vcard-line">Loading…</p>
   return (
     <>

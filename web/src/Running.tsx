@@ -109,7 +109,7 @@ export function Running({ items, known, ...row }: Props) {
           try { await execute(s) } catch (e) { failures.set(runKey(s), `${row.names(s.title)}: ${message(e)}`) }
         }))
       }
-      if (failures.size) store.notice(`${kind} failed for ${failures.size} of ${runs.length}. ${failures.values().next().value}`)
+      if (failures.size) store.fail(`${kind} failed for ${failures.size} of ${runs.length}. ${failures.values().next().value}`)
       else store.notice(kind === 'Stop' ? 'Stop requested.' : `${kind} set for the next step.`)
       if (selecting) {
         setMode(false)

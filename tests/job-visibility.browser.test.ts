@@ -444,9 +444,9 @@ for (const phone of [undefined, 'browser', 'app'] as const) {
     await s.refresh('ACCESS_CHANGED')
     await s.go(tid)
     await s.strip.waitFor()
-    const status = s.p.locator('.snackbar[role=status]')
+    const status = s.p.locator('.snackbar[role=alert]')
     await status.waitFor()
-    expect(await status.getByRole('button').count()).toBe(0)
+    expect(await status.getByRole('button').allInnerTexts()).toEqual([''])
     expect(await status.evaluate(centreHit)).toBe(true)
     expect(await s.strip.evaluate(centreHit)).toBe(true)
     const bar = (await status.boundingBox())!, strip = (await s.strip.boundingBox())!
@@ -514,12 +514,13 @@ for (const phone of [undefined, 'browser', 'app'] as const) {
       expect(await checkNotice()).toBeCloseTo(rest, 0)
     }
     expect(await position()).toEqual(initial)
-    await notice.waitFor({ state: 'detached', timeout: 5000 })
-    expect(Date.now() - started).toBeGreaterThanOrEqual(2900)
+    // It offers Open: long enough to read and to press.
+    await notice.waitFor({ state: 'detached', timeout: 10_000 })
+    expect(Date.now() - started).toBeGreaterThanOrEqual(7900)
     await s.frames()
     expect(await room()).toBe('')
     expect(await position()).toEqual(initial)
     expect(s.posts).toEqual([])
     await s.release()
-  }, 20_000)
+  }, 30_000)
 }

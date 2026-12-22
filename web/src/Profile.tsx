@@ -233,7 +233,7 @@ function MessageField({ name, to, finish, allowed }: { name: string; to: string;
           setError(sent.error)
           return
         }
-        void sent.answer.catch(store.say)
+        void sent.answer.catch(store.failed)
         setText('')
         finish(() => { if (allowed()) goTo(`#/c/${dm.id}`) })
       } catch {
@@ -252,7 +252,7 @@ function SelfSections({ self, finish }: { self: SelfCard; finish: (run: () => vo
   const chosen = useStore((d) => d.state?.user_status?.status ?? 'online')
   const [accent, setAccent] = useState(() => self.accent?.value() ?? null)
   const selectedAccent = useChosenAccent(accent)
-  const pick = (status: ChosenStatus) => void store.setUserStatus({ status }).catch(store.say)
+  const pick = (status: ChosenStatus) => void store.setUserStatus({ status }).catch(store.failed)
   return (
     <>
       <div className="profile-heading">Status</div>

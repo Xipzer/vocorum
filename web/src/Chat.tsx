@@ -69,6 +69,7 @@ import { memberRows, RequestCard } from './Panels.tsx'
 import type { HubRequest } from './api.ts'
 
 const NO_REQUESTS: HubRequest[] = []
+import { NoticeSlot } from './notices.tsx'
 import { bellSheet, effective, threadActions } from './notify.ts'
 import { HoldsLayers, below, belowInChat, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
@@ -1706,7 +1707,7 @@ function MissingEdits({ channel, messages, loading }: { channel: Channel; messag
         if (unfinished && sameEdit(draft.unfinished(), unfinished)) draft.typing(null)
         setOpen(null)
         setIds(editIds(channel.id))
-      } catch { store.notice('Could not remove the saved edit. Check the other window.') }
+      } catch { store.fail('Could not remove the saved edit. Check the other window.') }
     }
     return <div key={id} className="send-waiting">
       <span>{knownDeletions().has(`${channel.id}:${id}`) ? 'Original message was deleted' : 'Original message not loaded'}</span>
@@ -2166,53 +2167,6 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
 // The fade's height above the line over the message box (08-composer.css, --fade-above).
 const UNDER_PX = 54
 
-// The chat's snackbar (an error, a notice) stands over the foot. On a phone, while a sheet, dialog or
-// viewer is open over the app, it is drawn at the body instead, at the screen's head over that layer:
-// in the foot it lay under the layer's dim and behind the sheet, its Dismiss out of reach.
-function Snackbar({ ok, children }: { ok?: boolean; children: ReactNode }) {
-  const phone = useMediaQuery(PHONE)
-  const over = useLayerOpen() && phone
-  const ref = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const bar = ref.current, footer = bar?.parentElement
-    if (!bar || !footer?.classList.contains('footer')) return
-    const foot = footer.parentElement!
-    // The status line floats above the footer. It can wrap, grow a panel,
-    // or sit partly over the upload row. Keep the notice out of its hit area
-    // and clear of Jump to present without resizing the history.
-    const place = () => {
-      const edge = footer.getBoundingClientRect().top + footer.clientTop
-      // A full-height popover needs to leave the same room above it.
-      const room = `${bar.offsetHeight + 12}px`
-      if (footer.style.getPropertyValue('--notice-room') !== room) footer.style.setProperty('--notice-room', room)
-      let clearance = 0
-      for (const el of targets) {
-        const box = el.getBoundingClientRect()
-        if (box.height) clearance = Math.max(clearance, edge - box.top)
-      }
-      bar.style.setProperty('--notice-clearance', `${clearance ? Math.ceil(clearance) + 4 : 0}px`)
-    }
-    const sizes = new ResizeObserver(place)
-    let targets: Element[]
-    const track = () => {
-      targets = [...foot.querySelectorAll(':scope > .jump-dock.bottom > *, :scope > .footer > .status-line, :scope > .footer > .status-line .wait-lift')]
-      sizes.disconnect()
-      sizes.observe(footer)
-      sizes.observe(bar)
-      for (const el of targets) sizes.observe(el)
-      place()
-    }
-    const changes = new MutationObserver(records => {
-      if (records.some(({ target }) => target === footer || (target instanceof Element && target.matches('.jump-dock, .status-line, .send-strip')))) track()
-    })
-    changes.observe(foot, { childList: true, subtree: true })
-    track()
-    return () => { changes.disconnect(); sizes.disconnect(); footer.style.removeProperty('--notice-room') }
-  }, [over])
-  const bar = <div ref={ref} className={`snackbar${ok ? ' ok' : ''}${over ? ' over-layer' : ''}`} data-row-action="" role={ok ? 'status' : 'alert'}>{children}</div>
-  return over ? createPortal(bar, document.body) : bar
-}
-
 // `done` once `pane` stands still where it is shown: no scroll of it for 160 ms (a smooth scroll can
 // set off a frame or two after it is asked for; scroll-anchor.ts waits the same) or its scroll has ended,
 // nothing moves it (a slide of the chat around it, a ghost of the chat it replaces), and the page is in
@@ -2302,9 +2256,9 @@ export function Chat({
     setNameOwner(viewer)
     setRenaming(givenBack)
   }
-  const [toast, setToast] = useState<string | null>(null)
-  const notice = useStore((d) => d.notice)
-  const noticeAction = useStore((d) => d.noticeAction)
+  // What went wrong here, said over this chat's box; about finding a message in it, only while it is open.
+  const fail = useCallback((text: string) => void store.fail(text, { chat: channel.id }), [channel.id])
+  const failHere = useCallback((text: string) => void store.fail(text, { chat: channel.id, here: true }), [channel.id])
   const scheduledHere = useStore((d) => d.scheduled.filter((s) => s.channel_id === channel.id && s.status === 'pending').length)
   const schedulesOn = useStore((d) => d.reminders !== null)
   // Scrolled a screen or more above the newest.
@@ -2394,7 +2348,7 @@ export function Chat({
   const optionsSpec = (at: SheetAt, page?: { open: (spec: SheetSpec) => void; leave: () => void }): SheetSpec => {
     const open = page?.open ?? setSheet
     const inChat = (run: () => void) => () => { page?.leave(); run() }
-    const [alerts = [], membership = []] = isThread && !dm ? threadActions(state, channel, at, open, setToast) : []
+    const [alerts = [], membership = []] = isThread && !dm ? threadActions(state, channel, at, open) : []
     return {
       at,
       plain: true,
@@ -2411,7 +2365,7 @@ export function Chat({
               // A thread's page has no Threads.
               ...(!page || isThread ? [{ label: 'Threads', icon: 'threads', run: onThreads }] : []),
               ...(page ? [] : [
-              { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setToast, setSheet)), more: () => bellSheet(state, channel, at, setToast, setSheet) },
+              { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setSheet)), more: () => bellSheet(state, channel, at, setSheet) },
               { label: W.pinnedMessages, icon: 'pin', run: onPins },
               { label: 'Members', icon: 'members', run: onMembers },
               { label: 'Search', icon: 'search', run: onSearch },
@@ -2425,11 +2379,11 @@ export function Chat({
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => rename(title))()) }] : []),
-          { ...pinItem(channel, favourite), run: () => void store.toggleFavourite(channel.id).catch(store.say) },
+          { ...pinItem(channel, favourite), run: () => void store.toggleFavourite(channel.id).catch(fail) },
           store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: inChat(() => void store.setOutput(channel, false)) } : { label: 'Show as output feed', icon: 'feed', run: inChat(() => void store.setOutput(channel, true)) },
         ],
         alerts,
-        manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: inChat(() => void whenHubAnswers(() => api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch((e: Error) => setToast(e.message))) }] : [],
+        manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: inChat(() => void whenHubAnswers(() => api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(fail)) }] : [],
         [
           { label: isThread ? W.editThread : W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
@@ -2530,7 +2484,7 @@ export function Chat({
     }
   }, [channel.id, channel.name])
   useEffect(() => split?.headless ? undefined : nameHeader(channel.id, (name, why) => {
-    if (why) setToast(why)
+    if (why) fail(why)
     // A field he has open since keeps what he is typing; a message he is writing keeps the focus.
     setRenaming(r => name === null ? (r?.focus ? r : null) : r ?? { text: name, focus: !document.activeElement || document.activeElement === document.body })
   }), [channel.id, split?.headless])
@@ -2595,7 +2549,7 @@ export function Chat({
     // The first page has its own retry line. A second error over the footer
     // would still cover Jump to present after a successful retry on a tablet.
     void store.loadMessages(channel.id, { inPlace }).catch((e: Error) => {
-      if (!inPlace && !store.data.messages[channel.id]?.initialFailed) setToast(e.message)
+      if (!inPlace && !store.data.messages[channel.id]?.initialFailed) fail(e.message)
     })
   }, [channel.id, last])
   // A gap opened under the reader (back from sleep): like Discord, they stay where they were,
@@ -2724,7 +2678,7 @@ export function Chat({
       try {
         first = (await api.messagesAfter(channel.id, '0')).messages.find((m) => m.channel_id === channel.id)?.id
       } catch {
-        if (mine === jumping.current) setToast('Could not reach the top. Try again.')
+        if (mine === jumping.current) failHere('Could not reach the top. Try again.')
         return
       }
       if (mine !== jumping.current) return
@@ -2915,19 +2869,13 @@ export function Chat({
     return true
   }
 
-  useEffect(() => {
-    if (!toast) return
-    const id = window.setTimeout(() => setToast(null), 8000)
-    return () => window.clearTimeout(id)
-  }, [toast])
-
   const onResult = (result: InteractionResult, messageId?: string) => {
     if (result.acknowledged && !started.current.has(result.interactionId)) {
       started.current.add(result.interactionId)
       setStartedCount((n) => n + 1)
     }
     if (result.type === 9 && result.data) onModal({ channelId: channel.id, messageId, data: result.data })
-    else if (!result.acknowledged) setToast("The bot didn't answer. Try again, or type your reply.")
+    else if (!result.acknowledged) fail("The bot didn't answer. Try again, or type your reply.")
   }
 
   // A slash command's answer, typed in the box or run by a control that stands in for it.
@@ -2942,11 +2890,11 @@ export function Chat({
   const runCommand = async (name: string) => {
     try {
       const result = await api.command(channel.id, name, [])
-      if (!result.acknowledged) return setToast(`/${name} may have run. Check the thread.`)
+      if (!result.acknowledged) return fail(`/${name} may have run. Check the thread.`)
       setOpensReply((ids) => new Set(ids).add(result.interactionId))
       commandResult(result, name)
     } catch (e) {
-      setToast(e instanceof Error ? e.message : String(e))
+      fail(e instanceof Error ? e.message : String(e))
     }
   }
   const pickerOpened = useCallback((id: string) => setOpensReply((ids) => { const next = new Set(ids); next.delete(id); return next }), [])
@@ -3020,21 +2968,21 @@ export function Chat({
       } catch (error) {
         if (current()) {
           const deniedReply = error instanceof ApiError && error.status === 403 && page.list.some(m => replyTarget(m) === id)
-          setToast(deniedReply ? 'You do not have access to that message.' : 'Could not load that message. Try again.')
+          failHere(deniedReply ? 'You do not have access to that message.' : 'Could not load that message. Try again.')
         }
         return
       }
     }
     if (!current()) return
-    if (unreadAfter) return setToast('Could not reach the first new message. Try again.')
+    if (unreadAfter) return failHere('Could not reach the first new message. Try again.')
     const el = scroller.current?.querySelector<HTMLElement>(`#m-${id}`)
     if (!el) {
       // The chat's first message has no row in this view (a board's carrier, a private reply to
       // someone else): its start is loaded, and the top of it is the first one that is drawn.
       if (top && revealing) return onTop()
-      if (revealing) return setToast('That message is hidden in this view.')
-      if (pages >= 40 || attempts >= 400) return setToast('Could not reach that message. Try again.')
-      return setToast('That message is no longer here')
+      if (revealing) return failHere('That message is hidden in this view.')
+      if (pages >= 40 || attempts >= 400) return failHere('Could not reach that message. Try again.')
+      return failHere('That message is no longer here')
     }
     const pane = scroller.current
     if (!pane?.contains(el)) return
@@ -3159,7 +3107,7 @@ export function Chat({
   const lastRead = readRow?.kind === 'message' ? readRow.message.id : undefined
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
-    const row = <MessageItem key={m.id} facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={setToast} switched={switched} />
+    const row = <MessageItem key={m.id} facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
 
@@ -3258,7 +3206,7 @@ export function Chat({
           {!selection.picked && <CollapseHere pane={scroller} content={content} follow={follow} />}
           {split ? (
           <span className="chat-actions">
-            <button className={`icon-button${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setToast, setSheet, 'header'))} aria-label="Notification settings" title="Notification settings">
+            <button className={`icon-button${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notification settings" title="Notification settings">
               <Icon name="bell" />
             </button>
             <button className="icon-button" onClick={(e) => threadSheet(below(e.currentTarget))} aria-label="More" title="More">
@@ -3283,7 +3231,7 @@ export function Chat({
                 <Icon name="threads" />
               </button>
             )}
-            <button className={`icon-button desk-only${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setToast, setSheet, 'header'))} aria-label="Notification settings" title="Notification settings">
+            <button className={`icon-button desk-only${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notification settings" title="Notification settings">
               <Icon name="bell" />
             </button>
             <button className={`icon-button desk-only${newPins ? ' with-dot' : ''}`} onClick={onPins} aria-pressed={open === 'pins'} aria-label="Pinned messages" aria-description={newPins ? 'New pins' : undefined} title={newPins ? 'Pinned messages: new pins' : 'Pinned messages'}>
@@ -3514,23 +3462,7 @@ export function Chat({
         {selection.picked && <SelectionDock selection={selection} />}
         {output || note ? (
           <div className="output-bar" {...liveRows}>
-            {toast ? (
-              <Snackbar>
-                <Icon name="error" size={18} />
-                <span>{toast}</span>
-                <button className="icon-button" onClick={() => setToast(null)} aria-label="Dismiss">
-                  <Icon name="close" size={16} />
-                </button>
-              </Snackbar>
-            ) : (
-              notice && (
-                <Snackbar ok>
-                  <Icon name="check" size={18} />
-                  <span>{notice}</span>
-                  {noticeAction && <button className="link-button snackbar-action" onClick={() => { noticeAction.run(); store.notice('') }}>{noticeAction.label}</button>}
-                </Snackbar>
-              )
-            )}
+            <NoticeSlot chat={channel.id} />
             <span>{note ?? 'Output only. Agents post here; there is nothing to reply to.'}</span>
             {!note && (
               <button className="link-button" onClick={() => void store.setOutput(channel, false)}>
@@ -3540,24 +3472,17 @@ export function Chat({
           </div>
         ) : !sendOk && channel.thread_metadata?.locked ? null : !sendOk ? (
           <div className="archived-bar" role="status">
+            <NoticeSlot chat={channel.id} />
             <Icon name="info" size={18} />
             You don’t have permission to send messages here.
           </div>
         ) : channel.thread_metadata?.archived ? (
           <div className="archived-bar" {...liveRows}>
-            {toast && (
-              <Snackbar>
-                <Icon name="error" size={18} />
-                <span>{toast}</span>
-                <button className="icon-button" onClick={() => setToast(null)} aria-label="Dismiss">
-                  <Icon name="close" size={16} />
-                </button>
-              </Snackbar>
-            )}
+            <NoticeSlot chat={channel.id} />
             This session is archived.
             {/* The hub's rule: the thread's starter, or Manage Threads. */}
             {manageThread && (
-              <button className="button" onClick={() => void whenHubAnswers(() => api.patchThread(channel.id, { archived: false }), 'The thread was not unarchived.').then(() => setToast(null), (e: Error) => setToast(e.message))}>
+              <button className="button" onClick={() => void whenHubAnswers(() => api.patchThread(channel.id, { archived: false }), 'The thread was not unarchived.').then(() => store.madeGood(channel.id), fail)}>
                 Unarchive
               </button>
             )}
@@ -3566,23 +3491,7 @@ export function Chat({
           <div className="footer" {...liveRows} onChange={(event) => {
             if (event.target instanceof HTMLTextAreaElement && !heldAt && follow.state === 'end' && document.hasFocus()) setCaughtUp(true)
           }}>
-            {toast ? (
-              <Snackbar>
-                <Icon name="error" size={18} />
-                <span>{toast}</span>
-                <button className="icon-button" onClick={() => setToast(null)} aria-label="Dismiss">
-                  <Icon name="close" size={16} />
-                </button>
-              </Snackbar>
-            ) : (
-              notice && (
-                <Snackbar ok>
-                  <Icon name="check" size={18} />
-                  <span>{notice}</span>
-                  {noticeAction && <button className="link-button snackbar-action" onClick={() => { noticeAction.run(); store.notice('') }}>{noticeAction.label}</button>}
-                </Snackbar>
-              )
-            )}
+            <NoticeSlot chat={channel.id} />
             <FooterStatus key={channel.id} channelId={channel.id} scheduled={scheduledHere} onJump={rowJump} />
             <span className="visually-hidden" role="status">{said}</span>
             {receipts.filter((r) => r.channelId === channel.id).map((r) => <CommandReceipt key={r.id} {...r} say={setSaid} dismiss={() => setReceipts((rows) => rows.filter((x) => x.id !== r.id))} />)}
@@ -3597,7 +3506,7 @@ export function Chat({
                 onReplyPing={setReplyPing}
                 onCancelReply={() => setReplyTo(null)}
                 onResult={commandResult}
-                onError={setToast}
+                onError={fail}
               />
             </Profiler>
           </div>

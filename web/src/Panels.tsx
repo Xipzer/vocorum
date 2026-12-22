@@ -611,7 +611,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
         {pins?.length === 0 && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
         {pins?.map((m) => {
           const author = shownAuthor(state, channelId, m.author)
-          const unpinIt = () => void whenHubAnswers(() => api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => remove([m.id]), store.say)
+          const unpinIt = () => void whenHubAnswers(() => api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => remove([m.id]), store.failed)
           const unpin = canUnpin && <button className="icon-button" data-row-action="" aria-label="Unpin" title="Unpin" onClick={unpinIt}>
             <Icon name="close" size={16} />
           </button>
@@ -1309,7 +1309,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
   const readTo = mentions?.[0]?.message.id ?? last
   const actions = (
     <>
-      {state && <button className="icon-button" title="Notifications" aria-label="Notifications" onClick={(e) => setMenu(bellSheet(state, channel, below(e.currentTarget), store.notice, setMenu))}><Icon name="bell" size={18} /></button>}
+      {state && <button className="icon-button" title="Notifications" aria-label="Notifications" onClick={(e) => setMenu(bellSheet(state, channel, below(e.currentTarget), setMenu))}><Icon name="bell" size={18} /></button>}
       <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id, readTo)} aria-label="Mark read" title="Mark read">
         <Icon name="check" size={18} />
       </button>
@@ -1319,7 +1319,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
     <section className="cm-group unread-chat inbox-card" aria-label={where(found)}>
       <header className="cm-group-head">
         <NotificationRow target={readTo} label={where(found)} desk={actions} held={[
-          state && { id: 'bell', label: 'Notifications', icon: 'bell', run: (at) => setMenu(bellSheet(state, channel, below(at), store.notice, setMenu)) },
+          state && { id: 'bell', label: 'Notifications', icon: 'bell', run: (at) => setMenu(bellSheet(state, channel, below(at), setMenu)) },
           { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(channel.id, readTo) },
         ]}>
           <button className="inbox-place" onClick={() => onJump(channel.id, first)}>

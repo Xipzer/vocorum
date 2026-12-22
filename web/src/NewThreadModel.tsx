@@ -12,7 +12,7 @@ import { store, useStore } from './store.ts'
 import { accessName } from './model-order.ts'
 
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? '' : value.charAt(0).toUpperCase() + value.slice(1))
-const failed = (e: unknown) => store.notice(`Model not changed: ${e instanceof Error ? e.message : String(e)}`)
+const failed = (e: unknown) => store.fail(`Model not changed: ${e instanceof Error ? e.message : String(e)}`)
 const asModel = (value: string) => ({ provider: value.slice(0, value.indexOf('/')), id: value.slice(value.indexOf('/') + 1) })
 
 /** `fixed`: why this message starts on the channel's model whatever is picked (attachments). */

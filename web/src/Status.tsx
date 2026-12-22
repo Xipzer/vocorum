@@ -34,7 +34,7 @@ export function StatusItems({ state, onDone, onCustom }: { state: HubState; onDo
   const custom = liveCustom(state.user_status?.custom_status)
   const pick = (status: ChosenStatus) => {
     onDone()
-    void store.setUserStatus({ status }).catch(store.say)
+    void store.setUserStatus({ status }).catch(store.failed)
   }
   return (
     <>
@@ -54,7 +54,7 @@ export function StatusItems({ state, onDone, onCustom }: { state: HubState; onDo
           <span className="status-item-text">{custom ? custom.text : 'Set Custom Status'}</span>
         </button>
         {custom && (
-          <button className="icon-button" aria-label="Clear Custom Status" title="Clear Custom Status" onClick={() => void store.setUserStatus({ custom_status: null }).catch(store.say)}>
+          <button className="icon-button" aria-label="Clear Custom Status" title="Clear Custom Status" onClick={() => void store.setUserStatus({ custom_status: null }).catch(store.failed)}>
             <Icon name="close" size={16} />
           </button>
         )}

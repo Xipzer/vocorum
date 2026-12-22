@@ -197,7 +197,7 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: PickCe
       try {
         localStorage.setItem(FAVORITES_KEY, JSON.stringify(next))
         setFavorites(next)
-      } catch { store.notice('Could not save emoji favorites on this device.') }
+      } catch { store.fail('Could not save emoji favorites on this device.') }
     }
     return { title: name || emoji, at, badge: emojify(emoji), groups: [[
       { label: remove ? W.removeFromFavorites : W.addToFavorites, icon: 'star', run: change },

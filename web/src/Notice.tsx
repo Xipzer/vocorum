@@ -191,7 +191,7 @@ function Card({ state, channel, message, take, onOpen, onClose, onSheet }: {
   // release that ends it opens nothing); the banner goes as the sheet comes.
   const press = usePress((at) => {
     const live = take()
-    if (live) onSheet(bellSheet(live.state, live.channel, at, (said) => store.notice(said), onSheet))
+    if (live) onSheet(bellSheet(live.state, live.channel, at, onSheet))
   })
   const dragged = useRef(false)
   return (

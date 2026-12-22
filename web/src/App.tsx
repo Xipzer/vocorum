@@ -1,6 +1,5 @@
 import { BotTag } from './BotTag.tsx'
 import { copyText } from './clipboard.tsx'
-import { ActionNotice } from './action-notice.tsx'
 import { developerMode, idItems } from './developer.ts'
 import { MediaExport } from './media-export.tsx'
 import { useHasDraft } from './draft.ts'
@@ -87,6 +86,7 @@ import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
 import { Notice } from './Notice.tsx'
+import { Notices } from './notices.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from './Voice.tsx'
 import { TalkCall } from './Talk.tsx'
 import { toggleDeaf, toggleMute, useCallChannel } from './voice.ts'
@@ -442,7 +442,7 @@ function UserPanel({ state }: { state: HubState }) {
   const statusSheet: SheetSpec | null = statusOpen ? {
     title: 'Set Status',
     groups: [[
-      ...(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => ({ label: STATUS_TEXT[s], radio: true, checked: (state.user_status?.status ?? 'online') === s, run: () => void store.setUserStatus({ status: s }).catch(store.say) })),
+      ...(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => ({ label: STATUS_TEXT[s], radio: true, checked: (state.user_status?.status ?? 'online') === s, run: () => void store.setUserStatus({ status: s }).catch(store.failed) })),
     ], [{ label: liveCustom(state.user_status?.custom_status)?.text ?? 'Set Custom Status', icon: 'smile' as const, run: () => setCustomOpen(true) }]],
   } : null
   const alertsTarget = useAlertsTarget()
@@ -1003,7 +1003,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
   const press = usePress((at) => {
     // A picked row among others: the menu acts on all of them.
     if (isPicked && selection.get().ids.length > 1) return onSheet(bulkSheet('threads', at))
-    const [alerts, membership] = store.data.state ? threadActions(store.data.state, thread, at, onSheet, (text) => store.notice(text)) : []
+    const [alerts, membership] = store.data.state ? threadActions(store.data.state, thread, at, onSheet) : []
     const models = modelActions(thread.id, session?.model, (spec) => onSheet({ ...spec, at }))
     onSheet({
       at,
@@ -1023,12 +1023,12 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) },
           { label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) },
           ...idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(thread.id) }),
-          ...(manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void whenHubAnswers(() => api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.say) }] : []),
+          ...(manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void whenHubAnswers(() => api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.failed) }] : []),
         ],
         membership ?? [],
         // Asks first, on the thread's own Delete page: it cannot be undone.
         can(P.MANAGE_THREADS, thread) ? [{ label: W.deleteThread, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(thread.id, 'delete') }] : [],
-        state === 'busy' && store.commandsFor(thread.id).some((c) => c.name === 'abort') ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => void whenHubAnswers(() => api.command(thread.id, 'abort', []), 'The run did not stop.', STOP_WAIT_MS).catch(store.say) }] : [],
+        state === 'busy' && store.commandsFor(thread.id).some((c) => c.name === 'abort') ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => void whenHubAnswers(() => api.command(thread.id, 'abort', []), 'The run did not stop.', STOP_WAIT_MS).catch(store.failed) }] : [],
       ],
     })
   })
@@ -1262,7 +1262,7 @@ function moveToActions(channel: Channel, at: SheetAt, show: (spec: SheetSpec) =>
     // A sheet can finish its callback after its rows or grant have changed.
     if (!viewer() || access !== store.data.accessVersion) return
     if (store.channel(channel.id) !== channel || store.channel(category.id) !== category ||
-        channelParent(channel, guild) !== parent) return store.notice('The channel list changed. Choose a category again.')
+        channelParent(channel, guild) !== parent) return store.fail('The channel list changed. Choose a category again.')
     moveChannel(channel, guild, category.id)
   }
   const list = (): SheetSpec => ({ at, plain: true, title: W.moveTo, groups: [targets().map((c) => ({ label: c.name ?? '', icon: 'menu' as const, run: () => move(c) }))] })
@@ -1299,7 +1299,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
           ...favouriteActions(channel, pin),
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
         ],
-        store.data.state ? alertActions(store.data.state, channel, at, onSheet, (text) => store.notice(text)) : [],
+        store.data.state ? alertActions(store.data.state, channel, at, onSheet) : [],
         manage ? moveToActions(channel, at, onSheet) : [],
         [
           { label: W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
@@ -2317,7 +2317,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     const cats = state.channels.filter((c) => c.type === 4 && within(c))
     const muted = Boolean(state.notifications?.hide_muted?.includes(gid))
     const server = { id: gid, type: -1 } as Channel
-    const notifications = () => bellSheet(state, server, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text), show)
+    const notifications = () => bellSheet(state, server, { x: r.left + 8, y: r.bottom + 8 }, show)
     const there = (run: () => void) => { if (gid !== guild) onGuild(gid); run() }
     return {
       at,
@@ -2340,7 +2340,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
           { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) },
           ...idItems({ label: W.copyServerId, icon: 'copyId' as const, run: () => void copyText(gid) }),
         ],
-        [{ label: W.hideMutedChannels, icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.say) }],
+        [{ label: W.hideMutedChannels, icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.failed) }],
       ],
     }
   }
@@ -2358,7 +2358,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       title: guilds.find((x) => x.id === gid)?.name ?? state.guild.name,
       groups: [[
         { label: W.markAsRead, icon: 'check', run: () => store.markAllSeen(ids) },
-        { label: 'Notifications', icon: 'bell', run: () => show(bellSheet(state, { id: gid, type: -1 } as Channel, icon, (text) => store.notice(text), show)) },
+        { label: 'Notifications', icon: 'bell', run: () => show(bellSheet(state, { id: gid, type: -1 } as Channel, icon, show)) },
         { label: 'More Options', icon: 'gear', run: () => show(serverMenu(gid, at, r, show)) },
       ]],
     }))
@@ -2528,7 +2528,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                           { label: hidden ? W.expandCategory : W.collapseCategory, icon: 'down', run: () => toggle(category.id) },
                           { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(categories.map((c) => [c.id, true]))) },
                         ],
-                        alertActions(state, category, at, show, (text) => store.notice(text)),
+                        alertActions(state, category, at, show),
                         can(P.MANAGE_CHANNELS, category) ? [{ label: W.deleteCategory, icon: 'trash' as const, red: true, run: () => sessionActions.channelSettings?.(category.id, 'delete') }] : [],
                         idItems({ label: W.copyCategoryId, icon: 'copyId' as const, run: () => void copyText(category.id) }),
                       ],
@@ -2600,7 +2600,7 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
     if (!state) return
     const viewer = store.viewerGuard(), access = store.data.accessVersion
     const current = () => viewer() && access === store.data.accessVersion && !!store.channel(channel.id)
-    const [mute] = alertActions(state, channel, at, onSheet, (text) => store.notice(text))
+    const [mute] = alertActions(state, channel, at, onSheet)
     onSheet({
       at,
       title: name,
@@ -2616,7 +2616,7 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
           void store.setDmClosed(channel.id, true).then(() => {
             // A new message can reopen the row before the close reply arrives.
             if (current() && location.hash === `#/c/${channel.id}` && dmClosed(channel.id, store.data.closedDms, store.lasts)) goTo('#/dms')
-          }, store.say)
+          }, store.failed)
         } }],
         idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => { if (current() && developerMode()) void copyText(channel.id) } }),
       ].filter((g) => g.length > 0) as SheetAction[][],
@@ -2668,7 +2668,7 @@ function DmList({ state, current, onOpen, onSwitch, searchState }: { state: HubS
   const shut = (c: Channel) => c.id !== current && dmClosed(c.id, closed, lasts)
   const pins = usePinnedRows(favourites, DM_GUILD, !q)
   // Only an actual visit reopens a DM. A close notification is not a visit.
-  useEffect(() => { if (current && store.data.closedDms[current] !== undefined) void store.setDmClosed(current, false).catch(store.say) }, [current])
+  useEffect(() => { if (current && store.data.closedDms[current] !== undefined) void store.setDmClosed(current, false).catch(store.failed) }, [current])
   const dms = state.channels
     .filter(isDm)
     .filter((c) => !shut(c))
@@ -3365,7 +3365,7 @@ function Main() {
   }, [state?.me.id, state?.guild.id])
   const endShare = () => {
     setShared((now) => now === shared ? null : now)
-    if (shared) void discardShare(shared).catch(() => store.notice('Could not clear the shared files on this device.'))
+    if (shared) void discardShare(shared).catch(() => store.fail('Could not clear the shared files on this device.'))
   }
   // A chat no list shows (a test fixture) is not a recent visit either: it opens by its link alone.
   const routeListed = Boolean(current && state && (byId(state.channels, current) || byId(state.threads, current)))
@@ -3747,7 +3747,7 @@ function Main() {
   return (
     <div className="app">
       <OfflineNotice />
-      <ActionNotice />
+      <Notices />
       <MediaExport />
       {shareAgain && (
         <div className="offline-notice share-again" role="status">

@@ -565,7 +565,7 @@ export function send(o: Intent, replyTo?: Message, nonce = nonceNow()): Commit {
 }
 
 function forgetFiles(key?: string) {
-  if (key) void saveFiles(key, []).catch(() => store.notice('Could not clear the saved attachments on this device.'))
+  if (key) void saveFiles(key, []).catch(() => store.fail('Could not clear the saved attachments on this device.'))
 }
 
 // The restored draft is the owner again. Release the old staging copy only
@@ -665,7 +665,7 @@ export function drain(): Promise<void> {
     } while (again)
   }
   running = run().catch(() => {
-    store.notice('Could not update pending messages on this device. Check storage and try again.')
+    store.fail('Could not update pending messages on this device. Check storage and try again.')
   }).finally(() => { running = null })
   return running
 }
@@ -891,7 +891,7 @@ async function refuse(o: Outgoing, error: Error, confirmedDenial = false) {
     const key = draftOf(o.channelId)
     const typed = readDraft(key)
     writeDraft(key, typed ? `${o.content}\n${typed}` : o.content)
-    store.notice(error.message)
+    store.fail(error.message)
   }
 }
 

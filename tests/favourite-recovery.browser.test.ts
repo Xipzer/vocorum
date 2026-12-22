@@ -12,7 +12,7 @@ const snapshot = (favourites: string[]) => ({
 const interrupted = new ApiError(503, 'Pins or permissions are changing. Try again.')
 function setup() {
   store.data = { ...saved, state: snapshot(previous), favourites: previous, accessVersion: 1, viewerVersion: 1 }
-  const say = vi.spyOn(store, 'say').mockImplementation(() => {})
+  const say = vi.spyOn(store, 'fail').mockImplementation(() => () => {})
   const send = vi.spyOn(api, 'reorderFavourites').mockRejectedValue(interrupted)
   const read = vi.spyOn(api, 'state').mockResolvedValue(snapshot(order))
   return { send, read, say }

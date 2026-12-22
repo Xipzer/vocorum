@@ -135,7 +135,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
           const cache = await caches.open(SHARE_CACHE)
           const info = await metadata(cache)
           if (current() && info?.id === shared.id && info.owner === shared.owner && info.attempt?.nonce === refused.nonce) await cache.put('/share/meta', Response.json({ ...info, attempt: refused }))
-        }).catch(() => store.notice('Keep this share open. Could not save the changed status.'))
+        }).catch(() => store.fail('Keep this share open. Could not save the changed status.'))
       }
       setError(e instanceof Error ? e.message : String(e))
       setBusy(false)

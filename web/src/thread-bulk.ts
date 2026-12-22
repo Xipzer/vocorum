@@ -24,7 +24,7 @@ registerBulk('threads', [
     icon: 'star',
     when: (ids) => ids.some((id) => !store.data.favourites.includes(id)),
     // One at a time: each adds to the list the last one saved.
-    run: (ids) => void ids.filter((id) => !store.data.favourites.includes(id)).reduce((p, id) => p.then(() => store.toggleFavourite(id)), Promise.resolve()).catch(store.say),
+    run: (ids) => void ids.filter((id) => !store.data.favourites.includes(id)).reduce((p, id) => p.then(() => store.toggleFavourite(id)), Promise.resolve()).catch(store.failed),
   },
   {
     id: 'archive',
@@ -33,7 +33,7 @@ registerBulk('threads', [
     when: (ids) => ids.every(manages) && ids.some((id) => !thread(id)?.thread_metadata?.archived),
     run: (ids) => {
       // Each waits for the hub as the row's own Archive does (hub-away.ts).
-      void Promise.all(ids.map((id) => whenHubAnswers(() => api.patchThread(id, { archived: true }), 'The thread was not archived.'))).then(() => store.notice(`${ids.length} ${ids.length === 1 ? 'thread' : 'threads'} archived`), store.say)
+      void Promise.all(ids.map((id) => whenHubAnswers(() => api.patchThread(id, { archived: true }), 'The thread was not archived.'))).then(() => store.notice(`${ids.length} ${ids.length === 1 ? 'thread' : 'threads'} archived`), store.failed)
       selection.clear()
     },
   },

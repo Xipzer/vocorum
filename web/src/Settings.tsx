@@ -2200,13 +2200,13 @@ function channelWriter(channel: Channel, guild: string, key: string, order?: Ord
         snapshot()
         event()
         for (const scope of scopes) if (channelOrders.get(scope) === entry) channelOrders.delete(scope)
-        if (untold && viewer() && current()) store.notice(ACCESS_CHANGED)
+        if (untold && viewer() && current()) store.fail(ACCESS_CHANGED)
         if (origin === 'choice' && refused && error && entry.handedOff) parkedChoices.set(key, error)
         if (!current()) return
         channelChoices.delete(key)
         if (!retired) {
           const heard = tellChoice(key, error)
-          if (origin === 'sidebar' && error) store.notice(error)
+          if (origin === 'sidebar' && error) store.fail(error)
           else if (origin === 'choice' && refused && error && !heard) parkedChoices.set(key, error)
         }
       }),

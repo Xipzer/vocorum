@@ -17,7 +17,7 @@ import { accessName } from './model-order.ts'
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1))
 
 const said = (text: string) => store.notice(text)
-const failed = (e: unknown) => store.notice(`Model not changed: ${e instanceof Error ? e.message : String(e)}`)
+const failed = (e: unknown) => store.fail(`Model not changed: ${e instanceof Error ? e.message : String(e)}`)
 
 // A new model keeps the thread's level when it has one of that name.
 async function pickModel(threadId: string, choice: ModelChoice, effort: string | undefined, valid: () => boolean) {

@@ -158,7 +158,7 @@ const kindOf = (c: Channel) => (c.type === -1 ? 'Server' : c.type === 4 ? 'Categ
 const MUTES: Array<[string, number]> = [...Object.entries(MUTE_FOR).map(([d, ms]): [string, number] => [`For ${d}`, ms]), ['Until I turn it back on', FOREVER]]
 
 type Setter = (body: { level?: NotifyLevel | null; muted_until?: number | null }) => void
-const setter = (id: string, onDone: (text: string) => void): Setter => (body) => void store.setNotification(id, body).catch((e: Error) => onDone(e.message))
+const setter = (id: string): Setter => (body) => void store.setNotification(id, body).catch((e) => store.fail(e, { chat: id }))
 const durations = (set: Setter): SheetAction[] => MUTES.map(([label, ms]) => ({ label, run: () => set({ muted_until: Date.now() + ms }) }))
 
 // Discord's Mute item: a submenu of how long, or Unmute while it is muted.
@@ -171,7 +171,7 @@ function muteAction(place: Channel, muted: number | null, at: SheetAt, open: (sp
 
 // The rail targets the clicked server, which need not be the current one.
 export function serverMuteAction(state: HubState, id: string, at: SheetAt, open: (spec: SheetSpec) => void): SheetAction {
-  return muteAction({ id, type: -1 } as Channel, state.notifications?.settings[id]?.muted_until ?? null, at, open, setter(id, text => store.notice(text)))
+  return muteAction({ id, type: -1 } as Channel, state.notifications?.settings[id]?.muted_until ?? null, at, open, setter(id))
 }
 
 // The levels a place can take. A channel or category can also follow what is above it, as on
@@ -186,19 +186,22 @@ function levelActions(state: HubState, place: Channel, set: Setter, withDefault:
   ]
 }
 
+// Blocked by the browser, or not possible on this device, it answers with why.
+const switchPush = (on: boolean) => (on ? enablePush() : disablePush()).then((text) => { if (Boolean(store.data.state?.notifications?.push_subscribed) === on) store.notice(text); else store.fail(text) }, store.failed)
+
 // Banner holds and menu actions open settings. Only a touch header bell leads with durations.
-export function bellSheet(state: HubState, channel: Channel, at: SheetAt, onDone: (text: string) => void, open: (spec: SheetSpec) => void, entry: 'settings' | 'header' = 'settings'): SheetSpec {
+export function bellSheet(state: HubState, channel: Channel, at: SheetAt, open: (spec: SheetSpec) => void, entry: 'settings' | 'header' = 'settings'): SheetSpec {
   const now = effective(state, channel)
-  const set = setter(channel.id, onDone)
+  const set = setter(channel.id)
   const subscribed = state.notifications?.push_subscribed
   const mentions: SheetAction[] = channel.type !== -1 ? [{ label: 'Mentions in this chat', icon: 'at', run: () => sessionActions.mentions?.(channel.id) }] : []
   const levels = levelActions(state, channel, set, true)
   const device: SheetAction[] = subscribed
     ? [
-        { label: 'Send a test notification', icon: 'bolt', run: () => void api.pushTest().then((r) => onDone(r.sent ? 'Test sent to this device.' : 'The test could not be delivered.'), (e: Error) => onDone(e.message)) },
-        { label: 'Turn off notifications on this device', icon: 'silent', red: true, run: () => void disablePush().then(onDone, (e: Error) => onDone(e.message)) },
+        { label: 'Send a test notification', icon: 'bolt', run: () => void api.pushTest().then((r) => { if (r.sent) store.notice('Test sent to this device.'); else store.fail('The test could not be delivered.') }, store.failed) },
+        { label: 'Turn off notifications on this device', icon: 'silent', red: true, run: () => void switchPush(false) },
       ]
-    : [{ label: 'Turn on notifications on this device', icon: 'bell', run: () => void enablePush().then(onDone, (e: Error) => onDone(e.message)) }]
+    : [{ label: 'Turn on notifications on this device', icon: 'bell', run: () => void switchPush(true) }]
   // Unmute only clears this place. A parent mute must not turn the local
   // action into an Unmute that does nothing, even when both places are muted.
   const until = state.notifications?.settings[channel.id]?.muted_until ?? null
@@ -227,8 +230,8 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, onDone
 
 // Discord's two notification items in a place's own menu: Mute (a submenu of how long) and
 // Notification settings (a submenu of levels).
-export function alertActions(state: HubState, place: Channel, at: SheetAt, open: (spec: SheetSpec) => void, onDone: (text: string) => void): SheetAction[] {
-  const set = setter(place.id, onDone)
+export function alertActions(state: HubState, place: Channel, at: SheetAt, open: (spec: SheetSpec) => void): SheetAction[] {
+  const set = setter(place.id)
   const levels = (): SheetSpec => ({ at, plain: true, title: 'Notification Settings', groups: [levelActions(state, place, set, !THREAD_TYPES.has(place.type))] })
   return [
     muteAction(place, state.notifications?.settings[place.id]?.muted_until ?? null, at, open, set),
@@ -238,11 +241,11 @@ export function alertActions(state: HubState, place: Channel, at: SheetAt, open:
 
 // A thread's menu items as Discord's: Mute Thread and Notification Settings, then Leave
 // Thread, or Join Thread for one the person left.
-export function threadActions(state: HubState, thread: Channel, at: SheetAt, open: (spec: SheetSpec) => void, onDone: (text: string) => void): SheetAction[][] {
+export function threadActions(state: HubState, thread: Channel, at: SheetAt, open: (spec: SheetSpec) => void): SheetAction[][] {
   const left = Boolean(state.left_threads?.includes(thread.id))
-  const member = (on: boolean) => void store.setThreadMember(thread.id, on).catch((e: Error) => onDone(e.message))
+  const member = (on: boolean) => void store.setThreadMember(thread.id, on).catch((e) => store.fail(e, { chat: thread.id }))
   return [
-    alertActions(state, thread, at, open, onDone),
+    alertActions(state, thread, at, open),
     !left ? [{ label: W.leaveThread, icon: 'leave', red: true, run: () => member(false) }] : thread.thread_metadata?.archived ? [] : [{ label: W.joinThread, icon: 'join', run: () => member(true) }],
   ]
 }

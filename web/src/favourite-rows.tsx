@@ -22,7 +22,7 @@ export function pinItem(place: Pick<Channel, 'type'>, on: boolean): Pick<SheetAc
 export function favouriteActions(place: Channel, pin?: Pin): SheetAction[] {
   const viewer = store.viewerGuard(), access = store.data.accessVersion, id = place.id
   return [{ ...pinItem(place, Boolean(pin)), run: () => {
-    if (viewer() && access === store.data.accessVersion && store.data.favourites.includes(id) === Boolean(pin)) void store.toggleFavourite(id).catch(store.say)
+    if (viewer() && access === store.data.accessVersion && store.data.favourites.includes(id) === Boolean(pin)) void store.toggleFavourite(id).catch(store.failed)
   } }, ...(pin?.moves ?? [])]
 }
 

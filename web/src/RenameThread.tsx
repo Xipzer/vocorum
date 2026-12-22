@@ -57,7 +57,7 @@ export async function saveName(id: string, title: string, name: string, save: ()
     const why = (err instanceof ApiError && err.status > 0 ? err.message.trim() : reasonFor(err.message)) ?? ''
     const header = headers.get(id)
     if (header) header(name, `Thread not renamed. ${why}`.trim())
-    else store.notice(`“${title}” not renamed. ${why}`.trim(), { label: 'Open', run: () => sessionActions.openThread?.(id) })
+    else store.fail(`“${title}” not renamed. ${why}`.trim(), { action: { label: 'Open', run: () => sessionActions.openThread?.(id) } })
     return false
   } finally {
     if (saving.get(key) === mine) saving.delete(key)
