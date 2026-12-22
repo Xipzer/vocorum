@@ -18,7 +18,7 @@ const SEEN_MS = HOUR / 2
 const CHECK_MS = 60_000
 
 const why = (name: string, stopped: Stopped | undefined) =>
-  !stopped ? 'What sends it has not been heard from since, so it is probably not running.'
+  !stopped ? 'Nothing says why: what sends it is not running, or still busy with one copy.'
   : stopped.why === 'limit' ? `It has reached its limit of ${Math.round(stopped.bytes / 1e8) / 10} GB and does not go on by itself.`
   : { off: '', away: `${name} does not answer: it is off, asleep or out of reach.`, disk: `The disk of ${name} is full. It goes on by itself once there is room.`, failed: 'Every try since then has failed on this computer.' }[stopped.why]
 

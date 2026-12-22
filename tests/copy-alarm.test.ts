@@ -65,7 +65,7 @@ test('the sender is dead: once at six hours, once more each day, once when it is
   await pass(6 * HOUR - MINUTE)
   expect(await said()).toEqual([])
   await pass(23 * HOUR)
-  expect(await said()).toEqual([`The copy of this hub on attic is 6 hours old. The last whole one is from ${at(last)}. What sends it has not been heard from since, so it is probably not running.`])
+  expect(await said()).toEqual([`The copy of this hub on attic is 6 hours old. The last whole one is from ${at(last)}. Nothing says why: what sends it is not running, or still busy with one copy.`])
   await pass(48 * HOUR)
   expect((await said()).map((m) => /is (\d+ \w+) old/.exec(m)![1])).toEqual(['6 hours', '30 hours', '2 days'])
   await pass(2 * HOUR, true)
