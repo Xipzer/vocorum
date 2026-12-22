@@ -371,7 +371,7 @@ test('warming a machine with a complete report skips its old journals, including
   const reads = vi.spyOn(t.hub.sessions.journal, 'startedAt')
   try {
     for (const thread of [active, idle]) await t.hub.sessions.recompute(thread.id, { quiet: true })
-    const rows = await t.hub.sessions.forView(new Set([active.id, idle.id]))
+    const rows = await t.hub.sessions.forView(new Set([active.id, idle.id]), new Set([active.id, idle.id]))
     expect(rows.find(s => s.id === active.id)).toMatchObject({ state: 'busy', runStartedAt: startedAt })
     expect(rows.find(s => s.id === idle.id)).toMatchObject({ activity: { working: false }, runStartedAt: null })
     expect(reads).not.toHaveBeenCalledWith(active.id)

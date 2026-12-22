@@ -50,6 +50,10 @@ export type SessionSummary = {
   // The model its agent runs on, from its bot's own lines (thread-model.ts).
   model?: ThreadModel
 }
+// For someone who sees the thread but may not read its messages: the state, without the agent's words.
+export function withoutWords({ ask: _ask, lastStep: _lastStep, error: _error, sleep, ...state }: SessionSummary): SessionSummary {
+  return { ...state, ...(sleep && { sleep: { until: sleep.until, reason: '' } }) }
+}
 // features: what its Kimaki can do for the app ("projects": machine-projects.ts).
 export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; registration_id?: string }
 
@@ -527,12 +531,13 @@ export class Sessions {
 
   // A fresh connection can have missed the end of a run. Read the current bound
   // record before handing it a clock; a cached UI state is not a start event.
-  async forView(visible: Set<string>) {
+  async forView(visible: Set<string>, readable: Set<string>) {
     const sessions: SessionSummary[] = []
     for (const s of this.summaries.values()) {
       if (!visible.has(s.id)) continue
       const readClock = (s.state === 'busy' || s.runStartedAt != null) && this.usesJournal(s.machine, s.id)
-      sessions.push(this.project(readClock ? { ...s, runStartedAt: await this.journal.startedAt(s.id) } : s))
+      const session = this.project(readClock ? { ...s, runStartedAt: await this.journal.startedAt(s.id) } : s)
+      sessions.push(readable.has(s.id) ? session : withoutWords(session))
     }
     return sessions
   }

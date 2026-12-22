@@ -271,11 +271,13 @@ export class Links {
     this.changed()
   }
 
-  async of(threadId: string): Promise<Link[]> {
+  // A link is what messages say, so only those in threads that may be read (`readable`) make one.
+  async of(threadId: string, readable: Set<string>): Promise<Link[]> {
     await this.ready
     const out = new Map<string, { to: Row[]; from: Row[] }>()
     for (const rows of this.byMessage.values())
       for (const r of rows) {
+        if (!readable.has(r.from)) continue
         if (r.from === threadId) (out.get(r.to) ?? out.set(r.to, { to: [], from: [] }).get(r.to)!).to.push(r)
         else if (r.to === threadId) (out.get(r.from) ?? out.set(r.from, { to: [], from: [] }).get(r.from)!).from.push(r)
       }

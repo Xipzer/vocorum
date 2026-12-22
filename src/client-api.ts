@@ -641,9 +641,9 @@ export class ClientApi {
       return send(200, { services: this.hub.sessions.services.list(), outcome })
     }
     if ((params = match('/client/channels/:id/links', pathname)) && method === 'GET') {
-      await this.channel(v, params['id']!)
-      const visible = await this.hub.access.listedChannels(v.userId)
-      return send(200, { links: (await this.hub.sessions.links.of(params['id']!)).filter((link) => visible.has(link.id) && visible.has(link.messageChannelId)) })
+      await this.channel(v, params['id']!, P.READ_MESSAGE_HISTORY)
+      const view = await this.hub.access.view(v.userId)
+      return send(200, { links: (await this.hub.sessions.links.of(params['id']!, readable(view))).filter((link) => view.listed.has(link.id)) })
     }
     const handled = await this.hub.settings.handle(req, res, pathname, v)
     if (handled === null) return
@@ -1006,8 +1006,8 @@ export class ClientApi {
 
   // Sessions in threads the viewer can see; machines only where they can see a category of it.
   async overview(v: Viewer) {
-    const visible = await this.hub.access.listedChannels(v.userId)
-    const sessions = await this.hub.sessions.forView(visible)
+    const view = await this.hub.access.view(v.userId)
+    const sessions = await this.hub.sessions.forView(new Set(view.listed.keys()), readable(view))
     // A machine can serve several audiences. Count the same rows the viewer receives.
     const machines = await this.hub.sessions.machines(sessions)
     const server_time_ms = Date.now()

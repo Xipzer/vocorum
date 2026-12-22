@@ -26,7 +26,7 @@ import { ClientApi } from './client-api.ts'
 import { reopenOnMessage } from './thread-touched.ts'
 import { ThreadCounts } from './thread-counts.ts'
 import { ClientEvents, type Audience } from './events.ts'
-import { RESUME, Sessions } from './sessions.ts'
+import { RESUME, Sessions, withoutWords, type SessionSummary } from './sessions.ts'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { promised, promisesKept } from './connect-machine.ts'
 import { generalOf } from './kimaki-general.ts'
@@ -360,11 +360,12 @@ export class Hub {
     this.sessions = new Sessions(this, (event, data) => {
       // Session state belongs to its thread; machine health and services to the hub's owner.
       const state = data as { id: string; removed?: boolean }
+      const sent = event === 'SESSION_STATE' && !state.removed ? { ...(data as SessionSummary), server_time_ms: Date.now() } : data
       const audience: Audience =
         event === 'SESSION_STATE'
           ? state.removed
             ? {}
-            : { channelId: state.id }
+            : { channelId: state.id, shape: async (userId) => ((await this.access.can(userId, state.id, P.READ_MESSAGE_HISTORY)) ? sent : withoutWords(sent as SessionSummary)) }
           : event === 'SESSION_LINKS'
             ? { shape: async (userId) => { const visible = await this.access.listedChannels(userId); return Object.fromEntries(Object.entries(data as Record<string, number>).filter(([id]) => visible.has(id))) } }
             : { hubOwner: true }
@@ -374,7 +375,7 @@ export class Hub {
         const { services, changed, removed, replicas } = data as { services: unknown[]; changed: unknown[]; removed: string[]; replicas?: unknown }
         this.events.send('SERVICES_CHANGED', { changed, removed, replicas }, { hubOwner: true, takes: 'services-delta' })
         this.events.send('SERVICES', { services, replicas }, { hubOwner: true, lacks: 'services-delta' })
-      } else this.events.send(event, event === 'SESSION_STATE' && !state.removed ? { ...state, server_time_ms: Date.now() } : data, audience)
+      } else this.events.send(event, sent, audience)
       if (event === 'SESSION_STATE') void this.threadNames.sessionChanged(state.id).catch((error) => console.error('[thread-names]', error))
       this.notifications.hubEvent(event, data)
     })
