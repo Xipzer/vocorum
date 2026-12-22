@@ -352,6 +352,10 @@ export class DockListener {
     })
   }
 
+  dockKey() {
+    return this.identity.dockKey
+  }
+
   fingerprint() {
     return this.identity.fingerprint
   }

@@ -276,6 +276,10 @@ impl Events {
     if kind == "HELLO" {
       crate::reports::flush_soon(app.clone());
     }
+    #[cfg(feature = "dock")]
+    if kind == "HELLO" || kind == "DOCK_MAIL" {
+      crate::dock::look(app);
+    }
     if kind == "NOTIFY" {
       let d = frame.get("d").cloned().unwrap_or(Value::Null);
       let id = d.get("alert_id").and_then(Value::as_str).filter(|id| !id.is_empty());

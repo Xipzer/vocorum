@@ -40,7 +40,7 @@ test('the hub names dock-v1 only to its owner, and only the owner reaches the ro
   expect((await laptop.json('/client/state')).features).toContain('dock-v1')
   expect((await sam.json('/client/state')).features).not.toContain('dock-v1')
   expect((await sam.fetch('/client/docks')).status).toBe(403)
-  expect(await laptop.json('/client/docks')).toEqual({ docks: [{ id: 'd1', role: 'sequencer', state: 'open', fault: null }], invites: [] })
+  expect(await laptop.json('/client/docks')).toEqual({ docks: [{ id: 'd1', role: 'sequencer', state: 'open', fault: null }], invites: [], key: t.hub.dockListener!.dockKey() })
   expect(t.hub.dockListener!.port).toBeGreaterThan(0)
 })
 

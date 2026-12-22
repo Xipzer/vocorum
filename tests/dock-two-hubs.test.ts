@@ -17,7 +17,7 @@ import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 type TestHub = Awaited<ReturnType<typeof startTestHub>>
 
 const root = path.resolve(import.meta.dirname, '..')
-const PARTS = { hub: 'src/dock.ts', crate: 'crates/vocorum-dock/Cargo.toml', app: 'apps/desktop/src-tauri/src/dock.rs' } as const
+const PARTS = { hub: 'src/dock.ts', crate: 'crates/vocorum-dock/Cargo.toml', app: 'apps/desktop/src-tauri/src/dock.rs', screens: 'web/src/dock' } as const
 
 function step(name: string, needs: Array<keyof typeof PARTS>) {
   const present = needs.filter((part) => fs.existsSync(path.join(root, PARTS[part])))
@@ -26,6 +26,16 @@ function step(name: string, needs: Array<keyof typeof PARTS>) {
     throw new Error(`Not written yet, but ${present.map((part) => PARTS[part]).join(' and ')} exists: write this step before landing it`)
   })
 }
+
+// Shown by the app's own code, between two hubs (dock-app.test.ts) or alone (dock/tests.rs, dock/away.rs): here is only
+// that those tests are there.
+function appStep(name: string, tests: Array<[file: string, title: string]>) {
+  it(name, () => {
+    for (const [file, title] of tests) expect(fs.readFileSync(path.join(root, file), 'utf8')).toContain(title)
+  })
+}
+const APP = 'tests/dock-app.test.ts'
+const SHELL = 'apps/desktop/src-tauri/src/dock/tests.rs'
 
 function crateStep(name: string, tests: string[]) {
   it(name, () => {
@@ -525,7 +535,7 @@ describe.skipIf(!canBuild)('dock between two hubs', () => {
     expect((await c.call('messages', { dock: id })).messages.map((m: { text: string }) => m.text)).not.toContain('without the phone')
     expect((await hear(friendDevice, b, id, (e) => e.length > 1)).at(-1)).toMatchObject({ kind: 'message', text: 'without the phone' })
   }, 900_000)
-  step('the app shows who has not caught up, what is not delivered, and the lasting warning after a code that did not match', ['app'])
+  appStep('the app shows who has not caught up, what is not delivered, and the lasting warning after a code that did not match', [[APP, 'what is written while the hub is away goes out later, once'], [APP, 'codes that do not match stay as a warning']])
   crateStep('a device of the other person that has not caught up sends nothing until it has', ['attack_tests::a_device_that_knows_of_a_change_to_come_sends_nothing_before_it'])
   it('a removal hidden by the ordering hub shows "not delivered", and no repair brings the removed device back', async () => {
     const { own, id, a, b, c } = await threeDevices()
@@ -550,7 +560,7 @@ describe.skipIf(!canBuild)('dock between two hubs', () => {
     expect((await a.call('state', { dock: id })).members).not.toContain(c.id)
   }, 900_000)
   // The device's own check (Touch ID, Windows Hello) is the app's, before it calls the crate.
-  step('adding, removing or repairing without a fresh user check is refused by the device', ['app'])
+  appStep('adding, removing or repairing without a fresh user check is refused by the device', [[APP, 'nothing is added, removed or made anew without a press']])
   it('adding, removing or repairing without a fresh passkey is refused by its own hub', async () => {
     const id = await dock()
     for (const [action, epoch, repair] of [['add', 1, 0], ['remove', 1, 0], ['repair', 0, 1]] as const) {
@@ -654,9 +664,9 @@ describe.skipIf(!canBuild)('dock between two hubs', () => {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   }, 60_000)
-  step('a stopped safety-code run stays as failed; three failures kill the link', ['app'])
-  step('docked text with a link, picture address and emoji causes no request from either hub or the web view', ['app'])
-  step('a Workspace page or site cannot call any dock_* command', ['app'])
+  appStep('a stopped safety-code run stays as failed; three failures kill the link', [[APP, 'a stopped run counts, and three end the link']])
+  step('docked text with a link, picture address and emoji causes no request from either hub or the web view', ['screens'])
+  appStep('a Workspace page or site cannot call any dock_* command', [[SHELL, 'fn every_command_answers_the_apps_own_page_only']])
   it('a dock.db made or restored gets a new run id; a device seeing another run reads from the start', async () => {
     const id = await dock()
     const m = env(id)
@@ -702,8 +712,8 @@ describe.skipIf(!canBuild)('dock between two hubs', () => {
     expect(await until(async () => Number((await home.hub.dock!.db.execute({ sql: 'SELECT out_tries FROM docks WHERE id = ?', args: [id] })).rows[0]!['out_tries']) > 0)).toBe(true)
     expect((await home.hub.dock!.db.execute({ sql: 'SELECT COUNT(*) AS n FROM dock_outbox WHERE dock = ? AND nonce = ?', args: [id, kept.nonce] })).rows[0]!['n']).toBe(1)
   }, 120_000)
-  step('the store stays shut until unlocked, and shuts on idle and screen lock', ['app'])
-  step('a docked link opens nothing until the person confirms the sheet', ['app'])
+  appStep('the store stays shut until unlocked, and shuts on idle and screen lock', [[SHELL, 'fn the_store_stays_shut_until_unlocked_and_shuts_at_once'], ['apps/desktop/src-tauri/src/dock/away.rs', 'fn a_screen_that_locks_shuts_and_one_that_opens_does_not']])
+  step('a docked link opens nothing until the person confirms the sheet', ['screens'])
   it('undock from either side drops queued mail at once and refuses anything later', async () => {
     const id = await dock()
     await send(friendDevice, id, env(id))

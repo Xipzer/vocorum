@@ -1,9 +1,16 @@
 // Docked chats between two people, on this device (docs: dock-protocol). The page asks through the commands here and
 // gets plain text to show, never a key; the cryptography is the crate vocorum-dock's.
 
+#[cfg(target_os = "linux")]
+mod away;
+mod desk;
 mod keys;
+mod own;
 mod press;
 mod shelf;
+mod verify;
+#[cfg(test)]
+mod drive;
 #[cfg(test)]
 mod tests;
 
@@ -15,6 +22,7 @@ use tauri::{ipc::Channel, AppHandle, Manager, WebviewWindow};
 
 use crate::hub::Hub;
 use crate::{State, MAIN};
+use desk::Desk;
 use keys::{unlock, Unlocked};
 use shelf::Shelves;
 
@@ -25,6 +33,11 @@ pub struct Docks {
   /// The last unlock found a store that nothing opens: only then may he start anew.
   gone: std::sync::atomic::AtomicBool,
   page: Mutex<Option<Channel<Value>>>,
+  desk: Mutex<Option<Arc<Desk<Hub>>>>,
+  /// The hub said that something came.
+  mail: tokio::sync::Notify,
+  /// When he last did something in them.
+  last: Mutex<std::time::Instant>,
 }
 
 impl Docks {
@@ -32,7 +45,17 @@ impl Docks {
     let shelves = Arc::new(Shelves::new(dir));
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     crate::vault::tidy(dir, shelves.file());
-    Self { shelves, asking: Default::default(), gone: Default::default(), page: Default::default() }
+    Self { shelves, asking: Default::default(), gone: Default::default(), page: Default::default(), desk: Default::default(), mail: Default::default(), last: Mutex::new(std::time::Instant::now()) }
+  }
+
+  fn used(&self) {
+    *self.last.lock().unwrap_or_else(|e| e.into_inner()) = std::time::Instant::now();
+  }
+
+  // He chose that they shut by themselves after some minutes without him. Off unless he did.
+  async fn idle(&self) -> bool {
+    let Ok(Some(minutes)) = self.shelves.run(|s| desk::note::<u64>(&s.me, "idle")).await else { return false };
+    self.last.lock().unwrap_or_else(|e| e.into_inner()).elapsed().as_secs() >= minutes * 60
   }
 
   fn tell(&self, news: Value) {
@@ -57,6 +80,13 @@ impl press::Line for Hub {
     Ok((status, serde_json::from_slice(&bytes).unwrap_or(Value::Null)))
   }
 
+  async fn part(&self, method: &'static str, path: String, part: Vec<u8>) -> Result<(u16, Vec<u8>), String> {
+    let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
+    let response = self.send(method, &path, Default::default(), part).await.map_err(|e| e.message())?;
+    let status = response.status().as_u16();
+    Ok((status, response.bytes().await.map_err(|_| "The hub's answer did not arrive.".to_string())?.to_vec()))
+  }
+
   fn has_key(&self) -> bool {
     self.config.approval_tag.is_some()
   }
@@ -70,10 +100,75 @@ impl press::Line for Hub {
   }
 }
 
+/// From the start of the app: hears when this computer is left (Linux; the others in lock.rs).
+pub fn watch(app: &AppHandle) {
+  #[cfg(target_os = "linux")]
+  {
+    let app = app.clone();
+    away::watch(Arc::new(move || shut(&app)));
+  }
+  #[cfg(not(target_os = "linux"))]
+  let _ = app;
+}
+
+const QUIET: std::time::Duration = std::time::Duration::from_secs(60);
+
+// The desk for the hub this app is signed in to.
+fn desk(app: &AppHandle) -> Result<Arc<Desk<Hub>>, String> {
+  let hub = app.state::<State>().hub().ok_or("Not signed in")?;
+  let docks = app.state::<Docks>();
+  let mut desk = docks.desk.lock().unwrap_or_else(|e| e.into_inner());
+  if let Some(desk) = desk.as_ref().filter(|d| Arc::ptr_eq(&d.line, &hub)) {
+    return Ok(desk.clone());
+  }
+  let (name, app) = (hub.config.device_name.clone(), app.clone());
+  let made = Arc::new(Desk::new(docks.shelves.clone(), hub, name, Arc::new(move |news| app.state::<Docks>().tell(news))));
+  *desk = Some(made.clone());
+  Ok(made)
+}
+
+/// The hub's word that something came (`DOCK_MAIL`), or its line is there again.
+pub fn look(app: &AppHandle) {
+  if let Some(docks) = app.try_state::<Docks>() {
+    docks.mail.notify_one();
+  }
+}
+
+// While the chats are open: takes what comes and sends what waits. One loop per opening.
+fn attend(app: &AppHandle) {
+  let app = app.clone();
+  tauri::async_runtime::spawn(async move {
+    let docks = app.state::<Docks>();
+    let opened = docks.shelves.ticket();
+    docks.used();
+    while docks.shelves.is_open() && docks.shelves.ticket() == opened {
+      let mut wait = QUIET;
+      if docks.idle().await {
+        return shut(&app);
+      }
+      match desk(&app) {
+        Ok(desk) => {
+          desk.soon.store(false, std::sync::atomic::Ordering::SeqCst);
+          let trouble = desk.sync().await.err();
+          if desk.soon.load(std::sync::atomic::Ordering::SeqCst) {
+            wait = std::time::Duration::from_secs(1);
+          } else if trouble.is_some() {
+            wait = std::time::Duration::from_secs(10);
+          }
+          docks.tell(json!({ "kind": "line", "trouble": trouble }));
+        }
+        Err(_) => return,
+      }
+      let _ = tokio::time::timeout(wait, docks.mail.notified()).await;
+    }
+  });
+}
+
 /// Shuts the docked chats at once: the screen locked, the computer goes to sleep, the app ends or leaves its hub.
 pub fn shut(app: &AppHandle) {
   let Some(docks) = app.try_state::<Docks>() else { return };
   if docks.shelves.shut().is_some() {
+    docks.mail.notify_one();
     docks.tell(json!({ "kind": "shut" }));
   }
 }
@@ -100,23 +195,43 @@ pub async fn dock_state(window: WebviewWindow, docks: tauri::State<'_, Docks>) -
 
 /// One question to him, then `open`, `refused` or `gone`.
 #[tauri::command]
-pub async fn dock_unlock(window: WebviewWindow, state: tauri::State<'_, State>, docks: tauri::State<'_, Docks>) -> Result<Unlocked, String> {
+pub async fn dock_unlock(window: WebviewWindow, app: AppHandle, state: tauri::State<'_, State>, docks: tauri::State<'_, Docks>) -> Result<Unlocked, String> {
   own_page(&window)?;
   let _one = docks.asking.try_lock().map_err(|_| "This is being asked already.")?;
-  ask(&state, &docks).await
+  let was = docks.shelves.is_open();
+  let answer = ask(&state, &docks).await?;
+  if answer == Unlocked::Open && !was {
+    attend(&app);
+  }
+  Ok(answer)
 }
 
 /// After `gone` and his word: the store that nothing opens goes, and a new one is made. This device is then new to
 /// every dock.
 #[tauri::command]
-pub async fn dock_start_anew(window: WebviewWindow, state: tauri::State<'_, State>, docks: tauri::State<'_, Docks>) -> Result<Unlocked, String> {
+pub async fn dock_start_anew(window: WebviewWindow, app: AppHandle, state: tauri::State<'_, State>, docks: tauri::State<'_, Docks>) -> Result<Unlocked, String> {
   own_page(&window)?;
   let _one = docks.asking.try_lock().map_err(|_| "This is being asked already.")?;
   if !docks.gone.swap(false, std::sync::atomic::Ordering::SeqCst) {
     return Err("Your docked chats can still be opened.".into());
   }
   docks.shelves.remove()?;
-  ask(&state, &docks).await
+  let answer = ask(&state, &docks).await?;
+  if answer == Unlocked::Open {
+    attend(&app);
+  }
+  Ok(answer)
+}
+
+/// Everything else, by name (`Desk::act`).
+#[tauri::command]
+pub async fn dock_do(window: WebviewWindow, app: AppHandle, what: String, with: Option<Value>) -> Result<Value, String> {
+  own_page(&window)?;
+  // Reading along by itself is not him.
+  if !matches!(what.as_str(), "list" | "messages") {
+    app.state::<Docks>().used();
+  }
+  desk(&app)?.act(&what, &with.unwrap_or_default()).await
 }
 
 #[tauri::command]

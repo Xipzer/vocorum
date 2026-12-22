@@ -170,6 +170,42 @@ impl Identity {
         self.signer.public()
     }
 
+    /// What the app keeps beside the docks, sealed like all else in here: where it is in the mail, a change on its way.
+    pub fn note(&self, key: &str) -> Result<Option<Vec<u8>>, DockError> {
+        Ok(self.provider.meta(&format!("app:{key}"))?)
+    }
+
+    pub fn set_note(&self, key: &str, value: Option<&[u8]>) -> Result<(), DockError> {
+        let key = format!("app:{key}");
+        Ok(match value {
+            Some(value) => self.provider.set_meta(&key, value)?,
+            None => self.provider.delete_meta(&key)?,
+        })
+    }
+
+    /// What follows `prefix` in the keys of the notes there are.
+    pub fn notes(&self, prefix: &str) -> Result<Vec<String>, DockError> {
+        let prefix = format!("app:{prefix}");
+        let keys = self.provider.meta_keys()?;
+        Ok(keys.into_iter().filter_map(|k| k.strip_prefix(&prefix).map(str::to_owned)).collect())
+    }
+
+    /// The other device of a dock, proven by its safety code, kept until its group is there: the Welcome can come after
+    /// the app was shut.
+    pub fn keep_verified(&self, verified: &Verified) -> Result<(), DockError> {
+        let peer = serde_json::to_vec(&verified.peer).map_err(|_| DockError::Malformed)?;
+        Ok(self.provider.set_meta(&format!("verified:{}", verified.dock), &peer)?)
+    }
+
+    pub fn kept_verified(&self, dock: &str) -> Result<Option<Verified>, DockError> {
+        let Some(peer) = self.provider.meta(&format!("verified:{dock}"))? else { return Ok(None) };
+        Ok(Some(Verified { dock: dock.into(), peer: serde_json::from_slice(&peer).map_err(|_| DockError::Malformed)? }))
+    }
+
+    pub fn drop_verified(&self, dock: &str) -> Result<(), DockError> {
+        Ok(self.provider.delete_meta(&format!("verified:{dock}"))?)
+    }
+
     /// An ordinary, single-use key package, never a last-resort one (6.4).
     pub fn key_package(&self) -> Vec<u8> {
         let bundle = KeyPackage::builder().build(CIPHERSUITE, &self.provider, &self.signer, self.credential.clone()).expect("key package");
@@ -410,6 +446,8 @@ pub enum Event {
     Asked { from: DeviceId, numbers: Vec<u64> },
     /// Nothing for this device: a number that held nothing to show, or a question to another device.
     Nothing { from: DeviceId },
+    /// A message this device has already, sealed anew: its sender has no receipt for it. Nothing shown.
+    Again { from: DeviceId, id: String },
     /// The same message twice: dropped, nothing shown.
     Duplicate,
     /// From an epoch that is not here yet: keep it until its commit is (rule 5).
@@ -728,7 +766,10 @@ impl DockGroup {
         let epoch = self.epoch();
         let (commit, welcome, _) = self.group.add_members(&me.provider, &me.signer, &[kp]).map_err(mls)?;
         self.pending = Some(("add".into(), vec![id.clone()]));
-        self.outgoing(commit, Some(welcome), "add", vec![id], epoch)
+        let out = self.outgoing(commit, Some(welcome), "add", vec![id], epoch)?;
+        // The commit goes to nobody: what the hubs take for this step is the Welcome, by its own hash.
+        self.pending_hash = out.welcome.as_deref().map(hash_b64url);
+        Ok(out)
     }
 
     /// Add devices of my own person (3.3). The hub must sign the statement after the passkey before others accept it.
@@ -801,7 +842,8 @@ impl DockGroup {
 
     /// The ordering hub took my commit by its hash: merge it, and apply it to what this device trusts.
     fn merge_pending_inner(&mut self, me: &Identity, trust: &mut Trust) -> Result<(), DockError> {
-        let epoch = self.epoch() as i64;
+        let first = self.epoch() == 0 && self.repair == 0 && !is_own(&self.dock);
+        let epoch = if first { -1 } else { self.epoch() as i64 };
         self.group.merge_pending_commit(&me.provider).map_err(mls)?;
         if let Some(hash) = self.pending_hash.take() {
             self.record(epoch, hash);
@@ -992,6 +1034,7 @@ impl DockGroup {
         }
         let is_repair = matches!(how, JoinAs::Repair { .. });
         let was_added = matches!(how, JoinAs::Added);
+        let first = matches!(how, JoinAs::First { .. });
         let late = matches!(how, JoinAs::Added | JoinAs::OwnFirst { .. });
         let group = staged.into_group(&me.provider).map_err(mls)?;
         for (person, key) in &pin_now {
@@ -1017,7 +1060,7 @@ impl DockGroup {
         if let Some(previous) = replaced {
             joined.carry_told(previous);
         }
-        if is_repair {
+        if is_repair || first {
             joined.record(-1, hash_b64url(welcome_bytes));
         }
         if was_added {
@@ -1534,6 +1577,21 @@ impl DockGroup {
         })
     }
 
+    /// A message that waits for its receipt, sealed anew: after a repair nobody can open it as it was. It keeps its id,
+    /// so who has it already shows it once.
+    pub fn resend(&mut self, me: &Identity, id: &str) -> Result<Vec<u8>, DockError> {
+        me.provider.atomic(|| {
+            self.may_send(me)?;
+            self.may_write()?;
+            let text = me.provider.waiting_text(&self.dock, id, me.id())?.ok_or(DockError::Refused("nothing waits under this id"))?;
+            me.provider.bump_turn()?;
+            let body = self.send_inner(me, id, &text)?;
+            me.provider.requeue(&self.dock, id, self.sent, self.repair, self.epoch(), &body)?;
+            self.save(me)?;
+            Ok(body)
+        })
+    }
+
     /// A receipt for messages this device has taken, sealed like a message.
     pub fn send_receipt(&mut self, me: &Identity, ids: &[String]) -> Result<Vec<u8>, DockError> {
         if ids.is_empty() || self.pending.is_some() {
@@ -1562,7 +1620,7 @@ impl DockGroup {
                 let person = trust.pins.get(from).map(|p| p.person.clone()).unwrap_or_default();
                 let message = StoredMessage { id: id.clone(), sender: from.clone(), person, n: *n, text: text.clone(), at: now_ms(), repair: self.repair, epoch: sealed_epoch(body)?, copied_from: None };
                 if !copy::save_new(me, &self.dock, &message)? {
-                    event = Event::Duplicate;
+                    event = Event::Again { from: from.clone(), id: id.clone() };
                 }
             }
             if matches!(event, Event::Commit { .. }) {

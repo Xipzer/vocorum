@@ -11,6 +11,8 @@ use serde_json::{json, Map, Value};
 pub trait Line: Send + Sync {
   /// The status and the answer. An error only when no answer came.
   fn call(&self, method: &'static str, path: String, body: Value) -> impl Future<Output = Result<(u16, Value), String>> + Send;
+  /// Bytes as they are, both ways: a sealed part of a history copy.
+  fn part(&self, method: &'static str, path: String, part: Vec<u8>) -> impl Future<Output = Result<(u16, Vec<u8>), String>> + Send;
   fn has_key(&self) -> bool;
   /// The fields of an approval over this challenge and purpose, after the system asked him; None when he said no.
   fn sign(&self, challenge: &str, purpose: &str, reason: &str) -> impl Future<Output = Option<Map<String, Value>>> + Send;

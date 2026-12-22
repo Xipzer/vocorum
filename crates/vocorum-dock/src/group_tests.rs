@@ -625,7 +625,7 @@ fn a_message_sent_again_with_the_same_id_shows_once_and_the_outbox_keeps_order()
     // Sealed again after a repair, the same id reaches a device that has it already: shown once.
     let me = &a1.me;
     let resealed = a1.group.as_mut().unwrap().send_inner(me, "same-id", "hello").unwrap();
-    assert_eq!(b1.receive(&resealed, None), Event::Duplicate);
+    assert_eq!(b1.receive(&resealed, None), Event::Again { from: a1.me.id().into(), id: "same-id".into() });
 }
 
 #[test]
@@ -650,6 +650,10 @@ fn only_a_receipt_from_the_other_person_empties_the_outbox() {
 #[test]
 fn every_device_keeps_the_same_list_of_taken_changes() {
     let (alice, _, mut a1, mut a2, mut b1) = three();
+    // The first Welcome begins it on both sides, as the hubs count it.
+    let begun = b1.g().history()[0].clone();
+    assert_eq!((begun.repair, begun.epoch), (0, -1));
+    assert_eq!(a1.g().history()[0], begun);
     let me = &a1.me;
     let out = a1.group.as_mut().unwrap().refresh(me).unwrap();
     assert_eq!(a1.g().pending_hash(), Some(out.commit_hash.as_str()));

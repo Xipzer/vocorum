@@ -16,7 +16,7 @@ tauri-build = { version = "2.7", features = [] }
 
 [features]
 # Docked chats between two people (dock.rs, vault.rs): off until its trial.
-dock = ["dep:vocorum-dock", "dep:zeroize"]
+dock = ["dep:vocorum-dock", "dep:zeroize", "dep:zbus"]
 
 [dependencies]
 tauri = { version = "2.12", features = ["tray-icon", "image-png"] }
@@ -54,6 +54,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 webkit2gtk = { version = "2", features = ["v2_40"] }
 open = "5"
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
+# The one the keyring above brings along: hears the screen lock and the computer go to sleep (dock/away.rs).
+zbus = { version = "=5.19.0", default-features = false, features = ["async-io", "blocking-api"], optional = true }
 
 [profile.release]
 codegen-units = 1

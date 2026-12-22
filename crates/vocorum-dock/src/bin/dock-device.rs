@@ -76,6 +76,7 @@ fn event(e: Event) -> Value {
         Event::Told { from, missing_before } => json!({"kind": "told", "from": from, "missingBefore": missing_before}),
         Event::Asked { from, numbers } => json!({"kind": "asked", "from": from, "numbers": numbers}),
         Event::Nothing { from } => json!({"kind": "nothing", "from": from}),
+        Event::Again { from, id } => json!({"kind": "again", "from": from, "id": id}),
         Event::Duplicate => json!({"kind": "duplicate"}),
         Event::Ahead => json!({"kind": "ahead"}),
         Event::TooOld => json!({"kind": "too old"}),

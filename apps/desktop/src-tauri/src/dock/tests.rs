@@ -44,6 +44,9 @@ struct Hub {
 }
 
 impl Line for Hub {
+  async fn part(&self, _: &'static str, _: String, _: Vec<u8>) -> Result<(u16, Vec<u8>), String> {
+    unreachable!()
+  }
   async fn call(&self, method: &'static str, path: String, body: Value) -> Result<(u16, Value), String> {
     self.calls.lock().unwrap().push(format!("{method} {path}"));
     let what = || body["for"].as_str().unwrap_or_default().to_string();
@@ -185,4 +188,16 @@ async fn a_no_makes_no_key_and_nothing_but_docks_is_signed() {
   assert!(!keys.has().await.unwrap() && !dir.shelves().file().exists());
   let hub = Hub { approves: true, purpose: Some("secret:reveal:x"), ..Default::default() };
   assert!(matches!(press(&hub, json!({ "for": "own" }), "", QUIET).await, Err(No::Failed(_))));
+}
+
+// A Workspace page or a site in a window of its own must get nothing: each command asks first who calls.
+#[test]
+fn every_command_answers_the_apps_own_page_only() {
+  let source = include_str!("../dock.rs");
+  let commands: Vec<&str> = source.split("#[tauri::command]").skip(1).collect();
+  assert!(commands.len() >= 6);
+  for command in commands {
+    let body = command.split_once(" {\n").expect("a body").1;
+    assert!(body.starts_with("  own_page(&window)?;\n"), "{}", &command[..80]);
+  }
 }

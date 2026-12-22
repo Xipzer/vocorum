@@ -570,6 +570,8 @@ async fn forget_hub(app: AppHandle, state: tauri::State<'_, State>) -> Result<()
 /// hub go, and the app is unpaired; the first screen pairs it again with a code. A device that has
 /// logged out has nothing left that could sign it back in.
 pub(crate) async fn leave(app: &AppHandle, state: &State) -> Result<(), String> {
+  #[cfg(feature = "dock")]
+  dock::shut(app);
   if let Some(hub) = state.hub() {
     let_go(app, state, &hub).await;
   }
@@ -1167,6 +1169,8 @@ pub fn run() {
       dock::dock_start_anew,
       #[cfg(feature = "dock")]
       dock::dock_shut,
+      #[cfg(feature = "dock")]
+      dock::dock_do,
       lock::lock_state,
       lock::lock_set,
       lock::lock_look,
@@ -1233,6 +1237,8 @@ pub fn run() {
       app.manage(lock::Lock::new(&dir, state.resume.lock().is_ok_and(|r| r.as_ref().is_some_and(|r| !r.shut))));
       #[cfg(feature = "dock")]
       app.manage(dock::Docks::new(&dir));
+      #[cfg(feature = "dock")]
+      dock::watch(app.handle());
       app.manage(state);
       let handle = app.handle().clone();
       #[cfg(any(target_os = "macos", windows))]

@@ -1,12 +1,14 @@
 // The docked chats while they are open: one thread of its own holds the store, the keys in it and all that was
 // read from it (none of them may change threads), and does one job after another. Shut: the thread drops them.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::Instant;
 
-use vocorum_dock::group::{Identity, Trust};
+use vocorum_dock::group::{Identity, Taken, Trust};
 use vocorum_dock::store::{DockProvider, StoreError};
 use zeroize::Zeroizing;
 
@@ -16,6 +18,18 @@ pub type Key = Zeroizing<[u8; 32]>;
 pub struct Shelf {
   pub me: Identity,
   pub trust: Trust,
+  /// Safety codes being compared, by dock.
+  pub runs: HashMap<String, super::verify::Run>,
+  /// The one with another device of mine, over the line of its own.
+  pub own_run: Option<super::own::OwnRun>,
+  /// Mail that could not be taken yet, and how often it was tried: (dock, number).
+  pub tries: HashMap<(String, u64), u32>,
+  /// Runs of my own devices this one has begun to answer: each once.
+  pub over: std::collections::HashSet<String>,
+  /// The last change the hub was told of, since the chats were opened.
+  pub told: HashMap<String, Taken>,
+  /// When a device was last asked for what did not come: (dock, device).
+  pub asked: HashMap<(String, String), Instant>,
 }
 
 impl Shelf {
@@ -27,7 +41,7 @@ impl Shelf {
     let failed = |e: vocorum_dock::group::DockError| OpenError::Failed(e.to_string());
     let me = Identity::open(store).map_err(failed)?;
     let trust = Trust::load(&me).map_err(failed)?;
-    Ok(Self { me, trust })
+    Ok(Self { me, trust, runs: HashMap::new(), own_run: None, tries: HashMap::new(), over: Default::default(), told: HashMap::new(), asked: HashMap::new() })
   }
 }
 

@@ -194,6 +194,12 @@ impl DockProvider {
         Ok(self.db.query_row("SELECT value FROM dock_meta WHERE key = ?1", [key], |r| r.get(0)).optional()?)
     }
 
+    pub(crate) fn meta_keys(&self) -> Result<Vec<String>, StoreError> {
+        let mut stmt = self.db.prepare("SELECT key FROM dock_meta ORDER BY key")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub(crate) fn delete_meta(&self, key: &str) -> Result<(), StoreError> {
         self.db.execute("DELETE FROM dock_meta WHERE key = ?1", [key])?;
         Ok(())
@@ -298,6 +304,17 @@ impl DockProvider {
 
     pub(crate) fn queue(&self, dock: &str, id: &str, repair: u64, epoch: u64, body: &[u8]) -> Result<(), StoreError> {
         self.db.execute("INSERT INTO dock_outbox (dock, id, repair, epoch, body) VALUES (?1, ?2, ?3, ?4, ?5)", params![dock, id, repair as i64, epoch as i64, body])?;
+        Ok(())
+    }
+
+    /// The text of a message of this device that is still in the outbox.
+    pub(crate) fn waiting_text(&self, dock: &str, id: &str, sender: &str) -> Result<Option<String>, StoreError> {
+        Ok(self.db.query_row("SELECT m.text FROM dock_messages m JOIN dock_outbox o ON o.dock = m.dock AND o.id = m.id WHERE m.dock = ?1 AND m.id = ?2 AND m.sender = ?3", [dock, id, sender], |r| r.get(0)).optional()?)
+    }
+
+    pub(crate) fn requeue(&self, dock: &str, id: &str, n: u64, repair: u64, epoch: u64, body: &[u8]) -> Result<(), StoreError> {
+        self.db.execute("UPDATE dock_outbox SET repair = ?3, epoch = ?4, body = ?5 WHERE dock = ?1 AND id = ?2", params![dock, id, repair as i64, epoch as i64, body])?;
+        self.db.execute("UPDATE dock_messages SET n = ?3, repair = ?4, epoch = ?5 WHERE dock = ?1 AND id = ?2", params![dock, id, n as i64, repair as i64, epoch as i64])?;
         Ok(())
     }
 

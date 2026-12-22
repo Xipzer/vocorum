@@ -678,6 +678,15 @@ export class Hub {
   private async openDock() {
     try {
       this.dock = await DockStore.open(path.join(this.options.paths.root, 'dock.db'))
+      // A moment later, for the write to be there and for one frame to stand for many.
+      let told: NodeJS.Timeout | null = null
+      this.dock.onNews = () => {
+        told ??= setTimeout(() => {
+          told = null
+          this.events.send('DOCK_MAIL', {}, { hubOwner: true })
+        }, 50)
+        told.unref()
+      }
       await this.sweepDock()
     } catch (error) {
       this.dock?.close()

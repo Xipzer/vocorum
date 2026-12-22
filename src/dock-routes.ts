@@ -170,7 +170,8 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
   }
   try {
     if (method === 'GET' && pathname === '/client/docks') {
-      send(200, { docks: await dock.list(), invites: await dock.invites() })
+      // `key`: this hub's dock key, which names its person to the devices (the crate's Trust).
+      send(200, { docks: await dock.list(), invites: await dock.invites(), key: listener?.dockKey() ?? null })
       return true
     }
     if (method === 'POST' && pathname === '/client/docks/passkey') {
@@ -306,6 +307,7 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       if (!run.steps.some((s) => s.from === device && s.body === body.body)) {
         if (run.steps.length >= RUN_STEPS) throw new HttpError(429, 'Too many steps: start again')
         run.steps.push({ from: device, to: body.to, body: body.body })
+        dock.onNews()
       }
       send(200, { ok: true })
       return true

@@ -177,6 +177,8 @@ export function bodyHash(body: Buffer) {
 export class DockStore {
   readonly db: SqliteDb
   private runId = ''
+  // Something is here for one of this hub's devices: they are told to look, and no more than that (hub.ts).
+  onNews = () => {}
 
   private constructor(file: string, private readonly now: () => number, private readonly limits: DockLimits) {
     this.db = openSqlite(file)
@@ -558,6 +560,7 @@ export class DockStore {
     const control = CONTROL.has(envelope.kind)
     let fresh = targets.filter((t) => !run({ sql: 'SELECT 1 FROM dock_mail WHERE dock = ? AND device = ? AND nonce = ?', args: [dock, String(t['device']), envelope.nonce] }).rows[0])
     if (fresh.length === 0) return 0
+    this.onNews()
     const at = this.now()
     const waiting = new Map(run({ sql: 'SELECT device, COUNT(*) AS n, SUM(size) AS bytes, MIN(received) AS oldest FROM dock_mail INDEXED BY dock_mail_waiting WHERE dock = ? AND control = ? AND acked IS NULL GROUP BY device', args: [dock, control ? 1 : 0] }).rows
       .map((r) => [String(r['device']), { n: Number(r['n']), bytes: Number(r['bytes']), away: Number(r['oldest']) < at - this.limits.awayMs }]))
@@ -1007,6 +1010,7 @@ export class DockStore {
   // Undock: nothing more is taken or passed on, queued mail and epochs go at once, also from the WAL file. The row
   // stays, without the peer.
   async undock(dock: string) {
+    this.onNews()
     await this.db.batch([
       { sql: "UPDATE docks SET state = 'undocked', undocked = ?, peer_address = NULL, peer_dock_key = NULL, peer_ca = NULL WHERE id = ? AND state != 'undocked'", args: [this.now(), dock] },
       { sql: 'DELETE FROM dock_mail WHERE dock = ?', args: [dock] },
