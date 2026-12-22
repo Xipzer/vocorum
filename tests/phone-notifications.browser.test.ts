@@ -151,6 +151,25 @@ test.skipIf(!behaviour)('a phone: a question that names him is one row, whole, a
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a phone: a question that names him and has its buttons in the next message is one row, with its words', async () => {
+  const starter = await f.hub.twin.simulateUserMessage({ channelId: f.demo.kimaki.id, userId: f.owner, content: 'Start the hedge' })
+  const thread = await f.demo.kimaki.threads.create({ name: 'Trim the hedge', startMessage: starter.id })
+  await thread.send({ content: `<@${f.owner}> the hedge can be cut now or in March. Which one?` })
+  await thread.send({ content: '', components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('a').setLabel('Now').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId('b').setLabel('In March').setStyle(ButtonStyle.Success))] })
+  await f.hub.events.flush()
+  const { p, page } = await open(390)
+  try {
+    const rows = page.locator('.notif', { hasText: 'Trim the hedge' })
+    const verbs = () => rows.locator('.notif-line b').allInnerTexts()
+    await rows.first().waitFor()
+    await expect.poll(verbs).toEqual(['is waiting for you in'])
+    expect(await rows.locator('.notif-quote').innerText()).toContain('now or in March. Which one?')
+    await (await hold(p, rows)).filter({ hasText: 'Remove Notification' }).tap()
+    await sheetGone(p)
+    await expect.poll(verbs).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
+
 // batch440 M1: More's sheet covers the list. A question that arrives while it is open is not in
 // "Mark All as Read": it marks what was listed when the sheet opened, and the new one stays.
 test.skipIf(!behaviour)('a phone: Mark All as Read marks what was listed when More opened, not what came under the sheet', async () => {

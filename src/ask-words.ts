@@ -3,5 +3,8 @@
 /** "A", "A and B", "A, B and C". */
 export const together = (names: string[], word = 'and') => [names.slice(0, -1).join(', '), ...names.slice(-1)].filter(Boolean).join(` ${word} `)
 
+/** The message a question's words are in: its buttons can be a message of their own. */
+export const saidIn = (ask: { messageId: string; saidIn?: string } | undefined) => ask && (ask.saidIn ?? ask.messageId)
+
 /** Its words, or the answers it offers when it only sent buttons. */
 export const askWords = (ask: { text: string; choices?: Array<{ label: string }> } | undefined) => ask && (ask.text || together(ask.choices?.map((c) => c.label) ?? [], 'or'))

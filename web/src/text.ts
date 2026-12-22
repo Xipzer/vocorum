@@ -114,7 +114,7 @@ export function componentText(components: Component[] | undefined): string {
     .join(' ')
 }
 
-export { askWords, together } from '../../src/ask-words.ts'
+export { askWords, saidIn, together } from '../../src/ask-words.ts'
 
 // What a message with no text carries, named for a one-line preview.
 function carried(message: Pick<Message, 'attachments' | 'components' | 'flags' | 'voice_note' | 'local_voice'>): string {

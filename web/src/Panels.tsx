@@ -44,7 +44,7 @@ import { can, canInvite, P } from './perms.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
-import { askWords, clock, dateTime, plain, sessionLine, summary, untilTime } from './text.ts'
+import { askWords, clock, saidIn, dateTime, plain, sessionLine, summary, untilTime } from './text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { approveInApp, native } from './native.ts'
 import { approvalError } from './login.ts'
@@ -1062,7 +1062,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
   const picked = places.find((g) => g.id === only)
   const list = every
   // The agent still waits on this very message: answered or not, it has been read.
-  const needs = list ? needsYou(list, unread, (m) => sessions[m.channel.id]?.state === 'waiting' && sessions[m.channel.id]?.ask?.messageId === m.message.id) : new Set<string>()
+  const needs = list ? needsYou(list, unread, (m) => sessions[m.channel.id]?.state === 'waiting' && saidIn(sessions[m.channel.id]?.ask) === m.message.id) : new Set<string>()
   const [density, setDensity] = useDensity()
   const split = splitNeeds(list ?? [], needs)
   const asking = showing(split.asking, density, needs)
@@ -1665,10 +1665,11 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     ? { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
     : { id: 'unread', label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(m.channel.id, m.message.id) }
   const remove = (identity: string, row: string, mention?: Mention): RowAction[] => alerts.supported ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => void mark([identity], row, mention), disabled: marking || !alerts.digests.has(identity) }] : []
-  // An agent that asks him by name sends one message, which waits for him and is a mention: one row,
+  // An agent that asks him by name sends a message which waits for him and is a mention (its buttons may follow in one
+  // of their own): one row,
   // the waiting one, with the message whole. Removing it removes both.
   const asked = new Map(!page ? [] : needs.flatMap(({ session: s }) => {
-    const m = s.state === 'waiting' && s.ask && list?.find(m => m.message.id === s.ask!.messageId)
+    const m = s.state === 'waiting' && s.ask && list?.find(m => m.message.id === saidIn(s.ask))
     return m ? [[s.id, m] as const] : []
   }))
   const askedIds = new Set([...asked.values()].map(m => m.message.id))

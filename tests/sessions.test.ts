@@ -12,6 +12,16 @@ const buttons = (...labels: string[]) => [{ type: 1, components: labels.map((lab
 const FOOTER = '-# *project ⋅ main ⋅ 2m 30s ⋅ 31% ⋅ model*'
 
 describe('deriveState', () => {
+  test('buttons sent on their own ask what the agent said to him just before or after, not what it said earlier', () => {
+    const named = bot(`<@${OWNER}> which trees first?`), pressed = bot('', { components: buttons('Pears', 'Plums') })
+    const ask = (...said: LiteMessage[]) => deriveState([owner('go', 10), ...said], OWNER, { now: NOW }).ask
+    expect(ask(named, pressed)).toMatchObject({ text: 'which trees first?', messageId: pressed.id, saidIn: named.id, choices: [{ label: 'Pears' }, { label: 'Plums' }] })
+    expect(ask(named, bot(FOOTER), pressed)).toMatchObject({ saidIn: named.id })
+    expect(ask(named, bot('The pears are done.'), pressed)).toMatchObject({ text: '', messageId: pressed.id })
+    expect(ask(named, bot('The pears are done.'), pressed)).not.toHaveProperty('saidIn')
+    expect(ask(bot('', { components: buttons('Pears') }), named)).toMatchObject({ text: 'which trees first?', messageId: named.id })
+  })
+
   test('a failed run with Resume stays failed: its controls ask nothing; once pressed and removed the turn reads as before', () => {
     const resume = (custom_id: string) => [{ type: 1, components: [{ type: 2, style: 1, label: 'Resume', custom_id }] }]
     const failure = bot('✗ ECONNREFUSED 127.0.0.1:443', { components: resume('run-resume:1:network') }, 2)

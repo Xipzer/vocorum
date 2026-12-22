@@ -282,7 +282,7 @@ export type SessionSummary = {
   since: string
   lastMessageId: string | null
   runStartedAt?: number | null // source epoch ms; older hubs have no execution clock
-  ask?: { text: string; messageId: string; choices?: Array<{ customId: string; label: string; style: number }>; openOnly?: boolean }
+  ask?: { text: string; messageId: string; saidIn?: string; choices?: Array<{ customId: string; label: string; style: number }>; openOnly?: boolean }
   lastStep?: string
   error?: string
   /** A failed run its machine will try again by itself (feature session-retrying). */
