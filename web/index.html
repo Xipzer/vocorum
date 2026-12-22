@@ -15,6 +15,9 @@
   </head>
   <body>
     <div id="root"><div class="splash" role="status" aria-label="Loading"><svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><path class="mark-v" d="M12 14 24 34 36 14"/></svg></div></div>
+    <!-- Always after #root. Menus, sheets and tips are put at the end of the body; when the last of them went, #root
+         was the last child again, and WebKit worked out every style in the app anew (row-restyle test). -->
+    <div hidden></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

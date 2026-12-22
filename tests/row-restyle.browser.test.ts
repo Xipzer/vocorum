@@ -23,6 +23,8 @@ for (const [name, size, opts] of [['phone app', { width: 440, height: 956 }, { i
       await f.go(p, `#/c/${thread}`)
       await p.locator('.message').last().waitFor()
       await p.waitForTimeout(1000)
+      // With a pointer over the chat, as on a computer or an iPad's trackpad.
+      await p.mouse.move(220, 400)
       const cost = await p.evaluate(() => {
         const last = [...document.querySelectorAll<HTMLElement>('.chat-history .message')].at(-1)!, box = document.querySelector<HTMLElement>('.chat-history')!
         const sheet = document.head.appendChild(document.createElement('style'))
@@ -34,12 +36,15 @@ for (const [name, size, opts] of [['phone app', { width: 440, height: 956 }, { i
         // An older page: forty rows put in above.
         const first = document.querySelector<HTMLElement>('.chat-history .message')!, some = [...document.querySelectorAll<HTMLElement>('.chat-history .message')].slice(-40)
         const older = () => { const add = some.map((r) => r.cloneNode(true) as HTMLElement), took = timed(() => first.before(...add)); add.forEach((r) => r.remove()); void box.scrollHeight; return took }
-        const out = { row: middle(row), older: middle(older), page: middle(page) }
+        // A menu, a sheet or a tip that closes leaves the end of the body.
+        const closed = () => { const tip = document.body.appendChild(document.createElement('div')); void box.scrollHeight; return timed(() => tip.remove()) }
+        const out = { row: middle(row), older: middle(older), closed: middle(closed), page: middle(page) }
         sheet.remove()
         return out
       })
       if (process.env['RESTYLE_TO']) (await import('node:fs')).appendFileSync(process.env['RESTYLE_TO'], `${name} ${JSON.stringify(cost)}\n`)
       expect(cost.row / cost.page, JSON.stringify(cost)).toBeLessThan(0.25)
+      expect(cost.closed / cost.page, JSON.stringify(cost)).toBeLessThan(0.25)
       // WebKit asks each :has() again for every row of an older page: main took 0.34 to 0.7 of the page's time.
       if (engine === 'webkit') expect(cost.older / cost.page, JSON.stringify(cost)).toBeLessThan(0.3)
     } finally { await p.context().close() }
