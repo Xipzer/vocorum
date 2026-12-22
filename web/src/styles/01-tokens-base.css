@@ -405,9 +405,9 @@
   /* A sheet's grabber, the same on every sheet. */
   --grab-w: 36px;
   --grab-h: 4px;
-  /* The user panel: 56 tall with a 16 name (its stylesheet says 14; Discord's screen draws 16), the
-     same on a phone. */
-  --panel-h: 56px;
+  /* The user panel: as tall as the composer beside it (Discord's since December 2026), with a 16 name
+     (its stylesheet says 14; Discord's screen draws 16). */
+  --panel-h: var(--dock-h);
   --panel-name: var(--fw-medium) var(--fs-body) / 20px var(--font);
   /* The chat header: a 16/20 medium title over a 14/18 topic (the topic's weight, 400 or 500, isn't
      separable on Discord's screen: ours). */
@@ -700,7 +700,6 @@ html:root[data-accent] {
     --list-panel-r: 24px;
     --list-head-foot: 16px;
     --list-rule: var(--card-line);
-    --panel-h: var(--dock-h);
     --float-start: 12px;
     --float-edge: 16px;
     --float-r: 16px;

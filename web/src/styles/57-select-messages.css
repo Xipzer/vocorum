@@ -112,7 +112,11 @@
 /* A message whose files are still going up (UploadingState): dimmed as one on its way, its line live. */
 .message.uploading { pointer-events: none; }
 .message.uploading :is(.upload-state, .upload-failed-note) { pointer-events: auto; }
-.message.uploading :is(.markdown, .media-open, .file-glyph, .file-meta) { opacity: 0.5; }
+/* Its line stays clear until the hub has the message, and each file brightens as its own tick is drawn. */
+.message.sending:has(.upload-state) { opacity: 1; }
+:is(.message.uploading, .message.sending:has(.upload-state)) :is(.markdown, .media-open, .file-glyph, .file-meta) { opacity: 0.5; }
+:is(.message.uploading, .message.sending) .media-cell.up .media-open { opacity: 1; }
+:where(html:not([data-motion='reduce'])) .message.you :is(.markdown, .media-open, .file-glyph, .file-meta) { transition: opacity var(--move) var(--ease-out); }
 .upload-state { min-width: 0; }
 .upload-failed-note { margin: 4px 0 2px; }
 .upload-failed-note .error-note-text { white-space: normal; overflow-wrap: anywhere; }
@@ -124,3 +128,13 @@
 .upload-lines:has(.upload-bar) { min-width: 96px; }
 .upload-bar { position: absolute; inset: calc(100% + 2px) 0 auto; height: 3px; border-radius: 2px; background: var(--line-raised); overflow: hidden; }
 .upload-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent); }
+:where(html:not([data-motion='reduce'])) .upload-bar > span { transition: width var(--move) linear; }
+:where(html:not([data-motion='reduce'])) .upload-state:not([aria-hidden]) { animation: line-in var(--move) var(--ease-out); }
+@keyframes line-in { from { opacity: 0; } }
+/* Gone (UploadedState): over the receipt that comes in under it, or closing its own space. */
+.upload-state.leaving { overflow: clip; overflow-clip-margin: 8px; animation: line-out var(--move) var(--ease-out) var(--since) both; }
+@keyframes line-out { to { height: 0; margin: 0; opacity: 0; } }
+.upload-state.leaving:not(.over) { height: 16px; }
+.upload-state.leaving.over { position: absolute; animation-name: line-fade; }
+@keyframes line-fade { to { opacity: 0; } }
+.upload-state.over ~ .send-waiting { animation: line-in var(--move) var(--ease-out); }

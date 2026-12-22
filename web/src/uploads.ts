@@ -11,7 +11,7 @@ import { createDraftFiles, uploadName, type DraftFile, type Fetched } from './dr
 import { haptic } from './haptics.ts'
 import * as outbox from './outbox.ts'
 import { photoLibrary, THUMB } from './photos.ts'
-import { forgetSent, keepPicture, letGo, uploadId, uploadKey } from './sent-files.ts'
+import { cameUp, forgetSent, keepPicture, letGo, uploadId, uploadKey } from './sent-files.ts'
 import { store } from './store.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { loadFiles, moveFiles, onFilesGone, saveFiles, tellFilesGone } from './voiceDraft.ts'
@@ -95,7 +95,7 @@ type Going = { nonce: string; fileKey?: string; files?: outbox.SentFile[] }
 // The messages whose files this window sends up, or would if the window that does were gone (`here`: it does).
 // `leaving`: on the device its files are still in the box. It does not go before they have left it: a page ended in
 // between would find them there again, sent already. Storage that does not answer holds it no longer than LEAVE_WAIT.
-const carried = new Map<string, { fileKey: string; files: outbox.SentFile[]; here: boolean; leaving?: boolean; stalled?: boolean; done: () => void }>()
+const carried = new Map<string, { fileKey: string; files: outbox.SentFile[]; here: boolean; leaving?: boolean; stalled?: boolean; looked?: boolean; done: () => void }>()
 const LEAVE_WAIT = 5_000
 
 function carry({ nonce, fileKey, files }: Going, here = false) {
@@ -145,6 +145,8 @@ function look(nonce: string) {
   if (!c?.here || !c.fileKey.startsWith(`send:${outbox.sender()}:`)) return
   const now = draftFiles.list(c.fileKey)
   const up = c.files.flatMap((f) => now.find((u) => u.key === f.key)?.attachment ?? [])
+  for (const u of now) if (u.attachment) cameUp([uploadId(u.key), u.attachment.id], c.looked ? undefined : -Infinity)
+  if (now.length) c.looked = true
   if (up.length === c.files.length) {
     if (c.leaving) return
     drop(nonce)

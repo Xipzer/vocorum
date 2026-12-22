@@ -10,6 +10,17 @@ export const uploadKey = (id: string) => (id.startsWith(UPLOAD) ? id.slice(UPLOA
 /** A message of his whose files are still going up. */
 export const goingUp = (m: { local?: boolean; attachments: ReadonlyArray<{ id: string }> }) => Boolean(m.local && m.attachments[0] && uploadKey(m.attachments[0].id))
 
+// When a file of a message he just sent came to the hub, under its id in the row before and after: its ring becomes
+// a tick, and the row is drawn anew meanwhile (the hub's ids, then the hub's message). Whatever draws it goes on
+// from this moment. One that was there before Send has nothing to say: -Infinity.
+const there = new Map<string, number>()
+const THERE_MAX = 200
+export function cameUp(ids: string[], at = performance.now()) {
+  for (const id of ids) if (!there.has(id)) there.set(id, at)
+  for (const old of there.keys()) { if (there.size <= THERE_MAX) break; there.delete(old) }
+}
+export const upSince = (id: string | undefined) => (id === undefined ? undefined : there.get(id))
+
 const KEPT_MAX = 60
 const AFTER_SHOWN_MS = 5 * 60_000
 const kept = new Map<string, { url: string; timer?: ReturnType<typeof setTimeout> }>()

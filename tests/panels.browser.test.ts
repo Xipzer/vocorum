@@ -621,12 +621,12 @@ test.skipIf(!ready)('columns: drag the channel list wider, fold it by dragging p
   // The user panel and the composer make a pair: their bottom rules line up.
   {
     // The dock: composer and user panel end level, 8px from their edges, at Discord's heights
-    // (58 and 56).
+    // (58 both).
     const panelBox = (await page.locator('.user-panel').boundingBox())!
     const footerBox = (await page.locator('.footer').boundingBox())!
     const chatBox = (await page.locator('.chat').boundingBox())!
     expect(Math.round(panelBox.y + panelBox.height)).toBe(Math.round(footerBox.y + footerBox.height))
-    expect([Math.round(panelBox.height), Math.round(footerBox.height)]).toEqual([56, 58])
+    expect([Math.round(panelBox.height), Math.round(footerBox.height)]).toEqual([58, 58])
     expect(Math.round(panelBox.x)).toBe(8)
     expect(Math.round(footerBox.x - chatBox.x)).toBe(8)
     expect(Math.round(chatBox.x + chatBox.width - footerBox.x - footerBox.width)).toBe(8)
@@ -741,11 +741,11 @@ test.skipIf(!ready)('thread card: the message that started a thread carries its 
   await page.locator('.chat:not(.split) .chat-title', { hasText: 'kimaki' }).waitFor()
   await expect(split.locator('.thread-card').count()).resolves.toBe(0)
   {
-    // Every dock piece: the same bottom, Discord's heights (the panel 56, each box 58), and 16px
+    // Every dock piece: the same bottom, Discord's heights (58 each), and 16px
     // between neighbours (8 + 8).
     const boxes = await Promise.all(['.user-panel', '.chat:not(.split) .footer', '.split-panel .footer'].map(async (sel) => (await page.locator(sel).boundingBox())!))
     expect(new Set(boxes.map((b) => Math.round(b.y + b.height))).size).toBe(1)
-    expect(boxes.map((b) => Math.round(b.height))).toEqual([56, 58, 58])
+    expect(boxes.map((b) => Math.round(b.height))).toEqual([58, 58, 58])
     expect(Math.round(boxes[1]!.x - boxes[0]!.x - boxes[0]!.width)).toBe(16)
     expect(Math.round(boxes[2]!.x - boxes[1]!.x - boxes[1]!.width)).toBe(16)
   }

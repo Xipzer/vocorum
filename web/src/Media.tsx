@@ -16,7 +16,7 @@ import { useFocusKept, useModal } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { isSpoiler, shownFileName } from './spoiler-file.ts'
 import type { DraftFile } from './draft.ts'
-import { hubShown, pictureLost, sentPicture, uploadKey } from './sent-files.ts'
+import { hubShown, pictureLost, sentPicture, uploadKey, upSince } from './sent-files.ts'
 import { useSendingFile } from './uploads.ts'
 import { SendMark } from './SendMark.tsx'
 import { clock, leave, shortDate } from './text.ts'
@@ -73,7 +73,7 @@ export { isSpoiler }
 
 /** `alt`: the description the sender gave the picture (Discord's alt text). `file`: what Download
  *  saves when the picture is a view of a file (a PDF's page): the file itself, not the picture. */
-export type Viewable = { url: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string }; /** A file still going up: its id in the row (sent-files.ts). */ upload?: string }
+export type Viewable = { fileId?: string; url: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string }; /** A file still going up: its id in the row (sent-files.ts). */ upload?: string }
 /** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
 export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void; react?: (at: DOMRect) => void; /** Draw on a picture of it and answer with that. */ draw?: (picture: { url: string; name: string }) => void }
 
@@ -851,14 +851,14 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
           <Icon name="image" size={28} />
           <span>{item.name}</span>
         </a>
-        {upload && <UploadMark file={upload} name={item.name} />}
+        {item.fileId && <UploadMark id={item.fileId} file={upload} name={item.name} />}
         {description && <ImageDescription text={description} />}
         {actions}
         {image.menu}
       </div>
     )
   return (
-    <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}${upload?.error ? ' upload-failed' : ''}`} style={style} data-picture={shown && !item.video && !item.upload ? item.url : undefined}>
+    <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}${upload?.error ? ' upload-failed' : ''}${upSince(item.fileId) === undefined ? '' : ' up'}`} style={style} data-picture={shown && !item.video && !item.upload ? item.url : undefined}>
       <button className="media-open" onClick={onReveal ?? onOpen} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} aria-description={description} {...image.press}>
         {item.tint && shown && !item.video && (!fit || style) && <span className="media-tint" aria-hidden="true" style={{ ...cap, backgroundImage: `url("data:image/webp;base64,${item.tint}")` }} />}
         {item.video ? shown ? <InlineVideo src={item.url} firstFrame muted playsInline preload="metadata" /> : <CoveredStill url={item.url} /> : !shown && blank ? <span className="covered-still" /> : <Thumbnail url={shown ? item.url : coveredUrl(item.url)} draggable={shown ? undefined : false} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => (shown ? setFailed : setBlank)(true)} />}
@@ -868,7 +868,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
           </span>
         )}
       </button>
-      {upload && <UploadMark file={upload} name={shownFileName({ filename: item.name, spoiler: !shown })} />}
+      {item.fileId && <UploadMark id={item.fileId} file={upload} name={shownFileName({ filename: item.name, spoiler: !shown })} />}
       {!shown && <span className="spoiler-pill">Spoiler</span>}
       {shown && !item.video && item.alt?.trim() && <ImageDescription text={item.alt} />}
       {shown && onWorkspace && <WorkspaceButton run={onWorkspace} />}
@@ -878,10 +878,26 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace, onDraw }: { onDra
   )
 }
 
-// How one file of a message still going up stands: a ring filling, or the mark of a failed one. The message's
-// line has the words, Retry and Cancel.
-function UploadMark({ file, name }: { file: DraftFile; name: string }) {
-  if (file.attachment) return null
+// How long a tick stands on a file that has just come up (tick-up, media.css).
+const TICK_MS = 850
+/** Since when a file has been up, while its tick still stands. */
+function useJustUp(id: string | undefined) {
+  const since = upSince(id), [, over] = useState(0)
+  const left = since === undefined || reducedMotion() ? 0 : since + TICK_MS - performance.now()
+  useEffect(() => {
+    if (left <= 0) return
+    const timer = window.setTimeout(() => over((n) => n + 1), left)
+    return () => window.clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [since])
+  return left > 0 ? since : undefined
+}
+// How one file of a message going up stands: a ring filling, which becomes a tick once the hub has it, or the mark
+// of a failed one. The message's line has the words, Retry and Cancel.
+function UploadMark({ id, file, name }: { id: string; file: DraftFile | undefined; name: string }) {
+  const since = useJustUp(id)
+  if (since !== undefined) return <UploadTick key={since} since={since} />
+  if (!file || file.attachment) return null
   if (file.error) return <i className="failed-mark" aria-label={`${name} was not uploaded`} role="img">!</i>
   if (file.waiting) return null
   const part = file.progress ?? 0
@@ -890,6 +906,11 @@ function UploadMark({ file, name }: { file: DraftFile; name: string }) {
       <SendMark size={22} progress={part} done={false} />
     </span>
   )
+}
+// Drawn anew with its row, it goes on from where it was.
+function UploadTick({ since }: { since: number }) {
+  const [delay] = useState(() => `${Math.round(since - performance.now())}ms`)
+  return <span className="upload-progress tile-upload ticked" aria-hidden="true" style={{ '--since': delay } as CSSProperties}><SendMark size={22} done /></span>
 }
 // A file of such a message that is no picture, or whose picture this window does not have.
 function UploadRow({ a }: { a: Attachment }) {
@@ -902,7 +923,7 @@ function UploadRow({ a }: { a: Attachment }) {
           <span className="file-link" title={name}>{name}</span>
           {a.size > 0 && <span className="file-bytes num">{bytes(a.size)}</span>}
         </div>
-        {file && <UploadMark file={file} name={name} />}
+        <UploadMark id={a.id} file={file} name={name} />
       </div>
     </div>
   )
@@ -1253,8 +1274,9 @@ function AttachmentSet({ attachments, flags, voice: Voice, ctx, single, posted, 
   const kinds = attachments.map((a) => (uploadKey(a.id) && (!a.url || !PICTURED.has(kindOf(a))) ? 'upload' : kindOf(a)))
   // Pictures and videos share Discord's mosaic in upload order; a lone video keeps its player.
   const media = attachments.filter((_, i) => kinds[i] === 'image' || kinds[i] === 'video')
-  const gallery = media.map((a): Viewable => ({ url: a.url, name: a.filename, tint: a.tint, alt: a.description, size: a.size, width: a.width, height: a.height, video: kindOf(a) === 'video', ...(uploadKey(a.id) && { upload: a.id }) }))
-  const lone = media.length === 1 && gallery[0]!.video && !gallery[0]!.upload ? media[0]! : null
+  const gallery = media.map((a): Viewable => ({ url: a.url, name: a.filename, tint: a.tint, alt: a.description, size: a.size, width: a.width, height: a.height, video: kindOf(a) === 'video', fileId: a.id, ...(uploadKey(a.id) && { upload: a.id }) }))
+  const ticking = useJustUp(media.length === 1 ? media[0]!.id : undefined)
+  const lone = media.length === 1 && gallery[0]!.video && !gallery[0]!.upload && ticking === undefined ? media[0]! : null
   return (
     <div className="attachments" ref={tiles}>
       {lone ? <VideoAttachment a={lone} onOpen={inline => setView({ items: [{ ...gallery[0]!, inline }], index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index, items) => setView({ items, index })} onWorkspace={(index) => (gallery[index]!.upload ? undefined : workspaceRun(media[index]!))} onDraw={posted?.draw} {...(single && { single })} />}

@@ -23,7 +23,7 @@ import { jobMessage } from './JobCard.tsx'
 import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { RunLine } from './run-line.ts'
-import { goingUp } from './sent-files.ts'
+import { cameUp, goingUp, upSince } from './sent-files.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { cancelSend, retryFile, useSendingFiles } from './uploads.ts'
 import { useWork, type Work } from './working.ts'
@@ -733,6 +733,34 @@ function UploadingState({ message }: { message: Message }) {
     </div>
   )
 }
+
+// The line of files that have just come up stays, its bar full, until the hub has the message; then it fades and the
+// agent's receipt comes in where it was, or its space closes. Nothing of it snaps in or out.
+const LINE_OUT_MS = 200
+function UploadedState({ message, followed }: { message: Message; followed: boolean }) {
+  const receipts = useStore((d) => d.state?.features?.includes('delivery-state'))
+  const total = message.attachments.length
+  // One time for a message, however often its row is drawn anew.
+  const id = `line:${message.attachments[0]!.id}`
+  if (!message.local) cameUp([id])
+  const since = upSince(id), [, over] = useState(0)
+  const [delay] = useState(() => (since === undefined ? 0 : since - performance.now()))
+  useEffect(() => {
+    if (since === undefined) return
+    const timer = window.setTimeout(() => over((n) => n + 1), Math.max(0, since + LINE_OUT_MS - performance.now()))
+    return () => window.clearTimeout(timer)
+  }, [since])
+  if (since !== undefined && performance.now() >= since + LINE_OUT_MS) return null
+  return (
+    <div className={`send-waiting upload-state${since === undefined ? '' : ` leaving${followed && receipts ? ' over' : ''}`}`} aria-hidden="true" style={{ '--since': `${Math.min(0, Math.round(delay))}ms` } as CSSProperties}>
+      <span className="upload-lines">
+        <span className="upload-line-text num">Uploading {total > 1 ? `${total} of ${total} files` : '100%'}</span>
+        <span className="upload-bar"><span style={{ width: '100%' }} /></span>
+      </span>
+    </div>
+  )
+}
+const justUp = (message: Message) => !goingUp(message) && !reducedMotion() && message.attachments.some((a) => (upSince(a.id) ?? -Infinity) > performance.now() - (message.local ? Infinity : 10_000))
 
 // Sent while the files of the message above were still going up: it goes after that one.
 function BehindState({ message }: { message: Message }) {
@@ -1583,6 +1611,7 @@ const MessageItem = memo(function MessageItem({
         ))}
         {message.local && (message.local_failed !== undefined || waits) && <SendState message={message} onSheet={onSheet} />}
         {goingUp(message) && <UploadingState message={message} />}
+        {mine && message.local_failed === undefined && !waits && justUp(message) && <UploadedState message={message} followed={Boolean(message.inbox)} />}
         {message.local && !message.local_voice && message.local_failed === undefined && !waits && !goingUp(message) && <BehindState message={message} />}
         {mine && !message.local && message.inbox && <InboxState message={message} inbox={message.inbox} />}
         {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}

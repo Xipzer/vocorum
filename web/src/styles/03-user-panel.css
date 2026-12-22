@@ -1,9 +1,8 @@
 /* ===== Dock =====
    The user panel and the desktop composer float as a pair: the same corner, surface and rule,
    8px from every edge, and the same inner inset: control boxes sit 9px in (1px border + 4px
-   padding + 4px), their 22px glyphs and the avatar 14px in, on both sides of both. Heights are
-   Discord's: the panel 56 (--panel-h), the composer 58 (--dock-h); 56 both on a phone, 58 both on
-   an iPad (01-tokens-base.css). Tested. */
+   padding + 4px), their 22px glyphs and the avatar 14px in, on both sides of both. One height
+   for both (--dock-h), as Discord's: 58, 56 on a phone (01-tokens-base.css). Tested. */
 .user-panel {
   position: absolute;
   left: var(--float-start);

@@ -356,7 +356,7 @@ test.skipIf(!behaviour)('a desktop browser keeps the "+" on a category and a men
   expect(await p.locator('.user-panel-name small').innerText()).toBe('desktop')
   // Where the panel stands is as it was: 8 from the sides and the foot, 8pt corners.
   const bar = await box(p, '.user-panel'), side = await box(p, '.sidebar')
-  expect([bar.left - side.left, side.right - bar.right, side.bottom - bar.bottom, bar.height]).toEqual([8, 8, 8, 56])
+  expect([bar.left - side.left, side.right - bar.right, side.bottom - bar.bottom, bar.height]).toEqual([8, 8, 8, 58])
   expect(await style(p, '.user-panel', 'border-top-left-radius')).toEqual(['8px'])
   // While the page records how he uses the app (its root says so), a dot by his name says so; not otherwise.
   // Recording is on by default for him (src/telemetry.ts), so the dot is there; his switch turned off, it goes.

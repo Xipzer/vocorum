@@ -104,8 +104,9 @@ for (const count of [12, 13, 14]) test.skipIf(!behaviour)(`visible pictures at u
     expect(posts).toBe(0)
     upload.resolve()
     await expect.poll(() => posts).toBe(1)
-    await expect.poll(edge).toBeGreaterThan(0)
-    const moved = 8 + await edge()
+    // With motion the line stays until the hub has the message, and then closes its space.
+    const still = count !== 12
+    if (still) await expect.poll(edge).toBe(12)
     const frames = () => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
     await frames()
     answer.resolve()
@@ -113,7 +114,7 @@ for (const count of [12, 13, 14]) test.skipIf(!behaviour)(`visible pictures at u
     await expect.poll(() => row.locator('.media-cell img[src^="/attachments/"]').count()).toBe(count)
     await frames()
     const result = await p.evaluate(() => (window as unknown as { endFrames(): { seen: string[]; gaps: string[] } }).endFrames())
-    expect(moved).toBe(20)
+    await expect.poll(edge).toBe(12)
     expect(result.seen).toEqual(['upload', 'sending', 'sent'])
     expect(result.gaps).toEqual([])
     expect(requests.sort()).toEqual(files.map(file => file.name).sort())
