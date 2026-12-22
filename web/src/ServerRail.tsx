@@ -156,11 +156,12 @@ export function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, 
       <CountBadge count={count} className="rail-badge" />
     </>
   )
-  const tell = (name: string, count: number, muted: boolean, inVoice: boolean) => `${name}${count ? `, ${count} mentions` : ''}${muted ? ', muted' : ''}${inVoice ? ', in voice' : ''}`
+  const tell = (name: string, count: number, muted: boolean, inVoice: boolean, callers: string[] = []) => `${name}${count ? `, ${count} mentions` : ''}${muted ? ', muted' : ''}${callers.length ? `, in a call: ${callers.join(', ')}` : ''}${inVoice ? ', in voice' : ''}`
   const server = (g: Guild) => {
     const { unread, count, inVoice } = news(g)
     const muted = (state.notifications?.settings[g.id]?.muted_until ?? 0) > Date.now()
-    const callers = callersIn(state, g.id).map(nameOfUser).filter(Boolean)
+    // The others: that he is in it himself is said as "in voice".
+    const callers = callersIn(state, g.id).filter((id) => id !== state.me.id).map((id) => nameOfUser(id) ?? '').filter(Boolean)
     return (
       <RailTile
         key={g.id}
@@ -168,7 +169,7 @@ export function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, 
         className={`rail-item${g.id === open ? ' active' : ''}${unread ? ' unread' : ''}${g === admin ? ' admin' : ''}`}
         onClick={() => onGuild(g.id)}
         title={g === admin ? `${g.name}: only you and your admin agent` : g.name}
-        aria-label={`${tell(g.name, count, muted, inVoice)}${callers.length ? `, in a call: ${callers.join(', ')}` : ''}`}
+        aria-label={tell(g.name, count, muted, inVoice, callers)}
         data-muted={muted || undefined}
         aria-current={g.id === open}
         {...(g !== admin && { 'data-server': g.id, ...moved(g.id), ...movable(g.id) })}
