@@ -78,7 +78,8 @@ export async function refresh() {
     if (turn !== reading || !data.open) return
     const mine = new Map(data.list?.docks.map((d) => [d.id, d.draft]))
     // What he is writing just now is newer here than there.
-    set({ list: { ...list, docks: list.docks.map((d) => (drafting.has(d.id) ? { ...d, draft: mine.get(d.id) ?? null } : d)) } })
+    const there = Object.fromEntries(Object.entries(data.said).filter(([id]) => list.docks.some((d) => d.id === id)))
+    set({ said: there, list: { ...list, docks: list.docks.map((d) => (drafting.has(d.id) ? { ...d, draft: mine.get(d.id) ?? null } : d)) } })
     const id = data.picked
     if (id && id !== OWN && list.docks.some((d) => d.id === id)) await readSaid(id)
   } catch {
@@ -165,6 +166,14 @@ export async function run<T = null>(what: string, args: Record<string, unknown> 
   }
 }
 
+/** Deleted here: also where he had scrolled up to it, which is not read again. */
+export function gone(dock: string, message: string) {
+  const had = data.said[dock]
+  if (had) set({ said: { ...data.said, [dock]: { ...had, messages: had.messages.filter((m) => m.id !== message) } } })
+}
+/** His name for someone. Beside whatever else is under way: it is typed text, and `run` takes one thing at a time. */
+export const rename = (dock: string, label: string) => void act('rename', { dock, label }).then(refresh, (e) => set({ error: said(e) || null }))
+
 export const openAsk = (ask: Ask | null) => set({ ask, error: null })
 /** The app locks the chats by itself after a while without him: this says he is there, twice a minute at most. */
 let used = 0
@@ -183,8 +192,9 @@ const marked = new Map<string, number>()
 export function read(id: string) {
   const d = data.list?.docks.find((d) => d.id === id)
   // Once for what is there: an app that does not take it is not asked again and again.
-  if (!d?.unread || marked.get(id) === d.last?.at) return
-  marked.set(id, d.last?.at ?? 0)
+  const at = d?.last?.at ?? 0
+  if (!d?.unread || marked.get(id) === at) return
+  marked.set(id, at)
   void act('read', { dock: id }).then(refresh, () => {})
 }
 /** `onOpen` is the app shell's: on a phone it also leaves the list. */
@@ -193,20 +203,27 @@ export function show(id: string | null, onOpen: (route: string) => void) {
   onOpen(DOCK_ROUTE)
 }
 
-/** His words go to the app at once and stand in the chat before the next reading. */
-export async function send(dock: string, text: string) {
-  await act('send', { dock, text })
-  await refresh()
-}
 const drafting = new Map<string, ReturnType<typeof setTimeout>>()
-export function keepDraft(dock: string, text: string) {
+// The draft is the app's to keep; the list here has it at once, for when he comes back from another chat.
+function draftHere(dock: string, text: string) {
   clearTimeout(drafting.get(dock))
-  // The draft is the app's to keep; the list here has it at once, for when he comes back from another chat.
+  drafting.delete(dock)
   if (data.list) set({ list: { ...data.list, docks: data.list.docks.map((d) => (d.id === dock ? { ...d, draft: text || null } : d)) } })
+}
+export function keepDraft(dock: string, text: string) {
+  draftHere(dock, text)
   drafting.set(dock, setTimeout(() => {
     drafting.delete(dock)
     void act('draft', { dock, text }).catch(() => {})
   }, 400))
+}
+/** His words go to the app at once and stand in the chat before the next reading. They are the draft there until it has
+ *  taken them, which ends the draft with it: the chats can lock in between. */
+export async function send(dock: string, text: string) {
+  draftHere(dock, '')
+  await act('draft', { dock, text }).catch(() => {})
+  await act('send', { dock, text })
+  await refresh()
 }
 
 // --- words

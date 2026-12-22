@@ -242,6 +242,43 @@ test.skipIf(!ready)('what he began to write stands there when he comes back from
   await page.context().close()
 }, 60_000)
 
+test.skipIf(!ready)('words sent just before he left the chat, and refused, wait there as his draft', async () => {
+  const page = await open(fake({ list: list([dock({ label: 'Sam' }), dock({ id: 'dock-kim', label: 'Kim' })]), said: { 'dock-sam': SAID } }))
+  await row(page, 'Sam').click()
+  await told(page)
+  // The app takes its time over the message.
+  await page.evaluate(() => {
+    const w = globalThis as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: { what?: string }) => Promise<unknown> }; answer?: () => void }
+    const { invoke } = w.__TAURI_INTERNALS__
+    w.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      if (args?.what === 'send') { await new Promise<void>((go) => { w.answer = go }); throw { code: 'bad-text' } }
+      return invoke(cmd, args)
+    }
+  })
+  await page.getByPlaceholder('Message Sam').fill('A long story')
+  await page.getByPlaceholder('Message Sam').press('Enter')
+  await row(page, 'Kim').click()
+  await page.evaluate(() => (globalThis as unknown as { answer: () => void }).answer())
+  await expect.poll(async () => (await calls(page)).at(-1)).toEqual(['draft', { dock: 'dock-sam', text: 'A long story' }])
+  await row(page, 'Sam').click()
+  expect(await page.getByPlaceholder('Message Sam').inputValue()).toBe('A long story')
+  await page.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('a message deleted on this device is gone at once, also one above the newest page', async () => {
+  const page = await open(fake({ list: list([dock({ label: 'Sam' })]), said: { 'dock-sam': SAID } }))
+  await row(page, 'Sam').click()
+  const first = page.locator('.dock-messages .message', { hasText: 'Did the keys arrive?' })
+  await first.waitFor()
+  await change(page, { said: { 'dock-sam': { ...SAID, messages: SAID.messages.slice(1) } } })
+  await page.waitForTimeout(200)
+  await first.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Delete on this device' }).or(page.getByRole('button', { name: 'Delete on this device' })).first().click()
+  await first.waitFor({ state: 'detached' })
+  expect((await calls(page)).at(-1)).toEqual(['delete', { dock: 'dock-sam', message: 'm1' }])
+  await page.context().close()
+}, 60_000)
+
 test.skipIf(!ready)('a link asks first and names the site in plain letters', async () => {
   const page = await open(fake({ list: list([dock({ label: 'Sam' })]), said: { 'dock-sam': words([{ ...SAID.messages[0]!, text: 'javascript:alert(1) and https://ex\u0430mple.com/x.' }]) } }))
   await row(page, 'Sam').click()

@@ -9,7 +9,7 @@ import { FormError } from '../ErrorNote.tsx'
 import { Icon, type IconName } from '../icons.tsx'
 import { untilTime } from '../text.ts'
 import { DeviceRow, whoReads } from './DockParts.tsx'
-import { act, deviceName, linkHub, openAsk, personOf, pick, run, said, show, startAnew, theirs, useDock, useDocked, watch } from './dock.ts'
+import { act, deviceName, linkHub, openAsk, personOf, pick, rename, run, said, show, startAnew, theirs, useDock, useDocked, watch } from './dock.ts'
 import type { Dock, Invite } from './shapes.ts'
 
 const close = () => openAsk(null)
@@ -137,7 +137,7 @@ function AcceptDialog({ onOpen }: { onOpen: (route: string) => void }) {
 function PeopleDialog({ dock }: { dock: Dock }) {
   const [name, setName] = useState(dock.label ?? '')
   const other = theirs(dock), mine = dock.devices.filter((d) => d.mine)
-  const save = () => { if (name.trim() !== (dock.label ?? '')) void run('rename', { dock: dock.id, label: name.trim() }) }
+  const save = () => { if (name.trim() !== (dock.label ?? '')) rename(dock.id, name.trim()) }
   return (
     <Dialog title={personOf(dock)} className="dock-dialog" onClose={close} onSubmit={(leave) => { save(); leave() }} footer={<button className="button primary">Done</button>}>
       <label className="field"><span className="field-label">Their name, for you</span><input value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>

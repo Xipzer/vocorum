@@ -14,7 +14,7 @@ import { clock, dayTime, displayName, fullStamp, headDay, shortDate } from '../t
 import { useStore } from '../store.ts'
 import { isDesktop } from '../viewport.ts'
 import { CodeGrid, DeviceRow, whoReads } from './DockParts.tsx'
-import { deviceName, keepDraft, KINDS, nameOf, openAsk, OWN, parts, personOf, pick, read, readOlder, run, said as why, send, standing, stillHere, theirs, unlock, useDock } from './dock.ts'
+import { deviceName, gone, keepDraft, KINDS, nameOf, openAsk, OWN, parts, personOf, pick, read, readOlder, rename, run, said as why, send, standing, stillHere, theirs, unlock, useDock } from './dock.ts'
 import type { Device, Dock, Job, Kind, Line, Message, Said } from './shapes.ts'
 
 export function DockPage({ onMenu }: { onMenu: () => void }) {
@@ -172,7 +172,7 @@ function Told({ dock, other, onAgree }: { dock: Dock; other: Device[]; onAgree: 
   const [name, setName] = useState(dock.label ?? '')
   const mine = dock.devices.filter((d) => d.mine)
   const lines = [whoReads('them', other), whoReads('you', mine)].filter(Boolean)
-  const agree = () => { if (name.trim() && name.trim() !== dock.label) void run('rename', { dock: dock.id, label: name.trim() }); onAgree() }
+  const agree = () => { if (name.trim() && name.trim() !== dock.label) rename(dock.id, name.trim()); onAgree() }
   return (
     <form className="dock-told" onSubmit={(e) => (e.preventDefault(), agree())}>
       <b>{`${name.trim() || 'They'} can read this on ${other.map((d) => `${deviceName(d)} (${KINDS[d.kind ?? 'unknown']})`).join(', ')}`}</b>
@@ -293,7 +293,7 @@ function Row({ dock, message, name, compact, onSheet }: { dock: Dock; message: M
     title: name,
     groups: [
       [{ label: 'Copy Text', icon: 'copy', run: () => void copyText(message.text) }],
-      [{ label: 'Delete on this device', icon: 'trash', red: true, run: () => void run('delete', { dock: dock.id, message: message.id }) }],
+      [{ label: 'Delete on this device', icon: 'trash', red: true, run: () => void run('delete', { dock: dock.id, message: message.id }, () => gone(dock.id, message.id)) }],
     ],
   }))
   // Several devices of one person write as that person; the device is said on the name.
@@ -329,13 +329,15 @@ function Box({ dock }: { dock: Dock }) {
     el.style.height = `${el.scrollHeight}px`
   }, [text])
   useEffect(() => { if (isDesktop()) field.current?.focus({ preventScroll: true }) }, [])
-  const change = (next: string) => { setText(next); setError(null); keepDraft(dock.id, next) }
+  const now = useRef(text)
+  const put = (next: string) => { now.current = next; setText(next); setError(null) }
+  const change = (next: string) => { put(next); keepDraft(dock.id, next) }
   const go = async () => {
     const words = text.trim()
     if (!words) return
-    change('')
-    // Refused, his words are his again: before anything he wrote since.
-    try { await send(dock.id, words) } catch (e) { setText((now) => now ? `${words}\n${now}` : words); setError(why(e)) }
+    put('')
+    // Refused, his words are his again, also when he is in another chat by now: before anything he wrote since.
+    try { await send(dock.id, words) } catch (e) { change(now.current ? `${words}\n${now.current}` : words); setError(why(e)) }
   }
   return (
     <div className="footer dock-box">
