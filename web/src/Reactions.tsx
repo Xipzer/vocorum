@@ -2,6 +2,7 @@
 // Reactions list (a dialog on desktop, a sheet on phones) lists everyone under each emoji.
 
 import { Outlines } from './LoadingRows.tsx'
+import { emojiData } from './emoji-data.ts'
 import { ErrorNote } from './ErrorNote.tsx'
 import { BotTag } from './BotTag.tsx'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -22,12 +23,12 @@ const TIP_NAMES = 3
 const PAGE = 100
 
 // Discord names an emoji by its shortcode; standard ones here take their Unicode name.
-let names: Promise<Map<string, string>> | null = null
+let names: Map<string, string> | null = null
 export async function emojiName(emoji: string): Promise<string> {
   const custom = customName(emoji)
   if (custom) return `:${custom}:`
-  names ??= import('./emoji-data.ts').then((m) => new Map(m.EMOJI_GROUPS.flatMap((g) => g.emoji)))
-  const name = (await names).get(emoji) ?? (await names).get(emoji.replace(/\uFE0F/g, ''))
+  names ??= new Map((await emojiData()).groups.flatMap((g) => g.emoji))
+  const name = names.get(emoji) ?? names.get(emoji.replace(/\uFE0F/g, ''))
   return name ? `:${name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}:` : emoji
 }
 

@@ -1,9 +1,10 @@
 // The order of what ":wo" offers in the message box.
 import { expect, test } from 'vitest'
-import { EMOJI_GROUPS } from '../web/src/emoji-data.ts'
-import { SHORT_NAMES } from '../web/src/emoji-names.ts'
+import fs from 'node:fs'
+import type { EmojiData } from '../web/src/emoji-data.ts'
 import { closedEmoji, suggestEmoji } from '../web/src/emoji-suggest.ts'
 
+const { groups: EMOJI_GROUPS, short: SHORT_NAMES } = JSON.parse(fs.readFileSync(new URL('../web/src/emoji.json', import.meta.url), 'utf8')) as EmojiData
 const server = [{ emoji: '<:wow:9001>', name: 'wow' }, { emoji: '<a:bow_wow:9002>', name: 'bow_wow' }]
 const standard = [['🐺', 'wolf'], ['🌍', 'globe showing world'], ['👩', 'woman'], ['❤️', 'red heart'], ['🪵', 'wood']] as const
 const ask = (q: string, used: string[] = [], toned = (e: string) => e) => suggestEmoji(q, server, standard, used, toned).map((e) => e.name)

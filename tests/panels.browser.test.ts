@@ -17,6 +17,7 @@ import { startDemoBot } from './demo-bot.ts'
 import { snowflakeAt } from './journeys-kit.ts'
 import { Hub } from '../src/hub.ts'
 import { createClient } from '@libsql/client'
+import type { EmojiData } from '../web/src/emoji-data.ts'
 
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
@@ -917,7 +918,7 @@ async function emojiPage(viewport: { width: number; height: number }) {
 }
 
 test.skipIf(!ready)('emoji picker on a slow device: only the rows near the view are drawn, and every emoji is still reached by the rail, by scrolling, by search and by the keys', async () => {
-  const { EMOJI_GROUPS } = await import('../web/src/emoji-data.ts')
+  const { groups: EMOJI_GROUPS } = JSON.parse(fs.readFileSync(new URL('../web/src/emoji.json', import.meta.url), 'utf8')) as EmojiData
   const counts = Object.fromEntries(EMOJI_GROUPS.map((g) => [g.name, g.emoji.length]))
   const total = EMOJI_GROUPS.reduce((n, g) => n + g.emoji.length, 0)
   const group = (name: string) => EMOJI_GROUPS.find((g) => g.name === name)!
@@ -1032,7 +1033,7 @@ test.skipIf(!ready)('emoji picker on a slow device: only the rows near the view 
 }, 120_000)
 
 test.skipIf(!ready)('emoji picker on a phone: a bottom sheet with the categories across its foot, as many columns as fit, and the same rows-near-the-view list at its full height', async () => {
-  const { EMOJI_GROUPS } = await import('../web/src/emoji-data.ts')
+  const { groups: EMOJI_GROUPS } = JSON.parse(fs.readFileSync(new URL('../web/src/emoji.json', import.meta.url), 'utf8')) as EmojiData
   const counts = Object.fromEntries(EMOJI_GROUPS.map((g) => [g.name, g.emoji.length]))
   const total = EMOJI_GROUPS.reduce((n, g) => n + g.emoji.length, 0)
   const p = await emojiPage({ width: 390, height: 844 })

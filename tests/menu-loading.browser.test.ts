@@ -48,3 +48,20 @@ for (const size of ['desktop', 'phone'] as const) {
     await p.context().close()
   }, 60_000)
 }
+
+test.skipIf(!behaviour)('the emoji picker waits with the outline of its grid, and is read again with Retry', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  const line = await held(p, /\/assets\/emoji-/)
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await p.locator('.composer').getByRole('button', { name: /emoji/i }).first().click()
+  const picker = p.locator('.emoji-picker')
+  await picker.getByRole('status', { name: 'Loading the emoji' }).locator('.outline').first().waitFor()
+  await shot(p, 'emoji-slow')
+  await line.cut()
+  await picker.getByRole('alert').getByText("Couldn't load the emoji.").waitFor()
+  await shot(p, 'emoji-cut')
+  await line.free()
+  await picker.getByRole('button', { name: 'Retry' }).click()
+  await picker.locator('.emoji-cell').first().waitFor()
+  await p.context().close()
+}, 60_000)

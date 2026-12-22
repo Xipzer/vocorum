@@ -8,7 +8,9 @@
 import { createContext, memo, type KeyboardEvent, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { copyText } from './clipboard.tsx'
-import { LoadingMark } from './LoadingRows.tsx'
+import { Outlines } from './LoadingRows.tsx'
+import { emojiData } from './emoji-data.ts'
+import { PanelError } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { CustomEmoji, customName, customParts, customTag, emojify, serverEmoji } from './emoji.tsx'
 import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
@@ -26,9 +28,9 @@ const GROUP_MARK: Record<string, string> = { 'Smileys & Emotion': '😀', 'Peopl
 let cache: Groups | null = null
 let short: Record<string, string> = {}
 const load = async () => {
-  const [{ EMOJI_GROUPS }, { SHORT_NAMES }] = await Promise.all([import('./emoji-data.ts'), import('./emoji-names.ts')])
-  short = SHORT_NAMES
-  return (cache ??= EMOJI_GROUPS)
+  const data = await emojiData()
+  short = data.short
+  return (cache ??= data.groups)
 }
 
 /** A name and what is typed for it, on one footing: "flag: Wales", ":flag_wales:" and "flag wales" are the same. */
@@ -169,6 +171,8 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: PickCe
   const [catalogue, setGroups] = useState<Groups | null>(cache)
   const [tone, setTone] = useState(savedTone)
   const [toneMenu, setToneMenu] = useState<SheetSpec | null>(null)
+  const [lost, setLost] = useState(false)
+  const read = () => { setLost(false); void load().then(setGroups, () => setLost(true)) }
   const groups = useMemo(() => !tone || !catalogue ? catalogue : catalogue.map(group =>
     group.name === 'People & Body' ? { ...group, emoji: group.emoji.map(item => withTone(item, tone)) } : group), [catalogue, tone])
   const [available, setAvailable] = useState<Awaited<ReturnType<typeof serverEmoji>>>([])
@@ -185,7 +189,7 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: PickCe
   const asked = useRef('')
   const [hover, setHover] = useState<Item | null>(null)
   useEffect(() => {
-    if (!catalogue) void load().then(setGroups)
+    if (!catalogue) read()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const names = useMemo(() => new Map([...(catalogue ?? []).flatMap((g) => g.emoji), ...server]), [catalogue, server])
@@ -557,9 +561,7 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: PickCe
           onKeyDown={arrow}
         >
           {!groups && (
-            <div className="loading-inline">
-              <LoadingMark size={28} />
-            </div>
+            lost ? <PanelError retry={read}>Couldn't load the emoji.</PanelError> : <Outlines of="emoji" label="Loading the emoji" />
           )}
           <CellActions.Provider value={setAction}>
             {shown.map((g, i) => (

@@ -61,6 +61,7 @@ import { haptic } from './haptics.ts'
 import { useFittedLine } from './fit-line.ts'
 import { listen, mark } from './perf.ts'
 import { liveRows } from './live-rows.ts'
+import { emojiData } from './emoji-data.ts'
 import { WaitLine } from './WaitRing.tsx'
 
 // How far above where it pressed a holding finger is off Send's square (half its 36pt): rising to the lock.
@@ -440,8 +441,8 @@ type Suggestion = { key: string; label: string; hint?: string; insert: string; g
 
 let emojiIndex: Standard[] | null = null
 const loadEmoji = async () => {
-  const [{ EMOJI_GROUPS }, { SHORT_NAMES }] = await Promise.all([import('./emoji-data.ts'), import('./emoji-names.ts')])
-  return (emojiIndex ??= EMOJI_GROUPS.flatMap((g) => g.emoji.map(([emoji, name]) => [emoji, name, SHORT_NAMES[emoji]] as const)))
+  const { groups, short } = await emojiData()
+  return (emojiIndex ??= groups.flatMap((g) => g.emoji.map(([emoji, name]) => [emoji, name, short[emoji]] as const)))
 }
 
 // The @, # or : word the caret is in, if any.
@@ -1472,7 +1473,7 @@ export function Composer({
   }, [named, commands])
   const token = tokenAt(text, caret.start)
   useEffect(() => {
-    if (token?.trigger === ':' && !emojiReady) void loadEmoji().then(() => setEmojiReady(true))
+    if (token?.trigger === ':' && !emojiReady) void loadEmoji().then(() => setEmojiReady(true), () => {})
   }, [token?.trigger, emojiReady])
   const guildId = hub?.channels.find((c) => c.id === channelId)?.guild_id ?? hub?.threads.find((c) => c.id === channelId)?.guild_id ?? hub?.guild.id
   // The agents' bot is in this server: its commands are to come, even when none have yet.
@@ -1532,7 +1533,7 @@ export function Composer({
   }
   // ":tada:" typed to its end is the emoji, as in Discord; a server's own stays its name until it is sent.
   const closeEmoji = (value: string, at: number) => {
-    if (command || !emojiIndex) return void loadEmoji()
+    if (command || !emojiIndex) return void loadEmoji().catch(() => {})
     const closed = closedEmoji(value, at, serverList, emojiIndex)
     if (!closed) return
     const emoji = toned()(closed.emoji)

@@ -1,6 +1,6 @@
 // What ":wo" offers in the message box: the emoji used before that match, newest first, as Discord ranks
 // them, then the server's own, then the standard ones: named exactly that, by the short name people type
-// from Discord (emoji-names.ts), by Unicode's name, and last those that only hold it.
+// from Discord (emoji.json), by Unicode's name, and last those that only hold it.
 export type Standard = readonly [emoji: string, name: string, short?: string]
 const plain = (emoji: string) => emoji.replace(/\p{EMod}/gu, '').replaceAll('\uFE0F', '')
 const slug = (name: string) => name.toLowerCase().replace(/[\s:]+/g, '_')
