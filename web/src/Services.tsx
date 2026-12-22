@@ -65,7 +65,9 @@ function scheduleLine(timer: Service, job: Service | undefined) {
 type HistoryRow = ServiceEvent & { count: number }
 function historyRows(events: ServiceEvent[]): HistoryRow[] {
   const rows: HistoryRow[] = []
-  for (const e of events) {
+  for (const [i, e] of events.entries()) {
+    // One run has one version: a hub from before `invocation` (services.ts) wrote every commit made beside a run as one.
+    if (e.kind === 'version' && events.some((o, j) => j > i && o.kind === 'version' && o.unit === e.unit && o.at === e.at)) continue
     const last = rows.at(-1)
     if (last && e.kind === 'version' && last.kind === 'version' && last.unit === e.unit && last.at - e.at < 30 * 60_000) {
       const from = e.detail?.split(' → ')[0], to = last.detail?.split(' → ').at(-1)
@@ -504,7 +506,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
     crashes !== null && [service.kind === 'timer' ? 'Failed runs, 7 days' : 'Crashes, 7 days', crashes],
     !!version && [newest ? `Version, ${since(new Date(newest.at).toISOString())} old` : 'Version', version],
   ]
-  const boot = service && (service.transient ? 'One-off.' : service.enabled ? 'Starts with the machine.' : service.kind === 'service' && !service.timer ? 'Started by hand.' : '')
+  const boot = service && (service.transient ? (/one-off/.test(up) ? '' : 'One-off.') : service.enabled ? 'Starts with the machine.' : service.kind === 'service' && !service.timer ? 'Started by hand.' : '')
   return (
     <Panel
       title={service ? <span className="service-title"><i className={`st ${SERVICE_DOT[status!]}`} role="img" aria-label={SERVICE_LABEL[status!]} /><b title={short(unit)}>{short(unit)}</b><span className="service-meta num">{up}</span></span> : short(unit)}
@@ -561,7 +563,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
             <li key={i} className={e.kind === 'failed' || e.kind === 'crashed' ? 'bad' : ''}>
               <span className="num">{dateTime(e.at)}</span>
               <span>
-                {e.count > 1 ? `${e.count} new versions` : (EVENT_TEXT[e.kind] ?? e.kind)}
+                {e.count > 1 ? `${e.count} new versions` : e.kind === 'appeared' && events.some((o) => o.unit === e.unit && o.kind === 'removed' && o.at < e.at) ? 'Seen again' : (EVENT_TEXT[e.kind] ?? e.kind)}
                 {e.unit !== unit && e.unit !== service?.runs ? ` (${short(e.unit)})` : ''}
                 {e.kind === 'failed' ? (e.detail && !SYSTEMD_RESULT.test(e.detail) ? `: ${e.detail}` : null) : e.detail ? <span className="muted"> · {e.detail}</span> : null}
               </span>

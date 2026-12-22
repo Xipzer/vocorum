@@ -64,6 +64,8 @@ export type ServiceSummary = {
 }
 /** What an action did, by systemd's own times: when it went down and came up, and how long it had run before. */
 export type ServiceOutcome = { unit: string; verb: ServiceVerb; status: ServiceStatus | null; at: number; stopped: string | null; since: string | null; ran: number | null }
+// What the hub keeps of a unit for itself: when its file was written, and which run (systemd's invocation) it saw last.
+type Private = { fileMtime: number | null; invocation?: string | null }
 export type ServiceEvent = { unit: string; at: number; kind: string; detail: string | null }
 // clear: a failed unit's mark goes (systemctl reset-failed); nothing is started or stopped.
 export const SERVICE_VERBS = ['start', 'stop', 'restart', 'clear'] as const
@@ -180,7 +182,7 @@ export function unitNames(text: string): Set<string> {
 }
 
 export class Services {
-  private units = new Map<string, ServiceSummary & { fileMtime: number | null }>()
+  private units = new Map<string, ServiceSummary & Private>()
   private timer: NodeJS.Timeout | null = null
   private polling: Promise<void> | null = null
   private replicaRevision: string | undefined
@@ -220,7 +222,7 @@ export class Services {
     void this.named.fill()
     // The last state seen before the hub stopped, so changes while it was down are still recorded.
     const saved = await this.hub.store.serviceSnapshots().catch(() => ({}))
-    for (const [unit, snap] of Object.entries(saved)) this.units.set(unit, snap as ServiceSummary & { fileMtime: number | null })
+    for (const [unit, snap] of Object.entries(saved)) this.units.set(unit, snap as ServiceSummary & Private)
     this.sent = new Map(this.list().map((s) => [s.unit, JSON.stringify(s)]))
     await this.poll(Object.keys(saved).length === 0).catch(() => {})
     this.timer = setInterval(() => void this.poll(false).catch(() => {}), POLL_MS)
@@ -234,7 +236,7 @@ export class Services {
   }
 
   list(): ServiceSummary[] {
-    return [...this.units.values()].map(({ fileMtime: _, ...s }) => s).sort((a, b) => a.unit.localeCompare(b.unit))
+    return [...this.units.values()].map(({ fileMtime: _, invocation: __, ...s }) => s).sort((a, b) => a.unit.localeCompare(b.unit))
   }
 
   // Units that are the user's own (in ~/.config/systemd/user) or transient ones agents started.
@@ -284,8 +286,9 @@ export class Services {
       } catch {}
       const threads = this.origins.get(unit.replace(/\.(service|timer)$/, '')) ?? []
       const before = this.units.get(unit)
+      const invocation = u['InvocationID'] || null
       this.sampleCpu(unit, u['CPUUsageNSec'])
-      const next: ServiceSummary & { fileMtime: number | null } = {
+      const next: ServiceSummary & Private = {
         unit,
         kind,
         description: u['Description'] && u['Description'] !== unit ? u['Description'] : '',
@@ -296,7 +299,8 @@ export class Services {
         restarts: Number(u['NRestarts']) || 0,
         enabled: u['UnitFileState'] === 'enabled',
         transient,
-        version: gitHead(u['WorkingDirectory']),
+        // The commit a run began on. What is committed beside it later is not what it runs, until it starts again.
+        version: (before && (before.invocation === undefined || before.invocation === invocation) ? before.version : null) ?? gitHead(u['WorkingDirectory']),
         next: timers.has(unit) ? new Date(timers.get(unit)!).toISOString() : null,
         threads,
         agents: this.agents.get(unit.replace(/\.(service|timer)$/, '')) ?? [],
@@ -307,11 +311,12 @@ export class Services {
         project: threads.map((id) => this.hub.sessions.summaryOf(id)?.project).find(Boolean) ?? null,
         memory: steadyMemory(before?.memory, status === 'running' && /^\d+$/.test(u['MemoryCurrent'] ?? '') ? Number(u['MemoryCurrent']) : null),
         fileMtime,
+        invocation,
       }
       this.units.set(unit, next)
       const events = this.diff(before, next, first)
       for (const e of events) await this.hub.store.addServiceEvent(e)
-      const { fileMtime: _, ...pub } = next
+      const { fileMtime: _, invocation: __, ...pub } = next
       const text = JSON.stringify(pub)
       seen.set(unit, text)
       if (this.sent.get(unit) !== text) changed.push(pub)
@@ -377,14 +382,16 @@ export class Services {
     return { at, ok, error: this.reasons.get(id) ?? null }
   }
 
-  private diff(before: (ServiceSummary & { fileMtime: number | null }) | undefined, next: ServiceSummary & { fileMtime: number | null }, first: boolean): ServiceEvent[] {
+  private diff(before: (ServiceSummary & Private) | undefined, next: ServiceSummary & Private, first: boolean): ServiceEvent[] {
     const at = next.since ? Date.parse(next.since) : Date.now()
     if (!before) return first ? [] : [{ unit: next.unit, at: Date.now(), kind: 'appeared', detail: next.status }]
     const out: ServiceEvent[] = []
     const verb: Partial<Record<ServiceStatus, string>> = { running: 'started', waiting: 'started', stopped: 'stopped', failed: 'failed', restarting: 'crashed' }
     if (before.status !== next.status && verb[next.status]) out.push({ unit: next.unit, at, kind: verb[next.status]!, detail: next.status === 'failed' ? (next.lastRun?.error ?? next.sub) : null })
-    else if (before.status === next.status && next.status === 'running' && before.since !== next.since) out.push({ unit: next.unit, at, kind: 'restarted', detail: null })
-    if (next.restarts > before.restarts && next.status !== 'restarting') out.push({ unit: next.unit, at, kind: 'crashed', detail: `restarted automatically (${next.restarts})` })
+    // One fall is said once: a unit seen while it waited to start again has its Crashed already.
+    const fell = next.status !== 'restarting' && next.restarts > before.restarts + (before.status === 'restarting' ? 1 : 0)
+    if (!fell && before.status === next.status && next.status === 'running' && before.since !== next.since) out.push({ unit: next.unit, at, kind: 'restarted', detail: null })
+    if (fell) out.push({ unit: next.unit, at, kind: 'crashed', detail: `restarted automatically (${next.restarts})` })
     if (before.version && next.version && before.version !== next.version) out.push({ unit: next.unit, at, kind: 'version', detail: `${before.version} → ${next.version}` })
     if (before.fileMtime && next.fileMtime && before.fileMtime !== next.fileMtime) out.push({ unit: next.unit, at: next.fileMtime, kind: 'unit file changed', detail: null })
     return out

@@ -165,3 +165,55 @@ test('a message asks for a look of its own only when it names a unit it had not 
     asked.mockRestore()
   }
 }, 60_000)
+
+// It said the newest commit of its folder: a one-off that failed ten days ago had 94 new versions since, all at the
+// minute it failed, and they pushed what really happened out of its history.
+test("a service's version is the commit its run began on, not what is committed beside it later", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'services-version-')), was = fs.readFileSync(state, 'utf8')
+  const commit = (id: string) => { fs.mkdirSync(path.join(dir, '.git'), { recursive: true }); fs.writeFileSync(path.join(dir, '.git/HEAD'), `${id.repeat(40)}\n`) }
+  const run = (id: string, at: string, more = {}) => machine([unit('versioned.service', { WorkingDirectory: dir, InvocationID: id, ActiveEnterTimestamp: at, ...more })])
+  const now = async () => { await services().poll(); return services().list().find((s) => s.unit === 'versioned.service')!.version }
+  const versions = async () => (await t.hub.store.serviceEvents('versioned.service')).filter((e) => e.kind === 'version').map((e) => [e.at, e.detail])
+  try {
+    commit('a')
+    run('one', '2026-01-02T00:00:00.000Z')
+    expect(await now()).toBe('aaaaaaa')
+    commit('b')
+    expect(await now()).toBe('aaaaaaa')
+    // It fails, and is still what it was.
+    run('one', '2026-01-02T00:00:00.000Z', { ActiveState: 'failed', SubState: 'failed', MainPID: 0 })
+    commit('c')
+    expect(await now()).toBe('aaaaaaa')
+    expect(await versions()).toEqual([])
+    run('two', '2026-01-03T00:00:00.000Z')
+    expect(await now()).toBe('ccccccc')
+    expect(await versions()).toEqual([[Date.parse('2026-01-03T00:00:00.000Z'), 'aaaaaaa → ccccccc']])
+  } finally {
+    fs.writeFileSync(state, was)
+    fs.rmSync(dir, { recursive: true, force: true })
+    await services().poll()
+  }
+}, 60_000)
+
+test('a service that falls and is started again has one Crashed for each fall, whether a look saw it down or not', async () => {
+  const was = fs.readFileSync(state, 'utf8')
+  const at = (n: number) => `2026-01-02T00:0${n}:00.000Z`
+  const look = async (n: number, restarts: number, more = {}) => { machine([unit('falls.service', { ActiveEnterTimestamp: at(n), NRestarts: restarts, ...more })]); await services().poll() }
+  const kinds = async () => (await t.hub.store.serviceEvents('falls.service')).map((e) => e.kind).reverse()
+  try {
+    await look(0, 0)
+    // Seen down, then up: systemd counts the restart as it starts.
+    await look(0, 0, { ActiveState: 'activating', SubState: 'auto-restart', MainPID: 0 })
+    await look(1, 1)
+    expect(await kinds()).toEqual(['crashed', 'started', 'appeared'])
+    // Down and up between two looks.
+    await look(2, 2)
+    expect(await kinds()).toEqual(['crashed', 'started', 'crashed', 'appeared'])
+    // Restarted by hand: the count starts again.
+    await look(3, 0)
+    expect(await kinds()).toEqual(['crashed', 'started', 'crashed', 'restarted', 'appeared'])
+  } finally {
+    fs.writeFileSync(state, was)
+    await services().poll()
+  }
+}, 60_000)

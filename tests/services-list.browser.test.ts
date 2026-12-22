@@ -36,7 +36,15 @@ function fleet(thread: string): Service[] {
     one('disk-watch', { description: 'Says when a disk is nearly full', memory: 11 * MB }),
   ]
 }
-const history = (unit: string): ServiceEvent[] => unit !== 'shop-api.service' ? [] : [
+// A one-off that came again, with what an older hub wrote: every commit made beside its run, at the run's own time.
+const DISK = Date.now() - 3 * HOUR
+const disk = (unit: string): ServiceEvent[] => [
+  { unit, at: DISK + 5000, kind: 'appeared', detail: 'running' },
+  ...['c → d', 'b → c', 'a → b'].map((detail) => ({ unit, at: DISK, kind: 'version', detail })),
+  { unit, at: DISK - HOUR, kind: 'removed', detail: null },
+  { unit, at: DISK - 2 * HOUR, kind: 'appeared', detail: 'running' },
+]
+const history = (unit: string): ServiceEvent[] => unit === 'disk-watch.service' ? disk(unit) : unit !== 'shop-api.service' ? [] : [
   { unit, at: Date.now() - 2 * HOUR, kind: 'version', detail: '9c1e0b7 → a41f9c2' },
   { unit, at: Date.now() - 3 * DAY, kind: 'crashed', detail: null },
   { unit, at: Date.now() - 3 * DAY - MIN, kind: 'crashed', detail: null },
@@ -218,6 +226,16 @@ test.skipIf(!ready)('one service: what it takes, how often it crashed, how old i
     expect(await words(panel(p).locator('.service-title'))).toBe('shop-api up 4d')
     expect((await panel(p).locator('.service-actions button').allInnerTexts()).map((t) => t.trim())).toEqual(['Restart', 'Stop', 'Ask agent'])
     expect(await words(panel(p).locator('.service-agent'))).toBe(f.demo.thread.name)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('a history says each thing once: one version for a run, and First seen only the first time', async () => {
+  const { p } = await open()
+  try {
+    await panel(p).getByRole('button', { name: /^Other / }).click()
+    await row(p, 'disk-watch').locator('.service-row').click()
+    const lines = panel(p).locator('.history li > span:last-child')
+    await expect.poll(async () => (await lines.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Seen again · running', 'New version · a → b', 'Removed', 'First seen · running'])
   } finally { await p.context().close() }
 }, 60_000)
 
