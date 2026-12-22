@@ -296,19 +296,28 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
   const scrollKey = `scroll:${attachment.id}:${source ? 'source' : 'shown'}`
   // Put back once, as the file is shown: never again under him while he reads or pulls the sheet.
   const restored = useRef<string | null>(null)
+  const drawnKey = useRef(scrollKey)
+  if (drawnKey.current !== scrollKey) {
+    // The body still holds the version that goes: its place is taken before the next one empties it.
+    const el = scroller.current?.querySelector<HTMLElement>('.ws-table-wrap') ?? scroller.current
+    if (el && restored.current === drawnKey.current) positions.set(drawnKey.current, el.scrollTop)
+    drawnKey.current = scrollKey
+  }
   useLayoutEffect(() => {
     const body = scroller.current
     if (!body || text === null) return
     const el = body.querySelector<HTMLElement>('.ws-table-wrap') ?? body
     if (restored.current !== scrollKey) {
+      // Another version of the file opens where he was reading, unless he has a place of his own in it.
+      const before = restored.current?.endsWith(source ? ':source' : ':shown') ? positions.get(restored.current) : undefined
       restored.current = scrollKey
-      const top = positions.get(scrollKey)
+      const top = positions.get(scrollKey) ?? before
       if (top) el.scrollTop = top
     }
     const keep = () => positions.set(scrollKey, el.scrollTop)
     const off = listen(el, 'scroll', keep, { passive: true })
     // A scroll event comes a frame late: what is kept is where the body is as it goes.
-    return () => { off(); keep() }
+    return () => { off(); if (drawnKey.current === scrollKey) keep() }
   }, [text, rows, scrollKey, positions])
   const media = useRef<HTMLMediaElement>(null)
   useLayoutEffect(() => {
