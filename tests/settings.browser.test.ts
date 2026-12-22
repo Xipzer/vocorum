@@ -874,7 +874,7 @@ test.skipIf(!ready)('people: a role with a permission, a private channel, an inv
   await dialog(page).getByRole('button', { name: 'Edit secret-plans' }).click()
   const channel = dialog(page, 'Channel settings')
   await channel.getByRole('button', { name: 'Permissions', exact: true }).click()
-  expect(await channel.getByRole('switch', { name: 'Private channel' }).getAttribute('aria-checked')).toBe('true')
+  await expect.poll(() => channel.getByRole('switch', { name: 'Private channel' }).getAttribute('aria-checked')).toBe('true')
   await page.keyboard.press('Escape')
   await channel.waitFor({ state: 'detached' })
 
