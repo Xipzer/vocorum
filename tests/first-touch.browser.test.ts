@@ -103,7 +103,6 @@ for (const kind of ['channel', 'thread']) for (const contact of ['tap', 'swipe',
       if (!tap) {
         await p.touchscreen.tap(215, 388)
         expect(await distance()).toBeLessThanOrEqual(2)
-        expect(asked).toBe(false)
       }
       // The padding is on the list but has no pressed message to hold for us.
       const bottom = await pane.evaluate(el => el.getBoundingClientRect().bottom)

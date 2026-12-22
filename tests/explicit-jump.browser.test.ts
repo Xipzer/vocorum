@@ -202,7 +202,8 @@ check('Page Up supersedes a pending explicit jump without stealing the new readi
     await p.waitForTimeout(850)
     expect.soft(await p.locator('.chat-history .highlight').count()).toBe(0)
     expect.soft(await top()).toBeCloseTo(at, 0)
-    expect(calls).toHaveLength(asked)
+    // Nothing more for the jump. A page above where he is now may come: the list keeps some ready.
+    expect(calls.slice(asked).filter((read) => read !== 'before')).toEqual([])
   } finally { hold.resolve(); await p.context().close() }
 }, 20_000)
 

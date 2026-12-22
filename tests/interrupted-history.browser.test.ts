@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
-import { rewriteState } from './helpers.ts'
+import { askOlder, rewriteState } from './helpers.ts'
 
 let f: Fold, elsewhere: string
 const notes: string[] = []
@@ -59,7 +59,7 @@ async function held(kind: 'link' | 'earlier' | 'unread' | 'gap', fail: boolean) 
   if (kind === 'link') await p.evaluate(hash => { location.hash = hash }, `#/c/${channel}/${notes[0]}`)
   else if (kind === 'unread') await p.locator('.new-bar-jump').tap({ timeout: 2500 })
   else if (kind === 'gap') await pane.dispatchEvent('wheel', { deltaY: 12 })
-  else await pane.getByLabel('Load earlier messages').evaluate(el => (el as HTMLButtonElement).click())
+  else await askOlder(pane)
   await expect.poll(() => paused, { timeout: 3000 }).toBe(true)
   const errors = p.getByText(/Could not load (?:that message|history|messages)|Could not reach the first new message/)
   const cleanup = async () => { gate.resolve(); await p.context().close() }

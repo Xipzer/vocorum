@@ -318,6 +318,14 @@ export function takeOutside(): string[] {
   return unexpected
 }
 
+// Older messages asked for without moving the view: a real click would scroll the button into view first. The list
+// can have asked by itself a moment before, for what it keeps ready above the reader (useMessageHistory.ts).
+export const askOlder = (list: Locator) => waitFor(async () => {
+  const button = list.locator('[aria-label="Load earlier messages"]')
+  if (await button.count()) return button.dispatchEvent('click', undefined, { timeout: 1000 }).then(() => true, () => false)
+  return await list.getAttribute('data-prepending') !== null || !(await list.locator('.history-edge, .history-skeleton').count())
+})
+
 // The text a block shows, as a person reads it. WebKit's innerText ends a block in a newline that
 // Chromium's does not; this reads both the same.
 export const shownText = async (target: Locator) => (await target.innerText()).trim()

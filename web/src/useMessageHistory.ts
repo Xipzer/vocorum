@@ -1,9 +1,9 @@
-// Paging is armed by input, not by scroll events: the browser also fires those
+// Paging is armed by input, not by scroll events alone: the browser also fires those
 // when we open a channel, append messages, restore an anchor or resize a pane.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { snowflakeGt, store, type ChannelMessages } from './store.ts'
 import { onBack } from './hub-away.ts'
-import { isEnd, type Following } from './follow.ts'
+import { isEnd, SYSTEM_GLIDE, type Following } from './follow.ts'
 import { travellingList } from './scroll-anchor.ts'
 
 // `gap`: held for a page loading into the gap before this message, which can land above or below what is on screen.
@@ -28,13 +28,20 @@ function capture(el: HTMLElement, boundary?: string, target?: HTMLElement): Anch
 
 // Older history is asked for while the reader is still this far from the top (as Discord
 // does), so a page is usually in before they reach the edge: no stop and bounce at the top,
-// then a jump of the scroll bar when the page lands.
-const reach = (el: HTMLElement) => Math.max(96, el.clientHeight * 2)
+// then a jump of the scroll bar when the page lands. Where the system runs the glide (follow.ts) a
+// page can only join once it has ended, so more of a stroke's way is to be there before he makes it.
+const REACH = SYSTEM_GLIDE ? 3 : 2
+const reach = (el: HTMLElement) => Math.max(96, el.clientHeight * REACH)
 const nearTop = (el: HTMLElement) => el.scrollTop <= reach(el)
 // Filling the pane on opening: the list is to be this much of a pane taller than the pane, in at
 // most this many pages (2 * KEEP_AT_BOTTOM messages, which reaching the end does not trim).
 const FILL_MARGIN = 0.5
 const FILL_PAGES = 7
+// An agent's steps fold, so a page can be a few rows, far less than `reach`. Once he has opened a chat, and after
+// each move of his up, pages come until that much is ready above him: one at a time, each only after a moment in
+// which nothing has moved, and no more than this many (every page makes the open chat heavier).
+const RESERVE_PAGES = 4
+const QUIET = 300
 // It alone switches the browser's scroll anchoring off (data-prepending) while a page it asked
 // for is on its way: the list holds the view itself then. `paused`: he is not at his place in the chat
 // yet, so nothing is asked for from where he is. A question, as a move of his ends it with no render between.
@@ -49,6 +56,10 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   // Older history the reader asked for while another load of the chat was on its way (a
   // refresh after a reconnect): asked for once that load is in, not dropped.
   const wanted = useRef(false)
+  const spare = useRef(RESERVE_PAGES)
+  const quiet = useRef<number>(undefined)
+  const moved = useRef(0)
+  const top = useRef(0)
   // While the scroll bar is held, no page is added: the thumb follows the pointer only.
   const dragging = useRef(false)
 
@@ -61,6 +72,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const filled = useRef(0)
   const refill = () => {
     armed.current = 0
+    spare.current = RESERVE_PAGES
     wanted.current = false
     filled.current = 0
     fillPosition.current = null
@@ -289,6 +301,30 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     return () => observer.disconnect()
   }, [scroller, filling])
 
+  const reserve = useRef(() => {})
+  reserve.current = () => {
+    const el = scroller.current
+    if (quiet.current || !el || !spare.current || filling || state === 'error' || !entry?.hasMore || !entry.list.length || !nearTop(el)) return
+    quiet.current = window.setTimeout(() => {
+      quiet.current = undefined
+      const el = scroller.current
+      if (!el?.isConnected || !el.clientHeight || el.closest('[data-covered]') || document.visibilityState !== 'visible') return
+      // Something moves, or another page is on its way: when that has been over for a moment.
+      if (follow.handOn() || dragging.current || typeof follow.state === 'object' || performance.now() - moved.current < QUIET || paused()) return void reserve.current()
+      ready.current()
+    }, QUIET)
+  }
+  const ready = useRef(() => {})
+  ready.current = () => {
+    const el = scroller.current
+    if (!el || !spare.current || filling || state === 'error' || !entry?.hasMore || !nearTop(el) || entry.loading || anchor.current) return
+    spare.current--
+    void older()
+  }
+  // As the chat has opened, and as each page lands.
+  useEffect(() => reserve.current(), [entry, filling, state, pausing])
+  useEffect(() => () => window.clearTimeout(quiet.current), [])
+
   // Messages missing between two loaded stretches (a gap: store.ts) are never left for the reader
   // to load. A gap near the view, within the reach older history is asked for at, loads by itself,
   // one page at a time and the nearest gap first, from the side the reader is on: below it, the
@@ -346,13 +382,14 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     }
     reveal()
     armed.current = up ? performance.now() + 650 : 0
+    spare.current = up ? RESERVE_PAGES : 0
     // A wheel arms paging. Its first native scroll gives the reader the view
     // before any placeholder can move it. At the top there may be no scroll event.
     const el = scroller.current
     if (up && !dragging.current && el && (!wheel || el.scrollTop <= 0) && nearTop(el)) void older()
   }
   // He pressed for another place: his last move up asks for no older messages any more.
-  const forget = () => { armed.current = 0; wanted.current = false }
+  const forget = () => { armed.current = spare.current = 0; wanted.current = false }
   return {
     state,
     // A new destination or Back retires the previous reader's pending retry.
@@ -360,7 +397,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     // target, including an unread jump's page started outside this hook.
     supersede: (target?: HTMLElement) => {
       asked.current++
-      armed.current = 0
+      armed.current = spare.current = 0
       wanted.current = false
       const el = scroller.current, page = store.data.messages[channel]
       if (!el || !page?.loading || !page.list.length || page.initialPending) return
@@ -407,8 +444,14 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
         anchor.current.scroll = el.scrollTop
         if (travellingList(el)) anchor.current.ran = entry?.list[0]?.id
       }
+      // A long fling can come near the top well after its last touch: it is still his move up. (At the end the
+      // offset also falls when the pane grows, with no move of his.)
+      const up = el.scrollTop < top.current && !isEnd(el)
+      top.current = el.scrollTop
+      moved.current = performance.now()
       if (dragging.current) reveal()
-      else if (performance.now() < armed.current && nearTop(el)) void older()
+      else if ((performance.now() < armed.current || (up && follow.handOn())) && nearTop(el)) void older()
+      else reserve.current()
       nearGap.current()
     },
   }

@@ -252,19 +252,25 @@ test.skipIf(!behaviour)('a phone, as the app: a row above him that grows while t
 // The status bar's tap runs the chat to its top (status-tap.ts, through scrollList): the hold stands back while that
 // run travels, as it does for the chat's own runs, and at the top it keeps the top. A picture in view getting its
 // height on the way must not take him off the top he tapped for (reviewer, batch552 R1).
-test.skipIf(!behaviour)('a phone, as the app: the status-bar tap to the top, a picture in view coming late on the way, ends at the top', async () => {
-  const { sent, p } = await open()
+// Nor may an older page landing in the middle of the run stop it there: it joins once he is at the top.
+for (const page of [false, true]) test.skipIf(!behaviour)(`a phone, as the app: the status-bar tap to the top, a picture in view${page ? ' and an older page' : ''} coming late on the way, ends at the top`, async () => {
+  const { th, sent, p } = await open(page ? 160 : 50)
   await p.emulateMedia({ reducedMotion: 'no-preference' })
+  let asked = 0, land = () => {}
+  const landing = new Promise<void>((done) => { land = done })
+  await p.route((u) => u.pathname === `/client/channels/${th.id}/messages` && u.searchParams.has('before'), async (r) => { asked++; await landing; await r.fallback() })
   try {
-    await readAt(p, sent[50]!.id)
+    await readAt(p, sent[sent.length - (page ? 22 : 10)]!.id)
+    if (page) await expect.poll(() => asked).toBe(1)
     const oldest = await history(p).evaluate((el) => { const row = el.querySelector('[id^="m-"]')!; return { id: row.id.slice(2), under: row.getBoundingClientRect().bottom - el.getBoundingClientRect().top + el.scrollTop } })
     await p.evaluate(() => window.dispatchEvent(new Event('vocorum:status-tap')))
     await p.waitForTimeout(120)
-    await history(p).evaluate((el) => {
+    land()
+    await history(p).evaluate((el, id) => {
       const box = el.getBoundingClientRect()
-      const row = [...el.querySelectorAll<HTMLElement>('.message')].find((r) => { const b = r.getBoundingClientRect(); return b.top > box.top + 40 && b.bottom < box.bottom - 120 })!
-      const late = document.createElement('div'); late.style.height = '180px'; row.append(late)
-    })
+      const row = [...el.querySelectorAll<HTMLElement>('.message')].find((r) => { const b = r.getBoundingClientRect(); return r.id !== `m-${id}` && b.top > box.top + 40 && b.bottom < box.bottom - 120 })
+      const late = document.createElement('div'); late.style.height = '180px'; row?.append(late)
+    }, oldest.id)
     await p.waitForTimeout(1500)
     // The top he tapped for: the oldest message there was stands where the top of the list had it (its foot: it loses
     // its name as it follows on). Older ones that join as he gets there go above.

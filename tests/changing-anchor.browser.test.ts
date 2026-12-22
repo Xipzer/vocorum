@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Message } from 'discord.js'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { askOlder } from './helpers.ts'
 import { pairedEvents } from './paired-events.ts'
 
 let f: Fold
@@ -58,7 +59,7 @@ for (const name of ['channel', 'thread']) for (const load of ['older', 'gap', 's
         await route.fallback()
       })
       if (gap) await pane.dispatchEvent('wheel', { deltaY: 12 })
-      else await pane.getByLabel('Load earlier messages').evaluate(el => (el as HTMLButtonElement).click())
+      else await askOlder(pane)
       await expect.poll(() => asked).toBe(1)
       expect(await y()).toBeCloseTo(at, 0)
       await notes.find(n => n.id === first)!.delete()

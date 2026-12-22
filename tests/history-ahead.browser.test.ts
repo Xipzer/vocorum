@@ -1,0 +1,137 @@
+// Reading up through an agent's thread. Most of its messages fold into "N steps" lines, so a page
+// of fifty is a few rows, far less than the two screens history is asked for ahead of the reader.
+// Once the chat has opened, and while he rests between two flicks, the next pages come one at a time
+// until about that much is ready, so a flick does not run into the loading rows at the top. His place
+// does not move as they land.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { glideUp } from './fling-kit.ts'
+
+let f: Fold
+let room = ''
+const ids: string[] = []
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  const th = await f.demo.kimaki.threads.create({ name: 'Six hundred steps' })
+  room = th.id
+  for (let i = 0; i < 700; i++) ids.push((await th.send(i % 10 === 9
+    ? Array.from({ length: 2 + (i % 4) }, (_, j) => `Answer ${i}.${j}: a line that tells what the last steps found.`).join('\n')
+    : `-# ┣ shell _step ${i}_`)).id)
+}, 240_000)
+afterAll(async () => { await f?.stop() })
+
+const pane = (p: Page) => p.locator('.app > .chat .chat-history')
+// One flick's travel, as the browser scrolls it: the input first, then its scroll.
+const flick = (p: Page, screens: number, ms: number) => pane(p).evaluate(async (el, { screens, ms }) => {
+  const by = el.clientHeight * screens
+  const send = (type: string, y: number) => {
+    const point = { identifier: 1, target: el, clientX: 200, clientY: y }
+    el.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches: type === 'touchend' ? [] : [point], changedTouches: [point] }))
+  }
+  if (matchMedia('(pointer: coarse)').matches) { send('touchstart', 200); send('touchmove', 260); send('touchmove', 340); send('touchend', 340) }
+  else el.dispatchEvent(new WheelEvent('wheel', { deltaY: -by, bubbles: true }))
+  const t0 = performance.now()
+  await new Promise<void>((done) => {
+    let gone = 0
+    const step = () => {
+      const t = Math.min(1, (performance.now() - t0) / ms), to = by * (1 - (1 - t) ** 3)
+      el.scrollTop -= to - gone
+      gone = to
+      if (t < 1 && el.scrollTop > 0) requestAnimationFrame(step)
+      else done()
+    }
+    requestAnimationFrame(step)
+  })
+}, { screens, ms })
+const modes = [
+  ['desktop', () => f.page('desktop')],
+  ['phone app', () => f.page('phone', {}, { touch: true, ios: true })],
+] as const
+for (const [mode, open] of modes) test.skipIf(!behaviour)(`${mode}: between two flicks up through folded steps, what the next one needs is loaded`, async () => {
+  const p = await open()
+  try {
+    let asked = 0
+    await p.route((u) => u.pathname === `/client/channels/${room}/messages` && u.searchParams.has('before'), async (r) => {
+      asked++
+      // The hub a phone's round trip away.
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      await r.fallback()
+    })
+    await f.go(p, `#/c/${room}`)
+    await pane(p).locator(`#m-${ids.at(-1)}`).waitFor()
+    await expect.poll(() => pane(p).locator('.history-skeleton').count(), { timeout: 15_000 }).toBe(0)
+    await p.waitForTimeout(2000)
+    const at = () => pane(p).evaluate((el) => {
+      const view = el.getBoundingClientRect().top
+      const row = [...el.querySelectorAll<HTMLElement>('[id^="m-"], .run')].find((n) => n.getBoundingClientRect().bottom > view)
+      return { top: Math.round(el.scrollTop), pane: el.clientHeight, rows: el.querySelectorAll('[id^="m-"]').length, first: row?.id ?? '', y: row ? Math.round(row.getBoundingClientRect().top - view) : 0, more: Boolean(el.querySelector('.history-edge, .history-skeleton')) }
+    })
+    const flicks = []
+    for (let i = 0; i < 7; i++) {
+      const before = await at(), requests = asked
+      await flick(p, 1.5, 500)
+      const stopped = await at()
+      // He reads a second and a half, and flicks on.
+      await p.waitForTimeout(150)
+      const rest = await at()
+      await p.waitForTimeout(1350)
+      const ready = await at()
+      flicks.push({ hit: stopped.top === 0 && before.more, moved: before.top - stopped.top, ready: ready.top, pane: ready.pane, more: ready.more, rows: ready.rows, asked: asked - requests, slid: ready.first === rest.first ? Math.abs(ready.y - rest.y) : -1 })
+    }
+    console.log('AHEAD', JSON.stringify({ engine, mode, hits: flicks.filter((x) => x.hit).length, flicks }))
+    for (const [i, x] of flicks.entries()) if (x.more) expect(x.ready, `after flick ${i + 1}: what is ready above him`).toBeGreaterThan(x.pane * 1.5)
+    expect(flicks.filter((x) => x.hit).length, 'flicks that ran into the top').toBe(0)
+    // Loaded ahead, not without end: a few pages past what he has seen.
+    expect(ids.length - flicks.at(-1)!.rows).toBeGreaterThan(0)
+  } finally { await p.context().close() }
+}, 120_000)
+
+// Tall messages: the page he opens on is many screens long, and one long fling crosses it. It comes
+// near the top well after his finger has left, and history is asked for all the same.
+for (const [mode, open] of modes) test.skipIf(!behaviour)(`${mode}: a long fling to the top of what is loaded has the next page on its way before it gets there`, async () => {
+  const th = await f.demo.kimaki.threads.create({ name: `Tall notes ${mode}` })
+  let last = ''
+  for (let i = 0; i < 130; i++) last = (await th.send(Array.from({ length: 9 }, (_, j) => `Note ${i}, line ${j}`).join('\n'))).id
+  const p = await open()
+  try {
+    const asked: number[] = []
+    await p.route((u) => u.pathname === `/client/channels/${th.id}/messages` && u.searchParams.has('before'), async (r) => { asked.push(Date.now()); await r.fallback() })
+    await f.go(p, `#/c/${th.id}`)
+    await pane(p).locator(`#m-${last}`).waitFor()
+    await p.waitForTimeout(800)
+    const open = await pane(p).evaluate((el) => ({ top: el.scrollTop, pane: el.clientHeight }))
+    expect(asked).toEqual([])
+    expect(open.top).toBeGreaterThan(open.pane * 4)
+    const t0 = Date.now()
+    await flick(p, open.top / open.pane, 2600)
+    const arrived = Date.now()
+    await p.waitForTimeout(700)
+    const end = await pane(p).evaluate((el) => ({ top: el.scrollTop, rows: el.querySelectorAll('[id^="m-"]').length }))
+    console.log('FLING', JSON.stringify({ engine, mode, open, asked: asked.map((x) => x - t0), arrived: arrived - t0, end }))
+    expect(asked.length).toBeGreaterThan(0)
+    expect(asked[0]!).toBeLessThan(arrived)
+  } finally { await p.context().close() }
+}, 120_000)
+
+// On an iPhone or iPad nothing joins the list under a glide the system runs (follow.ts), so all a stroke
+// passes has to be there as it starts: three screens, and no more, as every page makes the chat heavier.
+test.skipIf(!behaviour)('iPad: a trackpad\'s strokes up through folded steps do not run into the top', async () => {
+  const p = await f.page({ width: 1376, height: 1032 }, {}, { ios: true })
+  try {
+    await p.addInitScript(() => { const own = CSS.supports.bind(CSS) as (...a: string[]) => boolean; CSS.supports = ((...a: string[]) => a[0] === '-webkit-touch-callout' || own(...a)) as typeof CSS.supports })
+    await p.route((u) => u.pathname === `/client/channels/${room}/messages` && u.searchParams.has('before'), async (r) => { await new Promise((resolve) => setTimeout(resolve, 60)); await r.fallback() })
+    await f.go(p, `#/c/${room}`)
+    await pane(p).locator(`#m-${ids.at(-1)}`).waitFor()
+    const strokes = []
+    for (const screens of [1.8, 2.8, 2.8]) {
+      await p.waitForTimeout(2500)
+      const [top, high] = await pane(p).evaluate((el) => [el.scrollTop, el.clientHeight])
+      const { rows } = await glideUp(pane(p), high! * screens, 1100)
+      strokes.push({ screens, ready: Math.round(top! / high! * 10) / 10, rows, stopped: await pane(p).evaluate((el) => Math.round(el.scrollTop)) })
+    }
+    console.log('STROKES', JSON.stringify({ engine, strokes }))
+    for (const s of strokes) if (s.rows < ids.length) expect(s.ready, 'screens ready above him').toBeGreaterThan(s.screens)
+  } finally { await p.context().close() }
+}, 60_000)

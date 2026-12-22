@@ -102,7 +102,7 @@ test.skipIf(!behaviour)('wheeling inside a file at the top of the loaded page le
   const room = await f.demo.kimaki.threads.create({ name: 'Nested scrolling' })
   for (let i = 0; i < 31; i++) await room.send(`Entry ${i}`)
   const sent = await room.send({ content: 'Field notes', files: [{ name: 'notes.txt', attachment: Buffer.from('Line of notes\n'.repeat(80)) }] })
-  for (let i = 0; i < 48; i++) await room.send(`After ${i}\nAnother line`)
+  for (let i = 0; i < 48; i++) await room.send(`After ${i}\nAnother line\nA third\nA fourth`)
   const p = await f.page('desktop')
   try {
     let pages = 0
@@ -114,6 +114,10 @@ test.skipIf(!behaviour)('wheeling inside a file at the top of the loaded page le
     const pane = p.locator('.app > .chat .chat-history')
     const file = pane.locator(`#m-${sent.id} .text-file`)
     await pane.getByText(/After 47/).first().waitFor()
+    // His last move was down: nothing is made ready above him, and only a move up of his can ask.
+    await pane.getByText(/After 47/).first().hover()
+    await p.mouse.wheel(0, 2)
+    await p.waitForTimeout(400)
     await pane.evaluate(el => { el.scrollTop = 0 })
     await file.getByRole('button', { name: 'Expand' }).click()
     const body = file.locator('.text-file-body')

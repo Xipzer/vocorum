@@ -139,9 +139,10 @@ test.skipIf(!ready)('an older page asked for while still below the top lands wit
 test.skipIf(!ready)('older history asked for from the bottom without moving: new messages are still followed, while it loads and after', async () => {
   const th = await demo.kimaki.threads.create({ name: 'History from the bottom' })
   const sent = []
-  for (let i = 0; i < 120; i++) sent.push(await th.send(`bottom ${i}`))
+  for (let i = 0; i < 120; i++) sent.push(await th.send(`bottom ${i}\nIts second line\nIts third`))
   const owner = await pairedDevice(hub, 'from-bottom')
-  const ctx = await browser.newContext({ viewport: { width: 1584, height: 991 }, colorScheme: 'dark', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  // A low window: the first page alone fills it well above him, so nothing older is made ready yet.
+  const ctx = await browser.newContext({ viewport: { width: 1584, height: 560 }, colorScheme: 'dark', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const cookie = owner.cookie!, split = cookie.indexOf('=')
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()
@@ -157,6 +158,11 @@ test.skipIf(!ready)('older history asked for from the bottom without moving: new
     const gap = () => list.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
     const frames = (n: number) => page.evaluate(n => new Promise<void>(done => { const step = () => (n-- > 0 ? requestAnimationFrame(step) : done()); step() }), n)
     await expect.poll(gap).toBeLessThanOrEqual(1)
+    // His last move is down, so the taller window makes nothing ready by itself: the key alone asks.
+    await list.focus()
+    await page.keyboard.press('ArrowDown')
+    await page.setViewportSize({ width: 1584, height: 1400 })
+    await expect.poll(gap).toBeLessThanOrEqual(1)
     // The connection drops and comes back: the chat is loaded again, held 1.5 s, and the key is
     // pressed while that load is on its way.
     const latest = /\/messages\?(?!.*before=)/
@@ -164,7 +170,7 @@ test.skipIf(!ready)('older history asked for from the bottom without moving: new
     const reloading = page.waitForRequest(latest)
     await socket!.close()
     await reloading
-    await list.focus()
+    expect(asked).toBe(0)
     await page.keyboard.press('ArrowUp')
     await page.unroute(latest)
     await page.getByRole('status', { name: 'Loading earlier messages' }).waitFor()
@@ -197,7 +203,7 @@ const LANDINGS: Landing[] = [{ on: 'key' }, { on: 'scroll' }, { frames: 1 }, { f
 test.skipIf(!ready)('a page landing at any point of a Page Up glide moves the glide with it, and Page Down lands pinned at the bottom', async () => {
   const th = await demo.kimaki.threads.create({ name: 'Paging under load' })
   const sent = []
-  for (let i = 0; i < 120; i++) sent.push(await th.send(`paging ${i}`))
+  for (let i = 0; i < 120; i++) sent.push(await th.send(`paging ${i}\nIts second line\nIts third`))
   const owner = await pairedDevice(hub, 'glide')
   const ctx = await browser.newContext({ viewport: { width: 1584, height: 991 }, colorScheme: 'dark', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const cookie = owner.cookie!, split = cookie.indexOf('=')
@@ -290,7 +296,7 @@ test.skipIf(!ready)('a page landing at any point of a Page Up glide moves the gl
 test.skipIf(!ready)('an older page that fails says so, and trying again loads it', async () => {
   const th = await demo.kimaki.threads.create({ name: 'History that fails once' })
   const sent = []
-  for (let i = 0; i < 120; i++) sent.push(await th.send(`failing ${i}`))
+  for (let i = 0; i < 120; i++) sent.push(await th.send(`failing ${i}\nIts second line\nIts third`))
   const owner = await pairedDevice(hub, 'failing')
   const ctx = await browser.newContext({ viewport: { width: 1584, height: 991 }, colorScheme: 'dark', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const cookie = owner.cookie!, split = cookie.indexOf('=')

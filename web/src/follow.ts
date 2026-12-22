@@ -21,7 +21,7 @@ export const MOMENT = 200
 // own offset over any the page sets meanwhile (his iPad's trackpad, 21 Dec: a page put in as the list
 // met its top was drawn for one frame, then the view stood at the top of that page, which asked for the
 // next: one stroke went through the whole chat). Nothing is placed there until the list has stopped.
-const SYSTEM_GLIDE = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-callout', 'none')
+export const SYSTEM_GLIDE = typeof CSS !== 'undefined' && CSS.supports('-webkit-touch-callout', 'none')
 const atEdge = (el: HTMLElement) => !SYSTEM_GLIDE && el.scrollTop <= 0
 // After Jump to present the end is the list's for this long, whatever moves the view, unless he
 // puts a hand to it again: what is left of a fling he made before the press is not him leaving.

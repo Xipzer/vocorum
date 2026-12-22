@@ -3,7 +3,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
-import { rewriteState } from './helpers.ts'
+import { askOlder, rewriteState } from './helpers.ts'
 
 let f: Fold
 const requests = new Map<string, number[]>()
@@ -101,7 +101,7 @@ test.skipIf(!behaviour)('refused Shift Delete history: a target older than the l
     await db.message.createMany({ data: rows })
     await db.channel.update({ where: { id: thread.id }, data: { lastMessageId: rows.at(-1)!.id, messageCount: { increment: rows.length } } })
     await x.open()
-    await p.locator('.chat-history').getByLabel('Load earlier messages').evaluate(b => (b as HTMLButtonElement).click())
+    await askOlder(p.locator('.chat-history'))
     await x.row().waitFor()
     await x.row().evaluate(el => el.scrollIntoView({ block: 'center' }))
     await x.start()

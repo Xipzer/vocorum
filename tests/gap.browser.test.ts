@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
+import { askOlder, LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -303,7 +303,7 @@ test.skipIf(!ready)('a reconnect while an older page is on its way: what was mis
     const held = new Promise<void>(r => { release = r })
     await page.route(/\/messages\?.*before=/, async route => { asked++; await held; await route.continue() })
     // Asked for from the bottom (a click would scroll the button into view first).
-    await page.locator('.chat-history').getByLabel('Load earlier messages').evaluate(b => (b as HTMLButtonElement).click())
+    await askOlder(page.locator('.chat-history'))
     await waitFor(() => asked > 0)
     await d.sleep()
     const missed = await post(th, 5, 'Missed')
@@ -498,7 +498,7 @@ test.skipIf(!ready)('older history asked for while a gap is loading: both land i
     expect(await hole(page).count()).toBe(1)
     const list = page.locator('.chat-history')
     // Asked for without moving the view (a real click scrolls its button into view first).
-    await list.getByLabel('Load earlier messages').evaluate(b => (b as HTMLButtonElement).click())
+    await askOlder(list)
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
     const held40 = await top(page, sent[40]!.id)
     const loaded = await list.locator('[id^="m-"]').count()
