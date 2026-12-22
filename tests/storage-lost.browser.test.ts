@@ -62,6 +62,11 @@ beforeAll(async () => {
           await draftFiles.flushed()
           return this.held()
         },
+        // Nothing can be written over a kept note for as long as this holds.
+        full(on) {
+          const kept = window.put_ ??= IDBObjectStore.prototype.put
+          IDBObjectStore.prototype.put = on ? function (v, k) { if (this.name === 'drafts') throw new DOMException('Full', 'QuotaExceededError'); return kept.call(this, v, k) } : kept
+        },
         // What of them can be read: the note as its row plays it, the picture as its tile draws it.
         async held() {
           const size = (url) => fetch(url).then((r) => r.arrayBuffer()).then((b) => b.byteLength, () => 'gone')
@@ -83,7 +88,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { phone: { wait: () => Promise<Held>; held: () => Promise<Held>; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { phone: { wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean) => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -108,8 +113,8 @@ async function start() {
     for (const pid of pids) process.kill(pid, 'SIGKILL')
     await p.waitForTimeout(500)
   }
-  const run = <K extends keyof Phone['phone']>(what: K) => p.evaluate((what) => (window as unknown as Phone).phone[what]() as Promise<unknown>, what) as ReturnType<Phone['phone'][K]>
-  return { context, open, end, run }
+  const run = <K extends Exclude<keyof Phone['phone'], 'full'>>(what: K) => p.evaluate((what) => (window as unknown as Phone).phone[what]() as Promise<unknown>, what) as ReturnType<Phone['phone'][K]>
+  return { context, p, open, end, run }
 }
 
 test.skipIf(!ready)('the storage process is ended under the page, twice: notes, files and messages are kept and read as before, and a sign-out takes them', async () => {
@@ -141,6 +146,22 @@ test.skipIf(!ready)('a note and a picture that wait for the hub when it is ended
     expect(await run('wait')).toEqual(whole)
     await end()
     await expect.poll(() => run('held')).toEqual(whole)
+    expect(await run('back')).toEqual(['photo.png 50000', 'voice-message.m4a 70000'])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a waiting note whose next step could not be written keeps its row, and goes when it can be', async () => {
+  const { context, p, run } = await start()
+  try {
+    await run('wait')
+    const full = (on: boolean) => p.evaluate((on) => (window as unknown as Phone).phone.full(on), on)
+    await full(true)
+    // Its first tries of its own are 1 and 3 seconds after.
+    for (let n = 0; n < 10; n++) {
+      expect(await run('held')).toMatchObject({ note: 70_000, failed: null })
+      await p.waitForTimeout(500)
+    }
+    await full(false)
     expect(await run('back')).toEqual(['photo.png 50000', 'voice-message.m4a 70000'])
   } finally { await context.close() }
 }, 60_000)

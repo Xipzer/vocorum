@@ -373,6 +373,14 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         durable = true
         if (!quiet) sendFeedback(nonce, 'sending')
       } catch {
+        // One the device keeps already stays as it is there, with its row: only this step could not be written.
+        if (retry) {
+          pressed.delete(key)
+          set(key, { ...NONE, draft: given })
+          if (current()) mark(given)
+          tell(key, { kind: 'unsent', draft: given, durable: true, waiting: quiet, inChat: quiet })
+          return quiet ? 'waiting' : 'unsent'
+        }
         // The recording still belongs to the box. Keep Save audio available. A row shown as it was
         // sent (showSending) goes: the note is not on its way.
         store.dropNonce(channelId, nonce)
