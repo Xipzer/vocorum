@@ -3108,7 +3108,8 @@ export function Chat({
   // What a jump to a row brings into view, and what hangs over the list's top: a first new message
   // brings its line, under the bar that says how many there are.
   const landing = (row: Element): [Element, number] => {
-    const line = row.previousElementSibling?.matches('.new-divider') ? row.previousElementSibling : row
+    const above = row.previousElementSibling, over = above?.matches('.day-divider') ? above.previousElementSibling : above
+    const line = over?.matches('.new-divider') ? over : row
     const bar = scroller.current?.parentElement?.querySelector<HTMLElement>(':scope > .jump-dock.top > *')
     return [line, (bar?.offsetHeight ?? 0) + (line === row ? 0 : 8)]
   }
@@ -3667,9 +3668,11 @@ export function Chat({
   const rowPins = useCallback(() => latest.current.onPins(), [])
   const rowResult = useCallback((result: InteractionResult, messageId: string) => latest.current.onResult(result, messageId), [])
   const rowSelect = useCallback((id: string) => latest.current.start(id), [])
-  // The row the New messages line stands above, and the message right above that line (or above the day it begins).
+  // The first new message's row, the row the New messages line stands above, and the one right above that line.
   const newAt = firstNew ? rows.findIndex((item) => (item.kind === 'message' ? item.message.id === firstNew : item.kind !== 'day' && item.messages.some((m) => m.id === firstNew))) : -1
-  const readAt = rows[newAt - 1]?.kind === 'day' && !gapBars.has(newAt - 1) ? newAt - 2 : newAt - 1
+  // A day that begins with it is new too: the line stands above its date.
+  const lineAt = rows[newAt - 1]?.kind === 'day' && !gapBars.has(newAt - 1) ? newAt - 1 : newAt
+  const readAt = lineAt - 1
   const readRow = newAt > 0 && !gapBars.has(readAt) && !selection.picked ? rows[readAt] : undefined
   const lastRead = readRow?.kind === 'message' ? readRow.message.id : undefined
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
@@ -3982,7 +3985,7 @@ export function Chat({
               return message(item.message, item.compact && item.message.id !== firstNew, false, item.kind === 'message' ? item.switched : undefined)
             }
             const bars = gapBars.get(at)?.map(gapBar)
-            if (at !== newAt) return bars ? [render(), ...bars] : render()
+            if (at !== lineAt) return bars ? [render(), ...bars] : render()
             return [
               <div key={`new-${firstNew}`} className="new-divider" role="separator" aria-label="New messages">
                 <span aria-hidden="true">New<i> messages</i></span>
