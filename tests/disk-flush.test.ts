@@ -338,6 +338,36 @@ test('a start beside a copy does not begin when the disk refuses what an earlier
   reader.close()
 })
 
+test('a start that cannot fold what was left into its database makes sure of the log first, and ends when the disk refuses that', () => {
+  const { file, log, write } = apart('unfolded.db')
+  write('CREATE TABLE a (n)')
+  const copies = ['kept.db', 'gone.db'].map((name) => path.join(t.paths.root, name))
+  for (const copy of copies) for (const end of ['', '-wal']) fs.copyFileSync(`${file}${end}`, `${copy}${end}`)
+  log.close()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const real = DatabaseSync.prototype.prepare
+  vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql: string, ...rest) {
+    if (sql.includes('wal_checkpoint')) throw Object.assign(new Error('disk I/O error'), { code: 'ERR_SQLITE_ERROR', errcode: 1034 })
+    return real.call(this, sql, ...rest)
+  })
+  const refused: Error[] = [], order: string[] = []
+  const off = onRefused((error) => refused.push(error))
+  const write_ = fs.writeSync, sync = fs.fdatasyncSync
+  vi.spyOn(fs, 'writeSync').mockImplementation(((...a: Parameters<typeof fs.writeSync>) => (order.push('write'), write_(...a))) as typeof fs.writeSync)
+  const flush = vi.spyOn(fs, 'fdatasyncSync').mockImplementation((fd) => (order.push('flush'), sync(fd)))
+  const [kept, gone] = copies.map((copy) => new DatabaseSync(copy)) as [DatabaseSync, DatabaseSync]
+  // The log took it: the hub goes on, and each write waits for the disk by itself.
+  expect(LogSync.start(kept, copies[0]!, () => {})).toBeNull()
+  expect(order).toEqual(['write', 'flush'])
+  expect(kept.prepare('PRAGMA synchronous').get()).toEqual({ synchronous: 2 })
+  expect(refused).toEqual([])
+  flush.mockImplementation(() => { throw Object.assign(new Error('EIO: i/o error, fdatasync'), { code: 'EIO' }) })
+  expect(() => LogSync.start(gone, copies[1]!, () => {})).toThrow(/The disk refused to keep gone.db/)
+  expect(refused).toHaveLength(1)
+  off()
+  kept.close()
+})
+
 test('a start does not wait for a copy that is reading the databases, and flushes together once it is done', async () => {
   const { Hub } = await import('../src/hub.ts')
   const readers = [t.paths.hubDb, t.paths.twinDb].map((file) => new DatabaseSync(file, { readOnly: true }))

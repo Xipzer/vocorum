@@ -124,7 +124,15 @@ export class LogSync {
     try {
       // What an earlier run left in the log, read and checked by SQLite just now, goes into the
       // database and onto the disk; the log begins again. Nothing at all after an ordinary stop.
-      if (!beginLogAgain(db)) {
+      let begun = false
+      try {
+        begun = beginLogAgain(db)
+      } catch (error) {
+        // The database does not take it: the log stays, and is made sure of as it stands.
+        if (first) writeLeftAgain(db, file)
+        throw error
+      }
+      if (!begun) {
         if (first) writeLeftAgain(db, file)
         busy.add(db)
         setTimeout(() => {
