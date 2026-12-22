@@ -580,6 +580,8 @@ async function still(page: Page, name: string, _clock?: string, target: Page | L
   await target.screenshot({ path: path.join(shots!, `${stage}-${name}.png`), animations: 'disabled' })
 }
 const strip = (page: Page) => page.locator('.send-strip')
+// The hub's id of a message. Its row is this device's own at first, with an id of its own, until the hub has answered.
+const hubId = async (page: Page, text: string) => (await page.locator('.message[data-reply]', { hasText: text }).last().getAttribute('data-reply'))!
 // The go way (what Enter does) against the theme's accent, as Send, in the Vocorum theme and in Dark.
 async function expectAccent(page: Page, l: Locator, prop: 'color' | 'backgroundColor') {
   for (const theme of ['vocorum', 'dark']) {
@@ -913,7 +915,7 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
       expect(await desktop.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA')
       expect(await ways(desktop)).toEqual([['Interrupt', 'true'], ['Queue', null], ['Fork', null]])
       // The bot's next report has it: the line counts it.
-      const id = (await desktop.locator('.message', { hasText: text }).last().getAttribute('id'))!.slice(2)
+      const id = await hubId(desktop, text)
       await fields.queued(ids.working, id)
       await strip(desktop).getByRole('button', { name: '1 waiting' }).waitFor()
     } else {
@@ -1702,8 +1704,7 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
     expect(bodies[2]).toMatchObject({ delivery: 'fork' })
     await page.locator('.message', { hasText: 'Why is the footer' }).locator('.queue-tag', { hasText: 'Starting a fork' }).waitFor()
     // The bot's next report lists both.
-    const mid = async (text: string) => (await page.locator('.message', { hasText: text }).last().getAttribute('id'))!.slice(2)
-    const [queuedId, forkId] = [await mid('Then run the tests'), await mid('Why is the footer')]
+    const [queuedId, forkId] = [await hubId(page, 'Then run the tests'), await hubId(page, 'Why is the footer')]
     await fields.report(ids.scratch, [{ id: 'q-a', messageId: queuedId, queuedAt: NOW }, { id: 'q-b', messageId: forkId, queuedAt: NOW }])
     await strip(page).getByRole('button', { name: '2 waiting' }).waitFor()
     expect(await shownText(queuedTag)).toBe('Queued')
