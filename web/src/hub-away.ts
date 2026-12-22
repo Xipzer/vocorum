@@ -6,7 +6,7 @@
 // sign the app already has: a new connection's hello, which the store passes on as 'RESYNC'.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { ApiError, onAnswered, RESTART_MS } from './api.ts'
+import { ApiError, call, onAnswered, RESTART_MS, within } from './api.ts'
 import { store } from './store.ts'
 import { calledOff, holdWrites, hubAway, isCalledOff, WAIT_MS, type Held } from './writes.ts'
 
@@ -116,6 +116,11 @@ function dropped(since: number): Promise<boolean> {
   })
 }
 
+// The socket can outlive the network by half a minute (a phone between wifi and mobile data): what failed while it
+// still looks connected may have failed alone, or with everything else. One question to the hub tells which.
+const ASK_MS = 5000, ASK_EVERY_MS = 2000
+const inReach = () => within(ASK_MS, (signal) => call('/client/auth/status', { signal })).then(() => true, (error) => !hubAway(error))
+
 /** For Stop, a few restarts' worth. A run told to stop much later than he asked has done what he wanted
  * stopped, so he is told it did not. */
 export const STOP_WAIT_MS = 10_000
@@ -127,11 +132,13 @@ export const STOP_WAIT_MS = 10_000
  * away it fails as it would have at once, for the caller's usual way of saying so. The app's own writes come
  * here by themselves (writes.ts).
  */
-export async function whenHubAnswers<T>(act: () => Promise<T>, { again = true, within = WAIT_MS, ...held }: { again?: boolean; within?: number } & Partial<Held> = {}): Promise<T> {
-  const { off, gone, waits, unsure, until = Date.now() + within } = held
+export async function whenHubAnswers<T>(act: () => Promise<T>, { again = true, within: limit = WAIT_MS, ...held }: { again?: boolean; within?: number } & Partial<Held> = {}): Promise<T> {
+  const { off, gone, waits, unsure, until = Date.now() + limit } = held
   const back = async (since: number) => {
     waits?.(true)
-    try { return await heard(since, { until, off: off!, gone }) } finally { waits?.(false) }
+    // A socket that never closed says no hello when the network is back: an answer does.
+    const asks = window.setInterval(() => void (store.data.online && inReach()), ASK_EVERY_MS)
+    try { return await heard(since, { until, off: off!, gone }) } finally { window.clearInterval(asks); waits?.(false) }
   }
   const away = () => new ApiError(0, "Can't reach the hub.")
   if (!again) {
@@ -145,7 +152,7 @@ export async function whenHubAnswers<T>(act: () => Promise<T>, { again = true, w
       return await act()
     } catch (error) {
       if (connected && hubAway(error) && !isCalledOff(error)) unsure?.()
-      if (!hubAway(error) || isCalledOff(error) || !(await dropped(seen)) || !(await back(seen))) throw error
+      if (!hubAway(error) || isCalledOff(error) || (!(await dropped(seen)) && (await inReach())) || !(await back(seen))) throw error
     }
   }
 }

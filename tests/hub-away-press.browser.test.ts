@@ -151,6 +151,22 @@ test.skipIf(!behaviour)('a request that fails while the hub is there is said, an
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!behaviour)('the network drops for a moment and the socket never notices: what he did waits, and happens once', async () => {
+  const { p, hellos } = await open(f.demo.thread.id)
+  const before = hellos(), sent: string[] = []
+  p.on('requestfinished', (r) => { if (r.method() === 'PATCH') sent.push(JSON.parse(r.postData()!).name) })
+  const all = (url: URL) => url.origin === f.origin
+  await p.route(all, (r) => r.abort())
+  await rename(p, 'In a tunnel')
+  await p.waitForTimeout(4000)
+  expect([sent.length, await unreached(p).count()]).toEqual([0, 0])
+  await p.unroute(all)
+  await waitFor(() => sent.length > 0)
+  await p.waitForTimeout(2500)
+  expect([sent, hellos() - before, await channel({ id: f.demo.thread.id, name: 'In a tunnel' })]).toEqual([['In a tunnel'], 0, 1])
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!behaviour)('a phone that slept with a press waiting does not make it on waking', async () => {
   const p = await f.page('desktop')
   await p.clock.install()
