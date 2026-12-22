@@ -37,3 +37,11 @@
   from { stroke-dashoffset: 1; }
   to { stroke-dashoffset: 0; }
 }
+/* A figure rolling to its new value (Roll.tsx): both stand in one cell, cut at its edges. */
+.roll {
+  display: inline-grid;
+  justify-items: start;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.roll > span { grid-area: 1 / 1; }

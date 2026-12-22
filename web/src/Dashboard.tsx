@@ -19,6 +19,7 @@ import { sessionCounts, useMachineName, useStore } from './store.ts'
 import { hasRoom, stateOf } from './plans.ts'
 import { Accounts, UsageLink } from './Accounts.tsx'
 import { CountBadge } from './CountBadge.tsx'
+import { Roll } from './Roll.tsx'
 import { Logs } from './Logs.tsx'
 import { selectLogs, useLogAccess, useMachineLogs, type MachineLog } from './machine-log.ts'
 import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, usePlans, usePlansAsked, usePlansFailed, readPlansAgain, type Machine } from './dashboard-reports.ts'
@@ -321,7 +322,7 @@ function ViewerDashboard({ onOpen: open }: { onOpen: (id: string) => void }) {
 function Tile({ value, label, tone }: { value: number; label: string; tone: string }) {
   return (
     <div className={`db-tile ${tone}`}>
-      <b className="num">{value}</b>
+      <b className="num"><Roll value={value} /></b>
       <span>{label}</span>
     </div>
   )

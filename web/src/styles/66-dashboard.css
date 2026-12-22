@@ -10,7 +10,7 @@
 .db-tiles { display: flex; gap: 24px; }
 .db-tile { --state: var(--text-strong); display: flex; flex-direction: column; justify-content: center; min-width: 72px; padding: 0 0 0 16px; box-shadow: inset 1px 0 0 var(--line); }
 .db-tile b { font: 600 30px/34px var(--font); color: var(--text-strong); }
-.db-tile span { font: 500 12px/16px var(--font); color: var(--text-muted); white-space: nowrap; }
+.db-tile > span { font: 500 12px/16px var(--font); color: var(--text-muted); white-space: nowrap; }
 /* Colour only where something is wrong: a failed count is red; everything else stays plain. */
 .db-tile.bad b { color: var(--danger-text); }
 .db-tile.idle b { color: var(--text-muted); }
@@ -152,7 +152,7 @@ button.db-account[data-pressing] { background: var(--fill-press); }
   .db-tiles { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
   .db-tile { min-width: 0; padding: 8px 10px; }
   .db-tile b { font-size: 20px; line-height: 24px; }
-  .db-tile span { white-space: normal; font-size: 11px; line-height: 14px; }
+  .db-tile > span { white-space: normal; font-size: 11px; line-height: 14px; }
   /* Machines side by side, swiped. */
   .db-panel { margin-top: 24px; padding-block: 0; box-shadow: none; }
   .db-machines { display: flex; flex-direction: column; }
