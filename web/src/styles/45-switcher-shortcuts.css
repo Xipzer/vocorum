@@ -202,6 +202,11 @@
     height: 36px;
   }
 }
+@media (pointer: coarse) {
+  .switcher-item {
+    height: 44px;
+  }
+}
 
 /* Desktop: Discord's card sits at the window's middle (its 396px card spans y 297 to 693 at a
    1000px window), with its heading 12px clear of it. */
