@@ -8,6 +8,7 @@ import { SecretsPage } from './SettingsSecrets.tsx'
 import { SetupHealthPage, takeSetupReturn } from './SettingsHealth.tsx'
 import { developerMode, setDeveloperMode } from './developer.ts'
 import { useKept } from './kept.ts'
+import { holdsUnsent, sendHeld, setHoldsUnsent, useHeldCount } from './unsent.ts'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
@@ -1825,9 +1826,17 @@ function KeybindsPage() {
 
 function AdvancedPage() {
   const [on, setOn] = useState(developerMode)
+  const [holds, setHolds] = useState(holdsUnsent)
+  const held = useHeldCount()
   return (
     <Page title="Advanced">
       <Group note="Saved on this device.">
+        <Item label="Send unsent messages when the hub is back" note={holds ? 'They wait in their chats until you press Retry or Send all.' : 'They go by themselves, in the order you wrote them.'}>
+          <Switch label="Send unsent messages when the hub is back" checked={!holds} onChange={(v) => { setHoldsUnsent(!v); setHolds(!v) }} />
+        </Item>
+        {held > 0 && <Item label={held === 1 ? '1 message is waiting to send' : `${held} messages are waiting to send`}>
+          <button className="button" onClick={sendHeld}>{held === 1 ? 'Send' : 'Send all'}</button>
+        </Item>}
         <Item label="Developer Mode" note="Shows menu items for people writing bots, such as Copy Message ID.">
           <Switch label="Developer Mode" checked={on} onChange={(v) => { setDeveloperMode(v); setOn(v) }} />
         </Item>
@@ -1848,7 +1857,7 @@ const APP_SECTIONS: NavItem[] = [
   { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'theme vocorum og dark accent colour color cyan pink chat background dot pattern dots gradient app icon logo layout column widths reduced motion time format clock 12-hour 24-hour am pm' },
   { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling visual density chat message display default compact cozy avatars space between message groups spacing preview' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push test custom mute' },
-  { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'developer mode copy message id' },
+  { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'developer mode copy message id send waiting messages retry automatically offline hold' },
   { id: 'voice', label: 'Voice & Video', icon: 'mic', keywords: 'call microphone mute deafen noise suppression audio output speaker playback' },
   { id: 'keybinds', label: 'Keybinds', icon: 'keyboard', keywords: 'keyboard shortcuts keys hotkeys' },
   { id: 'updates', label: 'Updates', icon: 'download', keywords: 'check for updates update automatically version' },

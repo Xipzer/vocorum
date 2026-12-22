@@ -23,7 +23,7 @@ import { followFork } from './queue.ts'
 import { can, canSend, P } from './perms.ts'
 import { store, THREAD_TYPES } from './store.ts'
 import { sendFeedback } from './haptics.ts'
-import { ownsUnsent } from './unsent.ts'
+import { HOLD_AFTER, heldChanged, holdsSends, holdsUnsent, ownsUnsent } from './unsent.ts'
 import { heldKey, listVoice, loadVoice, recoverVoice, saveVoice, sentKey, upgradeVoice, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
 import { waveformOf } from './waveform.ts'
 
@@ -42,6 +42,7 @@ const set = (key: string, note: VoiceNote) => {
   if (note.draft || note.sending) notes.set(key, note)
   else notes.delete(key)
   for (const w of watchers) w()
+  if (holdsUnsent()) heldChanged()
 }
 const watch = (w: () => void) => {
   watchers.add(w)
@@ -315,7 +316,10 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       set(key, previous?.draft && d.posted ? { ...previous, draft: { ...previous.draft, posted: d.posted } } : previous ?? NONE)
       return 'unsent' as const
     }
-    if (!quiet) pressed.add(key)
+    if (!quiet) {
+      pressed.add(key)
+      fresh.add(key)
+    }
     try {
       if (seen.has(key)) return done()
       try {
@@ -451,21 +455,27 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
   } finally { stopWatching?.() }
 }
 
+// Pressed a moment ago and still being tried, where he sends what waits himself (unsent.ts).
+const fresh = new Set<string>()
 const later = () => {
   window.clearTimeout(timer)
+  if (holdsUnsent() && failures >= HOLD_AFTER) {
+    fresh.clear()
+    return heldChanged()
+  }
   timer = window.setTimeout(() => void resumeVoice(), RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)])
 }
 
 let resuming = false
 /** Every note he sent that the hub has not answered goes again, in any chat, oldest first, until one cannot reach the hub. */
-export async function resumeVoice() {
+export async function resumeVoice(all = !holdsUnsent()) {
   const state = store.data.state
   if (resuming || !state || !keepsNonces()) return
   resuming = true
   window.clearTimeout(timer)
   try {
     const mine = voiceKey(inputHub(state), state.me.id, '')
-    const waiting = (await keptVoice()).filter((d) => d.wanted === true && isSent(d) && d.key.startsWith(mine)).sort((a, b) => (BigInt(a.nonce!) < BigInt(b.nonce!) ? -1 : 1))
+    const waiting = (await keptVoice()).filter((d) => (all || fresh.has(d.key)) && d.wanted === true && isSent(d) && d.key.startsWith(mine)).sort((a, b) => (BigInt(a.nonce!) < BigInt(b.nonce!) ? -1 : 1))
     for (const d of waiting) if ((await deliverVoice(d, { quiet: true })) === 'waiting') return
   } finally {
     resuming = false
@@ -593,6 +603,17 @@ if (typeof window !== 'undefined') {
       void resumeVoice()
     })
   }
+  holdsSends({
+    count: () => [...notes.values()].filter(({ draft: d, sending }) => d?.wanted && !sending && !fresh.has(d.key) && !seen.has(d.key) && isSent(d) && voiceOwner(d.key)()).length,
+    send: () => {
+      failures = 0
+      void resumeVoice(true)
+    },
+    hold: () => {
+      window.clearTimeout(timer)
+      fresh.clear()
+    },
+  })
   onBack(start)
   start()
 }

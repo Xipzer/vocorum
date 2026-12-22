@@ -89,7 +89,7 @@ import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, phoneBars, PIT
 import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { EditBox } from './EditBox.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
-import { unsentActions, type UnsentActions } from './unsent.ts'
+import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
 import { useFailed, whenHubAnswers } from './hub-away.ts'
 import { pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
@@ -668,6 +668,7 @@ function InboxState({ inbox }: { inbox: NonNullable<Message['inbox']> }) {
 }
 
 function SendState({ message, onSheet }: { message: Message; onSheet: (spec: SheetSpec) => void }) {
+  useHeldCount() // Send all comes and goes with the others that wait.
   const actions = unsentActions(message)
   if (!actions) return null
   const acts = (act: string) => (

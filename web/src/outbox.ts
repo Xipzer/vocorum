@@ -32,7 +32,7 @@ import { heldSpans } from './SecretGuard.tsx'
 import { matchesLegacySend, snowflakeGt, store } from './store.ts'
 import { sendFeedback } from './haptics.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
-import { ownsUnsent } from './unsent.ts'
+import { HOLD_AFTER, heldChanged, heldCount, holdsSends, holdsUnsent, onHeld, ownsUnsent, sendHeld } from './unsent.ts'
 
 export type Outgoing = {
   owner: string
@@ -60,6 +60,8 @@ export type Outgoing = {
   failed?: string
   /** That refusal stands: trying again cannot work. */
   final?: boolean
+  /** The hub was not reached, and he chose to send such messages himself (unsent.ts). */
+  held?: boolean
 }
 
 const LEGACY = 'outbox'
@@ -83,7 +85,7 @@ function complete(o: Outgoing | null): o is Outgoing {
   if (o.delivery !== undefined && o.delivery !== 'queue' && o.delivery !== 'fork') return false
   if (o.flags !== undefined && !Number.isSafeInteger(o.flags)) return false
   if (o.reply !== undefined && (!id(o.reply?.id) || typeof o.reply.ping !== 'boolean')) return false
-  if ([o.final, o.secretOk, o.tried].some(v => v !== undefined && typeof v !== 'boolean')) return false
+  if ([o.final, o.secretOk, o.tried, o.held].some(v => v !== undefined && typeof v !== 'boolean')) return false
   if (o.final && !o.failed || o.failed !== undefined && (typeof o.failed !== 'string' || !o.failed)) return false
   const files = o.attachments
   if (files !== undefined && (!Array.isArray(files) || files.some(a => !id(a?.id) || typeof a.filename !== 'string' || !a.filename || !Number.isFinite(a.size) || typeof a.url !== 'string'))) return false
@@ -145,6 +147,7 @@ const update = (nonce: string, change: (o: Outgoing) => Outgoing | null | undefi
     if (next === undefined) return
     if (next) localStorage.setItem(key, JSON.stringify(next))
     else localStorage.removeItem(key)
+    heldChanged()
     return true
   }
   const original = localStorage.getItem(LEGACY)
@@ -606,7 +609,7 @@ export async function sendWithFiles(o: Intent, files: DraftFile[], replyTo?: Mes
 }
 
 /** The messages of a chat still to go, to show after a reload. */
-export const waitingIn = (channelId: string) => read().filter((o) => o.channelId === channelId && o.author === store.data.state?.me.id)
+export const waitingIn = (channelId: string) => read().filter((o) => o.channelId === channelId && o.author === store.data.state?.me.id).map((o) => (isHeld(o) ? { ...o, waiting: true } : o))
 
 /** The hub's copy of a message shown sending has come (live, or in a page). */
 export function arrived(nonce: string, m: Message) {
@@ -651,7 +654,21 @@ let failures = 0
 const interrupted = new Set<string>()
 const retryLater = () => {
   window.clearTimeout(timer)
+  if (holdsUnsent() && failures >= HOLD_AFTER) return hold()
   timer = window.setTimeout(() => void drain(), RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)])
+}
+
+const isHeld = (o: Outgoing) => Boolean(o.held) && !o.failed && holdsUnsent()
+const mine = () => read().filter((o) => o.author === store.data.state?.me.id && !o.failed)
+/** Everything still to go waits for him now. */
+function hold() {
+  for (const o of mine()) if (!o.held && update(o.nonce, (x) => (sameAttempt(x, o) ? { ...x, held: true } : undefined))) store.waitNonce(o.channelId, o.nonce, true)
+}
+/** He sends what waits: in the order it was written. */
+function release() {
+  for (const o of mine()) if (o.held && update(o.nonce, ({ held: _, ...x }) => x)) store.waitNonce(o.channelId, o.nonce, false)
+  failures = 0
+  void drain()
 }
 
 async function afterReconnect(o: Outgoing) {
@@ -703,7 +720,7 @@ async function sendAll() {
     const me = store.data.state?.me.id
     if (!me) return
     const generation = inputGeneration()
-    const next = read().find((o) => o.author === me && !o.failed)
+    const next = read().find((o) => o.author === me && !o.failed && !isHeld(o))
     if (!next) {
       failures = 0
       return
@@ -981,12 +998,13 @@ function act(o: Outgoing, generation: number, retrying: boolean) {
   const applied = update(o.nonce, x => {
     if (!sameIntent(x, o) || x.failed !== o.failed || x.final !== o.final || x.tried !== o.tried) return
     if (!retrying) return null
-    const { failed: _, final: __, ...rest } = x
+    const { failed: _, final: __, held: ___, ...rest } = x
     return rest
   })
   if (!applied) return
   if (retrying) {
     store.failNonce(o.channelId, o.nonce, null)
+    store.waitNonce(o.channelId, o.nonce, false)
     sendFeedback(o.nonce, 'sending')
     void drain()
   } else {
@@ -1021,6 +1039,15 @@ const back = () => {
   // that has only just gone (the page's first connection comes right after it) is on its way.
   if (keepsNonces() && Date.now() - asked > 3_000) asking?.abort()
   for (const l of backs) l()
+  remind()
+}
+// Back in reach with messages that wait for him: said once, and again only when there are more.
+let reminded = 0
+const remind = () => {
+  if (!store.data.online) return
+  const held = heldCount()
+  if (held > reminded) store.notice(`Connected. ${held === 1 ? '1 message is' : `${held} messages are`} waiting to send.`, { label: held === 1 ? 'Send' : 'Send all', run: sendHeld })
+  reminded = held
 }
 
 if (typeof window !== 'undefined') {
@@ -1056,8 +1083,10 @@ if (typeof window !== 'undefined') {
     if (now) {
       if (answer && sameIntent(answer.intent, was)) answer.intent = now
       if (now.failed !== was.failed) store.failNonce(now.channelId, nonce, now.failed ?? null, now.final)
-      return
+      if (now.held !== was.held) store.waitNonce(now.channelId, nonce, isHeld(now))
+      return heldChanged()
     }
+    heldChanged()
     const gone = () => {
       if (stored(e.key!)) return
       if (!store.data.online) return void window.setTimeout(gone, LET_GO_WAIT)
@@ -1065,6 +1094,13 @@ if (typeof window !== 'undefined') {
     }
     window.setTimeout(gone, LET_GO_WAIT)
   })
+  holdsSends({
+    count: () => mine().filter(isHeld).length,
+    send: release,
+    // What is on its way has its answer first; only what waits for its next try is held.
+    hold: () => { if (!running && failures) { window.clearTimeout(timer); hold() } },
+  })
+  onHeld(remind)
   // The connection is back (the page's own, or the hub's), or the store has just learnt who he is.
   window.addEventListener('online', back)
   let online = store.data.online, me = store.data.state?.me.id
