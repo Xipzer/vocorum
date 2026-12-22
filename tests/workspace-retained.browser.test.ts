@@ -264,7 +264,7 @@ for (const phone of [false, true]) {
         await frames(q.p)
         expect(await marked(box)).toBe(true)
         expect(await q.focus()).toBe('lightbox')
-        expect(await box.locator('.lightbox-meta').textContent()).toContain('3 of 3')
+        expect(await box.locator('.lightbox-meta, .lightbox-count').textContent()).toContain('3 of 3')
         await q.p.keyboard.press('Escape')
         await expect.poll(() => box.count()).toBe(0)
         expect(await q.pop.count()).toBe(1)

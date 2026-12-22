@@ -12,7 +12,7 @@ import { Dialog } from './Dialog.tsx'
 import { highlight } from './highlight.tsx'
 import { openInWorkspace, openItemInWorkspace, showsInWorkspace } from './board-route.ts'
 import { Icon } from './icons.tsx'
-import { useModal } from './layers.ts'
+import { useFocusKept, useModal } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { isSpoiler } from './spoiler-file.ts'
 import { clock, leave, shortDate } from './text.ts'
@@ -209,6 +209,8 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
     },
   })
   useEffect(() => close.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions), [])
+  // Its bar is another one at an iPad's width, and its arrows go with the last neighbour: focus stays in the viewer.
+  const kept = useFocusKept(layer, '.lightbox-bar, .lightbox-nav', '.lightbox-bar [aria-label="Close"]')
   // A PDF page may replace its preview with a sharper render of the same file.
   const source = item.file?.url ?? item.url
   useEffect(() => { tapped.current = null; setZoom(null) }, [index, source])
@@ -425,7 +427,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, item.url, items.length, zoom])
   return <>{createPortal(
-    <div ref={layer} className="lightbox" role="dialog" aria-modal="true" aria-label={item.name} onClick={onClose}>
+    <div ref={layer} onFocusCapture={kept} className="lightbox" role="dialog" aria-modal="true" aria-label={item.name} onClick={onClose}>
       {tablet ? <div className="lightbox-bar" onClick={stop}>
         <button ref={close} className="icon-button" onClick={onClose} aria-label="Close" title="Close (Esc)">
           <Icon name="close" size={24} />
