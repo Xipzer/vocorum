@@ -13,12 +13,19 @@ export const DOCK_LIMITS = {
   // The largest padding step; the envelope around it still fits the 96 KB request.
   body: 64 * 1024,
   request: 96 * 1024,
+  // Messages waiting for one device (and in the line to the other hub), and their bytes for the whole dock.
   waitingItems: 5000,
   waitingBytes: 64 * 1024 * 1024,
-  // Commits, Welcomes, contests and safety-code steps: a small room of their own, beside the 5,000.
-  controlItems: 64,
+  // Commits, Welcomes, contests and safety-code steps for one device: a room of their own, beside the 5,000. Ten
+  // devices that refresh every day stay under it for as long as mail is held.
+  controlItems: 512,
   // Mail for a device that stays away; after that it joins again as a new one.
   holdMs: 30 * 24 * 3600_000,
+  // One that took nothing for this long goes sooner, if its mail is what fills the room: a laptop in a drawer never
+  // stops the dock for the others.
+  awayMs: 7 * 24 * 3600_000,
+  // How far a repair may skip ahead: nobody can use up the numbers, and a repair stays possible.
+  repairAhead: 1000,
   // A nonce is remembered this long after its mail was taken, so a late second try is not delivered again,
   keptNonceMs: 30 * 24 * 3600_000,
   // and at most this many per dock, the oldest going first.
@@ -34,8 +41,8 @@ export const DOCK_LIMITS = {
 export type DockLimits = { [K in keyof typeof DOCK_LIMITS]: number }
 
 const KINDS = new Set(['welcome', 'commit', 'app', 'receipt', 'sas', 'contest'])
-// Go first, in their own room, so a mailbox full of messages cannot hold up the removal of a device (section 11,
-// rule 10).
+// In a room of their own, here and in the line to the other hub, so that thousands of messages cannot hold up the
+// removal of a device (section 11, rule 10).
 const CONTROL = new Set(['welcome', 'commit', 'contest', 'sas'])
 
 export type Envelope = {
@@ -78,22 +85,24 @@ const SCHEMA = [
     role TEXT NOT NULL CHECK (role IN ('sequencer', 'follower')),
     state TEXT NOT NULL CHECK (state IN ('open', 'restored', 'undocked')),
     first_epoch INTEGER NOT NULL, created INTEGER NOT NULL, undocked INTEGER,
-    behind TEXT, fault TEXT, out_tries INTEGER NOT NULL DEFAULT 0, out_next INTEGER NOT NULL DEFAULT 0)`,
+    fault TEXT, out_tries INTEGER NOT NULL DEFAULT 0, out_next INTEGER NOT NULL DEFAULT 0)`,
   // route: a random id per dock and device; the peer writes it in `to` and never learns this hub's device ids.
+  // ahead: a change this device says it merged and this hub does not know. It goes with the device, so one that is
+  // signed out cannot leave the dock waiting for a change that never was.
   `CREATE TABLE IF NOT EXISTS dock_devices (
-    dock TEXT NOT NULL, device TEXT NOT NULL, route TEXT NOT NULL UNIQUE, PRIMARY KEY (dock, device))`,
+    dock TEXT NOT NULL, device TEXT NOT NULL, route TEXT NOT NULL UNIQUE, ahead TEXT, PRIMARY KEY (dock, device))`,
   // The blob last, so counting and the waiting index never read it.
   `CREATE TABLE IF NOT EXISTS dock_mail (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, dock TEXT NOT NULL, device TEXT NOT NULL, kind TEXT NOT NULL,
     control INTEGER NOT NULL, alert INTEGER NOT NULL, repair INTEGER NOT NULL, epoch INTEGER NOT NULL,
     nonce TEXT NOT NULL, size INTEGER NOT NULL, received INTEGER NOT NULL, acked INTEGER, read INTEGER,
     confirm TEXT, body BLOB, UNIQUE (dock, device, nonce))`,
-  'CREATE INDEX IF NOT EXISTS dock_mail_fetch ON dock_mail (dock, device, control, seq) WHERE acked IS NULL',
-  'CREATE INDEX IF NOT EXISTS dock_mail_waiting ON dock_mail (dock, control, size, acked) WHERE acked IS NULL',
+  'CREATE INDEX IF NOT EXISTS dock_mail_fetch ON dock_mail (dock, device, seq) WHERE acked IS NULL',
+  'CREATE INDEX IF NOT EXISTS dock_mail_waiting ON dock_mail (dock, control, device, size, received, acked) WHERE acked IS NULL',
   'CREATE INDEX IF NOT EXISTS dock_mail_kept ON dock_mail (dock, acked) WHERE acked IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS dock_mail_nonce ON dock_mail (dock, nonce)',
   `CREATE TABLE IF NOT EXISTS dock_outbox (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT, dock TEXT NOT NULL, nonce TEXT NOT NULL, size INTEGER NOT NULL,
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, dock TEXT NOT NULL, nonce TEXT NOT NULL, control INTEGER NOT NULL, size INTEGER NOT NULL,
     envelope BLOB NOT NULL, UNIQUE (dock, nonce))`,
   // What the other hub refused for good (400, 413): the sending device is told, and the line goes on.
   `CREATE TABLE IF NOT EXISTS dock_refused (
@@ -160,12 +169,12 @@ export class DockStore {
   }
 
   private state(run: Run, dock: string, allow: State[] = ['open', 'restored']) {
-    const row = run({ sql: 'SELECT state, role, first_epoch, behind, fault FROM docks WHERE id = ?', args: [dock] }).rows[0]
+    const row = run({ sql: 'SELECT state, role, first_epoch, fault FROM docks WHERE id = ?', args: [dock] }).rows[0]
     if (!row) throw new DockError(404, 'Unknown dock')
     const state = String(row['state']) as State
     if (state === 'undocked') throw new DockError(410, 'Undocked')
     if (!allow.includes(state)) throw new DockError(409, state === 'restored' ? 'Restored: comparing lists' : 'Not now')
-    return { state, role: String(row['role']) as 'sequencer' | 'follower', firstEpoch: Number(row['first_epoch']), behind: row['behind'], fault: row['fault'] }
+    return { state, role: String(row['role']) as 'sequencer' | 'follower', firstEpoch: Number(row['first_epoch']), fault: row['fault'] }
   }
 
   // firstEpoch: the epoch of the first commit this dock will order (the inviting device's group is at it once the
@@ -221,7 +230,8 @@ export class DockStore {
     if (typeof envelope.nonce !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(envelope.nonce)) throw new DockError(400, 'Bad envelope')
     if (envelope.to !== 'group' && (!Array.isArray(envelope.to) || envelope.to.length === 0 || envelope.to.length > this.limits.routes || envelope.to.some((r) => typeof r !== 'string'))) throw new DockError(400, 'Bad envelope')
     if (envelope.confirm !== undefined && (typeof envelope.confirm !== 'string' || envelope.confirm.length > this.limits.confirmation)) throw new DockError(400, 'Bad envelope')
-    const body = Buffer.from(envelope.body ?? '', 'base64')
+    if (typeof envelope.body !== 'string') throw new DockError(400, 'Bad envelope')
+    const body = Buffer.from(envelope.body, 'base64')
     if (body.length === 0 || body.length > this.limits.body) throw new DockError(413, 'Too large')
     // Padded to 256 bytes, then powers of two: any other length was not padded.
     if (body.length < 256 || (body.length & (body.length - 1)) !== 0) throw new DockError(400, 'Not padded')
@@ -234,14 +244,22 @@ export class DockStore {
     const targets = envelope.to === 'group' ? devices : devices.filter((d) => (envelope.to as string[]).includes(String(d['route'])))
     if (targets.length === 0) return 0
     const control = CONTROL.has(envelope.kind)
-    const fresh = targets.filter((t) => !run({ sql: 'SELECT 1 FROM dock_mail WHERE dock = ? AND device = ? AND nonce = ?', args: [dock, String(t['device']), envelope.nonce] }).rows[0])
+    let fresh = targets.filter((t) => !run({ sql: 'SELECT 1 FROM dock_mail WHERE dock = ? AND device = ? AND nonce = ?', args: [dock, String(t['device']), envelope.nonce] }).rows[0])
     if (fresh.length === 0) return 0
-    const waiting = run({ sql: 'SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM dock_mail INDEXED BY dock_mail_waiting WHERE dock = ? AND control = ? AND acked IS NULL', args: [dock, control ? 1 : 0] }).rows[0]!
-    const full = control
-      ? Number(waiting['n']) + fresh.length > this.limits.controlItems
-      : Number(waiting['n']) + fresh.length > this.limits.waitingItems || Number(waiting['bytes']) + body.length * fresh.length > this.limits.waitingBytes
-    if (full) throw new DockError(507, 'Mailbox full')
     const at = this.now()
+    const waiting = new Map(run({ sql: 'SELECT device, COUNT(*) AS n, SUM(size) AS bytes, MIN(received) AS oldest FROM dock_mail INDEXED BY dock_mail_waiting WHERE dock = ? AND control = ? AND acked IS NULL GROUP BY device', args: [dock, control ? 1 : 0] }).rows
+      .map((r) => [String(r['device']), { n: Number(r['n']), bytes: Number(r['bytes']), away: Number(r['oldest']) < at - this.limits.awayMs }]))
+    // No room: a device long away loses its place, as it would after `holdMs`. If none is, nothing is taken.
+    const giveUp = (device: string | undefined) => {
+      if (device === undefined || !waiting.get(device)?.away) throw new DockError(507, 'Mailbox full')
+      this.leave(run, dock, device)
+      waiting.delete(device)
+      fresh = fresh.filter((t) => String(t['device']) !== device)
+    }
+    const most = control ? this.limits.controlItems : this.limits.waitingItems
+    for (const t of [...fresh]) if ((waiting.get(String(t['device']))?.n ?? 0) + 1 > most) giveUp(String(t['device']))
+    const bytes = () => [...waiting.values()].reduce((sum, w) => sum + w.bytes, 0) + body.length * fresh.length
+    while (bytes() > this.limits.waitingBytes) giveUp([...waiting].filter(([, w]) => w.away).sort((a, b) => b[1].bytes - a[1].bytes)[0]?.[0])
     for (const t of fresh) {
       run({
         sql: 'INSERT INTO dock_mail (dock, device, kind, control, alert, repair, epoch, nonce, size, received, confirm, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -254,6 +272,16 @@ export class DockStore {
       run({ sql: 'DELETE FROM dock_mail WHERE seq IN (SELECT seq FROM dock_mail WHERE dock = ? AND acked IS NOT NULL ORDER BY acked, seq LIMIT ?)', args: [dock, kept - this.limits.keptNonces] })
     }
     return fresh.length
+  }
+
+  // The device's place in this dock goes, with its mail: it is told so when it asks (`mail`), and joins again.
+  private leave(run: Run, dock: string, device: string) {
+    run({ sql: 'DELETE FROM dock_mail WHERE dock = ? AND device = ?', args: [dock, device] })
+    run({ sql: 'DELETE FROM dock_devices WHERE dock = ? AND device = ?', args: [dock, device] })
+  }
+
+  private inDock(run: Run, dock: string, device: string) {
+    if (!run({ sql: 'SELECT 1 FROM dock_devices WHERE dock = ? AND device = ?', args: [dock, device] }).rows[0]) throw new DockError(404, 'Not in this dock')
   }
 
   // Mail into this hub for its own devices that orders nothing: messages, receipts, safety-code steps and contests,
@@ -277,16 +305,18 @@ export class DockStore {
   }
 
   private queue(run: Run, dock: string, envelope: Envelope, body: Buffer) {
-    const waiting = run({ sql: 'SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM dock_outbox WHERE dock = ?', args: [dock] }).rows[0]!
+    const control = CONTROL.has(envelope.kind)
+    const waiting = run({ sql: 'SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM dock_outbox WHERE dock = ? AND control = ?', args: [dock, control ? 1 : 0] }).rows[0]!
     if (run({ sql: 'SELECT 1 FROM dock_outbox WHERE dock = ? AND nonce = ?', args: [dock, envelope.nonce] }).rows[0]) return
-    if (Number(waiting['n']) + 1 > this.limits.waitingItems || Number(waiting['bytes']) + body.length > this.limits.waitingBytes) throw new DockError(507, 'Outbox full')
-    run({ sql: 'INSERT INTO dock_outbox (dock, nonce, size, envelope) VALUES (?, ?, ?, ?)', args: [dock, envelope.nonce, body.length, Buffer.from(JSON.stringify(envelope))] })
+    if (Number(waiting['n']) + 1 > (control ? this.limits.controlItems : this.limits.waitingItems) || Number(waiting['bytes']) + body.length > this.limits.waitingBytes) throw new DockError(507, 'Outbox full')
+    run({ sql: 'INSERT INTO dock_outbox (dock, nonce, control, size, envelope) VALUES (?, ?, ?, ?, ?)', args: [dock, envelope.nonce, control ? 1 : 0, body.length, Buffer.from(JSON.stringify(envelope))] })
   }
 
   // A commit or a repair's Welcome, from one of this hub's devices or from the peer hub. On the ordering hub it is
   // taken, stored for this hub's devices and queued for the peer in one step: if any part does not fit, nothing is
   // taken. The hash is the body's own. On the other hub it is only passed on: to the ordering hub if it came from a
-  // device here, to the devices here if it came from the ordering hub (which took it).
+  // device here, to the devices here if it came from the ordering hub (which took it). This hub keeps the list too:
+  // it is what the ordering hub compares with after a restore (6.5).
   async submit(dock: string, envelope: Envelope, from: 'device' | 'peer'): Promise<{ accepted: boolean; hash: string } | { forwarded: true }> {
     const body = this.check(envelope, dock)
     if (envelope.kind !== 'commit' && envelope.kind !== 'welcome') throw new DockError(400, 'Not a commit')
@@ -296,7 +326,12 @@ export class DockStore {
       const dockRow = this.state(run, dock, from === 'peer' ? ['open', 'restored'] : ['open', 'restored'])
       if (dockRow.role === 'follower') {
         if (from === 'device') this.queue(run, dock, envelope, body)
-        else this.store(run, dock, envelope, body)
+        else {
+          this.store(run, dock, envelope, body)
+          run({ sql: 'INSERT INTO dock_epochs (dock, repair, epoch, hash, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', args: [dock, envelope.repair, envelope.epoch, hash, this.now()] })
+          const kept = run({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, envelope.repair, envelope.epoch] }).rows[0]
+          if (String(kept?.['hash']) !== hash) run({ sql: "UPDATE docks SET fault = 'the ordering hub took two changes for one epoch' WHERE id = ?", args: [dock] })
+        }
         return { forwarded: true as const }
       }
       const taken = this.take(run, dock, dockRow, envelope.repair, envelope.epoch, hash)
@@ -316,12 +351,15 @@ export class DockStore {
     // A restored hub, or one behind its own device, does not know what it took: nothing new until it does. A fault
     // (lists that disagree) is left by a repair, so a repair is taken then.
     if (d.state === 'restored') throw new DockError(409, 'Restored: comparing lists')
-    if (d.behind) throw new DockError(409, 'Behind a device: catching up')
+    // A repair with a number above what any device names clashes with nothing, so it is taken then too.
+    const ahead = this.ahead(run, dock)
+    if (ahead.length > 0 && !(epoch === -1 && ahead.every((t) => repair > t.repair))) throw new DockError(409, 'Behind a device: catching up')
     if (d.fault && epoch !== -1) throw new DockError(409, 'Out of step')
     const highestRow = run({ sql: 'SELECT MAX(repair) AS r FROM dock_epochs WHERE dock = ? AND epoch = -1', args: [dock] }).rows[0]?.['r']
     const highest = highestRow === null || highestRow === undefined ? 0 : Number(highestRow)
     if (epoch === -1) {
       if (repair <= highest) throw new DockError(409, 'Repair number not higher')
+      if (repair > highest + this.limits.repairAhead) throw new DockError(409, 'Repair number too far ahead')
     } else {
       if (repair !== highest) throw new DockError(409, 'Another repair number')
       const last = run({ sql: 'SELECT MAX(epoch) AS e FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch >= 0', args: [dock, repair] }).rows[0]?.['e']
@@ -334,14 +372,28 @@ export class DockStore {
     return hash
   }
 
-  // What waits for a device: control mail first, then the rest, each in its own order, up to 4 MB an answer. A
-  // cursor from another run reads from the start.
+  // Whether a change comes after all this hub knows. An unknown one from before that holds nothing up: a restored hub
+  // does not have the oldest ones, and a device back after a repair still names one of the group before it.
+  private after(run: Run, dock: string, t: Taken) {
+    const last = run({ sql: 'SELECT repair, epoch FROM dock_epochs WHERE dock = ? ORDER BY repair DESC, epoch DESC LIMIT 1', args: [dock] }).rows[0]
+    return !last || t.repair > Number(last['repair']) || (t.repair === Number(last['repair']) && t.epoch > Number(last['epoch']))
+  }
+
+  // The changes devices here name that this hub does not know yet.
+  private ahead(run: Run, dock: string): Taken[] {
+    return run({ sql: 'SELECT ahead FROM dock_devices WHERE dock = ? AND ahead IS NOT NULL', args: [dock] }).rows.map((r) => JSON.parse(String(r['ahead'])) as Taken)
+  }
+
+  // What waits for a device, in the order it came, up to 4 MB an answer. Commits do not go before older messages: a
+  // device back after a few days would be past the epochs those can still be read in. A cursor from another run reads
+  // from the start.
   async mail(dock: string, device: string, cursor: { run?: string; after?: number } = {}, limit = 100): Promise<{ run: string; items: MailItem[]; more: boolean }> {
     return this.tx((run) => {
       this.state(run, dock)
+      this.inDock(run, dock, device)
       const after = cursor.run === this.runId ? (cursor.after ?? 0) : 0
       const max = Math.min(Math.max(limit, 1), 500)
-      const heads = run({ sql: 'SELECT seq, size FROM dock_mail WHERE dock = ? AND device = ? AND acked IS NULL AND seq > ? ORDER BY control DESC, seq LIMIT ?', args: [dock, device, after, max + 1] }).rows
+      const heads = run({ sql: 'SELECT seq, size FROM dock_mail WHERE dock = ? AND device = ? AND acked IS NULL AND seq > ? ORDER BY seq LIMIT ?', args: [dock, device, after, max + 1] }).rows
       const pick: number[] = []
       let bytes = 0
       for (const h of heads.slice(0, max)) {
@@ -394,24 +446,28 @@ export class DockStore {
   }
 
   // A device of this hub, fetching mail, says which change it merged last. A hub that does not have it is behind.
-  async reportPosition(dock: string, last: Taken): Promise<{ behind: boolean; fault: boolean }> {
+  async reportPosition(dock: string, device: string, last: Taken): Promise<{ behind: boolean; fault: boolean }> {
+    this.checkTaken(last)
     return this.tx((run) => {
       this.state(run, dock)
+      this.inDock(run, dock, device)
       const known = run({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, last.repair, last.epoch] }).rows[0]
       if (known && String(known['hash']) !== last.hash) run({ sql: "UPDATE docks SET fault = 'list differs from a device' WHERE id = ?", args: [dock] })
-      if (!known) run({ sql: 'UPDATE docks SET behind = ? WHERE id = ?', args: [JSON.stringify(last), dock] })
-      const row = run({ sql: 'SELECT behind, fault FROM docks WHERE id = ?', args: [dock] }).rows[0]!
-      return { behind: Boolean(row['behind']), fault: Boolean(row['fault']) }
+      run({ sql: 'UPDATE dock_devices SET ahead = ? WHERE dock = ? AND device = ?', args: [!known && this.after(run, dock, last) ? JSON.stringify({ repair: last.repair, epoch: last.epoch, hash: last.hash }) : null, dock, device] })
+      const row = run({ sql: 'SELECT fault FROM docks WHERE id = ?', args: [dock] }).rows[0]!
+      return { behind: this.ahead(run, dock).length > 0, fault: Boolean(row['fault']) }
     })
+  }
+
+  private checkTaken(t: Taken) {
+    if (!Number.isSafeInteger(t.repair) || t.repair < 0 || !Number.isSafeInteger(t.epoch) || t.epoch < -1 || !/^[A-Za-z0-9_-]{43}$/.test(t.hash)) throw new DockError(400, 'Bad list')
   }
 
   // Learns a list of taken changes, from one of its own devices or from the other hub (6.5). The longer list counts
   // only if the shorter one is its beginning: a change already known must match, a new one must follow the last.
   // The other hub's list, once learnt, ends the `restored` state.
   async learn(dock: string, list: Taken[], from: 'device' | 'peer'): Promise<{ added: number }> {
-    for (const t of list) {
-      if (!Number.isSafeInteger(t.repair) || t.repair < 0 || !Number.isSafeInteger(t.epoch) || t.epoch < -1 || !/^[A-Za-z0-9_-]{43}$/.test(t.hash)) throw new DockError(400, 'Bad list')
-    }
+    for (const t of list) this.checkTaken(t)
     let differs = false
     const added = await this.tx((run) => {
       this.state(run, dock)
@@ -428,6 +484,7 @@ export class DockStore {
         const highest = empty ? -1 : Number(highestRow)
         // An older repair's entry this hub lacks contradicts nothing; it is not kept.
         if (!empty && t.repair < highest) continue
+        if (t.repair > Math.max(highest, 0) + this.limits.repairAhead) throw new DockError(400, 'Bad list')
         const lastRow = run({ sql: 'SELECT MAX(epoch) AS e FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch >= 0', args: [dock, t.repair] }).rows[0]?.['e']
         const hasWelcome = Boolean(run({ sql: 'SELECT 1 FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = -1', args: [dock, t.repair] }).rows[0])
         const follows = t.epoch === -1
@@ -444,11 +501,8 @@ export class DockStore {
         run({ sql: "UPDATE docks SET fault = 'lists differ' WHERE id = ?", args: [dock] })
         return 0
       }
-      const behind = run({ sql: 'SELECT behind FROM docks WHERE id = ?', args: [dock] }).rows[0]!['behind']
-      if (behind) {
-        const b = JSON.parse(String(behind)) as Taken
-        const have = run({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, b.repair, b.epoch] }).rows[0]
-        if (have && String(have['hash']) === b.hash) run({ sql: 'UPDATE docks SET behind = NULL WHERE id = ?', args: [dock] })
+      for (const r of run({ sql: 'SELECT device, ahead FROM dock_devices WHERE dock = ? AND ahead IS NOT NULL', args: [dock] }).rows) {
+        if (!this.after(run, dock, JSON.parse(String(r['ahead'])) as Taken)) run({ sql: 'UPDATE dock_devices SET ahead = NULL WHERE dock = ? AND device = ?', args: [dock, String(r['device'])] })
       }
       if (from === 'peer') run({ sql: "UPDATE docks SET state = 'open' WHERE id = ? AND state = 'restored'", args: [dock] })
       return added
@@ -524,10 +578,7 @@ export class DockStore {
     return this.tx((run) => {
       run({ sql: 'DELETE FROM dock_mail WHERE acked IS NOT NULL AND acked < ?', args: [now - this.limits.keptNonceMs] })
       const away = run({ sql: 'SELECT DISTINCT dock, device FROM dock_mail WHERE acked IS NULL AND received < ?', args: [now - this.limits.holdMs] }).rows.map((r) => ({ dock: String(r['dock']), device: String(r['device']) }))
-      for (const a of away) {
-        run({ sql: 'DELETE FROM dock_mail WHERE dock = ? AND device = ?', args: [a.dock, a.device] })
-        run({ sql: 'DELETE FROM dock_devices WHERE dock = ? AND device = ?', args: [a.dock, a.device] })
-      }
+      for (const a of away) this.leave(run, a.dock, a.device)
       run({ sql: 'DELETE FROM dock_refused WHERE at < ?', args: [now - this.limits.keptNonceMs] })
       return away
     })

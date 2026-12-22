@@ -92,7 +92,7 @@ describe('dock mailbox', () => {
   it('counts a full mailbox without reading the blobs', async () => {
     const { store } = await fresh()
     await store.addDevice('d1', 'laptop')
-    const plan = (await store.db.execute("EXPLAIN QUERY PLAN SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM dock_mail INDEXED BY dock_mail_waiting WHERE dock = 'd1' AND control = 0 AND acked IS NULL")).rows.map((r) => String(r['detail'])).join(' ')
+    const plan = (await store.db.execute("EXPLAIN QUERY PLAN SELECT device, COUNT(*) AS n, SUM(size) AS bytes, MIN(received) AS oldest FROM dock_mail INDEXED BY dock_mail_waiting WHERE dock = 'd1' AND control = 0 AND acked IS NULL GROUP BY device")).rows.map((r) => String(r['detail'])).join(' ')
     expect(plan).toContain('COVERING INDEX dock_mail_waiting')
   })
 
@@ -172,15 +172,18 @@ describe('dock mailbox', () => {
     expect(await store.submit('d1', a.envelope, 'device')).toEqual({ accepted: true, hash: a.hash })
   })
 
-  it('commits pass a mailbox full of messages, and come first (rule 10)', async () => {
+  it('commits pass a mailbox and a line to the other hub full of messages, and all is read in the order it came (rule 10)', async () => {
     const { store } = await fresh(undefined, { waitingItems: 2 })
     await store.addDevice('d1', 'laptop')
     await store.deliver('d1', mail())
     await store.deliver('d1', mail())
     expect(await status(store.deliver('d1', mail()))).toBe(507)
-    await store.submit('d1', commit(0, 1, 'a').envelope, 'device')
+    await store.queueForPeer('d1', mail())
+    await store.queueForPeer('d1', mail())
+    expect(await status(store.queueForPeer('d1', mail()))).toBe(507)
+    expect(await store.submit('d1', commit(0, 1, 'a').envelope, 'device')).toMatchObject({ accepted: true })
     expect(await store.deliver('d1', mail({ kind: 'contest', alert: false }))).toEqual({ stored: 1 })
-    expect((await store.mail('d1', 'laptop')).items.map((i) => i.kind)).toEqual(['commit', 'contest', 'app', 'app'])
+    expect((await store.mail('d1', 'laptop')).items.map((i) => i.kind)).toEqual(['app', 'app', 'commit', 'contest'])
   })
 
   it('counts epochs per repair number; the first repair for a number is taken and a lower one refused (rules 1, 2)', async () => {
@@ -194,7 +197,57 @@ describe('dock mailbox', () => {
     expect(await status(store.submit('d1', commit(0, -1, 'lower').envelope, 'device'))).toBe(409)
   })
 
-  it('the other hub only passes commits on', async () => {
+  it('mail read and taken in parts leaves nothing out, with a commit among the messages', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    const sent: string[] = []
+    for (let i = 0; i < 7; i++) {
+      const m = i === 5 ? commit(0, 1, 'a').envelope : mail()
+      sent.push(m.nonce)
+      await (i === 5 ? store.submit('d1', m, 'device') : store.deliver('d1', m))
+    }
+    const seen: string[] = []
+    for (let more = true, after = 0; more;) {
+      const got = await store.mail('d1', 'laptop', { run: store.run, after }, 3)
+      seen.push(...got.items.map((i) => i.nonce))
+      after = got.items.at(-1)!.seq
+      await store.ack('d1', 'laptop', { run: got.run, seq: after })
+      more = got.more
+    }
+    expect(seen).toEqual(sent)
+  })
+
+  it('a laptop in a drawer never stops the dock: it loses its place when its mail fills the room', async () => {
+    const now = { t: 1_000_000 }
+    const { store } = await fresh(now, { waitingItems: 100, controlItems: 100 })
+    await store.addDevice('d1', 'desktop')
+    await store.addDevice('d1', 'drawer')
+    for (let day = 0; day < 20; day++) {
+      now.t += 24 * 3600_000
+      for (let i = 0; i < 10; i++) {
+        const c = commit(0, day * 10 + i + 1, `${day}-${i}`).envelope
+        expect(await store.submit('d1', c, 'device')).toMatchObject({ accepted: true })
+        await store.sentToPeer('d1', c.nonce)
+        await store.deliver('d1', mail())
+      }
+      const got = await store.mail('d1', 'desktop', {}, 500)
+      expect(got.items).toHaveLength(20)
+      await store.ack('d1', 'desktop', { run: got.run, seq: got.items.at(-1)!.seq })
+      expect(await status(store.mail('d1', 'drawer'))).toBe(day < 10 ? 0 : 404)
+    }
+  })
+
+  it('a device that was here this week keeps its place, however much is sent to it', async () => {
+    const { store, now } = await fresh(undefined, { waitingItems: 5, waitingBytes: 4 * 1024 })
+    await store.addDevice('d1', 'laptop')
+    for (let i = 0; i < 5; i++) await store.deliver('d1', mail())
+    now.t += DOCK_LIMITS.awayMs - 1
+    expect(await status(store.deliver('d1', mail()))).toBe(507)
+    expect(await status(store.deliver('d1', mail({ body: body(4096) })))).toBe(507)
+    expect((await store.mail('d1', 'laptop')).items).toHaveLength(5)
+  })
+
+  it('the other hub only passes commits on, and keeps their list', async () => {
     const { store } = await fresh(undefined, {}, 'follower')
     await store.addDevice('d1', 'laptop')
     const a = commit(0, 1, 'a')
@@ -204,7 +257,14 @@ describe('dock mailbox', () => {
     const b = commit(0, 2, 'b')
     expect(await store.submit('d1', b.envelope, 'peer')).toEqual({ forwarded: true })
     expect((await store.mail('d1', 'laptop')).items.map((i) => i.nonce)).toEqual([b.envelope.nonce])
-    expect(await store.epochList('d1')).toEqual([])
+    expect(await store.epochList('d1')).toEqual([{ repair: 0, epoch: 2, hash: b.hash }])
+  })
+
+  it('nobody can use up the repair numbers', async () => {
+    const { store } = await fresh()
+    for (const far of [Number.MAX_SAFE_INTEGER, DOCK_LIMITS.repairAhead + 1]) expect(await status(store.submit('d1', commit(far, -1, 'far').envelope, 'peer'))).toBe(409)
+    expect(await status(store.learn('d1', [{ repair: Number.MAX_SAFE_INTEGER, epoch: -1, hash: 'x'.repeat(43) }], 'device'))).toBe(400)
+    expect(await store.submit('d1', commit(1, -1, 'honest').envelope, 'device')).toMatchObject({ accepted: true })
   })
 
   it('the outbox goes in strict order, waits per dock, drops what is refused for good, and closes on 410', async () => {
@@ -278,25 +338,76 @@ describe('dock mailbox', () => {
 
   it('a hub behind one of its devices orders nothing, and catches up from the list', async () => {
     const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
     const [one, two, three] = [commit(0, 1, 'one'), commit(0, 2, 'two'), commit(0, 3, 'three')]
     await store.submit('d1', one.envelope, 'device')
     const device = [{ repair: 0, epoch: 1, hash: one.hash }, { repair: 0, epoch: 2, hash: two.hash }, { repair: 0, epoch: 3, hash: three.hash }]
-    expect(await store.reportPosition('d1', device[2]!)).toEqual({ behind: true, fault: false })
+    expect(await store.reportPosition('d1', 'laptop', device[2]!)).toEqual({ behind: true, fault: false })
     expect(await status(store.submit('d1', commit(0, 2, 'other').envelope, 'device'))).toBe(409)
     expect(await store.learn('d1', device, 'device')).toEqual({ added: 2 })
-    expect(await store.reportPosition('d1', device[2]!)).toEqual({ behind: false, fault: false })
+    expect(await store.reportPosition('d1', 'laptop', device[2]!)).toEqual({ behind: false, fault: false })
     expect(await store.submit('d1', commit(0, 4, 'four').envelope, 'device')).toMatchObject({ accepted: true })
+  })
+
+  it('a stolen device that names a change that never was cannot hold up its own removal', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    await store.addDevice('d1', 'stolen')
+    await store.submit('d1', commit(0, 1, 'a').envelope, 'device')
+    const never = { repair: 0, epoch: 900, hash: 'x'.repeat(43) }
+    expect(await store.reportPosition('d1', 'stolen', never)).toEqual({ behind: true, fault: false })
+    expect(await status(store.submit('d1', commit(0, 2, 'removal').envelope, 'device'))).toBe(409)
+    // Signed out at the hub, the first step after a theft: what it named goes with it.
+    await store.removeDevice('stolen')
+    expect(await store.submit('d1', commit(0, 2, 'removal').envelope, 'device')).toMatchObject({ accepted: true })
+    // And a repair is possible also while it is still there.
+    await store.addDevice('d1', 'other')
+    await store.reportPosition('d1', 'other', never)
+    expect(await store.submit('d1', commit(1, -1, 'repair').envelope, 'device')).toMatchObject({ accepted: true })
+    expect(await status(store.reportPosition('d1', 'gone', never))).toBe(404)
+  })
+
+  it('a device that still names a change from before the last repair holds nothing up', async () => {
+    const { store, dir } = await fresh()
+    const w = commit(1, -1, 'w1')
+    await store.submit('d1', w.envelope, 'device')
+    const restored = await DockStore.open(path.join(dir, 'restored.db'))
+    stores.push(restored)
+    await restored.restoreDocks(await store.backupRows())
+    await restored.addDevice('d1', 'laptop')
+    const old = { repair: 0, epoch: 5, hash: 'x'.repeat(43) }
+    expect(await restored.reportPosition('d1', 'laptop', old)).toEqual({ behind: true, fault: false })
+    await restored.learn('d1', [{ repair: 1, epoch: -1, hash: w.hash }], 'peer')
+    expect(await restored.reportPosition('d1', 'laptop', old)).toEqual({ behind: false, fault: false })
+    expect(await restored.submit('d1', commit(1, 1, 'next').envelope, 'device')).toMatchObject({ accepted: true })
+  })
+
+  it('a restored ordering hub learns what it had taken from the other hub, and takes no second one', async () => {
+    const follower = (await fresh(undefined, {}, 'follower')).store
+    const { store, dir } = await fresh()
+    for (const n of [1, 2]) {
+      const c = commit(0, n, `c${n}`)
+      await store.submit('d1', c.envelope, 'device')
+      await follower.submit('d1', c.envelope, 'peer')
+    }
+    const restored = await DockStore.open(path.join(dir, 'restored.db'))
+    stores.push(restored)
+    await restored.restoreDocks(await store.backupRows())
+    expect(await restored.learn('d1', await follower.epochList('d1'), 'peer')).toEqual({ added: 2 })
+    expect(await restored.submit('d1', commit(0, 1, 'another').envelope, 'device')).toMatchObject({ accepted: false })
+    expect(await restored.submit('d1', commit(0, 3, 'next').envelope, 'device')).toMatchObject({ accepted: true })
   })
 
   it('a list that is not the beginning of the other stops commits until a repair (6.5)', async () => {
     const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
     const [one, two] = [commit(0, 1, 'one'), commit(0, 2, 'two')]
     await store.submit('d1', one.envelope, 'device')
     await store.submit('d1', two.envelope, 'device')
     const forked = commit(0, 2, 'forked')
     expect(await status(store.learn('d1', [{ repair: 0, epoch: 1, hash: one.hash }, { repair: 0, epoch: 2, hash: forked.hash }], 'peer'))).toBe(409)
     expect(await status(store.submit('d1', commit(0, 3, 'three').envelope, 'device'))).toBe(409)
-    expect(await store.reportPosition('d1', { repair: 0, epoch: 2, hash: forked.hash })).toEqual({ behind: false, fault: true })
+    expect(await store.reportPosition('d1', 'laptop', { repair: 0, epoch: 2, hash: forked.hash })).toEqual({ behind: false, fault: true })
     const w = commit(1, -1, 'w1')
     expect(await store.submit('d1', w.envelope, 'device')).toEqual({ accepted: true, hash: w.hash })
     expect(await store.submit('d1', commit(1, 1, 'after').envelope, 'device')).toMatchObject({ accepted: true })
