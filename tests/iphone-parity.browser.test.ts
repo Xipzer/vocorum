@@ -25,6 +25,8 @@ let owner: Awaited<ReturnType<typeof pairedDevice>>
 let browser: Browser
 let long: Awaited<ReturnType<typeof demo.kimaki.threads.create>>
 let unread = ''
+// Its newest message. A chat opens at the first new one; a link to this one keeps that line out of sight above, and so the bar.
+let newest = ''
 
 beforeAll(async () => {
   if (!ready) return
@@ -42,6 +44,7 @@ beforeAll(async () => {
   for (let i = 0; i < 29; i++) sent.push(await ch.send(`Reading ${i}\nA second line for reading ${i}.\nA third line, so the new ones run past a screen.`))
   await owner.json('/client/read', { method: 'PUT', json: { read: { [ch.id]: sent[2]!.id } } })
   unread = ch.id
+  newest = sent.at(-1)!.id
   browser = await chromium.launch({ executablePath })
 }, 90_000)
 
@@ -179,7 +182,7 @@ const bar = (page: Page) => page.evaluate(() => {
 
 test.skipIf(!ready)('phone: the new-messages bar is 45pt of medium 14 with a 12pt X, in the accent', async () => {
   for (const viewport of phones) {
-    const page = await open(unread, { viewport, unfocused: true })
+    const page = await open(`${unread}/${newest}`, { viewport, unfocused: true })
     await scrollDown(page)
     await page.locator('.new-bar').waitFor()
     const b = await bar(page)
@@ -199,7 +202,7 @@ test.skipIf(!ready)('phone: the new-messages bar is 45pt of medium 14 with a 12p
 // 14pt type; read as 2x it gave the 58pt of semibold 16 this bar had, which he saw as too large).
 test.skipIf(!ready)("tablet: the new-messages bar is the phone's, 45pt of medium 14, either way up", async () => {
   for (const viewport of [{ width: 834, height: 1194 }, { width: 1194, height: 834 }, { width: 1032, height: 1376 }, { width: 1376, height: 1032 }]) {
-    const page = await open(unread, { viewport, unfocused: true })
+    const page = await open(`${unread}/${newest}`, { viewport, unfocused: true })
     await scrollDown(page)
     await page.locator('.new-bar').waitFor()
     const b = await bar(page)
