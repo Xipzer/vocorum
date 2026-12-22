@@ -130,6 +130,20 @@ test.skipIf(!ready)('a desktop and a phone: views by kind, named controls, taps,
   expect(batches.map((b) => b.size)).toEqual(expect.arrayContaining([[1440, 900], [390, 844]]))
 }, 90_000)
 
+test.skipIf(!ready)('a change of network says Wi-Fi or mobile data when the app knows it', async () => {
+  await hub.telemetry.erase()
+  const p = await open('phone', scene.plain)
+  try {
+    await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === 'on'))
+    await p.evaluate(() => { for (const detail of [{ path: 'up wifi,other' }, { path: 'up cellular' }, { path: 'down ' }, undefined]) window.dispatchEvent(new CustomEvent('vocorum:network', { detail })) })
+    await sendNow(p)
+    await waitFor(() => events().filter((e) => e.k === 'network').length === 4)
+    expect(events().filter((e) => e.k === 'network').map((e) => e.s)).toEqual(['wifi', 'cellular', 'changed', 'changed'])
+  } finally {
+    await p.context().close()
+  }
+})
+
 // The stall log's picture of what the page holds (perf.ts scene, for laying GPU memory measured from
 // outside beside what was on screen): counts and sizes, never which chat.
 test.skipIf(!ready)('the page says what it holds: rows, pictures by decoded and by drawn size, the kind of view', async () => {

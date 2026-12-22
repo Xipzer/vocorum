@@ -9,7 +9,8 @@ and is never sent anywhere else.
 - **What is recorded:** the kind of view (a channel, a thread, a direct message, a page:
   never which one), taps, long presses, swipes (direction, distance), scrolls (which list, how far,
   how long), focus, key presses as a count per burst, layers that open (menus, sheets, dialogs),
-  the app going to the back and coming to the front, the keyboard, the network, the window's size.
+  the app going to the back and coming to the front, the keyboard, the network (gone, back, or changed;
+  on an iPhone or iPad also whether it is Wi-Fi or mobile data now, never its name), the window's size.
   Each with a time, and a place as a share of the window.
 - **How a control is named:** by what the source code calls it: tags, class names and roles of the
   control and of up to three things that hold it (`footer.footer > div.composer > button.mic`).

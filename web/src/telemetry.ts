@@ -355,11 +355,12 @@ export class Recorder {
     on('blur', (e) => e.target === window && this.add({ k: 'app', s: 'back' }))
     on('online', () => this.add({ k: 'network', s: 'online' }))
     on('offline', () => this.add({ k: 'network', s: 'offline' }))
-    const more = (type: string, fn: () => void) => {
+    const more = (type: string, fn: (e: Event) => void) => {
       window.addEventListener(type, fn)
       this.off.push(() => window.removeEventListener(type, fn))
     }
-    more('vocorum:network', () => this.add({ k: 'network', s: 'changed' }))
+    // The iPhone and iPad app says what the way out is now, as "up cellular,other" (Resumed.swift; "other" is a VPN).
+    more('vocorum:network', (e) => this.add({ k: 'network', s: /\b(wifi|cellular)\b/.exec(String((e as CustomEvent<{ path?: string } | null>).detail?.path ?? ''))?.[1] ?? 'changed' }))
     more('vocorum:resumed', () => this.add({ k: 'app', s: 'resumed' }))
 
     let resized = 0
