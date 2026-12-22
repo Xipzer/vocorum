@@ -408,7 +408,7 @@ if (want('voice') && say) {
     await desktop.locator('.recording-label[aria-busy=false]').waitFor()
     await new Promise<void>((done, fail) => spawn('paplay', [say], { stdio: 'inherit' }).on('error', fail).on('close', () => done()))
     await press(desktop, desktop.getByRole('button', { name: 'Send voice message' }), { ms: 200 })
-    await glide(desktop, { x: 900, y: 420 }, { ms: 500 })
+    await glide(desktop, { x: 620, y: 120 }, { ms: 500 })
     await desktop.getByText('Time the checkout on a slow phone').first().waitFor()
     await desktop.waitForTimeout(1800)
   })
