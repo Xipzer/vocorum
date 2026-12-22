@@ -312,7 +312,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const choices = useRef(new Map<string, object>())
   const openMenu = (el: Element) => {
     choices.current.clear()
-    setMenuAt(below(el, 'start'))
+    // It stays inside the Workspace, so clear of the message box.
+    setMenuAt({ ...below(el, 'start'), floor: () => box.current?.getBoundingClientRect().bottom })
   }
   const depth = workspaceDepth()
   useLayoutEffect(() => {

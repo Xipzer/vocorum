@@ -7,7 +7,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { createPortal } from 'react-dom'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
-import { beside as placedBeside, dropped, fitX, fitY } from './place.ts'
+import { beside as placedBeside, dropped, fitX, fitY, safe } from './place.ts'
 import { leave } from './text.ts'
 import { strayPress } from './own-press.ts'
 import { byKey } from './last-input.ts'
@@ -171,7 +171,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   const room = useRef(0)
   // How it felt (perf.ts): from the touch that opened it to its first frame.
   useLayoutEffect(() => mark('sheet-open', { shown: true }), [])
-  const [pos, setPos] = useState<{ left: number; top: number; transformOrigin?: string } | { left: number; bottom: number } | null>(null)
+  const [pos, setPos] = useState<{ left: number; top: number; maxHeight?: number; transformOrigin?: string } | { left: number; bottom: number; maxHeight?: number } | null>(null)
   // A picked action runs once the Back that closes this sheet has landed, so an action
   // that navigates (or opens another sheet) is not undone by it.
   const after = useRef<(() => void) | null>(null)
@@ -409,13 +409,14 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         el.style.width = `${Math.min(r.width, window.innerWidth - 16)}px`
         // In a chat the message box is not room below: the list opens upward rather than cover it.
         const floor = Math.min(window.innerHeight, trigger.closest('.chat-history')?.getBoundingClientRect().bottom ?? Infinity)
-        const below = floor - r.bottom - 16, above = r.top - 16
+        const clear = safe().top
+        const below = floor - r.bottom - 16, above = r.top - 16 - clear
         const wants = Math.min(264, (el.querySelector('[role=listbox]')?.scrollHeight ?? 0) + (el.querySelector('.choice-foot')?.clientHeight ?? 0) + el.offsetHeight - el.clientHeight + 2 * parseFloat(getComputedStyle(el).paddingTop))
         const up = below < wants && above > below
         el.style.maxHeight = `${Math.max(0, Math.min(264, up ? above : below))}px`
         const { width, height } = el.getBoundingClientRect()
         const left = fitX(r.left, width)
-        const top = Math.max(8, up ? r.top - 8 - height : r.bottom + 8)
+        const top = Math.max(8 + clear, up ? r.top - 8 - height : r.bottom + 8)
         setPos((p) => p && 'top' in p && p.left === left && p.top === top ? p : { left, top })
       }
       place()
@@ -429,18 +430,21 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     // A confirmation scales in. Position the full layout box, not the
     // smaller first frame, or the last action can grow outside the window.
     const place = () => {
-      const { offsetWidth: width, offsetHeight: height } = el
+      const { offsetWidth: width, offsetHeight } = el
+      // A menu scrolls: its whole height, not the one a place before gave it.
+      const scrolls = el.getAttribute('role') === 'menu'
+      const height = scrolls ? el.scrollHeight + offsetHeight - el.clientHeight : offsetHeight
       const opened = spec.at ?? { x: window.innerWidth / 2 - width / 2, y: window.innerHeight / 3 }
       const at = 'rect' in opened ? { ...opened, rect: opened.measure?.() ?? opened.rect } : opened
       if ('above' in at) setPos({ left: fitX(at.above === 'end' ? at.rect.right - width : at.rect.left, width), bottom: window.innerHeight - at.rect.top + 8 })
       else if ('side' in at) {
-        const to = placedBeside(at.rect, width, height, at.side)
+        const to = placedBeside(at.rect, width, offsetHeight, at.side)
         // It grows from the edge beside what it hangs from, level with that (`pop`).
-        setPos({ ...to, transformOrigin: `${at.side === 'left' ? '100%' : '0'} ${Math.min(height, Math.max(0, at.rect.top - to.top))}px` })
+        setPos({ ...to, transformOrigin: `${at.side === 'left' ? '100%' : '0'} ${Math.min(offsetHeight, Math.max(0, at.rect.top - to.top))}px` })
       }
       // Still loading, it takes the room it is about to need, and does not change sides once filled.
-      else if ('rect' in at) setPos((was) => dropped(at.rect, width, spec.later ? Math.max(height, FILLED) : height, at.align, at.pane, { floor: at.floor?.(), up: Boolean(was && 'bottom' in was) }))
-      else setPos({ left: fitX(at.x, width), top: fitY(at.y, height) })
+      else if ('rect' in at) setPos((was) => dropped(at.rect, width, spec.later ? Math.max(height, FILLED) : height, at.align, at.pane, { floor: at.floor?.(), up: Boolean(was && 'bottom' in was), scrolls }))
+      else setPos({ left: fitX(at.x, width), top: fitY(at.y, offsetHeight) })
     }
     place()
     const grown = new ResizeObserver(place)

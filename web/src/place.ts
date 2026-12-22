@@ -3,15 +3,17 @@
 // themselves with these.
 
 const GAP = 8
+// A list with less room than this beside its control goes over it instead.
+const LEAST = 240
 type Span = { left: number; right: number }
 type Rect = Span & { top: number; bottom: number }
 
 /** `left` moved so `width` stays inside the window (or `inside`); too wide, it keeps its left edge in. */
 export const fitX = (left: number, width: number, inside: Span = { left: 0, right: window.innerWidth }) => Math.max(inside.left + GAP, Math.min(left, inside.right - width - GAP))
-/** The status bar and home indicator a phone keeps clear (0 elsewhere). */
-function safe(): { top: number; bottom: number } {
+/** What a box keeps clear: the desktop app's title bar, a phone's status bar and home indicator (0 elsewhere). */
+export function safe(): { top: number; bottom: number } {
   const probe = document.createElement('div')
-  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)'
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:max(var(--window-top, 0px), env(safe-area-inset-top));padding-bottom:env(safe-area-inset-bottom)'
   document.body.append(probe)
   const style = getComputedStyle(probe)
   const out = { top: parseFloat(style.paddingTop) || 0, bottom: parseFloat(style.paddingBottom) || 0 }
@@ -19,8 +21,8 @@ function safe(): { top: number; bottom: number } {
   return out
 }
 
-/** `top` moved so `height` stays inside the window, clear of a phone's status bar and home
- *  indicator; too tall, it keeps its bottom edge in. */
+/** `top` moved so `height` stays inside the window, clear of a title bar, a phone's status bar
+ *  and its home indicator; too tall, it keeps its bottom edge in. */
 export const fitY = (top: number, height: number) => {
   const { top: above, bottom: below } = safe()
   return Math.min(Math.max(GAP + above, top), window.innerHeight - height - GAP - below)
@@ -30,14 +32,21 @@ export const fitY = (top: number, height: number) => {
  *  anchor's. `pane` keeps it over one column while the window has the room for that. `floor`:
  *  what it does not cover while there is room over the anchor (a chat's message box). Over the
  *  anchor it stands on its bottom edge, so one that grows does so away from the anchor, and once
- *  there (`up`) it stays while it fits. */
-export function dropped(anchor: Rect, width: number, height: number, align: 'start' | 'end', pane?: Span | null, { floor = Infinity, up = false } = {}): { left: number; top: number } | { left: number; bottom: number } {
+ *  there (`up`) it stays while it fits. `scrolls`: a list, given at its whole height; with no room for
+ *  that on either side it takes the larger one and scrolls there (`maxHeight`), off its control and the floor. */
+export function dropped(anchor: Rect, width: number, height: number, align: 'start' | 'end', pane?: Span | null, { floor = Infinity, up = false, scrolls = false } = {}): { left: number; top: number; maxHeight?: number } | { left: number; bottom: number; maxHeight?: number } {
   const wanted = align === 'end' ? anchor.right - width : anchor.left
   const left = fitX(pane ? fitX(wanted, width, pane) : wanted, width)
   const { top: above, bottom: below } = safe()
   const end = anchor.bottom + GAP + height
   const under = end <= window.innerHeight - GAP - below
   const over = anchor.top - GAP - height >= GAP + above
+  if (scrolls && !over && (!under || end > floor)) {
+    const down = Math.min(window.innerHeight - GAP - below, floor) - anchor.bottom - GAP
+    const high = anchor.top - 2 * GAP - above
+    const maxHeight = Math.max(down, high)
+    if (maxHeight >= LEAST) return high > down ? { left, bottom: window.innerHeight - anchor.top + GAP, maxHeight } : { left, top: anchor.bottom + GAP, maxHeight }
+  }
   if (under && !(over && (up || end > floor))) return { left, top: anchor.bottom + GAP }
   return over ? { left, bottom: window.innerHeight - anchor.top + GAP } : { left, top: GAP + above }
 }
