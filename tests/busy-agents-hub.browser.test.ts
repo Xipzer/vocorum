@@ -38,7 +38,7 @@ const clicks: string[] = []
 // The bot's side, with its machine credential.
 const fromBot = (route: string, method: string, body: unknown) =>
   fetch(`${hub.localUrl}${route}`, { method, headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-type Item = { id: string; messageId?: string; from?: { kind: string; name: string }; text?: string; queuedAt: number }
+type Item = { id: string; messageId?: string; from?: { kind: string; name: string }; text?: string; queuedAt: number; add?: boolean }
 const report = async (items: Item[], left: Array<{ id: string; messageId?: string; outcome: string }> = []) => {
   const res = await fromBot(`/hub/queues/${thread.id}`, 'PUT', { seq: ++seq, items, left, sleep: null })
   expect(res.status).toBe(200)
@@ -63,8 +63,11 @@ beforeAll(async () => {
   await up
   bot = client as Client<true>
   // What the bot is handed beside each message: the content, and how it was sent.
-  bot.on('raw', (p: { t: string; d: { id: string; content: string; delivery?: string; author?: { bot?: boolean } } }) => {
-    if (p.t === 'MESSAGE_CREATE' && !p.d.author?.bot) delivered.push({ id: p.d.id, content: p.d.content, ...(p.d.delivery && { delivery: p.d.delivery }) })
+  bot.on('raw', (p: { t: string; d: { id: string; channel_id: string; content: string; delivery?: string; author?: { bot?: boolean }; obligation?: { id: string; revision: number } } }) => {
+    if (p.t !== 'MESSAGE_CREATE' || p.d.author?.bot) return
+    delivered.push({ id: p.d.id, content: p.d.content, ...(p.d.delivery && { delivery: p.d.delivery }) })
+    const owed = p.d.obligation
+    if (owed) void fromBot(`/hub/delivery/${owed.id}/ack`, 'POST', { messageId: p.d.id, threadId: p.d.channel_id, revision: owed.revision, outcome: 'accepted' })
   })
   const guild = bot.guilds.cache.get(t.config.guildId)!
   const category = await guild.channels.create({ name: `Kimaki ${machine}`, type: ChannelType.GuildCategory })
@@ -356,5 +359,58 @@ test.skipIf(!ready)('phone: a voice note sent to Fork is handed to the bot as a 
     expect(note.delivery).toBe('fork')
   } finally {
     await page.context().close()
+  }
+}, 60_000)
+
+// A bot that can hand its agent a message between two steps: Add, and a photo sent moments after its words.
+test.skipIf(!ready)('Add reaches the bot as one, and what follows his message within seconds joins it', async () => {
+  expect((await fromBot('/hub/hello', 'POST', { features: ['delivery', 'delivery-add', 'delivery-v1'] })).status).toBe(200)
+  await waitFor(() => hub.sessions.summaryOf(thread.id)?.sendAdd === true)
+  await report([])
+  const page = await open()
+  try {
+    const input = page.locator('.composer textarea')
+    const ways = page.locator('.composer .inline-ways')
+    await ways.getByRole('button', { name: 'Add' }).waitFor()
+    const arrived = (content: string) => waitFor(() => delivered.find((m) => m.content === content))
+    // Settings, Advanced, "Join messages sent within seconds": off until he turns it on (busy-agents.browser.test.ts).
+    await page.evaluate(() => localStorage.setItem('send:join', '1'))
+    // Long after his last words: nothing to join, so it interrupts as before.
+    await hub.twin.prisma.message.updateMany({ where: { channelId: thread.id }, data: { timestamp: new Date(Date.now() - 60_000) } })
+    await input.fill('The header is off')
+    await input.press('Enter')
+    expect((await arrived('The header is off')).delivery).toBeUndefined()
+    await thread.send('-# ┣ read web/src/Header.tsx')
+    // The photo of it, seconds later.
+    await page.locator('.composer input[type=file]').setInputFiles({ name: 'header.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') })
+    await input.fill('This one')
+    await input.press('Enter')
+    const photo = await arrived('This one')
+    expect(photo.delivery).toBe('add')
+    const added = page.locator(`#m-${photo.id} .send-waiting`)
+    await added.filter({ hasText: `Received by ${machine}, waits for this step to end` }).waitFor()
+    // He picks the way himself.
+    await input.fill('And check the footer')
+    await ways.getByRole('button', { name: 'Add' }).click()
+    const footer = await arrived('And check the footer')
+    expect(footer.delivery).toBe('add')
+    const items = [photo, footer].map((m, i) => ({ id: `a-${i}`, messageId: m.id, queuedAt: Date.now(), add: true }))
+    await report([...items, { id: 'r-2', from: { kind: 'routine', name: 'Nightly tests' }, text: 'Run the slow tests', queuedAt: Date.now() }])
+    await page.locator('.send-strip').getByRole('button', { name: '3 waiting' }).click()
+    const list = page.locator('.queue-list')
+    await list.waitFor()
+    expect(await list.locator('.queue-text').allInnerTexts()).toEqual(['This one', 'And check the footer', 'Run the slow tests'])
+    await page.keyboard.press('Escape')
+    // Read by the agent: nothing waits, and the messages are as any other.
+    await report([], items.map(({ id }) => ({ id, outcome: 'delivered' })))
+    await added.getByText('waits for this step to end').waitFor({ state: 'detached' })
+    // The agent goes on. Interrupt, picked by hand, stops it however soon.
+    await thread.send('-# ┣ read web/src/Footer.tsx')
+    await input.fill('Stop, not the footer')
+    await ways.getByRole('button', { name: 'Interrupt' }).click()
+    expect((await arrived('Stop, not the footer')).delivery).toBeUndefined()
+  } finally {
+    await page.context().close()
+    await fromBot('/hub/hello', 'POST', { features: ['delivery'] })
   }
 }, 60_000)
