@@ -1011,7 +1011,14 @@ export class Hub {
       // VOCORUM_DEBUG=1: one line per request with its duration.
       if (DEBUG) {
         const started = performance.now()
-        res.once('finish', () => console.log(`[http] ${req.method} ${pathname} ${res.statusCode} ${Math.round(performance.now() - started)}ms`))
+        // Until the answer was ready, beside until it had left: a slow line and a slow hub read differently.
+        let ready = 0
+        const { writeHead } = res
+        res.writeHead = function (this: typeof res, ...args: unknown[]) {
+          ready ||= performance.now()
+          return (writeHead as (...args: unknown[]) => typeof res).apply(this, args)
+        } as typeof writeHead
+        res.once('finish', () => console.log(`[http] ${req.method} ${pathname} ${res.statusCode} ${Math.round(performance.now() - started)}ms, ready after ${Math.round((ready || performance.now()) - started)}ms`))
       }
       if (pathname.startsWith('/admin/')) return await this.handleAdmin(req, res, pathname)
       if (pathname.startsWith('/hub/shared/')) return await handleShared(this, req, res, pathname)
