@@ -9,6 +9,7 @@
 
 import type http from 'node:http'
 import { Readable } from 'node:stream'
+import { MessageType } from 'discord-api-types/v10'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { THREAD_TYPES } from './access.ts'
@@ -189,6 +190,17 @@ export class Mirror {
     return row ? String(row['thread']) : null
   }
 
+  // Discord's "started a thread" row has the id of the thread it announces. The hub thread a copy shows has its own card, so
+  // the row of a copy would be a second one that opens nothing. A copy that came in before its link was known stays, and so
+  // does its row. The rows among these messages to leave out, each with the hub thread.
+  private async copyNotices(messages: ReadonlyArray<{ id: string; type?: number }>): Promise<Map<string, string>> {
+    const ids = messages.filter((m) => m.type === MessageType.ThreadCreated).map((m) => m.id)
+    if (!ids.length) return new Map()
+    const rows = (await this.hub.store.db.execute({ sql: 'SELECT copy, thread FROM thread_copies WHERE copy IN (SELECT value FROM json_each(?))', args: [JSON.stringify(ids)] })).rows
+    const here = new Set((await this.prisma.channel.findMany({ where: { id: { in: rows.map((r) => String(r['copy'])) } }, select: { id: true } })).map((c) => c.id))
+    return new Map(rows.map((r) => [String(r['copy']), String(r['thread'])] as const).filter(([copy]) => !here.has(copy)))
+  }
+
   // PUT /hub/mirror/thread-copies {copies: [{copy, thread}]}: the Discord threads that show the
   // machine's hub threads. Each hub thread must be a thread of the machine's servers; a copy the
   // hub already has must sit in the same channel.
@@ -211,6 +223,11 @@ export class Mirror {
       const done = await this.hub.store.db.execute({ sql: 'INSERT INTO thread_copies (copy, thread, at) VALUES (?, ?, ?) ON CONFLICT(copy) DO NOTHING', args: [copy, thread, Date.now()] })
       added += done.rowsAffected
     }
+    // The row on Discord can come in before the link. The machine names all its copies at every hello, so what is missed here goes then.
+    const known = await this.prisma.message.findMany({ where: { id: { in: pairs.map((p) => p.copy) }, type: MessageType.ThreadCreated }, select: { id: true, type: true } })
+    const notices = await this.copyNotices(known)
+    const mirrored = notices.size ? await this.origins([...notices.keys()]) : new Map()
+    for (const id of notices.keys()) if (mirrored.has(id)) await this.withMessage(id, () => this.deleteMessage(machine, id))
     return { copies: pairs.length, added }
   }
 
@@ -319,7 +336,7 @@ export class Mirror {
   private async writeMessage(machine: string | null, message: DiscordMessage, { files = new Map<string, Buffer>(), quiet = false }: { files?: Map<string, Buffer>; quiet?: boolean }): Promise<{ linked: string } | { change: 'created' | 'updated' | 'same' }> {
     if (!/^\d{1,20}$/.test(message.id) || !message.author?.id) throw new HttpError(400, 'Bad message')
     // A message in the Discord copy of a hub thread is already in the hub thread: nothing to write.
-    const copyOf = await this.copyOf(message.channel_id)
+    const copyOf = (await this.copyOf(message.channel_id)) ?? (await this.copyNotices([message])).get(message.id)
     if (copyOf) return { linked: copyOf }
     const channel = await this.prisma.channel.findUnique({ where: { id: message.channel_id } })
     if (!channel) throw new HttpError(404, 'Unknown channel: mirror it first')
@@ -479,6 +496,8 @@ export class Mirror {
     const copies = new Set<string>()
     for (const id of new Set(messages.map((m) => m.channel_id))) if (await this.copyOf(id)) copies.add(id)
     if (copies.size) messages = messages.filter((m) => !copies.has(m.channel_id))
+    const notices = await this.copyNotices(messages)
+    if (notices.size) messages = messages.filter((m) => !notices.has(m.id))
     const channelIds = [...new Set(messages.map((m) => m.channel_id))]
     const channels = new Map((await prisma.channel.findMany({ where: { id: { in: channelIds } } })).map((c) => [c.id, c]))
     for (const id of channelIds) if (!channels.has(id)) throw new HttpError(404, `Unknown channel ${id}: mirror it first`)
@@ -589,7 +608,7 @@ export class Mirror {
       this.hub.events.importedHistory(saved.channelId)
     }
     await this.hub.search.writeMany([...fresh, ...changed].map((r) => ({ ...r, components: r.components, embeds: r.embeds, attachments: r.attachments })))
-    return { messages: count, created: fresh.length + voiceCreated, updated: changed.length + voiceUpdated, ...(refused.length && { refused }) }
+    return { messages: count, created: fresh.length + voiceCreated, updated: changed.length + voiceUpdated, ...(refused.length && { refused }), ...(notices.size && { left_out: [...notices.keys()] }) }
   }
 
   // Origins for the client: 'discord' for mirrored messages; hub messages that have a Discord echo carry its id.

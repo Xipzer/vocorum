@@ -260,3 +260,23 @@ test('a run says how far it is, also one that finds nothing new', async () => {
     }
   } finally { await t.cleanup() }
 }, 60_000)
+
+test('the "started a thread" row of a copy is left out of the import, and its channel is still complete', async () => {
+  const { importDiscord } = await import('../src/discord/import.ts')
+  const t = await startTestHub()
+  try {
+    const [server, room, thread, copy] = ['123456789012345000', '123456789012345001', '123456789012345102', '123456789012345101']
+    const channels = [{ guild_id: server, position: 0, id: room, type: 0, name: 'room' }]
+    const row = { id: copy, type: 18, channel_id: room, author: { id: '123456789012345111', username: 'bot', bot: true }, content: 'shown', timestamp: new Date(1_500_000_000_000).toISOString(), message_reference: { channel_id: copy, guild_id: server } }
+    const pages: Record<string, unknown> = { [`/guilds/${server}`]: { id: server, name: 'Room' }, [`/guilds/${server}/channels`]: channels, [`/guilds/${server}/threads/active`]: { threads: [{ guild_id: server, position: 0, id: copy, type: 11, name: 'shown', parent_id: room }], members: [] } }
+    const rest = {
+      get: async (route: string) => pages[route] ?? [],
+      maybe: async (route: string) => pages[route] ?? null,
+      call: async (_m: string, route: string) => ({ status: 200, data: route.startsWith(`/channels/${room}/messages`) && route.includes('after=0') ? [row] : [] }),
+    }
+    await t.hub.store.db.execute({ sql: 'INSERT INTO thread_copies (copy, thread, at) VALUES (?, ?, 0)', args: [copy, thread] })
+    const report = await importDiscord(rest as never, { ...t.config, port: t.hub.port }, t.paths, { guilds: [server], log: () => {} })
+    expect(report.guilds[server]).toMatchObject({ complete: 1, messages_created: 0, gaps: {} })
+    expect(await t.hub.twin.prisma.message.findUnique({ where: { id: copy } })).toBeNull()
+  } finally { await t.cleanup() }
+}, 60_000)

@@ -192,6 +192,38 @@ test('the Discord copy of a hub thread never becomes a second thread: not live, 
   expect(await t.hub.twin.prisma.message.findUnique({ where: { id: '950000000000000902' } })).toBeNull()
 })
 
+test('Discord\'s "started a thread" row of a copy is left out, live and by the import, and goes when the link comes after it', async () => {
+  const admin = { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }
+  const [thread, copy, late, own, olderCopy] = ['931000000000000011', '931000000000000012', '931000000000000013', '931000000000000014', '931000000000000015'] as const
+  await t.hub.twin.simulateChannelCreate({ id: thread, guildId: GUILD, name: 'Gift', type: 11, parentId: CHANNEL })
+  await t.hub.twin.simulateChannelCreate({ id: olderCopy, guildId: GUILD, name: 'Gift', type: 11, parentId: CHANNEL })
+  const row = (id: string) => ({ id, type: 18, channel_id: CHANNEL, author: { id: '960000000000000001', username: 'Desktop PC', bot: true }, content: 'Gift', timestamp: new Date().toISOString(), message_reference: { type: 0, channel_id: id, guild_id: GUILD } })
+  const here = async () => (await t.hub.twin.prisma.message.findMany({ where: { id: { in: [copy, late, own, olderCopy] } }, select: { id: true }, orderBy: { id: 'asc' } })).map((m) => m.id)
+  const bulk = async (rows: unknown[]) => (await fetch(`${t.hub.localUrl}/admin/mirror/messages`, { method: 'POST', headers: admin, body: JSON.stringify(rows) })).json()
+  const pairs = (...copies: string[]) => put('/thread-copies', { copies: copies.map((id) => ({ copy: id, thread })) })
+  expect((await pairs(copy)).status).toBe(200)
+
+  // Live and by the import: nothing for the copy, the import is told so; a thread that is Discord's own keeps its row.
+  expect(await (await put(`/messages/${copy}`, row(copy))).json()).toEqual({ linked: thread })
+  expect(await bulk([row(copy), row(own)])).toMatchObject({ created: 1, left_out: [copy] })
+  expect(await here()).toEqual([own])
+
+  // The rows first, the links after: the dead one goes on every device. The one whose thread the hub has stays, like the thread.
+  await put(`/messages/${late}`, row(late))
+  await bulk([row(olderCopy)])
+  const marks = async () => { const { read, mentions, channels } = await phone.json('/client/state'); return [read[CHANNEL], mentions[CHANNEL], channels.find((c: { id: string }) => c.id === CHANNEL).last_message_id] }
+  const before = await marks()
+  expect(before[2]).toBeTruthy()
+  expect((await pairs(late, olderCopy, copy)).status).toBe(200)
+  expect(await waitFor(() => events.find((e) => e.t === 'MESSAGE_DELETE' && e.d.id === late))).toBeTruthy()
+  expect(await here()).toEqual([own, olderCopy])
+  expect(await marks()).toEqual(before)
+  // A machine that names a row typed or made on the hub as a copy removes nothing.
+  await t.hub.twin.prisma.message.create({ data: { id: '931000000000000017', channelId: CHANNEL, authorId: t.config.ownerUserId, content: 'Made here', type: 18, timestamp: new Date() } })
+  await pairs('931000000000000017')
+  expect(await t.hub.twin.prisma.message.findUnique({ where: { id: '931000000000000017' } })).toBeTruthy()
+})
+
 test('a mirrored thread is a normal thread for the hub bot: it posts there and devices see it', async () => {
   const thread = await waitFor(() => bot.channels.cache.get(THREAD))
   const sent = await (thread as import('discord.js').ThreadChannel).send('rendered natively by the hub bot')

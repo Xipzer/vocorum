@@ -226,8 +226,8 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
             report.secrets.push({ kind: s.kind, masked: mask(s.value), channel: c.name ?? c.id, date: m.timestamp?.slice(0, 10) ?? new Date(snowflakeTime(m.id)).toISOString().slice(0, 10) })
           }
         }
-        const refused: string[] = []
-        stats.messages_created += await sendBatches(hub, messages, refused)
+        const refused: string[] = [], leftOut: string[] = []
+        stats.messages_created += await sendBatches(hub, messages, refused, leftOut)
         if (refused.length) log(`${c.name ?? c.id}: ${refused.length} left as the hub has ${refused.length === 1 ? 'it' : 'them'} (${refused.slice(0, 5).join(', ')}${refused.length > 5 ? ', ...' : ''}): the hub has a message of its own under that id`)
         community.reactions += await copyReactions(rest, hub, messages)
         // Pins are read whole every run: an unpin on Discord changes no message the run fetches.
@@ -246,7 +246,9 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
           stats.files_failed += files.failed
           filesFailed = files.failed
         }
+        // Left out on purpose (a "started a thread" row of a copy): not missing.
         const have = await hubIds(c.id)
+        for (const id of leftOut) have.add(id)
         const missing = messages.filter((m) => !have.has(m.id)).length
         // A channel is only done when every message and every file is on the hub: the purge relies on it.
         if (missing === 0 && filesFailed === 0) {
@@ -317,15 +319,16 @@ async function pageAfter(rest: DiscordRest, channelId: string, after: string): P
 }
 
 // refused: ids the hub left alone (they belong to a message of its own); said in the log, never fatal.
-async function sendBatches(hub: HubAdmin, messages: Message[], refused: string[] = []) {
+async function sendBatches(hub: HubAdmin, messages: Message[], refused: string[] = [], leftOut: string[] = []) {
   let created = 0
   let batch: Message[] = []
   let size = 0
   const flush = async () => {
     if (!batch.length) return
-    const answer = await hub.call<{ created: number; refused?: string[] }>('POST', '/admin/mirror/messages', batch)
+    const answer = await hub.call<{ created: number; refused?: string[]; left_out?: string[] }>('POST', '/admin/mirror/messages', batch)
     created += Number(answer.created ?? 0)
     refused.push(...(answer.refused ?? []))
+    leftOut.push(...(answer.left_out ?? []))
     batch = []
     size = 0
     await hub.yieldToHub()
