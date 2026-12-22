@@ -168,12 +168,14 @@ export class WorkspaceBoards {
       if (!row || Number(made!.rows[0]?.v ?? 0) >= Number(row.v)) return
       const replaced = new Map(live!.rows.map(r => [String(r.id), String(r.text)]))
       const markdown = readBoard(String(row.markdown)).map(part => replaced.get(blockOf(part)?.id ?? '') ?? part.text).join('\n')
-      const attachment = await this.hub.workspace.keep({
+      const note = (file: string) => ({ sql: 'INSERT INTO panel_documents VALUES(?,?,?) ON CONFLICT(thread) DO UPDATE SET v=excluded.v,attachment=excluded.attachment', args: [thread, Number(row.v), file] })
+      const kept = await this.hub.workspace.keep({
         thread, id: BOARD_ITEM, title: String(row.title), machine: String(row.machine), at: Date.parse(String(row.updated_at)),
-        text: boardText(markdown, Object.fromEntries(choices!.rows.map(r => [String(r.block), String(r.option)]))),
-        seen: seen!.rows.map(r => String(r.device)), after: made!.rows[0] ? String(made!.rows[0].attachment) : null,
+        // Masked again: a Board from before may have been kept by rules that knew less.
+        text: mask(boardText(markdown, Object.fromEntries(choices!.rows.map(r => [String(r.block), String(r.option)])))),
+        seen: seen!.rows.map(r => String(r.device)), after: made!.rows[0] ? String(made!.rows[0].attachment) : null, note,
       })
-      await this.db.execute({ sql: 'INSERT INTO panel_documents VALUES(?,?,?) ON CONFLICT(thread) DO UPDATE SET v=excluded.v,attachment=excluded.attachment', args: [thread, Number(row.v), attachment ?? ''] })
+      if (!kept) await this.db.execute(note(''))
     } catch (error) { console.error('[board] document', thread, error) }
   }
 

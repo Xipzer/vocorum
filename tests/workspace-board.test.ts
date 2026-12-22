@@ -825,6 +825,49 @@ test('a Board is also a document of its Workspace: newest text, its date and who
   expect((await items()).map((i) => i.title)).toEqual(['Mine'])
 })
 
+test('a hub that stopped between a Board and the note of its document goes on with it, and takes it away with the Board', async () => {
+  const th = await parent.threads.create({ name: 'board-document-cut' }), id = th.id
+  const items = async () => (await owner.json(`/client/threads/${id}/workspace`)).items as Array<{ title: string; v: number }>
+  const carrier = await th.send({ content: 'Board', files: [file(document(1, 'First.'))] })
+  // It stops there: a note written on its own is lost.
+  const db = t.hub.store.db, real = db.execute.bind(db)
+  const cut = vi.spyOn(db, 'execute').mockImplementation(async (q) => { if (JSON.stringify(q).includes('INSERT INTO panel_documents')) throw new Error('the computer went off'); return real(q) })
+  await carrier.edit({ attachments: [], files: [file(document(2, 'Second.', 'Second'))] })
+  cut.mockRestore()
+  await t.hub.boards.documents()
+  expect(await items()).toMatchObject([{ title: 'Second', v: 2 }])
+  await carrier.edit({ attachments: [], files: [file(document(3, 'Third.', 'Third'))] })
+  expect(await items()).toMatchObject([{ title: 'Third', v: 3 }])
+  await carrier.delete()
+  await waitFor(async () => (await view(id)).board === null)
+  expect(await items()).toEqual([])
+})
+
+test('a site its agent published under the same name stays the agent\'s', async () => {
+  const th = await parent.threads.create({ name: 'board-document-site' }), id = th.id
+  const items = async () => (await owner.json(`/client/threads/${id}/workspace`)).items as Array<{ kind: string; title: string; v: number }>
+  // As a site is kept: an item with no file. This hub has no private address to publish one on.
+  await t.hub.store.db.execute({ sql: "INSERT INTO workspace_items (thread, id, kind, title, machine, v, updated_at) VALUES (?, 'board', 'site', 'Mine', ?, 3, 1)", args: [id, machine] })
+  const before = await items()
+  const carrier = await th.send({ content: 'Board', files: [file(document(1, 'Other.'))] })
+  expect(await items()).toEqual(before)
+  await carrier.delete()
+  await waitFor(async () => (await view(id)).board === null)
+  expect(await items()).toEqual(before)
+})
+
+test('a Board kept by rules that knew less is masked by those of today as it becomes a document', async () => {
+  const th = await parent.threads.create({ name: 'board-document-masked' }), id = th.id, secret = 'sk-' + 'b'.repeat(32)
+  await th.send({ content: 'Board', files: [file(document(1, 'Key: here'))] })
+  await t.hub.store.db.batch([
+    { sql: 'UPDATE panel_versions SET markdown=? WHERE thread=?', args: [`Key: ${secret}`, id] },
+    ...['workspace_items', 'workspace_versions', 'panel_documents'].map((table) => ({ sql: `DELETE FROM ${table} WHERE thread=?`, args: [id] })),
+  ])
+  await t.hub.boards.documents()
+  const item = (await owner.json(`/client/threads/${id}/workspace`)).items[0]
+  expect(await (await owner.fetch(item.versions[0].url)).text()).toBe('Key: [redacted]')
+})
+
 test('a restarted hub returns the retained snapshot and per-device cursor, and expires a choice that was waiting for the bot', async () => {
   const th = await parent.threads.create({ name: 'restart-proof' }), id = th.id; await th.send('Publisher present.')
   await th.send({ files: [file(liveBoard(1))] }); await seen(id, 1); const before = await view(id), cookie = owner.cookie

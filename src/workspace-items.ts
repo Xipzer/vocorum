@@ -13,6 +13,7 @@ import { generateSnowflake } from 'discord-digital-twin/src'
 import { P, THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
+import type { InStatement } from './sqlite.ts'
 import { encodedRuns, maskSecrets } from './mask-secrets.ts'
 import { WorkspaceSites, type SiteInfo } from './workspace-sites.ts'
 import { readJson } from './http.ts'
@@ -241,20 +242,24 @@ export class WorkspaceItems {
 
   // A document the hub itself keeps for a thread (a Board as text), as its machine's own item. Dated
   // when it was written, not now; the devices in `seen` had read it. `after`: the file of the hub's own
-  // version before this one. An item the machine published under the same id is the machine's: null.
-  async keep(doc: { thread: string; id: string; title: string; machine: string; text: string; at: number; seen: string[]; after: string | null }): Promise<string | null> {
+  // version before this one, `note` what the caller writes down of it, in the same step: without its file
+  // on record the hub would take its own document for the machine's. An item the machine published under
+  // the same id is the machine's: false.
+  async keep(doc: { thread: string; id: string; title: string; machine: string; text: string; at: number; seen: string[]; after: string | null; note: (file: string) => InStatement }): Promise<boolean> {
     const { thread, id, title, machine, at } = doc
-    const before = (await this.db.execute({ sql: 'SELECT v, attachment FROM workspace_items JOIN workspace_versions USING(thread,id,v) WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
-    if (before && String(before['attachment']) !== doc.after) return null
+    const before = (await this.db.execute({ sql: 'SELECT v, attachment FROM workspace_items LEFT JOIN workspace_versions USING(thread,id,v) WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
+    // A site has no file.
+    if (before && (!before['attachment'] || before['attachment'] !== doc.after)) return false
     const file = await this.hub.attachments.save({ id: generateSnowflake(), filename: `${id}.md`, contentType: 'text/markdown', data: Buffer.from(doc.text), uploadedBy: `workspace:${thread}` })
     const v = Number(before?.['v'] ?? 0) + 1
     await this.db.batch([
       { sql: "INSERT INTO workspace_items (thread, id, kind, title, machine, v, updated_at) VALUES (?, ?, 'doc', ?, ?, ?, ?) ON CONFLICT(thread, id) DO UPDATE SET title = excluded.title, v = excluded.v, updated_at = excluded.updated_at", args: [thread, id, title, machine, v, at] },
       { sql: 'INSERT INTO workspace_versions (thread, id, v, attachment, at) VALUES (?, ?, ?, ?, ?)', args: [thread, id, v, file.id, at] },
       ...doc.seen.map((device) => ({ sql: 'INSERT INTO workspace_seen (device, thread, id, v) VALUES (?, ?, ?, ?) ON CONFLICT(device, thread, id) DO UPDATE SET v = excluded.v', args: [device, thread, id, v] })),
+      doc.note(file.id),
     ], 'write')
     await this.announce({ thread, id, kind: 'doc', title, v, machine, at, show: false })
-    return file.id
+    return true
   }
 
   // The hub's own document goes with what it was made from; an item the machine put in its place stays.
