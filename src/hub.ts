@@ -224,6 +224,7 @@ export class Hub {
   // Registered token key -> machine.
   private activeBotTokens = new Map<string, string>()
   private listeningAt = 0
+  private charge: Charge | null = null
   private unguard: (() => void) | null = null
 
   /**
@@ -566,7 +567,7 @@ export class Hub {
     // During an update's switch, said on the disk first (switch-fence.ts): until a hub opens its
     // port nothing can have been taken in, and a failed switch may then be undone. If it cannot be
     // said, the port stays closed and the start fails.
-    const charge = Charge.of(this.options.paths)
+    const charge = this.charge = Charge.of(this.options.paths)
     this.unguard = charge?.guard() ?? null
     await timed('port', () => (portOpening(this.options.paths), this.twin.listen()))
     this.listeningAt = Date.now()
@@ -1042,6 +1043,14 @@ export class Hub {
       }
       if (pathname.startsWith('/admin/')) return await this.handleAdmin(req, res, pathname)
       if (pathname.startsWith('/hub/shared/')) return await handleShared(this, req, res, pathname)
+      // Asked by an app that lost its hub, before it signs in there. Only a device of this hub hears where else it may run.
+      if (pathname === '/hub/in-charge' && req.method === 'GET') {
+        if (!this.charge) throw new HttpError(404, 'No other computer can take over from this hub')
+        await this.checkHuman(req, pathname)
+        const device = await this.auth.device(req)
+        if (device) this.checkIdentity(req, this.userOf(device))
+        return sendJson(res, 200, { ...this.charge.standing(), ...(device && { others: this.charge.others() }) })
+      }
       // Machines' own calls, with their hub bot token.
       if (pathname.startsWith('/hub/')) {
         const machine = this.botMachine(req.headers.authorization)

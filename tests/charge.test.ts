@@ -96,6 +96,23 @@ test('he can read for as long as it is shut: a device seen long ago, and an app 
   expect((await say('still shut')).status).toBe(503)
 })
 
+test('an app that lost its hub is told which number this one has, and a device of this hub where else it may run', async () => {
+  const said = path.join(t.paths.root, 'in-charge.json')
+  const others = [{ address: '192.0.2.7', port: 8443 }]
+  fs.writeFileSync(said, JSON.stringify({ folder, others }))
+  permit({ epoch: 4 })
+  const stranger = async () => (await fetch(`${t.hub.localUrl}/hub/in-charge`, { headers: { 'tailscale-user-login': LOGIN } })).json()
+  expect(await stranger()).toEqual({ epoch: 4, in_charge: true })
+  expect(await device.json('/hub/in-charge')).toEqual({ epoch: 4, in_charge: true, others })
+  permit({ epoch: 4, began: null, why: 'other' })
+  expect(await stranger()).toEqual({ epoch: 4, in_charge: false })
+  expect((await fetch(`${t.hub.localUrl}/hub/in-charge`, { headers: { 'tailscale-user-login': 'someone@else.test' } })).status).toBe(403)
+  const { charge } = t.hub as unknown as { charge: unknown }
+  Object.assign(t.hub, { charge: null })
+  expect((await device.fetch('/hub/in-charge')).status).toBe(404)
+  Object.assign(t.hub, { charge })
+})
+
 test('a transaction that is open when it runs out keeps nothing', async () => {
   await expect(t.hub.twin.prisma.$transaction(async (tx) => {
     await tx.channel.update({ where: { id: channel }, data: { topic: 'late' } })

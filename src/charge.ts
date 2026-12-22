@@ -38,7 +38,7 @@ export class Charge {
   private readonly boot = text('/proc/sys/kernel/random/boot_id')
   private host: { at: number; value: number } | null = null
 
-  constructor(folder: string) {
+  constructor(folder: string, private readonly said = '') {
     this.file = path.join(folder, 'permit.json')
   }
 
@@ -47,7 +47,7 @@ export class Charge {
     if (rehearsal() || !fs.existsSync(said)) return null
     // One that cannot be read stops the start: it is not the same as none.
     const { folder } = JSON.parse(fs.readFileSync(said, 'utf8')) as { folder: string }
-    return new Charge(folder.replace(/^~(?=\/)/, os.homedir()))
+    return new Charge(folder.replace(/^~(?=\/)/, os.homedir()), said)
   }
 
   now(): Moment {
@@ -76,6 +76,17 @@ export class Charge {
     const passed = began.boot !== now.boot ? Infinity
       : Math.max(...(['up', 'wall', 'host'] as const).flatMap((clock) => began[clock] !== undefined && now[clock] !== undefined ? [now[clock]! - began[clock]!] : []))
     return passed >= 0 && passed < permit.lasts ? null : NOBODY
+  }
+
+  // What an app goes by when it looks for the hub that is in charge: the one with the highest number that says so.
+  standing() {
+    return { epoch: this.permit()?.epoch ?? 0, in_charge: this.refused() === null }
+  }
+
+  // Where else this hub may run. Read anew: an address can change while the hub runs.
+  others(): Array<{ address: string; port: number }> {
+    const { others = [] } = JSON.parse(fs.readFileSync(this.said, 'utf8')) as { others?: Array<{ address: string; port: number }> }
+    return others.map(({ address, port }) => ({ address, port }))
   }
 
   // From here every commit asks. The start's own steps before the port opens keep what is already here in order.
