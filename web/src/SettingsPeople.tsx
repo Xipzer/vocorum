@@ -8,7 +8,8 @@ import { channelAudience } from '../../src/channel-audience.ts'
 import { qrMatrix } from '../../src/qr.ts'
 import { copyText, useCopyMark } from './clipboard.tsx'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { api, type AppDownload, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
+import { api, within, type AppDownload, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
+import { hubAway } from './writes.ts'
 import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
@@ -42,6 +43,7 @@ const sameRole = (a: Role, b: Role) => a.id === b.id && a.name === b.name && a.p
 // on the hub, so each waits for the one before: its controls are off while one is out, on every
 // page that shows them.
 const writing = new Set<string>()
+const READ_MS = 15_000
 const writingWatchers = new Set<() => void>()
 let writingVersion = 0
 const watchWriting = (fn: () => void) => (writingWatchers.add(fn), () => void writingWatchers.delete(fn))
@@ -52,6 +54,10 @@ async function oneAtATime<T>(key: string, run: () => Promise<T>) {
   changeWriting()
   try {
     return await run()
+  } catch (error) {
+    // Not known whether it was made: what the hub has now is shown before anything can be pressed again.
+    if (hubAway(error)) await within(READ_MS, (signal) => store.loadState(false, signal)).catch(() => {})
+    throw error
   } finally {
     writing.delete(key)
     changeWriting()

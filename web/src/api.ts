@@ -291,7 +291,7 @@ type ProjectResult = { registration_id?: string; channel_id: string; directory: 
 async function projectRequest<T extends MachineProjects | ProjectResult>({ machine, registration }: ProjectMachine, body?: { name: string } | { path: string; move: boolean }): Promise<T> {
   const path = `/client/machines/${encodeURIComponent(machine)}/projects`
   const result = body
-    ? await call<T>(path + ('path' in body ? '/connect' : ''), { method: 'POST', json: { ...body, expected_registration: registration } })
+    ? await call<T>(path + ('path' in body ? '/connect' : ''), { method: 'POST', json: { ...body, expected_registration: registration }, limit: 600_000 })
     : await call<T>(path + (registration ? `?expected_registration=${encodeURIComponent(registration)}` : ''))
   if (result?.registration_id !== registration) throw new ApiError(409, 'The computer changed.', 'registration-changed')
   return result
@@ -330,7 +330,7 @@ export class ApiError extends Error {
 const UPLOAD_PIECE = 1024 * 1024
 
 import { currentInput, writer } from './input-owner.ts'
-import { attempted, PRESS_WAIT_MS, repeated, sentOnce } from './writes.ts'
+import { attempted, PRESS_WAIT_MS, repeated, sentOnce, UNSURE } from './writes.ts'
 
 // The hub has just answered a request of this page: who waits for the hub hears it (a file that could
 // not go up, draft.ts). The connection's own return is heard elsewhere (the `online` event, the events
@@ -341,7 +341,17 @@ export function onAnswered(listener: () => void) {
   return () => void answered.delete(listener)
 }
 
-export async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}, expectedStatus?: number): Promise<T> {
+// A change the hub took no notice of for this long: the connection died without a word. A `limit` of its own is for
+// work that rightly takes longer; a transfer or a send ends by its own `signal`.
+const CHANGE_MS = 60_000
+
+type Asks = RequestInit & { json?: unknown; limit?: number }
+export function call<T>(path: string, { limit = CHANGE_MS, ...init }: Asks = {}, expectedStatus?: number): Promise<T> {
+  const changes = init.method && !['GET', 'HEAD'].includes(init.method)
+  return changes && !init.signal && !init.keepalive ? within(limit, (signal) => ask<T>(path, { ...init, signal }, expectedStatus), undefined, UNSURE) : ask<T>(path, init, expectedStatus)
+}
+
+async function ask<T>(path: string, init: RequestInit & { json?: unknown }, expectedStatus?: number): Promise<T> {
   const owner = writer()
   const headers = new Headers(init.headers)
   let body = init.body
@@ -477,7 +487,7 @@ export const api = {
   status: () => call<{ signedIn: boolean; device: { id: string; name: string } | null; open?: boolean; local?: boolean }>('/client/auth/status'),
   // The hub's own updates (owner only): what is new, install it, and whether it installs by itself.
   hubUpdate: () => call<HubUpdate>('/client/hub/update'),
-  hubUpdateCheck: () => call<HubUpdate>('/client/hub/update/check', { method: 'POST', json: {} }),
+  hubUpdateCheck: () => call<HubUpdate>('/client/hub/update/check', { method: 'POST', json: {}, limit: 180_000 }),
   hubUpdateInstall: () => call<{ started: boolean }>('/client/hub/update', { method: 'POST', json: {} }),
   hubUpdateMode: (mode: 'notify' | 'auto') => call<HubUpdate>('/client/hub/update', { method: 'PUT', json: { mode } }),
   hubUpdateWhileBusy: (whileBusy: boolean) => call<HubUpdate>('/client/hub/update', { method: 'PUT', json: { whileBusy } }),
@@ -570,7 +580,7 @@ export const api = {
   links: (channelId: string) => call<{ links: SessionLink[] }>(`/client/channels/${channelId}/links`),
   services: () => call<{ available: boolean; services: Service[]; replicas?: ReplicaReports }>('/client/services'),
   serviceEvents: (unit: string) => call<{ events: ServiceEvent[] }>(`/client/services/${encodeURIComponent(unit)}/events`),
-  serviceControl: (unit: string, verb: 'start' | 'stop' | 'restart') => call<{ services: Service[] }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST' }),
+  serviceControl: (unit: string, verb: 'start' | 'stop' | 'restart') => call<{ services: Service[] }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST', limit: 120_000 }),
   inbox: (scope?: { channelId: string } | { guildId: string }) => call<{ mentions: Mention[] }>(`/client/inbox${scope ? '?' + new URLSearchParams('channelId' in scope ? { channel_id:scope.channelId } : { guild_id:scope.guildId }) : ''}`),
   // Mentions he dismissed leave his list and counts for good, on every device; restore brings them
   // back (Undo). The answer has the ids touched and the unread mention counts as they are now.
@@ -621,7 +631,7 @@ export const api = {
   /** The hub owner's colour for a machine's name (null: none). */
   machineColor: (machine: string, color: number | null) => call<{ machine: string; discord_user_id: string; name: string; color: number | null }>(`/client/machines/${encodeURIComponent(machine)}/color`, { method: 'PUT', json: { color } }),
   patchMe: (body: { global_name?: string | null; color?: number | null; show_presence?: boolean; show_activity?: boolean; status?: ChosenStatus; custom_status?: CustomStatus | null }) => repeated<Me>('/client/me', { method: 'PATCH', json: body }),
-  setAvatar: (image: Blob | null) => call<Me>('/client/me/avatar', image ? { method: 'PUT', body: image } : { method: 'DELETE' }),
+  setAvatar: (image: Blob | null) => call<Me>('/client/me/avatar', image ? { method: 'PUT', body: image, limit: 180_000 } : { method: 'DELETE' }),
   setLinkPreviews: (on: boolean) => call<{ on: boolean }>('/client/link-previews', { method: 'PUT', json: { on } }),
   // How the owner uses the app, recorded to his hub (docs/telemetry.md): his switch, and erasing what was kept.
   setTelemetry: (on: boolean) => call<{ on: boolean; gen?: number }>('/client/telemetry/setting', { method: 'PUT', json: { on } }),
@@ -638,7 +648,7 @@ export const api = {
   welcome: (userId: string) => call<{ code: string; expires_at: number }>(`/client/users/${userId}/welcome`, { method: 'POST', json: {} }),
   guildEmojis: (id: string, signal?: AbortSignal) => call<CustomEmojiInfo[]>(`/client/guilds/${id}/emojis`, { signal }),
   patchGuild: (id: string, body: { name: string }) => call<Guild>(`/client/guilds/${id}`, { method: 'PATCH', json: body }),
-  setGuildIcon: (id: string, image: Blob | null) => call<Guild>(`/client/guilds/${id}/icon`, image ? { method: 'PUT', body: image } : { method: 'DELETE' }),
+  setGuildIcon: (id: string, image: Blob | null) => call<Guild>(`/client/guilds/${id}/icon`, image ? { method: 'PUT', body: image, limit: 180_000 } : { method: 'DELETE' }),
   createChannel: (guildId: string, body: { name: string; type?: 0 | 2 | 4 | 5 | 15; topic?: string | null; parent_id?: string | null; position?: number; permission_overwrites?: Overwrite[] }) => attempted<Channel>(newChannelsIn(guildId), body),
   patchChannel: (id: string, body: { name?: string; topic?: string | null; parent_id?: string | null; position?: number; available_tags?: Array<Partial<ForumTag> & { name: string }>; applied_tags?: string[] }) => call<Channel>(`/client/channels/${id}/settings`, { method: 'PATCH', json: body }),
   reorderChannels: (guildId: string, moves: Array<{ id: string; position?: number; parent_id?: string | null }>) => call<{ channels: Channel[] }>(`/client/guilds/${guildId}/channels`, { method: 'PATCH', json: moves }),
