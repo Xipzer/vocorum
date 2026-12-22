@@ -8,6 +8,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { AgentUpdate, outdated, updateAgent } from '../src/agent-update.ts'
 import { loadConfig } from '../src/config.ts'
+import { thisProcess } from '../src/folder-owner.ts'
 import { kimakiSetup, PROGRAMS } from '../src/kimaki-setup.ts'
 import { readEnv, runningPid } from '../src/platform.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
@@ -175,6 +176,23 @@ test.skipIf(!linux)('one that waits for an agent that is never idle says since w
     await owner.json('/client/hub/update/agent', { method: 'POST', json: {} })
     expect(hub.begun).toEqual([[], []])
   } finally { list.mockRestore(); hub.close() }
+}, 60_000)
+
+test.skipIf(!linux)('a hub that starts while the new versions are being got still puts them in', async () => {
+  const kept = fs.readFileSync(at('agent-update.json'), 'utf8')
+  const { version } = saves()
+  const list = vi.spyOn(t.hub.sessions, 'list').mockReturnValue([])
+  const hub = new Noted(t.hub, 20)
+  try {
+    fs.writeFileSync(at('agent-update.json'), JSON.stringify({ version, at: new Date().toISOString(), step: 'download', by: thisProcess() }))
+    hub.start()
+    expect(hub.summary()).toEqual({ machine: 'desk', state: 'waiting' })
+    await new Promise((r) => setTimeout(r, 100))
+    expect(hub.begun).toEqual([])
+    // It is done.
+    fs.writeFileSync(at('agent-update.json'), JSON.stringify({ version, at: new Date().toISOString() }))
+    await expect.poll(() => hub.begun[0]).toEqual([])
+  } finally { hub.close(); list.mockRestore(); fs.writeFileSync(at('agent-update.json'), kept) }
 }, 60_000)
 
 test.skipIf(!linux)('a Kimaki and an OpenCode of his own are left alone', async () => {

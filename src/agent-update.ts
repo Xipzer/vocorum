@@ -232,8 +232,11 @@ export class AgentUpdate {
   }
 
   private look() {
-    // While one of the jobs moves the folders, what is in place says nothing.
-    if (agentUpdating(this.paths)) return
+    // While one of the jobs moves the folders, what is in place says nothing: one is being updated.
+    if (agentUpdating(this.paths)) {
+      this.machine ??= user(this.paths)?.machine ?? null
+      return
+    }
     recover(this.paths)
     this.machine = outdated(this.paths)
   }
