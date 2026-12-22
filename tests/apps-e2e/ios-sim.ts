@@ -222,6 +222,8 @@ const pageScript = (bigVideoName: string, probeUrl: string, fixture: { id: strin
     const items = out.recent.filter((i) => /^vocorum-test/.test(i.name))
     const live = { now: 0, most: 0 }
     const started = performance.now()
+    // A refused upload comes with the hub's status and the words (photos.rs UploadFailure).
+    const reason = (e) => String(e?.message ?? e)
     out.together = await Promise.all(items.map((item, n) => {
       const events = []
       const watch = setInterval(() => { if (events.length && !events.done) { events.done = true; live.now++; live.most = Math.max(live.most, live.now) } }, 5)
@@ -232,12 +234,12 @@ const pageScript = (bigVideoName: string, probeUrl: string, fixture: { id: strin
     const big = out.recent.find((i) => i.name === ${JSON.stringify(bigVideoName)})
     if (big) {
       const events = []
-      const upload = inv('photos_upload', { id: big.id, token: 't-cancel', progress: channel(events) }).then((att) => ({ att }), (e) => ({ error: String(e) }))
+      const upload = inv('photos_upload', { id: big.id, token: 't-cancel', progress: channel(events) }).then((att) => ({ att }), (e) => ({ error: reason(e) }))
       for (let i = 0; i < 400 && !events.some((e) => e.sent > 0); i++) await new Promise((r) => setTimeout(r, 5))
       await inv('photos_upload_cancel', { token: 't-cancel' })
       out.cancel = { ...(await upload), events: events.length, last: events[events.length - 1] }
     }
-    out.goneUpload = await inv('photos_upload', { id: 'bm90LWFuLWlk', token: 't-gone', progress: channel([]) }).then(() => 'uploaded', (e) => String(e))
+    out.goneUpload = await inv('photos_upload', { id: 'bm90LWFuLWlk', token: 't-gone', progress: channel([]) }).then(() => 'uploaded', reason)
     // Last: an agent's Workspace page in a frame tries to unpair the phone (workspace-probe.ts).
     out.workspace = { features: out.info.features, ...(await ${frameProbe(probeUrl)}), paired: (await fetch('/app/info').then((r) => r.json())).paired }
     // The Home Screen icon's choices. Changing it is not tried here: iOS puts up its own notice ("You have
