@@ -9,6 +9,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { SheetDismiss } from './SheetDismiss.tsx'
+import { swallowRelease } from './gesture.ts'
 import { tabbable, useBackEntry, useModal } from './layers.ts'
 import { pressOnce } from './own-press.ts'
 import { pullsAway } from './sheet-move.ts'
@@ -56,7 +57,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
     if (!exit) return onClose()
     // The app behind is usable, and focus back in it, as soon as the dialog starts to leave.
     modal.release()
-    leave(overlay.current, onClose, exit)
+    leave(overlay.current, onClose, exit, isPhone())
   }
   const modal = useModal(card, close, { hold: true, layer: overlay })
   // Back closes it, and it alone when it is over another layer (layers.ts).
@@ -87,7 +88,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
   }, [])
   const Card = onSubmit ? 'form' : 'div'
   return createPortal(
-    <div ref={overlay} className={`overlay${layer ? ` ${layer}` : ''}`} {...contained} onMouseDown={(e) => (e.stopPropagation(), e.target === e.currentTarget && close())}>
+    <div ref={overlay} className={`overlay${layer ? ` ${layer}` : ''}`} {...contained} onMouseDown={(e) => (e.stopPropagation(), e.target === e.currentTarget && (swallowRelease(), close()))}>
       <Card
         ref={card as React.RefObject<HTMLFormElement & HTMLDivElement>}
         className={bare ? className : `modal${className ? ` ${className}` : ''}`}

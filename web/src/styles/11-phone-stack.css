@@ -181,6 +181,19 @@
     z-index: -1;
     background: var(--scrim);
   }
+  /* Closed by a button, a tap above it or Back it goes down as every sheet does (styles/13-sheets-menus.css). */
+  .overlay[data-leaving] {
+    animation: none;
+  }
+  .overlay[data-leaving]::before {
+    opacity: 0;
+    transition: opacity var(--popsheet-out) var(--popsheet-out-ease);
+  }
+  .overlay[data-leaving] > .modal {
+    animation: none;
+    transform: translateY(100%);
+    transition: transform var(--popsheet-out) var(--popsheet-out-ease);
+  }
   .modal {
     max-width: none;
     border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
