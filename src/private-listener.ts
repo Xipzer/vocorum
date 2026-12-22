@@ -443,7 +443,12 @@ export class PrivateListener {
       debug(`connection from ${socket.remoteAddress} on ${socket.localPort}${this.allowed(socket) ? '' : ' (refused)'}`)
       if (!this.allowed(socket)) return socket.destroy()
       this.open.add(socket)
-      socket.once('close', () => this.open.delete(socket))
+      const from = socket.remoteAddress, began = performance.now()
+      socket.once('close', () => {
+        this.open.delete(socket)
+        // One that never became a request leaves no other trace: some hundred bytes are a hello without an answer.
+        debug(`connection from ${from} closed after ${Math.round((performance.now() - began) / 100) / 10} s, ${socket.bytesRead} bytes in, ${socket.bytesWritten} out`)
+      })
     })
   }
 
