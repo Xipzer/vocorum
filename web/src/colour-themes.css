@@ -209,16 +209,18 @@
    #252 over #250202 at the list's left and top edges). */
 :root[data-theme-gradient]:not([data-theme='light']) {
   --frame-line: rgb(255 255 255 / 0.05);
-  --list-panel-line: var(--frame-line);
+  --card-line: var(--frame-line);
+  --list-panel-line: var(--card-line);
 }
 :root[data-theme-gradient][data-theme='light'] {
   --frame-line: rgb(0 0 0 / 0.08);
-  --list-panel-line: var(--frame-line);
+  --card-line: var(--frame-line);
+  --list-panel-line: var(--card-line);
 }
 /* On a wide gradient the list is translucent. Keep its existing heading and
-   field colours even when the flat Dark theme raises the iPad list. */
+   field colours even when an iPad raises the list. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  :root[data-theme-gradient][data-theme='dark'] {
+  :root[data-theme-gradient][data-theme] {
     --list-panel: var(--bg-1);
     --list-search-bg: var(--search-bg);
     --list-search-line: var(--search-line);
@@ -241,7 +243,8 @@
   --rail-blend: linear-gradient(var(--colour-list-step) 0 0), linear-gradient(var(--colour-frame) 0 0), var(--window-gradient);
 }
 :root[data-theme-gradient] #root { background: var(--window-gradient), var(--bg-1); }
-:root[data-theme-gradient] .app { background: none; }
+/* The strip an iPad's status bar lies on is the frame's, as the rail under it. */
+:root[data-theme-gradient] .app { background: linear-gradient(var(--colour-frame) 0 0) top / 100% env(safe-area-inset-top) no-repeat; }
 :root[data-theme-gradient] .titlebar { background: var(--colour-frame); }
 :root[data-theme-gradient] .sidebar { background: linear-gradient(var(--colour-frame) 0 0), var(--window-gradient); }
 :root[data-theme-gradient] .sidebar .rail { background-color: transparent; }

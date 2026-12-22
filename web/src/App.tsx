@@ -464,6 +464,7 @@ function UserPanel({ state }: { state: HubState }) {
           addDevice: () => sessionActions.settings?.('devices'),
           signOut: signedIn.local ? undefined : () => void signOut(),
           accent: { value: savedAccent, pick },
+          panels: isTablet() && document.documentElement.dataset['sideCollapsed'] === 'true' ? bar : undefined,
         }), form: isTablet() })
         setOpen(!open)
         setAccent(savedAccent())
@@ -472,7 +473,7 @@ function UserPanel({ state }: { state: HubState }) {
           <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate />
           <SystemLight status={status} />
           {/* With the list folded, what the bar's buttons count rides on his avatar (03-user-panel.css). */}
-          {desktop && !alerts && <CountBadge className="you-fold-count" count={bar.reduce((n, i) => n + i.count, 0)} />}
+          {!phone && !alerts && <CountBadge className="you-fold-count" count={bar.reduce((n, i) => n + i.count, 0)} />}
         </span>
         <span className="user-panel-name">
           <span className="user-panel-line">

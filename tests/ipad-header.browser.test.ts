@@ -39,7 +39,7 @@ for (const theme of ['vocorum', 'dark']) {
           expect(header.width).toBe(width)
           continue
         }
-        expect(side.x + side.width).toBe(header.x)
+        expect(header.x, 'beside the line that ends the list').toBe(side.x + side.width + 1)
         expect.soft((await p.locator('.sidebar .rail').boundingBox())!.y, 'scrolling servers stay below the clock').toBeGreaterThanOrEqual(top)
         expect(await title.locator('.title-text').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
         expect.soft(await title.evaluate(el => {

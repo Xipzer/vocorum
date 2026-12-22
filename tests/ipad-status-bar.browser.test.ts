@@ -1,8 +1,7 @@
-// An iPad draws the app under its status bar (the web view is the whole screen), so every row at
-// the top of the screen keeps the bar's room above what it shows: the chat's header, a panel's
-// head and the list's title end on one line, and nothing of theirs is under the clock.
-// (At 768px and wider one rule gave these rows a flat 49px: the chat header's content was pushed
-// under its own bottom edge by the bar's room, and the messages showed through beneath.)
+// An iPad draws the app under its status bar (the web view is the whole screen). The list and the chat
+// stand on a card that starts under the bar, so their top rows are their plain height with nothing under
+// the clock; a page over the whole screen keeps the bar's room in its own head (01-tokens-base.css,
+// --bar-room; the card's edges are ipad-frame.browser.test.ts).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, ready, safeArea, startFold, type Fold } from './fold-kit.ts'
@@ -24,21 +23,22 @@ const rect = (el: Element) => { const r = el.getBoundingClientRect(); return { t
 
 for (const [size, bar] of [[{ width: 1366, height: 1024 }, 32], [{ width: 834, height: 1210 }, 24], [{ width: 1180, height: 820 }, 0]] as const) {
   // The status bar is a CDP safe-area override, which only Chromium has.
-  test.skipIf(!behaviour || (bar > 0 && engine !== 'chromium'))(`iPad ${size.width}x${size.height}, status bar ${bar}: the top rows keep the bar's room and end on one line`, async () => {
+  test.skipIf(!behaviour || (bar > 0 && engine !== 'chromium'))(`iPad ${size.width}x${size.height}, status bar ${bar}: the top rows start under the bar, on one level`, async () => {
     const p = await f.page(size, {}, { touch: true })
     if (bar) await (await p.context().newCDPSession(p)).send('Emulation.setSafeAreaInsetsOverride', { insets: { top: bar, topMax: bar } })
     await f.go(p, `#/c/${thread}`)
     await p.locator('.chat-header .chat-title').waitFor()
     await p.locator('.messages .message').last().waitFor()
     const row = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--header').trim())
-    expect(row).toBe('49px')
+    expect(row).toBe('55px')
     const header = await p.locator('.chat-header').evaluate(rect)
     const title = await p.locator('.chat-header .chat-title').evaluate(rect)
-    const list = await p.locator('.sidebar .side-title').evaluate(rect)
-    expect(header.height, 'the header is its row and the bar\'s room').toBe(49 + bar)
+    const list = await p.locator('.sidebar .side-title-pill').evaluate(rect)
+    expect(header.height, 'the header is its row alone').toBe(55)
+    expect(header.top, "under the bar and the card's line").toBe(bar + 1)
     expect(title.top, 'nothing of the header is under the bar').toBeGreaterThanOrEqual(bar)
     expect(title.bottom).toBeLessThanOrEqual(header.bottom)
-    expect(list.bottom, 'the list\'s title and the header end on one line').toBe(header.bottom)
+    expect((list.top + list.bottom) / 2, 'the list\'s title is level with the header').toBe((header.top + header.bottom - 1) / 2)
     // The messages start under the header, not behind it.
     expect((await p.locator('.chat-history').evaluate(rect)).top).toBeGreaterThanOrEqual(header.bottom)
     // The chat's page and its member list keep clear of the bar, and so does the menu over it.
@@ -81,17 +81,17 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['channel', 'thread'
         const search = p.locator('.app > .search-panel.whole-page')
         await details.locator('.panel-back').first().waitFor()
         await p.evaluate(() => document.fonts.ready.then(() => undefined))
-        // The chat sits inside the app's border; the fixed page starts at the window edge.
         const base = (await chat.evaluate(rect)).height
         for (const page of [details, search]) {
           if (page === search) await details.getByRole('button', { name: 'Search', exact: true }).tap()
           const head = page.locator(':scope > .panel-head')
           const content = page.locator('.panel-body').first()
           await content.waitFor()
+          expect.soft(await page.evaluate((el) => [el.clientLeft, el.clientTop, el.getBoundingClientRect().left]), 'its edge is the screen\'s, with no line').toEqual([0, 0, 0])
           let start = 0
           for (const bar of engine === 'chromium' ? [0, 24, 32] : [0]) {
             if (engine === 'chromium') await safeArea(p, { top: bar, bottom: 20 })
-            await expect.poll(async () => (await chat.evaluate(rect)).height).toBe(base + bar)
+            await expect.poll(async () => (await chat.evaluate(rect)).top).toBe(bar + 1)
             const top = (await content.evaluate(rect)).top
             if (!bar) start = top
             const at = `${size.width} ${page === search ? 'Search' : 'details'} bar ${bar}`
@@ -101,7 +101,9 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['channel', 'thread'
         }
         await search.locator(':scope > .panel-head > .panel-back').tap()
         await search.waitFor({ state: 'hidden' })
-        expect.soft((await details.locator(':scope > .panel-head').evaluate(rect)).bottom).toBe((await chat.evaluate(rect)).height)
+        const [head, under] = [await details.locator(':scope > .panel-head').evaluate(rect), await chat.evaluate(rect)]
+        // The page starts at the screen's edge, the chat's header under the card's line.
+        expect.soft(head.bottom).toBe(under.bottom - 1)
       } finally { await p.context().close() }
     }
   }, 60_000)

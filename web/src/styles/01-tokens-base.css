@@ -233,6 +233,18 @@
   --control: 32px;
   --control-pad: 12px;
   --dock-h: 58px;
+  /* The frame: the list and what is open beside it stand as columns on one card, and at its foot float
+     his panel and the message box. Every column reads the card's line and corner (--list-panel-r) here,
+     and both cards at the foot their corner, their room at the sides, their fill and their rule, so no
+     surface can lose an edge or stand off the other (tests/ipad-frame.browser.test.ts).
+     --bar-room is what a column keeps above itself for the device's status bar: all of it on a phone,
+     whose page is the whole screen; none in the wide layout, where the whole card starts under it. */
+  --bar-room: env(safe-area-inset-top);
+  --card-line: var(--frame-line, var(--line-strong));
+  --list-head-foot: 8px;
+  --list-rule: var(--line);
+  --dock-edge: 8px;
+  --dock-r: var(--r-control);
   /* One card padding: callouts, code, files, embeds. */
   --card-pad: 10px 12px;
   --shadow-float: 0 2px 8px rgb(0 0 0 / 0.5), 0 28px 64px -16px rgb(0 0 0 / 0.8);
@@ -331,6 +343,7 @@
      stands from the sides and from the bottom, and its corners. From the bottom it stands on the
      home bar's inset where a device has one, else 8. A phone has its own (Phone rules, below). */
   --float-edge: 8px;
+  --float-start: var(--float-edge);
   --float-foot: max(8px, env(safe-area-inset-bottom));
   --float-r: var(--r-control);
   /* The rail's foot blends into the list behind the user panel: the list's own paint
@@ -587,7 +600,29 @@
 /* On a computer the list panel's hairline is the frame's, the line along the chat's top too. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   :root {
-    --list-panel-line: var(--frame-line, var(--line-strong));
+    --list-panel-line: var(--card-line);
+    --bar-room: 0px;
+  }
+}
+/* An iPad, as Discord's there (his screens of 22 Dec, 1376 x 1032 at 2x, read pixel by pixel): the card's
+   corner is the phone's 24, one line on every edge of it (the chat side's, #29292d in Dark), the header
+   row 55, and the list is as light as the chat. The two cards at the foot are one shape: 58 tall both,
+   where Discord's differ by 2 (his ruling), 16 round, 16 clear of the line and of the screen's edge; his
+   panel starts 12 in, where the rail's icons do. */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  :root {
+    --header: 55px;
+    --card-line: var(--line-strong);
+    --list-panel: var(--bg-2);
+    --list-panel-r: 24px;
+    --list-head-foot: 16px;
+    --list-rule: var(--card-line);
+    --panel-h: var(--dock-h);
+    --float-start: 12px;
+    --float-edge: 16px;
+    --float-r: 16px;
+    --dock-edge: 16px;
+    --dock-r: var(--float-r);
   }
 }
 @media (prefers-reduced-motion: reduce) {

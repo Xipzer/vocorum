@@ -206,6 +206,14 @@
     --list-search-line: #2d2d32;
   }
 }
+/* His panel and the message box on an iPad, both (Discord's iPad app, 22 Dec). */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  :root[data-theme='dark'] {
+    --composer-bg: #242429;
+    --composer-line: #28282d;
+    --composer-placeholder: #96979e;
+  }
+}
 /* A phone, as Discord's iPhone app (measured from its screens: vocorum-parity og-colours.md). Its
    phone is lighter than its desktop in a few places: the list's panel, full-screen pages, sheets
    with their grouped cards (lighter than the sheet, not darker), the box and its words, and the

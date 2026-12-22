@@ -32,8 +32,9 @@ afterAll(async () => { if (ready) await f.stop() })
 
 // At rest the last row clears the account card by 20px with no home inset.
 // On phones and computers the final 8px scrolls with the rows so there is no band above the card.
-const PAD = 12
+// An iPad's list runs on beneath the card to the screen's foot (ipad-frame): the card's 58 and the 8 under it.
 const TO_BAR = 20
+const BENEATH = 58 + 8
 
 type Where = { name: string; size: Size; app?: AppMode; phone: boolean; desk?: boolean; windows?: boolean }
 const WHERE: Where[] = [
@@ -134,7 +135,7 @@ for (const w of WHERE)
   test.skipIf(!behaviour)(`${w.name}: scrolled to its end, the list stops at its last row and the bar's room; rows leaving keep the view, and leave no room behind`, async () => {
     const ids = await tail(8)
     const p = await open(w)
-    const foot = w.phone || w.desk ? TO_BAR : PAD
+    const foot = w.phone || w.desk ? TO_BAR : TO_BAR + BENEATH
     await p.locator('.channel-list .channel', { hasText: `tail-${made - 1}-7` }).waitFor({ state: 'attached' })
     await scrollBy(p, 'end')
     let m = await measure(p)

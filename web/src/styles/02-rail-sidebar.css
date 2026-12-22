@@ -190,7 +190,7 @@ button img,
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--bar-room);
   position: relative;
 }
 /* The list's panel beside the rail, as Discord's on a computer and on iOS: the one edge between

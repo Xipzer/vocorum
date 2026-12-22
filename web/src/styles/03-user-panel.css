@@ -2,10 +2,11 @@
    The user panel and the desktop composer float as a pair: the same corner, surface and rule,
    8px from every edge, and the same inner inset: control boxes sit 9px in (1px border + 4px
    padding + 4px), their 22px glyphs and the avatar 14px in, on both sides of both. Heights are
-   Discord's: the panel 56 (--panel-h), the composer 58 (--dock-h); 56 both on a phone. Tested. */
+   Discord's: the panel 56 (--panel-h), the composer 58 (--dock-h); 56 both on a phone, 58 both on
+   an iPad (01-tokens-base.css). Tested. */
 .user-panel {
   position: absolute;
-  left: var(--float-edge);
+  left: var(--float-start);
   right: var(--float-edge);
   bottom: var(--float-foot);
   height: var(--panel-h);
@@ -37,10 +38,25 @@
     margin-bottom: calc(-1 * var(--list-reveal));
     scroll-padding-bottom: var(--list-reveal);
   }
-  .side-main > .channel-list::after {
-    content: '';
-    display: block;
-    height: var(--list-reveal, 0px);
+}
+.side-main > .channel-list::after {
+  content: '';
+  display: block;
+  height: var(--list-reveal, 0px);
+}
+/* An iPad's list runs on beneath the card to the screen's foot, as Discord's, and is gone by the card's
+   foot; its last row still scrolls up clear of the card. Under Search its rows end softly too: the
+   first ten px are the list's own room above its first row, so nothing is dimmed at rest. */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  .side-main:not(:has(> .bulk-bar)) > .channel-list {
+    --list-reveal: var(--dock-space);
+    --list-head-room: 10px;
+    margin-bottom: calc(-1 * var(--list-reveal));
+    padding-top: var(--list-head-room);
+    scroll-padding-block: var(--list-head-room) var(--list-reveal);
+    --list-ends: linear-gradient(transparent, #000 var(--list-head-room), #000 calc(100% - var(--float-foot) - var(--panel-h)), transparent calc(100% - var(--float-foot)));
+    -webkit-mask-image: var(--list-ends);
+    mask-image: var(--list-ends);
   }
 }
 /* Only the rail blends into the desktop list surface, from the top of
@@ -291,7 +307,8 @@ html[data-desktop]:not([data-side-collapsed=true]) .voice-strip > .icon-button:n
 /* A bar narrower than it opens at (310 inside its border and padding: the list at its first width):
    Agents, Machines, the Inbox and an update fold into one More (App.tsx PanelMore), so his name
    keeps its room beside the microphone, headphones and settings, as on Discord's narrow web.
-   With the list folded away the bar is his avatar alone, and his own menu lists them. */
+   With the list folded away the bar is his avatar alone, and his own menu (an iPad: his
+   profile) lists them. */
 .user-panel.with-global-controls { container: you-bar / inline-size; }
 .user-panel > .user-panel-more,
 .self-card .self-fold { display: none; }
@@ -303,7 +320,7 @@ html[data-side-collapsed='true'] .user-panel.with-global-controls > .user-panel-
 html[data-side-collapsed='true'] .self-card .self-fold { display: contents; }
 .self-fold .count-badge { margin-left: auto; }
 .user-panel-me .you-fold-count { display: none; }
-html[data-side-collapsed='true'] .user-panel.with-global-controls .you-fold-count {
+html[data-side-collapsed='true'] .user-panel .you-fold-count {
   display: inline-block;
   position: absolute;
   right: -6px;

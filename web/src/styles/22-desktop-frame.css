@@ -5,9 +5,12 @@
   .sidebar {
     border-right: 0;
   }
+  /* The whole row, rail and card, starts under an iPad's status bar (0 on a computer): the strip above
+     it is the rail's colour, and nothing scrolls under the clock. */
+  .app {
+    padding-top: env(safe-area-inset-top);
+  }
   .sidebar .rail {
-    /* Keep the scrollport itself below the status bar, even after the first icon scrolls away. */
-    margin-top: env(safe-area-inset-top);
     padding-top: 8px;
   }
   /* The list's own edge is the panel's (02-rail-sidebar.css); with no rail beside it, none at the left. */
@@ -16,11 +19,15 @@
     border-top-left-radius: 0;
   }
   .chat {
-    border-top: 1px solid var(--frame-line, var(--line-strong));
+    border-top: 1px solid var(--card-line);
   }
   html[data-side-collapsed='true'] .chat {
     border-left: 1px solid var(--list-panel-line);
     border-top-left-radius: var(--list-panel-r);
+  }
+  /* What lies on the card in its corner is cut to it. */
+  html[data-side-collapsed='true'] .chat > .chat-header {
+    border-top-left-radius: max(0px, var(--list-panel-r) - 1px);
   }
   html[data-side-collapsed='true'] .side-main {
     border: 0;
@@ -42,6 +49,25 @@
   }
   .chat-header {
     background: var(--bg-2);
+  }
+}
+
+/* An iPad: the list is as light as the chat, so a line stands between them, over the full height, and
+   every other line of the card is that one: under the chat's header, under Search, round a panel. */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  .chat {
+    border-left: 1px solid var(--card-line);
+  }
+  .chat-header {
+    border-bottom-color: var(--card-line);
+  }
+  .side-panel {
+    border-top-color: var(--card-line);
+    border-left-color: var(--card-line);
+  }
+  /* A page over the whole screen is on no card: its edge is the screen's. */
+  .app > .side-panel.whole-page {
+    border: 0;
   }
 }
 

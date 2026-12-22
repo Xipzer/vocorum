@@ -23,7 +23,8 @@ for (const size of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }])
     const sheet = p.locator('.attach-sheet')
     await sheet.waitFor()
     expect((await p.locator('.attach-bar').getByRole('button').allInnerTexts()).map((t) => t.trim())).toEqual(['Photos', 'Files', 'Schedule', 'Voice'])
-    const chat = (await p.locator('section.chat').boundingBox())!
+    // Across the chat, inside its line to the list.
+    const chat = (await p.locator('section.chat > .chat-header').boundingBox())!
     await expect.poll(async () => { const r = (await sheet.boundingBox())!; return [Math.round(r.x), Math.round(r.width), Math.round(r.y + r.height)] }).toEqual([Math.round(chat.x), Math.round(chat.width), size.height])
     // The user panel beside it stays uncovered and answers.
     const me = p.locator('.user-panel-me')

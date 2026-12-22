@@ -211,11 +211,11 @@
 /* Dock, desktop half: after the base composer rules so it wins without tricks. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .footer {
-    margin: 0 8px max(8px, env(safe-area-inset-bottom));
+    margin: 0 var(--dock-edge) var(--float-foot);
     min-height: var(--dock-h);
     padding: 4px;
     border: 1px solid var(--line-card);
-    border-radius: var(--r-control);
+    border-radius: var(--dock-r);
   }
   /* Discord's composer: the + and the last icon are centred 28px from the box's edges, and the
      text starts on the message column (--gutter from the chat's edge). One inset all round: the
@@ -234,7 +234,7 @@
     border-radius: var(--r-control);
   }
   .composer textarea {
-    padding: 13px 8px 13px 16px;
+    padding: 13px 8px 13px calc(24px - var(--dock-edge));
   }
   /* A long draft, as Discord's (measured on his 1:1 capture): the box grows upward to half the
      window and then scrolls as one. + and the icons stay on the first line; the scrollbar is
@@ -266,7 +266,7 @@
     min-height: 36px;
     padding: 0 12px 0 16px;
     border-bottom: 1px solid rgb(var(--tint-rgb) / 0.055);
-    border-radius: calc(var(--r-control) - 1px) calc(var(--r-control) - 1px) 0 0;
+    border-radius: calc(var(--dock-r) - 1px) calc(var(--dock-r) - 1px) 0 0;
     background: rgb(var(--tint-rgb) / 0.037);
     font: var(--fw-regular) 14px / 18px var(--font);
     color: var(--text);
@@ -296,7 +296,12 @@
     max-height: none;
     overflow: hidden;
   }
-  /* Only the rail showing: the panel shrinks to your avatar. */
+  /* Only the rail showing: the panel shrinks to your avatar, 8px clear of the rail's sides. */
+  html[data-side-collapsed='true'] {
+    --float-start: 8px;
+    --float-edge: 8px;
+  }
+  html[data-side-collapsed='true'] .user-panel > :is(.agents-button, .machines-button, .inbox-button, .hub-update-badge),
   html[data-side-collapsed='true'] .user-panel-name,
   html[data-side-collapsed='true'] .user-audio {
     display: none;

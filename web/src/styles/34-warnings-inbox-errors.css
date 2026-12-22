@@ -42,9 +42,6 @@
   box-shadow: 0 0 0 2px var(--panel-fill);
   pointer-events: none;
 }
-html[data-side-collapsed='true'] .user-panel > .inbox-button {
-  display: none;
-}
 /* Icons never squash when a narrow header shrinks a counted button. */
 .icon-button > svg {
   flex: none;

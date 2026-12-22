@@ -1,11 +1,6 @@
 /* ===== Review pass. Last in the file on purpose:
    these settle conflicts with earlier blocks. ===== */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  /* Only a docked column needs the status bar above its content. A whole page
-     includes it in the header; a centred form sits below it (15-side-panels.css). */
-  .app > .side-panel:not(.popout, .members-panel, .whole-page, .form-sheet) {
-    padding-top: env(safe-area-inset-top);
-  }
   .side-panel {
     background: var(--bg-2);
   }
@@ -51,11 +46,11 @@
   }
   /* Output-only bar floats where the composer would. */
   .output-bar {
-    margin: 0 8px 8px;
+    margin: 0 var(--dock-edge) var(--float-foot);
     height: var(--dock-h);
     padding: 0 16px;
     border: 1px solid var(--line-strong);
-    border-radius: var(--r-control);
+    border-radius: var(--dock-r);
     background: var(--bg-3);
   }
   .output-panel {
@@ -80,7 +75,7 @@
     display: none;
   }
 }
-html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
+html[data-side-collapsed='true'][data-rail-collapsed='true'] :is(.chat, .chat > .chat-header) {
   border-left: 0;
   border-top-left-radius: 0;
 }
@@ -137,10 +132,10 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
     display: none;
   }
   .app:has(> .chat > .chat-header) > .members-panel {
-    padding-top: calc(var(--header) + env(safe-area-inset-top));
+    padding-top: var(--header);
   }
   .app:has(> .chat > .chat-header) > .members-panel::before {
-    top: calc(var(--header) + env(safe-area-inset-top));
+    top: var(--header);
   }
   .app:has(> .members-panel) > .chat > .chat-header {
     margin-right: -264px;
@@ -358,6 +353,13 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
   --panel-fill: var(--panel-bg, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 5%));
   background: var(--panel-fill);
   border-color: var(--panel-line, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 9%));
+}
+/* On an iPad both cards at the foot lie on one card, so they are one fill and one rule. */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  .user-panel {
+    --panel-fill: var(--composer-bg, color-mix(in srgb, var(--bg-2), #fff 5%));
+    border-color: var(--composer-line, color-mix(in srgb, var(--bg-2), #fff 9%));
+  }
 }
 /* The composer's fill and rule, written once: the desktop dock, the phone box (composer.css)
    and the output-only bar all read these. */

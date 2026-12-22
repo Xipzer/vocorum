@@ -299,7 +299,7 @@ mark {
   .side-panel {
     position: fixed;
     right: env(safe-area-inset-right);
-    top: var(--window-top, 0px);
+    top: calc(var(--window-top, 0px) + env(safe-area-inset-top));
     bottom: 0;
     z-index: 35;
     box-shadow: var(--shadow-float);

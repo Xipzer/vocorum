@@ -231,8 +231,9 @@ test.skipIf(!behaviour)('who can see it stays on one line: as many as fit, then 
   await p.context().close()
 }, 90_000)
 
-// Measured on main before this change: the start of #kimaki on a phone (390x844) and an iPad (1376x1032).
-const PHONE_BEFORE: Record<string, number[][]> = { phone: [[16, 0, 358, 185], [16, 24, 56, 56], [16, 92, 358, 30], [16, 126, 358, 20], [16, 158, 91, 18]], iPad: [[352, 0, 1008, 198], [352, 24, 56, 56], [352, 92, 1008, 30], [352, 126, 1008, 20], [352, 158, 119, 32]] }
+// Measured on main before this change: the start of #kimaki on a phone (390x844) and an iPad (1376x1032, its
+// column one px narrower since the line between the list and the chat).
+const PHONE_BEFORE: Record<string, number[][]> = { phone: [[16, 0, 358, 185], [16, 24, 56, 56], [16, 92, 358, 30], [16, 126, 358, 20], [16, 158, 91, 18]], iPad: [[353, 0, 1007, 198], [353, 24, 56, 56], [353, 92, 1007, 30], [353, 126, 1007, 20], [353, 158, 119, 32]] }
 const PARTS = ['.channel-start', '.channel-start .start-icon', '.channel-start h2', '.channel-start > p', '.channel-start .start-edit']
 
 for (const [name, size] of [['phone', { width: 390, height: 844 }], ['iPad', { width: 1376, height: 1032 }]] as const)

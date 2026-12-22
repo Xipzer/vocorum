@@ -197,7 +197,7 @@
 /* Connected: where, floating just above the user panel, with the same edges. */
 .voice-strip {
   position: absolute;
-  left: var(--float-edge);
+  left: var(--float-start);
   right: var(--float-edge);
   bottom: calc(var(--float-foot) + var(--panel-h) + 8px);
   z-index: 2;

@@ -3,6 +3,7 @@
 
 import { BotTag } from './BotTag.tsx'
 import { copyText } from './clipboard.tsx'
+import { CountBadge } from './CountBadge.tsx'
 import { accentChoices, useChosenAccent } from './accent.ts'
 import { useLayoutEffect, useState } from 'react'
 import type { HubState, User } from './api.ts'
@@ -71,7 +72,9 @@ const messageable = (state: HubState | null, user: User) => !user.bot && user.id
 
 /** What his own card carries on a phone, where tapping himself opens it as Discord's iPhone app
  *  does: his status, custom status, accent colour, settings and sign out, in its own sections. */
-export type SelfCard = { onCustom: () => void; settings: () => void; addDevice?: () => void; signOut?: () => void; accent?: { value: () => string | null; pick: (value: string) => void } }
+export type SelfCard = { onCustom: () => void; settings: () => void; addDevice?: () => void; signOut?: () => void; accent?: { value: () => string | null; pick: (value: string) => void }
+  /** What his bar's buttons open, while the bar is his picture alone (an iPad with its list folded away). */
+  panels?: Array<{ name: string; icon: IconName; count: number; open: () => void }> }
 
 export function selfSheet(user: User, self: SelfCard): SheetSpec {
   return { title: 'Your profile', groups: [], cardClass: 'profile-sheet self-sheet whole', card: (finish) => <ProfileCard of={{ user }} channelId={null} finish={finish} self={self} /> }
@@ -255,6 +258,17 @@ function SelfSections({ self, finish }: { self: SelfCard; finish: (run: () => vo
   const pick = (status: ChosenStatus) => void store.setUserStatus({ status }).catch(store.failed)
   return (
     <>
+      {self.panels && (
+        <div className="profile-group">
+          {self.panels.map((i) => (
+            <button key={i.name} className="profile-row" onClick={() => finish(i.open)}>
+              <Icon name={i.icon} size={20} />
+              <span className="profile-row-text">{i.name}</span>
+              <CountBadge count={i.count} />
+            </button>
+          ))}
+        </div>
+      )}
       <div className="profile-heading">Status</div>
       <div className="profile-group" role="radiogroup" aria-label="Status">
         {(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => (

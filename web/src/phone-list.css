@@ -87,13 +87,13 @@
 /* The server and Messages lists share their head on a phone and iPad, even when the chat
    beside them is wide. 16pt inside each edge also leaves the last target clear of the handle. */
 html:not([data-desktop]) {
-  /* Keep the padding in the title's own row: 8 + the 36pt pill + 5 = 49pt.
-     Its bottom lines up with the chat header even with a status bar above both. */
+  /* The title's own row: 49pt, the 36pt pill between its padding. Beside a chat its middle is the
+     header's middle (an iPad's, below). */
   .sidebar .side-head {
     --search-bg: var(--list-search-bg);
     --search-line: var(--list-search-line);
     container: list-head / inline-size;
-    padding: 0 var(--page-inset) 8px;
+    padding: 0 var(--page-inset) var(--list-head-foot);
     gap: 0;
   }
   .sidebar .side-title {
@@ -126,9 +126,9 @@ html:not([data-desktop]) {
   .sidebar .thread-search-tools::after {
     content: '';
     position: absolute;
-    inset: auto 0 -8px;
+    inset: auto 0 calc(-1 * var(--list-head-foot));
     height: 1px;
-    background: var(--line);
+    background: var(--list-rule);
     pointer-events: none;
   }
   .sidebar .thread-search-tools > .search {
@@ -233,6 +233,9 @@ button.side-tool::after,
   inset: calc(50% - 22px);
 }
 @media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  html:not([data-desktop]) .sidebar .side-title {
+    padding: 9px 0 4px;
+  }
   .sidebar > .user-panel > .icon-button::after {
     content: '';
     position: absolute;
