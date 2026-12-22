@@ -142,8 +142,9 @@
   --danger-tint-hover: color-mix(in srgb, var(--danger) 20%, transparent);
   /* An overlay's colour over any surface, drawn at an alpha or mixed in: white lightens a dark theme. */
   --tint-rgb: 255 255 255;
-  /* The rows shown while messages load: quieter than any message. */
-  --skeleton: rgb(var(--tint-rgb) / 0.0525);
+  /* What stands in for something on its way, on a sheet, a menu or a card. Those lie higher than the chat and hold less
+     of it, so it is a step clearer there than among messages (.chat, 04-chat-header.css). */
+  --skeleton: rgb(var(--tint-rgb) / 0.09);
   /* A code block's hovered copy button, one solid step up; a hidden spoiler's bar and its hover. */
   --spoiler-bg: var(--bg-4);
   --spoiler-bg-hover: #23232a;

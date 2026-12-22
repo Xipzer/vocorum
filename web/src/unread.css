@@ -1,6 +1,6 @@
-/* The place of a value on its way (LoadingRows.tsx Unread): its own size and the chat's skeleton tone. What is there
+/* The place of a value on its way (LoadingRows.tsx Unread): its own size, as clear as a name on its way. What is there
    within a moment never shows it; its room is kept from the start. */
-.unread { display: inline-block; flex: none; background: var(--skeleton); font-style: normal; line-height: inherit; vertical-align: top; white-space: nowrap; clip-path: inset(2px 0 round 4px); animation: loading-wait 1ms 200ms step-end backwards; }
+.unread { display: inline-block; flex: none; background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 8.8%); font-style: normal; line-height: inherit; vertical-align: top; white-space: nowrap; clip-path: inset(2px 0 round 4px); animation: loading-wait 1ms 200ms step-end backwards; }
 .unread::before { content: attr(data-of); visibility: hidden; }
 :where(html:not([data-motion='reduce'])) .unread { animation: skeleton-breathe 1.6s ease-in-out 200ms infinite, loading-wait 1ms 200ms step-end backwards; animation-play-state: var(--ambient, running), running; }
 /* What this device read before, until the hub says it anew. Its words stay as readable as ever: only the marks and graphs, which say how it is now, stand back. */

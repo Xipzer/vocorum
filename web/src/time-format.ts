@@ -70,6 +70,8 @@ export const wallClock = (hour: number, minute: number) => clock(new Date(2000, 
 export const weekdayTime = (t: When) => formatted(at(t), 'weekTime')
 /** A time ahead, after "until": "09:00", with its day once that could be read as another day's 09:00: "Fri 09:00", "4 Dec, 09:00". */
 export const untilTime = (t: number, now = Date.now()) => (t - now < 23 * 3_600_000 ? clock(t) : t - now < 6 * 86_400_000 ? weekdayTime(t) : dateTime(t))
+/** A time gone by, after "from": "20:53" of today, else with its day: "4 Dec, 12:05". */
+export const fromTime = (t: number) => (new Date(t).toDateString() === new Date().toDateString() ? clock(t) : dateTime(t))
 // A day and time without the separators some languages put between them: "Fri 4 Dec 12:05".
 export const dayTime = (date: Date) => formatted(date, 'day').replace(/,/g, '')
 export const shortDate = (date: Date) => formatted(date, 'date')

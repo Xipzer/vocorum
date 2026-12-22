@@ -130,6 +130,28 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
   } finally { it.release(); await p.context().close() }
 }, 90_000)
 
+test.skipIf(!ready)('an outline is quiet among messages, clear over a wallpaper and on a card', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await openDashboardTab(p, 'Stats')
+    await panel(p).locator('.db-machine').first().waitFor()
+    // As painted: how much of the tint lies over what is under it.
+    const tone = (where: string) => p.locator(where).first().evaluate((host) => {
+      const bar = host.appendChild(document.createElement('i'))
+      bar.className = 'skeleton-bar'
+      const painted = getComputedStyle(bar).backgroundColor
+      bar.remove()
+      return Number(painted.match(/[\d.]+(?=\)$)/)?.[0])
+    })
+    expect(await tone('.app > .chat')).toBeCloseTo(0.0525, 2)
+    expect(await tone('.db-machine')).toBeCloseTo(0.09, 2)
+    await p.evaluate(() => { document.documentElement.dataset.wallpaper = 'on' })
+    expect(await tone('.app > .chat')).toBeCloseTo(0.24, 2)
+    expect(await tone('.db-machine')).toBeCloseTo(0.09, 2)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!ready)('a device the hub signed out keeps none of it', async () => {
   const it = await app('desktop')
   const { p } = it

@@ -20,7 +20,7 @@ import { useMachineName, useStore } from './store.ts'
 import { Accounts, AccountsUnread, UsageLink } from './Accounts.tsx'
 import { useFleet } from './fleet.ts'
 import { Unread } from './LoadingRows.tsx'
-import { dateTime } from './text.ts'
+import { fromTime } from './text.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { Logs } from './Logs.tsx'
 import { selectLogs, useLogAccess, useMachineLogs } from './machine-log.ts'
@@ -189,7 +189,7 @@ function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
   if (!machines.length && read !== 'not yet') return <Empty icon="monitor" title="No machines connected" />
   const online = machines.filter(m => m.online !== false).length
   return <>
-    <h3 className="db-h">{read === 'not yet' ? <Unread of={`${machines.length} of ${machines.length} online`} /> : `${online} of ${machines.length} online`}{earlier && <span className="db-list-says db-from num">from {dateTime(new Date(earlier).toISOString())}</span>}</h3>
+    <h3 className="db-h">{read === 'not yet' ? <Unread of={`${machines.length} of ${machines.length} online`} /> : `${online} of ${machines.length} online`}{earlier && <span className="db-list-says db-from num">from {fromTime(earlier)}</span>}</h3>
     <Machines machines={machines} unread={read === 'not yet'} earlier={earlier !== undefined} live={live} onLog={onLog} onOpen={onOpen} />
   </>
 }
