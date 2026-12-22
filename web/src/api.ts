@@ -414,7 +414,11 @@ function answer<T>(status: number, ok: boolean, text: string): T {
       if (typeof body.reason === 'string') reason = body.reason
       // Discord-style errors carry a message and a code: say what they mean, never the JSON.
       message = status === 403 && (body.code === 50013 || body.code === 50001) ? "You don't have permission to do that here." : (body.error ?? body.message ?? text)
-    } catch {}
+    } catch {
+      // Not the hub's: it answers in JSON. This is what stands before it (tailscale serve, a proxy) while
+      // it restarts, and its bare code or page of HTML says nothing to a person.
+      message = [502, 503, 504].includes(status) ? LOST : ''
+    }
     throw new ApiError(status, message || `HTTP ${status}`, reason, parsed)
   }
   return (text ? JSON.parse(text) : undefined) as T
