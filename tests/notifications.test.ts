@@ -188,7 +188,7 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
 
   // "All messages" on the channel.
   await phone.json(`/client/notifications/${general.id}`, { method: 'PUT', json: { level: 'all' } })
-  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  await laterOn()
   await general.send({ content: 'a silent status line', flags: MessageFlags.SuppressNotifications })
   await general.send('now every message counts')
   expect((await expectPush('message')).payload.body).toBe('now every message counts')
@@ -197,17 +197,17 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
 
   // Muted: plain messages stop, mentions still come.
   await phone.json(`/client/notifications/${general.id}`, { method: 'PUT', json: { muted_until: Date.now() + 60_000 } })
-  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  await laterOn()
   await general.send('muted chatter')
   await general.send(`<@${t.config.ownerUserId}> still reaches you`)
   expect((await expectPush('mention')).payload.body).toBe('@you still reaches you')
 
   // A lock screen shows the body to anyone: a spoiler's words are not in it.
-  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  await laterOn()
   await general.send(`<@${t.config.ownerUserId}> the gate code is ||hunter2\nfor tonight|| ok`)
   expect((await expectPush('mention')).payload.body).toBe('@you the gate code is Spoiler ok')
   // Nor those of a box a bot sends as a spoiler, also when it is there that he is named.
-  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  await laterOn()
   await general.send({ flags: 1 << 15, components: [{ type: 10, content: 'The gate' }, { type: 17, spoiler: true, components: [{ type: 10, content: `<@${t.config.ownerUserId}> hunter2` }] }] } as never)
   expect((await expectPush('mention')).payload.body).toBe('The gate Spoiler')
 
@@ -219,7 +219,7 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
     await new Promise((r) => setTimeout(r, 150))
     await i.editReply(`<@${t.config.ownerUserId}> the slow answer`)
   })
-  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  await laterOn()
   await phone.json('/client/commands', { method: 'POST', json: { channelId: general.id, name: 'slow' } })
   expect((await expectPush('mention')).payload.body).toBe('@you the slow answer')
   await settle()
@@ -227,7 +227,7 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
 
   // A session that starts waiting on the owner.
   const thread = await general.threads.create({ name: 'Pick a database' })
-  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  await laterOn()
   t.hub.notifications.hubEvent('SESSION_STATE', { id: thread.id, title: 'Pick a database', machine: 'desktop', state: 'waiting', ask: { text: 'Postgres or SQLite?', messageId: '1' } })
   expect((await expectPush('needs_you')).payload).toMatchObject({ title: 'Needs you: Pick a database (desktop)', body: 'Postgres or SQLite?', channel_id: thread.id })
   // Still waiting: no repeat.
@@ -237,7 +237,7 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   // A question asked before this hub started (it was restarted since) is not told again when the
   // hub learns of it; one asked since is.
   const older = await general.threads.create({ name: 'Asked before the restart' })
-  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  await laterOn()
   t.hub.notifications.hubEvent('SESSION_STATE', { id: older.id, title: 'Asked before the restart', machine: 'desktop', state: 'waiting', since: new Date(Date.now() - 3_600_000).toISOString(), ask: { text: 'Still open?', messageId: '2' } })
   await settle()
   expect(received).toEqual([])
@@ -257,7 +257,7 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   await new Promise((resolve) => ws.once('open', resolve))
   ws.send(JSON.stringify({ op: 'focus', d: { channel_id: general.id, visible: true } }))
   await waitFor(() => t.hub.events.reading(t.config.ownerUserId, general.id).size === 1)
-  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  await laterOn()
   await general.send(`<@${t.config.ownerUserId}> you are looking already`)
   await settle()
   expect(received).toEqual([])
@@ -266,7 +266,7 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
 
   // The browser dropped the subscription: the hub forgets it.
   gone = true
-  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  await laterOn()
   await general.send(`<@${t.config.ownerUserId}> are you there?`)
   await waitFor(async () => !(await phone.json('/client/notifications')).push_subscribed)
   gone = false
@@ -276,7 +276,7 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
 test('a second mention at once does not buzz again when the wall clock is set forward', async () => {
   // The case above ended with the subscription dropped.
   await phone.json('/client/push', { method: 'PUT', json: { endpoint: `${pushBase}/sub/iphone`, keys: { p256dh: browser.p256dh, auth: browser.auth } } })
-  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  await laterOn()
   received.length = 0
   await general.send(`<@${t.config.ownerUserId}> the first of two`)
   expect((await waitFor(() => received.shift())).payload.body).toBe('@you the first of two')
@@ -382,4 +382,8 @@ test('revoking a device removes its push subscription', async () => {
   expect((await t.hub.store.pushSubscriptions()).map((s) => s.endpoint)).not.toContain(`${pushBase}/sub/laptop`)
 })
 
-const REPEAT_GAP = 3100
+// The chat buzzed long enough ago to buzz again: its last alert is made older, and nobody waits three seconds for it.
+async function laterOn() {
+  await t.hub.notifications.flush()
+  for (const last of t.hub.notifications['lastPush'].values()) last.at -= 3100
+}
