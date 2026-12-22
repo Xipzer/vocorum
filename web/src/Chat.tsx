@@ -1516,7 +1516,8 @@ const MessageItem = memo(function MessageItem({
       </div>
       {/* What a long press opens, for VoiceOver (and the iPhone's other ways in): not shown, out of the Tab order. */}
       {!privateReply && <button className="visually-hidden" tabIndex={-1} aria-label="More actions" onClick={(e) => openMenu(below(e.currentTarget))} />}
-      {hot && !privateReply && shiftBar && !message.local ? <div className="message-actions shift" role="toolbar" aria-label="Message actions">
+      {/* Not over the box he is editing in, whose corner it would lie on. */}
+      {hot && !privateReply && editing === null && shiftBar && !message.local ? <div className="message-actions shift" role="toolbar" aria-label="Message actions">
         {/* Discord's with Shift held (MES0093): what the menu has, one press each; Pin and Delete do not ask (Delete offers Undo). */}
         {developerMode() && <button onClick={() => void copyText(message.id)} aria-label={W.copyMessageId} title={W.copyMessageId}><Icon name="copyId" size={20} /></button>}
         <button onClick={() => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`)} aria-label={W.copyMessageLink} title={W.copyMessageLink}><Icon name="link" size={20} /></button>
@@ -1527,7 +1528,7 @@ const MessageItem = memo(function MessageItem({
         <button onClick={() => onReply(message, false)} aria-label="Reply" title="Reply"><Icon name="reply" size={20} /></button>
         <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward"><Icon name="forward" size={20} /></button>
         {(mine || canManage) && <button className="danger" onClick={() => deleteAfterUndo(channelId, message)} aria-label={W.deleteMessage} title={W.deleteMessage}><Icon name="trash" size={20} /></button>}
-      </div> : hot && !privateReply && <div className="message-actions" role="toolbar" aria-label="Message actions">
+      </div> : hot && !privateReply && editing === null && <div className="message-actions" role="toolbar" aria-label="Message actions">
         {quickEmoji(3).map((emoji) => (
           <button key={emoji} className={`quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => toggle(emoji)} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
             <Emoji emoji={emoji} />

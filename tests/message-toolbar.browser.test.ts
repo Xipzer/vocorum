@@ -144,3 +144,25 @@ test.skipIf(!behaviour)('Copy Message ID and Mark Unread: Discord\'s ID badge an
     expect(inBar.id.d).not.toBe(inBar.unread.d)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('while he edits a message its toolbar is away: it would lie on the box', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const box = p.locator('.composer textarea').first()
+    await box.fill('Low tide at nine')
+    await box.press('Enter')
+    const row = p.locator('.message.you', { hasText: 'Low tide at nine' }).last()
+    await expect.poll(async () => (await f.demo.kimaki.messages.fetch({ limit: 5 })).some((m) => m.content === 'Low tide at nine')).toBe(true)
+    await row.hover()
+    await row.locator('.message-actions').getByRole('button', { name: 'Edit', exact: true }).click()
+    const edit = row.locator('textarea')
+    await edit.waitFor()
+    await edit.hover()
+    await p.waitForTimeout(300)
+    expect(await row.locator('.message-actions').count()).toBe(0)
+    await edit.press('Escape')
+    await row.hover()
+    await row.locator('.message-actions').waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
