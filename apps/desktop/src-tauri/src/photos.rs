@@ -5,7 +5,8 @@
 //   photos_status / photos_request / photos_manage  -> "undetermined" | "granted" | "limited" | "denied"
 //   photos_settings                                 -> opens the app's page in Settings
 //   photos_recent({ limit, before? }), photos_get({ ids })  -> Item[]
-//   photos_upload({ id, filename?, token, progress })       -> the hub's Attachment; fails with an UploadFailure
+//   photos_upload({ id, filename?, token, progress, parts? }) -> the hub's Attachment; fails with an UploadFailure
+//       `parts`: the page's name for an upload that goes on where it stopped (parts.rs), for a hub that takes parts
 //   photos_upload_cancel({ token })
 //   GET /app/photos/thumb/<id>?w=N                  -> JPEG, or 404 when the photo is gone
 //   GET /app/photos/thumb/<id>?edit=1&w=N           -> the picture for the editor (longer side N, up to 4096)
@@ -30,6 +31,10 @@ pub fn plugin(app: &AppHandle) -> tauri::State<'_, vocorum_photos::Photos<tauri:
 
 #[cfg(not(target_os = "ios"))]
 const ELSEWHERE: &str = "The photo library is only in the iPhone and iPad app.";
+
+#[cfg(any(target_os = "ios", test))]
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub const CANCELLED: &str = "cancelled";
 
 /// Why an upload did not arrive, as the page gets it: the words to show and, beside them, the one
 /// thing the page acts on. The page read that out of the words before ("The hub answered 503." was
@@ -81,7 +86,7 @@ impl UploadFailure {
   }
 
   // The hub's answer to the upload itself.
-  fn answered(status: reqwest::StatusCode, body: &[u8]) -> Self {
+  pub fn answered(status: reqwest::StatusCode, body: &[u8]) -> Self {
     UploadFailure { status: UploadFailure::hub_status(status.as_u16()), message: crate::hub::refused_words(status, body) }
   }
 
@@ -109,9 +114,8 @@ mod ios {
   use tokio::sync::{mpsc, watch, Notify};
   use vocorum_photos::Photos;
 
-  use super::UploadFailure;
+  use super::{UploadFailure, CANCELLED};
 
-  const CANCELLED: &str = "cancelled";
   // Uploads that run at once; the rest wait their turn (still cancellable). Each one prepares a
   // file on the phone first, so ten ticked videos never fill its storage at the same time.
   const AT_ONCE: usize = 2;
@@ -213,7 +217,7 @@ mod ios {
     hold: i64,
   }
 
-  pub async fn upload(app: &AppHandle, id: String, filename: Option<String>, token: String, progress: Channel<Value>) -> Result<Value, UploadFailure> {
+  pub async fn upload(app: &AppHandle, id: String, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>) -> Result<Value, UploadFailure> {
     let stop = Arc::new(Notify::new());
     stops().lock().unwrap().insert(token.clone(), stop.clone());
     let result = async {
@@ -222,7 +226,7 @@ mod ios {
         _ = stop.notified() => return Err(CANCELLED.into()),
       };
       let hold = call::<Hold>(app, "holdBegin", json!({})).await.ok();
-      let result = send(app, &id, filename, &token, &progress, &stop).await;
+      let result = send(app, &id, filename, &token, &progress, parts, &stop).await;
       if let Some(hold) = hold {
         let _ = call::<Value>(app, "holdEnd", json!({ "hold": hold.hold })).await;
       }
@@ -233,7 +237,7 @@ mod ios {
     result
   }
 
-  async fn send(app: &AppHandle, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, stop: &Notify) -> Result<Value, UploadFailure> {
+  async fn send(app: &AppHandle, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, stop: &Notify) -> Result<Value, UploadFailure> {
     let state = app.state::<crate::State>();
     let Some(hub) = state.hub().filter(|h| !h.config.signed_out) else { return Err("Not signed in".into()) };
     let export: Export = tokio::select! {
@@ -243,6 +247,12 @@ mod ios {
     let file = Temporary(export.path.clone());
     let total = export.size;
     let _ = progress.send(json!({ "sent": 0, "total": total }));
+    let name = urlencoding(&filename.filter(|n| !n.trim().is_empty()).unwrap_or(export.name));
+    if let Some(key) = parts {
+      let report = progress.clone();
+      let file = crate::parts::File { path: export.path.as_ref(), size: total, content_type: &export.content_type, name: &name, key: &key };
+      return crate::parts::send(app, file, move |sent| drop(report.send(json!({ "sent": sent, "total": total }))), stop).await;
+    }
     // A body that is streamed cannot be sent a second time, so the sign-in is checked first.
     let bearer = hub.proved_token().await?;
 
@@ -284,14 +294,13 @@ mod ios {
         Some((piece, (rx, sent)))
       }
     });
-    let name = filename.filter(|n| !n.trim().is_empty()).unwrap_or(export.name);
     let request = hub
       .transfers
       .post(hub.url("/client/uploads"))
       .bearer_auth(bearer)
       .header("content-type", export.content_type)
       .header("content-length", total)
-      .header("x-filename", urlencoding(&name))
+      .header("x-filename", name)
       .body(reqwest::Body::wrap_stream(body))
       .send();
     let response = tokio::select! {
@@ -589,11 +598,11 @@ pub async fn photos_get(app: AppHandle, ids: Vec<String>) -> Result<Vec<serde_js
 }
 
 #[tauri::command]
-pub async fn photos_upload(app: AppHandle, id: String, filename: Option<String>, token: String, progress: Channel<serde_json::Value>) -> Result<serde_json::Value, UploadFailure> {
+pub async fn photos_upload(app: AppHandle, id: String, filename: Option<String>, token: String, progress: Channel<serde_json::Value>, parts: Option<String>) -> Result<serde_json::Value, UploadFailure> {
   #[cfg(target_os = "ios")]
-  return ios::upload(&app, id, filename, token, progress).await;
+  return ios::upload(&app, id, filename, token, progress, parts).await;
   #[cfg(not(target_os = "ios"))]
-  Err((app, id, filename, token, progress, ELSEWHERE).5.into())
+  Err((app, id, filename, token, progress, parts, ELSEWHERE).6.into())
 }
 
 /// A tap the person feels (iPhone only; Haptics.swift): "selection", "light", "medium", "heavy",

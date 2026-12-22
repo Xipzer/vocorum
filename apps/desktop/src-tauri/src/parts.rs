@@ -1,0 +1,246 @@
+// A file goes to the hub in parts, and goes on where it stopped (the hub's /client/uploads/parts): on a phone that
+// loses its line or is put away in the middle, one request for the whole file began at its first byte each time
+// (22 Dec: a picture took 17 minutes). The file's own hash is in the upload's name there, so another try, also after a
+// new start of the app, finds what the hub has of it already. The page's own name for the upload (web/src/upload-parts.ts)
+// is in it, so the same photo in another message is another upload; it gives none where the hub takes no parts.
+//
+// Each part is a request of its own, sent again if it fails.
+
+// Only the iPhone and iPad app reads a photo library; the tests run everywhere.
+#![cfg_attr(not(target_os = "ios"), allow(dead_code))]
+
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
+use reqwest::{Method, StatusCode};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Manager};
+use tokio::sync::Notify;
+
+use crate::hub::HubError;
+use crate::photos::{UploadFailure, CANCELLED};
+
+const SMALLEST: usize = 256 * 1024;
+const LARGEST: usize = 4 * 1024 * 1024;
+/// The smallest part in this time is 3 KB a second; slower than that nothing else works either.
+const PART_LIMIT: Duration = Duration::from_secs(90);
+const TRIES: u32 = 3;
+
+pub struct File<'a> {
+  pub path: &'a Path,
+  pub size: u64,
+  pub content_type: &'a str,
+  /// Percent-encoded, as in x-filename.
+  pub name: &'a str,
+  /// The page's name for this upload.
+  pub key: &'a str,
+}
+
+/// The hub's Attachment. `sent`: how many bytes the hub has.
+pub async fn send(app: &AppHandle, file: File<'_>, sent: impl Fn(u64), stop: &Notify) -> Result<Value, UploadFailure> {
+  let (path, name) = (file.path.to_path_buf(), file.key.to_string());
+  let key = tokio::task::spawn_blocking(move || hash(&path, &name)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+  let mut headers = HeaderMap::new();
+  for (name, value) in [("content-type", file.content_type), ("x-filename", file.name), ("x-size", &file.size.to_string()), ("x-upload-key", &format!("sha256-{key}"))] {
+    headers.insert(name, HeaderValue::from_str(value).map_err(|e| e.to_string())?);
+  }
+  let begun = ask(app, Method::POST, "/client/uploads/parts".into(), &headers, Vec::new()).await?;
+  let id = begun["id"].as_str().filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))).ok_or("The hub answered with no upload.")?.to_string();
+  let at = format!("/client/uploads/parts/{id}");
+  let binary = HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"))]);
+  tokio::select! {
+    done = rest(&file, &at, have(&begun, 0), &sent, |method, to, body| ask(app, method, to, &binary, body)) => done,
+    _ = stop.notified() => {
+      // He does not want it: the hub need not keep what it has.
+      let app = app.clone();
+      tauri::async_runtime::spawn(async move { ask(&app, Method::DELETE, at, &HeaderMap::new(), Vec::new()).await });
+      Err(CANCELLED.into())
+    }
+  }
+}
+
+/// `ask`: one request to the hub, with its answer.
+async fn rest<F>(file: &File<'_>, at: &str, mut has: u64, sent: &impl Fn(u64), ask: impl Fn(Method, String, Vec<u8>) -> F) -> Result<Value, UploadFailure>
+where
+  F: std::future::Future<Output = Result<Value, UploadFailure>>,
+{
+  let mut size = SMALLEST;
+  // The hub can say that it has less than it said before; not without an end.
+  let mut corrected = 0;
+  loop {
+    sent(has.min(file.size));
+    let (method, to, body) = if has < file.size {
+      let (path, from) = (file.path.to_path_buf(), has);
+      let part = tokio::task::spawn_blocking(move || read(path, from, size)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+      (Method::PUT, format!("{at}?at={has}"), part)
+    } else {
+      (Method::POST, format!("{at}/done"), Vec::new())
+    };
+    let (last, length, began) = (method == Method::POST, body.len(), Instant::now());
+    match ask(method, to, body).await {
+      Ok(attachment) if last => return Ok(attachment),
+      Ok(answer) => {
+        has = have(&answer, has + length as u64);
+        size = next(size, began.elapsed());
+      }
+      // Not where the hub is (an answer got lost on the way): on from there.
+      Err(UploadFailure { status: Some(409), message }) if corrected < 20 => {
+        corrected += 1;
+        has = have(&serde_json::from_str(&message).unwrap_or_default(), 0);
+      }
+      Err(error) => return Err(error),
+    }
+  }
+}
+
+/// One request, on whatever connection the app has by then, and again when the hub was not reached.
+async fn ask(app: &AppHandle, method: Method, path: String, headers: &HeaderMap, body: Vec<u8>) -> Result<Value, UploadFailure> {
+  let body = bytes::Bytes::from(body);
+  let mut tries = 0;
+  loop {
+    tries += 1;
+    let hub = app.state::<crate::State>().hub().filter(|h| !h.config.signed_out).ok_or("Not signed in")?;
+    let one = async {
+      let answer = hub.send(method.clone(), &path, headers.clone(), body.clone()).await?;
+      let status = answer.status();
+      let body = answer.bytes().await.map_err(|_| HubError::Unreachable("The hub closed the connection.".into()))?;
+      Ok::<_, HubError>((status, body))
+    };
+    let answer = tokio::time::timeout(PART_LIMIT, one).await.unwrap_or_else(|_| Err(HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into())));
+    match answer {
+      Ok((status, body)) if status.is_success() => return Ok(serde_json::from_slice(&body).unwrap_or(Value::Null)),
+      // Its words are where the hub is.
+      Ok((StatusCode::CONFLICT, body)) => return Err(UploadFailure { status: Some(409), message: String::from_utf8_lossy(&body).into_owned() }),
+      Ok((status, body)) => return Err(UploadFailure::answered(status, &body)),
+      Err(HubError::Unreachable(_)) if tries < TRIES => tokio::time::sleep(Duration::from_secs(u64::from(tries))).await,
+      Err(error) => return Err(error.into()),
+    }
+  }
+}
+
+fn have(answer: &Value, or: u64) -> u64 {
+  answer["have"].as_u64().unwrap_or(or)
+}
+
+/// The next part's size: larger while one takes under a second, smaller when one takes long, so that little is lost
+/// with a line that goes.
+fn next(size: usize, took: Duration) -> usize {
+  match took.as_millis() {
+    0..1000 => (size * 2).min(LARGEST),
+    1000..8000 => size,
+    _ => (size / 2).max(SMALLEST),
+  }
+}
+
+fn read(path: PathBuf, from: u64, size: usize) -> std::io::Result<Vec<u8>> {
+  let mut file = std::fs::File::open(path)?;
+  file.seek(SeekFrom::Start(from))?;
+  let mut part = Vec::with_capacity(size);
+  file.take(size as u64).read_to_end(&mut part)?;
+  if part.is_empty() {
+    return Err(std::io::Error::other("The file is shorter than it was."));
+  }
+  Ok(part)
+}
+
+fn hash(path: &Path, key: &str) -> std::io::Result<String> {
+  let (mut file, mut hash, mut piece) = (std::fs::File::open(path)?, Sha256::new(), vec![0u8; LARGEST]);
+  loop {
+    let n = file.read(&mut piece)?;
+    if n == 0 {
+      hash.update(key);
+      return Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect());
+    }
+    hash.update(&piece[..n]);
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn a_part_grows_on_a_fast_line_and_shrinks_on_a_slow_one_within_its_limits() {
+    let fast = |size| next(size, Duration::from_millis(200));
+    assert_eq!((fast(SMALLEST), fast(LARGEST), fast(LARGEST - 1)), (2 * SMALLEST, LARGEST, LARGEST));
+    assert_eq!(next(2 * SMALLEST, Duration::from_secs(3)), 2 * SMALLEST);
+    assert_eq!((next(2 * SMALLEST, Duration::from_secs(20)), next(SMALLEST, Duration::from_secs(80))), (SMALLEST, SMALLEST));
+  }
+
+  #[test]
+  fn a_part_is_read_from_its_place_and_the_file_is_named_by_what_it_holds() {
+    let path = std::env::temp_dir().join(format!("vocorum-parts-{}", std::process::id()));
+    std::fs::write(&path, b"abcdefgh").unwrap();
+    assert_eq!((read(path.clone(), 0, 3).unwrap(), read(path.clone(), 6, 3).unwrap()), (b"abc".to_vec(), b"gh".to_vec()));
+    assert!(read(path.clone(), 8, 3).is_err());
+    assert_eq!(hash(&path, "").unwrap(), "9c56cc51b374c3ba189210d5b6d4bf57790d351c96c47c02190ecf1e430635ab");
+    assert_ne!(hash(&path, "another message").unwrap(), hash(&path, "").unwrap());
+    std::fs::remove_file(path).unwrap();
+  }
+
+  /// A hub that keeps the parts by the contract: one is taken only where the last one ended.
+  #[derive(Default)]
+  struct Hub {
+    kept: std::cell::RefCell<Vec<u8>>,
+    asked: std::cell::Cell<u32>,
+  }
+
+  impl Hub {
+    /// `cut`: the request, counted from 1, that never gets there. `deaf`: the one whose answer is lost and which the app
+    /// therefore sends again.
+    async fn ask(&self, method: Method, to: String, body: Vec<u8>, cut: u32, deaf: u32) -> Result<Value, UploadFailure> {
+      let n = self.asked.get() + 1;
+      self.asked.set(n);
+      if n == cut {
+        return Err(UploadFailure { status: Some(0), message: "gone".into() });
+      }
+      let mut kept = self.kept.borrow_mut();
+      if method == Method::POST {
+        assert_eq!(to, "/up/done");
+        return Ok(serde_json::json!({ "size": kept.len() }));
+      }
+      if to != format!("/up?at={}", kept.len()) {
+        return Err(UploadFailure { status: Some(409), message: serde_json::json!({ "have": kept.len() }).to_string() });
+      }
+      kept.extend(&body);
+      if n == deaf {
+        // Sent again: the hub is past it by now.
+        return Err(UploadFailure { status: Some(409), message: serde_json::json!({ "have": kept.len() }).to_string() });
+      }
+      Ok(serde_json::json!({ "have": kept.len() }))
+    }
+  }
+
+  #[tokio::test]
+  async fn an_upload_that_was_cut_goes_on_where_it_stopped_and_arrives_whole() {
+    let whole: Vec<u8> = (0..3_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
+    let path = std::env::temp_dir().join(format!("vocorum-parts-whole-{}", std::process::id()));
+    std::fs::write(&path, &whole).unwrap();
+    let file = File { path: &path, size: whole.len() as u64, content_type: "image/jpeg", name: "a.jpg", key: "k" };
+    let (hub, told) = (Hub::default(), std::cell::RefCell::new(Vec::new()));
+    let sent = |n| told.borrow_mut().push(n);
+    let cut = rest(&file, "/up", 0, &sent, |m, to, body| hub.ask(m, to, body, 3, 0)).await;
+    assert_eq!(cut.unwrap_err().status, Some(0));
+    let had = hub.kept.borrow().len() as u64;
+    assert!(had > 0 && had < file.size);
+    told.borrow_mut().clear();
+    let done = rest(&file, "/up", had, &sent, |m, to, body| hub.ask(m, to, body, 0, 4)).await.unwrap();
+    assert_eq!(done["size"], file.size);
+    assert!(*hub.kept.borrow() == whole);
+    assert_eq!((told.borrow()[0], *told.borrow().last().unwrap()), (had, file.size));
+    std::fs::remove_file(path).unwrap();
+  }
+
+  #[tokio::test]
+  async fn a_hub_that_never_agrees_where_it_is_ends_the_upload() {
+    let path = std::env::temp_dir().join(format!("vocorum-parts-never-{}", std::process::id()));
+    std::fs::write(&path, b"abc").unwrap();
+    let file = File { path: &path, size: 3, content_type: "image/jpeg", name: "a.jpg", key: "k" };
+    let never = rest(&file, "/up", 0, &|_| (), |_, _, _| std::future::ready(Err(UploadFailure { status: Some(409), message: "{\"have\":0}".into() }))).await;
+    assert_eq!(never.unwrap_err().status, Some(409));
+    std::fs::remove_file(path).unwrap();
+  }
+}

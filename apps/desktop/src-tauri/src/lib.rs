@@ -15,6 +15,8 @@ mod ground;
 mod lock;
 mod hub;
 mod page;
+#[cfg(any(target_os = "ios", test))]
+mod parts;
 mod pairing;
 mod photos;
 mod outside;
