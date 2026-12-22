@@ -74,6 +74,8 @@ for (const [mode, size, flags] of [
       await description.waitFor()
       expect(await description.locator('.alt-text').textContent()).toBe(alt)
       expect(await viewer.count()).toBe(0)
+      // Its last line keeps room to the card's foot: a computer's and an iPad's ended on the edge.
+      expect(await description.locator('.alt-text').evaluate(el => el.closest('.modal')!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8)
       if (stage) await p.screenshot({ path: `${shots}/open-${mode}-${theme}.png` })
       await p.keyboard.press('Escape')
       await description.waitFor({ state: 'detached' })

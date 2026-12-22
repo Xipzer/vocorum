@@ -90,6 +90,11 @@
   flex-direction: column;
   gap: 16px;
 }
+/* With no buttons under it the body keeps the card's foot itself (a picture's description ended on the edge).
+   A phone's sheet has its own (11-phone-stack.css). */
+:where(.modal:not(:has(> .modal-footer))) > .modal-body {
+  padding-bottom: 24px;
+}
 .field {
   display: flex;
   flex-direction: column;
