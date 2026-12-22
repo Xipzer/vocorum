@@ -398,6 +398,39 @@ for (const theme of ['vocorum', 'dark'] as const)
     await still(p, `desk-pill-${theme}`)
   }, 120_000)
 
+test.skipIf(!behaviour)('a pill pressed on a busy page: the list glides to the row to the end, and is not cut to it part way', async () => {
+  const row = await head()
+  const p = await open(DESKS.find((w) => w.size === 'desktop' && !w.windows)!)
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  await p.locator(`.channel-list [data-nav="${row}"]`).waitFor({ state: 'attached' })
+  await scrollBy(p, 'end')
+  await outlast(p)
+  await news(row)
+  await p.locator(PILL).waitFor()
+  await fullyShown(p)
+  const cuts = await p.evaluate(async ([pill, row]) => {
+    const list = document.querySelector<HTMLElement>(`.channel-list:has([data-nav="${row}"])`)!
+    const at: number[] = []
+    const into = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (options) {
+      if (typeof options === 'object' && options.behavior === 'instant') at.push(Math.round(list.scrollTop))
+      return into.call(this, options)
+    }
+    document.querySelector<HTMLElement>(pill)!.click()
+    // Moving, then the page is held for longer than the pause that would mean the glide is over.
+    const from = list.scrollTop
+    while (list.scrollTop === from) await new Promise(requestAnimationFrame)
+    for (const until = performance.now() + 220; performance.now() < until;);
+    await new Promise((r) => setTimeout(r, 1200))
+    Element.prototype.scrollIntoView = into
+    return at
+  }, [PILL, row] as const)
+  expect(cuts, 'where the list stood when it was cut to the row').toEqual([])
+  const list = p.locator('.channel-list').locator('visible=true').first()
+  const inView = await list.evaluate((el, id) => { const v = el.getBoundingClientRect(), r = el.querySelector(`[data-nav="${id}"]`)!.getBoundingClientRect(); return r.top >= v.top && r.bottom <= v.bottom }, row)
+  expect(inView).toBe(true)
+}, 60_000)
+
 // Frame strips of the spring, in and away: the pill's animation held and stepped through ten frames
 // (a 60fps frame is 16.7ms), each frame a still of the list's top.
 for (const [label, w] of [['desk', DESKS.find((d) => d.size === 'desktop' && d.windows)!], ['phone', WHERE.find((x) => x.phone && x.app?.ios && (x.size as { width: number }).width === 440)!]] as const)

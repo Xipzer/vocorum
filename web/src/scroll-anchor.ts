@@ -21,9 +21,10 @@ const travelling = new WeakMap<Element, () => void>()
 export function scrollList(el: Element, run: () => void, target?: Element) {
   travelling.get(el)?.()
   const listeners = new AbortController()
-  let timer: number
+  let timer: number, frame = 0
   const done = () => {
     clearTimeout(timer)
+    cancelAnimationFrame(frame)
     listeners.abort()
     travelling.delete(el)
   }
@@ -37,7 +38,10 @@ export function scrollList(el: Element, run: () => void, target?: Element) {
   }
   const moving = () => {
     clearTimeout(timer)
-    timer = window.setTimeout(settle, 160) // Also ends a no-op and engines without scrollend.
+    cancelAnimationFrame(frame)
+    // Also ends a no-op and engines without scrollend. On a busy page this is due before the scroll
+    // events it held up; they come with the next frame, ahead of its callbacks.
+    timer = window.setTimeout(() => { frame = requestAnimationFrame(settle) }, 160)
   }
   travelling.set(el, done)
   const interrupt = { signal: listeners.signal, capture: true, passive: true }
