@@ -179,7 +179,7 @@ for (const theme of ['vocorum', 'dark']) {
   }, 30_000)
 
   // The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
-  test.skipIf(!ready || engine !== 'chromium')(`Settings return: pull from a section follows motion and keeps the profile, ${theme}`, async () => {
+  test.skipIf(!ready || engine !== 'chromium')(`Settings return: pull from a section follows the finger and keeps the profile, ${theme}`, async () => {
     const reduce = theme === 'dark'
     const p = await open(reduce ? 'reduce' : 'no-preference', theme)
     try {
@@ -202,10 +202,10 @@ for (const theme of ['vocorum', 'dark']) {
         await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] })
         return delta
       }
-      expect.soft(await pull(120, true)).toBe(reduce ? 0 : 120)
+      expect.soft(await pull(120, true)).toBe(120)
       await expect.poll(top).toBe(y)
       expect(await profile.evaluate(el => !!el.closest('[data-away]'))).toBe(true)
-      expect.soft(await pull(480)).toBe(reduce ? 0 : 480)
+      expect.soft(await pull(480)).toBe(480)
       await layer.waitFor({ state: 'detached', timeout: 1400 })
       expect(await profile.evaluate(el => [!!el.closest('[data-away]'), el.scrollTop])).toEqual([false, 47])
       await p.keyboard.press('Escape')
@@ -234,7 +234,7 @@ test.skipIf(!ready)('Settings return: header Back dismisses the nested invitatio
 }, 20_000)
 
 // The finger is a CDP touch, which only Chromium has: a WebKit run reports this as skipped.
-test.skipIf(!ready || engine !== 'chromium')('Settings return: reduced motion keeps a partial pull stationary', async () => {
+test.skipIf(!ready || engine !== 'chromium')('Settings return: with reduced motion too, a partial pull goes with the finger, and is back at once', async () => {
   const p = await open('reduce', 'dark')
   try {
     const layer = p.locator('.settings-layer')
@@ -244,7 +244,7 @@ test.skipIf(!ready || engine !== 'chromium')('Settings return: reduced motion ke
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 110, y: y + 214 }] })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 110, y: y + 328 }] })
     await p.waitForTimeout(60)
-    expect.soft(await top()).toBe(y)
+    expect.soft(await top()).toBe(y + 114)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
     await expect.poll(top).toBe(y)
   } finally { await p.context().close() }

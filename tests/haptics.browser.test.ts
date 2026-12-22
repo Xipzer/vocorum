@@ -67,6 +67,14 @@ async function open(features: string[]): Promise<Page> {
   return page
 }
 const hold = async (page: Page, selector: string) => {
+  // The hub's word that no agent is connected can come just now and push the row away from under the finger.
+  await page.waitForFunction((sel) => {
+    const w = window as unknown as { __row?: string; __same?: number }
+    const at = JSON.stringify([...document.querySelectorAll(sel)].at(-1)?.getBoundingClientRect())
+    w.__same = at === w.__row ? (w.__same ?? 0) + 1 : 0
+    w.__row = at
+    return w.__same > 5
+  }, selector, { polling: 100 })
   const r = (await page.locator(selector).last().boundingBox())!
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + 40, y: r.y + r.height / 2 }] })
