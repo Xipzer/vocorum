@@ -1,6 +1,7 @@
 // Reminders and scheduled messages: a short menu of times, a picker for any other, how a
 // time reads, and repeats (the hub runs them in UTC; people pick them in local time).
 
+import { because, failureText } from './failure.ts'
 import { api, toReminder, type Reminder } from './api.ts'
 import type { SheetAt, SheetSpec } from './Sheet.tsx'
 import { store } from './store.ts'
@@ -53,7 +54,7 @@ export function remindSheet(at: SheetAt, target: ({ channelId: string; messageId
         store.upsertReminder(r)
         onDone?.(r)
       })
-      .catch((e: Error) => { if (current()) onError(e.message) })
+      .catch((e: Error) => { if (current()) onError(because('The reminder was not set.', e)) })
   }
   return {
     at,
@@ -108,7 +109,7 @@ export function timesSheet(at: SheetAt, { now, repeat = false, choice, pick, onE
     title: 'Schedule message',
     groups: [
       ...(now ? [[{ label: 'Send now', icon: 'send' as const, run: now }]] : []),
-      options.map((o) => ({ label: o.label, sub: remindTime(o.at).replace(/^Tomorrow /, ''), icon: 'clock' as const, run: () => void pick({ at: o.at }).catch((e: Error) => onError(e.message)) })),
+      options.map((o) => ({ label: o.label, sub: remindTime(o.at).replace(/^Tomorrow /, ''), icon: 'clock' as const, run: () => void pick({ at: o.at }).catch((e: Error) => onError(failureText(e))) })),
       [{ label: 'Pick a time', icon: 'pencil', run: () => whenPicker.open?.({ title: 'Schedule message', action: 'Schedule', repeat, choice, onPick: pick }) }],
     ],
   }

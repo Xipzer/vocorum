@@ -685,7 +685,7 @@ function useMentions(guildId?: string, channelId?: string) {
     const current = () => live && access === store.data.accessVersion
     api.inbox(channelId ? { channelId } : guildId ? { guildId } : undefined).then(r => {
       if (current()) setMentions(r.mentions.filter(m => !dismissed.has(m.message.id)))
-    }, (e: Error) => { if (current()) setError(e.message) }).finally(() => {
+    }, (e: Error) => { if (current()) setError(failureText(e)) }).finally(() => {
       if (dismissedDuringRead.current === dismissed) dismissedDuringRead.current = null
     })
     return () => { live = false }
@@ -778,7 +778,7 @@ function useMentions(guildId?: string, channelId?: string) {
     }).catch((e: Error) => {
       if (!current()) return 'unsent'
       forget(items)
-      setError(e.message)
+      setError(failureText(e))
       settle(items, restoring)
       setAgain(n => n + 1)
       return 'failed'
@@ -1910,7 +1910,7 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
     store.upsertReminder({ ...r, message: r.message ?? { content: b.message.content, author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null, bot: b.message.author.bot ?? false } } })
     store.notice(`Reminder set for ${remindTime(r.at)}.`)
   }
-  const removeBookmark = () => current() && void store.toggleBookmark(b.channel.id, b.message.id).catch((e: Error) => { if (current()) setError(e.message) })
+  const removeBookmark = () => current() && void store.toggleBookmark(b.channel.id, b.message.id).catch((e: Error) => { if (current()) setError(failureText(e)) })
   const actions = (
     <>
       {/* Remind me: a reminder about this message, as the message's own menu makes. */}
@@ -2344,7 +2344,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   const lasts = useLasts()
   const activity = [channelId, ...(links ?? []).map((l) => l.id)].map((id) => (threads?.some((t) => t.id === id) && lasts[id]) || '').join()
   useEffect(() => {
-    store.loadLinks(channelId).catch((e: Error) => setError(e.message))
+    store.loadLinks(channelId).catch((e: Error) => setError(failureText(e)))
   }, [channelId, activity])
   const own = threads?.find((t) => t.id === channelId)
   const names = (text: string) =>

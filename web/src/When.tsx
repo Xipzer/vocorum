@@ -1,9 +1,11 @@
 // Picking a time that isn't on the menu: a date and a time in this device's time zone,
 // and for a scheduled message how often it repeats. One host in the app shell.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Dialog } from './Dialog.tsx'
+import { failureText } from './failure.ts'
 import { cronFor, remindTime, whenPicker, type Repeat, type WhenSpec } from './remind.ts'
+import { store } from './store.ts'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const dateValue = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -17,7 +19,7 @@ export function WhenHost() {
       whenPicker.open = undefined
     }
   }, [])
-  return spec ? <WhenDialog key={spec.title + spec.action} spec={spec} onClose={() => setSpec(null)} /> : null
+  return spec ? <WhenDialog key={spec.title + spec.action} spec={spec} onClose={() => setSpec((now) => (now === spec ? null : now))} /> : null
 }
 
 function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) {
@@ -33,15 +35,20 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
   const valid = !Number.isNaN(at.getTime()) && (repeat !== 'once' || at.getTime() > Date.now())
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const weekday = Number.isNaN(at.getTime()) ? '' : at.toLocaleDateString(undefined, { weekday: 'long' })
+  // Closed while it was being saved: a refusal is said where he is.
+  const open = useRef(true)
+  useEffect(() => { open.current = true; return () => { open.current = false } }, [])
   const submit = async (close: () => void) => {
     if (!valid) return setError(repeat === 'once' ? 'Pick a time in the future.' : 'Pick a date and a time.')
     setBusy(true)
     setError(null)
+    const viewer = store.viewerGuard()
     try {
       await spec.onPick({ ...(repeat === 'once' ? { at: at.getTime() } : { cron: cronFor(at, repeat), at: at.getTime() }), ...(spec.choice && queue && { delivery: 'queue' as const }) })
       close()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (open.current) setError(failureText(e))
+      else if (viewer()) store.fail(e)
     } finally {
       setBusy(false)
     }
