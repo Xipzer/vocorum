@@ -4,10 +4,11 @@
 // The Workspace draws every PDF this way, a thread's file and a published document alike, in the
 // browser and in the apps (whose web views show no PDF themselves).
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from './icons.tsx'
 import { Lightbox, type Viewable } from './Media.tsx'
 import { LoadingMark } from './components.tsx'
+import { onBack } from './hub-away.ts'
 import { openPdf, type PdfDoc } from './pdf.ts'
 import { listen } from './perf.ts'
 
@@ -33,7 +34,10 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
   const [at, setAt] = useState(1)
   const box = useRef<HTMLDivElement>(null)
   const returning = useRef<number | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => (setSource(url), setAttempt((n) => n + 1)), [url])
   useEffect(() => { if (failed) setSource(url) }, [failed, url])
+  useEffect(() => (failed ? onBack(retry) : undefined), [failed, retry])
 
   useEffect(() => {
     let live = true
@@ -57,7 +61,7 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
       live = false
       opened?.close()
     }
-  }, [source])
+  }, [source, attempt])
 
   // Pages are drawn as they near the view, at the column's width on this screen's pixels.
   useEffect(() => {
@@ -141,7 +145,8 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
     return (
       <div className="look-nopdf">
         <Icon name="file" size={28} />
-        <p>This PDF could not be shown.</p>
+        <p role="status">This PDF could not be shown.</p>
+        <button type="button" className="button medium" onClick={retry}>Retry</button>
         <a className="button medium" href={url} download={download}>
           Download {download}
         </a>

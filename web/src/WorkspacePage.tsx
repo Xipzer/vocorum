@@ -19,7 +19,7 @@ import { Icon } from './icons.tsx'
 import { typeIntoBox } from './message-box.ts'
 import { appCan, appReady, native } from './native.ts'
 import { isPhone } from './viewport.ts'
-import { useText } from './Workspace.tsx'
+import { TextWait, useText } from './Workspace.tsx'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 import { answerTargetReady, pageLink, pageSrc, type ItemVersion, type WorkspaceItem } from './workspace-items.ts'
 
@@ -151,7 +151,8 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
     // Its opener was the page that went: keep the keyboard in the Workspace.
     if (document.activeElement === document.body) frame.current?.closest<HTMLElement>('.workspace-pop')?.focus({ preventScroll: true })
   }, [gone])
-  const text = useText(source ? version.url : null)
+  const reading = useText(source ? version.url : null)
+  const { text } = reading
   const frame = useRef<HTMLIFrameElement>(null)
   // Bind both kinds of answer to the displayed file. The list can have holes.
   const view = { display, onCompose, onV, thread, item: item.id, hub: item, title: item.title, v: version.v, attachment, newest: item.v, last: item.versions.length - 1, identity }
@@ -373,7 +374,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       {source ? (
         <div className="look-body">
           {text === null ? (
-            <div className="ws-meta ws-pad">…</div>
+            <TextWait {...reading} />
           ) : (
             <pre className="look-code">
               <code>{highlight('html', text)}</code>

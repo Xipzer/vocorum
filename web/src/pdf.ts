@@ -11,6 +11,10 @@ const load = () =>
   (lib ??= import('pdfjs-dist/legacy/build/pdf.mjs').then((m) => {
     m.GlobalWorkerOptions.workerSrc = workerUrl
     return m
+  }).catch((e) => {
+    // Not kept: the next try asks for it again.
+    lib = null
+    throw e
   }))
 
 /** A page's size in CSS pixels at scale 1 (a point is a pixel). */

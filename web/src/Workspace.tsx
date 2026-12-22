@@ -1,13 +1,16 @@
 // A thread's Workspace, as the popover (WorkspacePopover.tsx) and the Workspace page draw it: its
 // outputs and their versions, one output at full size, and whether something there waits on him.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { speaksTo } from '../../src/own-words.ts'
 import type { Attachment, Component, Message } from './api.ts'
 import { highlight } from './highlight.tsx'
+import { onBack } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Lightbox, unavailableFile } from './Media.tsx'
+import { originalProblem } from './media-export.tsx'
+import { LoadingMark } from './components.tsx'
 import { shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
 import { listen } from './perf.ts'
@@ -96,23 +99,50 @@ export function useOutputs(channelId: string, boardMessage: string | null = null
   return { list, outputs, loading: Boolean(entry?.hasMore && pages > 0), more: Boolean(entry?.hasMore), loadEarlier: () => setPages(MAX_PAGES) }
 }
 
-export function useText(url: string | null) {
+/** A file's text. `problem`: why there is none to show, until `retry`, or until the hub or he is back. */
+export type FileText = { text: string | null; problem: string | null; retry: () => void }
+export function useText(url: string | null): FileText {
   // A renewed signature does not replace the document. Removing the text
   // even for one frame collapses its scroller and loses the reading place.
   const file = url?.split('?')[0]
   const [read, setRead] = useState<{ file: string; text: string } | null>(null)
+  const [failed, setFailed] = useState<{ file: string; problem: string } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => (setFailed(null), setAttempt((n) => n + 1)), [])
   useEffect(() => {
     if (!url || !file) return setRead(null)
     let live = true
     void fetch(url, { credentials: 'same-origin' })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-      .then((t) => live && setRead({ file, text: t.length > 400_000 ? `${t.slice(0, 400_000)}\n…` : t }))
-      .catch(() => live && setRead({ file, text: '' }))
+      .then(async (r) => {
+        const problem = originalProblem(r, undefined, true)
+        const t = problem ? '' : await r.text()
+        if (!live) return
+        if (problem) return setFailed({ file, problem })
+        setFailed(null)
+        setRead({ file, text: t.length > 400_000 ? `${t.slice(0, 400_000)}\n…` : t })
+      })
+      .catch(() => live && setFailed({ file, problem: 'Could not load this file.' }))
     return () => {
       live = false
     }
-  }, [url, file])
-  return read && read.file === file ? read.text : null
+  }, [url, file, attempt])
+  // What was read stays: a later read that fails does not take the document away.
+  const text = read && read.file === file ? read.text : null
+  const problem = text === null && failed && failed.file === file ? failed.problem : null
+  useEffect(() => (problem ? onBack(retry) : undefined), [problem, retry])
+  return { text, problem, retry }
+}
+
+/** In place of a text that is not there: that it is on its way, or why it is not and the way to ask again. */
+export function TextWait({ problem, retry }: FileText) {
+  if (!problem) return <div className="loading-inline"><LoadingMark size={40} label="Opening the document" /></div>
+  return (
+    <div className="look-nopdf">
+      <Icon name="file" size={28} />
+      <p role="status">{problem}</p>
+      <button type="button" className="button medium" onClick={retry}>Retry</button>
+    </div>
+  )
 }
 
 function parseCsv(text: string, sep: string) {
@@ -256,7 +286,8 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
   // A picture that goes ends the view. Its return is not a request to show it again.
   useLayoutEffect(() => { if (viewer && !pictures) setViewer(null) }, [viewer, pictures])
   const textKinds: Kind[] = ['markdown', 'table', 'code']
-  const text = useText(textKinds.includes(output.kind) ? url : null)
+  const reading = useText(textKinds.includes(output.kind) ? url : null)
+  const { text } = reading
   const ext = attachment.filename.split('.').pop()?.toLowerCase() ?? ''
   const rows = useMemo(() => text == null ? null : output.kind === 'table' ? parseCsv(text, ext === 'tsv' ? '\t' : ',') : ext === 'json' ? jsonRows(text) : null, [text, ext, output.kind])
   const prev = v > 0 && kindOf(output.versions[v - 1]!.attachment) === 'image' && !covered?.(output.versions[v - 1]!.attachment) ? output.versions[v - 1]! : null
@@ -340,7 +371,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
             <span>{output.name}</span>
           </WorkspaceLink>
         )}
-        {text === null && textKinds.includes(output.kind) && <div className="ws-meta ws-pad">…</div>}
+        {text === null && textKinds.includes(output.kind) && <TextWait {...reading} />}
         {text !== null && output.kind === 'markdown' && source && (
           <pre className="look-code">
             <code>{highlight('md', text)}</code>

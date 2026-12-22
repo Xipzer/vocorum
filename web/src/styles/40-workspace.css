@@ -543,7 +543,7 @@ html:not([data-desktop]) {
 .workspace-pop[data-dragging] .wsp-frame {
   pointer-events: none;
 }
-/* A PDF that cannot be shown: said in the middle of its place, with its download under the words. */
+/* A PDF or a text that cannot be shown: said in the middle of its place, with what he can do under the words. */
 .look-nopdf {
   height: 100%;
   min-height: 240px;
