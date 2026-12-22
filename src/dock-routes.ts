@@ -125,6 +125,7 @@ function aboutOf(body: Record<string, unknown>): { act: string; hub?: string; do
   if (body['for'] === 'accept') return { act: 'accept', hub: readLink(body['link'])!.address }
   if (body['for'] === 'act') return { act: actionOf(body['action']), docks: docksOf(body['docks']), devices: devicesOf(body['devices']) }
   if (body['for'] === 'confirm') return { act: actionOf(body['action']), docks: docksOf([body['dock']]), devices: devicesOf(body['devices']) }
+  if (body['for'] === 'open') return { act: 'open', docks: docksOf([body['dock']]) }
   // Who may confirm for others is given on a device that may, never asked for.
   if (body['for'] === 'confirmer') throw new HttpError(400, 'Give this on a device that may confirm for others')
   return { act: String(body['for']) }

@@ -238,6 +238,8 @@ test('adding and repairing: the page names each device as the hub knows it, and 
   for (const [d, id] of [[linux, l], [fresh, f], [away, w]] as const) expect((await post(d, '/client/docks/me', { id })).status).toBe(200)
   // It cannot take another one's id, and does not add itself under an id of its choice.
   expect((await post(linux, '/client/docks/me', { id: f })).status).toBe(409)
+  expect((await post(linux, '/client/docks/ask', { for: 'act', docks: [own], action: 'add', devices: [f] })).status).toBe(409)
+  expect((await post(linux, '/client/docks/me', { id: l })).status).toBe(200)
   expect((await post(linux, '/client/docks/ask', { for: 'act', docks: [own], action: 'add', devices: [l] })).status).toBe(409)
   await markConfirmer(t.hub.dock!, freshId, null)
   const add = await asked(linux, { for: 'act', docks: [own], action: 'add', devices: [f] })
@@ -255,6 +257,58 @@ test('adding and repairing: the page names each device as the hub knows it, and 
   await asked(linux, { for: 'act', docks: [own], action: 'repair', devices: [l, crateId()] })
   const page = (await phone.json('/client/docks/asks')).asks[0].page
   expect(page).toMatchObject({ act: 'repair', unknown: 1, devices: [{ name: 'linux', in_dock: true }], left_out: [{ id: awayId, name: 'away' }] })
+})
+
+test('an id two devices claim names neither: the page never shows one device for another', async () => {
+  const linux = await app('linux')
+  const { device: planted, id: plantedId } = await paired('planted')
+  const own = `self-${random()}`
+  await t.hub.dock!.createOwn(own, linux.id, async () => true)
+  await t.hub.dock!.addDevice(own, phoneId)
+  const [l, p] = [crateId(), crateId()]
+  expect((await post(linux, '/client/docks/me', { id: l })).status).toBe(200)
+  // It says the phone's id before the phone does.
+  expect((await post(planted, '/client/docks/me', { id: p })).status).toBe(200)
+  expect((await post(phone, '/client/docks/me', { id: p })).status).toBe(409)
+  const remove = async () => {
+    await asked(linux, { for: 'act', docks: [own], action: 'remove', devices: [p] })
+    return (await phone.json('/client/docks/asks')).asks[0].page
+  }
+  expect(await remove()).toMatchObject({ act: 'remove', devices: [], unknown: 1 })
+  expect((await post(linux, '/client/docks/ask', { for: 'act', docks: [own], action: 'add', devices: [p] })).status).toBe(409)
+  // Saying it again does not settle it; signing the other one out does.
+  expect((await post(planted, '/client/docks/me', { id: p })).status).toBe(409)
+  expect((await phone.fetch(`/client/devices/${plantedId}`, { method: 'DELETE' })).status).toBe(200)
+  expect(await remove()).toMatchObject({ devices: [{ id: phoneId, name: 'phone', in_dock: true }], unknown: 0 })
+})
+
+test('opening a restored group names the devices that have not told, and only a device in it asks', async () => {
+  const linux = await app('linux'), other = await app('other')
+  const { id: awayId } = await paired('away')
+  const own = `self-${random()}`
+  await t.hub.dock!.createOwn(own, linux.id, async () => true)
+  await t.hub.dock!.addDevice(own, awayId)
+  await t.hub.dock!.db.execute("UPDATE docks SET state = 'restored'")
+  await t.hub.dock!.db.execute({ sql: 'UPDATE dock_devices SET reported = (device = ?)', args: [linux.id] })
+  expect((await post(other, '/client/docks/ask', { for: 'open', dock: own })).status).toBe(404)
+  await asked(linux, { for: 'open', dock: own })
+  expect((await phone.json('/client/docks/asks')).asks[0].page).toMatchObject({ act: 'open', docks: 1, devices: [{ id: awayId, name: 'away', in_dock: true }] })
+})
+
+test('a device in one of two docks is not shown as in them', async () => {
+  const linux = await app('linux')
+  const { device: tablet, id: tabletId } = await paired('tablet')
+  const [one, two] = [`self-${random()}`, `d-${random()}`]
+  await t.hub.dock!.createOwn(one, linux.id, async () => true)
+  await t.hub.dock!.addDevice(one, tabletId)
+  const columns = (await t.hub.dock!.db.execute('PRAGMA table_info(docks)')).rows.map((r) => String(r['name'])).filter((c) => c !== 'id')
+  await t.hub.dock!.db.execute({ sql: `INSERT INTO docks (id, ${columns.join(', ')}) SELECT ?, ${columns.join(', ')} FROM docks WHERE id = ?`, args: [two, one] })
+  await t.hub.dock!.addDevice(two, linux.id)
+  const [l, w] = [crateId(), crateId()]
+  await post(linux, '/client/docks/me', { id: l })
+  await post(tablet, '/client/docks/me', { id: w })
+  await asked(linux, { for: 'act', docks: [one, two], action: 'repair', devices: [l, w] })
+  expect((await phone.json('/client/docks/asks')).asks[0].page.devices).toMatchObject([{ name: 'linux', in_dock: true }, { name: 'tablet', in_dock: false }].sort((a, b) => ((a.name === 'linux' ? l : w) < (b.name === 'linux' ? l : w) ? -1 : 1)))
 })
 
 test('the command on the hub\'s computer marks a device by its id, and only one that can confirm', async () => {

@@ -139,7 +139,7 @@ const SCHEMA = [
   // which device a device id of the crate is. In no backup the hub makes, and gone when the device is signed out.
   'CREATE TABLE IF NOT EXISTS dock_keys (device TEXT PRIMARY KEY, key BLOB NOT NULL, created INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS dock_confirmers (device TEXT PRIMARY KEY, by_device TEXT, at INTEGER NOT NULL)',
-  'CREATE TABLE IF NOT EXISTS dock_ids (device TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE)',
+  'CREATE TABLE IF NOT EXISTS dock_ids (device TEXT PRIMARY KEY, id TEXT NOT NULL)',
   // The blob last, so counting and the waiting index never read it.
   `CREATE TABLE IF NOT EXISTS dock_mail (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, dock TEXT NOT NULL, device TEXT NOT NULL, kind TEXT NOT NULL,

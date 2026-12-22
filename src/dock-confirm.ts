@@ -41,16 +41,17 @@ export async function markConfirmer(dock: DockStore, device: string, by: string 
 // --- which of my devices a device id of the crate is
 
 // A device says which id its store has. It is only its own word, so it names itself and nothing else; what it says is
-// shown with when it signed in, and no two devices have the same one.
+// shown with when it signed in. An id that two devices say names neither, until one of them is signed out or says
+// another: the hub cannot tell whose it is, and must not show one for the other.
 export async function tellCrateId(dock: DockStore, device: string, id: unknown) {
   if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(id)) throw new DockError(400, 'id is required')
-  const other = (await dock.db.execute({ sql: 'SELECT 1 FROM dock_ids WHERE id = ? AND device != ?', args: [id, device] })).rows[0]
-  if (other) throw new DockError(409, 'Another device has this id')
   await dock.db.execute({ sql: 'INSERT INTO dock_ids (device, id) VALUES (?, ?) ON CONFLICT (device) DO UPDATE SET id = excluded.id', args: [device, id] })
+  const other = (await dock.db.execute({ sql: 'SELECT 1 FROM dock_ids WHERE id = ? AND device != ?', args: [id, device] })).rows[0]
+  if (other) throw new DockError(409, 'Another device says this id too')
 }
 
 async function crateIds(dock: DockStore) {
-  return new Map((await dock.db.execute('SELECT device, id FROM dock_ids')).rows.map((r) => [String(r['id']), String(r['device'])]))
+  return new Map((await dock.db.execute('SELECT min(device) AS device, id FROM dock_ids GROUP BY id HAVING count(*) = 1')).rows.map((r) => [String(r['id']), String(r['device'])]))
 }
 
 // --- a confirm from another device
@@ -69,6 +70,7 @@ export type Page = {
   // The other hub's address, for a link that is accepted.
   hub?: string
   docks?: number
+  // in_dock: in every one of these docks. To open a restored group: the devices that have not told their changes.
   devices?: Array<DeviceFacts & { in_dock: boolean }>
   // Devices named or left out that this hub does not know: the friend's, or one that is signed out.
   unknown?: number
@@ -90,18 +92,20 @@ function open(dock: DockStore) {
 export async function pageOf(dock: DockStore, people: People, asker: string, act: string, about: { hub?: string; docks?: string[]; devices?: string[] }): Promise<{ page: Page; adds: Set<string> }> {
   const page: Page = { act, ...(about.hub && { hub: about.hub }) }
   const adds = new Set<string>()
-  if (!about.docks || !about.devices) return { page, adds }
+  if (!about.docks) return { page, adds }
   const ids = await crateIds(dock)
-  const inside = new Set<string>()
-  for (const d of about.docks) for (const device of await dock.devicesOf(d)) inside.add(device)
-  const known = about.devices.map((id) => ids.get(id)).filter((d) => d !== undefined)
+  const members: Array<Set<string>> = []
+  for (const d of about.docks) members.push(new Set(await dock.devicesOf(d)))
+  const inside = new Set(members.flatMap((m) => [...m]))
+  const named = about.devices?.map((id) => ids.get(id)) ?? (await dock.untold(about.docks[0]!))
+  const known = named.filter((d) => d !== undefined)
   page.docks = about.docks.length
   page.devices = []
   for (const device of known) {
     const facts = await people.facts(device)
-    if (facts) page.devices.push({ ...facts, in_dock: inside.has(device) })
+    if (facts) page.devices.push({ ...facts, in_dock: members.every((m) => m.has(device)) })
   }
-  page.unknown = about.devices.length - page.devices.length
+  page.unknown = named.length - page.devices.length
   if (act === 'add') {
     // A new device has told its id at the hub before it is added; one that has not cannot be shown, so it is not asked.
     if (page.unknown > 0) throw new DockError(409, 'The new device has not said who it is yet')
