@@ -1789,7 +1789,8 @@ class Store {
   // History cursors are exclusive. Read forward from the requested id, then
   // back from its real successor. This works across sparse snowflakes without
   // guessing a neighbouring id, and never walks the intervening history.
-  async loadJumpWindow(channelId: string, id: string, current: () => boolean, deleted: ReadonlySet<string>, landing: () => void) {
+  // `after`: what follows the id is wanted, which need not be a message still there (where he read to).
+  async loadJumpWindow(channelId: string, id: string, current: () => boolean, deleted: ReadonlySet<string>, landing: () => void, after = false) {
     const viewer = this.viewerGuard(), access = this.data.accessVersion
     const valid = () => viewer() && current() && this.data.accessVersion === access && !this.data.pendingAccess
     if (!valid()) return
@@ -1797,7 +1798,7 @@ class Store {
     let newer, older
     try {
       newer = await api.messagesAfter(channelId, id)
-      if (!valid() || deleted.has(`${channelId}:${id}`)) return
+      if (!valid() || (!after && deleted.has(`${channelId}:${id}`))) return
       const successor = newer.messages.find(m => m.channel_id === channelId)
       older = await api.messages(channelId, successor?.id)
       if (!valid() || !history.valid()) return
@@ -1805,14 +1806,14 @@ class Store {
       history.finish()
     }
     const page = this.data.messages[channelId]
-    if (!page || page.list.some(m => m.id === id)) return
-    const gap = page.gaps?.find(g => snowflakeGt(id, g.after) && snowflakeGt(g.before, id))
+    if (!page || (!after && page.list.some(m => m.id === id))) return
+    const gap = page.gaps?.find(g => !snowflakeGt(g.after, id) && snowflakeGt(g.before, id))
     const before = gap?.before ?? page.list[0]?.id
     if (!before || !snowflakeGt(before, id)) return
     const rows = [...older.messages, ...newer.messages].filter(m => m.channel_id === channelId &&
       !deleted.has(`${channelId}:${m.id}`) && history.changed.get(`${channelId}:${m.id}`) !== null &&
       snowflakeGt(before, m.id) && (!gap || snowflakeGt(m.id, gap.after)))
-    if (!rows.some(m => m.id === id)) return
+    if (!rows.length || (!after && !rows.some(m => m.id === id))) return
     // Keep both sides of the existing view and mark only the remaining holes.
     const gaps = (page.gaps ?? []).filter(g => g !== gap)
     if (gap && older.hasMore && !older.messages.some(m => m.id === gap.after)) gaps.push({ after: gap.after, before: rows[0]!.id })

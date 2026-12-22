@@ -8,7 +8,7 @@ import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-let id = '', far = '', tall = '', near = '', toFar = '', toNear = '', last = ''
+let id = '', far = '', tall = '', near = '', toFar = '', toNear = '', last = '', away = '', firstAway = ''
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold()
@@ -27,6 +27,14 @@ beforeAll(async () => {
   toFar = (await th.send({ content: 'This answers a message far back', reply: { messageReference: far } })).id
   toNear = (await th.send({ content: 'This answers one a screen up', reply: { messageReference: near } })).id
   last = (await th.send('The newest message')).id
+  // A chat he has been away from: nine hundred new.
+  const other = await f.demo.kimaki.threads.create({ name: 'While he was away' })
+  away = other.id
+  const newest = await other.send('Written by the agent')
+  const missed = Array.from({ length: 950 }, (_, i) => ({ id: ((BigInt(start + i * 1000) - 1420070400000n) << 22n).toString(), channelId: away, authorId: newest.author.id, timestamp: new Date(start + i * 1000), content: `Report ${i}\nThe second line of ${i}.` }))
+  for (let i = 0; i < missed.length; i += 200) await f.hub.twin.prisma.message.createMany({ data: missed.slice(i, i + 200) })
+  firstAway = missed[50]!.id
+  await f.hub.store.setRead(f.owner, [[away, missed[49]!.id]])
 }, 240_000)
 afterAll(async () => { await f?.stop() })
 
@@ -117,6 +125,31 @@ for (const [mode, touch, open] of modes) {
       expect(Math.abs(touch ? at.top : at.middle)).toBeLessThanOrEqual(2)
       await p.waitForTimeout(1200)
       expect(Math.abs((await atRest(p, far)).top - at.top), 'it stays there').toBeLessThanOrEqual(1)
+    } finally { await p.context().close() }
+  }, 120_000)
+
+  test.skipIf(!behaviour)(`${mode}: the New messages bar brings the first of nine hundred new ones at once`, async () => {
+    const p = await open()
+    try {
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
+      await f.go(p, `#/c/${away}`)
+      const bar = p.locator('.app > .chat .new-bar-jump')
+      await bar.waitFor()
+      await p.waitForTimeout(800)
+      let asked = 0
+      p.on('request', (r) => { if (r.url().includes(`/client/channels/${away}/messages?`)) asked++ })
+      const from = Date.now()
+      await bar[touch ? 'tap' : 'click']()
+      await p.locator(`#m-${firstAway}.highlight`).waitFor({ timeout: 60_000 })
+      const took = Date.now() - from
+      await p.waitForTimeout(1200)
+      const at = await atRest(p, firstAway), line = await p.locator('.new-divider').evaluate((el) => el.getBoundingClientRect().top - el.closest('.chat-history')!.getBoundingClientRect().top)
+      console.log('MESSAGE', JSON.stringify({ engine, mode, kind: 'unread', asked, took, at, line }))
+      expect.soft(asked).toBeLessThanOrEqual(4)
+      // It and its line are clear of the bar.
+      expect(line).toBeGreaterThanOrEqual(touch ? 45 : 34)
+      expect(at.top).toBeGreaterThan(line)
+      expect(at.top + at.height).toBeLessThan(at.view)
     } finally { await p.context().close() }
   }, 120_000)
 

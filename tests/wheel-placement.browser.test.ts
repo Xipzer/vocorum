@@ -78,8 +78,11 @@ test.skipIf(!behaviour)('a wheel interrupts an unread lookup and keeps the same 
     const start = await y()
     await p.mouse.wheel(0, -40)
     await expect.poll(y).toBe(start + 40)
+    // The wheel called the jump off: what it asked for comes, and changes nothing for him.
+    const came = p.waitForResponse(r => new URL(r.url()).searchParams.has('before'))
     gate.resolve()
-    await pane.locator(`#m-${ids[20]}`).waitFor({ state: 'attached' })
+    await (await came).finished()
+    await p.waitForTimeout(300)
     await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
     expect(await y()).toBe(start + 40)
     expect(requests).toBe(1)

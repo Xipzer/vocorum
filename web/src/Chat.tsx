@@ -3002,8 +3002,25 @@ export function Chat({
     opened: pickerOpened,
   }), [opensReply, pickerOpened])
 
-  // A message is opened with the stretch around it, however far back. Unread boundaries still
-  // follow their page and gap rules.
+  // The first new message he can read after the one he read to, with nothing missing between them: the
+  // stretch after that one is read in when it is not here yet, never the pages between it and the newest.
+  const firstUnread = async (after: string, current: () => boolean) => {
+    for (let from = after, tries = 0; tries < 5; tries++) {
+      const page = store.data.messages[channel.id]
+      if (!page || !current()) return
+      const first = page.list.find(m => m.channel_id === channel.id && !m.private_reply && !m.board_carrier &&
+        (heldAt || m.author.id !== state.me.id) && snowflakeGt(m.id, after))
+      const hole = page.hasMore && snowflakeGt(page.list[0]?.id, after) ? after
+        : page.gaps?.find(g => snowflakeGt(g.before, after) && !(first && snowflakeGt(g.before, first.id)))?.after
+      if (hole === undefined) return first?.id
+      from = snowflakeGt(hole, from) ? hole : from
+      follow.release()
+      await store.loadJumpWindow(channel.id, from, current, knownDeletions(), history.landing, true)
+    }
+    throw new Error('not reached')
+  }
+
+  // A message is opened with the stretch around it, however far back.
   // One jump at a time: it ends when another starts or the chat closes.
   const jump = async (id: string, unreadAfter?: string, fromReply?: string, top = false) => {
     stopGlide()
@@ -3023,13 +3040,21 @@ export function Chat({
       waitingJump.current = () => { if (current()) void jump(id, unreadAfter, fromReply, top) }
       return
     }
-    const explicit = !unreadAfter
-    let located = false, revealing = 0, pages = 0, waits = 0
-    while (current() && pages < 40 && waits < 10) {
-      if (!unreadAfter && scroller.current?.querySelector(`#m-${id}`)) break
+    // The oldest visible NEW can be the start of a later page.
+    if (unreadAfter) try {
+      const first = await firstUnread(unreadAfter, current)
+      if (!first || !current()) return
+      id = first
+    } catch {
+      if (current()) failHere('Could not reach the first new message. Try again.')
+      return
+    }
+    let located = false, revealing = 0, waits = 0
+    while (current() && waits < 10) {
+      if (scroller.current?.querySelector(`#m-${id}`)) break
       const loaded = store.data.messages[channel.id]
       // Another page being fetched does not prevent revealing a loaded job.
-      if (!unreadAfter && loaded?.list.some(m => m.id === id && m.channel_id === channel.id)) {
+      if (loaded?.list.some(m => m.id === id && m.channel_id === channel.id)) {
         if (!revealing) setReveal({ id })
         if (++revealing > 3) break
         await new Promise(r => requestAnimationFrame(r))
@@ -3040,31 +3065,14 @@ export function Chat({
         waits++
         continue
       }
-      // The oldest visible NEW can be the start of a later page. Reach the
-      // saved read boundary before choosing a destination, including holes.
-      const gap = unreadAfter
-        ? loaded.gaps?.find(g => snowflakeGt(g.before, unreadAfter) && !snowflakeGt(g.before, id))
-        : loaded.gaps?.find(g => snowflakeGt(id, g.after) && snowflakeGt(g.before, id))
-      if (unreadAfter && !gap && (!loaded.hasMore || !snowflakeGt(loaded.list[0]?.id, unreadAfter))) {
-        const first = loaded.list.find(m => m.channel_id === channel.id && !m.private_reply && !m.board_carrier &&
-          (heldAt || m.author.id !== state.me.id) && snowflakeGt(m.id, unreadAfter))
-        if (!first) return
-        id = first.id
-        unreadAfter = undefined
-        await new Promise(r => requestAnimationFrame(r))
-        continue
-      }
+      const gap = loaded.gaps?.some(g => snowflakeGt(id, g.after) && snowflakeGt(g.before, id))
       if (!gap && !loaded.hasMore) break
-      if (explicit && (located || knownDeletions().has(`${channel.id}:${id}`))) break
-      if (explicit && store.data.pendingAccess) return
+      if (located || knownDeletions().has(`${channel.id}:${id}`)) break
+      if (store.data.pendingAccess) return
       follow.release()
-      pages++
+      located = true
       try {
-        if (explicit) {
-          located = true
-          await store.loadJumpWindow(channel.id, id, current, knownDeletions(), history.landing)
-        } else if (gap) await store.fillGap(channel.id, gap.after)
-        else await store.loadMessages(channel.id, { older: true })
+        await store.loadJumpWindow(channel.id, id, current, knownDeletions(), history.landing)
       } catch (error) {
         if (current()) {
           const deniedReply = error instanceof ApiError && error.status === 403 && page.list.some(m => replyTarget(m) === id)
@@ -3074,14 +3082,13 @@ export function Chat({
       }
     }
     if (!current()) return
-    if (unreadAfter) return failHere('Could not reach the first new message. Try again.')
     const el = scroller.current?.querySelector<HTMLElement>(`#m-${id}`)
     if (!el) {
       // The chat's first message has no row in this view (a board's carrier, a private reply to
       // someone else): its start is loaded, and the top of it is the first one that is drawn.
       if (top && revealing) return onTop()
       if (revealing) return failHere('That message is hidden in this view.')
-      if (pages >= 40 || waits >= 10) return failHere('Could not reach that message. Try again.')
+      if (waits >= 10) return failHere('Could not reach that message. Try again.')
       return failHere('That message is no longer here')
     }
     const pane = scroller.current
