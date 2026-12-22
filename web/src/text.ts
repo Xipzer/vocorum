@@ -11,7 +11,7 @@ import { isVoiceNote, noteAttachment } from './recording.ts'
 import { isSpoiler } from './spoiler-file.ts'
 import { media } from './breakpoints.ts'
 
-export { clock, clockSeconds, dateTime, dayTime, fullStamp, hourCycle, hourOptions, saveTimeFormat, savedTimeFormat, shortDate, useTimeFormat, wallClock, weekdayTime, type TimeFormat } from './time-format.ts'
+export { clock, clockSeconds, dateTime, dayTime, fullStamp, hourCycle, hourOptions, saveTimeFormat, savedTimeFormat, shortDate, untilTime, useTimeFormat, wallClock, weekdayTime, type TimeFormat } from './time-format.ts'
 
 // Both previews and chat accept the same timestamp range. Outside it the
 // original tag is text, never an invalid Date passed to Intl or toISOString.

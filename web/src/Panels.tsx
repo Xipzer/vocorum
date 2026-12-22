@@ -43,7 +43,7 @@ import { can, canInvite, P } from './perms.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
-import { clock, dateTime, plain, sessionLine, summary } from './text.ts'
+import { clock, dateTime, plain, sessionLine, summary, untilTime } from './text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { approveInApp, native } from './native.ts'
 import { approvalError } from './login.ts'
@@ -2392,7 +2392,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
                         <i className={`st ${session?.state ?? 'idle'}`} />
                         <b>{name}</b>
                       </span>
-                      <span className="link-where">{[project && `#${project}`, session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? `${queuedOf(session)} queued` : null, (sleepOf(session)?.until ?? 0) > Date.now() ? `asleep until ${clock(new Date(sleepOf(session)!.until).toISOString())}` : null].filter(Boolean).join(' · ')}</span>
+                      <span className="link-where">{[project && `#${project}`, session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? `${queuedOf(session)} queued` : null, (sleepOf(session)?.until ?? 0) > Date.now() ? `asleep until ${untilTime(sleepOf(session)!.until)}` : null].filter(Boolean).join(' · ')}</span>
                       {status.text && (
                         <span className="link-status">
                           {names(status.text)}

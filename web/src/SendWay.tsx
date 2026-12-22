@@ -24,7 +24,7 @@ import { sessionActions } from './Sheet.tsx'
 import { explain } from './Tooltip.tsx'
 import { onLayer, useLayer } from './layers.ts'
 import { authorName, machineOf, store, useAgentName, useStore } from './store.ts'
-import { clock, plain } from './text.ts'
+import { clock, plain, untilTime } from './text.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useAgentBusy } from './working.ts'
 import { isWorking } from './activity.ts'
@@ -278,7 +278,7 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump, onEdi
   // shown at all (a phone, a narrow chat), the whole of it is one hover, one focus or one tap away
   // (Tooltips; a tap asks for it where there is no hover).
   const whole = strip.sleep?.reason
-    ? { title: `Asleep until ${clock(new Date(strip.sleep.until).toISOString())} · ${strip.sleep.reason}`, 'data-tip-wide': '', tabIndex: 0, onClick: (e: React.MouseEvent<HTMLElement>) => { if (window.matchMedia('(hover: none)').matches) explain(e.currentTarget) } }
+    ? { title: `Asleep until ${untilTime(strip.sleep.until)} · ${strip.sleep.reason}`, 'data-tip-wide': '', tabIndex: 0, onClick: (e: React.MouseEvent<HTMLElement>) => { if (window.matchMedia('(hover: none)').matches) explain(e.currentTarget) } }
     : {}
   return (
     <>
@@ -287,7 +287,7 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump, onEdi
         {!left && strip.sleep && (
           <>
             <Icon name="moon" size={14} className="strip-moon" />
-            <span className="strip-status num" {...whole}><strong>Asleep</strong> until {clock(new Date(strip.sleep.until).toISOString())}</span>
+            <span className="strip-status num" {...whole}><strong>Asleep</strong> until {untilTime(strip.sleep.until)}</span>
             {strip.sleep.reason && <span className="strip-step" {...whole}>· {strip.sleep.reason}</span>}
           </>
         )}

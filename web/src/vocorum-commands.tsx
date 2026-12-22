@@ -23,7 +23,7 @@ import { authorName, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useL
 import { toReminder, type NotifyLevel } from './api.ts'
 import { useWorkspaceItems, type WorkspaceItem } from './workspace-items.ts'
 import { openItemInWorkspace, openSiteInWorkspace } from './board-route.ts'
-import { clock, summary } from './text.ts'
+import { clock, summary, untilTime } from './text.ts'
 
 /** `args`: what was typed after the command's name ("/add-device iPad" gives "iPad"), or ''. */
 type Ctx = { channelId: string; close: () => void; args: string }
@@ -267,7 +267,7 @@ function InviteCard({ channelId, close }: Ctx) {
 export const inviteCommand = define({ name: 'invite', description: 'Invite a person through Members', icon: 'invite', offered: id => !!inviteGuild(id), Card: InviteCard })
 
 const MUTES: Array<{ id: string; label: string; ms: number }> = [...Object.entries(MUTE_FOR).map(([d, ms]) => ({ id: d, label: `For ${d}`, ms })), { id: 'forever', label: 'Until I turn it back on', ms: FOREVER }]
-const untilText = (t: number) => (forever(t) ? 'until you turn it back on' : `until ${clock(new Date(t).toISOString())}`)
+const untilText = (t: number) => (forever(t) ? 'until you turn it back on' : `until ${untilTime(t)}`)
 function MuteCard({ channelId, close }: Ctx) {
   const state = useStore((d) => d.state)
   const chat = chatOf(channelId)

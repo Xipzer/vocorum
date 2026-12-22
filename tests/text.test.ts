@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { plain, summary, topicText } from '../web/src/text.ts'
+import { plain, summary, topicText, untilTime } from '../web/src/text.ts'
 import { isSpoiler, shownFileName } from '../web/src/spoiler-file.ts'
 import { PREVIEW_MAX, previewText } from '../src/preview-text.ts'
 
@@ -318,4 +318,14 @@ test('a file is a spoiler by its SPOILER_ name, its flag or the hub\'s mark, and
   expect(isSpoiler(file({ filename: 'not-a-SPOILER_.pdf' }))).toBe(false)
   expect(shownFileName(file())).toBe('gate-code.pdf')
   for (const marked of [{ filename: 'SPOILER_gate-code.pdf' }, { flags: 1 << 3 }, { spoiler: true }]) expect(shownFileName(file(marked))).toBe('Spoiler')
+})
+
+test('a time ahead says its day only where the hour alone would read as another day', () => {
+  const now = new Date(2026, 11, 22, 14, 0).getTime(), HOUR = 3_600_000
+  const says = (hours: number) => untilTime(now + hours * HOUR, now)
+  expect(says(1)).toMatch(/^\D?0?3[:.]00|^15[:.]00/)
+  expect(says(19)).toMatch(/^0?9[:.]00/)
+  // A mute of 24 hours, made at 14:00, is not "until 14:00".
+  for (const far of [24, 67]) expect(says(far)).toMatch(/^\p{L}+/u)
+  expect(says(24 * 10)).toMatch(/\b1\b/)
 })

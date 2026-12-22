@@ -6,7 +6,7 @@ import { sessionActions, type SheetAction, type SheetAt, type SheetSpec } from '
 import { byId, store, THREAD_TYPES } from './store.ts'
 import { native, nativeAlertsOn, setNativeAlerts } from './native.ts'
 import { isDesktop } from './viewport.ts'
-import { clock } from './text.ts'
+import { untilTime } from './text.ts'
 import { W } from './menu-words.ts'
 
 // A permission prompt can outlive its viewer. Don't subscribe, unsubscribe or
@@ -150,7 +150,7 @@ const HOUR = 3_600_000
 export const MUTE_FOR = { '15 minutes': 15 * 60_000, '1 hour': HOUR, '3 hours': 3 * HOUR, '8 hours': 8 * HOUR, '24 hours': 24 * HOUR }
 export const FOREVER = 100 * 365 * 24 * HOUR
 export const forever = (until: number) => until > Date.now() + 365 * 24 * HOUR
-const mutedUntil = (t: number) => `Muted ${forever(t) ? 'until you turn it back on' : `until ${clock(t)}`}`
+const mutedUntil = (t: number) => `Muted ${forever(t) ? 'until you turn it back on' : `until ${untilTime(t)}`}`
 
 // A place people set notifications for, in the word the menus use.
 // A direct message is a conversation, in Discord's words (Mute Conversation); its menus' casing too.

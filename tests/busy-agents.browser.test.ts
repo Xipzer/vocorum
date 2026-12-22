@@ -1028,6 +1028,14 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await page.mouse.move(0, 0)
       await fields.sleep(ids.asleep, { until: NOW + 18 * HOUR + 52 * MIN + 48 * SEC, reason: 'Waiting for the nightly build' })
       await expect.poll(() => strip(page).innerText()).toContain('Asleep until 09:00')
+      // Three days away, "until 09:00" would read as tomorrow's.
+      const far = NOW + 66 * HOUR + 52 * MIN + 48 * SEC
+      await fields.sleep(ids.asleep, { until: far, reason: 'Waiting for the nightly build' })
+      const day = await page.evaluate((t) => new Date(t).toLocaleDateString(undefined, { weekday: 'short' }), far)
+      await expect.poll(() => strip(page).locator('.strip-status').innerText()).toBe(`Asleep until ${day} 09:00`)
+      await still(page, `v2-asleep-far-${view}`)
+      await fields.sleep(ids.asleep, { until: NOW + 18 * HOUR + 52 * MIN + 48 * SEC, reason: 'Waiting for the nightly build' })
+      await expect.poll(() => strip(page).innerText()).toContain('Asleep until 09:00')
       // No run: the box offers Send and Fork, as in any idle thread that takes it.
       if (!phone) expect(await ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', null]])
       expect(await fits(page)).toBe(true)
