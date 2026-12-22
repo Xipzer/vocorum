@@ -28,9 +28,10 @@ export function modelName(model: Pick<ThreadModel, 'id' | 'name'>) {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** The maker's mark: 16px by default, in its own colour on any theme. */
-export function ProviderMark({ model, size = 16 }: { model: Pick<ThreadModel, 'id' | 'provider'>; size?: number }) {
+/** `decorative`: its maker's name stands beside it. */
+export function ProviderMark({ model, size = 16, decorative = false }: { model: Pick<ThreadModel, 'id' | 'provider'>; size?: number; decorative?: boolean }) {
   const maker = makerOf(model)
-  const label = makerName(model)
+  const label = decorative ? '' : makerName(model)
   return (
     <svg className={`provider-mark ${maker}`} width={size} height={size} viewBox="0 0 16 16" role="img" aria-label={label || undefined} aria-hidden={label ? undefined : true}>
       {maker === 'anthropic' && (

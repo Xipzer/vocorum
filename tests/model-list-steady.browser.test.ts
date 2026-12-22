@@ -51,6 +51,12 @@ for (const size of ['desktop', 'phone'] as const) check(`${size}: a long model l
       }
     }
     await inside('providers')
+    // Each mark stands level with its name, in line with the other rows' icons.
+    const marks = await first.locator('[role=menuitem]').evaluateAll((rows) => rows.map((row) => {
+      const a = row.querySelector('svg')!.getBoundingClientRect(), b = row.querySelector('.sheet-item-text')!.getBoundingClientRect()
+      return { off: Math.round(a.top + a.height / 2 - b.top - b.height / 2), left: Math.round(a.left), text: Math.round(b.left) }
+    }))
+    expect(new Set(marks.map((m) => JSON.stringify(m)))).toEqual(new Set([JSON.stringify({ ...marks[0], off: 0 })]))
     if (size === 'desktop') {
       const maker = first.getByRole('menuitem', { name: 'anthropic', exact: true })
       await maker.hover()

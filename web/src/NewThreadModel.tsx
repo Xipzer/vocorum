@@ -112,7 +112,7 @@ async function pickerSpec(channelId: string, choice: NewThreadChoice | null, cha
       }))
       return { title: label, groups: icon ? [rows] : [rows.filter((_, i) => entries[i]!.access !== 'api'), rows.filter((_, i) => entries[i]!.access === 'api')] }
     }
-    return { label, icon, art: icon ? undefined : <span aria-hidden><ProviderMark model={entries[0]!} size={18} /></span>, more: menu, chevron: true, run: () => openSheet(menu()) }
+    return { label, icon, art: icon ? undefined : <ProviderMark model={entries[0]!} size={18} decorative />, more: menu, chevron: true, run: () => openSheet(menu()) }
   }
   const level = levelName(choice?.variant)
   return {
