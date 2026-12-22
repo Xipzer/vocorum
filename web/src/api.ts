@@ -633,7 +633,7 @@ export const api = {
   closeDm: (channelId: string, closed: boolean) => repeated(`/client/closed-dms/${channelId}`, { method: closed ? 'PUT' : 'DELETE' }),
   /** For one that waits for a hub that is away (writes.ts). `gone`: why it is no longer wanted. `seen`: the control as he pressed it. */
   interaction: (body: { channelId: string; messageId?: string } & Record<string, unknown>, { gone, seen }: { gone?: () => string | undefined; seen?: Component } = {}) =>
-    attempted<InteractionResult>('/client/interactions', body, { thing: pressOn(body), wait: PRESS_WAIT_MS, gone, ...(seen && { late: () => ({ seen }) }) }),
+    attempted<InteractionResult>('/client/interactions', body, { thing: pressOn(body), apart: JSON.stringify([body['customId'], seen]), wait: PRESS_WAIT_MS, gone, ...(seen && { late: () => ({ seen }) }) }),
   // `attempt`: the saved form's identity, the same when he runs it again unchanged after a restart.
   command: (channelId: string, name: string, options: unknown[], attempt?: string) => call<InteractionResult>('/client/commands', { method: 'POST', json: { channelId, name, options, ...(attempt && { attempt }) } }),
   autocomplete: (channelId: string, name: string, options: unknown[], focused: string, signal?: AbortSignal) =>

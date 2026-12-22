@@ -36,6 +36,9 @@ type Again = boolean | 'attempt'
 type Asked = {
   /** What it is about: writes on one thing keep their order. */
   thing: string
+  /** Which of several on that thing: they do not wait for each other, nor is one another's attempt. A message's buttons
+   *  can be replaced, under the same id too, while the press on an old one is still out. */
+  apart?: string
   /** What of it is set: one not sent yet gives way to a later one that sets the same. */
   sets?: string
   wait?: number
@@ -76,14 +79,15 @@ export const waits = {
 }
 /** Calls off what waits: about one thing, or all of it. What is on its way to the hub is not called back. */
 export function callOff(thing?: string) {
-  for (const [on, line] of lines) if (thing === undefined || on === thing) for (const press of line) if (!press.sending) press.off.abort()
+  for (const line of lines.values()) for (const press of line) if ((thing === undefined || press.thing === thing) && !press.sending) press.off.abort()
 }
 
 const lines = new Map<string, Array<Press & { done?: Promise<void> }>>()
-function write<T>(again: Again, path: string, init: Init, { thing, sets, wait = WAIT_MS, gone, late }: Asked): Promise<T> {
+function write<T>(again: Again, path: string, init: Init, { thing, apart, sets, wait = WAIT_MS, gone, late }: Asked): Promise<T> {
   const owner = writer(), until = Date.now() + wait
   const press: Press & { done?: Promise<void> } = new Press(thing, sets, owner)
-  const line = lines.get(thing) ?? []
+  const order = apart === undefined ? thing : `${thing}\0${apart}`
+  const line = lines.get(order) ?? []
   // Another account's, still on its way, is nothing this one waits for or takes the place of.
   const own = line.filter((p) => p.owner === owner)
   const before = own.at(-1)?.done
@@ -120,10 +124,10 @@ function write<T>(again: Again, path: string, init: Init, { thing, sets, wait = 
   const sent = run().catch((error) => { throw unsure && isCalledOff(error) && !error.message && writer() === owner ? calledOff(UNSURE) : error }).finally(() => press.waits(false))
   press.done = sent.then(() => {}, () => {}).then(() => {
     line.splice(line.indexOf(press), 1)
-    if (!line.length) lines.delete(thing)
+    if (!line.length) lines.delete(order)
   })
   line.push(press)
-  lines.set(thing, line)
+  lines.set(order, line)
   // The later one's answer is the earlier one's too; its refusal is said once.
   const mine = sent.catch((error) => { if (!press.by) throw error; return press.by.catch(() => { throw calledOff() }) }) as Promise<T>
   for (const earlier of replaced) {
@@ -144,7 +148,7 @@ export const sentOnce = <T>(path: string, init: Init) => write<T>(false, path, i
 const ATTEMPT_MS = 2 * 60_000
 const unanswered = new Map<string, { id: string; until: number }>()
 export async function attempted<T>(path: string, json: object, asked: Partial<Asked> = {}): Promise<T> {
-  const what = JSON.stringify([writer(), path, json])
+  const what = JSON.stringify([writer(), path, json, asked.apart])
   const kept = unanswered.get(what)
   const id = kept && Date.now() < kept.until ? kept.id : crypto.randomUUID()
   unanswered.set(what, { id, until: Infinity })

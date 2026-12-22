@@ -21,7 +21,7 @@ for (const theme of ['vocorum', 'dark']) for (const size of sizes) {
   for (const change of ['live', 'history', 'modal', 'unchanged'] as const) {
     test.skipIf(!behaviour)(`an ordinary answer belongs to its controls across reconnect: ${change} ${theme} ${typeof size === 'string' ? size : 'tablet'}`, async () => {
       const p = await f.page(size, { theme }, { ios: touch, touch, windows: !touch })
-      const calls: Array<{ type: string; channelId: string; messageId: string; customId: string }> = []
+      const calls: Array<{ type: string; channelId: string; messageId: string; customId: string; attempt: string }> = []
       const errors: string[] = []
       p.on('pageerror', e => errors.push(e.message))
       const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>()
@@ -120,7 +120,8 @@ for (const theme of ['vocorum', 'dark']) for (const size of sizes) {
         await row.locator('.clicked-marker').waitFor()
         expect(await row.locator('.clicked-marker').innerText()).toContain(label)
         expect(await row.locator('[aria-busy=true], .interaction-failed').count()).toBe(0)
-        expect(calls).toEqual(['review', next].map(customId => ({ type: 'button', channelId: channel, messageId: id, customId })))
+        expect(calls).toEqual(['review', next].map(customId => ({ type: 'button', channelId: channel, messageId: id, customId, attempt: expect.any(String) })))
+        expect(new Set(calls.map((c) => c.attempt)).size).toBe(2)
         expect(await box.inputValue()).toBe(draft)
         expect(errors).toEqual([])
       } finally { first.resolve(); second.resolve(); await p.context().close() }
