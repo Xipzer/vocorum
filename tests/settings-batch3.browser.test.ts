@@ -61,6 +61,8 @@ test.skipIf(!behaviour)('Reduce motion: on, motion stops whatever the system say
 
 test.skipIf(!behaviour)('Devices: Sign out of all other devices asks, then signs out every other one', async () => {
   const p = await settings('Devices')
+  // A device that was added and never came.
+  await p.locator('.settings-list-row', { hasText: 'Old laptop' }).getByText('Not used yet', { exact: false }).waitFor()
   const button = p.getByRole('button', { name: 'Sign out of all other devices' })
   await button.click()
   await p.getByRole('button', { name: 'Sign out', exact: true }).last().click()

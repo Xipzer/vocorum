@@ -900,7 +900,7 @@ function DevicesPage() {
           <div className="settings-item-text">
             <div className="settings-label">{d.name}</div>
             <div className="settings-item-note">
-              {d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : `Last seen ${ago(d.last_seen_at)}`} · {d.push ? 'Notifications on' : 'Notifications off'}{!d.open && ` · Added ${ago(d.created_at)}`}
+              {d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : d.last_seen_at ? `Last seen ${ago(d.last_seen_at)}` : 'Not used yet'} · {d.push ? 'Notifications on' : 'Notifications off'}{!d.open && ` · Added ${ago(d.created_at)}`}
             </div>
           </div>
           {/* Open access signs in again at once, and finds this row by its name. */}
