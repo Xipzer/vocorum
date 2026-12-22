@@ -298,6 +298,14 @@
 :root[data-theme-gradient] .sidebar .side-main { background-color: var(--colour-list-step); }
 :root[data-theme-gradient]:not([data-wallpaper='on']) .chat { background-color: var(--colour-chat); }
 :root[data-theme-gradient] .chat > .chat-header { background-color: var(--colour-header); }
+/* A phone's chat slides over the list, or over the chat before: it has the window's gradient under its own veil,
+   where with the veil alone what it slides over showed through it. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  :root[data-theme-gradient]:not([data-wallpaper='on']) .app > .chat {
+    background: var(--chat-gradient), var(--chat-dots) 0 0 / 22px 22px, linear-gradient(var(--colour-chat) 0 0), var(--window-gradient), var(--bg-1);
+  }
+  :root[data-theme-gradient]:not([data-wallpaper='on']) .app > .terminal-page { background: linear-gradient(var(--colour-chat) 0 0), var(--window-gradient), var(--bg-1); }
+}
 /* A docked panel (members, inbox, search, a file) lies on the window under the chat's veil, as Discord's member
    list. One that covers something repaints the window's gradient in place under it. */
 :root[data-theme-gradient] .app > .side-panel:not(.sheet-panel) { background: linear-gradient(var(--colour-chat) 0 0), var(--theme-gradient) right bottom / 100vw 100vh no-repeat, var(--bg-1); }

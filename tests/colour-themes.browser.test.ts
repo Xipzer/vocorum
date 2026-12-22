@@ -163,6 +163,33 @@ test.skipIf(!ready)('a tablet gradient keeps the wide search tools over its tran
   } finally { await p.context().close() }
 })
 
+// The chat's ground was the theme's veil alone, over the window: on a phone, where it slides over the list, every
+// row of the list showed through it.
+for (const [name, storage] of [['Crimson Moon', { theme: 'dark', themeGradient: 'crimson-moon' }], ['Mint Apple', { theme: 'light', themeGradient: 'mint-apple' }]] as const)
+  test.skipIf(!ready || Boolean(stage))(`${name}: on a phone the list does not show through the chat that slides over it`, async () => {
+    const p = await f.page('phone', storage)
+    try {
+      await p.emulateMedia({ reducedMotion: 'no-preference' })
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      await p.locator('.chat-history .message').first().waitFor()
+      await p.waitForTimeout(500)
+      // Back to the list, held a third of the way.
+      await p.locator('.chat-header .menu').first().click()
+      const left = await p.evaluate(() => {
+        const chat = document.querySelector('.app > .chat')!
+        for (const a of document.getAnimations()) if (chat.contains((a.effect as KeyframeEffect).target)) { a.pause(); a.currentTime = Number(a.effect!.getComputedTiming().duration) * 0.4 }
+        return chat.getBoundingClientRect().left
+      })
+      expect(left).toBeGreaterThan(20)
+      expect(left).toBeLessThan(300)
+      // Below the button just pressed, which still moves.
+      const clip = { x: Math.ceil(left) + 2, y: 100, width: 390 - Math.ceil(left) - 2, height: 744 }
+      const over = await p.screenshot({ clip, caret: 'hide' })
+      await p.addStyleTag({ content: '.sidebar { visibility: hidden !important }' })
+      expect((await p.screenshot({ clip, caret: 'hide' })).equals(over), 'the same with no list beneath').toBe(true)
+    } finally { await p.context().close() }
+  }, 60_000)
+
 // One surface for the whole window, as Discord's: the title bar, the rail, the corner the list's
 // round edge leaves and the rail's foot under the user panel all read as the frame or the list,
 // never as a plain theme's grey or the bare gradient.
