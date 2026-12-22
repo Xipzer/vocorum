@@ -78,10 +78,10 @@ export class SqliteDb {
     return statement
   }
 
-  private run(input: InStatement): ResultSet {
+  private run(input: InStatement, here = false): ResultSet {
     const { sql, args = [] } = typeof input === 'string' ? { sql: input, args: [] } : input
     const statement = this.prepare(sql)
-    if (mayRun(sql)) this.wrote = true
+    if (!here && mayRun(sql)) this.wrote = true
     const values = args.map(bind)
     if (statement.columns().length > 0) {
       const rows = statement.all(...values) as Row[]
@@ -95,6 +95,11 @@ export class SqliteDb {
 
   async execute(input: InStatement): Promise<ResultSet> {
     return this.run(input)
+  }
+
+  // A write that reading needs and that says nothing to anybody else (a sign-in): also while another computer may be in charge.
+  async executeHere(input: InStatement): Promise<ResultSet> {
+    return this.run(input, true)
   }
 
   // A read that goes through a large part of the database: on the second thread (aside.ts), so that

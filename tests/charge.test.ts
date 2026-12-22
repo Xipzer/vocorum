@@ -1,10 +1,12 @@
 // A hub another computer can take over from writes only while its permission holds, and is read meanwhile.
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { APP_LOGIN_PREFIX } from '../src/auth.ts'
 import { Charge, NOBODY, OTHER } from '../src/charge.ts'
 import { Hub } from '../src/hub.ts'
-import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let device: TestDevice
@@ -71,6 +73,27 @@ test('a permission that runs out stops the next write, by whichever clock says s
   expect((await say('after a restart')).status).toBe(503)
   fs.writeFileSync(path.join(folder, 'permit.json'), '{"began"')
   expect((await say('half a file')).status).toBe(503)
+})
+
+test('he can read for as long as it is shut: a device seen long ago, and an app that has to sign in again', async () => {
+  const app = async (url: string, json?: object, token = '') => {
+    const answer = await fetch(`${t.hub.localUrl}${url}`, { method: json ? 'POST' : 'GET', headers: { 'tailscale-user-login': LOGIN, ...(json && { 'content-type': 'application/json' }), ...(token && { authorization: `Bearer ${token}` }) }, body: json && JSON.stringify(json) })
+    return { status: answer.status, body: await answer.json() as Record<string, string> }
+  }
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519')
+  const { body: { keyId } } = await app('/client/auth/app/register', { code: await t.hub.store.createPairing('app'), publicKey: publicKey.export({ format: 'jwk' }).x })
+  await t.hub.store.db.execute('UPDATE devices SET last_seen_at = 1')
+  permit({ began: null })
+  for (const url of ['/client/state', `/client/channels/${channel}/messages`]) {
+    await t.hub.store.db.executeHere('UPDATE devices SET last_seen_at = 1')
+    expect([url, (await device.fetch(url)).status]).toEqual([url, 200])
+  }
+  const { body: { challengeId, challenge } } = await app('/client/auth/app/challenge', {})
+  const signature = crypto.sign(null, Buffer.from(`${APP_LOGIN_PREFIX}\n${challenge}\n${keyId}`), privateKey).toString('base64url')
+  const signed = await app('/client/auth/app/login', { challengeId, keyId, signature })
+  expect(signed.status).toBe(200)
+  expect((await app('/client/state', undefined, signed.body['token'])).status).toBe(200)
+  expect((await say('still shut')).status).toBe(503)
 })
 
 test('a transaction that is open when it runs out keeps nothing', async () => {

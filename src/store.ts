@@ -1313,7 +1313,7 @@ export class HubStore {
   }
 
   async updateCredentialCounter(id: string, counter: number) {
-    await this.db.execute({ sql: 'UPDATE credentials SET counter = ? WHERE id = ?', args: [counter, id] })
+    await this.db.executeHere({ sql: 'UPDATE credentials SET counter = ? WHERE id = ?', args: [counter, id] })
   }
 
   // --- sessions (only the hash of the cookie value is stored)
@@ -1322,7 +1322,7 @@ export class HubStore {
   async createSession(deviceId: string, ttlMs = 30 * 24 * 3600_000, kind: SessionKind = 'cookie'): Promise<{ token: string; expiresAt: number }> {
     const token = crypto.randomBytes(32).toString('base64url')
     const expiresAt = Date.now() + ttlMs
-    await this.db.execute({ sql: 'INSERT INTO sessions (token_hash, device_id, created_at, expires_at, kind) VALUES (?, ?, ?, ?, ?)', args: [sha256(token), deviceId, Date.now(), expiresAt, kind] })
+    await this.db.executeHere({ sql: 'INSERT INTO sessions (token_hash, device_id, created_at, expires_at, kind) VALUES (?, ?, ?, ?, ?)', args: [sha256(token), deviceId, Date.now(), expiresAt, kind] })
     return { token, expiresAt }
   }
 
@@ -1339,7 +1339,7 @@ export class HubStore {
     const device = this.sessionDeviceNow(token, kind)
     if (!device) return null
     if (!device.lastSeenAt || Date.now() - device.lastSeenAt > 60_000) {
-      await this.db.execute({ sql: 'UPDATE devices SET last_seen_at = ? WHERE id = ?', args: [Date.now(), device.id] })
+      await this.db.executeHere({ sql: 'UPDATE devices SET last_seen_at = ? WHERE id = ?', args: [Date.now(), device.id] })
     }
     return device
   }
