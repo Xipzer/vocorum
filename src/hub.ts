@@ -7,6 +7,7 @@ import { RELAY_PATH, WorkspaceRelay } from './workspace-relay.ts'
 import { rebuildOldWaveforms } from './voice-waveforms.ts'
 import crypto from 'node:crypto'
 import { DockStore } from './dock.ts'
+import { DockListener, ensureDockTls } from './dock-listener.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import type http from 'node:http'
@@ -155,6 +156,8 @@ export class Hub {
   readonly store: HubStore
   // The Dock mailbox (dock.ts), only with VOCORUM_DOCK=1 while Dock is being built and before the trial.
   dock: DockStore | null = null
+  // Its own listener for the other hubs, loopback only (dock-listener.ts); VOCORUM_DOCK_PORT, or any free port.
+  dockListener: DockListener | null = null
   readonly auth: HubAuth
   readonly attachments: AttachmentStore
   readonly boards: WorkspaceBoards
@@ -645,6 +648,7 @@ export class Hub {
     // Closes twin.db: Windows cannot move or delete a file that is still open.
     await this.twin.prisma.$disconnect()
     this.store.close()
+    await this.dockListener?.close()
     this.dock?.close()
     releaseFolder(this.options.paths)
   }
@@ -657,7 +661,11 @@ export class Hub {
     try {
       this.dock = await DockStore.open(path.join(this.options.paths.root, 'dock.db'))
       await this.sweepDock()
+      this.dockListener = new DockListener(this.dock, await ensureDockTls(this.options.paths.root))
+      await this.dockListener.listen('127.0.0.1', Number(process.env['VOCORUM_DOCK_PORT'] ?? 0))
     } catch (error) {
+      await this.dockListener?.close().catch(() => {})
+      this.dockListener = null
       this.dock?.close()
       this.dock = null
       console.warn(`vocorum: dock.db cannot be read (${String((error as Error).message)}). The docks are off.`)

@@ -41,6 +41,7 @@ test('the hub names dock-v1 only to its owner, and only the owner reaches the ro
   expect((await sam.json('/client/state')).features).not.toContain('dock-v1')
   expect((await sam.fetch('/client/docks')).status).toBe(403)
   expect(await laptop.json('/client/docks')).toEqual({ docks: [{ id: 'd1', role: 'sequencer', state: 'open' }] })
+  expect(t.hub.dockListener!.port).toBeGreaterThan(0)
 })
 
 test('a message from one device reaches the other and the peer line, never itself; the turn comes back as seen', async () => {

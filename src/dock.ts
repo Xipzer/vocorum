@@ -195,6 +195,17 @@ export class DockStore {
     await this.db.execute({ sql: "INSERT INTO docks (id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)", args: [input.id, input.peerAddress, input.peerDockKey, input.peerCa, input.role, input.firstEpoch, this.now()] })
   }
 
+  // Where the other hub of a dock is and which certificate it must show; null for a dock that is unknown or closed.
+  async peer(dock: string): Promise<{ address: string; ca: string } | null> {
+    const row = (await this.db.execute({ sql: "SELECT peer_address, peer_ca FROM docks WHERE id = ? AND state != 'undocked'", args: [dock] })).rows[0]
+    if (!row || typeof row['peer_address'] !== 'string' || typeof row['peer_ca'] !== 'string') return null
+    return { address: row['peer_address'], ca: row['peer_ca'] }
+  }
+
+  async isUndocked(dock: string) {
+    return (await this.db.execute({ sql: "SELECT 1 FROM docks WHERE id = ? AND state = 'undocked'", args: [dock] })).rows.length > 0
+  }
+
   // After a restore (Hub's backup.ts): the rows come back as `restored`, a new run starts, and each dock orders
   // nothing until its list was compared with the other hub's.
   async restoreDocks(rows: Array<Record<string, unknown>>) {
