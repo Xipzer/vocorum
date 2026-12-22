@@ -224,6 +224,28 @@ test('Discord\'s "started a thread" row of a copy is left out, live and by the i
   expect(await t.hub.twin.prisma.message.findUnique({ where: { id: '931000000000000017' } })).toBeTruthy()
 })
 
+test('naming a copy takes out only Discord\'s row in the server of its hub thread', async () => {
+  const [thread, echoed, echo, room, elsewhere, late, moved] = ['931000000000000021', '931000000000000022', '931000000000000023', '931000000000000024', '931000000000000025', '931000000000000026', '931000000000000027'] as const
+  await t.hub.twin.simulateChannelCreate({ id: thread, guildId: GUILD, name: 'Gift', type: 11, parentId: CHANNEL })
+  const admin = { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }
+  const bulk = async (path: string, body: unknown) => expect((await fetch(`${t.hub.localUrl}/admin/mirror/${path}`, { method: 'POST', headers: admin, body: JSON.stringify(body) })).status).toBe(200)
+  // A server this machine is not in, and another channel of its own.
+  await bulk('guild', { id: '931000000000000020', name: 'Elsewhere' })
+  await bulk('channels', [{ id: room, guild_id: '931000000000000020', name: 'room', type: 0 }])
+  await t.hub.twin.simulateChannelCreate({ id: '931000000000000028', guildId: GUILD, name: 'project', type: 0 })
+  const row = (id: string, channel: string) => ({ id, type: 18, channel_id: channel, author: { id: '960000000000000001', username: 'Desktop PC', bot: true }, content: 'Gift', timestamp: new Date().toISOString(), message_reference: { type: 0, channel_id: id, guild_id: GUILD } })
+  const has = async (id: string) => Boolean(await t.hub.twin.prisma.message.findUnique({ where: { id } }))
+  // Made here, and shown on Discord: its echo came from there, it did not.
+  await t.hub.twin.prisma.message.create({ data: { id: echoed, channelId: CHANNEL, authorId: t.config.ownerUserId, content: 'Made here', type: 18, timestamp: new Date() } })
+  await t.hub.store.db.execute({ sql: "INSERT INTO message_origins (message_id, origin, echo_of) VALUES (?, 'echo', ?)", args: [echo, echoed] })
+  await bulk('messages', [row(elsewhere, room)])
+  // On Discord the copy can stand in another channel than the thread here.
+  await put(`/messages/${moved}`, row(moved, '931000000000000028'))
+  await put(`/messages/${late}`, row(late, CHANNEL))
+  expect((await put('/thread-copies', { copies: [echoed, elsewhere, late, moved].map((copy) => ({ copy, thread })) })).status).toBe(200)
+  expect([await has(echoed), await has(elsewhere), await has(late), await has(moved)]).toEqual([true, true, false, false])
+})
+
 test('a mirrored thread is a normal thread for the hub bot: it posts there and devices see it', async () => {
   const thread = await waitFor(() => bot.channels.cache.get(THREAD))
   const sent = await (thread as import('discord.js').ThreadChannel).send('rendered natively by the hub bot')

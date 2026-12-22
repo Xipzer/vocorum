@@ -213,6 +213,7 @@ export class Mirror {
     }
     const pairs = list.map((p, i) => ({ copy: id((p as Record<string, unknown>)?.['copy'], `copies[${i}].copy`), thread: id((p as Record<string, unknown>)?.['thread'], `copies[${i}].thread`) }))
     let added = 0
+    const servers = new Map<string, string | null>()
     for (const { copy, thread } of pairs) {
       if (copy === thread) continue
       const hubThread = await this.prisma.channel.findUnique({ where: { id: thread }, select: { type: true, guildId: true, parentId: true } })
@@ -220,14 +221,16 @@ export class Mirror {
       await this.ownGuild(machine, hubThread.guildId)
       const there = await this.prisma.channel.findUnique({ where: { id: copy }, select: { parentId: true } })
       if (there && there.parentId !== hubThread.parentId) throw new HttpError(409, `Thread ${copy} is in another channel than ${thread}`)
+      servers.set(copy, hubThread.guildId)
       const done = await this.hub.store.db.execute({ sql: 'INSERT INTO thread_copies (copy, thread, at) VALUES (?, ?, ?) ON CONFLICT(copy) DO NOTHING', args: [copy, thread, Date.now()] })
       added += done.rowsAffected
     }
     // The row on Discord can come in before the link. The machine names all its copies at every hello, so what is missed here goes then.
-    const known = await this.prisma.message.findMany({ where: { id: { in: pairs.map((p) => p.copy) }, type: MessageType.ThreadCreated }, select: { id: true, type: true } })
-    const notices = await this.copyNotices(known)
-    const mirrored = notices.size ? await this.origins([...notices.keys()]) : new Map()
-    for (const id of notices.keys()) if (mirrored.has(id)) await this.withMessage(id, () => this.deleteMessage(machine, id))
+    // Only Discord's own row, in the server of the hub thread (its channel can be another one there): not one made here that has an echo there.
+    const known = await this.prisma.message.findMany({ where: { id: { in: [...servers.keys()] }, type: MessageType.ThreadCreated }, select: { id: true, type: true, channel: { select: { guildId: true } } } })
+    const notices = await this.copyNotices(known.filter((m) => m.channel.guildId === servers.get(m.id)))
+    const from = await this.origins([...notices.keys()])
+    for (const [id, origin] of from) if (notices.has(id) && 'origin' in origin) await this.withMessage(id, () => this.deleteMessage(machine, id))
     return { copies: pairs.length, added }
   }
 
