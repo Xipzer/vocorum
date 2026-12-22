@@ -15,6 +15,7 @@ import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Av
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
 import { failureText } from './failure.ts'
 import { previewText } from '../../src/preview-text.ts'
+import { runWords } from '../../src/run-words.ts'
 import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
 import { activitySummary } from './activity.ts'
 import { displayName, machineLabel, nameWith } from './text.ts'
@@ -188,7 +189,7 @@ export const isDm = (c: { type: number } | undefined) => c?.type === 1 || c?.typ
 // Chats whose newest message the hub says, and that keep it live: a DM's row, a thread's card.
 const hasPreview = (c: { type: number } | undefined) => isDm(c) || (c !== undefined && THREAD_TYPES.has(c.type))
 const replyPreview = (m: Message): DmPreview => ({
-  id: m.id, author_id: m.author.id, content: previewText(m.content ?? ''), attachments: m.attachments?.length ?? 0,
+  id: m.id, author_id: m.author.id, content: previewText(runWords(m.components, m.content ?? '')), attachments: m.attachments?.length ?? 0,
 })
 // The other person in a direct message (yourself for a note to self).
 export function dmUser(c: Channel, me: string) {
@@ -2588,7 +2589,7 @@ class Store {
         this.duringStateLoad('THREAD_EDIT', { thread, access: this.data.accessVersion, before, after: replyPreview(message) })
     }
     if (!displayed) return
-    const edited = { ...shown, content: previewText(message.content ?? ''), attachments: message.attachments?.length ?? 0 }
+    const edited = { ...shown, content: previewText(runWords(message.components, message.content ?? '')), attachments: message.attachments?.length ?? 0 }
     if (isDm(this.channel(id))) this.liveDmPreview(id, edited)
     else if (thread) this.previews.set(id, edited)
   }

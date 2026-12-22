@@ -79,7 +79,7 @@ export class DirectMessages {
   // list): who sent it, its words cut to a line's worth, and how many files it carries. A deletion
   // carries it too (events.ts), so neither side re-reads the list for it.
   async lastMessage(channelId: string) {
-    const row = await this.hub.twin.prisma.message.findFirst({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { id: true, authorId: true, content: true, attachments: true } })
+    const row = await this.hub.twin.prisma.message.findFirst({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { id: true, authorId: true, content: true, attachments: true, components: true } })
     return row ? messagePreview(row) : null
   }
 

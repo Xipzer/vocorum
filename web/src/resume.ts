@@ -1,26 +1,12 @@
-// Kimaki's Resume controls on a run that died on an error. They are ordinary components whose
-// custom_id is `run-resume:<attempt>:<cause>`, a model button adding `:<providerID/modelID>`;
-// the blocked cause may come as a select whose option values are model refs. The row reads
-// the cause from the custom_id alone, never from the error text. A run waiting a minute or more
-// to retry carries `run-resume:<attempt>:wait` on its retry line: a "Retry now" button and a
-// "Switch model" select with the same id.
+// Kimaki's Resume controls on a run that died on an error (src/run-words.ts reads their ids). The blocked cause may come
+// as a select whose option values are model refs. The row reads the cause from the custom_id alone, never from the
+// error text. A run waiting a minute or more to retry carries the `wait` cause on its retry line: a "Retry now" button
+// and a "Switch model" select with the same id.
 
 import type { Component, Message } from './api.ts'
 import { perMessage } from './per-message.ts'
-
-export type ResumeCause = 'network' | 'blocked' | 'login' | 'request' | 'wait' | 'account' | 'model'
-export type ResumeControl = { attempt: string; cause: ResumeCause; model: string | null }
-
-const CAUSES = new Set<string>(['network', 'blocked', 'login', 'request', 'wait', 'account', 'model'])
-
-/** `run-resume:a7:blocked:openai/gpt-5.2` is { attempt: 'a7', cause: 'blocked', model: 'openai/gpt-5.2' }; null for any other id. */
-export function resumeControl(customId: unknown): ResumeControl | null {
-  if (typeof customId !== 'string' || !customId.startsWith('run-resume:')) return null
-  const [, attempt, cause, ...rest] = customId.split(':')
-  if (!attempt || !cause || !CAUSES.has(cause)) return null
-  const model = rest.join(':')
-  return { attempt, cause: cause as ResumeCause, model: model || null }
-}
+import { CAUSES, resumeControl, type ResumeCause } from '../../src/run-words.ts'
+export { resumeControl, type ResumeCause, type ResumeControl } from '../../src/run-words.ts'
 
 const isResume = (c: Component) => (c.type === 2 || c.type === 3) && resumeControl(c['custom_id']) !== null
 
@@ -52,14 +38,13 @@ const EXPLAIN: Record<ResumeCause, string> = {
   account: 'The account is out of credit or at its limit. Resume once it is topped up or has reset, or carry on with another model.',
   model: 'This model is not available. Pick another model to carry on.',
 }
-const ORDER: ResumeCause[] = ['login', 'wait', 'account', 'model', 'blocked', 'request', 'network']
 
 /** Whether the controls belong to a run that is waiting to retry: still alive, not failed. */
 export const isWaiting = (controls: Component[]) => controls.some((c) => resumeControl(c['custom_id'])?.cause === 'wait')
 
 export function resumeCause(controls: Component[]): ResumeCause {
   const causes = new Set(controls.map((c) => resumeControl(c['custom_id'])!.cause))
-  return ORDER.find((cause) => causes.has(cause)) ?? 'network'
+  return CAUSES.find((cause) => causes.has(cause)) ?? 'network'
 }
 
 /** `label`: the button's label, which names the fix a request error gets ("Resume without the image"). */

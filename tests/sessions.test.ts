@@ -16,7 +16,7 @@ describe('deriveState', () => {
     const resume = (custom_id: string) => [{ type: 1, components: [{ type: 2, style: 1, label: 'Resume', custom_id }] }]
     const failure = bot('✗ ECONNREFUSED 127.0.0.1:443', { components: resume('run-resume:1:network') }, 2)
     const state = deriveState([owner('do it', 10), failure], OWNER, { now: NOW })
-    expect(state).toMatchObject({ state: 'failed', error: '✗ ECONNREFUSED 127.0.0.1:443' })
+    expect(state).toMatchObject({ state: 'failed', error: 'The connection failed.' })
     // A model menu of the same kind, too.
     const menu = bot('✗ blocked by the provider', { components: [{ type: 1, components: [{ type: 3, custom_id: 'run-resume:2:blocked', options: [] }] }] }, 2)
     expect(deriveState([owner('do it', 10), menu], OWNER, { now: NOW }).state).toBe('failed')

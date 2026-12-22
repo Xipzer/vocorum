@@ -35,6 +35,7 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { authorName, type ListedChats, DM_GUILD, dmName, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, rolesHere, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { failureText, because } from './failure.ts'
+import { runWords } from '../../src/run-words.ts'
 import { orNotDone } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
 import { cronLabel, isDue, remindTime, remindSheet, timesSheet } from './remind.ts'
@@ -1897,7 +1898,7 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
   const name = authorName(state?.machine_bots, b.message.author, machineOf(state, store.channel(b.channel.id) ?? ({ ...b.channel, name: b.channel.name ?? undefined } as Channel)))
   // Its row above reads the message's words at once: the bookmark has them, the chat may not be loaded.
   const remindSet = (r: Reminder) => {
-    store.upsertReminder({ ...r, message: r.message ?? { content: b.message.content, author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null, bot: b.message.author.bot ?? false } } })
+    store.upsertReminder({ ...r, message: r.message ?? { content: runWords(b.message.components, b.message.content), author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null, bot: b.message.author.bot ?? false } } })
     store.notice(`Reminder set for ${remindTime(r.at)}.`)
   }
   const removeBookmark = () => current() && void store.toggleBookmark(b.channel.id, b.message.id).catch((e: Error) => { if (current()) setError(failureText(e)) })
@@ -1947,7 +1948,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   useStore(d => nameVersion(d.state)); useStore(d => d.state?.users) // The names in its words.
   const where = channel ? (isDm(channel) ? `@${dmName(channel, store.data.state?.me.id ?? '')}` : `#${plain(channel.name ?? '')}`) : 'a channel you can no longer see'
   const loaded = r.message_id ? store.data.messages[r.channel_id]?.list.find((m) => m.id === r.message_id) : undefined
-  const message = r.message ?? (loaded ? { content: loaded.content, author: loaded.author } : null)
+  const message = r.message ?? (loaded ? { content: runWords(loaded.components, loaded.content), author: loaded.author } : null)
   const text = r.note ?? (message ? plain(message.content) : '')
   const go = () => current() && (r.message_id ? onJump(r.channel_id, r.message_id) : onOpen(r.channel_id))
   // Done dismisses a fired one on every device; the cross cancels an upcoming one.

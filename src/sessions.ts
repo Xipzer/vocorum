@@ -16,6 +16,7 @@ import { P, THREAD_TYPES } from './access.ts'
 import { computers } from './computers.ts'
 import type { Hub } from './hub.ts'
 import { ownWords, speaksTo } from './own-words.ts'
+import { runWords } from './run-words.ts'
 import { cutText, hideSpoilers } from './spoiler-text.ts'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 
@@ -201,6 +202,8 @@ function choicesOf(m: LiteMessage): Choice[] | undefined {
 // answer (a permission request is one), a question put as one, or the agent naming him, in its own words.
 function asks(m: LiteMessage, ownerId: string) {
   if (hasOpenComponents(m.components)) return true
+  // A provider's error that happens to name him, or reads as a question, asks nothing.
+  if (canResume(m.components)) return false
   const card = containerText(m.components)
   // A mention only inside an accented card (an alert) with nothing to answer is a notice.
   return speaksTo(m.content, ownerId) || (speaksTo(card, ownerId) && !isNoticeCard(m.components)) || [m.content, card].some((said) => /^\*\*Question:\*\*/m.test(ownWords(said)))
@@ -235,7 +238,7 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
   }
   if (asking) return { state: 'idle', since: asking.timestamp }
   if (last && fresh(last.timestamp, ASK_TTL) && (isErrorCallout(last.components) || canResume(last.components) || /^(\*\*)?(error\b|.*ended with an error)/i.test(plainText(last.content)))) {
-    return { state: 'failed', since: last.timestamp, error: clip(plainText(text(last)), 160), ...(waitsToRetry(last.components) && { retrying: true as const }) }
+    return { state: 'failed', since: last.timestamp, error: clip(plainText(runWords(last.components, text(last))), 160), ...(waitsToRetry(last.components) && { retrying: true as const }) }
   }
   const step = [...turn].reverse().find(isToolOnly)
   const lastStep = step ? plainText(step.content.split('\n').filter((l) => l.trim()).at(-1)!.replace(/^-#\s*(┣|◼︎|◼|■)?\s*/, '')) : undefined

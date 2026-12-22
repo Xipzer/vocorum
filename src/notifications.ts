@@ -14,6 +14,7 @@ import { ALERT_LIFE_MS, OwedAlerts, RANK, type Owed } from './owed-alerts.ts'
 import { isPushEndpoint, loadVapidKeys, sendPush, subscriptionKeys, type VapidKeys } from './push.ts'
 import { rehearsal } from './rehearsal.ts'
 import type { SessionSummary } from './sessions.ts'
+import { runWords } from './run-words.ts'
 import { hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
 
@@ -330,6 +331,8 @@ export class Notifications {
   // What a message is to a person, if it is news to them at all.
   private async news(message: MessageData, where: Where): Promise<(userId: string) => News | null> {
     const text = getMessageVisibleText({ content: message.content ?? '', components: message.components ?? [] })
+    // Who is told goes by the message itself; what is told, for a run that stopped, by its cause.
+    const words = runWords(message.components, text)
     const author = message.author?.global_name ?? message.author?.username ?? 'someone'
     const direct = this.hub.dms.get(message.channel_id) !== null
     const byRole = new Set(await this.holders(message.channel_id, message.mention_roles ?? []))
@@ -339,7 +342,7 @@ export class Notifications {
       const mention = direct || message.mention_everyone || byRole.has(userId) || (message.mentions ?? []).some((u) => u.id === userId) || you.test(`${message.content ?? ''}\n${text}`)
       if (!mention && ![0, 19].includes(message.type ?? 0)) return null
       // A lock screen shows the body to whoever holds the phone: a spoiler's words are not in it.
-      const body = clip(hideSpoilers(text).replace(you, '@you').replace(/\s+/g, ' ').trim() || '(attachment)', 180)
+      const body = clip(hideSpoilers(words).replace(you, '@you').replace(/\s+/g, ' ').trim() || '(attachment)', 180)
       return { kind: mention ? 'mention' : 'message', title: direct ? author : `${author} in #${where.name}`, body, message_id: message.id }
     }
   }
