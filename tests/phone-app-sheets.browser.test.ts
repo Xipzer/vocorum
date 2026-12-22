@@ -113,7 +113,9 @@ test.skipIf(!behaviour)('in the iPad app, the + drawer lies over the chat across
     // Across the chat's column, as the box is (09fa9b79): a point a little way down the drawer is the
     // drawer, and a point in the channel list at that height is still the list.
     const at = () => p.evaluate(() => {
-      const list = document.querySelector('.app > .sidebar')!.getBoundingClientRect(), chat = document.querySelector('section.chat')!.getBoundingClientRect()
+      const list = document.querySelector('.app > .sidebar')!.getBoundingClientRect(), room = document.querySelector('section.chat')!
+      // Inside the line at the chat's edge, which stays drawn beside it.
+      const chat = { left: room.getBoundingClientRect().left + room.clientLeft, width: room.clientWidth }
       const drawer = document.querySelector('.attach-sheet')!.getBoundingClientRect(), y = Math.round(drawer.top) + 60
       return {
         across: [Math.round(drawer.left) - Math.round(chat.left), Math.round(drawer.width) - Math.round(chat.width)],
