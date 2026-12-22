@@ -325,6 +325,8 @@ try {
   if (linux && args.only !== 'update') {
     const { badLine } = await import('./bad-line.ts')
     await check('a line that carries nothing: it comes back by itself', () => badLine(hub, app))
+    const { twoHubs } = await import('./two-hubs.ts')
+    await check('the hub on another computer: it goes there and back by itself', () => twoHubs(app))
   }
   if (args.from && args.only !== 'main' && win?.occupied) skip(`updates itself from ${path.basename(args.from)} to ${release.version}`, beside)
   else if (args.from && args.only !== 'main') {
