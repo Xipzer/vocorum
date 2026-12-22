@@ -15,7 +15,7 @@ import { closedEmoji, suggestEmoji, type Standard } from './emoji-suggest.ts'
 import { authorName, machineOf, shownAuthor, store, useStore } from './store.ts'
 import { messageAuthorColor, peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
-import { DropNotice, useFileDrop } from './drop-files.tsx'
+import { DropNotice, filesIn, useFileDrop } from './drop-files.tsx'
 import { matchCommands } from './command-match.ts'
 import { heldKey, loadFiles, onFilesGone, recordVoice, saveFiles, targetDraft, tellFilesGone, voiceFile, voiceKey as voiceKeyOf, voiceOwner, type TargetDraft, type VoiceDraft } from './voiceDraft.ts'
 import { confirmedSend, setTargetSending, targetSending, useTargetSending, type SendTarget } from './target-send.ts'
@@ -2429,7 +2429,7 @@ export function Composer({
               if (!e.dataTransfer.files.length) return
               e.preventDefault()
               setDragging(false)
-              addFiles(e.dataTransfer.files)
+              addFiles(filesIn(e.dataTransfer))
             }}
           >
             {recording ? (
@@ -2536,7 +2536,7 @@ export function Composer({
                 onPaste={(e) => {
                   if (e.clipboardData.files.length) {
                     e.preventDefault()
-                    addFiles(e.clipboardData.files)
+                    addFiles(filesIn(e.clipboardData))
                   }
                 }}
                 onKeyDown={(e) => {

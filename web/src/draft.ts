@@ -178,6 +178,13 @@ export function createDraftFiles(deps: {
   const jobs = new Map<string, Promise<Attachment | null>>()
   // How to stop a file's upload on its way: one removed, renamed or edited is not sent to its end.
   const stops = new Map<string, () => void>()
+  // The bytes of a file that waits for the hub: by its next try the picked one may be moved, deleted or written
+  // to (a screenshot dragged from its corner, a log an agent still writes), and then it cannot be read any more.
+  const copies = new Map<string, Blob>()
+  const copy = (draft: string, { key, file }: DraftFile) => {
+    if (!file || file.size > FILE_KEPT_MAX || copies.has(key)) return
+    void file.arrayBuffer().then((bytes) => { if (list(draft).some((u) => u.key === key && u.file === file && !u.attachment)) copies.set(key, new Blob([bytes], { type: file.type })) }, () => {})
+  }
   const restored = new Map<string, Promise<void>>()
   const listeners = new Set<() => void>()
   const writes = new Map<string, Promise<void>>()
@@ -254,6 +261,7 @@ export function createDraftFiles(deps: {
   const forget = (files: DraftFile[]) => {
     for (const u of files) {
       if (u.preview && u.file) URL.revokeObjectURL(u.preview)
+      copies.delete(u.key)
       halt(u.key)
     }
   }
@@ -295,11 +303,12 @@ export function createDraftFiles(deps: {
     const sent = reporter(draft, key, () => jobs.get(key) === job)
     const stop = new AbortController()
     if (!u.library) stops.set(key, () => stop.abort())
-    const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : deps.upload(u.file!, uploadName(u), sent, stop)).then(
+    const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : deps.upload(copies.get(key) ?? u.file!, uploadName(u), sent, stop)).then(
       (attachment) => {
         release?.()
         if (jobs.get(key) !== job) return null
         timers.delete(key)
+        copies.delete(key)
         patch(draft, key, { attachment, progress: undefined })
         if (!quiet && list(draft).every((f) => f.attachment || awaitsSend(f))) deps.uploaded?.()
         return attachment
@@ -311,6 +320,7 @@ export function createDraftFiles(deps: {
         if (deps.unreached?.(e)) {
           // Not failed: it waits, and goes again when the hub can be reached. A send waiting on
           // this upload waits on the next one.
+          copy(draft, u)
           const was = timers.get(key), now = performance.now()
           // A try an answer brought early has failed too: the timer's own next try stays where it was
           // (and never sooner than the first wait after this one), and no answer brings another before
@@ -347,7 +357,7 @@ export function createDraftFiles(deps: {
     }
     if (!k.file) return null
     if (attachment) {
-      const gone = !blob || await damaged(blob)
+      const gone = !blob || await damaged(blob).catch(() => true)
       const back = await deps.fetchBack(attachment, gone)
       if (back === null) attachment = undefined
       else if (back && gone) blob = back
@@ -429,6 +439,7 @@ export function createDraftFiles(deps: {
       // thumbnail was the library's (not a blob of ours to let go).
       if (u.file && u.preview) URL.revokeObjectURL(u.preview)
       const name = u.file && file.name !== u.file.name ? file.name : u.name
+      copies.delete(key)
       halt(key)
       patch(draft, key, { file, library: undefined, name, preview: visual(file.type) ? URL.createObjectURL(file) : undefined, attachment: undefined, error: undefined, final: undefined, progress: undefined })
       start(draft, key)

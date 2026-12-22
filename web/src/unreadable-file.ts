@@ -7,8 +7,17 @@ export const damagedHere = (what: 'voice note' | 'file') => new UnreadableFile(`
  * Whether storage lost these bytes. An older build could leave one byte, a "?", in a kept file's place
  * (voiceDraft.ts, keepsIdentity): it is read as that byte, or says the length it had and ends early.
  */
-export const damaged = async (file: Blob) => {
-  try {
-    return file.size > 1 ? !(await file.slice(-1).arrayBuffer()).byteLength : (await file.text()) === '?'
-  } catch { return false }
+export const damaged = async (file: Blob) =>
+  file.size > 1 ? !(await file.slice(-1).arrayBuffer()).byteLength : (await file.text()) === '?'
+
+/**
+ * Asked before anything leaves, and throws why it cannot. A folder, or a file moved, deleted or written to since
+ * it was picked, cannot be read: once on its way, Chromium says only that the request was lost, as for a hub that
+ * is away, and WebKit says nothing until the request runs out.
+ */
+export async function whole(file: Blob, what: 'voice note' | 'file') {
+  const cut = await damaged(file).catch((e: unknown) => {
+    throw what === 'file' ? new UnreadableFile('The file has changed or is gone. Add it again.') : e
+  })
+  if (cut) throw damagedHere(what)
 }

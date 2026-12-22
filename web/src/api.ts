@@ -9,7 +9,7 @@ import type { InboxReceipt } from './receipts.ts'
 import type { ReplicaReports } from '../../src/replica-health.ts'
 import { StateReader } from './state-reader.ts'
 import { eventSequence } from './event-sequence.ts'
-import { damaged, damagedHere } from './unreadable-file.ts'
+import { whole } from './unreadable-file.ts'
 import { WritingOut } from './writing.ts'
 
 // pending: on the hub (imported from Discord) but no device paired yet.
@@ -542,7 +542,7 @@ export const api = {
   /** `progress`: told the part sent so far, 0 to 1, as it goes. `stop`: ends it early. One that has stopped moving
    *  ends by itself, as a hub not reached: never two uploads of one file at once. */
   upload: (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, stop?: AbortController) => within(unseen(file.size), async (signal, wait) => {
-    if (await damaged(file)) throw damagedHere(voice ? 'voice note' : 'file')
+    await whole(file, voice ? 'voice note' : 'file')
     const moved = (part: number) => { wait(movedWait(part)); progress?.(part) }
     // Any size: the file is the body, which the hub writes straight to disk. The Mac app's web
     // view drops a Blob body as it drops a form (see call), so the app sends the bytes.
