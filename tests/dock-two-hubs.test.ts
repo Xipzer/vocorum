@@ -137,11 +137,13 @@ describe('dock between two hubs', () => {
     expect(ok, `mail for ${id}`).toBe(true)
     return got
   }
-  async function crateFor(h: TestHub, person: string) {
+  async function crateFor(h: TestHub, _who: string) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-dock-device-'))
     const c = new Crate(dir)
     crates.push(c)
-    const opened = await c.call('open', { path: path.join(dir, 'device.db'), key: crypto.randomBytes(32).toString('base64'), person, hubKey: h.hub.dockListener!['identity'].dockKey })
+    // Each person is named by their hub's dock key, as the other device's is (pin_verified).
+    const hubKey = h.hub.dockListener!['identity'].dockKey
+    const opened = await c.call('open', { path: path.join(dir, 'device.db'), key: crypto.randomBytes(32).toString('base64'), person: hubKey, hubKey })
     c.id = opened.id
     return c
   }
