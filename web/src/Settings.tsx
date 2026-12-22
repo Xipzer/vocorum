@@ -48,7 +48,7 @@ import { canFeel, hapticsOn, setHaptics } from './haptics.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 import { listen } from './perf.ts'
-import { completesSwipe, drawerPull, followSwipe } from './gesture.ts'
+import { away, completesSwipe, drawerPull, followSwipe } from './gesture.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -108,9 +108,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   useLayoutEffect(() => {
     if (!overProfile) return
     const profile = document.querySelector('.self-sheet')?.closest<HTMLElement>('.sheet-layer.phone')
-    if (!profile || profile.inert) return
-    profile.inert = true
-    return () => { profile.inert = false }
+    if (profile && !profile.hasAttribute('data-away')) return away(profile)
   }, [overProfile])
   // The app behind is usable again as soon as the layer starts to fade.
   const shut = () => {
@@ -219,7 +217,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       return
     }
     // A phone's head: its way out, or its title where a touch screen's drawer draws none (SheetDismiss).
-    const head = '.settings-push:not([inert]) .settings-phone-head'
+    const head = '.settings-push:not([data-away]) .settings-phone-head'
     const target = (phone ? el.querySelector<HTMLElement>(`${head} button`) ?? el.querySelector<HTMLElement>(`${head} h1`) : el.querySelector<HTMLElement>('[aria-current="page"]')) ?? el.querySelector<HTMLElement>('button')
     target?.focus({ preventScroll: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -514,7 +512,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       <>
         <div ref={layer} className={`settings-layer phone${sheet && !compactFrame ? ' as-sheet' : ''}${drawer ? ' menu-drawer' : ''}${pushes ? ' pushes' : rises ? ' rises' : ''}`} role="dialog" aria-modal="true" aria-label={label}>
           {compactFrame && <WindowFrame className="settings-window" />}
-          <div className={`settings-push list${section !== null ? ` under${rooted ? ' root' : ''}` : swiped.current || settled.current ? ' still' : pushed.current ? ' back' : ''}`} inert={section !== null} aria-hidden={section !== null || undefined}>
+          <div className={`settings-push list${section !== null ? ` under${rooted ? ' root' : ''}` : swiped.current || settled.current ? ' still' : pushed.current ? ' back' : ''}`} data-away={section !== null || undefined} aria-hidden={section !== null || undefined}>
             <header className="settings-phone-head">
               {goesBack ? dismiss : <span />}
               <h1 tabIndex={-1}>{label}</h1>
@@ -546,7 +544,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
             </div>
           </div>
           {top !== null && (
-            <div className={`settings-push page${going ? ' off' : rooted ? ' root' : ''}`} key={top} inert={going} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
+            <div className={`settings-push page${going ? ' off' : rooted ? ' root' : ''}`} key={top} data-away={going || undefined} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
               <header className="settings-phone-head">
                 <SheetDismiss mode="pushed" onClick={() => {
                   // A pending form (Invite, device rename or sign out) owns Back first.

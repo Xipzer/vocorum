@@ -115,7 +115,7 @@ for (const destination of routes) check(`phone history: pop one level from ${des
     const pop = () => p.evaluate(() => history.back())
     if (destination === 'Notification Settings') {
       await pop()
-      await p.locator('.settings-push.list:not([inert]) .settings-phone-list').waitFor()
+      await p.locator('.settings-push.list:not([data-away]) .settings-phone-list').waitFor()
     }
     await pop()
     await p.locator('.settings-layer, .scheduled-list').waitFor({ state: 'hidden' })

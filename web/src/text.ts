@@ -4,7 +4,7 @@
 import type { Component, Message } from './api.ts'
 import { hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
-import { holdTaps } from './gesture.ts'
+import { goes } from './gesture.ts'
 import { clock, formatted, shortDate } from './time-format.ts'
 import { voiceClock } from './waveform.ts'
 import { isVoiceNote, noteAttachment } from './recording.ts'
@@ -232,13 +232,9 @@ export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones
   // slides down by a transition.
   const running = (): Animation[] => el.getAnimations?.({ subtree: true }).filter((a) => 'animationName' in a || 'transitionProperty' in a) ?? []
   const before = new Set(running())
-  // On its way out it is already gone for clicks, keys and assistive tech; and a finger that comes
-  // down on what is still drawn of it presses nothing behind it either (gesture.ts holdTaps). Its
-  // backdrop (not one of its parts) lets a finger through to what shows under it.
   el.dataset['leaving'] = ''
-  el.inert = true
-  el.setAttribute('aria-hidden', 'true')
-  const release = holdTaps(...el.children)
+  // Its backdrop (not one of its parts) lets a finger through to what shows under it.
+  const release = goes(el, ...el.children)
   // The exit is over when the animations it started are. They run on the page's frames, which
   // come late on a busy device: `ms` from the click would cut them short (a phone's sheet, whose
   // slide iOS starts once the busy page hands it over, was taken away 85% of the way down). The

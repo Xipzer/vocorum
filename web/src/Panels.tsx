@@ -13,7 +13,7 @@ import { cancellingSchedule, useScheduledCancellation, useScheduledEdits, type S
 import { EditBox } from './EditBox.tsx'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
 import { below, measured, nameMenu, sessionActions, Sheet, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { drawerPull } from './gesture.ts'
+import { drawerPull, goes } from './gesture.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { focusHome, liveRows, placeOnly, rowControl } from './live-rows.ts'
 import { openSiteInWorkspace } from './board-route.ts'
@@ -445,6 +445,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   // "Open to answer" in the sliding sheet ran it, after focus had been given back), and a screen
   // reader no longer reads it.
   const [gone, setGone] = useState(false)
+  useLayoutEffect(() => { if (gone && box.current) return goes(box.current) }, [gone])
   const going = useRef(() => {})
   going.current = () => {
     if (!dialog) return
@@ -561,7 +562,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   // click, so the lift cannot activate the page underneath.
   return <>
     {!desktop && (form !== 'column') && <PanelShield dashboard={form === 'form' || (dashboard && form === 'sheet')} close={close} />}
-    <aside ref={box} onPointerDownCapture={press} onFocusCapture={kept} inert={gone || undefined} aria-hidden={gone || undefined} {...(dialog ? { role: 'dialog', 'aria-modal': true, 'aria-label': label, tabIndex: -1 } : { role: 'complementary', ...(covers && { 'aria-label': label, tabIndex: -1 }) })} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${form === 'form' ? ' form-sheet' : ''}${tablet && form === 'page' ? ' whole-page' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}${pushed ? ' pushed' : ''}`} style={popout ?? undefined}>
+    <aside ref={box} onPointerDownCapture={press} onFocusCapture={kept} {...(dialog ? { role: 'dialog', 'aria-modal': true, 'aria-label': label, tabIndex: -1 } : { role: 'complementary', ...(covers && { 'aria-label': label, tabIndex: -1 }) })} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${form === 'form' ? ' form-sheet' : ''}${tablet && form === 'page' ? ' whole-page' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}${pushed ? ' pushed' : ''}`} style={popout ?? undefined}>
       <header className="panel-head">
         {!modal && <PanelBack onClick={close} />}
         {icon && <Icon name={icon} size={20} className="panel-icon" />}

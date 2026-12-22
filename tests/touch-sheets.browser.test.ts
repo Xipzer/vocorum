@@ -3,6 +3,8 @@
 // what shows above it takes it away and presses nothing there, and Back takes it away and it alone.
 // It was fixed one drawer at a time and came back on the next (upgrade-21dec/recurring.md 7): so every
 // one of them is here, and a new one is one line. As the app on a phone, in both engines.
+// And none of them switches a part of the page off as a whole (`inert`) as it comes or goes: WebKit then styles,
+// lays out and paints all of that part again, 40 ms in a chat of 60, in the frame the move should begin.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
@@ -46,8 +48,11 @@ const phone = async () => {
   const p = await f.page('phone', {}, { touch: true, ios: ['keyboard', 'keyboard-overlay', 'viewport'] })
   await p.addInitScript(() => {
     // What reaches the page behind the layers: a click there has pressed something.
-    const w = window as unknown as { behind: string[] }
+    const w = window as unknown as { behind: string[]; switched: string[] }
     w.behind = []
+    w.switched = []
+    new MutationObserver((all) => { for (const { target } of all) if (target instanceof Element && target.querySelectorAll('*').length > 20) w.switched.push(`${target.id}.${target.className}`) })
+      .observe(document, { subtree: true, attributes: true, attributeFilter: ['inert'] })
     document.addEventListener('click', (e) => { if (e.isTrusted && e.target instanceof Element && !e.target.closest('.sheet-layer, .overlay, .settings-layer, .panel-shield')) w.behind.push(e.target.className?.toString() || e.target.tagName) }, true)
   })
   await p.emulateMedia({ reducedMotion: 'no-preference' })
@@ -62,6 +67,7 @@ const away = async (p: Page) => {
 }
 // A panel in a sheet is that sheet.
 const cards = (p: Page) => p.locator(CARD).locator('visible=true').evaluateAll((all, CARD) => all.filter((el) => !el.parentElement!.closest(CARD)).length, CARD)
+const switched = (p: Page) => p.evaluate(() => [...new Set((window as unknown as { switched: string[] }).switched.splice(0))])
 // The top one: its box, its visible X if it has one, and a row in it a finger can take.
 const top = (p: Page) => p.evaluate((CARD) => {
   const all = [...document.querySelectorAll<HTMLElement>(CARD)].filter((el) => el.getClientRects().length && !el.closest('[data-leaving]') && !el.parentElement!.closest(CARD))
@@ -91,6 +97,7 @@ for (const [name, open] of Object.entries(SHEETS))
         const t = await top(p), n = await cards(p)
         expect(t.x, `${t.what}: no X`).toEqual([])
         await p.evaluate(() => { (window as unknown as { behind: string[] }).behind.length = 0 })
+        expect.soft(await switched(p), `${name}: switched off as it came`).toEqual([])
         if (way === 'flick') {
           expect(t.row, `${t.what}: a row to take, ${t.y}`).not.toBeNull()
           await stroke(p, t.row!, 'down', FLICK)
@@ -102,6 +109,7 @@ for (const [name, open] of Object.entries(SHEETS))
         await expect.poll(() => cards(p), { message: `${name}, ${way}: gone` }).toBe(n - 1)
         await rest(p)
         expect(await p.evaluate(() => (window as unknown as { behind: string[] }).behind), `${name}, ${way}: nothing pressed behind it`).toEqual([])
+        expect.soft(await switched(p), `${name}, ${way}: switched off as it went`).toEqual([])
         // Whatever it stood over, away too, for the next way.
         await away(p)
       }

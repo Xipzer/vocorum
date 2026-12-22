@@ -55,7 +55,7 @@ const SURFACES: Surface[] = [
   { name: 'the Inbox', mode: 'pushed', host: '.inbox-panel', open: async p => { await list(p); await tap(p, '.user-panel > .inbox-button') } },
   // Opened straight on its Overview, that page is the root of its stack, which goes as the list does
   // (Settings.tsx): no arrow, and no X on a touch screen.
-  { name: 'Server Settings', mode: 'drawer', host: '.settings-push:not([inert])', open: async p => { await list(p); await tap(p, '.sidebar .side-title'); await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).tap() } },
+  { name: 'Server Settings', mode: 'drawer', host: '.settings-push:not([data-away])', open: async p => { await list(p); await tap(p, '.sidebar .side-title'); await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).tap() } },
   { name: 'a Settings page', mode: 'pushed', host: '.settings-push.page', open: async p => { await list(p); await tap(p, '.user-panel-me'); await tap(p, '.profile-dock button'); await p.locator('.settings-phone-row').filter({ hasText: /^Appearance/ }).first().tap() } },
   // The Dashboard is a page in the chat's place: its way to the channels is the chat's own.
   { name: 'the Dashboard', mode: 'pushed', host: '.chat.overview .chat-header', open: p => f.go(p, '#/overview'), chat: true },

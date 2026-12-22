@@ -55,7 +55,7 @@ test.skipIf(!ready)('Settings closed falls fast and lands softly, and the profil
     await p.locator('.settings-layer').waitFor({ state: 'detached' })
     expect(await p.locator('.settings-dim').count()).toBe(0)
     // Back where it was opened from, in reach again.
-    expect(await p.locator('.profile-dock button').evaluate((el) => [el === document.activeElement, Boolean(el.closest('[inert]'))])).toEqual([true, false])
+    expect(await p.locator('.profile-dock button').evaluate((el) => [el === document.activeElement, Boolean(el.closest('[data-away]'))])).toEqual([true, false])
   } finally { await p.context().close() }
 }, 60_000)
 

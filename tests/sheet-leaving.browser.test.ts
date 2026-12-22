@@ -5,8 +5,8 @@
 // sheet that was going: panel-dismiss's "a closing bottom drawer".) The slide is made long here, so
 // what is read is read while the sheet is still on its way. Chromium: the finger is the browser's
 // own touch input (touch-kit.ts). Synthetic channels on a test hub.
-// And on its way out the sheet itself takes nothing more: it is inert and hidden from a screen
-// reader, so a tap on one of its controls while it slides runs nothing (both engines).
+// And on its way out the sheet itself takes nothing more: it is hidden from a screen reader, and a
+// finger on what is still drawn of it presses nothing, in it or behind it (both engines).
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
@@ -59,7 +59,7 @@ for (const way of ['a tap on the dim', 'a pull that flings it down'] as const)
       }
       await expect.poll(() => onItsWay(p)).toBe(true)
       expect.soft(await heldNow(p), 'held while it slides away').toEqual(before)
-      expect.soft(await sheet.evaluate((el) => [(el as HTMLElement).inert, el.getAttribute('aria-hidden')]), 'the sheet itself, going').toEqual([true, 'true'])
+      expect.soft(await sheet.evaluate((el) => [el.hasAttribute('data-away'), el.getAttribute('aria-hidden')]), 'the sheet itself, going').toEqual([true, 'true'])
       await p.keyboard.press('Control+i')
       await p.locator('.inbox-panel').waitFor({ timeout: 4_000 })
       expect(await p.locator('.inbox-panel').count()).toBe(1)
@@ -79,8 +79,9 @@ test.skipIf(!behaviour)('a tap on a control of a phone’s sheet that is on its 
     const answer = sheet.locator('.ov-open').first()
     await answer.waitFor()
     const here = await p.evaluate(() => location.hash)
-    // Every click the page gets, and those that reach the control.
+    // Every finger and click the page gets, and the clicks that reach the control.
     await answer.evaluate((el) => {
+      addEventListener('touchstart', () => { document.body.dataset['touches'] = String(Number(document.body.dataset['touches'] ?? 0) + 1) }, true)
       addEventListener('click', () => { document.body.dataset['clicks'] = String(Number(document.body.dataset['clicks'] ?? 0) + 1) }, true)
       el.addEventListener('click', () => { document.body.dataset['ran'] = '1' }, true)
     })
@@ -94,10 +95,12 @@ test.skipIf(!behaviour)('a tap on a control of a phone’s sheet that is on its 
     const at = (await answer.boundingBox())!
     expect(at.y + at.height / 2).toBeLessThan(844)
     await p.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2)
-    // The tap has been taken by the page (its click has come), and not by the control.
-    await expect.poll(() => p.evaluate(() => document.body.dataset['clicks'])).toBe('2')
+    // The finger came down on what is still drawn of the sheet: neither the control nor what lies behind it is pressed.
+    await expect.poll(() => p.evaluate(() => document.body.dataset['touches'])).toBe('2')
+    await p.waitForTimeout(150)
+    expect(await p.evaluate(() => document.body.dataset['clicks'])).toBe('1')
     expect(await p.evaluate(() => document.body.dataset['ran'])).toBeUndefined()
-    expect(await sheet.evaluate((el) => [(el as HTMLElement).inert, el.getAttribute('aria-hidden')])).toEqual([true, 'true'])
+    expect(await sheet.evaluate((el) => [el.hasAttribute('data-away'), el.getAttribute('aria-hidden')])).toEqual([true, 'true'])
     expect(await p.evaluate(() => location.hash)).toBe(here)
     // The slide ends: he is where he was, and focus is where the close had put it.
     await sheet.evaluate((el) => { for (const a of el.getAnimations()) a.finish() })

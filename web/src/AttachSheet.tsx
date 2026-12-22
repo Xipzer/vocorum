@@ -12,7 +12,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { fingerSpeed } from './finger-speed.ts'
-import { followTouch, holdTaps, longPress, swallowRelease } from './gesture.ts'
+import { followTouch, goes, longPress, swallowRelease } from './gesture.ts'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardHeight, keyboardOverlay, keyboardPull, keyboardPulled, keyboardStandIn, keyboardUp } from './keyboard.ts'
@@ -340,9 +340,9 @@ export function AttachSheet({
     return () => keyboardStandIn(0, drawer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [over, tall, height, open])
-  // On its way out it takes no input (inert), and still holds a finger that comes down on it: a
-  // tap meant for it does not land on the chat behind it (gesture.ts holdTaps).
-  useLayoutEffect(() => { if (!open && panel.current) return holdTaps(panel.current) }, [open])
+  // On its way out it takes no input, and still holds a finger that comes down on it: a tap meant
+  // for it does not land on the chat behind it.
+  useLayoutEffect(() => { if (!open && panel.current) return goes(panel.current) }, [open])
   // How far down from its full height the drawer stands (`limit` at half, more on its way out),
   // written on the drawer itself: the bar and the shade at its foot take it from there and stay
   // at the foot of what shows.
@@ -614,7 +614,7 @@ export function AttachSheet({
   ]
 
   return (
-    <div ref={panel} id={id} data-swipe="off" className={`attach-sheet ${phase}${over ? ' over' : ''}${over || !placed || phase === 'leaving' ? ' below' : ''}${tall ? ' grid' : ''}${content ? ' content' : ''}`} data-height={full ? 'full' : 'half'} role="region" aria-label={content ? 'Emoji' : 'Add to message'} aria-hidden={phase === 'leaving' || phase === 'yielding' || undefined} inert={phase === 'leaving' || phase === 'yielding' || undefined} style={place}>
+    <div ref={panel} id={id} data-swipe="off" className={`attach-sheet ${phase}${over ? ' over' : ''}${over || !placed || phase === 'leaving' ? ' below' : ''}${tall ? ' grid' : ''}${content ? ' content' : ''}`} data-height={full ? 'full' : 'half'} role="region" aria-label={content ? 'Emoji' : 'Add to message'} style={place}>
       {tall
         ? <button type="button" className="attach-grab" aria-label={full ? 'Collapse' : 'Expand'} {...grab} onClick={() => { if (!pulled.current) other() }} />
         : <div className="attach-grab" {...grab} />}

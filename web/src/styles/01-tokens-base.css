@@ -684,6 +684,11 @@
 * {
   box-sizing: border-box;
 }
+/* What is still drawn and no longer his (gesture.ts away): under another, or on its way out. */
+[data-away],
+[data-away] * {
+  pointer-events: none !important;
+}
 html,
 body,
 #root {

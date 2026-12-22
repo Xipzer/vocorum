@@ -98,7 +98,7 @@ export function longPress(fire: () => void, options: { ms?: number; when?: () =>
 }
 
 // A layer on its way out (a sheet sliding down, the + drawer going, a dialog fading) stops taking
-// input at once (inert), and so a finger that came down on what is still drawn of it landed on
+// input at once, and so a finger that came down on what is still drawn of it landed on
 // what is behind it, which the finger could not see: a tap meant for the drawer pressed the chat,
 // and a double tap there reacted to a message (his film of 12 Dec, 17:16:50 to 17:16:54, item
 // 110). What is drawn of such a layer still holds that touch, and does nothing with it: no press,
@@ -126,6 +126,25 @@ export function holdTaps(...parts: Element[]): () => void {
     for (const el of parts) going.delete(el)
     if (!going.size) { unguard?.(); unguard = undefined }
   }
+}
+
+/** `el` is still drawn and no longer his: under another, or on its way out. No press or key runs anything in it and
+ *  it is not read out (html [data-away]). Returns the way back. (Not the inert attribute: WebKit lays out and
+ *  paints everything in it again as it changes, in the very frame a move should begin.) */
+export function away(el: HTMLElement): () => void {
+  el.dataset['away'] = ''
+  el.setAttribute('aria-hidden', 'true')
+  const active = document.activeElement
+  if (active instanceof HTMLElement && el.contains(active)) active.blur()
+  return () => {
+    delete el.dataset['away']
+    el.removeAttribute('aria-hidden')
+  }
+}
+/** `el` is on its way out: away, and what is still drawn of it (`parts`, else all of it) holds a finger. */
+export function goes(el: HTMLElement, ...parts: Element[]): () => void {
+  const back = away(el), free = holdTaps(...(parts.length ? parts : [el]))
+  return () => { free(); back() }
 }
 
 const onGoing = (at: { clientX: number; clientY: number; target: EventTarget | null }) => {

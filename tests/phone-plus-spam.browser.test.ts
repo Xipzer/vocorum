@@ -162,7 +162,7 @@ const settled = (p: Page) => p.evaluate(() => {
   const message = document.activeElement?.closest('.message')
   return {
     open: b.getAttribute('aria-expanded') === 'true',
-    drawer: document.querySelector('.attach-sheet:not([inert])') ? 'shown' : 'none',
+    drawer: document.querySelector('.attach-sheet:not([data-away])') ? 'shown' : 'none',
     keyboard: document.documentElement.dataset['kb'],
     typing: document.activeElement instanceof HTMLTextAreaElement,
     selection: getSelection()?.type ?? 'None',

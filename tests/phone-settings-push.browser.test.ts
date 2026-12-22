@@ -80,7 +80,7 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   expect(listAt).toBeGreaterThan(-117)
   expect(await p.locator(list).evaluate((el) => getComputedStyle(el).visibility)).toBe('visible')
   // The list beneath is out of reach, and the page's Back has the focus.
-  expect(await p.locator(list).evaluate((el) => [(el as HTMLElement).inert, el.getAttribute('aria-hidden')])).toEqual([true, 'true'])
+  expect(await p.locator(list).evaluate((el) => [el.hasAttribute('data-away'), el.getAttribute('aria-hidden')])).toEqual([true, 'true'])
   expect(await p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Back')
   await p.evaluate(() => { for (const a of document.querySelector('.settings-layer')!.getAnimations({ subtree: true })) a.finish() })
   // Covered, the list is not drawn; its own box never changed.
@@ -104,8 +104,8 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   // The page going off still shows what it showed, out of reach; the list is back in reach.
   await run(p, 0.5)
   expect(await p.locator(`${page} .settings-content`).innerText()).toContain('Themes')
-  expect(await p.locator(page).evaluate((el) => (el as HTMLElement).inert)).toBe(true)
-  expect(await p.locator(list).evaluate((el) => [(el as HTMLElement).inert, getComputedStyle(el).visibility])).toEqual([false, 'visible'])
+  expect(await p.locator(page).evaluate((el) => el.hasAttribute('data-away'))).toBe(true)
+  expect(await p.locator(list).evaluate((el) => [el.hasAttribute('data-away'), getComputedStyle(el).visibility])).toEqual([false, 'visible'])
   expect(await left(p, page)).toBeGreaterThan(0)
   expect(await left(p, list)).toBeLessThan(0)
   await p.evaluate(() => { for (const a of document.querySelector('.settings-layer')!.getAnimations({ subtree: true })) a.finish() })
@@ -205,10 +205,10 @@ for (const theme of ['vocorum', 'dark']) {
       }
       expect.soft(await pull(120, true)).toBe(reduce ? 0 : 120)
       await expect.poll(top).toBe(y)
-      expect(await profile.evaluate(el => !!el.closest('[inert]'))).toBe(true)
+      expect(await profile.evaluate(el => !!el.closest('[data-away]'))).toBe(true)
       expect.soft(await pull(480)).toBe(reduce ? 0 : 480)
       await layer.waitFor({ state: 'detached', timeout: 1400 })
-      expect(await profile.evaluate(el => [!!el.closest('[inert]'), el.scrollTop])).toEqual([false, 47])
+      expect(await profile.evaluate(el => [!!el.closest('[data-away]'), el.scrollTop])).toEqual([false, 47])
       await p.keyboard.press('Escape')
       await profile.waitFor({ state: 'detached', timeout: 1500 })
     } finally { await p.context().close() }

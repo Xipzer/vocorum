@@ -228,7 +228,7 @@ function MessageField({ name, to, finish, allowed }: { name: string; to: string;
       setError('')
       try {
         const dm = await store.openDm({ recipient_id: to }, 'inline')
-        if (!form.isConnected || form.closest('[inert]') || !allowed()) return
+        if (!form.isConnected || form.closest('[data-away]') || !allowed()) return
         const sent = send({ channelId: dm.id, content: text })
         if (!sent.saved) {
           setError(sent.error)

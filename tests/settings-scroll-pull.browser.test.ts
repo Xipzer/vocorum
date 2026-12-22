@@ -118,7 +118,7 @@ const snapshot = () => p.evaluate(() => {
   const shell = document.querySelector('.settings-layer'), profile = document.querySelector('.self-sheet')
   return { y: shell ? Math.round(new DOMMatrix(getComputedStyle(shell).transform).m42) : null,
     menu: document.querySelector('.settings-phone-list')?.scrollTop, section: document.querySelector('.settings-content')?.scrollTop,
-    profile: profile?.scrollTop, inert: !!profile?.closest('[inert]'), ...Reflect.get(window, 'calls') as { closed: number; from: number; action: number } }
+    profile: profile?.scrollTop, inert: !!profile?.closest('[data-away]'), ...Reflect.get(window, 'calls') as { closed: number; from: number; action: number } }
 })
 async function finger(selector: string, centre = false, edge = false) {
   const { x, y } = await p.locator(selector).evaluate((el, [centre, edge]) => {
