@@ -60,19 +60,21 @@ for (const theme of ['vocorum', 'dark']) for (const size of ['phone', IPAD] as c
   test.skipIf(!behaviour || Boolean(stage))(`cold drawer rejects a late grant and refreshes on resume ${theme} ${size === 'phone' ? 'phone' : 'tablet'}`, async () => {
     const p = await app(size, { theme })
     try {
-      const box = p.locator('.composer textarea').first()
-      await box.fill('Keep the caption')
+      // Never asked for before: nothing is read as the box takes the focus or a finger comes down on +.
       await p.evaluate(`(() => {
         const base = window.__TAURI_INTERNALS__.invoke
         let first = true
         window.__TAURI_INTERNALS__.invoke = (cmd, args) => {
           if (cmd === 'photos_manage') return new Promise(resolve => window.__managed = resolve)
           if (cmd !== 'photos_status') return base(cmd, args)
+          if (first && !document.querySelector('.attach-sheet')) return Promise.resolve('undetermined')
           if (!first) return Promise.resolve(window.__allowed ? 'limited' : 'denied')
           first = false
           return new Promise(resolve => window.__grant = () => resolve('granted'))
         }
       })()`)
+      const box = p.locator('.composer textarea').first()
+      await box.fill('Keep the caption')
       const capture = async (key: string) => {
         const dir = process.env['HUB_SCREENSHOTS']
         if (dir) await p.screenshot({ path: `${dir}/${key}-${theme}-${p.viewportSize()!.width}.png` })

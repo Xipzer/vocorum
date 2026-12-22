@@ -44,7 +44,7 @@ import { matchesSchedule, type ScheduleRequest } from './schedule-receipt.ts'
 import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contract.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useHubRestarting } from './hub-away.ts'
-import { AttachSheet, type AttachAction } from './AttachSheet.tsx'
+import { AttachSheet, warmPhotos, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, settleKeyboard, softwareReturn } from './keyboard.ts'
 import { useLayer } from './layers.ts'
@@ -2380,7 +2380,7 @@ export function Composer({
             ) : (
               !desktop ? (
                 // The box keeps the keyboard until the sheet takes its place in the same frame.
-                canOpenDrawer && <button ref={attach} onPointerDown={(e) => e.preventDefault()} className={`icon-button attach${openedAs === 'attach' ? ' on' : ''}`} onClick={() => toggleDrawer('attach')} aria-label="Add to message" aria-controls={openedAs === 'attach' ? attachId : undefined} aria-expanded={openedAs === 'attach'}>
+                canOpenDrawer && <button ref={attach} onPointerDown={(e) => { e.preventDefault(); void warmPhotos(library) }} className={`icon-button attach${openedAs === 'attach' ? ' on' : ''}`} onClick={() => toggleDrawer('attach')} aria-label="Add to message" aria-controls={openedAs === 'attach' ? attachId : undefined} aria-expanded={openedAs === 'attach'}>
                   <Icon name="attach" size={20} />
                 </button>
               ) : (
@@ -2463,6 +2463,7 @@ export function Composer({
                   requestAnimationFrame(trackCaret)
                   // The keyboard takes the sheet's place back.
                   yieldAdding()
+                  void warmPhotos(library)
                 }}
                 onPaste={(e) => {
                   if (e.clipboardData.files.length) {

@@ -32,6 +32,23 @@ const length = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(s
 // lives: the grid opens with it, as Discord's does, and is listed again behind it. Listed afresh on
 // each opening, it opened on the camera alone for 300 to 430 ms every time (his recording, item 69).
 let kept: { library: PhotoLibrary; access: PhotoAccess; photos: Photo[] } | null = null
+let warmed: PhotoLibrary | null = null
+/** Reads that page, and the pictures of the rows it opens on, before the sheet is asked for (the
+ *  message box takes the focus, a finger comes down on +): its first opening since the app started
+ *  showed the camera alone, the photos popping in after it had risen (film 1, X031). Never asks for
+ *  access: only where the person has given it. Tried once: from then on the sheet knows better. */
+export async function warmPhotos(library: PhotoLibrary | null) {
+  if (!library || warmed === library || kept?.library === library) return
+  warmed = library
+  try {
+    const access = await library.status()
+    if (access !== 'granted' && access !== 'limited') return
+    const photos = await library.recent({ limit: PAGE })
+    if (kept?.library === library) return
+    kept = { library, access, photos }
+    for (const p of photos.slice(0, 15)) new Image().src = library.thumb(p.id, THUMB)
+  } catch { /* the sheet lists them itself */ }
+}
 const same = (a: Photo[], b: Photo[]) => a.length === b.length && a.every((p, i) => p.id === b[i]!.id && p.created === b[i]!.created)
 // In his chosen time format (Settings), as every other time.
 const taken = (p: Photo) => (p.created ? dateTime(p.created) : '')
