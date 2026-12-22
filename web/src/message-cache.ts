@@ -11,12 +11,13 @@
 // Board's carrier. Signing out, or being signed out by the hub, deletes it all (forgetMessages).
 
 import type { Message } from './api.ts'
+import { forgetStart } from './kept-start.ts'
 
 const DB = 'vocorum-messages'
 const STORE = 'pages'
 export const KEEP_MESSAGES = 50
 export const KEEP_CHATS = 40
-const KEEP_DAYS = 14
+export const KEEP_DAYS = 14
 const MAX_BYTES = 4_000_000
 const SAVE_AFTER_MS = 1500
 
@@ -51,7 +52,8 @@ const done = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx
 // Whose pages this device holds, so they are read as the app loads, beside the hub's first
 // answer, not after it: a chat opened at once then still finds its page.
 const OWNER = 'messagesOwner'
-const lastOwner = () => { try { return localStorage.getItem(OWNER) } catch { return null } }
+/** Who was signed in here last, as `bot:person`; nobody after a sign-out. */
+export const lastOwner = () => { try { return localStorage.getItem(OWNER) } catch { return null } }
 
 /** Signed in as `who` on this hub: this person's kept pages are read, and kept from now on. */
 export function openMessages(who: string) {
@@ -282,6 +284,7 @@ function prune<T extends Omit<Entry, 'messages'>>(all: T[], store: IDBObjectStor
 
 /** Signed out, or no longer allowed in: everything this device kept of the chats goes. */
 export async function forgetMessages() {
+  const start = forgetStart()
   generation++
   owner = null
   try { localStorage.removeItem(OWNER) } catch {}
@@ -289,6 +292,7 @@ export async function forgetMessages() {
   due.clear()
   window.clearTimeout(timer)
   timer = 0
+  await start
   if (!available()) return
   const db = await opened?.catch(() => undefined)
   opened = undefined

@@ -180,6 +180,8 @@ test.skipIf(!ready)('a hub that is slow to answer at launch shows "can\'t reach 
   let release = () => {}
   const held = new Promise<void>((done) => (release = done))
   let first = true
+  // On a device that kept nothing yet; one that did opens on that (kept-start.browser.test.ts).
+  await p.addInitScript(() => { if (!sessionStorage.getItem('fresh')) (localStorage.removeItem('messagesOwner'), sessionStorage.setItem('fresh', '1')) })
   await p.route('**/client/auth/status', async (route) => {
     if (first) {
       first = false

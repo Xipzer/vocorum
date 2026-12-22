@@ -2149,9 +2149,11 @@ function WorkingFor({ work, line }: { work: Work; line: RunLine }) {
 
 // "● 3 Online" under a channel's name (a phone's header): counted as its member list counts.
 function OnlineHere({ channel }: { channel: Channel }) {
+  const kept = useStore((d) => d.keptAt !== undefined)
   const presence = usePresences()
   const state = useStore((d) => d.state)
-  if (!state) return null
+  // Drawn from what the device kept, nobody is known to be online.
+  if (!state || kept) return null
   const { rows, isOn } = memberRows(state, channel, presence)
   const n = rows.filter(isOn).length
   return <span className="chat-sub sub-online"><i className="presence online" aria-hidden />{n} Online</span>

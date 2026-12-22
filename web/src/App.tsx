@@ -16,6 +16,8 @@ import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { undoDelete, useDeletes } from './deferred-delete.ts'
 import { api, ApiError, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
+import { hubAway } from './writes.ts'
+import { remindTime } from './remind.ts'
 import { orNotDone, STOP_WAIT_MS, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, dmStatus, machineIcon } from './Avatar.tsx'
@@ -2685,6 +2687,8 @@ function OfflineNotice() {
   const connecting = useStore((d) => !d.eventsClosed)
   const restarting = useHubRestarting()
   const waiting = useWaitsElsewhere()
+  // Opened on what this device kept: how old that is, from the first moment.
+  const keptAt = useStore((d) => d.keptAt)
   const [shown, setShown] = useState(false)
   useEffect(() => {
     if (online) return setShown(false)
@@ -2693,8 +2697,8 @@ function OfflineNotice() {
   }, [online])
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
-  if (online || !(shown || waiting)) return null
-  const waits = waiting ? ` ${waitsText(waiting)}` : ''
+  if (keptAt === undefined && (online || !(shown || waiting))) return null
+  const waits = <>{keptAt !== undefined && <> <span className="offline-age">Last updated {remindTime(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>
   if (restarting || connecting) {
     return (
       <div className="offline-notice restarting" role="status">
@@ -3787,6 +3791,12 @@ export function App() {
   const checking = useRef(false)
   // A try is out (the first, at launch, too): the card's ring turns instead of counting.
   const [trying, setTrying] = useState(true)
+  // Open on what this device kept (kept-start.ts) until the hub answers, which is asked for all the while.
+  const kept = useStore((d) => d.keptAt !== undefined)
+  const openKept = () => store.openKept().then((open) => {
+    if (open) setPhase((now) => (now === 'loading' || now === 'error' ? 'ready' : now))
+    return open
+  }, () => false)
   const check = async () => {
     if (checking.current) return
     checking.current = true
@@ -3807,15 +3817,21 @@ export function App() {
       }
       if (!status.signedIn) {
         // A revoked device keeps none of the person's chats.
-        void forgetMessages()
-        return setPhase('login')
+        const gone = forgetMessages()
+        if (store.data.keptAt === undefined) return setPhase('login')
+        // Nor are they left on the screen.
+        await gone
+        return location.reload()
       }
       signedIn.local = Boolean(status.local)
       await state
       setPhase('ready')
     } catch (e) {
+      const locked = e instanceof ApiError && e.reason === 'key-locked'
+      // A locked key is his to unlock, and the card says so: what the device kept would hide that.
+      if (!locked && (store.data.keptAt !== undefined || (hubAway(e) && await openKept()))) return
       setError(e instanceof Error ? e.message : String(e))
-      setKeyLocked(e instanceof ApiError && e.reason === 'key-locked')
+      setKeyLocked(locked)
       setPhase('error')
     } finally {
       checking.current = false
@@ -3825,12 +3841,17 @@ export function App() {
   useEffect(() => void check(), [])
   useEffect(() => {
     if (phase !== 'loading') return setSlow(false)
-    const timer = window.setTimeout(() => setSlow(true), 3000)
+    // A hub that is only slow is given a little longer than one that kept nothing here: opened on what the
+    // device kept and changed a moment later, the lists would move under his finger.
+    let timer = window.setTimeout(() => void store.hasKept().then((has) => {
+      if (!has) return setSlow(true)
+      timer = window.setTimeout(() => void openKept().then((open) => { if (!open) setSlow(true) }), 2000)
+    }), 3000)
     return () => window.clearTimeout(timer)
   }, [phase])
   // The network came back or changed (the app renewed its connections): ask again at once.
   useEffect(() => {
-    if (phase !== 'error' && phase !== 'loading') return
+    if (phase !== 'error' && phase !== 'loading' && !kept) return
     const again = () => void check()
     window.addEventListener('vocorum:hub-fresh', again)
     window.addEventListener('online', again)
@@ -3838,10 +3859,10 @@ export function App() {
       window.removeEventListener('vocorum:hub-fresh', again)
       window.removeEventListener('online', again)
     }
-  }, [phase])
+  }, [phase, kept])
   // A hub that is restarting or out of reach: try again on its own every few seconds, counted
   // from the try that failed. The card's ring shows the same clock (retry.ts).
-  const left = useRetry(phase === 'error' && !trying, () => void check())
+  const left = useRetry((phase === 'error' || kept) && !trying, () => void check())
   // The card: the hub did not answer, or has not yet for 3 s. When it answers, the card stays one
   // moment over what comes next (the app, or sign-in), its ring completing, and fades into it.
   const unreachable = phase === 'error' || (phase === 'loading' && slow)

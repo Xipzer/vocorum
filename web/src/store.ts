@@ -6,7 +6,8 @@ import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError, resetWriting, stopWriting } from './api.ts'
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
-import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
+import { KEEP_CHATS, KEEP_DAYS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, lastOwner, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
+import { hasStart, keepStart, keptStart, type KeptStart } from './kept-start.ts'
 import { bits, P } from './perms.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_AUTO_OPEN } from './board-route.ts'
@@ -106,6 +107,8 @@ type InboxList = 'bookmarks' | 'reminders' | 'requests'
 type Data = {
   inboxReads?: Partial<Record<InboxList, 'loading' | 'failed' | 'ready'>>
   state: HubState | null
+  /** Opened with no hub in reach, on what this device kept: when that was so (ms). Gone with the hub's own answer. */
+  keptAt?: number
   messages: Record<string, ChannelMessages>
   // In conversation order, but never used as a history cursor or counted as unread.
   privateReplies: Record<string, Message[]>
@@ -704,7 +707,52 @@ class Store {
     queueMicrotask(refresh)
   }
 
-  async loadState(resume = false, signal?: AbortSignal) {
+  hasKept = () => hasStart(lastOwner(), KEEP_DAYS)
+
+  /** The app opens on what this device kept (kept-start.ts), with no answer from the hub. False: it kept nothing. */
+  async openKept() {
+    const kept = await keptStart(lastOwner(), KEEP_DAYS)
+    // The hub may have answered while the device was read.
+    if (!kept || this.data.state) return false
+    await this.loadState(false, undefined, kept)
+    return true
+  }
+
+  private startTimer: ReturnType<typeof setTimeout> | undefined
+  private startSaved = -Infinity
+  /** What the app shows now, as the hub would tell it, for a start without the hub (kept-start.ts). */
+  saveStart() {
+    clearTimeout(this.startTimer)
+    this.startTimer = undefined
+    const { state, keptAt, pendingAccess, mentions, links, output, favourites, closedDms } = this.data
+    if (!state?.guild || keptAt !== undefined || pendingAccess) return
+    const owner = `${state.bot.id}:${state.me.id}`
+    // Signed out in another window: nothing of him is written again. Nor is all of it at each look at another app.
+    if (lastOwner() !== owner || performance.now() - this.startSaved < 60_000) return
+    this.startSaved = performance.now()
+    const { channels, threads, users, ...rest } = state
+    const newest = this.newest.all, writers = this.writers.all, previews = this.previews.all
+    const whole = (c: Channel): ChannelIn => ({ ...c, last_message_id: newest[c.id] ?? null, last_author_id: writers[c.id], last_message: previews[c.id] })
+    // A closed thread is kept by its name and place, so a link to it reads as it should: a hub has thousands, and
+    // without the hub only one whose messages this device has can be read.
+    const brief = (c: Channel): ChannelIn => (!c.thread_metadata?.archived || keptPage(c.id) ? whole(c) : {
+      id: c.id, type: c.type, guild_id: c.guild_id, parent_id: c.parent_id, name: c.name, owner_id: c.owner_id, permissions: c.permissions,
+      thread_metadata: c.thread_metadata, last_message_id: newest[c.id] ?? null,
+    })
+    void keepStart(owner, {
+      count: { channels: channels.length, threads: threads.length, users: users.length },
+      rows: (list, from, to) => (list === 'users' ? users.slice(from, to) : list === 'threads' ? threads.slice(from, to).map(brief) : channels.slice(from, to).map(whole)),
+      rest: {
+        ...rest,
+        // Direct messages stand among the channels already (loadState). Who is in a call is not kept: it is over by then.
+        private_channels: undefined, voice_states: [], talk: null,
+        // Only what the hub confirmed: a read it has not had yet is still to be told.
+        read: this.remote, mentions, links, output, favourites, closed_dms: closedDms,
+      },
+    }, () => document.hidden)
+  }
+
+  async loadState(resume = false, signal?: AbortSignal, kept?: KeptStart) {
     const connection = this.connection
     const pending = this.data.pendingAccess
     const general = this.generalRead
@@ -712,7 +760,7 @@ class Store {
     const asked = this.reads.ask()
     this.stateLoads.set(asked, [])
     try {
-      state = await api.state(resume, signal)
+      state = kept?.state ?? await api.state(resume, signal)
     } catch (error) {
       this.stateLoads.delete(asked)
       this.reads.fail(asked)
@@ -731,7 +779,8 @@ class Store {
     }
     if (typeof window !== 'undefined' && !bindInput(state)) return
     this.stateLoads.delete(asked)
-    for (const pending of this.stateLoads.keys()) if (pending < asked) {
+    // What the device kept is no answer: one of the hub still on its way takes its place.
+    if (!kept) for (const pending of this.stateLoads.keys()) if (pending < asked) {
       this.stateLoads.delete(pending)
       this.reads.fail(pending)
     }
@@ -790,7 +839,7 @@ class Store {
     }
     let seen = this.reads.land(asked, { ...local, ...this.remote })
     // First sight is read: an owner who has never read anything starts with nothing unread.
-    const firstSight = Object.keys(state.read ?? {}).length === 0 && Object.keys(seen).length === 0
+    const firstSight = !kept && Object.keys(state.read ?? {}).length === 0 && Object.keys(seen).length === 0
     if (firstSight) {
       seen = { ...lasts }
       // First sight uses the same pending frontier as a later read, so a
@@ -868,9 +917,9 @@ class Store {
       if (current?.me.id === state.me.id && current.bot.id === state.bot.id && current.inbox_alerts && state.inbox_alerts && current.inbox_alerts.revision > state.inbox_alerts.revision) {
         state.inbox_alerts = current.inbox_alerts
       }
-      this.acceptedStateRead = asked
+      if (!kept) this.acceptedStateRead = asked
       // A hub that has just started leaves the links out and sends them when it knows them.
-      this.set({ state, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? (switched ? {} : this.data.links), output: state.output ?? {} })
+      this.set({ state, keptAt: kept?.at, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? (switched ? {} : this.data.links), output: state.output ?? {} })
       if (handoff) for (const reset of this.viewerCaches) reset()
       // The chats this device kept for this person on this hub (message-cache.ts): its bot is the hub's own.
       void openMessages(`${state.bot.id}:${state.me.id}`)
@@ -915,6 +964,8 @@ class Store {
     clearTimeout(this.seenTimer ?? undefined)
     this.seenTimer = null
     try { localStorage.setItem(`seen:${owner}`, JSON.stringify(this.data.seen)) } catch { /* the hub still holds its copy */ }
+    // A power cut puts no app away: while it is open it is kept now and then too.
+    if (!kept && performance.now() - this.startSaved > 600_000) this.startTimer ??= setTimeout(() => this.saveStart(), 5000)
     if (switched || firstSight) this.flushReads()
     if (switched || handoff) {
       for (const id of this.shown.keys()) if (this.channel(id)) void this.loadMessages(id).catch(() => {})
@@ -3811,9 +3862,9 @@ export const nameOfChannel = (id: string) => {
 }
 nameWith({ user: nameOfUser, channel: nameOfChannel })
 if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { store.saveSeen(); flushKept() } })
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { store.saveSeen(); store.saveStart(); flushKept() } })
   document.addEventListener('visibilitychange', store.typingShown)
-  window.addEventListener('pagehide', () => { store.saveSeen(); flushKept() })
+  window.addEventListener('pagehide', () => { store.saveSeen(); store.saveStart(); flushKept() })
 }
 
 // A number that changes only when a channel or thread is added, removed or renamed. Asked on

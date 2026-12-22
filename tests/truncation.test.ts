@@ -137,6 +137,7 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'styles/23-metrics-desktop.css: .chat:not(.picking) .message.compact:not(.needs):hover > .row-time',
     "styles/60-compact-messages.css: :root[data-messages='compact'] .message-head .message-time",
     'styles/53-offline-skeleton-gaps.css: .offline-notice',
+    'styles/53-offline-skeleton-gaps.css: .offline-age',
     'send-choices.css: .hold-tip',
     'settings.css: .settings-slider-mark > span',
   ]],
