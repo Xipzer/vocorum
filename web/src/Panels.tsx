@@ -9,7 +9,8 @@ import { isMac } from './columns.ts'
 import { extensions } from './extensions.tsx'
 import { acknowledge, useInboxAlerts } from './inbox-alerts.ts'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { cancellingSchedule, useScheduledCancellation } from './scheduled-cancel.ts'
+import { cancellingSchedule, useScheduledCancellation, useScheduledEdits, type ScheduledWords } from './scheduled-cancel.ts'
+import { EditBox } from './EditBox.tsx'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
 import { below, measured, nameMenu, sessionActions, Sheet, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { drawerPull } from './gesture.ts'
@@ -2014,6 +2015,13 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
 const missed = (s: Schedule) => s.status === 'pending' && s.cron !== null && s.last_run_at !== null && !!s.last_result && !/^posted\b/.test(s.last_result)
 const USUAL_ROUTINE = new Set(['active', 'planned', 'pending'])
 
+// While it is typed in, Escape and Back leave the words and not the panel they are in.
+function ScheduledEdit({ edit: { id: _id, channel: _channel, error: _error, ...edit }, canSave }: { edit: ScheduledWords; canSave: boolean }) {
+  const [typing, setTyping] = useState(true)
+  useLayer(typing, edit.onCancel)
+  return <div onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}><EditBox {...edit} canSave={canSave} grows /></div>
+}
+
 export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: { channelId?: string; opening?: object; onClose: () => void; onOpen: (id: string) => void; onJump: Jump }) {
   const machineName = useMachineName()
   // The viewer's messages and reminders come from one GET. Its store entry
@@ -2042,6 +2050,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   const reminders = (useStore((d) => d.reminders) ?? []).filter((r) => !r.due && (!channelId || r.channel_id === channelId))
   const list = channelId ? all.filter((s) => s.channel_id === channelId) : all
   const cancellation = useScheduledCancellation()
+  const edits = useScheduledEdits(), editable = useStore(d => d.state?.features?.includes('schedule-edit') === true)
   const [times, setTimes] = useState<SheetSpec | null>(null)
   const routines = useStore((d) => d.routines)
     .map((m) => ({ ...m, routines: m.routines.filter((r) => !channelId || r.channel_id === channelId || r.thread_id === channelId) }))
@@ -2068,23 +2077,42 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
             Messages <span className="num">{list.length}</span>
           </div>
         )}
+        {/* Sent or cancelled while he was typing: his words stay until he puts them away. */}
+        {status === 'ready' && edits.gone().filter(e => !channelId || e.channel === channelId).map(e => <div key={e.id} className="reminder-row scheduled">
+          <div className="reminder-main">
+            <span className="reminder-when">No longer scheduled{!channelId && <span className="reminder-where">{where(e.channel)}</span>}</span>
+            <ScheduledEdit edit={e} canSave={false} />
+          </div>
+        </div>)}
         {list.map((s) => {
-          const action = cancellation(s)
+          const action = cancellation(s), edit = edits.of(s.id)
+          const head = <span className="reminder-when num">
+            <Icon name={s.cron ? 'repeat' : 'clock'} size={14} />
+            {s.status === 'failed' ? 'Not sent' : s.cron ? cronLabel(s.cron, s.next_at) : s.next_at ? <time dateTime={new Date(s.next_at).toISOString()}>{remindTime(s.next_at)}</time> : ''}
+            {!channelId && <span className="reminder-where">{where(s.channel_id)}</span>}
+          </span>
+          if (edit) return <div key={s.id} className="reminder-row scheduled">
+            <div className="reminder-main">
+              {head}
+              <ScheduledEdit edit={edit} canSave={!!edit.text.trim()} />
+              {edit.error && <span className="reminder-error" role="alert">{edit.error}</span>}
+            </div>
+          </div>
           return <div key={s.id} className={`reminder-row scheduled${s.status === 'failed' ? ' failed' : ''}`} data-row-action="" data-edge={s.status === 'failed' ? 'failed' : undefined}>
-            <NotificationRow key={action.key} label={`scheduled message in ${where(s.channel_id)}`} title="Scheduled Message" desk={
+            <NotificationRow key={action.key} label={`scheduled message in ${where(s.channel_id)}`} title="Scheduled Message" desk={<>
+              {editable && <button className="icon-button" disabled={action.busy} onClick={() => edits.start(s)} aria-label="Edit scheduled message" title="Edit">
+                <Icon name="pencil" size={16} />
+              </button>}
               <button className="icon-button reminder-cancel" disabled={action.busy} onClick={action.cancel} aria-label={s.status === 'failed' ? 'Dismiss' : 'Cancel scheduled message'} title={s.status === 'failed' ? 'Dismiss' : 'Cancel'}>
                 <Icon name="close" size={16} />
               </button>
-            } held={[
+            </>} held={[
+              editable && { id: 'edit', label: 'Edit Message', icon: 'pencil', disabled: action.busy, run: () => edits.start(s) },
               s.status === 'failed' ? { id: 'cancel', label: 'Dismiss', icon: 'close', quick: true, disabled: action.busy, run: action.cancel }
                 : { id: 'cancel', label: 'Cancel Message', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this message?', label: 'Cancel Message' }, disabled: action.busy, run: action.cancel },
             ]}>
               <button className="reminder-main" disabled={!store.channel(s.channel_id)} onClick={() => onOpen(s.channel_id)}>
-                <span className="reminder-when num">
-                  <Icon name={s.cron ? 'repeat' : 'clock'} size={14} />
-                  {s.status === 'failed' ? 'Not sent' : s.cron ? cronLabel(s.cron, s.next_at) : s.next_at ? <time dateTime={new Date(s.next_at).toISOString()}>{remindTime(s.next_at)}</time> : ''}
-                  {!channelId && <span className="reminder-where">{where(s.channel_id)}</span>}
-                </span>
+                {head}
                 <span className="reminder-text">{plain(s.content)}</span>
                 {s.status === 'failed' && s.last_result && <span className="reminder-error">{s.last_result}</span>}
                 {missed(s) && <span className="reminder-error">Not sent {remindTime(s.last_run_at!)}: {s.last_result}</span>}

@@ -86,6 +86,7 @@ import { focusBox, typeIntoBox, usePane } from './message-box.ts'
 import { goTo, layerOpen, useLayerOpen } from './layers.ts'
 import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, phoneBars, PITCH, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
+import { EditBox } from './EditBox.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, type UnsentActions } from './unsent.ts'
 import { useFailed, whenHubAnswers } from './hub-away.ts'
@@ -1443,33 +1444,16 @@ const MessageItem = memo(function MessageItem({
         {spoken && <div className="voice-note-label"><VoiceMark message={message} />Voice note</div>}
         <Answers>
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null ? (
-          <div className="edit-box">
+          <EditBox text={editing} busy={saving} canSave={!changedEdit && writable} onCompose={invalidateApproval}
+            onText={(text) => { invalidateApproval(); setEditing(text); keepTyping(text) }}
+            onSave={() => void saveEdit(editing)} onCancel={() => void cancelEdit()} before={<>
             {changedEdit && <div className="send-waiting" role="status">
               <span>Message changed. Current text: {displayText(message.content)}</span>
               <button type="button" className="link-button" disabled={saving || !writable} onClick={() => { setEditBase(revision); invalidateApproval() }}>Keep my correction</button>
             </div>}
             {!writable && <div className="subtext" role="status">{unseen ? 'Another correction is saved. Copy your words before cancelling to review it.' : replaced ? 'This queue item is no longer available to edit. Your words are kept here.' : 'You can’t save this edit here right now.'}</div>}
             {editHeld && <SecretGuard key={editHeld.version} text={editHeld.text} spans={editHeld.spans} channelId={channelId} editing onSend={saveEdit} onCancel={invalidateApproval} />}
-            <textarea
-              autoFocus
-              value={editing}
-              readOnly={saving}
-              onCompositionStart={invalidateApproval}
-              onChange={(e) => { invalidateApproval(); setEditing(e.target.value); keepTyping(e.target.value) }}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return
-                if (e.key === 'Escape') void cancelEdit()
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault()
-                  if (!e.repeat) void saveEdit(editing)
-                }
-              }}
-            />
-            {/* Discord's words, the two verbs doing what the keys do. */}
-            <div className="subtext">
-              escape to <button type="button" className="link-button" disabled={saving} onClick={() => void cancelEdit()}>cancel</button> • enter to <button type="button" className="link-button" disabled={saving || changedEdit || !writable} onClick={() => void saveEdit(editing)}>save</button>
-            </div>
-          </div>
+          </>} />
         ) : (
           jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (!foldTranscript && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} />

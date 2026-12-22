@@ -413,6 +413,15 @@
   color: var(--text-muted);
   font-size: 13px;
 }
+@media (hover: none) and (pointer: coarse) {
+  .edit-key { display: none; }
+  .edit-box .subtext .link-button { position: relative; text-transform: capitalize; }
+  .edit-box .subtext .link-button::before { content: ''; position: absolute; inset: -14px -8px; }
+}
+.edit-box textarea[data-grows] {
+  max-height: 50vh;
+  resize: none;
+}
 .edit-box textarea {
   width: 100%;
   max-width: var(--measure);

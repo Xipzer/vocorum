@@ -61,6 +61,8 @@ export class ScheduleChanged extends Error {
     super('This reminder changed before your action. Here is the latest.')
   }
 }
+// In /client/state features: PATCH /client/schedules/:id takes new words for a scheduled message (edit).
+export const SCHEDULE_EDIT_FEATURE = 'schedule-edit'
 // A failed message with no receipt kept either way: only its person can say it may go again.
 export class MayHaveSent extends Error {
   constructor() { super('This message may have been sent.') }
@@ -359,6 +361,26 @@ export class Schedules {
     return { cancelled: id }
   }
 
+  // New words for a message that waits, repeats or failed. The time stays, and nothing is sent by it.
+  // `was`: the words the person edited, so a change made meanwhile on another device is not lost.
+  private edit(userId: string, id: string, content: string, was: string | null) {
+    if (!content.trim()) throw new HttpError(400, 'content is required')
+    // One that is being sent is waited for: its words are in the chat then, and are edited there.
+    return this.inOrder(userId, id, () => this.current(userId, id, async () => {
+      const mine = "id = ? AND user_id = ? AND kind = 'message' AND status IN ('pending', 'failed')"
+      const [s] = await this.rows(mine, [id, userId])
+      if (!s) throw new HttpError(404, 'This message is no longer scheduled.')
+      if (await this.settled(s)) throw new HttpError(409, 'This message has already been posted.')
+      const [, revision] = await this.db.batch([{ sql: `UPDATE schedules SET content = ? WHERE ${mine}`, args: [content, id, userId] }, bump(userId)], 'write', (read) => {
+        const now = read({ sql: `SELECT content FROM schedules WHERE ${mine}`, args: [id, userId] }).rows[0]
+        if (!now || (was !== null && now['content'] !== was && now['content'] !== content)) throw new ScheduleChanged()
+        return true
+      })
+      this.changed(userId, id)
+      return { ...(await this.withMessages(userId, await this.rows('id = ?', [id])))[0]!, ...this.revision(revision) }
+    }))
+  }
+
   // A refused occurrence answers with the viewer's row as it is now, read after the rollback.
   private async current<T>(userId: string, id: string, change: () => Promise<T>): Promise<T> {
     try {
@@ -523,9 +545,10 @@ export class Schedules {
       const expect = await deleteExpectation(req)
       return this.inOrder(v.userId, id, () => this.current(v.userId, id, () => this.cancel(v.userId, id, expect)))
     }
-    // A new time: snoozes a fired reminder (back to pending), or moves a one-off that is pending or failed.
+    // New words for a message, or a new time: snoozes a fired reminder (back to pending), or moves a one-off that is pending or failed.
     if (params && method === 'PATCH') {
-      const body = await readJson(req)
+      const body = await readJson(req, TEXT_LIMIT)
+      if (body['content'] !== undefined) return this.edit(v.userId, params['id']!, messageText(body['content']), typeof body['was'] === 'string' ? body['was'] : null)
       // 'now' is by the hub's clock: a device's own can be ahead or behind.
       const at = body['at'] === 'now' ? Date.now() : typeof body['at'] === 'number' ? body['at'] : typeof body['at'] === 'string' ? Date.parse(body['at']) : NaN
       if (!Number.isFinite(at) || at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')

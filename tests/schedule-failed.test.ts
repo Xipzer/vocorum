@@ -156,3 +156,61 @@ test('a failed reminder can be done or set for later, and an action from a scree
   expect(behind.status).toBe(409)
   expect(await row(later.id)).toMatchObject({ status: 'pending', next_at: at })
 })
+
+const words = (id: string, content: string, was?: string) => owner.fetch(`/client/schedules/${id}`, { method: 'PATCH', json: { content, ...(was !== undefined && { was }) } })
+
+test('new words for a waiting message are what is sent, at the same time', async () => {
+  const s = await make({ kind: 'message', content: 'Frist draft', at: Date.now() + HOUR })
+  const res = await words(s.id, 'First draft', 'Frist draft')
+  expect([res.status, await res.json()]).toMatchObject([200, { content: 'First draft', status: 'pending', next_at: s.next_at }])
+  await t.hub.schedules.runDue(s.next_at)
+  expect([await posted('Frist draft'), await posted('First draft')]).toEqual([0, 1])
+  // It is in the chat now, and edited there.
+  expect((await words(s.id, 'Too late', 'First draft')).status).toBe(404)
+})
+
+test('a repeat takes new words for the times to come, and a failed message keeps waiting for its person', async () => {
+  const s = await make({ kind: 'message', content: 'Old numbers', cron: '0 9 * * 1' })
+  await t.hub.schedules.runDue(s.next_at)
+  expect((await words(s.id, 'New numbers', 'Old numbers')).status).toBe(200)
+  await t.hub.schedules.runDue(s.next_at + 7 * 24 * HOUR)
+  expect([await posted('Old numbers'), await posted('New numbers')]).toEqual([1, 1])
+  await drop(s.id)
+  const id = await failed('Wrong words')
+  expect((await words(id, 'Right words', 'Wrong words')).status).toBe(200)
+  await t.hub.schedules.runDue(Date.now() + 48 * HOUR)
+  expect(await posted('Right words')).toBe(0)
+  expect(await row(id)).toMatchObject({ status: 'failed', content: 'Right words' })
+})
+
+test('words changed on another device meanwhile are not lost, and empty ones or a stranger\'s are refused', async () => {
+  const s = await make({ kind: 'message', content: 'One', at: Date.now() + HOUR })
+  expect((await words(s.id, 'Two', 'One')).status).toBe(200)
+  const res = await words(s.id, 'Three', 'One')
+  expect([res.status, ((await res.json()) as { schedule: unknown }).schedule]).toMatchObject([409, { content: 'Two' }])
+  // The same answer asked for again, its first reply lost.
+  expect((await words(s.id, 'Two', 'One')).status).toBe(200)
+  expect((await words(s.id, '  ', 'Two')).status).toBe(400)
+  const reminder = await make({ kind: 'reminder', content: 'Note', at: Date.now() + HOUR })
+  expect((await words(reminder.id, 'Other', 'Note')).status).toBe(404)
+  await t.hub.store.db.execute({ sql: "UPDATE schedules SET user_id = 'someone' WHERE id = ?", args: [s.id] })
+  expect((await words(s.id, 'Mine', 'Two')).status).toBe(404)
+})
+
+test('new words saved while the message is being sent are refused, and the old ones were sent once', async () => {
+  const s = await make({ kind: 'message', content: 'Going out', at: Date.now() + HOUR })
+  const send = t.hub.api.postMessage.bind(t.hub.api), begun = Promise.withResolvers<void>(), go = Promise.withResolvers<void>()
+  vi.spyOn(t.hub.api, 'postMessage').mockImplementationOnce(async (...args) => {
+    begun.resolve()
+    await go.promise
+    return send(...args)
+  })
+  const run = t.hub.schedules.runDue(s.next_at)
+  await begun.promise
+  const asked = words(s.id, 'Changed my mind', 'Going out')
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  go.resolve()
+  await run
+  expect((await asked).status).toBe(404)
+  expect([await posted('Going out'), await posted('Changed my mind')]).toEqual([1, 0])
+})

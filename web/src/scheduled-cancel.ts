@@ -174,6 +174,63 @@ async function resend(row: Schedule, target: Target, at: number | 'now', look: (
   }
 }
 
+// The words being edited, by message. Kept while the list is closed or read again, and when the message
+// was sent or cancelled meanwhile: what he typed goes only when he says so.
+type Edit = { viewer: () => boolean; channel: string; was: string; text: string; saving?: boolean; error?: string }
+const edits = new Map<string, Edit>()
+async function save(id: string, edit: Edit) {
+  const row = store.data.scheduled.find(s => s.id === id)
+  if (!row || edit.saving || !edit.text.trim()) return
+  if (edit.text === row.content) return leave(id)
+  edit.saving = true
+  delete edit.error
+  changed()
+  try {
+    const next = await api.editScheduled(id, edit.text, edit.was)
+    if (!edit.viewer()) return
+    if (next?.content !== edit.text) edit.error = 'The hub did not confirm this change.'
+    else {
+      edits.delete(id)
+      // It can have been sent or cancelled since: only the row that still stands takes the words.
+      const now = store.data.scheduled.find(s => s.id === id)
+      if (now) store.upsertScheduled({ ...now, content: next.content })
+    }
+  } catch (error) {
+    if (!edit.viewer()) return
+    const now = error instanceof ApiError && error.status === 409 ? (error.body as { schedule?: Schedule | null } | undefined)?.schedule : undefined
+    if (now?.id === id) {
+      store.upsertScheduled(now)
+      edit.was = now.content
+      edit.error = `Changed on another device to: ${now.content}. Save again to keep yours.`
+    } else edit.error = error instanceof Error ? error.message : 'Could not save this message.'
+  } finally {
+    edit.saving = false
+    changed()
+  }
+}
+function leave(id: string) {
+  edits.delete(id)
+  changed()
+}
+export type ScheduledWords = { id: string; channel: string; text: string; busy: boolean; error?: string; onText: (text: string) => void; onSave: () => void; onCancel: () => void }
+export function useScheduledEdits() {
+  useSyncExternalStore(subscribe, () => revision)
+  const shown = (id: string, edit: Edit): ScheduledWords => ({
+    id, channel: edit.channel, text: edit.text, busy: !!edit.saving, error: edit.error,
+    onText: (text: string) => { edit.text = text; changed() }, onSave: () => void save(id, edit), onCancel: () => leave(id),
+  })
+  for (const [id, edit] of edits) if (!edit.viewer()) edits.delete(id)
+  return {
+    of: (id: string) => { const edit = edits.get(id); return edit && shown(id, edit) },
+    start: (row: Schedule) => {
+      if (!edits.has(row.id)) edits.set(row.id, { viewer: store.viewerGuard(), channel: row.channel_id, was: row.content, text: row.content })
+      changed()
+    },
+    // Edited here, and not in the list any more.
+    gone: () => [...edits].filter(([id]) => !store.data.scheduled.some(s => s.id === id)).map(([id, edit]) => shown(id, edit)),
+  }
+}
+
 export function useScheduledCancellation() {
   useSyncExternalStore(subscribe, () => revision)
   return (row: Schedule) => {
