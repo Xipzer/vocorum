@@ -311,6 +311,11 @@
   font-size: 14px;
   text-align: center;
 }
+/* The viewer's player stands in the middle of its stage, and so do the words about it. */
+.lightbox-stage > .video-fallback {
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
 .video-fallback a {
   color: inherit;
   text-decoration: underline;

@@ -708,6 +708,9 @@ body,
    with + and -, a trackpad's) is not a touch's and stays. */
 html {
   touch-action: pan-x pan-y;
+  /* A pressed control shows its own pressed look, not the browser's flash over its square box.
+     Inherited, so a link, a fold or a row that takes a tap is the same as a button. */
+  -webkit-tap-highlight-color: transparent;
 }
 /* Nor can the document be wider or taller than the screen. A positioned box held by nothing above
    it (a popover placed before it is measured, a mark hung off a row) was laid out against the
@@ -726,7 +729,6 @@ button {
   border: 0;
   cursor: pointer;
   padding: 0;
-  -webkit-tap-highlight-color: transparent;
 }
 input,
 textarea,
@@ -756,6 +758,13 @@ a {
 }
 @media (hover: hover) {
   a:hover {
+    text-decoration: underline;
+  }
+}
+/* Under a finger, words that are a link say so as they do under a mouse. */
+@media (hover: none) {
+  :is(.markdown, .embed-card) a:active,
+  .file-link:active {
     text-decoration: underline;
   }
 }

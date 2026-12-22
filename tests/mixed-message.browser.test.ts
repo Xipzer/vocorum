@@ -526,6 +526,9 @@ for (const theme of ['vocorum', 'dark']) {
         await p.locator('.lightbox-stage video').evaluate(el => (el as HTMLVideoElement).play().catch(() => {}))
         await shot('viewer-error')
         expect(await p.locator('.lightbox [role=status]').count()).toBe(1)
+        // The words stand on the player they are about.
+        const [words, player] = await Promise.all(['.lightbox [role=status]', '.lightbox-stage video'].map(s => p.locator(s).boundingBox()))
+        expect(Math.abs(words!.y + words!.height / 2 - player!.y - player!.height / 2)).toBeLessThan(2)
         expect(await p.locator('.lightbox [download]').getAttribute('href')).toBe('/attachments/21/SPOILER_new.webm')
         await p.keyboard.press('Escape')
         expect(await box.inputValue()).toBe(draft)

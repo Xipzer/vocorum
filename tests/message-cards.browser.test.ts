@@ -115,6 +115,8 @@ test.skipIf(!ready)('on a phone the picture viewer shows a short name whole', as
     expect(await bar.locator('.lightbox-name').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
     const download = (await bar.getByRole('link', { name: 'Download' }).boundingBox())!
     expect([Math.round(download.width), Math.round(download.height)]).toEqual([44, 44])
+    // A link that is a button takes a tap as a button does: no square flash of the browser's own.
+    expect(await bar.getByRole('link', { name: 'Download' }).evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-tap-highlight-color'))).toMatch(/^(rgba\(0, 0, 0, 0\)|transparent)?$/)
   } finally { await p.context().close() }
 })
 
