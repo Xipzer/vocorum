@@ -17,18 +17,23 @@ import { listen } from './perf.ts'
 
 // A scrollTop correction cancels a native smooth scroll, even if it only
 // adjusts for one inserted row. While travelling, remember instead of moving.
-const travelling = new WeakMap<Element, () => void>()
+const travelling = new WeakMap<Element, { done: () => void; over: Promise<void> }>()
 // A list's own run (its top, a jump, the New line) is on its way: no other writer moves it meanwhile.
 export const travellingList = (el: Element) => travelling.has(el)
+/** That run's end, for what must wait for it. */
+export const travelOver = (el: Element) => travelling.get(el)?.over
 export function scrollList(el: Element, run: () => void, target?: Element) {
-  travelling.get(el)?.()
+  travelling.get(el)?.done()
   const listeners = new AbortController()
+  let ended = () => {}
+  const over = new Promise<void>((resolve) => { ended = resolve })
   let timer: number, frame = 0
   const done = () => {
     clearTimeout(timer)
     cancelAnimationFrame(frame)
     listeners.abort()
     travelling.delete(el)
+    ended()
   }
   const settle = () => {
     done()
@@ -45,7 +50,7 @@ export function scrollList(el: Element, run: () => void, target?: Element) {
     // events it held up; they come with the next frame, ahead of its callbacks.
     timer = window.setTimeout(() => { frame = requestAnimationFrame(settle) }, 160)
   }
-  travelling.set(el, done)
+  travelling.set(el, { done, over })
   const interrupt = { signal: listeners.signal, capture: true, passive: true }
   document.addEventListener('pointerdown', done, interrupt)
   listen(document, 'wheel', done, interrupt)
@@ -143,7 +148,7 @@ export function anchorScroll(el: HTMLElement): () => void {
     remember()
   }, { passive: true })
   return () => {
-    travelling.get(el)?.()
+    travelling.get(el)?.done()
     offWheel()
     offRemember()
     sizes.disconnect()

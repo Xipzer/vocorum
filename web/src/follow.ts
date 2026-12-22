@@ -4,6 +4,7 @@
 //   'free'  the reader: they are somewhere else, and only they move the view
 //   glide   a glide under way (paging keys, Jump to present), to the end or to a place
 import { SLOP } from './gesture.ts'
+import { travelOver } from './scroll-anchor.ts'
 import { glide, TAP_GLIDE, type Glide } from './text.ts'
 
 // `waits`: a glide to the end that starts in the render that draws the newest messages (arrive).
@@ -217,7 +218,11 @@ export class Following {
   // A resting finger waits for lift. Wheel input and its momentum share the
   // normal input lifetime, including when each step gets its own scrollend.
   beforePrepend(el: HTMLElement) {
-    if (this.pane !== el || this.panEnded || atEdge(el)) return
+    if (this.pane !== el || atEdge(el)) return
+    // The list's own run to its top: placing it for the page would stop it on the way.
+    const run = travelOver(el)
+    if (run) return run
+    if (this.panEnded) return
     // The loading rows and the real rows may arrive in the same pan.
     if (this.pending) return this.pending.ready
     const remaining = () => this.wheel || this.coasting ? this.his - performance.now() : 0

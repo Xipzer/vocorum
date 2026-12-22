@@ -4,9 +4,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { snowflakeGt, store, type ChannelMessages } from './store.ts'
 import { onBack } from './hub-away.ts'
 import { isEnd, type Following } from './follow.ts'
+import { travellingList } from './scroll-anchor.ts'
 
 // `gap`: held for a page loading into the gap before this message, which can land above or below what is on screen.
-type Anchor = { rows: Array<{ node: HTMLElement; y: number }>; scroll?: number; gap?: string; arrived?: true }
+// `ran`: the list has run to its top since (the status bar's tap), away from the rows he saw then.
+type Anchor = { rows: Array<{ node: HTMLElement; y: number }>; scroll?: number; gap?: string; ran?: string; arrived?: true }
 
 // The first row after a page boundary can gain a date or lose its header.
 // Prefer a whole row beyond it. Keep neighbours at their own content offsets
@@ -173,7 +175,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     anchor.current.scroll = scroller.current.scrollTop
     // He can have read on across the gap while its page was on its way. What he sees now is held: the
     // rows he saw when it was asked for are on its other side, and would take him back to them.
-    if (anchor.current.gap && entry && !entry.loading) anchor.current.rows = capture(scroller.current, anchor.current.gap).rows
+    const since = anchor.current.gap ?? anchor.current.ran
+    if (since && entry && !entry.loading) anchor.current.rows = capture(scroller.current, since).rows
   }
   // As it stands now: the list can have been put at his place since the pane was full.
   if (!filling && fillPosition.current) fillPosition.current.top = fillPosition.current.node.getBoundingClientRect().top
@@ -400,7 +403,10 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       if (['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', ' '].includes(key)) input(['Home', 'PageUp', 'ArrowUp'].includes(key) || key === ' ' && shift)
     },
     scrolled: (el: HTMLElement) => {
-      if (anchor.current) anchor.current.scroll = el.scrollTop
+      if (anchor.current) {
+        anchor.current.scroll = el.scrollTop
+        if (travellingList(el)) anchor.current.ran = entry?.list[0]?.id
+      }
       if (dragging.current) reveal()
       else if (performance.now() < armed.current && nearTop(el)) void older()
       nearGap.current()
