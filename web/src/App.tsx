@@ -95,7 +95,7 @@ import { callOffElsewhere, useWaitsElsewhere, waitsText } from './Waits.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from './Voice.tsx'
 import { TalkCall } from './Talk.tsx'
 import { toggleDeaf, toggleMute, useCallChannel } from './voice.ts'
-import { plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
+import { foldEnded, plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
 import { indexThreads, isActiveThread, newestThreadFirst, recentUntil, snowflakeTime } from './thread-list.ts'
 import { listAgo } from './Notifications.tsx'
 import { useMessageAge, useThreadAge } from './message-age.ts'
@@ -932,14 +932,12 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
   const [unfolded, setUnfolded] = useState(false)
   // The rows stay drawn while the list folds away over them.
   const [leaving, setLeaving] = useState(false)
-  const folding = useRef(0)
   const box = useRef<HTMLDivElement>(null)
   const chip = useRef<HTMLButtonElement>(null)
   const rowsId = useId()
   useEffect(() => {
     void store.loadLinks(threadId).catch(() => {})
   }, [threadId])
-  useEffect(() => () => clearTimeout(folding.current), [])
   const eligible = !links ? [] : mask === ALL_MARKS ? links : links.filter(l => { const t = threads?.find(x => x.id === l.id); return t && (mask & markBit(states[t.id],unread(t))) })
   const count = links ? eligible.length : mask === ALL_MARKS ? known : 0
   const counted = count > 0 && !always
@@ -961,6 +959,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
     }
     place()
     const observer = new ResizeObserver(place)
+    observer.observe(row)
     observer.observe(name)
     observer.observe(chip.current)
     return () => {
@@ -978,19 +977,18 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
   const needs = needsYou(hidden)
   const toggle = () => {
     peek.close()
-    clearTimeout(folding.current)
     // Reduced motion leaves no time to fold over.
     const time = parseFloat(getComputedStyle(box.current!).transitionDuration) * 1000 || 0
     setLeaving(unfolded && time > 0)
-    if (unfolded && time > 0) folding.current = window.setTimeout(() => setLeaving(false), time)
     setUnfolded(!unfolded)
   }
+  const settle = (e: React.TransitionEvent) => { if (!open && foldEnded(e)) setLeaving(false) }
   const tally = (state: SessionState, text: string) => {
     const n = hidden.filter((s) => s === state).length
     return n ? `, ${n} ${text}` : ''
   }
   return (
-    <div ref={box} className="linked-fold" data-open={open || undefined}>
+    <div ref={box} className="linked-fold" data-open={open || undefined} onTransitionEnd={settle} onTransitionCancel={settle}>
       {counted && (
         <button ref={chip} type="button" className="link-chip" data-needs={needs} aria-expanded={unfolded} aria-controls={rowsId} aria-label={`${count} linked ${count === 1 ? 'session' : 'sessions'}${tally('waiting', STATE_LABEL['waiting']!)}${tally('failed', STATE_LABEL['failed']!)}`} onClick={toggle} {...peek.hover}>
           <Icon name="link" size={14} />

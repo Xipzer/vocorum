@@ -279,6 +279,57 @@ test.skipIf(!behaviour)('the count sits on the row and unfolds the linked sessio
   expect(await linked(page).count()).toBe(0)
   expect(await moved(page, folded)).toEqual([])
 
+  // The row grows (its thread is given a role line): the count stays on its middle.
+  const role = (text: string | null) => page.evaluate(async ([id, text]) => {
+    const r = await fetch(`/client/channels/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role_line: text }) })
+    if (!r.ok) throw Error(`${r.status} ${await r.text()}`)
+  }, [ids[ROWS[2]!]!, text] as const)
+  const off = async () => {
+    const [line, mark] = [await box(row(page, ROWS[2]!)), await box(chip(page))]
+    return { tall: line.height > 40, off: Math.round(Math.abs(mark.y + mark.height / 2 - (line.y + line.height / 2))) }
+  }
+  await role('Keeps the release list')
+  await row(page, ROWS[2]!).locator('.channel-role').waitFor()
+  await page.waitForTimeout(100)
+  expect(await off()).toEqual({ tall: true, off: 0 })
+  await role(null)
+  await row(page, ROWS[2]!).locator('.channel-role').waitFor({ state: 'detached' })
+  await page.waitForTimeout(100)
+  expect(await off()).toEqual({ tall: false, off: 0 })
+
+  // Folded on a page too busy to draw: the rows are there until the fold is over, and folded and
+  // unfolded again half way, they stay.
+  await chip(page).click()
+  await expect.poll(() => linked(page).count()).toBe(5)
+  await settled(page)
+  const cut = await page.evaluate(() => new Promise<number>((resolve) => {
+    const fold = document.querySelector<HTMLElement>('.sidebar .linked-fold')!
+    document.querySelector<HTMLElement>('.sidebar .link-chip')!.click()
+    requestAnimationFrame(() => {
+      for (const until = performance.now() + 400; performance.now() < until;);
+      let left = 0
+      const look = () => {
+        if (fold.querySelector('.linked-row')) left = fold.getBoundingClientRect().height
+        else return resolve(left)
+        requestAnimationFrame(look)
+      }
+      setTimeout(look)
+    })
+  }))
+  expect(cut, 'height of the fold when its rows went').toBeLessThan(2)
+  await chip(page).click()
+  await page.waitForTimeout(400)
+  await page.evaluate(async () => {
+    const chip = document.querySelector<HTMLElement>('.sidebar .link-chip')!
+    chip.click()
+    await new Promise((r) => setTimeout(r, 60))
+    chip.click()
+  })
+  await page.waitForTimeout(400)
+  expect(await linked(page).count()).toBe(5)
+  await chip(page).click()
+  await expect.poll(() => linked(page).count()).toBe(0)
+
   // Opening the working row keeps its linked count inside the row, without an inline age.
   await open(page, WORKING)
   await expect.poll(() => chip(page).textContent()).toBe('1')

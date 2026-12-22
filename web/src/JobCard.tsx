@@ -7,7 +7,7 @@ import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
 import { amount, hasCancelStatus, measured, part, useJobCancel, waits, type Job, type Progress } from './jobs.ts'
-import { clock } from './text.ts'
+import { clock, foldEnded } from './text.ts'
 
 /** Seconds or minutes since a hub-clock time, as the card says it. */
 const since = (at: number) => span(Date.now() - at)
@@ -217,7 +217,7 @@ function JobLine({ job, onJump }: { job: Job; onJump?: (messageId: string) => vo
     setLeaving(moving)
     setExpanded(v => !v)
   }
-  const settle = (e: React.TransitionEvent) => { if (e.target === e.currentTarget && !expanded) setLeaving(false) }
+  const settle = (e: React.TransitionEvent) => { if (!expanded && foldEnded(e)) setLeaving(false) }
   // The report lies under the row's button, not in it: its words can be selected and read on
   // their own, and the button's name stays the job and how far it is.
   const line = (
