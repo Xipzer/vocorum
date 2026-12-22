@@ -6,6 +6,7 @@ import { once } from 'node:events'
 import { ChannelType, Client, GatewayIntentBits, type ButtonInteraction, type CategoryChannel, type Interaction, type TextChannel, type ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { ItemMail, OpenForm } from '../src/form-types.ts'
+import { readSecret } from '../src/config.ts'
 import { TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 const machine = 'fixture-runner'
@@ -189,6 +190,44 @@ test('while it may have gone, nothing ends it but his answer', async () => {
   expect(await waiting(thread.id)).toEqual([])
   expect((await t.hub.store.db.execute({ sql: 'SELECT 1 FROM workspace_mail WHERE thread=?', args: [thread.id] })).rows).toEqual([])
 }, 60_000)
+
+test('a new version that could not be kept leaves the one before waiting for him', async () => {
+  const thread = await session('two at once')
+  await publish(thread.id, 'ann', 1)
+  // Its machine asks twice, as after a lost answer: the second read which version is there before the first was kept.
+  const save = t.hub.attachments.save.bind(t.hub.attachments)
+  let once = true
+  const spy = vi.spyOn(t.hub.attachments, 'save').mockImplementation(async (file) => {
+    if (once) {
+      once = false
+      await publish(thread.id, 'ann', 2)
+    }
+    return save(file)
+  })
+  try { expect((await bots('PUT', thread.id, 'ann', draft(3))).status).toBe(409) } finally { spy.mockRestore() }
+  expect((await mailOf(thread.id, 'ann'))!.mail).toMatchObject({ v: 2, hash: hash(2), state: 'waiting' })
+  expect(await waiting(thread.id)).toMatchObject([{ id: 'ann', v: 2 }])
+  // Nor does one the disk refused.
+  const batch = vi.spyOn(t.hub.store.db, 'batch').mockRejectedValueOnce(new Error('database or disk is full'))
+  try { expect((await bots('PUT', thread.id, 'ann', draft(3))).status).toBe(500) } finally { batch.mockRestore() }
+  expect((await mailOf(thread.id, 'ann'))!.mail).toMatchObject({ v: 2, state: 'waiting' })
+  expect((await press(thread.id, 'ann', 2, 2, 'send'))[0]).toBe(200)
+})
+
+test('a server that is removed takes its drafts and their files with it', async () => {
+  const guild = await t.hub.store.addGuild('Garden')
+  await t.hub.store.setBotGuilds(machine, [t.config.guildId, guild.id])
+  await t.hub.reload()
+  const beds = await t.hub.twin.simulateChannelCreate({ guildId: guild.id, name: 'beds' })
+  const thread = await t.hub.twin.simulateChannelCreate({ guildId: guild.id, name: 'Seeds', type: ChannelType.PublicThread, parentId: beds.id })
+  await publish(thread.id, 'ann', 1, { attachments: [{ name: 'plan.pdf', type: 'application/pdf', data: Buffer.from('%PDF-1.4 plan').toString('base64') }] })
+  const left = async () => (await Promise.all([['workspace_items', 'thread'], ['workspace_versions', 'thread'], ['workspace_mail', 'thread'], ['workspace_mail_files', 'thread'], ['attachments', 'uploaded_by']].map(async ([table, column]) =>
+    (await t.hub.store.db.execute({ sql: `SELECT 1 FROM ${table} WHERE ${column}=?`, args: [column === 'thread' ? thread.id : `workspace:${thread.id}`] })).rows.length)))
+  expect(await left()).toEqual([1, 1, 1, 1, 2])
+  const removed = await fetch(`${t.hub.localUrl}/admin/guilds/${guild.id}`, { method: 'DELETE', headers: { authorization: `Bearer ${readSecret(t.hub.options.paths.adminToken)}` } })
+  expect(removed.status).toBe(200)
+  expect(await left()).toEqual([0, 0, 0, 0, 0])
+})
 
 test('nobody but the owner decides, no page can ask for it, and a draft in a closed thread waits for nobody', async () => {
   const thread = await session('others')

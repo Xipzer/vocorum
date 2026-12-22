@@ -1282,6 +1282,8 @@ export class Hub {
     if (threads.length) await prisma.channel.deleteMany({ where: { id: { in: threads } } })
     await prisma.guild.delete({ where: { id } })
     await this.store.removeGuild(id, all, messageIds)
+    // As for a thread deleted by itself: what agents put beside it, and the files of that, go too.
+    for (const thread of threads) await this.workspace.removed(thread)
     await this.reload()
     return { removed: id, channels: all.length, messages }
   }

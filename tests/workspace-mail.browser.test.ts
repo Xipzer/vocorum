@@ -121,6 +121,32 @@ test.skipIf(!behaviour)('an answer that goes to another address than the one tha
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a press that was on its way as a newer reply showed does not send', async () => {
+  const work = await session('Just then')
+  await publish(work.id, 1)
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  try {
+    if (engine === 'webkit') await pairedEvents(f, p)
+    await f.go(p, `#/c/${work.id}?w=order`)
+    await expect.poll(() => button(p, 'Send email').isEnabled()).toBe(true)
+    // He presses in the very moment it shows.
+    await p.evaluate(() => {
+      new MutationObserver((_, o) => {
+        if (!document.querySelector('.wsm-says')) return
+        o.disconnect()
+        ;[...document.querySelectorAll<HTMLElement>('.wsm-foot button')].find((b) => b.textContent === 'Send email')!.click()
+        document.body.dataset['pressed'] = 'yes'
+      }).observe(document.body, { childList: true, subtree: true })
+    })
+    await bots('POST', work.id, 'order/email', { v: 1, hash: hash(1), state: 'waiting', note: 'Harbour Books has written again.' })
+    await expect.poll(() => p.evaluate(() => document.body.dataset['pressed'])).toBe('yes')
+    await expect.poll(() => button(p, 'Send email').isEnabled()).toBe(true)
+    expect((await mail(work.id)).state).toBe('waiting')
+    await button(p, 'Send email').click()
+    await expect.poll(async () => (await mail(work.id)).state).toBe('sending')
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('one that may have gone asks what he found, and offers no Send', async () => {
   const work = await session('Unsure')
   await publish(work.id, 1)

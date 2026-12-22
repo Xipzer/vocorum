@@ -2,7 +2,7 @@
 // goes to, and the owner's decision under it. Nothing is sent without his press here, and a press is for the very draft
 // on screen: its version and its sum go with it.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ItemMail, MailDraft, MailPerson } from '../../src/form-types.ts'
 import { ApiError, type Attachment } from './api.ts'
 import { FileCard } from './components.tsx'
@@ -90,18 +90,22 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
   const [busy, setBusy] = useState<MailDecision | null>(null)
   const [problem, setProblem] = useState('')
   const key = `${version.v}:${mail?.hash ?? ''}`
-  // A new version came while he looked: a press meant for the one before must not land on it.
-  const first = useRef(key)
-  const [settling, setSettling] = useState(false)
   useEffect(() => {
     setAsking(false)
     setProblem('')
-    if (first.current === key) return
-    first.current = key
+  }, [key])
+  // A new version, or a word of a newer reply, came while he looked: a press meant for what stood there before must not
+  // land on it.
+  const seen = `${key}:${mail?.note ?? ''}`
+  const first = useRef(seen)
+  const [settling, setSettling] = useState(false)
+  useLayoutEffect(() => {
+    if (first.current === seen) return
+    first.current = seen
     setSettling(true)
     const timer = window.setTimeout(() => setSettling(false), 1200)
     return () => window.clearTimeout(timer)
-  }, [key])
+  }, [seen])
   const [now, setNow] = useState(Date.now)
   const pressedAt = mail?.state === 'sending' ? mail.pressed_at : undefined
   useEffect(() => {
@@ -114,7 +118,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
   // Its machine looks for a newer reply while he reads, not first when he presses.
   useEffect(() => { if (shown) void decideMail(thread, item, 'open').catch(() => {}) }, [shown, thread, key]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const press = useLayerPress(key)
+  const press = useLayerPress(seen)
   const mailbox = draft ? nameOf(draft.mailbox) : ''
   const decide = async (what: MailDecision, said?: string) => {
     if (busy || !mail || settling) return
@@ -130,7 +134,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
     } finally { setBusy(null) }
   }
   const off = busy !== null || settling
-  const button = (what: MailDecision, label: string, kind = '') => <button key={`${key}:${what}`} type="button" className={`button medium ${kind}${busy === what ? ' busy' : ''}`} disabled={off} onPointerDownCapture={press} onClick={() => void decide(what)}>{label}</button>
+  const button = (what: MailDecision, label: string, kind = '') => <button key={`${seen}:${what}`} type="button" className={`button medium ${kind}${busy === what ? ' busy' : ''}`} disabled={off} onPointerDownCapture={press} onClick={() => void decide(what)}>{label}</button>
   const says = mail && standing(mail, mailbox || 'the mailbox', now)
   const files = mail?.files.map((x) => ({ id: /\/attachments\/(\d+)\//.exec(x.url)?.[1] ?? x.url, filename: x.name, url: x.url, size: x.size, content_type: x.content_type }) as Attachment) ?? []
   const pictures = files.filter((a) => a.content_type?.startsWith('image/'))
@@ -198,7 +202,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
                 <div className="wsm-buttons">
                   {mail.state === 'unsure' ? <>{button('was-sent', 'It was sent')}{button('not-sent', 'It was not sent')}</> : <>
                     {mail.state === 'waiting' && button('send', 'Send email', 'primary')}
-                    {mail.state === 'waiting' && <button key={`${key}:change`} type="button" className="button medium" disabled={off} onPointerDownCapture={press} onClick={() => setAsking(true)}>Ask for a change</button>}
+                    {mail.state === 'waiting' && <button key={`${seen}:change`} type="button" className="button medium" disabled={off} onPointerDownCapture={press} onClick={() => setAsking(true)}>Ask for a change</button>}
                     {button('refuse', 'Do not send')}
                   </>}
                 </div>

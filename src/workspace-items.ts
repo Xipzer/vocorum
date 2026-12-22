@@ -453,12 +453,11 @@ export class WorkspaceItems {
       const file = await this.hub.attachments.save({ id: generateSnowflake(), filename: `${id}.json`, contentType: 'application/json', data: Buffer.from(JSON.stringify(shown)), uploadedBy: `workspace:${thread}` })
       kept.push(file.id)
       const v = (before ? Number(before['v']) : 0) + 1, at = Date.now(), title = draft.subject.replace(/\s+/g, ' ').trim() || 'No subject'
-      await this.mail.replace(thread, id)
       await this.db.batch([
         { sql: 'INSERT INTO workspace_items (thread, id, kind, title, machine, v, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(thread, id) DO UPDATE SET title = excluded.title, v = excluded.v, updated_at = excluded.updated_at', args: [thread, id, MAIL_KIND, title, machine, v, at] },
         { sql: 'INSERT INTO workspace_versions (thread, id, v, attachment, at) VALUES (?, ?, ?, ?, ?)', args: [thread, id, v, file.id, at] },
         ...this.mail.keep({ thread, id, v, at, hash, draft, files: kept.slice(0, -1) }),
-      ], 'write')
+      ], 'write', (read) => this.mail.replaceable(read, thread, id, v))
       this.forms.tell(thread, id)
       await this.announce({ thread, id, kind: MAIL_KIND, title, v, machine, at, show: true })
       return { id, v, hash, state: 'waiting' }

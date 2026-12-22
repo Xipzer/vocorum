@@ -4,7 +4,7 @@
 import { MAIL_KIND, type ItemMail, type MailDraft, type MailFile, type MailState, type OpenForm } from './form-types.ts'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
-import type { InStatement } from './sqlite.ts'
+import type { InStatement, ResultSet } from './sqlite.ts'
 import { generateSnowflake } from 'discord-digital-twin/src'
 
 export { MAIL_KIND } from './form-types.ts'
@@ -111,12 +111,15 @@ export class WorkspaceMail {
     }
   }
 
-  /** Before a new version: only a draft he has not decided on, and never one on its way. */
-  async replace(thread: string, id: string) {
-    const row = await this.row(thread, id)
-    if (!row || row.state === 'replaced') return
-    if (row.state !== 'waiting' && row.state !== 'changing') throw new HttpError(409, ON_ITS_WAY.includes(row.state) ? 'This draft is on its way' : 'This draft is settled: publish the new one under another id')
-    if (!(await this.move(row, 'replaced'))) throw new HttpError(409, 'This draft has just changed')
+  /** Whether version `v` may take the place of the one before: only of a draft he has not decided on, and never of one on
+   * its way. Asked under the lock of the write that puts it there, so one of the two always waits for him. */
+  replaceable(read: (input: InStatement) => ResultSet, thread: string, id: string, v: number): boolean {
+    const row = read({ sql: 'SELECT v, state FROM workspace_mail WHERE thread=? AND id=?', args: [thread, id] }).rows[0]
+    if (!row) return true
+    const state = String(row['state']) as MailState
+    if (state !== 'waiting' && state !== 'changing' && state !== 'replaced') throw new HttpError(409, ON_ITS_WAY.includes(state) ? 'This draft is on its way' : 'This draft is settled: publish the new one under another id')
+    if (Number(row['v']) !== v - 1) throw new HttpError(409, 'This draft has just changed')
+    return true
   }
 
   /** The new version with its files: kept in one step with its item. */
