@@ -50,6 +50,11 @@ test.skipIf(!ready)("the Workspace: its title and its menu call a spoilered file
     // The newest file is the spoilered one: the title does not say its name.
     await expect.poll(() => pop.locator('.wsp-title .look-name').innerText()).toBe('Spoiler')
     expect(await pop.locator('.wsp-title').getAttribute('aria-label')).not.toContain('meadow')
+    // The mark that opens the menu stands right after a short name, not where an 8-letter one would end.
+    expect(await pop.locator('.wsp-title').evaluate((e) => {
+      const text = document.createRange(); text.selectNodeContents(e.querySelector('.look-name')!)
+      return e.querySelector('svg')!.getBoundingClientRect().left - text.getBoundingClientRect().right
+    })).toBeLessThanOrEqual(5)
     await pop.locator('.wsp-title').click()
     const labels = (await p.locator('.sheet-item .sheet-item-text').allTextContents()).map((t) => t.trim())
     expect(labels.some((t) => t.startsWith('Spoiler'))).toBe(true)
