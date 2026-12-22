@@ -53,6 +53,9 @@ export function channelName(name: string, type: number) {
   return clean
 }
 
+// In /client/state features, for who may: POST /client/guilds makes a server.
+export const MAKE_SERVER_FEATURE = 'make-server'
+
 export class Settings {
   private readonly elsewhere: OpenElsewhere
   constructor(private readonly hub: Hub) {
@@ -80,6 +83,7 @@ export class Settings {
     if ((params = match('/client/devices/:id/open', pathname)) && method === 'POST') return this.openOn(params['id']!, await readJson(req), v)
     if ((params = match('/client/devices/:id', pathname)) && method === 'PATCH') return this.renameDevice(params['id']!, await readJson(req), v)
     if ((params = match('/client/devices/:id', pathname)) && method === 'DELETE') return this.revokeDevice(params['id']!, v)
+    if (pathname === '/client/guilds' && method === 'POST') return this.createGuild(v, await readJson(req))
     if ((params = match('/client/guilds/:id', pathname)) && method === 'PATCH') return this.patchGuild(await this.guild(v, params['id']!, P.MANAGE_GUILD), await readJson(req))
     if ((params = match('/client/guilds/:id/icon', pathname)) && method === 'PUT') return this.setImage('guild-icon', await this.guild(v, params['id']!, P.MANAGE_GUILD), await readBody(req, IMAGE_LIMIT), v)
     if ((params = match('/client/guilds/:id/icon', pathname)) && method === 'DELETE') return this.setImage('guild-icon', await this.guild(v, params['id']!, P.MANAGE_GUILD), null, v)
@@ -104,6 +108,18 @@ export class Settings {
     const data = fs.readFileSync(file)
     res.writeHead(200, { 'content-type': imageType(data) ?? 'application/octet-stream', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' })
     res.end(data)
+  }
+
+  // A new server with a #general, its maker the owner: the hub's owner alone makes one (here is the one place that says so).
+  // No machine is in it until one is put there (`vocorum bots guilds`). Its picture comes after, by the icon route.
+  private async createGuild(v: Viewer, body: Record<string, unknown>) {
+    if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, "Only the hub's owner can make a server")
+    const name = text(body['name'], 'name', 100)
+    return this.hub.attempts.make(v.userId, attemptOf(body['attempt']), ['guild', name], generateSnowflake(), async (id) => {
+      if (!(await this.hub.store.listGuilds()).some((g) => g.id === id)) await this.hub.store.addGuild(name, { id })
+      await this.hub.reload()
+      return { id, name }
+    })
   }
 
   // A guild the viewer is in (404 otherwise) where they hold `perm` (403 otherwise).
