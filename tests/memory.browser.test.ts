@@ -245,8 +245,14 @@ test.skipIf(!ready)('a chat that is not shown keeps only its newest messages whi
   // Same page, so the store stays: only the route changes.
   await page.evaluate(() => (location.hash = '#/overview'))
   await page.waitForTimeout(300)
-  for (let i = 0; i < 130; i += 10) await Promise.all(Array.from({ length: 10 }, (_, k) => demo.website.send(`arriving while away ${i + k}`)))
+  let last = ''
+  for (let i = 0; i < 130; i += 10) last = (await Promise.all(Array.from({ length: 10 }, (_, k) => demo.website.send(`arriving while away ${i + k}`)))).at(-1)!.id
   await page.waitForTimeout(800)
+  // Read on another device: unread it would open at the message he read last, with the stretch round that read in.
+  const { ownerUserId } = hub.options.config
+  await hub.store.markRead(ownerUserId, [[demo.website.id, last]])
+  hub.events.send('MESSAGE_ACK', { channel_id: demo.website.id, message_id: last, manual: false }, { userId: ownerUserId })
+  await page.waitForTimeout(200)
   await page.evaluate((id) => (location.hash = `#/c/${id}`), demo.website.id)
   await page.locator('.messages .message', { hasText: 'arriving while away 129' }).waitFor()
   expect(await shown()).toBeLessThanOrEqual(100)
