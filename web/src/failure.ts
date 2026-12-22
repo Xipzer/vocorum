@@ -6,7 +6,7 @@
 // was lost.", an SSL complaint, a status code), is not his to read: the note says only what failed, and the
 // raw reason is its title. An allow-list, so a string no one has seen yet can never reach his line.
 const KNOWN: [RegExp, string][] = [
-  [/failed to fetch|load failed|network ?error|network connection was lost|internet connection appears to be offline|not connected to the internet|\b(ssl|tls)\b|secure connection|certificate|ECONN\w*|ETIMEDOUT|timed? ?out|could not connect|can['’]t reach the hub|couldn’t connect to the hub/i, 'Couldn’t connect to the hub.'],
+  [/failed to fetch|\bload failed\b|network ?error|network connection was lost|internet connection appears to be offline|not connected to the internet|\b(ssl|tls)\b|secure connection|certificate|ECONN\w*|ETIMEDOUT|timed? ?out|could not connect|can['’]t reach the hub|couldn’t connect to the hub/i, 'Couldn’t connect to the hub.'],
   [/missing permissions|cannot send( messages)? here|don['’]t have permission|no permission|not permitted/i, 'You can’t post here.'],
   [/too large|payload too big|file size/i, 'The file is too large.'],
   [/rate ?limit|too many requests|slow ?mode/i, 'Too many at once. Wait a moment.'],
@@ -17,3 +17,29 @@ const KNOWN: [RegExp, string][] = [
   [/damaged on this device/i, 'It was damaged on this device.'],
 ]
 export const reasonFor = (why: string | undefined) => (why ? KNOWN.find(([cause]) => cause.test(why))?.[1] : undefined)
+
+const GONE = /^(unknown \w+|not found)\b/i, REFUSED = /^missing permissions?\b/i
+const ENGINE = new Set(['TypeError', 'SyntaxError', 'RangeError', 'ReferenceError', 'NetworkError', 'UnknownError', 'InvalidStateError'])
+
+/** Why something failed, in words for him, or nothing. The app's own words are said as they are, and so is what the hub
+ *  refuses in a sentence ("You can keep 500 bookmarks. Remove one to save another."). A hub that broke, an engine's
+ *  words, and the hub's terms for a thing that is gone or not allowed are not his to read. */
+export function reasonOf(error: unknown): string {
+  if (!(error instanceof Error)) return typeof error === 'string' ? error : ''
+  const said = error.message.trim()
+  if (ENGINE.has(error.name)) return reasonFor(said) ?? ''
+  // An ApiError's status; not imported, as this file is in the hub's own build too.
+  const status = (error as { status?: unknown }).status
+  if (typeof status !== 'number' || !status) return said
+  if (status === 500 || status === 502 || status === 504) return ''
+  return GONE.test(said) ? 'It is no longer there.' : REFUSED.test(said) ? 'You don’t have permission.' : said
+}
+
+// He called it off himself (writes.ts): there is nothing to say.
+const calledOff = (error: unknown) => error instanceof Error && !error.message && (error as { reason?: unknown }).reason === 'called-off'
+
+/** A failure as he reads it; empty for a press he called off. */
+export const failureText = (error: unknown, fallback = 'That didn’t work.') => calledOff(error) || error === '' ? '' : reasonOf(error) || fallback
+
+/** `what` was not done, and why where there is a reason for him: "The message was not pinned. It is no longer there." */
+export const because = (what: string, error: unknown) => calledOff(error) ? '' : `${what} ${reasonOf(error)}`.trim()

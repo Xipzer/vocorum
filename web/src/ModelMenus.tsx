@@ -2,6 +2,7 @@
 // submenus (Discord's nested menus, opening to the right), and for many threads one dialog that
 // sets both. Every change is the bot's own /model (models.ts).
 
+import { because } from './failure.ts'
 import { useEffect, useMemo, useState } from 'react'
 import { LoadingMark } from './LoadingRows.tsx'
 import { api, type ThreadModel } from './api.ts'
@@ -18,7 +19,7 @@ import { accessName } from './model-order.ts'
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1))
 
 const said = (text: string) => store.notice(text)
-const unchanged = (what: string) => (e: unknown) => void store.fail(`${what} not changed: ${e instanceof Error ? e.message : String(e)}`)
+const unchanged = (what: string) => (e: unknown) => void store.fail(because(`${what} not changed.`, e))
 const failed = unchanged('Model')
 
 // A new model keeps the thread's level when it has one of that name.

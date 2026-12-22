@@ -95,6 +95,7 @@ import { EditBox } from './EditBox.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
 import { useFailed, orNotDone } from './hub-away.ts'
+import { because, failureText } from './failure.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 import { isCalledOff } from './writes.ts'
@@ -840,7 +841,7 @@ const MessageItem = memo(function MessageItem({
   onJump: (id: string, fromReply?: string) => void
   onPins: () => void
   onResult: (result: InteractionResult, messageId: string) => void
-  onError: (text: string) => void
+  onError: (why: unknown) => void
 }) {
   drawn('message')
   const { me, users, icons, bots, guildName, bookmarks, myRoles } = facts
@@ -1040,7 +1041,7 @@ const MessageItem = memo(function MessageItem({
   const canManage = can(P.MANAGE_MESSAGES, channelId)
   const pinOk = can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)
   const bookmarked = useStore(() => store.isBookmarked(message.id))
-  const toggleBookmark = () => void store.toggleBookmark(channelId, message.id).catch((e: Error) => onError(e.message))
+  const toggleBookmark = () => void store.toggleBookmark(channelId, message.id).catch(onError)
   const name = authorName(bots, message.author, message.author.bot ? botName : null)
   const v2 = ((message.flags ?? 0) & IS_COMPONENTS_V2) !== 0
   // type 1 references are forwards; the original rides along as a snapshot.
@@ -1134,7 +1135,7 @@ const MessageItem = memo(function MessageItem({
     } catch (e) {
       if (isCalledOff(e)) return store.failed(e), false
       if (stillCurrent && !stillCurrent()) return false
-      setPressFailed({ why: e instanceof Error ? e.message : String(e) })
+      setPressFailed({ why: failureText(e) })
       return false
     }
   }
@@ -1146,7 +1147,7 @@ const MessageItem = memo(function MessageItem({
   const changePin = (at: SheetAt | null) => {
     const pin = !message.pinned
     const apply = () => void orNotDone(api.pin(channelId, message.id, pin), pin ? 'The message was not pinned.' : 'The message was not unpinned.')
-      .catch((e: Error) => onError(e.message))
+      .catch(onError)
     // Shift held (the Shift bar), as Discord's: at once, without asking.
     if (!pin || !at) return apply()
     onSheet({
@@ -1167,7 +1168,7 @@ const MessageItem = memo(function MessageItem({
         const remove = async () => {
           if (!valid()) return
           try { await api.suppressEmbeds(channelId, message) }
-          catch (e) { if (valid()) onError(e instanceof Error ? e.message : 'Could not remove the previews.') }
+          catch (e) { if (valid()) onError(because('The previews were not removed.', e)) }
         }
         onSheet({
           at: below(button), title: 'Remove link previews?', confirm: true,
@@ -1270,7 +1271,7 @@ const MessageItem = memo(function MessageItem({
       title: 'Delete message?',
       confirm: true,
       subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || undefined,
-      groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => void api.remove(channelId, message.id).catch((e: Error) => onError(e.message)) }]],
+      groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => void orNotDone(api.remove(channelId, message.id), 'The message was not deleted.').catch(onError) }]],
     })
   const showReactions = (emoji: string) => message.reactions_summary?.length && onSheet(reactionsSheet(channelId, message.id, emoji))
   // A row the hub does not have is not a message yet: its menu is what can be done with the send.
@@ -2314,7 +2315,7 @@ export function Chat({
     setRenaming(givenBack)
   }
   // What went wrong here, said over this chat's box; about finding a message in it, only while it is open.
-  const fail = useCallback((text: string) => void store.fail(text, { chat: channel.id }), [channel.id])
+  const fail = useCallback((why: unknown) => void store.fail(why, { chat: channel.id }), [channel.id])
   const failHere = useCallback((text: string) => void store.fail(text, { chat: channel.id, here: true }), [channel.id])
   const scheduledHere = useStore((d) => d.scheduled.filter((s) => s.channel_id === channel.id && s.status === 'pending').length)
   const schedulesOn = useStore((d) => d.reminders !== null)
@@ -2606,8 +2607,8 @@ export function Chat({
     opened.current = channel.id
     // The first page has its own retry line. A second error over the footer
     // would still cover Jump to present after a successful retry on a tablet.
-    void store.loadMessages(channel.id, { inPlace }).catch((e: Error) => {
-      if (!inPlace && !store.data.messages[channel.id]?.initialFailed) fail(e.message)
+    void store.loadMessages(channel.id, { inPlace }).catch((e: unknown) => {
+      if (!inPlace && !store.data.messages[channel.id]?.initialFailed) fail(e)
     })
   }, [channel.id, last])
   // A gap opened under the reader (back from sleep): like Discord, they stay where they were,
@@ -2964,7 +2965,7 @@ export function Chat({
       setOpensReply((ids) => new Set(ids).add(result.interactionId))
       commandResult(result, name)
     } catch (e) {
-      fail(e instanceof Error ? e.message : String(e))
+      fail(because(`/${name} was not run.`, e))
     }
   }
   const pickerOpened = useCallback((id: string) => setOpensReply((ids) => { const next = new Set(ids); next.delete(id); return next }), [])

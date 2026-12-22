@@ -2,6 +2,7 @@
 // message's thread starts on (new-thread-model.ts). Tapping either opens the picker, a popover on
 // desktop and a sheet on a phone (Sheet), grouped as the thread menu's Model is.
 
+import { because } from './failure.ts'
 import { Icon } from './icons.tsx'
 import { unavailable, vouched, waiting } from './ModelMenus.tsx'
 import { choiceName, knownLevels, knownModels, levelsFor, menuModels, modelCategories, notePick, type Level, type ModelChoice } from './models.ts'
@@ -12,7 +13,7 @@ import { store, useAgentOnline, useStore } from './store.ts'
 import { accessName } from './model-order.ts'
 
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? '' : value.charAt(0).toUpperCase() + value.slice(1))
-const failed = (e: unknown) => store.fail(`Model not changed: ${e instanceof Error ? e.message : String(e)}`)
+const failed = (e: unknown) => store.fail(because('Model not changed.', e))
 const asModel = (value: string) => ({ provider: value.slice(0, value.indexOf('/')), id: value.slice(value.indexOf('/') + 1) })
 
 /** `fixed`: why this message starts on the channel's model whatever is picked (attachments). */

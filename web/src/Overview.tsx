@@ -15,6 +15,7 @@ import { Empty } from './Panels.tsx'
 import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
 import { nameVersion, snowflakeGt, store, useMachineName, useStore, sessionCounts } from './store.ts'
+import { failureText } from './failure.ts'
 import { useNeeds } from './inbox-alerts.ts'
 import { useMessageAge } from './message-age.ts'
 import { keepRunClock } from './run-clock.ts'
@@ -107,7 +108,7 @@ const Row = memo(function Row({ session, onOpen, names, onDismiss, arriving }: {
       else if (!result.acknowledged) setFailed("The bot didn't answer. Try again, or type your reply.")
       else onDismiss(session)
     } catch (e) {
-      setFailed(e instanceof Error ? e.message : String(e))
+      setFailed(failureText(e))
     } finally {
       setBusy(false)
     }

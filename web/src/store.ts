@@ -14,6 +14,7 @@ import { patchLive } from './board-live.ts'
 import { BOARD_AUTO_OPEN } from './board-route.ts'
 import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
+import { failureText } from './failure.ts'
 import { previewText } from '../../src/preview-text.ts'
 import { sampleReplicas, type ReplicaReports, type ReplicaSamples } from '../../src/replica-health.ts'
 import { activitySummary } from './activity.ts'
@@ -3340,7 +3341,7 @@ class Store {
     return this.tell({ text, ...(action && { action }), ...more })
   }
   fail(why: unknown, { action, ...more }: NoticeMore & { action?: NoticeAction } = {}) {
-    const text = why instanceof Error ? why.message : String(why)
+    const text = failureText(why)
     // He called it off himself: there is nothing to say.
     if (!text) return () => {}
     return this.tell({ text, bad: true, ...(action && { action }), ...more })

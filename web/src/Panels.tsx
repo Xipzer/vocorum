@@ -33,6 +33,7 @@ import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { authorName, type ListedChats, DM_GUILD, dmName, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, rolesHere, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
+import { failureText } from './failure.ts'
 import { orNotDone } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
 import { cronLabel, isDue, remindTime, remindSheet, timesSheet } from './remind.ts'
@@ -2478,7 +2479,7 @@ function ThreadAnswer({ session, onOpen }: { session: SessionSummary; onOpen: (i
       else if (!result.acknowledged) setFailed("The bot didn't answer. Try again, or type your reply.")
       else setChose(`Chose ${label} · ${clock(new Date().toISOString())}`)
     } catch (e) {
-      setFailed(e instanceof Error ? e.message : String(e))
+      setFailed(failureText(e))
     } finally {
       setBusy(false)
     }
