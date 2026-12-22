@@ -138,9 +138,23 @@ test.skipIf(!ready)('a message with 200 pictures opens in a reasonable time and 
     await page.locator(`#m-${message.id} .media-cell`).nth(199).waitFor({ state: 'attached' })
     expect(await page.locator(`#m-${message.id} .media-cell`).count()).toBe(200)
     expect(ms, `at a pace of ${Math.round(before)} and ${Math.round(after)} ms`).toBeLessThan(allowed(before, after))
-    // The pictures far down the message load only when they come near.
-    const loaded = await page.locator(`#m-${message.id} img`).evaluateAll((imgs) => imgs.filter((i) => (i as HTMLImageElement).loading === 'lazy').length)
-    expect(loaded).toBe(200)
+    // The pictures far from the view are not asked for (Media.tsx Thumbnail), and each one is drawn as he comes to it.
+    const cells = page.locator(`#m-${message.id} .media-cell img`)
+    expect(await cells.count()).toBe(200)
+    const asked = () => cells.evaluateAll((imgs) => imgs.filter((i) => i.hasAttribute('src')).length)
+    await expect.poll(asked).toBeGreaterThan(0)
+    expect(await asked()).toBeLessThan(200)
+    const seen = await cells.evaluateAll(async (imgs) => {
+      let drawn = 0
+      for (const img of imgs as HTMLImageElement[]) {
+        img.scrollIntoView({ block: 'center' })
+        const end = performance.now() + 5000
+        while (!(img.hasAttribute('src') && img.complete && img.naturalWidth) && performance.now() < end) await new Promise(requestAnimationFrame)
+        if (img.complete && img.naturalWidth) drawn++
+      }
+      return drawn
+    })
+    expect(seen).toBe(200)
   } finally {
     await page.context().close()
   }
