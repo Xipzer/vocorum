@@ -855,6 +855,51 @@ function DevicesPage() {
   // Every other device he paired (an open-access computer signs straight back in, so it stays).
   const others = devices?.filter((d) => !d.current && !d.open) ?? []
   const revokeOthers = () => revoke(others, `${others.length} ${others.length === 1 ? 'device is' : 'devices are'} signed out.`)
+  const row = (d: NonNullable<typeof devices>[number]) => (
+    <div key={d.id} className="settings-list-row">
+      {renaming === d.id ? (
+        <div className="settings-list-edit">
+          <TextSetting
+            target={d.id}
+            saveMode="explicit"
+            latestOnly
+            label="Device name"
+            value={d.name}
+            max={64}
+            disabled={busy}
+            onSave={(v) => saveDeviceName(d.id, v, d.current)}
+            onSaved={dismiss}
+          />
+          <button className="button medium" onClick={() => setRenaming(null)}>
+            Cancel
+          </button>
+        </div>
+      ) : revoking === d.id ? (
+        <Confirm text={d.current ? 'Sign out this device? You will need a new pairing code.' : `Sign out ${d.name}? It will need a new pairing code.`} action="Sign out" onCancel={dismiss} onConfirm={() => revoke([d], `${d.name} is signed out.`)} />
+      ) : (
+        <>
+          <i className={`settings-online${d.online ? ' on' : ''}`} role="img" aria-label={d.online ? 'Online' : 'Offline'} />
+          <div className="settings-item-text">
+            <div className="settings-label">{d.name}</div>
+            <div className="settings-item-note">
+              {d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : `Last seen ${ago(d.last_seen_at)}`} · {d.push ? 'Notifications on' : 'Notifications off'}{!d.open && ` · Added ${ago(d.created_at)}`}
+            </div>
+          </div>
+          {/* Open access signs in again at once, and finds this row by its name. */}
+          {!d.open && (
+            <div className="settings-actions">
+              <button className="button small" disabled={busy} onClick={() => { dismiss(); setRenaming(d.id) }}>
+                Rename
+              </button>
+              <button className="button small soft-danger" disabled={busy} onClick={() => { dismiss(); setRevoking(d.id) }}>
+                Sign out
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
   return (
     <Page title="Devices">
       <Group note="Every device paired with this hub. Signing one out ends its session and stops its notifications; it needs a new pairing code to come back.">
@@ -863,56 +908,16 @@ function DevicesPage() {
             <LoadingMark size={28} />
           </div>
         )}
-        <div className="settings-list">
-          {devices?.map((d) => (
-            <div key={d.id} className="settings-list-row">
-              {renaming === d.id ? (
-                <div className="settings-list-edit">
-                  <TextSetting
-                    target={d.id}
-                    saveMode="explicit"
-                    latestOnly
-                    label="Device name"
-                    value={d.name}
-                    max={64}
-                    disabled={busy}
-                    onSave={(v) => saveDeviceName(d.id, v, d.current)}
-                    onSaved={dismiss}
-                  />
-                  <button className="button medium" onClick={() => setRenaming(null)}>
-                    Cancel
-                  </button>
-                </div>
-              ) : revoking === d.id ? (
-                <Confirm text={d.current ? 'Sign out this device? You will need a new pairing code.' : `Sign out ${d.name}? It will need a new pairing code.`} action="Sign out" onCancel={dismiss} onConfirm={() => revoke([d], `${d.name} is signed out.`)} />
-              ) : (
-                <>
-                  <i className={`settings-online${d.online ? ' on' : ''}`} role="img" aria-label={d.online ? 'Online' : 'Offline'} />
-                  <div className="settings-item-text">
-                    <div className="settings-label">
-                      {d.name}
-                      {d.current && <span className="settings-tag">This device</span>}
-                    </div>
-                    <div className="settings-item-note">
-                      {d.open ? 'No sign-in needed: any browser on this computer opens the hub' : d.online ? 'Online now' : `Last seen ${ago(d.last_seen_at)}`} · {d.push ? 'Notifications on' : 'Notifications off'}{!d.open && ` · Added ${ago(d.created_at)}`}
-                    </div>
-                  </div>
-                  {/* Open access signs in again at once, and finds this row by its name. */}
-                  {!d.open && (
-                    <div className="settings-actions">
-                      <button className="button small" disabled={busy} onClick={() => { dismiss(); setRenaming(d.id) }}>
-                        Rename
-                      </button>
-                      <button className="button small soft-danger" disabled={busy} onClick={() => { dismiss(); setRevoking(d.id) }}>
-                        Sign out
-                      </button>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          ))}
-        </div>
+        {/* As Discord: the one in his hand first, then the rest. */}
+        {([['Current device', true], ['Other devices', false]] as const).map(([title, current]) => {
+          const list = devices?.filter((d) => d.current === current)
+          return list?.length ? (
+            <Fragment key={title}>
+              <h4 className="settings-subhead">{title}</h4>
+              <div className="settings-list">{list.map(row)}</div>
+            </Fragment>
+          ) : null
+        })}
         {others.length > 0 &&
           (revokingOthers ? (
             <Confirm text={`Sign out ${others.length} other ${others.length === 1 ? 'device' : 'devices'}? Each will need a new pairing code.`} action="Sign out" onCancel={() => setRevokingOthers(false)} onConfirm={revokeOthers} />

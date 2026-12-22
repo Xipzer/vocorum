@@ -920,7 +920,7 @@ test.skipIf(!ready)('settings: screenshots of every section, desktop 2x', async 
   for (const [i, name] of sections.entries()) {
     if (name === 'Overview') await openServerSettings(p)
     await dialog(p).getByRole('button', { name, exact: true }).click()
-    if (name === 'Devices') await dialog(p).getByText('This device', { exact: true }).waitFor()
+    if (name === 'Devices') await dialog(p).getByRole('heading', { name: 'Current device', exact: true }).waitFor()
     await p.waitForTimeout(250)
     await p.screenshot({ path: path.join(shots, `settings-${String(i + 1).padStart(2, '0')}-${name.toLowerCase().replace(/\s+/g, '-')}.png`) })
   }
