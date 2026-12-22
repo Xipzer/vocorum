@@ -199,6 +199,13 @@ export async function localMachine(paths: HubPaths, here: boolean, { states }: P
   }
 }
 
+/** The same beside the hub's state, which the app waits for before it shows anything: undefined where it takes longer (OpenCode is asked for its version, up to 10 seconds) or cannot be read. The app then asks for it. */
+export async function localMachineAtOnce(...of: Parameters<typeof localMachine>): Promise<LocalMachine | undefined> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), 500) })
+  return Promise.race([localMachine(...of).catch(() => undefined), late]).finally(() => clearTimeout(timer))
+}
+
 /** Stops the download and takes it back; false when it is past that, and goes on. */
 export async function cancelConnect(paths: HubPaths): Promise<boolean> {
   const { readJson } = await import('./discord/local.ts')

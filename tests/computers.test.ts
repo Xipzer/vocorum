@@ -8,6 +8,26 @@ import { Client, GatewayIntentBits } from 'discord.js'
 import { initHub } from '../src/config.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 
+test.skipIf(process.platform !== 'linux')('the app opens at once also where OpenCode takes long to say its version', async () => {
+  const t = await startTestHub()
+  const before = process.env['PATH']
+  const bin = path.join(t.paths.root, 'bin')
+  fs.mkdirSync(bin)
+  fs.writeFileSync(path.join(bin, 'kimaki'), '#!/bin/sh\n', { mode: 0o755 })
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\nsleep 3\necho 2.0.0\n', { mode: 0o755 })
+  try {
+    const owner = await pairedDevice(t.hub)
+    process.env['PATH'] = `${bin}:${before}`
+    const from = performance.now()
+    expect((await owner.json('/client/state') as { agent: string }).agent).toBe('none')
+    expect(performance.now() - from).toBeLessThan(2000)
+    expect((await owner.json('/client/setup/machine') as { needs: unknown }).needs).toBeNull()
+  } finally {
+    process.env['PATH'] = before
+    await t.cleanup()
+  }
+}, 30_000)
+
 test('none until there is a computer; then connected or away, never none again', async () => {
   const t = await startTestHub()
   let bot: Client | undefined

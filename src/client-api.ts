@@ -49,7 +49,7 @@ import { CALLBACK as DISCORD_SERVERS_CALLBACK, DONE as DISCORD_SERVERS_DONE } fr
 import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 import { subscriptionKeys } from './push.ts'
 import { SETUP_HEALTH_FEATURE, SetupHealth } from './setup-health.ts'
-import { cancelConnect, localMachine, MACHINE_SETUP_FEATURE, promise, setsUpHere, startConnect } from './connect-machine.ts'
+import { cancelConnect, localMachine, localMachineAtOnce, MACHINE_SETUP_FEATURE, promise, setsUpHere, startConnect } from './connect-machine.ts'
 import { PROJECTS_FEATURE, PROJECT_REGISTRATION_FEATURE } from './machine-projects.ts'
 import type { KeptRows } from 'discord-digital-twin/src/kept-rows'
 import { messagePreview } from './preview-text.ts'
@@ -893,9 +893,9 @@ export class ClientApi {
       // Whether anything answers here, for the first steps and the line under a message (computers.ts).
       agent: computers.agent,
       // The hub's own computer, where it has no agent yet (GET /client/setup/machine): the app draws the line
-      // under a message right the first time. To the owner alone; where it cannot be read the app asks for it.
+      // under a message right the first time. To the owner alone.
       ...((computers.agent === 'none' || computers.agent === 'setup') && setsUpHere() && this.hub.access.isHubOwner(v.userId) && {
-        local_machine: await localMachine(this.hub.options.paths, here, computers, await this.hub.homeGeneral()).catch(() => undefined),
+        local_machine: await localMachineAtOnce(this.hub.options.paths, here, computers, await this.hub.homeGeneral()),
       }),
       inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
