@@ -291,10 +291,31 @@ impl DockProvider {
     /// The messages of a dock, oldest first.
     pub fn messages(&self, dock: &str) -> Result<Vec<StoredMessage>, StoreError> {
         let mut stmt = self.db.prepare("SELECT id, sender, person, n, text, at, repair, epoch, copied_from FROM dock_messages WHERE dock = ?1 ORDER BY at, rowid")?;
-        let rows = stmt.query_map([dock], |r| {
-            Ok(StoredMessage { id: r.get(0)?, sender: r.get(1)?, person: r.get(2)?, n: r.get::<_, i64>(3)? as u64, text: r.get(4)?, at: r.get(5)?, repair: r.get::<_, i64>(6)? as u64, epoch: r.get::<_, i64>(7)? as u64, copied_from: r.get(8)? })
-        })?;
+        let rows = stmt.query_map([dock], stored)?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The newest `limit` messages before the message `before`, or the newest of all; oldest first.
+    pub fn messages_before(&self, dock: &str, before: Option<&str>, limit: u32) -> Result<Vec<StoredMessage>, StoreError> {
+        let mut stmt = self.db.prepare("SELECT id, sender, person, n, text, at, repair, epoch, copied_from FROM dock_messages WHERE dock = ?1 AND (?2 IS NULL OR (at, rowid) < (SELECT at, rowid FROM dock_messages WHERE dock = ?1 AND id = ?2)) ORDER BY at DESC, rowid DESC LIMIT ?3")?;
+        let rows = stmt.query_map(params![dock, before, limit], stored)?;
+        let mut out = rows.collect::<Result<Vec<_>, _>>()?;
+        out.reverse();
+        Ok(out)
+    }
+
+    pub fn message_at(&self, dock: &str, id: &str) -> Result<Option<i64>, StoreError> {
+        Ok(self.db.query_row("SELECT at FROM dock_messages WHERE dock = ?1 AND id = ?2", [dock, id], |r| r.get(0)).optional()?)
+    }
+
+    /// Where the messages of a dock end now, in the order they came: for `unread`.
+    pub fn newest(&self, dock: &str) -> Result<i64, StoreError> {
+        Ok(self.db.query_row("SELECT coalesce(max(rowid), 0) FROM dock_messages WHERE dock = ?1", [dock], |r| r.get(0))?)
+    }
+
+    /// Messages of other people that came after `read`. What was copied from another device of mine is not new.
+    pub fn unread(&self, dock: &str, mine: &str, read: i64) -> Result<u64, StoreError> {
+        Ok(self.db.query_row("SELECT count(*) FROM dock_messages WHERE dock = ?1 AND person != ?2 AND copied_from IS NULL AND rowid > ?3", params![dock, mine, read], |r| r.get::<_, i64>(0))? as u64)
     }
 
     /// The message this device sent under a number, if it is still here: its id and its text.
@@ -332,6 +353,10 @@ impl DockProvider {
         }
         Ok(())
     }
+}
+
+fn stored(r: &rusqlite::Row<'_>) -> rusqlite::Result<StoredMessage> {
+    Ok(StoredMessage { id: r.get(0)?, sender: r.get(1)?, person: r.get(2)?, n: r.get::<_, i64>(3)? as u64, text: r.get(4)?, at: r.get(5)?, repair: r.get::<_, i64>(6)? as u64, epoch: r.get::<_, i64>(7)? as u64, copied_from: r.get(8)? })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

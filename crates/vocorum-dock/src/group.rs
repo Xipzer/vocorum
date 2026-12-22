@@ -1656,6 +1656,12 @@ fn classify<E>(error: ProcessMessageError<E>, theirs: u64, ours: u64) -> Event {
     }
 }
 
+/// What my other device calls a dock this one is about to join, from its entry.
+pub fn entry_label(me: &Identity, dock: &str) -> Result<Option<String>, DockError> {
+    let held = me.provider.meta(&entry_key(dock))?.and_then(|b| serde_json::from_slice::<Held>(&b).ok());
+    Ok(held.map(|h| h.entry.label).filter(|l| !l.is_empty()))
+}
+
 /// My self group, if this device is in one.
 fn own_group(me: &Identity) -> Result<Option<DockGroup>, DockError> {
     for key in me.provider.group_keys()?.into_iter().filter(|k| is_own(k) && !k.ends_with("#repair")) {

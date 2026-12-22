@@ -32,7 +32,7 @@ pub struct Run {
 }
 
 fn read<T: DeserializeOwned>(v: &Value, k: &str) -> Result<T, String> {
-  serde_json::from_value(v[k].clone()).map_err(|_| "a step that cannot be read".into())
+  serde_json::from_value(v[k].clone()).map_err(|_| "broken-step: unreadable".into())
 }
 
 fn step(k: &str, v: impl Serialize) -> Value {
@@ -52,17 +52,17 @@ impl Run {
   pub fn answer(dock: &str, me: DeviceInfo, own: bool, said: &Value) -> Result<(Self, Value), String> {
     let start: vocorum_dock::sas::Start = read(said, "start")?;
     if start.dock != dock {
-      return Err("a code for another dock".into());
+      return Err("broken-step: another dock".into());
     }
-    let (accepter, accept) = Accepter::on_start(start, me, own).map_err(|e| e.to_string())?;
+    let (accepter, accept) = Accepter::on_start(start, me, own).map_err(|e| format!("wrong-proof: {e}"))?;
     Ok((Self::new(Step::Accepter(accepter), false), step("accept", accept)))
   }
 
   /// The other device's next step, and what goes back. An error ends the run as failed.
   pub fn take(&mut self, said: &Value) -> Result<Option<Value>, String> {
-    let fail = |e: vocorum_dock::sas::SasError| e.to_string();
+    let fail = |e: vocorum_dock::sas::SasError| format!("wrong-proof: {e}");
     if said.get("stop").is_some() {
-      return Err("stopped on the other device".into());
+      return Err("stopped-there".into());
     }
     if said.get("kept").is_some() {
       self.kept = matches!(self.step, Some(Step::Pressed(_) | Step::Done(_)));
@@ -70,11 +70,11 @@ impl Run {
     }
     if said.get("mac").is_some() {
       if self.proof.is_some() || !matches!(self.step, Some(Step::Codes(_) | Step::Pressed(_))) {
-        return Err("a proof out of turn".into());
+        return Err("broken-step: a proof out of turn".into());
       }
       self.proof = Some(read(said, "mac")?);
       if let Some(kp) = said["keyPackage"].as_str() {
-        self.key_package = Some(B64.decode(kp).map_err(|_| "a step that cannot be read")?);
+        self.key_package = Some(B64.decode(kp).map_err(|_| "broken-step: unreadable")?);
       }
       return self.settle().map(|_| None);
     }
@@ -93,7 +93,7 @@ impl Run {
         self.step = Some(Step::Codes(codes));
         Ok(Some(step("key", key)))
       }
-      _ => Err("a step out of turn".into()),
+      _ => Err("broken-step: a step out of turn".into()),
     }
   }
 
@@ -103,7 +103,7 @@ impl Run {
       Some(Step::Codes(codes)) => codes,
       other => {
         self.step = other;
-        return Err("There are no codes to compare.".into());
+        return Err("no-codes".into());
       }
     };
     let (pressed, mac) = codes.confirm_match();
@@ -122,7 +122,7 @@ impl Run {
       return Ok(());
     }
     let (Some(Step::Pressed(pressed)), Some(proof)) = (self.step.take(), self.proof.take()) else { return Ok(()) };
-    self.step = Some(Step::Done(pressed.on_mac(proof).map_err(|e| e.to_string())?));
+    self.step = Some(Step::Done(pressed.on_mac(proof).map_err(|e| format!("wrong-proof: {e}"))?));
     Ok(())
   }
 

@@ -85,13 +85,28 @@ impl Shelf {
         return Ok(dock);
       }
     }
-    Err("This device is not in the group of your own devices yet.".into())
+    Err("not-in-own".into())
   }
 
   pub fn own_shown(&self) -> Result<Value, String> {
-    let job = self.job()?.map(|j| json!({ "action": j.action, "devices": j.devices, "left": j.left, "waits": j.waits, "why": j.why }));
+    let job = self.job()?.map(|j| json!({ "action": j.action, "devices": j.devices, "left": j.left, "waits": j.waits, "why": j.why.as_deref().map(super::codes::told) }));
     let large: Vec<Value> = docks::copies_due(&self.me).map_err(say)?.into_iter().filter(|d| d.bytes > LARGE).map(|d| json!({ "dock": d.dock, "device": d.device, "bytes": d.bytes })).collect();
-    Ok(json!({ "compare": self.own_run.as_ref().map(|r| { let mut v = r.run.shown(); v["device"] = r.peer.clone().into(); v["starts"] = r.run.starts.into(); v }), "job": job, "large": large }))
+    Ok(json!({ "compare": self.own_run.as_ref().map(|r| { let mut v = r.run.shown(); v["device"] = r.peer.clone().into(); v["starts"] = r.run.starts.into(); v }), "job": job, "large": large, "devices": self.own_devices()? }))
+  }
+
+  // My signed-in devices, as the hub names them. `dockId`: what this one has proven by a code, else what the device
+  // told the hub of itself, which is its word only.
+  fn own_devices(&self) -> Result<Vec<Value>, String> {
+    let mut known = std::collections::HashMap::new();
+    for id in self.me.notes("hub:").map_err(say)? {
+      if let Some(hub) = note::<String>(&self.me, &format!("hub:{id}"))? {
+        known.insert(hub, id);
+      }
+    }
+    Ok(self.devices.as_array().into_iter().flatten().map(|d| {
+      let id = d["id"].as_str().and_then(|h| known.get(h).cloned()).map_or_else(|| d["dock_id"].clone(), Value::from);
+      json!({ "device": d["id"], "name": d["name"], "kind": d["kind"], "signedIn": d["signed_in"], "in": d["in"], "me": id == self.me.id(), "dockId": id })
+    }).collect())
   }
 
   fn own_failed(&mut self, why: &str) -> Result<(), String> {
@@ -117,10 +132,10 @@ impl Shelf {
       if said.get("start").is_none() || self.over.contains(run) || self.own().is_ok() || self.me.kept_verified(own).map_err(say)?.is_some() {
         return Ok(vec![]);
       }
-      self.own_failed("another code was begun")?;
+      self.own_failed("begun-again")?;
       self.over.insert(run.into());
       if self.count(&key)? > FAILS {
-        self.failed(&key, "too many codes that did not match")?;
+        self.failed(&key, "too-many-codes")?;
         return Ok(vec![json!({ "stop": true })]);
       }
       Run::answer(own, self.info()?, true, said).map(|(answered, reply)| {
@@ -149,7 +164,7 @@ impl Shelf {
     }
     let (starts, peer, own, key_package) = (r.run.starts, r.peer.clone(), r.dock.clone(), r.run.key_package().map(|k| B64.encode(k)));
     if starts && key_package.is_none() {
-      self.own_failed("the other device sent no key")?;
+      self.own_failed("broken-step: no key")?;
       return Ok(None);
     }
     let id = self.trust.pin_own_verified(&self.me, &verified).map_err(say)?;
@@ -159,6 +174,7 @@ impl Shelf {
     self.own_run = None;
     self.passed(&warned(&peer))?;
     if !starts {
+      set(&self.me, "approver", Some(&id))?;
       return Ok(Some(json!({ "kept": true })));
     }
     let docks = self.mine(&own)?;
@@ -226,14 +242,14 @@ impl Shelf {
     let out: Option<String> = note(&self.me, &format!("out:{dock}"))?;
     let Some(mut group) = DockGroup::load(&self.me, &dock).map_err(say)?.filter(|_| out.is_none()) else { return Ok(Next::Done) };
     if job.tries >= TRIES {
-      return Err("The hubs do not take this change. If it stays so, make the dock anew.".into());
+      return Err("not-taken".into());
     }
     let (repair, epoch, members) = (group.repair(), group.epoch(), group.members());
     let missing: Vec<String> = job.devices.iter().filter(|d| !members.contains(d)).cloned().collect();
     let out = match job.action.as_str() {
       "add" if missing.is_empty() => return Ok(Next::Done),
       "add" if is_own(&dock) => {
-        let verified = self.me.kept_verified(&dock).map_err(say)?.ok_or("The safety code has to be compared again.")?;
+        let verified = self.me.kept_verified(&dock).map_err(say)?.ok_or("compare-again")?;
         let key_package = B64.decode(job.key_package.as_deref().unwrap_or_default()).map_err(say)?;
         group.add_own_device(&self.me, &self.trust, &verified, &key_package)
       }
@@ -242,7 +258,8 @@ impl Shelf {
         // What the new device has to know of this dock, as it is right now.
         let entry = (dock.clone(), repair, epoch);
         if job.entry.as_ref() != Some(&entry) {
-          let told = group.entry(&self.trust, "");
+          let label: String = note(&self.me, &format!("label:{dock}"))?.unwrap_or_default();
+          let told = group.entry(&self.trust, &label);
           let mut mine = here(&self.me, &own)?;
           let body = match mine.send_entry(&self.me, &told) {
             Ok(body) => body,
@@ -295,7 +312,7 @@ impl Shelf {
     let confirm = serde_json::to_string(confirmation).map_err(say)?;
     let repairs = out.action == "repair";
     let welcome = out.welcome.as_deref().map(frame).transpose().map_err(say)?;
-    let body = if repairs { welcome.clone().ok_or("no Welcome was made")? } else { frame(&out.commit).map_err(say)? };
+    let body = if repairs { welcome.clone().ok_or("broken-step: no Welcome was made")? } else { frame(&out.commit).map_err(say)? };
     let mut envelope = envelope(dock, if repairs { "welcome" } else { "commit" }, confirmation.repair, if repairs { -1 } else { confirmation.epoch as i64 }, &body);
     envelope["confirm"] = confirm.into();
     let welcome = match (&welcome, &job.hub) {
@@ -354,7 +371,7 @@ impl<L: Line + 'static> Desk<L> {
         self.own_tell(from, run, &reply).await?;
       }
     }
-    self.shelves.run(|s| if s.own_run.as_ref().is_some_and(|r| r.run.over()) { s.own_failed("nobody answered in time") } else { Ok(()) }).await
+    self.shelves.run(|s| if s.own_run.as_ref().is_some_and(|r| r.run.over()) { s.own_failed("no-answer") } else { Ok(()) }).await
   }
 
   // My group's name, as the hub says it: a new device has it from nowhere else, and the code is bound to it.
@@ -381,13 +398,13 @@ impl<L: Line + 'static> Desk<L> {
       self.shelves.run(move |s| {
         let own = s.own()?;
         if s.job()?.is_some() {
-          return Err("Finish the change that is under way first.".into());
+          return Err("busy".into());
         }
-        s.own_failed("another code was begun")?;
+        s.own_failed("begun-again")?;
         let key = warned(&peer);
         if s.count(&key)? > FAILS {
-          s.failed(&key, "too many codes that did not match")?;
-          return Err("Three codes with this device did not match. Sign it out and pair it again.".into());
+          s.failed(&key, "too-many-codes")?;
+          return Err("too-many-codes".into());
         }
         let (run, start) = Run::start(&own, s.info()?);
         let id = random();
@@ -406,10 +423,10 @@ impl<L: Line + 'static> Desk<L> {
     let (peer, run, out) = {
       let _one = self.one.lock().await;
       self.shelves.run(move |s| {
-        let r = s.own_run.as_mut().ok_or("There are no codes to compare.")?;
+        let r = s.own_run.as_mut().ok_or("no-codes")?;
         let (peer, id) = (r.peer.clone(), r.id.clone());
         let key_package = (!r.run.starts && yes).then(|| s.me.key_package());
-        let said = if yes { r.run.matched(key_package) } else { Err("the codes did not match".into()) };
+        let said = if yes { r.run.matched(key_package) } else { Err("no-match".into()) };
         Ok(match said {
           Ok(said) => {
             let mut out = vec![said];
@@ -435,7 +452,7 @@ impl<L: Line + 'static> Desk<L> {
   pub async fn remove(&self, devices: Vec<String>) -> Result<(), String> {
     self.begin(move |s| {
       if devices.is_empty() || devices.iter().any(|d| d == s.me.id()) {
-        return Err("A device does not remove itself: sign it out.".into());
+        return Err("not-itself".into());
       }
       let own = s.own()?;
       let mut docks = vec![];
@@ -454,7 +471,7 @@ impl<L: Line + 'static> Desk<L> {
       let group = here(&s.me, &dock)?;
       let devices: Vec<String> = group.members().into_iter().filter(|d| !without.contains(d) && !s.trust.tombstones.contains(d)).collect();
       if devices.len() < 2 {
-        return Err("Nobody else is left in this dock.".into());
+        return Err("nobody-left".into());
       }
       Ok(Job { action: "repair".into(), docks: vec![dock.clone()], left: vec![dock], devices, waits: true, hub: None, key_package: None, entry: None, was: group.repair(), tries: 0, why: None })
     }).await
@@ -465,7 +482,7 @@ impl<L: Line + 'static> Desk<L> {
       let _one = self.one.lock().await;
       self.shelves.run(move |s| {
         if s.job()?.is_some() {
-          return Err("Finish the change that is under way first.".into());
+          return Err("busy".into());
         }
         let job = make(s)?;
         set(&s.me, "job", Some(&job))
@@ -476,7 +493,7 @@ impl<L: Line + 'static> Desk<L> {
 
   /// His press for the act that waits, and on with it.
   pub async fn go_on(&self) -> Result<(), String> {
-    let job = self.shelves.run(|s| s.job()?.ok_or_else(|| "Nothing waits for you.".into())).await?;
+    let job = self.shelves.run(|s| s.job()?.ok_or_else(|| "nothing-waits".into())).await?;
     let reason = match job.action.as_str() {
       "add" => "add a device of yours to your docked chats, with their history",
       "remove" => "remove a device of yours from your docked chats",
@@ -489,7 +506,7 @@ impl<L: Line + 'static> Desk<L> {
     fields.extend(act.as_object().cloned().unwrap_or_default());
     self.ask("POST", "/client/docks/act".into(), fields.into()).await?;
     self.shelves.run(|s| {
-      let mut job = s.job()?.ok_or("Nothing waits for you.")?;
+      let mut job = s.job()?.ok_or("nothing-waits")?;
       (job.waits, job.why, job.tries) = (false, None, 0);
       set(&s.me, "job", Some(&job))
     }).await?;

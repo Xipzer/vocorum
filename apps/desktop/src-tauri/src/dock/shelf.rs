@@ -22,6 +22,9 @@ pub struct Shelf {
   pub runs: HashMap<String, super::verify::Run>,
   /// The one with another device of mine, over the line of its own.
   pub own_run: Option<super::own::OwnRun>,
+  /// What the hub last said of open invites and of my devices, for the page.
+  pub invites: serde_json::Value,
+  pub devices: serde_json::Value,
   /// Mail that could not be taken yet, and how often it was tried: (dock, number).
   pub tries: HashMap<(String, u64), u32>,
   /// Runs of my own devices this one has begun to answer: each once.
@@ -41,7 +44,7 @@ impl Shelf {
     let failed = |e: vocorum_dock::group::DockError| OpenError::Failed(e.to_string());
     let me = Identity::open(store).map_err(failed)?;
     let trust = Trust::load(&me).map_err(failed)?;
-    Ok(Self { me, trust, runs: HashMap::new(), own_run: None, tries: HashMap::new(), over: Default::default(), told: HashMap::new(), asked: HashMap::new() })
+    Ok(Self { me, trust, runs: HashMap::new(), own_run: None, tries: HashMap::new(), invites: Default::default(), devices: Default::default(), over: Default::default(), told: HashMap::new(), asked: HashMap::new() })
   }
 }
 
@@ -73,7 +76,7 @@ pub struct Shelves {
   now: Mutex<Now>,
 }
 
-pub const SHUT: &str = "Your docked chats are shut.";
+pub const SHUT: &str = "shut";
 
 impl Shelves {
   pub fn new(dir: &Path) -> Self {
@@ -155,7 +158,7 @@ impl Shelves {
   /// The store and all beside it, for good. Only while shut.
   pub fn remove(&self) -> Result<(), String> {
     if self.is_open() {
-      return Err("Your docked chats are open.".into());
+      return Err("busy: open".into());
     }
     let gone = |r: std::io::Result<()>| match r {
       Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),

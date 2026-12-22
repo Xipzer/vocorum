@@ -92,7 +92,7 @@ class App {
   }
   list = () => this.do('list') as Promise<List>
   dock = async (id: string) => (await this.list()).docks.find((d) => d.id === id)!
-  texts = async (id: string) => ((await this.do('messages', { dock: id })) as Array<{ text: string }>).map((m) => m.text)
+  texts = async (id: string) => ((await this.do('messages', { dock: id })).messages as Array<{ text: string }>).map((m) => m.text)
   close() {
     this.proc.kill()
   }
@@ -183,7 +183,7 @@ describe.skipIf(!built)('the app between two hubs', () => {
     const again = app(a.device, 'Home laptop', a.dir)
     a = again
     // Shut until he opens it again.
-    await expect(a.do('messages', { dock })).rejects.toThrow('are shut')
+    await expect(a.do('messages', { dock })).rejects.toThrow('shut')
     await a.do('unlock')
     await both(async () => (await b.texts(dock)).length === 2)
     await both(async () => (await a.dock(dock)).undelivered.length === 0)
@@ -210,8 +210,8 @@ describe.skipIf(!built)('the app between two hubs', () => {
     await compared(dock)
     await b.do('matched', { dock, yes: false })
     await both(async () => (await a.dock(dock)).compare === null)
-    expect((await b.list()).warnings![dock]).toEqual({ why: 'the codes did not match', runs: 1, dead: false })
-    expect((await a.list()).warnings![dock]).toEqual({ why: 'stopped on the other device', runs: 1, dead: false })
+    expect((await b.list()).warnings![dock]).toEqual({ why: 'no-match', runs: 1, dead: false })
+    expect((await a.list()).warnings![dock]).toEqual({ why: 'stopped-there', runs: 1, dead: false })
     // Ended in the middle, then once more: the third is the last.
     await compared(dock)
     a.close()
@@ -220,7 +220,7 @@ describe.skipIf(!built)('the app between two hubs', () => {
     expect((await a.list()).warnings![dock]!.runs).toBe(1)
     await compared(dock)
     await a.do('matched', { dock, yes: false })
-    expect((await a.list()).warnings![dock]).toEqual({ why: 'the codes did not match', runs: 3, dead: true })
+    expect((await a.list()).warnings![dock]).toEqual({ why: 'no-match', runs: 3, dead: true })
     expect((await home.hub.dock!.list()).some((d) => d.id === dock)).toBe(false)
     await both(async () => (await b.dock(dock)).state === 'undocked')
     expect((await b.list()).warnings![dock]).toMatchObject({ dead: true })
@@ -331,7 +331,7 @@ describe.skipIf(!built)('the app between two hubs', () => {
   it('nothing is added, removed or made anew without a press, and one that came too late is asked for again', async () => {
     const dock = await docked()
     a.refuses = true
-    await expect(a.do('repair', { dock })).rejects.toThrow('Not confirmed')
+    await expect(a.do('repair', { dock })).rejects.toThrow('not-confirmed')
     expect((await a.list()).own.job).toMatchObject({ action: 'repair', waits: true })
     await both(async () => true)
     expect((await home.hub.dock!.epochList(dock)).every((t) => t.repair === 0)).toBe(true)
@@ -361,7 +361,50 @@ describe.skipIf(!built)('the app between two hubs', () => {
     go()
     await removing.catch(() => {})
     await both(async () => (await b.dock(dock) as any).stopped)
-    await expect(b.do('send', { dock, text: 'to whom?' })).rejects.toThrow('any more')
-    await expect(a.do('send', { dock, text: 'to whom?' })).rejects.toThrow('any more')
+    await expect(b.do('send', { dock, text: 'to whom?' })).rejects.toThrow('ended')
+    await expect(a.do('send', { dock, text: 'to whom?' })).rejects.toThrow('ended')
+  }, 180_000)
+
+  it('the list has all a row shows, and a chat its pages and the lines between', async () => {
+    const dock = await docked()
+    for (let i = 0; i < 5; i++) await b.do('send', { dock, text: `line ${i}` })
+    await both(async () => (await a.texts(dock)).length === 5)
+    const row = async (x: App) => (await x.dock(dock)) as any
+    expect(await row(a)).toMatchObject({ unread: 5, last: { text: 'line 4', mine: false }, label: null, draft: null, hidden: 0 })
+    expect(await row(b)).toMatchObject({ unread: 0, last: { mine: true } })
+    await a.do('read', { dock })
+    await a.do('rename', { dock, label: '  Sam ' })
+    await a.do('draft', { dock, text: 'half a' })
+    await expect(a.do('rename', { dock, label: 'x'.repeat(81) })).rejects.toThrow('bad-label')
+    await a.do('shut')
+    await a.do('unlock')
+    expect(await row(a)).toMatchObject({ unread: 0, label: 'Sam', draft: 'half a' })
+    expect((await row(a)).devices.every((d: any) => d.since > 0 && d.approvedBy === null)).toBe(true)
+    // Pages from the end; the lines stand in the page of their time.
+    const last = await a.do('messages', { dock, limit: 2 })
+    expect([last.messages.map((m: any) => m.text), last.lines, last.more]).toEqual([['line 3', 'line 4'], [], true])
+    const first = await a.do('messages', { dock, limit: 3, before: last.messages[0].id })
+    expect([first.messages.map((m: any) => m.text), first.lines.map((l: any) => l.line), first.more]).toEqual([['line 0', 'line 1', 'line 2'], ['docked'], false])
+    // A second device: it has my word for the friend, and everyone sees when it came and who let it in.
+    const { c, device } = await second('Home desktop')
+    await a.do('goOn')
+    await all([a, b, c], async () => (await row(c))?.devices.length === 3 && (await row(b)).devices.length === 3 && (await a.list()).own.job === null)
+    const [mine, fresh] = [(await a.list()).me, (await c.list()).me]
+    expect((await row(c)).label).toBe('Sam')
+    for (const x of [a, b, c]) expect((await row(x)).devices.find((d: any) => d.id === fresh)).toMatchObject({ approvedBy: mine, since: expect.any(Number) })
+    expect((await b.do('messages', { dock })).lines.at(-1)).toMatchObject({ line: 'added', device: fresh, by: mine, mine: false })
+    await a.do('sync')
+    expect(((await a.list()) as any).own.devices.find((d: any) => d.device === device)).toMatchObject({ name: 'Home desktop', in: true, me: false, dockId: fresh })
+    await a.do('send', { dock, text: 'half a line' })
+    expect((await row(a)).draft).toBeNull()
+    // An invite nobody took: seen again later, and ended.
+    const open = await a.do('invite')
+    expect(((await a.list()) as any).invites.map((i: any) => i.dock)).toEqual([open.dock])
+    await a.do('endInvite', { dock: open.dock })
+    expect(((await a.list()) as any).invites).toEqual([])
+    await b.do('undock', { dock })
+    await both(async () => (await row(a)).state === 'undocked')
+    expect((await a.do('messages', { dock })).lines.at(-1)).toMatchObject({ line: 'undocked', by: null })
+    expect((await b.do('messages', { dock })).lines.at(-1)).toMatchObject({ line: 'undocked', mine: true })
   }, 180_000)
 })

@@ -41,12 +41,12 @@ impl Wire {
 impl Line for Wire {
   async fn call(&self, method: &'static str, path: String, body: Value) -> Result<(u16, Value), String> {
     let answer = self.ask(json!({ "method": method, "path": path, "body": body })).await;
-    let status = answer["status"].as_u64().ok_or("The hub is away.")?;
+    let status = answer["status"].as_u64().ok_or("hub-away")?;
     Ok((status as u16, answer["body"].clone()))
   }
   async fn part(&self, method: &'static str, path: String, part: Vec<u8>) -> Result<(u16, Vec<u8>), String> {
     let answer = self.ask(json!({ "method": method, "path": path, "part": STANDARD.encode(part) })).await;
-    let status = answer["status"].as_u64().ok_or("The hub is away.")?;
+    let status = answer["status"].as_u64().ok_or("hub-away")?;
     Ok((status as u16, STANDARD.decode(answer["part"].as_str().unwrap_or_default()).unwrap()))
   }
   fn has_key(&self) -> bool {

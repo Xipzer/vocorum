@@ -5,7 +5,7 @@
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { DockError, type DockStore, type Envelope, type Taken } from './dock.ts'
-import { ask, askPurpose, askState, asksFor, confirmers, given, hasStoreKey, makeStoreKey, markConfirmer, mayConfirm, pageOf, refuse, storeKey, tellCrateId, toConfirm, typed, useAsk, type People } from './dock-confirm.ts'
+import { ask, askPurpose, askState, asksFor, confirmers, given, hasStoreKey, makeStoreKey, markConfirmer, ownDevices, mayConfirm, pageOf, refuse, storeKey, tellCrateId, toConfirm, typed, useAsk, type People } from './dock-confirm.ts'
 import { copyRoute } from './dock-copy.ts'
 import { match, readJson } from './http.ts'
 import crypto from 'node:crypto'
@@ -310,6 +310,10 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
         dock.onNews()
       }
       send(200, { ok: true })
+      return true
+    }
+    if (method === 'GET' && pathname === '/client/docks/own') {
+      send(200, { devices: await ownDevices(dock, people, (await dock.ownGroup(samePerson))?.devices ?? []) })
       return true
     }
     // The group of my own devices (3.3), made by the first one with the passkey.

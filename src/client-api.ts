@@ -233,6 +233,10 @@ export class ClientApi {
         if (!d || d.revokedAt || this.hub.userOf(d) !== v.userId) return null
         return { id, name: d.name, kind: (await this.hub.store.deviceApps()).get(id)?.platform ?? (d.kind === 'app' ? 'app' : 'browser'), signed_in: d.createdAt }
       },
+      all: async () => {
+        const apps = await this.hub.store.deviceApps()
+        return (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && this.hub.userOf(d) === v.userId).map((d) => ({ id: d.id, name: d.name, kind: apps.get(d.id)?.platform ?? (d.kind === 'app' ? 'app' : 'browser'), signed_in: d.createdAt }))
+      },
       canConfirm: (id) => this.hub.store.canConfirm(id),
     }, (status, bytes) => {
       const body = status === 204 ? {} : { 'content-type': 'application/octet-stream', 'content-length': bytes.length, 'x-content-type-options': 'nosniff' }

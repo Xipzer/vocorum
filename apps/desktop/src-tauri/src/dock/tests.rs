@@ -171,7 +171,7 @@ async fn a_device_without_a_key_asks_another_one_and_shows_two_digits_meanwhile(
   let show = |d: Digits| shown.lock().unwrap().push(d);
   let fields = press(&hub, json!({ "for": "own" }), "", &show).await.unwrap();
   assert_eq!(Value::Object(fields), json!({ "asked": "a" }));
-  assert_eq!(*shown.lock().unwrap(), [Some(("42".to_string(), 60)), None]);
+  assert_eq!(*shown.lock().unwrap(), [Some(("42".to_string(), 60, "own".to_string())), None]);
   // Refused there, or no longer known: no.
   for state in ["refused", "over"] {
     let hub = Hub { looks: Mutex::new(vec![state]), ..Default::default() };

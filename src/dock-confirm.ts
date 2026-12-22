@@ -50,6 +50,12 @@ export async function tellCrateId(dock: DockStore, device: string, id: unknown) 
   if (other) throw new DockError(409, 'Another device says this id too')
 }
 
+// My devices for the page that adds one: which are in my own group, and the id each says its store has.
+export async function ownDevices(dock: DockStore, people: People, members: string[]) {
+  const ids = new Map([...(await crateIds(dock))].map(([id, device]) => [device, id]))
+  return (await people.all()).map((d) => ({ ...d, in: members.includes(d.id), dock_id: ids.get(d.id) ?? null }))
+}
+
 async function crateIds(dock: DockStore) {
   return new Map((await dock.db.execute('SELECT min(device) AS device, id FROM dock_ids GROUP BY id HAVING count(*) = 1')).rows.map((r) => [String(r['id']), String(r['device'])]))
 }
@@ -62,6 +68,8 @@ export type People = {
   facts: (device: string) => Promise<DeviceFacts | null>
   // It has a passkey or a key behind a user check at all.
   canConfirm: (device: string) => Promise<boolean>
+  // Every signed-in device of the same person.
+  all: () => Promise<DeviceFacts[]>
 }
 
 // What the page on the confirming device shows. The hub writes all of it: from the asking device comes only which act.
