@@ -1,8 +1,8 @@
 // The Dashboard (was the Overview page): one command centre for the owner's machines and agents.
 // One sentence of where things stand; each machine with what it is doing and, while the page is
-// open, its CPU, memory and disk; the sessions (OverviewBody) on the page's own ground; the owner's accounts and keys on the right; and each machine's Kimaki log, read only.
+// open, its CPU, memory and disk; the sessions (OverviewBody) on the page's own ground; the owner's accounts and keys on the right; and the machines' Kimaki logs (Logs.tsx), read only.
 
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { SessionSummary } from './api.ts'
 import { EmbeddedPanels, Empty, InboxRead, Panel, PanelTabs, ScheduledPanel, type Jump } from './Panels.tsx'
 import { useKeepTab } from './tab-memory.ts'
@@ -18,8 +18,8 @@ import { sessionCounts, useMachineName, useStore } from './store.ts'
 import { hasRoom, stateOf } from './plans.ts'
 import { Accounts, UsageLink } from './Accounts.tsx'
 import { CountBadge } from './CountBadge.tsx'
-import { clockSeconds } from './text.ts'
-import { selectLog, useLogAccess, useMachineLog, type LogLine, type MachineLog } from './machine-log.ts'
+import { Logs } from './Logs.tsx'
+import { selectLogs, useLogAccess, useMachineLogs, type MachineLog } from './machine-log.ts'
 import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, usePlans, usePlansAsked, usePlansFailed, readPlansAgain, type Machine } from './dashboard-reports.ts'
 export { MACHINE_LOG_FEATURE, type LogLine } from './machine-log.ts'
 export { MACHINE_LIVE_FEATURE, type MachineLive } from './dashboard-reports.ts'
@@ -152,46 +152,17 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
 }
 
 // ---- log ----
-export function foldLog(lines: LogLine[]) {
-  const rows: (LogLine & { count: number })[] = []
-  for (const line of lines) {
-    const last = rows.at(-1)
-    if (last && last.level === line.level && last.text === line.text) last.count++
-    else rows.push({ ...line, count: 1 })
-  }
-  return rows
-}
-
-function Log({ machine, lines, quiet }: MachineLog) {
+function Log({ logs }: { logs: MachineLog[] }) {
   const [expanded, setExpanded] = useState(false)
-  const machines = useStore((d) => d.machines)
-  const machineName = useMachineName()
   return (
     <section className="db-side-block db-log" data-expanded={expanded} aria-label="Kimaki log">
       <h3 className="db-h">
         <Icon name="feed" size={16} />
         Kimaki log
-        <span className="db-live">{!quiet && lines && <><i /> live</>}</span>
+        <span className="db-live">{logs.some((l) => l.lines && !l.quiet) && <><i /> live</>}</span>
         <button className="link-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Collapse log' : 'Expand log'}</button>
       </h3>
-      <div className="db-tabs" role="tablist">
-        {machines.map((m) => (
-          <button key={m.name} role="tab" aria-selected={machine === m.name} className="db-tab" onClick={() => selectLog(m.name)}>
-            <i className={`dot${m.online === false ? ' off' : ''}`} />
-            {machineName(m.name)}
-          </button>
-        ))}
-      </div>
-      <div className="db-log-body" role="log" aria-live="off">
-        {quiet ? <div className="db-quiet">{quiet}</div> : lines === null && <div className="db-quiet">Reading…</div>}
-        {lines && foldLog(lines).map((l, i) => (
-          <div key={i} className={`db-log-line ${l.level}`}>
-            <span className="num">{clockSeconds(l.at)}</span>
-            <span>{l.count > 1 && <b className="db-repeat">×{l.count}</b>}{l.text}</span>
-          </div>
-        ))}
-      </div>
-      <p className="db-quiet">Read only. Secrets in a line show masked.</p>
+      <Logs logs={logs} />
     </section>
   )
 }
@@ -247,7 +218,7 @@ function Usage({ onOpen }: { onOpen: Open }) {
 }
 
 function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: MachineTab; setTab: (tab: MachineTab) => void; onOpen: Open; services: ReactNode }) {
-  const log = useMachineLog(tab === 'logs')
+  const logs = useMachineLogs(tab === 'logs')
   // Pressed again, Services goes back to its list from one that is open.
   const [again, setAgain] = useState(0)
   return <>
@@ -255,9 +226,9 @@ function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: Machin
       { id: 'stats', label: 'Stats' }, { id: 'services', label: 'Services' }, { id: 'logs', label: 'Logs' }, { id: 'usage', label: 'Usage' },
     ]} /></div>
     {tab === 'services' ? <EmbeddedPanels key={again} value>{services}</EmbeddedPanels> : (
-      <div key={tab} className="panel-body db">
-        {tab === 'stats' && <Stats onLog={name => { selectLog(name); setTab('logs') }} />}
-        {tab === 'logs' && (log ? <Log {...log} /> : <Empty icon="feed" title="No machine logs available" />)}
+      <div key={tab} className={`panel-body db${tab === 'logs' ? ' logs-tab' : ''}`}>
+        {tab === 'stats' && <Stats onLog={name => { selectLogs([name]); setTab('logs') }} />}
+        {tab === 'logs' && (logs ? <Logs logs={logs} /> : <Empty icon="feed" title="No machine logs available" />)}
         {tab === 'usage' && <Usage onOpen={onOpen} />}
       </div>
     )}
@@ -310,7 +281,8 @@ function ViewerDashboard({ onOpen: open }: { onOpen: (id: string) => void }) {
   }, [])
   const live = useMachineLive()
   const accounts = usePlans()
-  const log = useMachineLog()
+  const foot = useRef<HTMLDivElement>(null)
+  const logs = useMachineLogs(true, foot)
   const [terminal, setTerminal] = useState<string | null>(null)
   const needs = useNeedsYou()
   const counts = { waiting: needs.waiting.length, failed: needs.failed.length, busy: sessionCounts(sessions).busy }
@@ -334,7 +306,7 @@ function ViewerDashboard({ onOpen: open }: { onOpen: (id: string) => void }) {
           {accounts && accounts.length > 0 && <Tile tone={accounts.some((a) => stateOf(a) === 'stopped' && a.active) ? 'warn' : 'ok'} value={accounts.filter(hasRoom).length} label={`of ${accounts.length} accounts with room`} />}
         </div>
       </header>
-      <Machines live={live} log={log?.machine ?? null} onLog={selectLog} terminal={terminal} onTerminal={setTerminal} />
+      <Machines live={live} log={logs?.length === 1 ? logs[0]!.machine : null} onLog={(name) => { selectLogs([name]); document.querySelector('.chat.overview .db-log')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }} terminal={terminal} onTerminal={setTerminal} />
       {terminal && <TerminalPanel key={terminal} machine={terminal} onClose={() => setTerminal(null)} />}
       <div className="db-columns">
         <div className="db-main" {...liveRows}>
@@ -344,7 +316,7 @@ function ViewerDashboard({ onOpen: open }: { onOpen: (id: string) => void }) {
           <Accounts accounts={accounts} now={now} onOpen={onOpen} />
         </aside>
       </div>
-      {log && <Log {...log} />}
+      <div ref={foot} className="db-foot">{logs && <Log logs={logs} />}</div>
     </div>
   )
 }

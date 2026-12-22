@@ -31,23 +31,18 @@ async function open(size: { width: number; height: number }) {
 }
 
 for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad', { width: 820, height: 1180 }]] as const)
-  test.skipIf(!behaviour)(`${name}: Machines' Log, Terminal, log tabs and Expand log have a 44pt reach`, async () => {
+  test.skipIf(!behaviour)(`${name}: Machines' Log, Terminal, and the machines of Logs have a 44pt reach`, async () => {
     const { p, panel } = await open(size)
     try {
       const acts = panel.locator('.db-machine-acts').first()
       for (const label of ['Log', 'Terminal']) expect([label, await reach(acts.getByRole('button', { name: new RegExp(`^${label} `) }))]).toEqual([label, [true, true, true]])
       await panel.getByRole('tab', { name: 'Logs', exact: true }).tap()
-      const log = panel.locator('.db-log')
-      await log.waitFor()
-      for (const tab of ['Studio', 'Laptop']) expect([tab, await reach(log.getByRole('tab', { name: tab }))]).toEqual([tab, [true, true, true]])
-      const expand = log.getByRole('button', { name: 'Expand log' })
-      expect(await reach(expand)).toEqual([true, true, true])
-      // The reach is the control's own: a tap low on Expand log opens the log, a tap high on a tab picks it.
-      const box = (await expand.boundingBox())!
-      await p.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + 18)
-      await log.getByRole('button', { name: 'Collapse log' }).waitFor()
-      const tab = log.getByRole('tab', { name: 'Laptop' }), at = (await tab.boundingBox())!
+      const chips = panel.getByRole('group', { name: 'Machines' })
+      await chips.waitFor()
+      for (const name of ['Studio', 'Laptop']) expect([name, await reach(chips.getByRole('button', { name }))]).toEqual([name, [true, true, true]])
+      // The reach is the control's own: a tap high on a machine turns it off.
+      const chip = chips.getByRole('button', { name: 'Laptop' }), at = (await chip.boundingBox())!, was = await chip.getAttribute('aria-pressed')
       await p.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2 - 18)
-      await expect.poll(() => tab.getAttribute('aria-selected')).toBe('true')
+      await expect.poll(() => chip.getAttribute('aria-pressed')).toBe(was === 'true' ? 'false' : 'true')
     } finally { await p.context().close() }
   }, 60_000)

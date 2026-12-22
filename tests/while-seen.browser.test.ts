@@ -27,6 +27,7 @@ test.skipIf(!behaviour)('a hidden Dashboard stops reading live numbers and the l
     else if (/^\/client\/machines\/[^/]+\/log$/.test(pathname)) asked.log++
   })
   await f.go(p, '#/overview')
+  await p.locator('.db-log').scrollIntoViewIfNeeded()
   await expect.poll(() => Math.min(asked.live, asked.log)).toBeGreaterThan(0)
   // In front: again within the ten seconds.
   asked.live = asked.log = 0
@@ -40,3 +41,31 @@ test.skipIf(!behaviour)('a hidden Dashboard stops reading live numbers and the l
   await expect.poll(() => Math.min(asked.live, asked.log), { timeout: 12_000 }).toBe(2)
   await p.context().close()
 }, 90_000)
+
+test.skipIf(!behaviour)('the log at the foot of the Dashboard is read only while it is on the screen', async () => {
+  const p = await f.page('phone', {})
+  await p.clock.install()
+  let asked = 0
+  p.on('request', (r) => { if (/^\/client\/machines\/[^/]+\/log$/.test(new URL(r.url()).pathname)) asked++ })
+  await f.go(p, '#/overview')
+  const log = p.locator('.db-log')
+  await log.waitFor({ state: 'attached' })
+  // The page is longer than the screen and its foot stands further down than it reads ahead.
+  await p.locator('.db-main').evaluate((el) => { el.style.minHeight = '3000px' })
+  await p.waitForTimeout(500)
+  asked = 0
+  await p.clock.runFor(31_000)
+  expect(asked).toBe(0)
+  await log.scrollIntoViewIfNeeded()
+  await expect.poll(() => asked).toBe(1)
+  await p.clock.runFor(10_100)
+  await expect.poll(() => asked).toBe(2)
+  await p.locator('.db-hero').scrollIntoViewIfNeeded()
+  await p.waitForTimeout(300)
+  await p.clock.runFor(31_000)
+  expect(asked).toBe(2)
+  // Still there when he comes back, and read again at once.
+  await log.scrollIntoViewIfNeeded()
+  await expect.poll(() => asked).toBe(3)
+  await p.context().close()
+}, 60_000)

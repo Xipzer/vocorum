@@ -258,7 +258,7 @@ for (const phone of ['browser', 'app'] as const) {
         const frame = () => {
           if (document.documentElement.hasAttribute('data-stack')) return void requestAnimationFrame(frame)
           resolve({
-            log: !!document.querySelector('.db-log-line')?.textContent?.includes('Log22'),
+            log: !!document.querySelector('.log-row')?.textContent?.includes('Log22'),
             cpu: !!document.querySelector('[aria-label="CPU"][aria-valuenow="22"]'),
             cedar: !!document.querySelector('[aria-label="CPU"][aria-valuenow="23"]'),
             plan: document.querySelector('.db-account-name')?.textContent === 'Report22',

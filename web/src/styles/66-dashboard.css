@@ -62,10 +62,10 @@
 .button.db-small { height: 32px; min-height: 0; padding: 0 12px; font: 500 13px/18px var(--font); }
 .button.db-small[aria-pressed='true'] { color: var(--text-strong); }
 /* Under a finger: 44pt tall round the same control, however tall it is drawn. A machine's Log and
-   Terminal, and in the log its machine tabs and Expand log. */
+   Terminal, and Expand log. */
 @media (pointer: coarse) {
-  .button.db-small, .db-tab, .db-log .db-h .link-button { position: relative; }
-  .button.db-small::before, .db-tab::before, .db-log .db-h .link-button::before { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)) 0; }
+  .button.db-small, .db-log .db-h .link-button { position: relative; }
+  .button.db-small::before, .db-log .db-h .link-button::before { content: ''; position: absolute; inset: min(0px, calc((100% - 44px) / 2)) 0; }
 }
 .db-quiet { margin: 0; font: 400 12px/16px var(--font); color: var(--text-faint); }
 
@@ -134,26 +134,12 @@ button.db-account[data-pressing] { background: var(--fill-press); }
 .db-side-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }
 .db-side-foot .link-button { display: inline-flex; align-items: center; gap: 2px; padding: 0; }
 
-/* The log: tabs per machine, the lines in the chat's code block surface. */
+/* The log (Logs.tsx, logs.css): the lines in the chat's code block surface. */
 .db-live { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font: 500 12px/16px var(--font); color: var(--text-muted); }
 .db-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
-.db-tabs { display: flex; gap: 4px; margin: 4px 0 8px; overflow-x: auto; scrollbar-width: none; }
-.db-tab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-control); font: 500 13px/18px var(--font); color: var(--text-muted); white-space: nowrap; flex-shrink: 0; }
-.db-tab[aria-selected='true'] { color: var(--text-strong); box-shadow: inset 0 -2px 0 var(--text-strong); border-radius: 0; }
-@media (hover: hover) { .db-tab:hover { background: var(--fill-hover); } }
-/* The tabs' strip scrolls sideways, so it clips: under a finger it gives the tabs' reach room and keeps
-   its place (its top margin joined the heading's, never under 4px, so the padding is taken off it). */
-@media (pointer: coarse) { .db-tabs { padding-block: 8px; margin-block: -8px 0; } }
 .db-log { margin-top: var(--gap); }
-.db-log-body { height: clamp(240px, 30dvh, 480px); overflow-y: auto; padding: 12px 16px; border-radius: var(--r-control); background: var(--bg-1); box-shadow: inset 0 0 0 1px var(--line); font: 400 13px/20px var(--mono); color: var(--text); }
+.db-log-body { height: clamp(240px, 30dvh, 480px); overflow-y: auto; padding: 8px 0; border-radius: var(--r-control); background: var(--bg-1); box-shadow: inset 0 0 0 1px var(--line); font: 400 13px/20px var(--mono); color: var(--text); }
 .db-log[data-expanded=true] .db-log-body { height: 70dvh; }
-.db-repeat { padding: 2px 6px; margin-right: 8px; background: var(--fill-control-hover); border-radius: var(--r-control); }
-.db-log-line { display: grid; grid-template-columns: 8ch minmax(0, 1fr); gap: 10px; }
-.db-log-line .num { color: var(--text-faint); }
-.db-log-line > span:last-child { overflow-wrap: anywhere; }
-.db-log-line.warn > span:last-child { color: var(--warn-text); }
-.db-log-line.error > span:last-child { color: var(--danger-text); }
-.db-log > .db-quiet { margin-top: 6px; }
 
 @media (max-width: 1100px) {
   .db-columns { grid-template-columns: minmax(0, 1fr); gap: 32px; }

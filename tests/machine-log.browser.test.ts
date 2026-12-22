@@ -14,6 +14,7 @@ const guild = { id: '510001', name: 'Example' }, device = { id: 'local', name: '
 const users = [{ id: '510002', username: 'First' }, { id: '510003', username: 'Second' }]
 const machine = (name: string, online = true) => ({ name, online, waiting: 0, running: 0, failed: 0 })
 const maple = machine('maple'), cedar = machine('cedar'), ash = machine('ash', false)
+const letters = (i: number) => String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))
 let browser: Browser
 beforeAll(async () => {
   if (!behaviour) return
@@ -76,7 +77,8 @@ async function scene(dark = false, view?: string) {
       if (held) hold = ''
       reads.push(name)
       const line = held ? 'Retired' : `${next ? 'Fresh ' : ''}${name} ${reads.length}`
-      const lines = Array.from({ length: 90 }, (_, i) => ({ level: 'info', text: `${line} row ${i}`, at: 1700000000000 + i }))
+      // Each its own words: lines that differ only by a number are one row (log-lines.ts).
+      const lines = Array.from({ length: 90 }, (_, i) => ({ level: 'info', text: `${line} row ${letters(i)}`, at: 1700000000000 + i }))
       return r.fulfill({ status, headers: held ? { 'x-held-log': '1' } : {}, json: status === 200 ? { lines } : {} })
     }
     return r.fulfill({ json: { machines: fleet, sessions: [], requests: [], schedules: [], bookmarks: [], messages: [], items: [], links: [] } })
@@ -84,7 +86,13 @@ async function scene(dark = false, view?: string) {
   const route = view === 'channel' ? '#/c/510005' : '#/overview'
   await p.goto(origin + '/' + route)
   const page = p.locator('.chat.overview'), panel = p.locator('.machines-panel')
-  const pick = (name: string, scope = page) => scope.locator('.db-log').getByRole('tab', { name, exact: true }).click()
+  const chips = (scope: Locator) => scope.getByRole('group', { name: 'Machines' }).getByRole('button')
+  // This machine alone: its log on, then the others off.
+  const pick = async (name: string, scope = page) => {
+    const it = chips(scope).filter({ hasText: name })
+    if (await it.getAttribute('aria-pressed') !== 'true') await it.click()
+    for (const other of await chips(scope).filter({ hasNotText: name }).all()) if (await other.getAttribute('aria-pressed') === 'true') await other.click()
+  }
   const open = async () => {
     if (view === 'channel') await p.locator('.chat-history').waitFor()
     await p.locator('.machines-button').first().click()
@@ -109,7 +117,7 @@ async function scene(dark = false, view?: string) {
     await p.evaluate(() => window.dispatchEvent(new Event('release-log')))
     await frames()
     expect(errors).toEqual([])
-    expect(await p.locator('.db-log').allTextContents().then(rows => rows.join(''))).not.toContain('Retired')
+    expect(await p.locator('.log').allTextContents().then(rows => rows.join(''))).not.toContain('Retired')
   }
   const poll = async () => { await p.clock.fastForward(10_100); await frames() }
   const handoff = async (who: 'owner' | 'device') => {
@@ -122,12 +130,15 @@ async function scene(dark = false, view?: string) {
   }
   if (view === 'channel') await open()
   const reader = view === 'channel' ? panel : page
-  await reader.getByRole('log').getByText(/^maple .* row 0$/).waitFor()
+  // Every machine that is on is read until he chooses; what follows is about one.
+  await reader.getByRole('log').getByText(/^cedar .* row aa$/).waitFor()
+  await reader.getByRole('log').getByText(/^maple .* row aa$/).waitFor()
+  await pick('Maple', reader)
   return { p, page, panel, open, pick, update, refresh, poll, handoff, reads, hold: (name: string) => { hold = name },
     reply: (code: number) => { status = code }, wait, release }
 }
 
-const selected = (scope: Locator) => scope.locator('.db-log [role=tab][aria-selected=true]').allTextContents()
+const selected = (scope: Locator) => scope.locator('.log-source-chip[aria-pressed=true]').evaluateAll((all) => all.map((el) => [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('')))
 
 for (const who of ['owner', 'device'] as const) for (const view of ['Overview', 'Logs', 'Stats', 'channel', 'slide']) {
   check(`same fleet: new ${who} with ${view}`, async () => {
@@ -136,11 +147,11 @@ for (const who of ['owner', 'device'] as const) for (const view of ['Overview', 
     const page = view === 'channel' ? s.panel : s.page
     const name = view === 'Overview' || view === 'Stats' ? 'cedar' : 'maple'
     if (name === 'cedar') await s.pick('Cedar')
-    await page.getByText(new RegExp(`^${name} .* row 0$`)).waitFor()
+    await page.getByText(new RegExp(`^${name} .* row aa$`)).waitFor()
     await page.getByRole('log').scrollIntoViewIfNeeded()
     if (view === 'Logs') {
       await s.open()
-      await s.panel.getByText(/^maple .* row 0$/).waitFor()
+      await s.panel.getByText(/^maple .* row aa$/).waitFor()
     }
     if (view === 'Stats') {
       await p.locator('.machines-button').first().click()
@@ -169,7 +180,7 @@ for (const who of ['owner', 'device'] as const) for (const view of ['Overview', 
           const data = document.body.dataset
           data.started = String(document.documentElement.hasAttribute('data-stack'))
           const observe = () => {
-            const old = Array.from(document.querySelectorAll('.db-log-line')).filter(el => !el.textContent?.includes('Fresh '))
+            const old = Array.from(document.querySelectorAll('.log-row')).filter(el => !el.textContent?.includes('Fresh '))
             if (!data.frames) data.first = String(old.length)
             if (old.length) data.stale = String(1 + Number(data.stale ?? 0))
             data.frames = String(Number(data.frames ?? 0) + 1)
@@ -181,19 +192,18 @@ for (const who of ['owner', 'device'] as const) for (const view of ['Overview', 
       }
     }, view === 'slide')
     await s.handoff(who)
-    await page.getByText(/^Fresh maple .* row 0$/).waitFor()
+    await page.getByText(/^Fresh maple .* row aa$/).waitFor()
     const overlap = view === 'Logs' || view === 'Stats'
     if (overlap) await s.open()
     await s.release()
-    expect(await selected(page)).toEqual(['Maple'])
-    expect(await page.getByRole('log').innerText()).toContain(`Fresh maple ${n + 1} row 0`)
+    // A new viewer has chosen nothing yet: the machines that are on.
+    expect(await selected(page)).toEqual(['Maple', 'Cedar'])
     expect(await page.getByRole('log').innerText()).not.toContain('Log unavailable')
-    if (overlap) expect(await selected(s.panel)).toEqual(['Maple'])
-    expect(s.reads.slice(n)).toEqual(['maple'])
+    if (overlap) expect(await selected(s.panel)).toEqual(['Maple', 'Cedar'])
+    expect(s.reads.slice(n).sort()).toEqual(['cedar', 'maple'])
     await s.poll()
-    await page.getByText(`Fresh maple ${n + 2} row 0`, { exact: true }).waitFor()
-    if (overlap) await s.panel.getByText(`Fresh maple ${n + 2} row 0`, { exact: true }).waitFor()
-    expect(s.reads.slice(n)).toEqual(['maple', 'maple'])
+    await expect.poll(() => s.reads.slice(n).sort()).toEqual(['cedar', 'cedar', 'maple', 'maple'])
+    for (const scope of overlap ? [page, s.panel] : [page]) await scope.getByText(new RegExp(`^Fresh maple (${n + 3}|${n + 4}) row aa$`)).waitFor()
     const result = await p.evaluate(() => {
       document.body.dataset.done = '1'
       return { ...document.body.dataset }
@@ -210,12 +220,12 @@ for (const where of ['Overview', 'Machines']) check(`${where}: the selected mach
   const scope = where === 'Machines' ? s.panel : s.page
   if (where === 'Machines') await s.open()
   await s.pick('Cedar', scope)
-  await scope.getByText(/^cedar .* row 0$/).waitFor()
+  await scope.getByText(/^cedar .* row aa$/).waitFor()
   s.hold('cedar'); await s.poll(); await s.wait()
   await s.update(ash, maple)
   expect(await selected(scope)).toEqual(['Maple'])
   expect(await scope.getByRole('log').innerText()).not.toContain('cedar')
-  await scope.getByText(/^maple .* row 0$/).waitFor()
+  await scope.getByText(/^maple .* row aa$/).waitFor()
   await s.release()
   const start = s.reads.length
   await s.poll()
@@ -231,9 +241,10 @@ check('empty fleet retires the read even if the same name immediately returns', 
   await s.poll()
   expect(s.reads).toHaveLength(n)
   await s.update(cedar)
-  await s.page.getByText(/^cedar .* row 0$/).waitFor()
+  await s.page.getByText(/^cedar .* row aa$/).waitFor()
   await s.release()
-  expect(await selected(s.page)).toEqual(['Cedar'])
+  // One machine: there is nothing to choose between.
+  expect(await s.page.getByRole('group', { name: 'Machines' }).count()).toBe(0)
 })
 
 for (const status of [200, 403]) check(`a rapid return to the same name ignores the earlier ${status}`, async () => {
@@ -242,7 +253,7 @@ for (const status of [200, 403]) check(`a rapid return to the same name ignores 
   s.hold('cedar'); await s.pick('Cedar'); await s.wait()
   s.reply(200)
   await s.pick('Maple'); await s.pick('Cedar')
-  await s.page.getByText(/^cedar .* row 0$/).waitFor()
+  await s.page.getByText(/^cedar .* row aa$/).waitFor()
   await s.release()
   expect(await selected(s.page)).toEqual(['Cedar'])
   expect(await s.page.getByRole('log').innerText()).toContain('cedar')
@@ -253,7 +264,7 @@ check('a late poll cannot overwrite newer lines from the same machine', async ()
   s.hold('maple'); await s.poll(); await s.wait()
   const n = s.reads.length
   await s.poll()
-  await s.page.getByText(`maple ${n + 1} row 0`, { exact: true }).waitFor()
+  await s.page.getByText(`maple ${n + 1} row aa`, { exact: true }).waitFor()
   await s.release()
 })
 
@@ -263,7 +274,7 @@ check('Stats keeps the log choice without polling a hidden log', async () => {
   await s.page.waitFor({ state: 'detached' })
   await s.p.locator('.machines-button').first().click()
   await s.panel.locator('.db-machine').filter({ hasText: 'Cedar' }).getByRole('button', { name: 'Log of Cedar' }).click()
-  await s.panel.getByText(/^cedar .* row 0$/).waitFor()
+  await s.panel.getByText(/^cedar .* row aa$/).waitFor()
   await s.panel.getByRole('tab', { name: 'Stats', exact: true }).click()
   await s.panel.getByRole('log').waitFor({ state: 'detached' })
   const n = s.reads.length
@@ -276,7 +287,7 @@ check('Stats keeps the log choice without polling a hidden log', async () => {
 check('both entry points keep the explicit choice, expansion and reading position across fleet updates', async () => {
   const s = await scene(true)
   await s.pick('Cedar')
-  await s.page.getByText(/^cedar .* row 0$/).waitFor()
+  await s.page.getByText(/^cedar .* row aa$/).waitFor()
   await s.page.getByRole('button', { name: 'Expand log' }).click()
   const body = s.page.getByRole('log')
   await body.evaluate(el => { el.scrollTop = 211 })
@@ -287,7 +298,7 @@ check('both entry points keep the explicit choice, expansion and reading positio
   expect(await selected(s.panel)).toEqual(['Cedar'])
   expect(s.reads).toHaveLength(n)
   await s.poll()
-  await s.panel.getByText(`cedar ${n + 1} row 0`, { exact: true }).waitFor()
+  await s.panel.getByText(`cedar ${n + 1} row aa`, { exact: true }).waitFor()
   expect(await body.evaluate(el => el.scrollTop)).toBe(211)
   expect(await s.page.locator('.db-log').getAttribute('data-expanded')).toBe('true')
   await s.pick('Maple', s.panel)
@@ -303,7 +314,7 @@ check('feature withdrawal stops a read and restoring it starts with fresh lines'
   await s.poll()
   expect(s.reads).toHaveLength(n)
   await s.refresh(true)
-  await s.page.getByText(/^maple .* row 0$/).waitFor()
+  await s.page.getByText(/^maple .* row aa$/).waitFor()
   await s.release()
 })
 
@@ -318,7 +329,7 @@ check('a new viewer without owner access receives no log even when the hub adver
   await s.open()
   await s.release(); await s.poll()
   expect(s.reads).toHaveLength(n)
-  expect(await s.p.locator('.db-log').count()).toBe(0)
+  expect(await s.p.locator('.log').count()).toBe(0)
   expect(await s.page.getByRole('button', { name: /^Log of / }).count()).toBe(0)
 })
 
@@ -329,6 +340,6 @@ check('a forbidden refresh removes the old log and stops polling it', async () =
   await s.poll(); await (await refused).finished()
   const n = s.reads.length
   await s.poll()
-  expect.soft(await s.p.locator('.db-log-line').count()).toBe(0)
+  expect.soft(await s.p.locator('.log-row').count()).toBe(0)
   expect(s.reads).toHaveLength(n)
 })

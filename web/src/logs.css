@@ -1,0 +1,63 @@
+/* Kimaki's log (Logs.tsx), in Machines and on the Dashboard. */
+.log { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.log-sources, .log-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: none; }
+.log-source-chip { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 10px; flex: none; border-radius: var(--r-control); background: var(--fill-hover); color: var(--text-muted); font: 500 13px/18px var(--font); white-space: nowrap; }
+.log-source-chip > i { width: 3px; height: 14px; border-radius: 2px; opacity: 0.35; }
+.log-source-chip > small { font: 400 12px/16px var(--font); color: var(--text-faint); }
+.log-source-chip[aria-pressed='true'] { background: var(--fill-press); color: var(--text-strong); }
+.log-source-chip[aria-pressed='true'] > i { opacity: 1; }
+@media (hover: hover) { .log-source-chip:hover { background: var(--fill-press); } }
+.log-tools > .service-search { padding-right: 4px; }
+.log-found { flex: none; font: 400 13px/18px var(--font); color: var(--text-muted); padding-right: 6px; }
+.log-tools .icon-button { width: 26px; height: 26px; flex: none; }
+.log-quiet { margin: 0; flex: none; }
+.log-frame { position: relative; display: flex; flex-direction: column; min-height: 0; }
+.log-frame > .db-log-body { overflow-anchor: none; outline-offset: -2px; }
+.db-log-body > .db-quiet { padding: 4px 16px; }
+.log-row { display: flex; gap: 12px; margin: 0; padding: 0 14px 0 12px; border-left: 3px solid transparent; cursor: default; }
+.log-at { flex: none; width: 8ch; color: var(--text-faint); user-select: none; }
+.log-source { flex: none; width: 88px; font: 400 12px/20px var(--font); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+.log-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.log-text > small { font-size: inherit; color: var(--text-faint); }
+.log-row.warn > .log-text { color: var(--warn-text); }
+.log-row.error > .log-text { color: var(--danger-text); }
+.log-row mark { border-radius: 3px; background: rgb(var(--accent-rgb) / 0.3); color: var(--text-strong); }
+.log-row[data-hit] mark { background: var(--warn); color: #0a0a0d; }
+.log-row[data-picked] { background: var(--fill-selected); }
+.log-row[data-cursor] { box-shadow: inset 0 0 0 1px var(--accent); }
+@media (hover: hover) { .log-row:hover:not([data-picked]) { background: var(--fill-hover); } }
+.db-repeat { position: relative; padding: 0 6px; margin-right: 8px; border-radius: 9px; background: var(--fill-control-hover); font: 600 12px/18px var(--font); color: var(--text-strong); }
+.db-repeat::before { content: ''; position: absolute; inset: -4px; }
+@media (hover: hover) { .db-repeat:hover { background: var(--fill-press); } }
+.log-each { display: block; margin: 2px 0 6px; padding-left: 10px; border-left: 1px solid var(--line-raised); color: var(--text-muted); }
+.log-each > span { display: flex; gap: 12px; }
+.log-each > span > span:last-child { min-width: 0; }
+.log-new { position: absolute; right: 12px; bottom: 12px; display: inline-flex; align-items: center; gap: 8px; height: 28px; min-width: 28px; justify-content: center; padding: 0 8px; border-radius: 14px; background: var(--accent); color: var(--on-accent); font: 600 13px/18px var(--font); box-shadow: var(--shadow-menu, 0 2px 8px rgb(0 0 0 / 0.4)); }
+.log-new::before { content: ''; position: absolute; inset: -8px; }
+.log-new > span { padding-left: 4px; }
+.log-picked { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 12px; border: 1px solid var(--line-raised); border-radius: var(--r-group); background: var(--dashboard-card, var(--group)); }
+.log-picked-words { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; font: 400 13px/18px var(--font); color: var(--text-muted); }
+.log-picked-words > b { flex: none; font-weight: 600; color: var(--text-strong); }
+.log-picked-words > small { min-width: 0; font-size: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-picked > .button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; background: var(--fill-control-hover); font: 500 13px/18px var(--font); padding: 0 10px; }
+.log-picked > .icon-button { flex: none; width: 28px; height: 28px; }
+/* In Machines the lines take the panel's height, and only they scroll. */
+.dashboard-panel .panel-body.logs-tab { display: flex; flex-direction: column; overflow: hidden; padding-top: 12px; }
+.dashboard-panel .logs-tab > .log { flex: 1; }
+.dashboard-panel .logs-tab .log-frame { flex: 1; }
+.dashboard-panel .logs-tab .db-log-body { flex: 1 1 auto; height: min(56dvh, 480px); min-height: 120px; background: var(--dashboard-card); box-shadow: none; border: 1px solid var(--line-raised); border-radius: var(--r-group); }
+.dashboard-panel .logs-tab .log-row:first-child { border-top-left-radius: 2px; }
+@media (max-width: 767px), (pointer: coarse) {
+  .log-tools > .service-search { height: 40px; }
+  .log-tools .icon-button { width: 34px; height: 34px; }
+  .log-source-chip { height: 34px; }
+  .log-source-chip::before { content: ''; position: absolute; inset: -5px -3px; }
+  .log-row { padding-block: 2px; }
+  .log-picked > .button, .log-picked > .icon-button { height: 36px; }
+  .log-picked > .icon-button { width: 36px; }
+}
+/* A phone has no room for the machine's name on every line: its colour, named above, says it. */
+@media (max-width: 767px) {
+  .log-source { display: none; }
+  .log-row { gap: 10px; padding-right: 10px; }
+}
