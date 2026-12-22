@@ -144,12 +144,18 @@ inBoth("the list's head: the name with a chevron that leads on; Search, Invite a
   expect(tools.map((t) => [t.fill, t.rule])).toEqual([drawn, drawn])
   expect([field.height, field.left - main.left, tools[0]!.left - field.right, tools[1]!.left - tools[0]!.right, PHONE.width - tools[1]!.right]).toEqual([32, 17, 12, 12, 16])
   expect(tools.every((t) => t.top === field.top)).toBe(true)
-  // The filter opens from its square, and Invite opens Settings at its members.
+  // The filter opens from its square, and Invite opens the form that invites, over the server's members.
   await p.getByRole('button', { name: 'Filter threads by status' }).tap()
   await p.getByRole('menu').waitFor()
   await p.keyboard.press('Escape')
   await p.getByRole('button', { name: 'Invite people' }).tap()
-  await p.locator('.settings-layer').waitFor()
+  const form = p.getByRole('form', { name: 'Invite a person' })
+  await form.waitFor()
+  // The keyboard waits for his tap, and Back takes the form away before the page.
+  expect(await p.evaluate(() => document.activeElement?.matches('input'))).toBe(false)
+  await p.goBack()
+  await form.waitFor({ state: 'detached' })
+  await p.locator('.settings-member').first().waitFor()
   await p.context().close()
 }, 90_000)
 

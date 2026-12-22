@@ -78,6 +78,7 @@ test.skipIf(!behaviour)('a computer: no status dot is cut in the member column, 
   // Invite people, in the server's menu, opens Settings at its members.
   await p.locator('.side-title').click()
   await p.locator('.sheet-item', { hasText: 'Invite to Server' }).click()
+  await p.getByRole('form', { name: 'Invite a person' }).waitFor()
   await p.locator('.settings-member .presence').first().waitFor()
   await check(p, "Settings' members")
   await p.context().close()

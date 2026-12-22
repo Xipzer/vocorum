@@ -268,7 +268,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
             </button>
           )}
           {canInvite(channel.guild_id) && (
-            <button className="voice-chip" onClick={() => sessionActions.settings?.('members')} aria-label="Invite people" title="Invite people">
+            <button className="voice-chip" onClick={() => sessionActions.settings?.('invite')} aria-label="Invite people" title="Invite people">
               <Icon name="invite" size={20} />
             </button>
           )}

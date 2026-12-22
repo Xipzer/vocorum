@@ -1907,7 +1907,7 @@ const SERVER_SECTIONS: NavItem[] = [
   { id: 'members', label: 'Members', icon: 'members', keywords: 'invite a person people kick' },
   { id: 'permissions', label: 'Permissions', icon: 'key', keywords: 'everyone manage channels roles send messages administrator' },
 ]
-const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account' }
+const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account', invite: 'members' }
 const toSection = (id?: string) => {
   const s = id ? (ALIASES[id] ?? id) : undefined
   return s && [...USER_SECTIONS, ...APP_SECTIONS, ...SERVER_SECTIONS].some((i) => i.id === s) ? s : null
@@ -1923,6 +1923,8 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   // on the list itself; another section (Members) is pushed over it, with its arrow back to the list.
   const [serverList] = useState(() => isPhone() && SERVER_SECTIONS.some((i) => i.id === toSection(initial)))
   const [picked, setPicked] = useState<string | null>(() => (serverList && toSection(initial) === 'server' ? null : toSection(initial) ?? (isPhone() ? null : 'account')))
+  // Opened to invite someone: the form is there at once, the first time only.
+  const invite = useRef(initial === 'invite')
   // Windows share the persisted server selection. Never retarget an open
   // Members layer to the server another window has just selected.
   const [origin] = useState(() => ({ viewer: navigationViewer(state), guild: state && currentGuild(state).id }))
@@ -1975,7 +1977,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'server-notifications' ? <ServerNotificationsPage state={state} />
     : section === 'server-privacy' ? <PrivacyPage state={state} server={guild.name} />
     : section === 'roles' ? <RolesPage state={state} />
-    : section === 'members' ? <MembersPage key={guild.id} state={state} />
+    : section === 'members' ? <MembersPage key={guild.id} state={state} invite={invite} />
     : section === 'permissions' ? <ServerPermissionsPage key={guild.id} state={state} />
     : null
   return (

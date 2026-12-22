@@ -15,6 +15,7 @@ import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
 import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './perms.ts'
 import { Sheet, sessionActions, usePress, type SheetSpec } from './Sheet.tsx'
+import { isPhone } from './viewport.ts'
 import { store, THREAD_TYPES, usePresence, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback } from './SettingsKit.tsx'
 import { dayTime } from './text.ts'
@@ -639,13 +640,17 @@ function inviteMembership(guild: string, actor: GuildMember, username: string) {
   }
 }
 
-function InvitePerson({ ctx, state }: { ctx: GuildCtx; state: HubState }) {
+/** Settings was opened to invite: the form is there at once, until it has been. */
+type InviteFirst = { current: boolean }
+function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; first?: InviteFirst }) {
   const guild = ctx.guild.id
   const audience = JSON.stringify([store.settingsViewer(), guild])
   const viewer = store.viewerGuard()
   const access = useStore(d => d.viewerVersion ?? 0)
   const progress = useContext(InvitePending)
   const [open, setOpen] = useState(false)
+  // Not as a phone's page slides in: the keyboard would rise under it.
+  const [typing, setTyping] = useState(true)
   const [draft, setDraft] = useState<InviteDraft>({ username: '', display: '' })
   const { username, display } = draft
   const edit = (next: InviteDraft) => {
@@ -688,6 +693,20 @@ function InvitePerson({ ctx, state }: { ctx: GuildCtx; state: HubState }) {
   const nested = open || result !== null
   const entry = useBackEntry(nested, dismiss)
   useLayer(nested, entry.back)
+  const openForm = (type = true) => {
+    setTyping(type)
+    setDraft(inviteDrafts.get(audience) ?? { username: '', display: '' })
+    feedback.set(null)
+    setOpen(true)
+    setResult(null)
+  }
+  // After Settings has its own step back, so Back takes the form away first.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (!first?.current) return
+    first.current = false
+    openForm(!isPhone())
+  }, [])
   useLayoutEffect(() => () => { request.current = null; tracking.current?.stop() }, [])
   const members = new Set(ctx.members.map((m) => m.user_id))
   const candidates = state.users.filter((u) => !u.bot && !members.has(u.id))
@@ -736,11 +755,7 @@ function InvitePerson({ ctx, state }: { ctx: GuildCtx; state: HubState }) {
       note={`A new account on this hub, with a pairing code for their first device. They join ${ctx.guild.name}; give them roles below.`}
       action={!open && (
         <button className="button small success" disabled={busy || ctx.checking} onClick={() => {
-          if (!current()) return
-          setDraft(inviteDrafts.get(audience) ?? { username: '', display: '' })
-          feedback.set(null)
-          setOpen(true)
-          setResult(null)
+          if (current()) openForm()
         }}>
           Invite a person
         </button>
@@ -759,7 +774,7 @@ function InvitePerson({ ctx, state }: { ctx: GuildCtx; state: HubState }) {
           <div className="settings-two">
             <label className="settings-field">
               <span className="settings-label">Username</span>
-              <input className="settings-input" value={username} autoFocus maxLength={32} placeholder="sam" autoCapitalize="none" spellCheck={false} onChange={(e) => edit({ ...draft, username: e.target.value.toLowerCase() })} />
+              <input className="settings-input" value={username} autoFocus={typing} maxLength={32} placeholder="sam" autoCapitalize="none" spellCheck={false} onChange={(e) => edit({ ...draft, username: e.target.value.toLowerCase() })} />
               <span className="settings-item-note">Letters, digits, dots and underscores.</span>
             </label>
             <label className="settings-field">
@@ -923,7 +938,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
   )
 }
 
-export function MembersPage({ state }: { state: HubState }) {
+export function MembersPage({ state, invite }: { state: HubState; invite?: InviteFirst }) {
   const ctx = useGuild(state)
   const user = (id: string) => state.users.find((u) => u.id === id)
   const sorted = [...ctx.members].sort((a, b) => Number(b.user_id === ctx.guild.owner_id) - Number(a.user_id === ctx.guild.owner_id) || nameOf(user(a.user_id)).localeCompare(nameOf(user(b.user_id))))
@@ -933,7 +948,7 @@ export function MembersPage({ state }: { state: HubState }) {
   const shown = q ? sorted.filter((m) => { const u = user(m.user_id); return [u?.global_name, u?.username, m.nick].some((n) => n?.toLowerCase().includes(q)) }) : sorted
   return (
     <Page title="Members">
-      {mayInvite(state, ctx.guild.id, true) && <InvitePerson key={store.settingsViewer()} ctx={ctx} state={state} />}
+      {mayInvite(state, ctx.guild.id, true) && <InvitePerson key={store.settingsViewer()} ctx={ctx} state={state} first={invite} />}
       <Group title={`Members · ${sorted.length}`}>
         <label className="settings-search settings-members-search">
           <Icon name="search" size={16} />

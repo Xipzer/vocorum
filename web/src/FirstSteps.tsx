@@ -58,7 +58,7 @@ export function FirstSteps() {
       ? { icon: 'download', title: 'Move from Discord', note: 'Bring your servers over', run: () => sessionActions.settings?.('health') }
       : { icon: 'download', title: 'Move from Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) },
     ...(native ? [{ icon: 'phone' as const, title: 'Add a device', note: 'Sign in to this hub on another device', run: () => sessionActions.settings?.('devices') }] : []),
-    { icon: 'invite', title: 'Invite people', note: 'They get their own account', run: () => sessionActions.settings?.('members') },
+    { icon: 'invite', title: 'Invite people', note: 'They get their own account', run: () => sessionActions.settings?.('invite') },
   ]
   return (
     <div className="welcome-steps">

@@ -67,10 +67,13 @@ async function scene(phone: boolean, holdActions = false) {
   const existing = members.getByLabel('Add someone already on the hub')
   const code = members.locator('.settings-code code')
   const settle = () => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
-  const open = async () => {
+  // `form`: the way in opens the form; keep it, with what was typed before.
+  const open = async (form = false) => {
     if (phone) {
       if (!await p.locator('.sidebar.open').count()) await p.getByRole('button', { name: 'Channels' }).first().tap()
       await p.locator('.thread-search-tools').getByRole('button', { name: 'Invite people' }).tap()
+      if (form) return name.waitFor()
+      await members.getByRole('button', { name: 'Cancel', exact: true }).tap()
     } else {
       await p.locator('.side-title').click()
       await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
@@ -308,8 +311,8 @@ for (const phone of [false, true]) {
       expect(await x.name.count()).toBe(0)
       await x.move(x.guild)
       await x.refresh()
-      if (!await x.invite.isVisible()) await x.open()
-      await x.invite.click()
+      if (!await x.invite.isVisible()) await x.open(true)
+      if (await x.invite.isVisible()) await x.invite.click()
       expect(await x.name.inputValue()).toBe('studio_reader')
       expect(await x.display.inputValue()).toBe('Studio reader')
     } finally { await x.close() }

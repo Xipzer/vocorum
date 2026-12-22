@@ -1120,7 +1120,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
         [readAction(channel.id, threads)],
         // On touch the row's invite icon never shows (hover only): this is the way in, as Discord's menu has it.
         [
-          ...(canInvite(channel.guild_id) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => sessionActions.settings?.('members') }] : []),
+          ...(canInvite(channel.guild_id) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => sessionActions.settings?.('invite') }] : []),
           ...favouriteActions(channel, pin),
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
         ],
@@ -1163,7 +1163,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
         title="Invite people"
         onClick={(e) => {
           e.stopPropagation()
-          sessionActions.settings?.('members')
+          sessionActions.settings?.('invite')
         }}
       >
         <Icon name="invite" size={16} />
@@ -2141,7 +2141,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       title: guilds.find((x) => x.id === gid)?.name ?? state.guild.name,
       groups: [
         [
-          ...(canInvite(gid) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => there(() => sessionActions.settings?.('members')) }] : []),
+          ...(canInvite(gid) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => there(() => sessionActions.settings?.('invite')) }] : []),
           ...(can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: W.serverSettings, icon: 'gear' as const, run: () => there(() => sessionActions.settings?.('server')) }] : []),
           // As Discord's server menu, for people who can manage channels.
           ...(can(P.MANAGE_CHANNELS, null, gid) ? [{ label: W.createChannel, icon: 'plus' as const, run: () => setCreating({ guildId: gid, category: false }) }, { label: W.createCategory, icon: 'menu' as const, run: () => setCreating({ guildId: gid, category: true }) }] : []),
@@ -2240,7 +2240,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
         </label>
           {/* Beside Search, as Discord's iOS list has it: Invite, for who may invite. */}
           {!desktop && canInvite(guild) && (
-            <button className="icon-button side-tool field-box" onClick={() => sessionActions.settings?.('members')} aria-label="Invite people" title="Invite people">
+            <button className="icon-button side-tool field-box" onClick={() => sessionActions.settings?.('invite')} aria-label="Invite people" title="Invite people">
               <Icon name="invite" size={20} />
             </button>
           )}
@@ -2570,7 +2570,7 @@ function DmList({ state, current, onOpen, onSwitch, searchState }: { state: HubS
             <button className="icon-button side-tool field-box dm-find" onClick={() => setFinding(true)} aria-label="Find a conversation" title="Find a conversation">
               <Icon name="search" size={20} />
             </button>
-            {inviter && <button className="field-box dm-add" onClick={() => sessionActions.settings?.('members')}>
+            {inviter && <button className="field-box dm-add" onClick={() => sessionActions.settings?.('invite')}>
               <Icon name="invite" size={18} />
               Add Friends
             </button>}
@@ -2651,7 +2651,7 @@ function newDmSheet(state: HubState, at: SheetAt, onOpen: (id: string) => void):
     groups: [
       people.length
         ? people.map((u) => ({ label: displayName(u), sub: `@${u.username}`, icon: 'at' as const, run: () => open({ recipient_id: u.id }) }))
-        : [{ label: W.inviteToServer, sub: 'No one else is on this hub yet', icon: 'invite' as const, run: () => sessionActions.settings?.('members') }],
+        : [{ label: W.inviteToServer, sub: 'No one else is on this hub yet', icon: 'invite' as const, run: () => sessionActions.settings?.('invite') }],
     ],
   }
 }
