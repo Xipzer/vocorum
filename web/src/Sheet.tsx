@@ -620,8 +620,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       <div
         ref={panel}
         // At half height, what would be hidden draws it up: a field taking the focus (the keyboard
-        // comes over the lower half), or anything that scrolls it (a key's focus on a row below).
-        onFocus={atHalf ? (e) => ((e.target as Element).matches('input, textarea') || underFoot(e.target as Element)) && setHalf(false) : undefined}
+        // comes over the lower half), or anything that scrolls it (a key's focus on a row below; not the sheet's own, as it opens).
+        onFocus={atHalf ? (e) => ((e.target as Element).matches('input, textarea') || (e.target !== e.currentTarget && underFoot(e.target as Element))) && setHalf(false) : undefined}
         onScrollCapture={handling('scroll', atHalf ? (e) => {
           // A selector scrolls its inner list, not the sheet itself. Keep the finger
           // on that list as it rises so the swipe can continue with its own momentum.
