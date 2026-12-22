@@ -3,7 +3,7 @@
 // what it did. FOLD_SHOTS=after takes stills.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import type { Service, ServiceEvent, StartedProgram } from '../web/src/api.ts'
+import type { MachineService, Service, ServiceEvent, StartedProgram } from '../web/src/api.ts'
 import type { LogLine } from '../web/src/log-lines.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { engine, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
@@ -56,12 +56,23 @@ const broken = (p: Page, name: string) => panel(p).locator('.service-broken', { 
 const row = (p: Page, name: string) => panel(p).locator('.service-hold', { hasText: name })
 const words = async (l: ReturnType<Page['locator']>) => (await l.innerText()).replace(/\s+/g, ' ').trim()
 
-type Setup = { size?: 'desktop' | 'phone'; theme?: string; services?: Service[]; host?: object | null; fail?: string; programs?: StartedProgram[]; log?: () => LogLine[] | null; left?: string[] }
-async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62e9 }, fail, programs, log, left = [] }: Setup = {}) {
+type Setup = { size?: 'desktop' | 'phone'; theme?: string; services?: Service[]; host?: object | null; fail?: string; programs?: StartedProgram[]; log?: () => LogLine[] | null; left?: string[]; elsewhere?: MachineService[] }
+async function open({ size = 'desktop', theme = 'vocorum', services = fleet(f.demo.thread.id), host = { machine: 'workstation', memory: 62e9 }, fail, programs, log, left = [], elsewhere }: Setup = {}) {
   const p = await f.page(size, { theme })
   const asked: string[] = []
   let list = services
   await p.route('**/client/services', (r) => r.fulfill({ json: { available: true, services: list, ...(host && { host }) } }))
+  if (elsewhere) await p.route('**/client/overview', async (r) => {
+    const now = await (await r.fetch()).json() as { machines: object[] }
+    await r.fulfill({ json: { ...now, machines: [...now.machines, ...['studio', 'laptop'].map((name) => ({ name, online: true, waiting: 0, running: 0, failed: 0 }))] } })
+  })
+  // One other machine says what it runs; the rest do not answer.
+  let says = ''
+  await p.route('**/client/machines/*/services', (r) => {
+    const name = new URL(r.request().url()).pathname.split('/')[3]!
+    asked.push(`look ${name}`)
+    return elsewhere && (says ||= name) === name ? r.fulfill({ json: { services: elsewhere } }) : r.fulfill({ status: 409, json: { error: 'offline' } })
+  })
   if (programs) await p.route('**/client/services/programs', (r) => r.fulfill({ json: { programs } }))
   await p.route('**/client/services/*/*', (r) => {
     const [unit, verb] = new URL(r.request().url()).pathname.split('/').slice(3).map(decodeURIComponent) as [string, string]
@@ -473,5 +484,39 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
     await panel(p).getByRole('button', { name: 'Log', exact: true }).click()
     await panel(p).getByText('No answer. Trying again.').waitFor()
     if (stills) await still(p, `service-log-none-${size}`)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: what another machine runs is there to look at, what is broken first, and an agent can be asked`, async () => {
+  const far = (name: string, more: Partial<MachineService> = {}): MachineService => ({ unit: `${name}.service`, description: '', status: 'running', since: ago(3 * HOUR), memory: 40 * MB, restarts: 0, error: null, ...more })
+  const { p } = await open({ size, elsewhere: [
+    far('photo-index', { description: 'Finds what is in a picture', memory: 2.1e9 }), far('backup', { description: 'Copies the notes at night', status: 'waiting', memory: null }),
+    far('old-site', { status: 'stopped', since: null, memory: null }), far('tuner', { memory: 90 * MB }), far('queue', { memory: 80 * MB }), far('cache', { memory: 70 * MB }), far('mailer', { memory: 60 * MB }),
+    far('render-farm', { status: 'restarting', restarts: 6, error: 'No space left on device', memory: null, description: 'Films' }),
+  ] })
+  try {
+    const head = panel(p).locator('.service-head').last()
+    await expect.poll(() => words(head)).toMatch(/^On \S.* 8 2\.4 GB$/)
+    const name = (await words(head)).match(/^On (.*) 8 2/)![1]!
+    const rows = head.locator('xpath=following-sibling::*[1]').locator('.service-hold')
+    expect(await rows.locator('b').allInnerTexts()).toEqual(['render-farm', 'photo-index', 'tuner', 'queue', 'cache'])
+    expect(await words(rows.first())).toContain('crashed 6 times Films No space left on device')
+    await head.scrollIntoViewIfNeeded()
+    if (stills) { await rows.last().scrollIntoViewIfNeeded(); await still(p, `services-elsewhere-${size}`) }
+    // Asking is all there is.
+    if (size === 'desktop') { await rows.first().hover(); expect(await rows.first().getByRole('button').count()).toBe(1); await rows.first().getByRole('button', { name: 'Ask agent about render-farm' }).click() }
+    else { await rows.first().dispatchEvent('contextmenu'); const items = p.locator('.sheet-layer .sheet-item'); await items.first().waitFor(); expect((await items.allInnerTexts()).map((t) => t.trim())).toEqual(['Ask agent']); await items.first().tap() }
+    const ask = p.getByRole('dialog', { name: 'Ask an agent' })
+    // No thread looks after it here, so he picks who is asked.
+    await ask.getByRole('option').first().click()
+    expect(await ask.getByRole('textbox', { name: 'Message' }).inputValue()).toBe(`render-farm on ${name} keeps crashing: No space left on device. Find the cause and fix it.`)
+    await p.keyboard.press('Escape')
+    await ask.waitFor({ state: 'detached' })
+    await panel(p).getByRole('button', { name: 'Show all 8' }).click()
+    expect(await rows.count()).toBe(8)
+    expect(await rows.last().locator('b').innerText()).toBe('old-site')
+    await panel(p).getByRole('textbox', { name: 'Find a service' }).fill('photo')
+    await expect.poll(() => panel(p).locator('.service-hold b').allInnerTexts()).toEqual(['photo-index'])
+    expect(await panel(p).locator('.services-list').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)

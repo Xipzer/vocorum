@@ -20,7 +20,7 @@ import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 
-type Status = { hub_on: boolean; machine_on: boolean; online: boolean; level_ok: boolean; session: { opened_at: number; device: string } | null }
+type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; online: boolean; level_ok: boolean; session: { opened_at: number; device: string } | null }
 type Entry = { session: string; kind: 'open' | 'command' | 'close'; text: string | null; device: string; at: number }
 
 const ABSENT: Status = { hub_on: false, machine_on: false, online: false, level_ok: true, session: null }
@@ -90,20 +90,21 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (ok: boolean) =
   const turn = (on: boolean) => act(() => on
     ? confirmed(`${url}/confirm`, { action: 'switch' }, { route: url, method: 'PUT', body: { on } })
     : call(url, { method: 'PUT', json: { on } }))
-  const waits = status?.hub_on && online && !status.machine_on
+  const off = !status?.hub_on || (status.switches && !status.machine_on)
+  const waits = status?.hub_on && online && !status.machine_on && !status.switches
   const ready = status?.hub_on && online && status.machine_on
-  const words = !status ? '' : !online ? 'Offline' : !status.hub_on ? 'Off' : waits ? `On in the hub. Run this on ${name} too`
+  const words = !status ? '' : !online ? 'Offline' : off ? 'Off' : waits ? `On in the hub. Run this on ${name} too`
     : status.session ? `Open on ${status.session.device} since ${dateTime(status.session.opened_at)}. Opening it here ends that one.` : 'Ready'
-  const off = busy || !canConfirm() || status?.level_ok === false
+  const held = busy || !canConfirm() || status?.level_ok === false
   return (
     <li className="tm-machine" aria-label={name}>
       <MachineFace machine={machine} />
       <span className="tm-machine-words">
         <b>{name}</b>
-        <span>{words}{status?.hub_on && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}>Turn off</button></>}</span>
+        <span>{words}{status?.hub_on && !(online && off) && <> · <button type="button" className="link-button" disabled={busy} aria-label={`Turn off on ${name}`} onClick={() => void turn(false)}>Turn off</button></>}</span>
       </span>
-      {ready && <button type="button" className="button primary medium" disabled={off} aria-label={`Open on ${name}`} onClick={() => void act(() => openShell(machine).then(() => pickShell(machine)))}><Waits on={busy} failed={!!problem}>Open</Waits></button>}
-      {online && !status.hub_on && <button type="button" className="button medium" disabled={off} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={busy} failed={!!problem}>Turn on</Waits></button>}
+      {ready && <button type="button" className="button primary medium" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act(() => openShell(machine).then(() => pickShell(machine)))}><Waits on={busy} failed={!!problem}>Open</Waits></button>}
+      {online && off && <button type="button" className="button medium" disabled={held} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={busy} failed={!!problem}>Turn on</Waits></button>}
       {waits && <Command text="kimaki terminal on" />}
       <FormError className="tm-problem">{problem}</FormError>
     </li>

@@ -15,7 +15,7 @@ import { chromium, type Browser, type Locator, type Page } from 'playwright-core
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
-import { startTestHub, waitFor } from './helpers.ts'
+import { NO_CHAT, startTestHub, waitFor } from './helpers.ts'
 
 const NAME = 'hub.home.arpa'
 const MACHINE = 'desk'
@@ -74,7 +74,10 @@ beforeAll(async () => {
   botToken = `${minted.clientId}:${minted.secret}`
   await hub.reload()
   bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${hub.localUrl}/api` } }) as Client<true>
-  bot.on('raw', (p: { t: string }) => p.t === 'TERMINAL_RELAY' && openRelay())
+  bot.on('raw', (p: { t: string; d: { on?: boolean } }) => {
+    if (p.t === 'TERMINAL_RELAY') openRelay()
+    if (p.t === 'TERMINAL_SWITCH') void hello(['terminal-switch', ...(p.d.on ? ['terminal'] : [])])
+  })
   const up = once(bot, 'clientReady')
   await bot.login(botToken)
   await up
@@ -106,7 +109,8 @@ async function device(options: Parameters<Browser['newContext']>[0]) {
   return p
 }
 // The machine's own switch (`kimaki terminal on` there).
-const machineSwitch = (on: boolean) => fetch(`${hub.localUrl}/hub/hello`, { method: 'POST', headers: { authorization: `Bot ${botToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ features: on ? ['terminal'] : ['machine-log'] }) })
+const hello = (features: string[]) => fetch(`${hub.localUrl}/hub/hello`, { method: 'POST', headers: { authorization: `Bot ${botToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ features }) })
+const machineSwitch = (on: boolean) => hello(on ? ['terminal'] : ['machine-log'])
 const at = (p: Page) => p.locator('.terminal-page')
 const card = (p: Page, name: RegExp) => at(p).getByRole('listitem', { name })
 const words = async (l: Locator) => (await l.innerText()).replace(/\s+/g, ' ').trim()
@@ -114,12 +118,13 @@ const go = (p: Page, hash: string) => p.evaluate((to) => { location.hash = to },
 const shot = async (p: Page, name: string) => {
   const dir = process.env['FOLD_SHOTS'] && process.env['HUB_SCREENSHOTS']
   if (!dir) return
+  const was = await p.evaluate(() => document.documentElement.getAttribute('data-theme'))
   for (const theme of ['vocorum', 'dark', 'light']) {
     await p.evaluate((t) => (t === 'vocorum' ? document.documentElement.removeAttribute('data-theme') : document.documentElement.setAttribute('data-theme', t)), theme)
     await p.waitForTimeout(300)
     await p.screenshot({ path: path.join(dir, `after-terminal-${name}-${theme}.png`) })
   }
-  await p.evaluate(() => document.documentElement.removeAttribute('data-theme'))
+  await p.evaluate((was) => (was ? document.documentElement.setAttribute('data-theme', was) : document.documentElement.removeAttribute('data-theme')), was)
 }
 const said = () => [...typed.values()].at(-1) ?? ''
 
@@ -441,3 +446,15 @@ test.skipIf(!ready)('a shell that ends by itself says why wherever he is, and it
   await at(page).getByRole('button', { name: 'Close', exact: true }).last().click()
   await card(page, /desk/i).waitFor()
 }, 30_000)
+
+test.skipIf(!ready)('where the machine takes it, one Turn on is enough: nothing is left to run there', async () => {
+  await hello(['terminal-switch'])
+  await go(page, NO_CHAT)
+  const desk = card(page, /desk/i)
+  // On in the hub from before, off on the machine: still one step, and no command.
+  await expect.poll(() => words(desk), { timeout: 10_000 }).toMatch(/Off Turn on$/)
+  await desk.getByRole('button', { name: /^Turn on/ }).click()
+  await expect.poll(() => words(desk), { timeout: 10_000 }).toMatch(/Ready · Turn off Open$/)
+  await desk.getByRole('button', { name: /^Turn off/ }).click()
+  await expect.poll(() => words(desk), { timeout: 10_000 }).toMatch(/Off Turn on$/)
+}, 60_000)

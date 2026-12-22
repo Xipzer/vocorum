@@ -12,10 +12,11 @@ import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { Icon } from './icons.tsx'
 import { liveRows } from './live-rows.ts'
 import { Logs } from './Logs.tsx'
+import { askAboutOther, OtherServices, useOtherServices } from './MachineServices.tsx'
 import { SERVICE_LOG_FEATURE, useServiceLog } from './service-log.ts'
 import { Empty } from './Empty.tsx'
 import { Panel, PanelTabs, since } from './Panels.tsx'
-import { lasted, room } from './service-words.ts'
+import { lasted, room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { clock, clockSeconds, dateTime, plain } from './text.ts'
@@ -25,10 +26,6 @@ import { FormError, PanelError } from './ErrorNote.tsx'
 import { because } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 
-const SERVICE_LABEL: Record<Service['status'], string> = { running: 'Running', waiting: 'Waiting', stopped: 'Stopped', failed: 'Failed', restarting: 'Crash loop', starting: 'Starting' }
-const SERVICE_DOT: Record<Service['status'], string> = { running: 'ok', waiting: 'idle', stopped: 'idle', failed: 'failed', restarting: 'failed', starting: 'busy' }
-const short = (unit: string) => unit.replace(/\.(service|timer)$/, '')
-const broken = (status: Service['status']) => status === 'failed' || status === 'restarting'
 const wholeGb = (bytes: number) => `${Math.round(bytes / 1e9)} GB`
 
 function until(iso: string | null): string {
@@ -251,8 +248,11 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const threadNames = useStore((d) => d.state?.threads)
   const machineName = useMachineName()
   // An agent's page offers its own only when that agent owns one; a thread always does.
-  const offered = scope && ('thread' in scope || Boolean(all?.some((s) => inScope(scope, s)))) ? scope : undefined
+  const everywhere = useOtherServices(host?.machine)
+  const ofAgent = (agent: string) => everywhere.filter((o) => o.machine.toLowerCase() === agent.toLowerCase())
+  const offered = scope && ('thread' in scope || Boolean(all?.some((s) => inScope(scope, s))) || ofAgent(scope.agent).length > 0) ? scope : undefined
   const narrowed = offered && tab === 'thread' ? offered : undefined
+  const others = !narrowed ? everywhere : 'thread' in narrowed ? [] : ofAgent(narrowed.agent)
   const services = narrowed && all ? all.filter((s) => inScope(narrowed, s) || all.some((t) => inScope(narrowed, t) && t.runs === s.unit)) : all
   const threadId = narrowed && 'thread' in narrowed ? narrowed.thread : undefined
   const [unit, setUnit] = useState<string | null>(null)
@@ -300,15 +300,19 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   if (unit && services) return <ServiceDetail unit={unit} signal={target.signal} service={selected} all={services} clears={Boolean(host)} outcome={outcome?.unit === unit ? outcome.did : null} onOutcome={(did) => setOutcome(did && { unit, did })} onBack={() => setUnit(null)} onClose={onClose} onOpen={onOpen} />
 
   const tools: Tools = { all: services ?? [], clears: Boolean(host), open, ask: question.ask, agent: (s, from) => asking.ask(askOf(s, services ?? [], status(s)), from) }
-  const attention = list.filter((s) => broken(status(s)))
-  const rest = list.filter((s) => !broken(status(s)))
-  const is: Record<Filter, (s: Service) => boolean> = { failed: (s) => broken(status(s)), scheduled: (s) => s.kind === 'timer' && status(s) !== 'stopped', stopped: (s) => status(s) === 'stopped', 'by agents': () => false }
-  const counts = { failed: attention.length, scheduled: list.filter(is.scheduled).length, stopped: list.filter(is.stopped).length, 'by agents': started.length }
+  const attention = list.filter((s) => serviceBroken(status(s)))
+  const rest = list.filter((s) => !serviceBroken(status(s)))
+  const is: Record<Filter, (s: Service) => boolean> = { failed: (s) => serviceBroken(status(s)), scheduled: (s) => s.kind === 'timer' && status(s) !== 'stopped', stopped: (s) => status(s) === 'stopped', 'by agents': () => false }
+  const away = others.flatMap((o) => o.services)
+  const counts = { failed: attention.length + away.filter((s) => serviceBroken(s.status)).length, scheduled: list.filter(is.scheduled).length, stopped: list.filter(is.stopped).length + away.filter((s) => s.status === 'stopped').length, 'by agents': started.length }
   const chosen = filter && counts[filter] ? filter : null
   const words = query.trim().toLowerCase()
   const matches = (s: Service) => !words || [short(s.unit), s.description, s.project, ...s.threads.map((id) => threadNames?.find((t) => t.id === id)?.name)].some((t) => t?.toLowerCase().includes(words))
   const flat = words || chosen ? list.filter((s) => matches(s) && (!chosen || is[chosen](s))) : null
   const startedFound = started.filter((p) => (!chosen || chosen === 'by agents') && (!words || [p.name, p.from, ...p.ports.map(String)].some((t) => t.toLowerCase().includes(words))))
+  const othersFound = !flat ? others : others.map((o) => ({ ...o, services: o.services.filter((s) =>
+    (!words || [short(s.unit), s.description, machineName(o.machine)].some((t) => t.toLowerCase().includes(words))) && (!chosen || (chosen === 'failed' ? serviceBroken(s.status) : chosen === 'stopped' && s.status === 'stopped'))) })).filter((o) => o.services.length > 0)
+  const elsewhere = othersFound.map((o) => <OtherServices key={o.machine} name={machineName(o.machine)} services={o.services} all={flat !== null} onAsk={(s, from) => asking.ask(askAboutOther(s, machineName(o.machine)), from)} />)
   const order = (a: Service, b: Service) => Number(status(a) === 'stopped') - Number(status(b) === 'stopped') || Number(a.kind === 'timer') - Number(b.kind === 'timer')
   const held = (items: Service[]) => items.reduce((sum, s) => sum + ((jobOf(s, services ?? []) ?? s).memory ?? 0), 0)
   const projects = new Map<string, Service[]>()
@@ -319,12 +323,12 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const fold = (name: string, now: boolean) => { const next = { ...kept(), [name]: !now }; localStorage.setItem(OPENED, JSON.stringify(next)); setOpened(next) }
   const total = held(list)
   const healthy = services?.filter((s) => s.status === 'running' || s.status === 'waiting').length ?? 0
-  const failing = services?.filter((s) => broken(s.status)).length ?? 0
+  const failing = services?.filter((s) => serviceBroken(s.status)).length ?? 0
   const rows = (items: Service[]) => items.map((s) => <ServiceRow key={s.unit} service={s} status={status(s)} tools={tools} />)
   const card = (items: Service[]) => (
     <>
-      {items.filter((s) => broken(status(s))).map((s) => <BrokenService key={s.unit} service={s} status={status(s)} tools={tools} />)}
-      {items.some((s) => !broken(status(s))) && <div className="db-card">{rows(items.filter((s) => !broken(status(s))).sort(order))}</div>}
+      {items.filter((s) => serviceBroken(status(s))).map((s) => <BrokenService key={s.unit} service={s} status={status(s)} tools={tools} />)}
+      {items.some((s) => !serviceBroken(status(s))) && <div className="db-card">{rows(items.filter((s) => !serviceBroken(status(s))).sort(order))}</div>}
     </>
   )
   const byAgents = (found: Started[], few = false) => found.length > 0 && (
@@ -345,7 +349,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
         {error && <PanelError retry={load}>{error}</PanelError>}
-        {list.length + started.length > 0 && (
+        {list.length + started.length + away.length > 0 && (
           <div className="service-find">
             <label className="service-search"><Icon name="search" size={18} /><input value={query} placeholder="Find a service" aria-label="Find a service" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} /></label>
             <div className="service-counts" role="group" aria-label={`Services: ${[failing && `${failing} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ') || 'none running'}`}>
@@ -355,7 +359,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
             </div>
           </div>
         )}
-        {flat ? (flat.length + startedFound.length ? <>{card(flat)}{byAgents(startedFound)}</> : <Empty icon="search" title="No service matches" />) : (
+        {flat ? (flat.length + startedFound.length + othersFound.length ? <>{card(flat)}{byAgents(startedFound)}{elsewhere}</> : <Empty icon="search" title="No service matches" />) : (
           <>
             {attention.map((s) => <BrokenService key={s.unit} service={s} status={status(s)} tools={tools} />)}
             {sites && sites.length > 0 && (
@@ -364,7 +368,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
                 <div className="db-card">{sites.map((x) => <SiteRow key={`${x.thread}:${x.id}`} site={x} />)}</div>
               </>
             )}
-            {services?.length === 0 && !sites?.length && !started.length && (
+            {services?.length === 0 && !sites?.length && !started.length && !away.length && (
               <Empty icon="server" title="No services">{threadId ? 'Services this agent runs show here.' : 'User services on this machine show here.'}</Empty>
             )}
             {rest.length > 0 && (
@@ -389,6 +393,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
               </>
             )}
             {byAgents(started, true)}
+            {elsewhere}
           </>
         )}
       </div>
@@ -411,7 +416,7 @@ function Outcome({ did, service, job }: { did: ServiceOutcome; service: Service;
   const of = did.unit === job?.unit ? job : service
   const at = (iso: string) => clockSeconds(iso)
   const run = of === job, ended = run && job?.lastRun && Date.parse(job.lastRun.at) >= did.at - 1000 ? job.lastRun : null
-  const bad = ended ? !ended.ok : (did.verb === 'start' || did.verb === 'restart') && broken(of.status)
+  const bad = ended ? !ended.ok : (did.verb === 'start' || did.verb === 'restart') && serviceBroken(of.status)
   const title = did.verb === 'clear' ? 'Failure cleared.'
     : ended ? (ended.ok ? 'It ran and passed.' : 'It ran and failed.')
       : run ? (did.verb === 'start' ? 'It is running now.' : 'Done.')

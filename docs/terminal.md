@@ -6,7 +6,7 @@ per machine in Machines. All of it is for the hub's owner only.
 ## The page
 
 Terminal is a page of its own (`#/x/terminal`), opened from a machine's card. Until a machine is ready its card
-says the one next step: Turn on (a passkey), then the command for the machine's own switch, then Open.
+says the one next step: Turn on (a passkey), then Open; for an older Kimaki the command for the machine's own switch comes between.
 A running shell has a red bar with the time left and End. It goes on while the owner looks at something
 else in the app, with a red mark and End in the channel list, and on a phone under the page's header. It waits two
 minutes for an app that closed, reloaded or lost its network, and the app picks it up again by itself. What ran, with secrets masked, is one button away. On a touch screen a row of keys has
@@ -16,7 +16,9 @@ Esc, Tab, Ctrl, the arrows and Paste. "Ask an agent" fills in a message with wha
 ## The rules
 
 - **Two switches.** The hub's, per machine (Settings; turning it on needs a fresh passkey or app-key
-  confirm), and the machine's own in its Kimaki settings. Either off: no terminal.
+  confirm), and the machine's own in its Kimaki settings. Either off: no terminal. "Turn on" turns both, with that one
+  confirm, where the machine's Kimaki takes it (`terminal-switch`); an older one, and one set to `kimaki terminal
+  never-from-app`, is turned on there.
 - **A confirm per session**, for that machine (purpose `terminal:<machine>`), good once.
 - **Private network only**, on a hub at security level 3 or more (every browser pairs). Checked at every
   open; a session ends if the level drops.
@@ -68,15 +70,22 @@ features it has.
   `PUT /hub/machines/log/<request> {lines: [{at (ms), level ("info"|"warn"|"error"), text}]}`, the newest
   last. The hub masks every line and waits up to 5 s for the answer.
 
+### Its services
+- The hub dispatches `MACHINE_SERVICES {request}` to a bot that said `machine-services`; the bot answers
+  `PUT /hub/machines/services/<request> {services: [{unit, description, status, since, memory, restarts, error}]}`, or
+  `{error}` where it cannot tell (the app then gets a 409). The hub keeps the known fields, masks the words and waits up to 10 s. To look at only:
+  there is no route that starts, stops or changes a service of another machine.
+
 ## Client side (owner only)
 
 | Route | Answer |
 |---|---|
 | `GET /client/machines/live` | `{machines: [{name, cpu: number[], mem: {used,total}, disk: {used,total}, at}]}`; polling it keeps sampling on |
 | `GET /client/machines/:m/log` | `{lines: [{at, level, text}]}`, masked; 504 when the bot does not answer in 5 s, 409 when it is offline |
-| `GET /client/machines/:m/terminal` | `{hub_on, machine_on, online, level_ok, session: {opened_at, device} \| null}` |
+| `GET /client/machines/:m/services` | `{services: [...]}` as above; 504 and 409 as for the log |
+| `GET /client/machines/:m/terminal` | `{hub_on, machine_on, switches, online, level_ok, session: {opened_at, device} \| null}` |
 | `POST /client/machines/:m/terminal/confirm {action: "switch"\|"open"}` | step-up options (passkey, or app key with `challenge`) |
-| `PUT /client/machines/:m/terminal {on, ...confirm}` | turning on needs the confirm (`terminal-switch:<m>`); off needs none |
+| `PUT /client/machines/:m/terminal {on, ...confirm}` | turning on needs the confirm (`terminal-switch:<m>`); off needs none. A machine that said `terminal-switch` (`switches`) has its own switch turned with it, by `TERMINAL_SWITCH {request, at, on}`, which the machine takes once and for 60 s; it says so with a hello, for which the hub waits up to 10 s (504 when it was to go on) |
 | `POST /client/machines/:m/terminal/open {...confirm, cols, rows}` | `{session, token}`; purpose `terminal:<m>`; ends a session already open there |
 | WebSocket `/client/terminal?session=&token=` | the stream: binary = bytes; text `{t: "resize", cols, rows}` from the app; from the hub `{t: "live"}` after what the shell showed before (the app answers no program's question from there), and `{t: "end", reason}`, with `moved` when another window has it now |
 | `POST /client/machines/:m/terminal/back` | `{session, token, open_ms}` for the device that opened it, while it waits; 404 when there is none. `session.left` in the state says there is |

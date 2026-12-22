@@ -1,0 +1,80 @@
+// What runs as a service on the owner's other machines, as each machine's own bot says it: to look at, what is broken
+// first. Nothing is started or stopped from here; an agent can be asked about one.
+
+import { useEffect, useMemo, useState } from 'react'
+import { api, type MachineService } from './api.ts'
+import type { Ask } from './AskAgent.tsx'
+import { HoldRow } from './HoldRow.tsx'
+import { since } from './Panels.tsx'
+import { room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
+import { store, useStore } from './store.ts'
+import { whileSeen } from './while-seen.ts'
+
+export const MACHINE_SERVICES_FEATURE = 'machine-services'
+export type ElsewhereServices = { machine: string; services: MachineService[] }
+const LOOK_MS = 30_000
+// What is broken and a few more; the rest behind one press.
+const FIRST = 5
+
+/** Each other machine that is on and says what it runs. One that does not say is not named here. `here`: the hub's own. */
+export function useOtherServices(here: string | null | undefined): ElsewhereServices[] {
+  const known = useStore((d) => d.state?.hub_owner !== false && d.state?.features?.includes(MACHINE_SERVICES_FEATURE) === true)
+  const machines = useStore((d) => d.machines)
+  // Until the hub has said which machine it is on, none is another one.
+  const names = known && here ? machines.filter((m) => m.online !== false && m.name.toLowerCase() !== here.toLowerCase()).map((m) => m.name) : []
+  const key = names.join('\n')
+  const [found, setFound] = useState<Record<string, MachineService[]>>({})
+  useEffect(() => {
+    if (!key) return
+    const viewer = store.viewerGuard()
+    let live = true
+    const off = whileSeen(() => {
+      for (const name of key.split('\n')) api.machineServices(name).then(
+        ({ services }) => { if (live && viewer()) setFound((was) => ({ ...was, [name]: services })) },
+        // No answer this time: what was there stands.
+        () => {},
+      )
+    }, LOOK_MS)
+    return () => { live = false; off() }
+  }, [key])
+  return useMemo(() => key.split('\n').flatMap((machine) => (found[machine]?.length ? [{ machine, services: found[machine] }] : [])), [key, found])
+}
+
+const whenOf = (s: MachineService) => s.status === 'restarting' ? (s.restarts > 1 ? `crashed ${s.restarts} times` : 'keeps crashing') : s.status === 'running' && s.since ? since(s.since) : SERVICE_LABEL[s.status].toLowerCase()
+
+export function askAboutOther(s: MachineService, machine: string): Ask {
+  const why = s.error ? `: ${s.error}` : ''
+  return { threads: [], text: serviceBroken(s.status) ? `${short(s.unit)} on ${machine} ${s.status === 'failed' ? 'failed' : 'keeps crashing'}${why}. Find the cause and fix it.` : `About ${short(s.unit)} on ${machine}: ` }
+}
+
+const rank = (s: MachineService) => serviceBroken(s.status) ? 0 : s.status === 'stopped' ? 2 : 1
+
+export function OtherServices({ name, services, all, onAsk }: { name: string; services: MachineService[]; /** A search or a filter is on: every match shows. */ all: boolean; onAsk: (s: MachineService, from: Element) => void }) {
+  const [open, setOpen] = useState(false)
+  const sorted = [...services].sort((a, b) => rank(a) - rank(b) || (b.memory ?? 0) - (a.memory ?? 0) || a.unit.localeCompare(b.unit))
+  const few = Math.max(FIRST, services.filter((s) => serviceBroken(s.status)).length)
+  const rows = all || open || services.length <= few + 1 ? sorted : sorted.slice(0, few)
+  const memory = services.reduce((sum, s) => sum + (s.memory ?? 0), 0)
+  return (
+    <>
+      <h3 className="db-list-head service-head">On {name} <span className="num">{services.length}</span>{memory > 0 && <span className="db-list-says num">{room(memory)}</span>}</h3>
+      <div className="db-card">
+        {rows.map((s) => (
+          <HoldRow key={s.unit} className="service-hold" label={short(s.unit)} actions={[{ id: 'ask', label: 'Ask agent', name: `Ask agent about ${short(s.unit)}`, icon: 'robot', run: (row) => onAsk(s, row) }]}>
+            <div className="service-row">
+              <span className="service-line">
+                <i className={`st ${SERVICE_DOT[s.status]}`} role="img" aria-label={SERVICE_LABEL[s.status]} />
+                <b>{short(s.unit)}</b>
+                <span className="service-meta num">{whenOf(s)}</span>
+                <span className="service-about">{s.description}</span>
+                {s.memory ? <span className="service-memory num">{room(s.memory)}</span> : null}
+              </span>
+              {s.error && serviceBroken(s.status) && <span className="service-why">{s.error}</span>}
+            </div>
+          </HoldRow>
+        ))}
+        {rows.length < services.length && <button type="button" className="service-project" onClick={() => setOpen(true)}><b>Show all {services.length}</b></button>}
+      </div>
+    </>
+  )
+}

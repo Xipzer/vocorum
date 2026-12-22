@@ -30,6 +30,9 @@ import type { Hub } from './hub.ts'
 import { maskSecrets } from './mask-secrets.ts'
 
 export const TERMINAL_FEATURE = 'terminal'
+// A machine whose own switch the owner turns from the app (TERMINAL_SWITCH {request, at, on}); an older one is turned there.
+const SWITCH_FEATURE = 'terminal-switch'
+const SWITCH_MS = 10_000
 export const TERMINAL_RELAY_PATH = '/hub/terminal/relay'
 export const TERMINAL_CLIENT_PATH = '/client/terminal'
 const DISPATCH = 'TERMINAL_RELAY'
@@ -126,6 +129,17 @@ export class Terminal {
 
   private machineOn(machine: string) {
     return this.hub.queues.hasFeature(machine, TERMINAL_FEATURE)
+  }
+
+  /** The machine's own switch, turned from here. It says so with its next hello. Off counts at once on the hub, so a
+   *  machine that does not answer keeps nothing open. */
+  private async turn(machine: string, on: boolean) {
+    if (this.machineOn(machine) === on || this.hub.queues.dispatch(machine, 'TERMINAL_SWITCH', { request: crypto.randomBytes(9).toString('base64url'), at: Date.now(), on }, SWITCH_FEATURE) === 0) return
+    for (const until = performance.now() + SWITCH_MS; this.machineOn(machine) !== on; await new Promise((resolve) => setTimeout(resolve, 50)))
+      if (performance.now() > until) {
+        if (on) throw new HttpError(504, 'The machine did not turn its terminal on')
+        return
+      }
   }
 
   private owner(v: Viewer) {
@@ -267,7 +281,8 @@ export class Terminal {
           await this.db.execute({ sql: 'DELETE FROM terminal_switches WHERE machine = ?', args: [machine] })
           for (const s of [...this.sessions.values()]) if (s.machine === machine) await this.end(s, 'The terminal was turned off')
         } else throw new HttpError(400, 'on is true or false')
-        this.hub.events.send('TERMINAL_UPDATE', { machine }, { hubOwner: true })
+        // The hub's own switch has changed whether or not the machine's follows: his other devices hear it either way.
+        try { await this.turn(machine, body['on']) } finally { this.hub.events.send('TERMINAL_UPDATE', { machine }, { hubOwner: true }) }
         return this.state(machine)
       }
     }
@@ -313,6 +328,8 @@ export class Terminal {
       machine,
       hub_on: await this.hubOn(machine),
       machine_on: this.machineOn(machine),
+      // It is turned on from here too, not only on the machine itself.
+      switches: this.hub.queues.hasFeature(machine, SWITCH_FEATURE),
       online: [...this.hub.botTokens.values()].some((m) => m.toLowerCase() === machine) && this.hub.queues.tokensOf(machine, this.hub.botTokens).size > 0,
       level_ok: this.levelOk(),
       // `left`: this device's own, waiting for it to come back.

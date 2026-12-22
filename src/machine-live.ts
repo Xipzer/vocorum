@@ -15,9 +15,11 @@ import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { MachineAsk } from './machine-ask.ts'
 import { maskSecrets } from './mask-secrets.ts'
+import type { ServiceStatus } from './services.ts'
 
 export const STATS_FEATURE = 'machine-stats'
 export const LOG_FEATURE = 'machine-log'
+export const MACHINE_SERVICES_FEATURE = 'machine-services'
 const EVERY_S = 10
 const WATCH_MS = 30_000
 // Three intervals without a word: these are not the machine's numbers any more.
@@ -31,6 +33,9 @@ const LOG_MS = 5_000
 const LOG_LINES = 200
 
 type Sample = { cpu: number[]; mem: { used: number; total: number }; disk: { used: number; total: number }; at: number }
+/** A service of another machine, to look at. */
+export type MachineService = { unit: string; description: string; status: ServiceStatus; since: string | null; memory: number | null; restarts: number; error: string | null }
+const SERVICES_MS = 10_000, MOST_SERVICES = 300
 export type LogLine = { at: number; level: 'info' | 'warn' | 'error'; text: string }
 
 export class MachineLive {
@@ -43,9 +48,11 @@ export class MachineLive {
   private first: { done: Promise<void>; go: () => void; timer: NodeJS.Timeout } | null = null
   private stopper: NodeJS.Timeout | null = null
   private readonly log: MachineAsk<LogLine[]>
+  private readonly services: MachineAsk<MachineService[] | null>
 
   constructor(private readonly hub: Hub) {
     this.log = new MachineAsk(hub, { event: 'MACHINE_LOG', feature: LOG_FEATURE, waitMs: LOG_MS, away: { status: 409, message: 'The machine is offline, or its Kimaki does not send its log yet' } })
+    this.services = new MachineAsk(hub, { event: 'MACHINE_SERVICES', feature: MACHINE_SERVICES_FEATURE, waitMs: SERVICES_MS, away: { status: 409, message: 'The machine is offline, or its Kimaki does not send its services yet' } })
   }
 
   stop() {
@@ -134,11 +141,18 @@ export class MachineLive {
       }))
       return {}
     }
+    if ((params = match('/hub/machines/services/:request', pathname)) && req.method === 'PUT') {
+      const done = this.services.asked(params['request']!, name)
+      const body = await readJson(req)
+      if (body['error'] !== undefined) return done(null), {}
+      done((Array.isArray(body['services']) ? body['services'] : bad('services must be a list')).slice(0, MOST_SERVICES).map(serviceIn))
+      return {}
+    }
     throw new HttpError(404, 'Not found')
   }
 
   async handleClient(req: http.IncomingMessage, pathname: string, v: Viewer): Promise<unknown | undefined> {
-    if (pathname !== '/client/machines/live' && !/^\/client\/machines\/[^/]+\/log$/.test(pathname)) return undefined
+    if (pathname !== '/client/machines/live' && !/^\/client\/machines\/[^/]+\/(?:log|services)$/.test(pathname)) return undefined
     if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sees the machines')
     if (req.method !== 'GET') throw new HttpError(405, 'GET only')
     if (pathname === '/client/machines/live') {
@@ -152,7 +166,25 @@ export class MachineLive {
       }) }
     }
     const machine = decodeURIComponent(pathname.split('/')[3]!).toLowerCase()
+    if (pathname.endsWith('/services')) {
+      const services = await this.services.ask(machine, {})
+      if (!services) throw new HttpError(409, 'The machine cannot tell its services')
+      return { services }
+    }
     return { lines: await this.log.ask(machine, { lines: LOG_LINES }) }
+  }
+}
+
+const STATUSES = new Set(['running', 'waiting', 'stopped', 'failed', 'restarting', 'starting'])
+const said = (value: unknown, most: number) => (typeof value === 'string' && value.trim() ? maskSecrets(value.replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 4096)).slice(0, most) : '')
+/** A service as a machine's bot says it: only the fields known here, its words masked. */
+function serviceIn(value: unknown, i: number): MachineService {
+  const o = value as Record<string, unknown>
+  if (!o || typeof o !== 'object' || typeof o['unit'] !== 'string' || !/^[\w@.:-]{1,256}$/.test(o['unit']) || !STATUSES.has(o['status'] as string)) throw new HttpError(400, `services[${i}] needs a unit and a status`)
+  const since = typeof o['since'] === 'string' ? Date.parse(o['since']) : NaN
+  return {
+    unit: o['unit'], status: o['status'] as ServiceStatus, description: said(o['description'], 200), error: said(o['error'], 200) || null,
+    since: Number.isNaN(since) ? null : new Date(since).toISOString(), memory: finite(o['memory']) && (o['memory'] as number) > 0 ? (o['memory'] as number) : null, restarts: finite(o['restarts']) ? (o['restarts'] as number) : 0,
   }
 }
 

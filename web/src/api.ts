@@ -254,6 +254,8 @@ export type Service = { unit: string; kind: 'service' | 'timer'; description: st
 /** What an action on a service did (src/services.ts); a hub that says it also takes `clear`. */
 /** Something an agent's command left running on the hub's machine (src/started-programs.ts). */
 export type StartedProgram = { id: string; name: string; age: number; memory: number; port: number | null; thread: string | null; /** It can be stopped from here: not the hub, a bot or OpenCode, and not from an older hub. */ stops?: boolean }
+/** A service of another machine, as its bot says it: to look at. */
+export type MachineService = Pick<Service, 'unit' | 'description' | 'status' | 'since' | 'restarts'> & { memory: number | null; error: string | null }
 export type ServiceOutcome = { unit: string; verb: ServiceVerb; status: ServiceStatus | null; at: number; stopped: string | null; since: string | null; ran: number | null }
 export type ServiceVerb = 'start' | 'stop' | 'restart' | 'clear'
 /** Where the services run: the machine by name when its bot said it is this computer, and its memory. */
@@ -616,6 +618,7 @@ export const api = {
   startedPrograms: () => call<{ programs: StartedProgram[] }>('/client/services/programs'),
   stopPrograms: (ids: string[]) => call<{ results: Array<'stopped' | 'gone' | 'refused' | 'left'>; programs: StartedProgram[] }>('/client/services/programs/stop', { method: 'POST', json: { ids }, limit: 60_000 }),
   serviceEvents: (unit: string) => call<{ events: ServiceEvent[]; usage?: { memory: number | null; cpu: number | null } }>(`/client/services/${encodeURIComponent(unit)}/events`),
+  machineServices: (machine: string) => call<{ services: MachineService[] }>(`/client/machines/${encodeURIComponent(machine)}/services`),
   serviceLog: (unit: string) => call<{ lines: LogLine[] }>(`/client/services/${encodeURIComponent(unit)}/log`),
   serviceControl: (unit: string, verb: ServiceVerb) => call<{ services: Service[]; outcome?: ServiceOutcome }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST', limit: 120_000 }),
   inbox: (scope?: { channelId: string } | { guildId: string }) => call<{ mentions: Mention[] }>(`/client/inbox${scope ? '?' + new URLSearchParams('channelId' in scope ? { channel_id:scope.channelId } : { guild_id:scope.guildId }) : ''}`),

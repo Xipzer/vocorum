@@ -7,7 +7,7 @@ import https from 'node:https'
 import { once } from 'node:events'
 import { Client, GatewayIntentBits } from 'discord.js'
 import WebSocket from 'ws'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { APP_APPROVE_PREFIX, APP_LOGIN_PREFIX } from '../src/auth.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
@@ -25,6 +25,10 @@ let relay: WebSocket | null = null
 const dispatches: Array<{ t: string; d: Record<string, unknown> }> = []
 // What the fake machine's shell saw, per session number.
 const typed = new Map<number, string>()
+
+// The machine turns its own switch when it is told to; what it says of its services.
+let answers = true
+let serving: unknown = {}
 
 type Reply = { status: number; json: () => any }
 const priv = (path: string, { method = 'GET', json, bearer = token }: { method?: string; json?: unknown; bearer?: string } = {}): Promise<Reply> =>
@@ -84,9 +88,11 @@ beforeAll(async () => {
   await hub.reload()
   bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${hub.localUrl}/api` } }) as Client<true>
   bot.on('raw', (p: { t: string; d: Record<string, unknown> }) => {
-    if (!['TERMINAL_RELAY', 'MACHINE_STATS', 'MACHINE_LOG'].includes(p.t)) return
+    if (!['TERMINAL_RELAY', 'MACHINE_STATS', 'MACHINE_LOG', 'MACHINE_SERVICES', 'TERMINAL_SWITCH'].includes(p.t)) return
     dispatches.push(p)
     if (p.t === 'TERMINAL_RELAY') openRelay()
+    if (p.t === 'TERMINAL_SWITCH' && answers) void botCall('/hub/hello', 'POST', { features: ['terminal-switch', 'machine-stats', 'machine-log', ...(p.d['on'] ? ['terminal'] : [])] })
+    if (p.t === 'MACHINE_SERVICES') void botCall(`/hub/machines/services/${p.d['request']}`, 'PUT', serving)
     if (p.t === 'MACHINE_LOG') void botCall(`/hub/machines/log/${p.d['request']}`, 'PUT', { lines: [{ at: 1, level: 'info', text: 'started' }, { at: 2, level: 'warn', text: 'export OPENAI_API_KEY=sk-proj-abcdef0123456789abcdef0123456789' }] })
   })
   const ready = once(bot, 'clientReady')
@@ -285,3 +291,55 @@ test('machine numbers are sampled only while someone looks; the log comes masked
   expect(log.lines[1].text).not.toContain('sk-proj-abcdef')
   expect((await botCall('/hub/machines/log/unknown', 'PUT', { lines: [] })).status).toBe(404)
 })
+
+test("a machine's services are there to look at: only known fields, masked, and nothing to turn", async () => {
+  const url = `/client/machines/${MACHINE}/services`
+  await botCall('/hub/hello', 'POST', { features: ['terminal'] })
+  expect((await priv(url)).status).toBe(409)
+  await botCall('/hub/hello', 'POST', { features: ['terminal', 'machine-services'] })
+  const since = '2026-12-20T10:00:00.000Z'
+  serving = { services: [
+    { unit: 'shop-api.service', description: 'Orders\nand stock', status: 'running', since, memory: 41e7, restarts: 0, error: null, environment: 'A=1', command: 'node' },
+    { unit: 'feed.service', description: 'Prices', status: 'failed', since: 'x', memory: -1, restarts: 3, error: 'login with API_KEY=Zq7Zq7Zq7Zq7Zq7Zq7Zq7Zq7 failed' },
+  ] }
+  const { services } = (await priv(url)).json()
+  expect(services[0]).toEqual({ unit: 'shop-api.service', description: 'Orders and stock', status: 'running', since, memory: 41e7, restarts: 0, error: null })
+  expect(services[1]).toMatchObject({ unit: 'feed.service', since: null, memory: null, restarts: 3 })
+  expect(services[1].error).not.toContain('Zq7')
+  serving = { error: 'unavailable' }
+  // It cannot tell: not a list with nothing in it.
+  expect((await priv(url)).status).toBe(409)
+  for (const method of ['POST', 'PUT', 'DELETE']) expect((await priv(url, { method, json: {} })).status, method).toBeGreaterThanOrEqual(400)
+  expect((await botCall('/hub/machines/services/unknown', 'PUT', { services: [] })).status).toBe(404)
+  expect((await priv('/client/machines/nowhere/services')).status).toBe(409)
+})
+
+test("the machine's own switch turns with the hub's, after the same confirm; one that does not turn is said", async () => {
+  const url = `/client/machines/${MACHINE}/terminal`
+  const put = async (json: object) => priv(url, { method: 'PUT', json })
+  const turned = () => dispatches.filter((d) => d.t === 'TERMINAL_SWITCH').map((d) => d.d['on'])
+  await put({ on: false })
+  await botCall('/hub/hello', 'POST', { features: ['terminal-switch'] })
+  dispatches.length = 0
+  expect((await priv(url)).json()).toMatchObject({ hub_on: false, machine_on: false, switches: true })
+  // Without the confirm for it, nothing is said to the machine.
+  expect((await put({ on: true })).status).toBeGreaterThanOrEqual(400)
+  expect((await put({ on: true, ...(await confirm('open')) })).status).toBe(400)
+  expect(turned()).toEqual([])
+  expect((await put({ on: true, ...(await confirm('switch')) })).json()).toMatchObject({ hub_on: true, machine_on: true })
+  expect((await put({ on: false })).json()).toMatchObject({ hub_on: false, machine_on: false })
+  expect(turned()).toEqual([true, false])
+  // Each press by a name and a time of its own, so that the machine takes none twice or late.
+  const presses = dispatches.filter((d) => d.t === 'TERMINAL_SWITCH').map((d) => d.d)
+  expect(new Set(presses.map((d) => d['request'])).size).toBe(2)
+  for (const d of presses) expect(Math.abs(Date.now() - (d['at'] as number))).toBeLessThan(60_000)
+  answers = false
+  const told = vi.spyOn(hub.events, 'send')
+  try {
+    const late = await put({ on: true, ...(await confirm('switch')) })
+    expect([late.status, late.json().error]).toEqual([504, 'The machine did not turn its terminal on'])
+    // The hub's own switch is on now: his other devices are told.
+    expect(told.mock.calls.filter(([type]) => type === 'TERMINAL_UPDATE')).toHaveLength(1)
+  } finally { answers = true; told.mockRestore() }
+  expect((await priv(url)).json()).toMatchObject({ machine_on: false })
+}, 30_000)
