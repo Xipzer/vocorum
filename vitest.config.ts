@@ -1,5 +1,8 @@
 import os from 'node:os'
 import { defineConfig } from 'vitest/config'
+import { ownTmp } from './tests/run-tmp.ts'
+
+ownTmp()
 
 // Test files run at once. Vitest's own default is one per core, and many files here start a hub
 // and a browser each: on a shared machine that alone put the load far over the number of cores,
