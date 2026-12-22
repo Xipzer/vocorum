@@ -42,6 +42,12 @@ pub fn watch(window: &tauri::WebviewWindow) {
         args.SetHandled(true)?;
         mark(&app);
       }
+      // Plus and minus of the main row and of the number pad, and 0 of both (zoom.rs).
+      let way = match key { 0xBB | 0x6B => Some(1), 0xBD | 0x6D => Some(-1), 0x30 | 0x60 => Some(0), _ => None };
+      if let Some(way) = way.filter(|_| kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && down(VK_CONTROL.0) && !down(VK_MENU.0)) {
+        args.SetHandled(true)?;
+        crate::zoom::turn(&app, way);
+      }
       Ok(())
     }));
     let mut token = 0i64;

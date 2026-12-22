@@ -23,6 +23,8 @@ mod uploads;
 mod sockets;
 mod voice;
 mod workspace;
+#[cfg(desktop)]
+mod zoom;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
@@ -326,6 +328,8 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
     Ok(script) => builder.initialization_script(format!("if (window === window.top) addEventListener('load', () => setTimeout(async () => {{ {script} }}, 500), {{ once: true }})")),
     Err(_) => builder,
   };
+  #[cfg(target_os = "linux")]
+  let builder = builder.initialization_script(zoom::SCRIPT);
   // A test profile's window opens behind whatever the person is doing.
   #[cfg(desktop)]
   let builder = builder
@@ -333,7 +337,8 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
     .inner_size(1180.0, 780.0)
     .min_inner_size(380.0, 520.0)
     .background_color(tauri::window::Color(ground::GROUND[0], ground::GROUND[1], ground::GROUND[2], 255))
-    .zoom_hotkeys_enabled(true)
+    // Windows: its Ctrl and wheel; the keys are the app's own everywhere (zoom.rs).
+    .zoom_hotkeys_enabled(cfg!(windows))
     .disable_drag_drop_handler();
   // The page draws Discord's 32px title bar (TitleBar.tsx): macOS keeps its traffic
   // lights over it, Windows gets the page's own controls. Linux keeps its frame.
@@ -363,6 +368,8 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
   }
   #[cfg(target_os = "linux")]
   linux_media(&window);
+  #[cfg(desktop)]
+  zoom::restore(&window);
   // "He came back to the app": the page applies a new UI only then (see resumed()).
   #[cfg(desktop)]
   {
@@ -1065,14 +1072,21 @@ pub fn run() {
   #[cfg(target_os = "macos")]
   {
     builder = builder.menu(|app| {
-      use tauri::menu::{Menu, MenuItem, MenuItemKind};
+      use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
       let menu = Menu::default(app)?;
       if let Some(MenuItemKind::Submenu(application)) = menu.items()?.first() {
         application.insert(&MenuItem::with_id(app, "app-check-updates", "Check for Updates…", true, None::<&str>)?, 1)?;
         application.insert(&MenuItem::with_id(app, felt::MENU_ID, "Something Felt Wrong", true, Some(felt::ACCELERATOR))?, 2)?;
       }
+      if let Some(MenuItemKind::Submenu(view)) = menu.items()?.iter().find(|m| matches!(m, MenuItemKind::Submenu(s) if s.text().is_ok_and(|t| t == "View"))) {
+        view.insert(&PredefinedMenuItem::separator(app)?, 0)?;
+        for (id, words, key, _) in zoom::ITEMS.iter().rev() {
+          view.insert(&MenuItem::with_id(app, *id, *words, true, Some(*key))?, 0)?;
+        }
+      }
       Ok(menu)
     }).on_menu_event(|app, event| {
+      if let Some((.., way)) = zoom::ITEMS.iter().find(|i| event.id().as_ref() == i.0) { zoom::turn(app, *way); }
       if event.id().as_ref() == "app-check-updates" { open_update_check(app); }
       if event.id().as_ref() == felt::MENU_ID { felt::mark(app); }
     });
@@ -1132,6 +1146,7 @@ pub fn run() {
       voice_close,
       copy_image,
       films::open_video,
+      #[cfg(desktop)] zoom::zoom,
       workspace_origin,
       site_frame,
       set_focus,
