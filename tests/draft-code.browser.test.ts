@@ -45,3 +45,28 @@ for (const phone of [false, true]) {
     } finally { await p.context().close() }
   }, 30_000)
 }
+
+// His report of 15 Dec: a backtick made all of the draft's text larger, and closing the block left it so.
+for (const phone of [false, true]) {
+  test.skipIf(!ready)(`${phone ? 'phone app' : 'desktop'}: code marks never change the size of the draft's text, open or closed`, async () => {
+    const thread = await f.demo.kimaki.threads.create({ name: 'Write about code' })
+    const p = await f.page(phone ? 'phone' : 'desktop', {}, { touch: phone, ios: phone })
+    try {
+      await f.go(p, `#/c/${thread.id}`)
+      const box = p.locator('.composer textarea').first()
+      const type = () => box.evaluate((el: HTMLTextAreaElement) => {
+        const said = (e: Element) => { const s = getComputedStyle(e); return `${s.fontSize} ${s.lineHeight} ${s.fontFamily} ${s.fontWeight} ${s.letterSpacing}` }
+        return [...new Set([el, ...el.parentElement!.querySelectorAll('.slash-backdrop, .slash-backdrop *')].map(said))]
+      })
+      await box.fill('Read the notes')
+      const plain = await type()
+      expect(plain).toHaveLength(1)
+      for (const draft of ['Read the `notes', 'Read the `notes`', 'Read the `notes` again', '```', '```\nnotes', '```\nnotes\n```', '```\nnotes\n```\nRead them'])  {
+        await box.fill('')
+        await box.pressSequentially(draft.split('\n')[0]!)
+        await box.fill(draft)
+        expect(await type(), draft).toEqual(plain)
+      }
+    } finally { await p.context().close() }
+  }, 30_000)
+}
