@@ -130,7 +130,7 @@ const gitCheckout: UpdateSource = {
     const ancestor = (a: string, b: string) => git(repo, ['merge-base', '--is-ancestor', a, b]).then(() => true, () => false)
     // A checkout with commits of its own is someone's fork: they update it by hand and are not
     // nagged. Known from what was last fetched, so such a hub never contacts its remote at all.
-    const own = 'This checkout has commits of its own, so it is updated by hand with git.'
+    const own = 'This checkout has commits of its own, so it is updated with git, by you or by your agent: docs/update-with-an-agent.md has the task for it.'
     const tracking = `refs/remotes/${from.remote}/${from.branch}`
     if ((await git(repo, ['rev-parse', '--verify', '--quiet', tracking]).then(() => true, () => false)) && !(await ancestor('HEAD', tracking))) return own
     const listed = await git(repo, ['ls-remote', from.remote, `refs/heads/${from.branch}`], 30_000)
@@ -142,7 +142,7 @@ const gitCheckout: UpdateSource = {
     if (await ancestor(target, 'HEAD')) return found
     if (!(await ancestor('HEAD', target))) return own
     const changed = (await git(repo, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean).map((l) => l.trim().replace(/^\S+\s+/, ''))
-    const blocked = changed.length ? `Files in this checkout were changed by hand (${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ', …' : ''}). Undo those changes, or update by hand with git.` : null
+    const blocked = changed.length ? `Files in this checkout were changed by hand (${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ', …' : ''}). Undo those changes, or give your agent the task in docs/update-with-an-agent.md: it keeps them.` : null
     return { ...found, target, available: await history(repo, `HEAD..${target}`), blocked }
   },
 

@@ -123,7 +123,7 @@ test('the subjects left out are the ones about tests, docs, CI, deploys, plans a
 test('a checkout changed by hand is told so; a fork or a checkout with no remote is left alone', async () => {
   fs.writeFileSync(path.join(hubRepo, 'notes.txt'), 'my own edit\n')
   const dirty = await check(paths, hubRepo)
-  expect(dirty).toMatchObject({ supported: true, blocked: expect.stringMatching(/changed by hand \(notes\.txt\)/) })
+  expect(dirty).toMatchObject({ supported: true, blocked: expect.stringMatching(/changed by hand \(notes\.txt\).*docs\/update-with-an-agent\.md/) })
   git(hubRepo, 'checkout', '-q', 'notes.txt')
 
   // Its own commit on top: someone's fork. No update is offered and nobody is nagged.

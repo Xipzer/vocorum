@@ -162,7 +162,7 @@ Good to know:
 
 - Updates come from the place you cloned the hub from, on the branch you cloned (usually main). Every check, including `--check`, asks it once with one small request; nothing else is sent.
 - `vocorum config set updates off` stops the checks; `notify` turns them back on; `auto` is the same as the switch in the app. Restart the hub afterwards.
-- If you changed files in the checkout, or added your own commits, the hub does not update itself: use git as you would for any fork.
+- If you changed files in the checkout, or added your own commits, the hub does not update itself. [Give the job to your agent](update-with-an-agent.md): a ready task that takes over the newest version, keeps your changes, tests both and restarts the hub after your yes.
 - The desktop app updates separately, from your hub: **Settings > Updates > This app**.
 
 ## When something goes wrong
