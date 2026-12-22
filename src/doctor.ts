@@ -94,6 +94,29 @@ export function securityLevel(config: HubConfig): string {
   return `level 3 of 4, every browser pairs${tailnet ? ' (next: vocorum config set tailscaleLogin <your Tailscale login>)' : ''}`
 }
 
+// How many files of the history still live only on Discord, and how many it had already deleted. Every
+// message is looked at, on the hub's own thread when the app asks: a slice at a time, with a turn for
+// everything else between them.
+export async function filesLeft(twinDb: string, slice = 40_000): Promise<{ gone: number; left: number }> {
+  const twin = openSqlite(twinDb)
+  const total = { gone: 0, left: 0 }
+  try {
+    const last = Number((await twin.execute('SELECT max(rowid) AS n FROM Message')).rows[0]?.['n'] ?? 0)
+    for (let after = 0; after < last; after += slice) {
+      const row = (await twin.execute({
+        sql: `SELECT sum(coalesce(json_extract(j.value, '$.missing'), 0) = 1) AS gone, sum(coalesce(json_extract(j.value, '$.missing'), 0) = 0 AND (json_extract(j.value, '$.url') LIKE 'https://cdn.discordapp.com/%' OR json_extract(j.value, '$.url') LIKE 'https://media.discordapp.net/%')) AS left FROM Message m, json_each(m.attachments) j WHERE m.rowid > ? AND m.rowid <= ? AND m.attachments != '[]'`,
+        args: [after, after + slice],
+      })).rows[0]
+      total.gone += Number(row?.['gone'] ?? 0)
+      total.left += Number(row?.['left'] ?? 0)
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    return total
+  } finally {
+    twin.close()
+  }
+}
+
 export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.dirname, '..') }: { repo?: string } = {}): Promise<Check[]> {
   const checks: Check[] = []
   // A fix only goes with a problem: on an ok line it reads as if something were wrong.
@@ -262,15 +285,8 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
     let failed = guilds.reduce((n, g) => n + (g.files_failed ?? 0), 0)
     let gone = 0
     if (fs.existsSync(paths.twinDb)) {
-      const twin = openSqlite(paths.twinDb)
-      try {
-        const row = (await twin.execute(`SELECT sum(coalesce(json_extract(j.value, '$.missing'), 0) = 1) AS gone, sum(coalesce(json_extract(j.value, '$.missing'), 0) = 0 AND (json_extract(j.value, '$.url') LIKE 'https://cdn.discordapp.com/%' OR json_extract(j.value, '$.url') LIKE 'https://media.discordapp.net/%')) AS left FROM Message m, json_each(m.attachments) j WHERE m.attachments != '[]'`)).rows[0]
-        gone = Number(row?.['gone'] ?? 0)
-        failed = Number(row?.['left'] ?? 0)
-      } catch {
-      } finally {
-        twin.close()
-      }
+      const counted = await filesLeft(paths.twinDb).catch(() => null)
+      if (counted) ({ gone, left: failed } = counted)
     }
     const goneNote = gone ? `; ${plural(gone, 'file')} Discord had already deleted` : ''
     add('discord-import', !finished || gaps || failed ? 'warn' : 'ok', !finished ? 'running or stopped early' : gaps || failed ? [gaps && plural(gaps, 'channel') + ' with missing messages', failed && plural(failed, 'file') + ' not copied yet'].filter(Boolean).join(', ') + goneNote : `complete (${guilds.length} servers)${goneNote}`, gaps || failed || !finished ? 'vocorum discord import <guild id> (resumes where it stopped)' : undefined)
