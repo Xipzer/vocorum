@@ -30,6 +30,17 @@ const start = (p: Page, put?: Kept) => p.evaluate(async (put) => {
     }
   })
 }, put)
+/** Whether every piece the head names is there. */
+const whole = (p: Page) => p.evaluate(() => new Promise<boolean>((done) => {
+  const open = indexedDB.open('vocorum-start')
+  open.onsuccess = () => {
+    const store = open.result.transaction('start').objectStore('start')
+    store.get('last').onsuccess = (e) => {
+      const head = (e.target as IDBRequest).result as { write: string; pieces: number }
+      store.count(IDBKeyRange.bound([head.write], [head.write, []])).onsuccess = (n) => { open.result.close(); done((n.target as IDBRequest).result === head.pieces) }
+    }
+  }
+}))
 /** Put away, over a minute after it was last kept: more often it is not. */
 const putAway = (p: Page) => p.evaluate(() => {
   const now = performance.now.bind(performance)
@@ -254,3 +265,19 @@ test.skipIf(!behaviour)('signed out in another window just as this one keeps it:
   expect(await start(p)).toBe(null)
   await p.context().close()
 }, 60_000)
+
+test.skipIf(!behaviour)('two windows put away at the same moment leave one whole start, not a half of each', async () => {
+  const { p } = await kept()
+  const other = await p.context().newPage()
+  try {
+    await f.go(other, `#/c/${f.demo.thread.id}`)
+    await chat(other).waitFor()
+    for (let n = 0; n < 4; n++) {
+      const before = (await start(p))!.write
+      await Promise.all([putAway(p), putAway(other)])
+      await expect.poll(async () => (await start(p))!.write !== before, { timeout: 10_000 }).toBe(true)
+      await p.waitForTimeout(1500)
+      expect(await whole(p), `round ${n}`).toBe(true)
+    }
+  } finally { await other.close(); await p.context().close() }
+}, 90_000)

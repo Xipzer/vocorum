@@ -56,10 +56,15 @@ export async function keepStart(owner: string, { rest, count, rows }: StartParts
     }
     if (over()) return
     const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
-    store.put({ owner, at, write, pieces, rest } satisfies Head, 'last')
-    // What was kept before, and what a write that was cut off left.
-    store.delete(IDBKeyRange.bound([''], [write], false, true))
-    store.delete(IDBKeyRange.bound([write, pieces], [[]]))
+    const all = store.count(IDBKeyRange.bound([write], [write, []]))
+    all.onsuccess = () => {
+      // Another window was done first and took this one's pieces for left over: what it kept stands.
+      if (all.result !== pieces) return
+      store.put({ owner, at, write, pieces, rest } satisfies Head, 'last')
+      // What was kept before, and what a write that was cut off left.
+      store.delete(IDBKeyRange.bound([''], [write], false, true))
+      store.delete(IDBKeyRange.bound([write, pieces], [[]]))
+    }
     await written(tx)
   } catch {
     // The device would not keep it (full, private browsing): the app then opens with the hub only, as before.
