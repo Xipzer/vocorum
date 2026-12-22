@@ -2444,6 +2444,8 @@ function stillList(pane: HTMLElement, done: () => void) {
   requestAnimationFrame(frame)
 }
 
+const undrawn = (m: Message) => Boolean(m.board_carrier) || (m.type === 21 && !m.content)
+
 export function Chat({
   channel,
   state,
@@ -2676,8 +2678,8 @@ export function Chat({
   // 19 Dec): at the message he read last, its top under the room of the bar that says how many are new, the New
   // messages line after it and what is new below. What is new and fits the view leaves him at the newest.
   // Over with the first frame that draws the line, and with any move of his. A place he had moved to and left is
-  // kept instead (place).
-  const entering = useRef(!hasDestination && !place.current)
+  // kept instead (place). An output feed opens at its newest: that is what it is read for.
+  const entering = useRef(!hasDestination && !place.current && !output)
   // The app starts, and wakes, with the state it kept: how far he has read is known only once the hub has said it
   // again, or is out of reach.
   const told = useStore((d) => d.presencePending === false || Boolean(d.eventsClosed && !d.online))
@@ -2723,10 +2725,11 @@ export function Chat({
   const project = parent ?? channel
   const topic = topicText(project.topic)
   const privateReplies = useStore((d) => d.privateReplies[channel.id])
-  // The message carrying the thread's board is shown in the Workspace, not in the chat.
+  // The message carrying the thread's board is shown in the Workspace, not in the chat. The note that points at the
+  // message a thread began with (type 21) has no words of its own, and that message stands above it.
   const list = useMemo(() => {
     const all = privateReplies?.length ? [...entry?.list ?? [], ...privateReplies].sort((a, b) => snowflakeGt(a.id, b.id) ? 1 : -1) : entry?.list ?? []
-    return all.some((m) => m.board_carrier) ? all.filter((m) => !m.board_carrier) : all
+    return all.some(undrawn) ? all.filter((m) => !undrawn(m)) : all
   }, [entry?.list, privateReplies])
   useEffect(() => {
     if (!receipts.length) return
@@ -3455,7 +3458,7 @@ export function Chat({
     for (let from = after, tries = 0; tries < 5; tries++) {
       const page = store.data.messages[channel.id]
       if (!page || !current()) return
-      const first = page.list.find(m => m.channel_id === channel.id && !m.private_reply && !m.board_carrier &&
+      const first = page.list.find(m => m.channel_id === channel.id && !m.private_reply && !undrawn(m) &&
         (heldAt || m.author.id !== state.me.id) && snowflakeGt(m.id, after))
       const hole = page.hasMore && snowflakeGt(page.list[0]?.id, after) ? after
         : page.gaps?.find(g => snowflakeGt(g.before, after) && !(first && snowflakeGt(g.before, first.id)))?.after
@@ -3814,7 +3817,7 @@ export function Chat({
           </span>
         )}
       </header>}
-      {!split?.headless && <LockedBanner channel={channel} />}
+      {!split?.headless && !output && <LockedBanner channel={channel} />}
       {output && panel && (
         <div className="output-panel">
           {message(panel, false, true)}
