@@ -2107,7 +2107,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
                 <Icon name="close" size={16} />
               </button>
             </>} held={[
-              editable && { id: 'edit', label: 'Edit Message', icon: 'pencil', disabled: action.busy, run: () => edits.start(s) },
+              editable && { id: 'edit', label: W.editMessage, icon: 'pencil', disabled: action.busy, run: () => edits.start(s) },
               s.status === 'failed' ? { id: 'cancel', label: 'Dismiss', icon: 'close', quick: true, disabled: action.busy, run: action.cancel }
                 : { id: 'cancel', label: 'Cancel Message', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this message?', label: 'Cancel Message' }, disabled: action.busy, run: action.cancel },
             ]}>
