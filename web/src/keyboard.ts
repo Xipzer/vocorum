@@ -145,6 +145,8 @@ let standFor: Element | null = null
 let yielding = 0
 let follow = () => {}
 let lead = () => false
+let pull: (by: number | null) => void = () => {}
+let pulled = () => 0
 /** How much of the chat list's height is given up to what stands under the box (the keyboard, or
  *  a sheet in its place): the list's own room, with nothing up, is its height and this. Where the
  *  keyboard lies over the page it is the room the list has traded for its lift (its bottom margin,
@@ -171,6 +173,12 @@ export function keyboardStandIn(height: number, drawer?: Element) {
   stand = height
   follow()
 }
+/** A finger draws the sheet down past where it stands, by `by` px: the box comes with it and carries it, as when it
+ *  goes by itself, so there is one move and never a gap between them. null: let go of, it goes back up. (Let go of
+ *  to close: keyboardStandIn(0), which goes on from where it is.) */
+export const keyboardPull = (by: number | null) => pull(by)
+/** How far below its place the sheet is drawn now, under a finger or on its way. */
+export const keyboardPulled = () => pulled()
 /** The keyboard is on its way back over the sheet: the box keeps its lift until it has set off.
  *  If none comes (a hardware keyboard), the box comes down. */
 export function keyboardStandInYield() {
@@ -321,6 +329,36 @@ export function installKeyboardOverlay() {
     if (list) list.scrollTop = end ? list.scrollHeight : top + was - (from - spacer)
     return true
   }
+  // The chat whose box a finger draws down with its sheet, the box's lift over the whole sheet, and where it rests.
+  let held: { chat: HTMLElement; list: HTMLElement | null; full: number; rest: number } | null = null
+  pull = (by) => {
+    if (by === null) {
+      if (!held) return
+      held = null
+      return go()
+    }
+    const chat = standFor as HTMLElement | null, foot = chat && footOf(chat)
+    if (!chat || !foot) return
+    if (held?.chat !== chat) {
+      const from = lifted(foot), rest = liftFor(foot, keyboard), list = chat.querySelector<HTMLElement>(':scope > .chat-history')
+      for (const a of foot.getAnimations()) if (a.id === 'kb-move') a.cancel()
+      // The list's room is traded for its lift once, as it sets off; from there the finger lays nothing out. One
+      // he reads back in stays where it is, and has its room under the box already.
+      const moves = trade(chat, list, from, from, Math.min(from, rest))
+      if (!moves) passDown(chat, '--kb-spacer', `${Math.min(from, rest)}px`)
+      held = { chat, list: moves ? list : null, full: liftFor(foot, covered(chat, keyboard)), rest }
+      shown = -1
+      start = null
+      move++
+    }
+    const lift = Math.max(held.rest, held.full - by)
+    passDown(chat, '--kb-lift', `${lift}px`)
+    if (held.list) passDown(chat, '--kb-list', `${lift - held.rest}px`)
+  }
+  pulled = () => {
+    const foot = standFor && footOf(standFor)
+    return foot ? Math.max(0, liftFor(foot, covered(standFor!, keyboard)) - lifted(foot)) : 0
+  }
   const go = (early = false) => {
     // When this page heard of the move, on the clock its animations run on: taken before anything
     // is read, as the first read is what styles the page for the app's own change.
@@ -333,7 +371,8 @@ export function installKeyboardOverlay() {
     // The keyboard has set off back over a sheet that was waiting for it.
     if (kb > 0 && yielding) { window.clearTimeout(yielding); yielding = 0; stand = 0; standFor = null }
     const height = Math.max(kb, stand)
-    if (kb === keyboard && height === shown && standFor === drawerChat) return
+    if (kb === keyboard && (height === shown || (held && stand)) && standFor === drawerChat) return
+    held = null
     // The sheet's own move (the keyboard has not changed) runs on the sheet's clock.
     const own = kb === keyboard
     if (!own) {
@@ -438,7 +477,7 @@ export function installKeyboardOverlay() {
     document.addEventListener('focusin', focused)
     document.addEventListener('focusout', left)
   })
-  return () => { watch.disconnect(); document.removeEventListener('focusin', focused); document.removeEventListener('focusout', left); follow = () => {}; lead = () => false; standFor = null; stand = 0; sheetRest = sheetUp = fieldLeft = 0; window.clearTimeout(yielding); yielding = 0 }
+  return () => { watch.disconnect(); document.removeEventListener('focusin', focused); document.removeEventListener('focusout', left); follow = () => {}; lead = () => false; pull = () => {}; pulled = () => 0; standFor = null; stand = 0; sheetRest = sheetUp = fieldLeft = 0; window.clearTimeout(yielding); yielding = 0 }
 }
 
 export function installKeyboardDock() {

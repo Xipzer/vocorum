@@ -15,7 +15,7 @@ import { fingerSpeed } from './finger-speed.ts'
 import { followTouch, holdTaps, longPress, swallowRelease } from './gesture.ts'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
-import { KEYBOARD_EVENT, keyboardHeight, keyboardOverlay, keyboardStandIn, keyboardUp } from './keyboard.ts'
+import { KEYBOARD_EVENT, keyboardHeight, keyboardOverlay, keyboardPull, keyboardPulled, keyboardStandIn, keyboardUp } from './keyboard.ts'
 import { haptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
 import { handling, listen, mark } from './perf.ts'
@@ -295,6 +295,8 @@ export function AttachSheet({
     if (interrupted) {
       d.free?.()
       drag.current = null
+      if (low.current) keyboardPull(null)
+      low.current = false
       hold.current?.off()
       hold.current = null
       el.removeAttribute('data-dragging')
@@ -345,7 +347,23 @@ export function AttachSheet({
   // written on the drawer itself: the bar and the shade at its foot take it from there and stay
   // at the foot of what shows.
   const down = (p: number) => `${limit - p}px`
-  const show = (p: number) => panel.current && passDown(panel.current, '--attach-down', `${top.current - p}px`)
+  // Drawn down past its half height, the box over it comes along and carries it (keyboard.ts), where it hangs under
+  // the box: moved by itself it left the box behind, and a gap that closed only after the finger was gone.
+  const low = useRef(false)
+  const write = (p: number) => panel.current && passDown(panel.current, '--attach-down', `${top.current - (over ? Math.max(0, p) : p)}px`)
+  const show = (p: number) => {
+    if (over && (p < 0 || low.current)) {
+      low.current = true
+      keyboardPull(Math.max(0, -p))
+    }
+    write(p)
+  }
+  /** Let go of, to stand at `p`: the box goes back up from where the finger had it. */
+  const stands = (p: number) => {
+    write(p)
+    if (low.current) keyboardPull(null)
+    low.current = false
+  }
   const full = pos > 0 && pos >= limit - 2
   // An app keyboard covers the page. The footer already rises by the larger of
   // the drawer and keyboard, so only compensate the excess at the top. Leave
@@ -420,9 +438,9 @@ export function AttachSheet({
       fromFull: at.current > 0, width: window.innerWidth, height: window.innerHeight }
   }
   // A settling drawer's displayed transform can still be far from the destination in React.
-  const displayed = () => tall && panel.current
+  const displayed = () => (tall && panel.current
     ? fullAt() - new DOMMatrix(getComputedStyle(panel.current).transform).m42
-    : at.current
+    : at.current) - (over ? keyboardPulled() : 0)
   const take = (p: number) => {
     const d = drag.current!
     d.on = true
@@ -463,7 +481,7 @@ export function AttachSheet({
       // A tap or horizontal swipe lets the drawer continue to its original height.
       if (d?.caught) {
         panel.current?.removeAttribute('data-dragging')
-        show(at.current)
+        stands(at.current)
       }
       return
     }
@@ -472,7 +490,7 @@ export function AttachSheet({
     // even if the finger caught the drawer partway through a return.
     if (e.type !== 'touchend' && e.type !== 'pointerup') {
       at.current = d.fromFull ? fullAt() : 0
-      show(at.current)
+      stands(at.current)
       return
     }
     const top = fullAt(), now = at.current
@@ -488,8 +506,11 @@ export function AttachSheet({
     rest(end, to === 'close' ? end : d.p)
     // Closing measures the footer to start its descent. Do that before resetting the drawer's
     // transform, or that measurement paints the old half height between the pull and the exit.
-    if (to === 'close') onClose()
-    show(end)
+    if (to === 'close') {
+      low.current = false
+      onClose()
+    }
+    stands(end)
   }
   useEffect(() => {
     const el = panel.current
@@ -504,7 +525,7 @@ export function AttachSheet({
       begin(f.clientY, f.clientX, e.timeStamp, (e.target as Element).closest?.<HTMLElement>('.attach-photos, .emoji-scroll'))
       // Catch the detent transition at contact, before the finger chooses an axis.
       // The keyboard exchange runs its own animations and keeps its own clock.
-      if (tall && !el.matches('.leaving, .yielding') && el.getAnimations().some(a => 'transitionProperty' in a && a.transitionProperty === 'transform')) {
+      if (!el.matches('.leaving, .yielding') && ((tall && el.getAnimations().some(a => 'transitionProperty' in a && a.transitionProperty === 'transform')) || (over && keyboardPulled() > 1))) {
         const d = drag.current!
         d.p = displayed()
         d.caught = true
