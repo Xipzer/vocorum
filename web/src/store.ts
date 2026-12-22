@@ -1981,8 +1981,21 @@ class Store {
       !r.private_reply && Boolean((r.flags ?? 0) & IS_VOICE) === Boolean(o.voice))) return
     const replied = o.reply ? page.list.find((r) => r.id === o.reply!.id) : undefined
     this.sendLocal(channelId, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, o.voice, o.nonce, o.attachments)
+    this.inTurn(channelId, o.nonce)
     if (o.failed) this.failNonce(channelId, o.nonce, o.failed, o.final)
     if (o.waiting) this.waitNonce(channelId, o.nonce, true)
+  }
+
+  // Each sender keeps its own list and is read at its own moment after a start (typed messages at once, voice notes
+  // later). What waits stands in the order he sent it: a row put back above later ones takes the first one's place.
+  private inTurn(channelId: string, nonce: string) {
+    const page = this.data.messages[channelId]
+    const later = page?.list.filter((r) => r.local && r.nonce && snowflakeGt(r.nonce, nonce)) ?? []
+    const row = page?.list.find((r) => r.local && r.nonce === nonce)
+    if (!page || !row || !later.length || !snowflakeGt(row.id, later[0]!.id)) return
+    const rows = [row, ...later], places = rows.map((r) => r.id).sort((a, b) => (snowflakeGt(a, b) ? 1 : -1))
+    const at = new Map(rows.map((r, i) => [places[i]!, { ...r, id: places[i]! }]))
+    this.setMessages(channelId, { ...page, list: page.list.map((r) => at.get(r.id) ?? r) })
   }
 
   /** The sender's row under this nonce (`own`), drawn again in its place from what it keeps now:
