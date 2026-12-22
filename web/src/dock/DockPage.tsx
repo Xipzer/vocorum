@@ -15,7 +15,7 @@ import { useStore } from '../store.ts'
 import { isDesktop } from '../viewport.ts'
 import { CodeGrid, DeviceRow, whoReads } from './DockParts.tsx'
 import { deviceName, keepDraft, KINDS, nameOf, openAsk, OWN, parts, personOf, pick, read, readOlder, run, said as why, send, stillHere, theirs, unlock, useDock } from './dock.ts'
-import type { Device, Dock, Job, Kind, Line, List, Message, Said } from './shapes.ts'
+import type { Device, Dock, Job, Kind, Line, Message, Said } from './shapes.ts'
 
 export function DockPage({ onMenu }: { onMenu: () => void }) {
   const { open, list, picked } = useDock((d) => d)
@@ -31,7 +31,7 @@ export function DockPage({ onMenu }: { onMenu: () => void }) {
         {open && dock?.compared && dock.state !== 'undocked' && (
           <div className="chat-actions">
             <button className="icon-button" onClick={() => openAsk({ kind: 'people', dock: dock.id })} aria-label="Who can read this" title="Who can read this"><Icon name="members" /></button>
-            <button className="icon-button" onClick={menu} aria-label="More" title="More"><Icon name="more" /></button>
+            {!dock.removed && <button className="icon-button" onClick={menu} aria-label="More" title="More"><Icon name="more" /></button>}
           </div>
         )}
       </header>
@@ -187,9 +187,9 @@ function Told({ dock, other, onAgree }: { dock: Dock; other: Device[]; onAgree: 
 type Stop = { words: string; act?: 'repair' | 'undock' | 'forget'; label?: string }
 function stopOf(d: Dock): Stop | null {
   if (d.state === 'undocked') return { words: 'Undocked. The chat stays on this device until you delete it.', act: 'forget', label: 'Delete chat' }
-  if (d.removed) return { words: `This device was taken out by ${nameOf(d, d.removed)}.` }
+  if (d.removed) return { words: nameOf(d, d.removed) ? `This device was taken out by ${nameOf(d, d.removed)}.` : 'This device was taken out of the chat.' }
   if (d.stopped || d.fault?.code === 'stopped') return { words: 'One of the devices was taken out by another it had taken out itself. Undock, then dock again with a new code.', act: 'undock', label: 'Undock' }
-  if (d.fault?.repair) return { words: `${d.fault.by ? `${nameOf(d, d.fault.by)} is` : 'The devices are'} out of step. Nothing can be sent until the chat is made anew.`, act: 'repair', label: 'Make it anew' }
+  if (d.fault?.repair) return { words: `${nameOf(d, d.fault.by) ? `${nameOf(d, d.fault.by)} is` : 'The devices are'} out of step. Nothing can be sent until the chat is made anew.`, act: 'repair', label: 'Make it anew' }
   return null
 }
 function Stopped({ dock, stop }: { dock: Dock; stop: Stop }) {
@@ -249,7 +249,7 @@ function Messages({ dock, said, onSheet }: { dock: Dock; said: Said | undefined;
       before = e
     }
     if (i === lastCopied && dock.copied) {
-      rows.push(<p key="copied" className="dock-note">{`Copied from ${deviceName(dock.devices.find((d) => d.id === dock.copied!.from))}, ${shortDate(new Date(dock.copied.at))}`}</p>)
+      rows.push(<p key="copied" className="dock-note">{['Copied', nameOf(dock, dock.copied.from) && `from ${nameOf(dock, dock.copied.from)},`, shortDate(new Date(dock.copied.at))].filter(Boolean).join(' ')}</p>)
       before = null
     }
   })
@@ -264,7 +264,7 @@ function Messages({ dock, said, onSheet }: { dock: Dock; said: Said | undefined;
       {rows}
       {missing > 0 && <p className="dock-note" role="status">{missing === 1 ? 'A message is missing. It was asked for again.' : `${missing} messages are missing. They were asked for again.`}</p>}
       {dock.hidden > 0 && <p className="dock-note">{`${dock.hidden} ${dock.hidden === 1 ? 'message' : 'messages'} from a removed device not shown`}</p>}
-      {dock.fault?.code === 'newer-version' && <p className="dock-note" role="status">{`${nameOf(dock, dock.fault.by)} wrote with a newer Vocorum. Update this app to read it.`}<button type="button" onClick={() => void run('seen', { of: dock.id })}>OK</button></p>}
+      {dock.fault?.code === 'newer-version' && <p className="dock-note" role="status">{`${nameOf(dock, dock.fault.by) ?? 'A device'} wrote with a newer Vocorum. Update this app to read it.`}<button type="button" onClick={() => void run('seen', { of: dock.id })}>OK</button></p>}
       {dock.behind && !stopOf(dock) && <p className="dock-note" role="status">A change is still on its way. Newer messages wait for it.</p>}
     </div>
   )
@@ -275,7 +275,8 @@ const LINES: Record<Line['line'], { icon: IconName; words: (who: string, device:
   added: { icon: 'monitor', words: (who, device) => `${who} added a device: ${device}` },
   removed: { icon: 'monitor', words: (who, device) => `${who} removed a device: ${device}` },
   repaired: { icon: 'retry', words: (who) => `${who} made the chat anew` },
-  undocked: { icon: 'leave', words: (who) => `${who} undocked` },
+  // Who did it is known only of this device itself: the other person's and his own other ones look the same here.
+  undocked: { icon: 'leave', words: (who) => who === 'You' ? 'You undocked' : 'This chat was undocked' },
 }
 function ChatLine({ line, person }: { line: Line; person: string }) {
   const { icon, words } = LINES[line.line]
@@ -294,7 +295,7 @@ function Row({ dock, message, name, compact, onSheet }: { dock: Dock; message: M
     ],
   }))
   // Several devices of one person write as that person; the device is said on the name.
-  const device = deviceName(dock.devices.find((d) => d.id === message.device))
+  const device = nameOf(dock, message.device) ?? undefined
   return (
     <div className={`message${compact ? ' compact' : ''}`} tabIndex={-1} {...press}>
       {compact && <span className="row-time" title={fullStamp(stamp)}>{clock(message.at)}</span>}
@@ -349,8 +350,8 @@ function Box({ dock }: { dock: Dock }) {
 // --- his own devices
 
 // Named as he knows it: the job has the ids the chats use.
-function jobTitle(job: Job, list: List, group: Dock | undefined) {
-  const names = job.devices.map((id) => list.own.devices.find((d) => d.dockId === id)?.name ?? group?.devices.find((d) => d.id === id)?.name ?? 'a device').join(' and ')
+function jobTitle(job: Job, group: Dock | undefined) {
+  const names = job.devices.map((id) => nameOf(group, id) ?? 'a device').join(' and ')
   return job.action === 'add' ? `Add ${names} to your docked chats?` : job.action === 'remove' ? `Remove ${names} from your docked chats?` : 'Make the chat anew?'
 }
 
@@ -379,7 +380,7 @@ function OwnDevices() {
       <FormError>{error}</FormError>
       {job && (
         <div className="dock-card" role="status">
-          <b>{jobTitle(job, list, group)}</b>
+          <b>{jobTitle(job, group)}</b>
           {/* The one press gives the chats as well: said here, where he decides (dock-protocol 3.5). */}
           <span>{job.waits ? job.action === 'add' ? 'It gets everything written there so far.' : job.why ? 'It stopped half-way.' : 'It needs your confirmation.' : `${job.left.length} ${job.left.length === 1 ? 'chat' : 'chats'} left`}</span>
           {job.waits && <div>
@@ -400,14 +401,14 @@ function OwnDevices() {
       })}
       {!job && list.own.absent.map((a) => (
         <div className="dock-card" key={`a${a.device}`}>
-          <b>{`${deviceName(inside.find((d) => d.id === a.device))} is missing ${a.docks.length === 1 ? 'a chat' : `${a.docks.length} chats`}`}</b>
+          <b>{`${nameOf(group, a.device) ?? 'A device'} is missing ${a.docks.length === 1 ? 'a chat' : `${a.docks.length} chats`}`}</b>
           <span>{a.docks.map((id) => { const d = list.docks.find((x) => x.id === id); return d ? personOf(d) : 'A chat' }).join(', ')}</span>
           <div><button className="button primary" disabled={busy} onClick={() => void run('bring', { device: a.device })}>Add</button></div>
         </div>
       ))}
       {large.map((l) => (
         <div className="dock-card" key={l.dock + l.device}>
-          <b>{`Copy ${Math.round(l.bytes / 1e6)} MB of chats to ${deviceName(inside.find((d) => d.id === l.device))}?`}</b>
+          <b>{`Copy ${Math.round(l.bytes / 1e6)} MB of chats to ${nameOf(group, l.device) ?? 'a device'}?`}</b>
           <div><button className="button primary" disabled={busy} onClick={() => void run('copyLarge', { dock: l.dock, device: l.device })}>Copy</button></div>
         </div>
       ))}

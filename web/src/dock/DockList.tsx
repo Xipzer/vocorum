@@ -10,7 +10,9 @@ import type { Dock } from './shapes.ts'
 function waits(d: Dock) {
   if (d.state === 'undocked') return 'Undocked'
   if (!d.compared) return 'Compare'
-  if (d.stopped || d.removed || d.fault?.repair || d.fault?.code === 'stopped') return 'Needs you'
+  // Nothing for him to do here any more.
+  if (d.removed) return 'Removed'
+  if (d.stopped || d.fault?.repair || d.fault?.code === 'stopped') return 'Needs you'
   return null
 }
 
@@ -63,7 +65,7 @@ export function DockList({ current, touch, onOpen, onSheet }: { current: string 
               </span>
             ) : <>
               <span className="channel-name">{personOf(d)}</span>
-              {word && <span className={`dock-word${d.state === 'undocked' ? ' over' : ''}`}>{word}</span>}
+              {word && <span className={`dock-word${d.state === 'undocked' || d.removed ? ' over' : ''}`}>{word}</span>}
             </>}
             {d.unread > 0 && !here(d.id) && <span className="badge num">{d.unread > 99 ? '99+' : d.unread}</span>}
           </button>

@@ -279,6 +279,25 @@ test.skipIf(!ready)('out of step, stopped, undocked: nothing can be written, and
   await page.context().close()
 }, 60_000)
 
+test.skipIf(!ready)('after an undock nobody is named who may not have done it, and a copy says where it came from only while that is known', async () => {
+  const gone = dock({ label: 'Sam', state: 'undocked', devices: [], copied: { from: 'their-desk', at } })
+  const said = words([{ ...SAID.messages[0]!, copiedFrom: 'their-desk' }], [{ line: 'undocked', at: at + 1000, device: null, name: null, mine: false, by: null }])
+  const own = { compare: null, job: null, large: [], absent: [], devices: [{ device: 'hub-desk', name: 'Desktop', kind: 'windows', signedIn: at, in: true, me: false, dockId: 'their-desk' }] }
+  const page = await open(fake({ list: list([gone], { own }), said: { 'dock-sam': said } }))
+  await row(page, 'Sam').click()
+  await page.getByText('This chat was undocked').waitFor()
+  await page.getByText(/^Copied from Desktop, /).waitFor()
+  await change(page, { list: list([gone]) })
+  await page.getByText(/^Copied (?!from)/).waitFor()
+  expect(await page.locator('.dock-page').innerText()).not.toMatch(/Sam undocked|A new device/)
+  // Taken out of the chat: nothing for him to do here, and nothing offered that this device cannot do.
+  await change(page, { list: list([dock({ label: 'Sam', removed: 'gone' })]) })
+  await page.getByText('This device was taken out of the chat.').waitFor()
+  await row(page, 'Sam').getByText('Removed').waitFor()
+  expect(await page.getByRole('button', { name: 'More', exact: true }).count()).toBe(0)
+  await page.context().close()
+}, 60_000)
+
 test.skipIf(!ready)('his devices: one to approve, the press that also gives the chats, one to remove', async () => {
   const own = { compare: null, job: null, large: [], absent: [], devices: [{ device: 'hub-desk', name: 'Desktop', kind: 'windows', signedIn: at, in: false, me: false, dockId: 'their-desk' }] }
   const group = dock({ id: 'self-1', own: true, devices: [mac, { ...mac, id: 'mine-pad', me: false, name: 'iPad', kind: 'ipad' }] })

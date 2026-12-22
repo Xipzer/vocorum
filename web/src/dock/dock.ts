@@ -214,8 +214,12 @@ export function keepDraft(dock: string, text: string) {
 export const KINDS: Record<Kind, string> = { mac: 'Mac', windows: 'Windows', linux: 'Linux', iphone: 'iPhone', ipad: 'iPad', android: 'Android', unknown: 'Unknown kind' }
 export const deviceName = (d: Pick<Device, 'name'> | undefined) => d?.name || 'A new device'
 export const theirs = (d: Dock) => d.devices.filter((x) => !x.mine)
-/** His device as the hub names it and as the chats do. */
-export const nameOf = (d: Dock, id: string | null) => deviceName(d.devices.find((x) => x.id === id))
+/** A device's name, or null where nobody knows it any more: then the sentence does without. */
+export function nameOf(d: Dock | undefined, id: string | null): string | null {
+  // One that is no longer in the chat can still be a device of his: in his own group, or as the hub names it.
+  const there = d?.devices.find((x) => x.id === id) ?? data.list?.docks.find((x) => x.own)?.devices.find((x) => x.id === id)
+  return there?.name || (id && data.list?.own.devices.find((x) => x.dockId === id)?.name) || (there ? deviceName(there) : null)
+}
 /** The other person: his own word for them, else the name of their device, else what is known: nobody yet. */
 export const personOf = (d: Dock) => d.label || theirs(d).find((x) => x.name)?.name || 'New docked chat'
 export const chats = (list: List | null) => list?.docks.filter((d) => !d.own) ?? []
