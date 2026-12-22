@@ -52,6 +52,8 @@ for (const [name, view, options] of [['iPhone', 'phone', { touch: true, ios: tru
         expect(Math.min(...await rows.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height)))).toBeGreaterThanOrEqual(44)
         // The line between two rows begins where the row does, and not a third of the way in as where rows have an icon.
         if (name === 'iPhone') expect(await rows.evaluateAll((all) => all.slice(2).map((el) => Math.round(parseFloat(getComputedStyle(el, '::before').left) - (el.firstElementChild!.getBoundingClientRect().left - el.getBoundingClientRect().left))))).toEqual([0, 0, 0, 0])
+        // A tick is as dark on the accent as the bar for "some of them" is.
+        expect(await rows.evaluateAll((all) => all.filter((el) => getComputedStyle(el.querySelector('.sheet-check svg')!).color !== getComputedStyle(el.querySelector('.sheet-check')!).color).length)).toBe(0)
         const ticks = () => rows.evaluateAll((all) => all.map((el) => el.getAttribute('aria-checked')))
         expect(await ticks()).toEqual(['true', 'true', 'true', 'true', 'true', 'true'])
         await rows.filter({ hasText: 'Working' }).tap()

@@ -270,6 +270,9 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
   background: var(--accent);
   box-shadow: none;
 }
+.sheet-item .sheet-check svg {
+  color: inherit;
+}
 /* Some of what it stands for is on. */
 .sheet-check-some {
   width: 10px;
