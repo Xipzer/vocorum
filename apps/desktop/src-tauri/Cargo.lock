@@ -5595,6 +5595,7 @@ dependencies = [
  "windows-future",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
+ "zeroize",
 ]
 
 [[package]]

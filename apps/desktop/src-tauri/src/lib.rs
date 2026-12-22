@@ -27,10 +27,10 @@ mod uploads;
 mod sockets;
 mod voice;
 mod workspace;
-#[cfg(desktop)]
 #[cfg(all(feature = "dock", any(target_os = "macos", target_os = "ios")))]
 #[allow(dead_code)] // dock.rs uses it
 mod vault;
+#[cfg(desktop)]
 mod zoom;
 
 use std::path::PathBuf;

@@ -39,9 +39,9 @@ pub fn unlock(dir: &Path) -> Unlock {
 }
 
 /// At a start: a key whose store is gone (the app was deleted and put back; a keychain outlives that) opens
-/// nothing any more.
+/// nothing any more. A store that only cannot be looked at now keeps its key: without it those chats are lost.
 pub fn tidy(dir: &Path, store: &Path) {
-  if !store.exists() && has(dir) {
+  if matches!(store.try_exists(), Ok(false)) && has(dir) {
     forget(dir);
   }
 }
