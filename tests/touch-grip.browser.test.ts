@@ -18,10 +18,10 @@ for (const [name, size] of [['a phone on its side', { width: 844, height: 390 }]
       await p.waitForTimeout(500)
       expect(await p.locator('.col-handle').evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().width > 0).length)).toBe(0)
       if (engine !== 'chromium') return
-      const list = (await p.locator('.sidebar').boundingBox())!
+      const list = (await p.locator('.sidebar').boundingBox())!, chat = (await p.locator('.app > .chat').boundingBox())!
       const before = { list: Math.round(list.width), top: await messages.evaluate((el) => el.scrollTop) }
       const cdp = await p.context().newCDPSession(p)
-      const x = list.x + list.width + 4, y = list.y + 120
+      const x = chat.x + 4, y = chat.y + 120
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
       for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + i * 3, y: y + i * 20 }] })
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })

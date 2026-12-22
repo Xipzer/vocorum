@@ -336,10 +336,10 @@ test.skipIf(!ready)('a row pushes its chat in over the list and Back pops it off
   // A swipe back let go half way finishes on the same curve, from where it was.
   const f = await finger(page, [40, Y])
   await f.to([235, Y])
-  // While a finger moves them, the chat and the list each have a layer of their own: they are
-  // slid, not drawn again at each move of the finger.
+  // While a finger moves it the chat has a layer of its own: it is slid, not drawn again at each move
+  // of the finger. The list lies ready beneath it and is not touched.
   const lifted = () => page.evaluate(() => ['.sidebar', '.app > .chat'].map((sel) => document.querySelector<HTMLElement>(sel)!.style.willChange))
-  expect(await lifted()).toEqual(['transform, filter', 'transform, filter'])
+  expect(await lifted()).toEqual(['', 'transform, filter'])
   const finish = await frames(page, () => f.lift())
   // No jump back to the start: every frame is at or past where the finger let go (195).
   expect(Math.min(...finish.map((r) => r[2]).filter((x, i) => i < finish.findIndex((r) => r[2] === 0) || finish.every((r) => r[2] !== 0)))).toBeGreaterThanOrEqual(190)

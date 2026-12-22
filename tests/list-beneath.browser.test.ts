@@ -1,0 +1,94 @@
+// On a phone the closed list lies ready beneath the chat, where a swipe back uncovers it. Beside the screen it was
+// first drawn as the finger set off, and that was the longest frame of the swipe. Nothing of it may show, move or
+// be reached there, and a slide moves the chat alone.
+import type { Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+beforeAll(async () => { if (behaviour) f = await startFold() }, 90_000)
+afterAll(async () => { await f?.stop() })
+
+const PHONE = { width: 390, height: 844 }, SIDE = { width: 844, height: 390 }
+async function chat(size: typeof PHONE, storage: Parameters<Fold['page']>[1] = {}) {
+  const p = await f.page(size, storage, { touch: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await p.locator('.chat-history .message').first().waitFor()
+  await p.waitForTimeout(600)
+  return p
+}
+const left = (p: Page) => p.locator('.app > .sidebar').evaluate((el) => el.getBoundingClientRect().left)
+
+for (const [name, size, storage] of [['upright', PHONE, {}], ['on its side', SIDE, {}], ['a colour theme', PHONE, { theme: 'dark', themeGradient: 'aurora' }], ['light', PHONE, { theme: 'light' }]] as const)
+  test.skipIf(!behaviour)(`${name}: the list lies beneath the chat, and nothing of it shows`, async () => {
+    const p = await chat(size, storage)
+    try {
+      // On its side: the notch's strips, which the chat leaves free.
+      const strips = engine === 'chromium' && size === SIDE
+      if (strips) await (await p.context().newCDPSession(p)).send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { left: 59, right: 59, bottom: 21 } } as never)
+      await p.waitForTimeout(300)
+      if (strips) expect(await p.locator('.app > .chat').evaluate((el) => el.getBoundingClientRect().left)).toBe(59)
+      expect(await left(p)).toBe(0)
+      expect(await p.evaluate(() => {
+        const at: string[] = []
+        for (let x = 5; x < innerWidth; x += 60) for (let y = 5; y < innerHeight; y += 60) if (document.elementFromPoint(x, y)?.closest('.sidebar')) at.push(`${x},${y}`)
+        return at
+      }), 'where a finger would reach it').toEqual([])
+      await p.addStyleTag({ content: '*, ::before, ::after { animation-play-state: paused !important }' })
+      const look = async () => {
+        const all: Buffer[] = []
+        for (const x of strips ? [0, SIDE.width - 59] : [0]) all.push(await p.screenshot({ caret: 'hide', clip: { x, y: 0, width: strips ? 59 : size.width, height: size.height } }))
+        return Buffer.concat(all)
+      }
+      const seen = await look()
+      await p.addStyleTag({ content: '.sidebar { visibility: hidden !important }' })
+      expect((await look()).equals(seen), 'the same picture without it').toBe(true)
+    } finally { await p.context().close() }
+  }, 60_000)
+
+test.skipIf(!behaviour)('what moves for ever in it stands still until it is open', async () => {
+  const p = await chat(PHONE)
+  try {
+    const ambient = () => p.locator('.app > .sidebar').evaluate((el) => getComputedStyle(el).getPropertyValue('--ambient').trim())
+    expect(await ambient()).toBe('paused')
+    await p.locator('.chat-header .menu').first().click()
+    await p.locator('.sidebar.open').waitFor()
+    expect(await ambient()).not.toBe('paused')
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('Back, and a row tapped, move the chat alone', async () => {
+  const p = await chat(PHONE)
+  try {
+    const moved = async (run: () => Promise<unknown>) => {
+      await run()
+      return p.evaluate(async () => {
+        const all = new Set<string>()
+        const end = performance.now() + 3000
+        while (!('stack' in document.documentElement.dataset) && performance.now() < end) await new Promise((r) => requestAnimationFrame(r))
+        while ('stack' in document.documentElement.dataset) {
+          for (const el of document.querySelectorAll('.app > *')) {
+            if (el.getAnimations().length || (el as HTMLElement).style.transform || (el as HTMLElement).style.willChange) all.add(el.classList[0]!)
+          }
+          await new Promise((r) => requestAnimationFrame(r))
+        }
+        return [...all]
+      })
+    }
+    expect(await moved(() => p.locator('.chat-header .menu').first().click())).toEqual(['chat'])
+    await p.locator('.sidebar.open').waitFor()
+    await p.waitForTimeout(300)
+    expect(await moved(() => p.locator(`.sidebar.open [data-nav="${f.demo.website.id}"]`).click())).toEqual(['chat'])
+    await expect.poll(() => p.locator('.sidebar.open').count()).toBe(0)
+    expect(await left(p)).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a browser\'s keyboard cuts the chat off above it: the list goes aside', async () => {
+  const p = await chat(PHONE)
+  try {
+    await p.evaluate(() => void (document.documentElement.dataset['keyboard'] = 'open'))
+    expect(await left(p)).toBeLessThanOrEqual(-390)
+  } finally { await p.context().close() }
+}, 60_000)

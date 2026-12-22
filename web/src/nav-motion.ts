@@ -1,12 +1,9 @@
 // Phones: the list and a conversation move as Discord's iPhone app does (measured 9 Dec, its films
 // of a push, a pop and a swipe): at 0 the conversation fills the screen; at 1 it has gone off to the
-// right. What lies beneath (the list, or the chat before) stays where it is, at full brightness: only
-// the top layer moves, one transform on the compositor. (It once slid 30% and dimmed with a filter
-// as well, three things moving at once.) A tap, Back, a swipe and its end all run through here.
-export const navFrame = (p: number) => ({
-  list: { transform: 'none', filter: 'none' },
-  page: { transform: `translateX(${p * 100}%)` },
-})
+// right. What lies beneath (the list, or the chat before) stays where it is, at full brightness, and is
+// not touched: only the top layer moves, one transform on the compositor. (It once slid 30% and dimmed
+// with a filter as well, three things moving at once.) A tap, Back, a swipe and its end all run through here.
+export const navFrame = (p: number) => ({ transform: `translateX(${p * 100}%)` })
 
 // Discord's second kind of page: Notifications, Search and what else has a Back of its own, on an iPhone and
 // over the whole of an iPad. What it was opened from goes with it, from 30% of the screen's width to the left

@@ -682,11 +682,11 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
   useEffect(() => {
     if (!enabled || !isPhone()) return
     const root = document.documentElement
-    const parts = () => [document.querySelector<HTMLElement>('.sidebar.open'), document.querySelector<HTMLElement>('.app > .chat')] as const
+    const page = () => document.querySelector<HTMLElement>('.app > .chat')
     let letGo: ((settle: boolean) => void) | null = null
     const down = (e: TouchEvent) => {
       const t = e.target instanceof Element ? e.target : null
-      if (e.touches.length !== 1 || !t?.closest('.sidebar.open') || t.closest('input, textarea, .sheet-layer, .overlay, [data-swipe="off"]') || scrollsAcross(t, -1) || !parts()[1]) return
+      if (e.touches.length !== 1 || !t?.closest('.sidebar.open') || t.closest('input, textarea, .sheet-layer, .overlay, [data-swipe="off"]') || scrollsAcross(t, -1) || !page()) return
       const width = window.innerWidth
       const still = motion() === 'auto'
       letGo = followSwipe(e, {
@@ -694,22 +694,20 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
         past: width * GOES,
         take: () => (1 - (navStop() ?? 1)) * width,
         move(dx) {
-          const [list, chat] = parts()
-          if (still || !list || !chat) return
+          const chat = page()
+          if (still || !chat) return
           const p = Math.max(0, 1 - dx / width)
           if (!('stack' in root.dataset)) root.dataset['stack'] = ''
-          lift(list, chat)
-          list.style.transform = navFrame(p).list.transform
-          list.style.filter = navFrame(p).list.filter
-          chat.style.transform = navFrame(p).page.transform
+          lift(chat)
+          chat.style.transform = navFrame(p).transform
           holdEdge(chat, p)
         },
         end(dx, velocity, done) {
           if (still) return void (done && onClose())
-          const [list, chat] = parts()
+          const chat = page()
           const clear = () => {
-            for (const el of [list, chat]) if (el) el.style.transform = el.style.filter = ''
-            lower(list, chat)
+            if (chat) chat.style.transform = ''
+            lower(chat)
             holdEdge(chat, null)
             delete root.dataset['stack']
           }
@@ -739,7 +737,6 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
   useEffect(() => {
     if (!enabled || !(isPhone() || isTablet())) return
     const root = document.documentElement
-    const nav = () => document.querySelector<HTMLElement>('.sidebar')
     const page = () => document.querySelector<HTMLElement>('main > .chat, .app > .chat, section.chat')
     // What still scrolls back under the finger keeps it: wide code, a table, a rail.
     const skip = (el: EventTarget | null) => !(el instanceof Element) || Boolean(el.closest('.sheet-layer, .overlay, .settings-layer, .lightbox, input, textarea, video, audio, .composer, [data-swipe="off"]')) || scrollsAcross(el, 1, el.closest('.app'))
@@ -781,27 +778,22 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
           return at
         },
         move(dx) {
-          const el = behind ?? nav()
           const top = page()
-          if (still || !el || !top) return
-          lift(el, top)
-          el.style.transition = top.style.transition = 'none'
-          el.style.zIndex = '0'
-          el.style.transform = navFrame(dx / width).list.transform
-          el.style.filter = navFrame(Math.min(1, dx / width)).list.filter
+          if (still || !top) return
+          lift(top)
+          top.style.transition = 'none'
           top.style.transform = `translateX(${dx}px)`
           holdEdge(top, dx / width)
           top.setAttribute('data-swiping', '')
         },
         end(dx, velocity, done) {
           if (still) return void (done && onOpen())
-          const el = behind ?? nav()
           const top = page()
           const prior = behind
-          if (!el || !top) return
+          if (!top) return
           const clear = () => {
-            el.style.zIndex = el.style.transform = el.style.filter = top.style.transform = top.style.transition = el.style.transition = ''
-            lower(el, top)
+            top.style.transform = top.style.transition = ''
+            lower(top)
             holdEdge(top, null)
             top.removeAttribute('data-swiping')
           }
@@ -812,13 +804,11 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, s
             if (done) {
               // Held where the slide ended until the chat before replaces both.
               top.style.transform = 'translateX(100%)'
-              prior.style.transform = prior.style.filter = ''
-              lower(prior)
               return stacked.current?.back(prior)
             }
             clear()
             prior.remove()
-          }, { top, under: prior }, undefined, velocity / width)
+          }, top, undefined, velocity / width)
           navSlide(from, to, clear, undefined, done ? onOpen : undefined, velocity / width)
         },
       }
@@ -2197,7 +2187,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       {column?.rail?.Column ? (
         <column.rail.Column current={current} onOpen={onOpen} />
       ) : guild === DM_GUILD ? (
-        <DmList state={state} current={current} onOpen={onOpen} onSwitch={onSwitch} searchState={searchState} />
+        <DmList state={state} current={current} onOpen={onOpen} onSwitch={onSwitch} searchState={searchState} shown={open || !isPhone()} />
       ) : (
       <>
           <div className="side-head" onClick={(e) => {
@@ -2501,7 +2491,7 @@ function DmLastLine({ channelId, me }: { channelId: string; me: string }) {
   return <span className="dm-last"><E>{`${last.author_id === me ? 'You' : (name(last.author_id) ?? 'Someone')}: ${text}`}</E></span>
 }
 
-function DmList({ state, current, onOpen, onSwitch, searchState }: { state: HubState; current: string | null; onOpen: (id: string) => void; onSwitch: () => void; searchState: ReturnType<typeof useListSearch> }) {
+function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { state: HubState; current: string | null; onOpen: (id: string) => void; onSwitch: () => void; searchState: ReturnType<typeof useListSearch>; /** Not beneath a phone's chat. */ shown: boolean }) {
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   const presences = usePresences()
@@ -2598,7 +2588,7 @@ function DmList({ state, current, onOpen, onSwitch, searchState }: { state: HubS
             const status = dmStatus(c, user, machines, user ? presences[user.id] : undefined)
             return (
               <DmRow key={c.id} channel={c} user={user} name={name} pin={dmPin(c.id)} onSheet={setSheet} data-nav={c.id} className={`channel dm-row${c.id === current ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>
-                <DmRowAvatar channel={c} status={status} peer={canWatch && c.type === 1 && !c.machine && user && !user.bot && user.id !== me ? user.id : undefined} />
+                <DmRowAvatar channel={c} status={status} peer={shown && canWatch && c.type === 1 && !c.machine && user && !user.bot && user.id !== me ? user.id : undefined} />
                 {touch ? (
                   // Discord's iPhone row: the name and how long ago, then who said what last.
                   <span className="dm-text">
@@ -2941,7 +2931,7 @@ function Main() {
     if (pop?.to === current) {
       // Back: the chat leaves to the right over the one before, which comes up from beneath.
       pop.under?.remove()
-      if (pop.over && page) navSlide(0, 1, () => pop.over!.remove(), { top: pop.over, under: page })
+      if (pop.over && page) navSlide(0, 1, () => pop.over!.remove(), pop.over)
       else pop.over?.remove()
       return
     }
@@ -2958,7 +2948,7 @@ function Main() {
       // Kept for a swipe back to show beneath; the last three only.
       if (chatStack.top() === from) snapshots.set(from, left)
       for (const r of [...snapshots.keys()].slice(0, -3)) snapshots.delete(r)
-    }, { top: page, under: left })
+    }, page)
   }, [current, drawer])
   // Phones: a finger down on a row asks for its chat's messages, so the chat is ready to slide in
   // when the tap ends, not loading as it slides (Xipz, item 40: prepared before the slide starts).

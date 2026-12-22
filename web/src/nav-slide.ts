@@ -38,14 +38,14 @@ function put(run: NonNullable<typeof navRun>) {
   delete document.documentElement.dataset['stack']
   delete document.documentElement.dataset['navPop']
 }
-// `end` runs when the slide finishes or is cut short by another one. `pair` moves another two
-// the same way: a chat over the one before it (chat-stack.ts).
+// `end` runs when the slide finishes or is cut short by another one. `top` is moved in the
+// chat's place: a chat over the one before it (chat-stack.ts).
 // `then`: what the slide shows is only said once it is over (the end of a swipe). Said at the
 // start, the page drew the list or the chat again while the slide was setting off, the slide's
 // first frame came after that and was most of the way there: on the iPhone a let-go moved
 // 150 to 250 pt in one frame. The slide holds its last frame until the page has caught up
 // (the next slide asked for to the same place lets it go, or a second passes).
-export function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTMLElement; under: HTMLElement }, then?: () => void, velocity = 0) {
+export function navSlide(from: number, to: number, end?: () => void, top?: HTMLElement, then?: () => void, velocity = 0) {
   if (navRun?.over === to && !end) return
   if (navRun?.to === to && !navRun.page && !end) {
     if (navRun.held) navStop()
@@ -55,8 +55,7 @@ export function navSlide(from: number, to: number, end?: () => void, pair?: { to
   const was = navRun?.page, at = navStop()
   if (!was) from = at ?? from
   const root = document.documentElement
-  const list = pair?.under ?? document.querySelector<HTMLElement>('.sidebar')
-  const page = pair?.top ?? document.querySelector<HTMLElement>('.app > .chat')
+  const page = top ?? document.querySelector<HTMLElement>('.app > .chat')
   const style = getComputedStyle(root)
   // The end of a swipe has less of the way to go and takes less time, never under half, and sets
   // off at the finger's speed (navTiming).
@@ -65,13 +64,12 @@ export function navSlide(from: number, to: number, end?: () => void, pair?: { to
   const { duration: ms, easing } = back
     ? { duration: navMs('--nav-back'), easing: style.getPropertyValue('--nav-back-ease').trim() || 'ease-in-out' }
     : navTiming(navMs(), style.getPropertyValue('--nav-ease').trim() || 'ease-out', from, to, velocity)
-  if (!list || !page || !(ms > 0) || from === to) {
+  if (!page || !(ms > 0) || from === to) {
     end?.()
     return void then?.()
   }
   const timing = { duration: ms, easing, fill: 'both' as const }
-  const [a, b] = [navFrame(from), navFrame(to)]
-  const run: NonNullable<typeof navRun> = { from, to, end, then, anims: [list.animate([a.list, b.list], timing), page.animate([a.page, b.page], timing), castEdge(page, from, to, timing)] }
+  const run: NonNullable<typeof navRun> = { from, to, end, then, anims: [page.animate([navFrame(from), navFrame(to)], timing), castEdge(page, from, to, timing)] }
   // Taken over from a finger: it runs from the let-go, not from its first frame drawn, which would
   // hold the chat still for a frame where the finger left it before it set off (item 40b).
   if (velocity) for (const x of run.anims) x.startTime = document.timeline.currentTime
@@ -79,7 +77,7 @@ export function navSlide(from: number, to: number, end?: () => void, pair?: { to
   run.release = store.hold()
   navRun = run
   root.dataset['stack'] = ''
-  if (to > from && !pair) root.dataset['navPop'] = ''
+  if (to > from && !top) root.dataset['navPop'] = ''
   rest(run)
 }
 // At its end a slide hands its place back, or holds it until the page has caught up (`then`).
