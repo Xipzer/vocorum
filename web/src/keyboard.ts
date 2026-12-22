@@ -374,7 +374,7 @@ export function installKeyboardOverlay() {
     if (kb === keyboard && (height === shown || (held && stand)) && standFor === drawerChat) return
     held = null
     // The sheet's own move (the keyboard has not changed) runs on the sheet's clock.
-    const own = kb === keyboard
+    const own = kb === keyboard, rises = kb > keyboard
     if (!own) {
       keyboard = kb
       if (soft >= THRESHOLD) remember(soft)
@@ -389,6 +389,7 @@ export function installKeyboardOverlay() {
     shown = height
     const mine = ++move
     start = null
+    cursor()
     // Read every starting position before moving anything. A reversal starts
     // at the displayed lift, including a partially completed list trade.
     const moves = chats().map(chat => {
@@ -408,6 +409,7 @@ export function installKeyboardOverlay() {
       if (foot) runs.push(foot.animate([from, to].map(lift => ({ translate: `0 ${-lift}px` })), timing))
       if (list && moveList) runs.push(list.animate([from, to].map(lift => ({ translate: `0 ${spacer - lift}px` })), timing))
     }
+    if (rises && runs.length) cursor(document.activeElement)
     // The keyboard set off when the app announced it, some milliseconds before this page heard:
     // the app says when (data-kb-at, in Date.now() terms), and the box's move is dated from then,
     // so it is drawn first where the keyboard already is. An announcement from long ago (the
@@ -439,11 +441,21 @@ export function installKeyboardOverlay() {
     const done = () => {
       if (move !== mine) return
       for (const { chat, list, to, spacer } of moves) if (to > spacer && chat.isConnected) trade(chat, list, to, to, to)
+      cursor()
       rested()
       room(true)
     }
     if (!runs.length) return done()
-    void Promise.all(runs.map((a) => a.finished)).then(done, () => {})
+    void Promise.all(runs.map((a) => a.finished)).then(done, () => { if (move === mine) cursor() })
+  }
+  // iOS draws the text cursor itself and places it once, by where the box stands as it sets off: it hung 25 px under
+  // the box until the keyboard was up (his iPhone, 22 Dec). The field asks for none on the way. A plain style, never
+  // an animation: with one on the field WebKit drew nothing of the box's own move until it was over (film, 22 Dec).
+  let bare: HTMLElement | null = null
+  function cursor(field: Element | null = null) {
+    bare?.style.removeProperty('caret-color')
+    bare = field instanceof HTMLElement && field.matches(FIELD) ? field : null
+    bare?.style.setProperty('caret-color', 'transparent')
   }
   // A move waiting for the keyboard to be seen moving (go above).
   let start: ((moving: number | null) => void) | null = null

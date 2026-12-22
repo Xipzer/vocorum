@@ -103,3 +103,42 @@ for (const what of ['photos', 'emoji'] as const)
       expect(Math.abs((await open()).box - up.box), 'opened again').toBeLessThanOrEqual(1)
     } finally { await p.context().close() }
   }, 60_000)
+
+// iOS draws the text cursor itself, and set it once as the box sets off: it hung under the box until the keyboard
+// was up. Until then the page asks for none; it has its colour again as the box comes to rest.
+test.skipIf(!behaviour)('as the app on a phone, no text cursor is drawn while the keyboard carries the box up', async () => {
+  const p = await f.page('phone', {}, { touch: true, ios: ['keyboard', 'keyboard-overlay', 'viewport'] })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const box = p.locator('.composer textarea').first()
+    await box.waitFor()
+    await settle(p)
+    const rows = await box.evaluate(async (el: HTMLTextAreaElement) => {
+      const root = document.documentElement, frames: { y: number; caret: string }[] = []
+      const own = getComputedStyle(el).caretColor
+      el.focus()
+      root.style.setProperty('--kb-duration', '250ms')
+      root.style.setProperty('--kb-height', '336px')
+      root.style.setProperty('--kb-cover', '336px')
+      root.dataset['kbAt'] = String(Date.now())
+      root.dataset['kb'] = 'open'
+      window.dispatchEvent(new Event('vocorum:viewport'))
+      const until = performance.now() + 700
+      await new Promise<void>((done) => {
+        const look = () => {
+          frames.push({ y: el.getBoundingClientRect().bottom, caret: getComputedStyle(el).caretColor })
+          if (performance.now() < until) requestAnimationFrame(look)
+          else done()
+        }
+        requestAnimationFrame(look)
+      })
+      return { own, frames }
+    })
+    const end = rows.frames.at(-1)!, moving = rows.frames.filter((r) => Math.abs(r.y - end.y) > 2)
+    expect(moving.length, 'frames on its way up').toBeGreaterThan(2)
+    expect([...new Set(moving.map((r) => r.caret))], 'the cursor on its way').toEqual(['rgba(0, 0, 0, 0)'])
+    expect(end.caret, 'the cursor at rest').toBe(rows.own)
+    expect(end.caret).not.toBe('rgba(0, 0, 0, 0)')
+  } finally { await p.context().close() }
+}, 60_000)
