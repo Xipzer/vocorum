@@ -48,6 +48,14 @@ afterAll(async () => {
 type Motion = { what: string; frames: number; worst: number; dropped: number; events: Record<string, number>; fetched: Record<string, number>; also: string[]; scrolled: number; handled: number; inWorst: string[] }
 const motions = (page: Page) => page.evaluate(() => (window as unknown as { perfLog: () => { motions: Motion[] } }).perfLog().motions)
 
+// Nothing has moved for half a second: a move that begins while another runs is logged under the first one's name.
+const still = (page: Page) => page.evaluate(async () => {
+  for (let since = performance.now(); performance.now() - since < 500;) {
+    await new Promise(requestAnimationFrame)
+    if (document.getAnimations().some((a) => a.playState === 'running' && Number.isFinite(Number(a.effect?.getComputedTiming().endTime)))) since = performance.now()
+  }
+})
+
 test.skipIf(!ready)('a chat pushed in on a phone is logged as a move, with the answer that landed during it', async () => {
   const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, reducedMotion: 'no-preference', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const cookie = owner.cookie!, split = cookie.indexOf('=')
@@ -55,7 +63,7 @@ test.skipIf(!ready)('a chat pushed in on a phone is logged as a move, with the a
   const page = await ctx.newPage()
   await visit(page, `${owner.origin}/#/c/${demo.thread.id}`)
   await page.locator('.chat-history .message').first().waitFor()
-  await page.waitForTimeout(800)
+  await still(page)
   const before = (await motions(page)).length
   // A chat not loaded yet: its messages are fetched while it slides in.
   await page.evaluate((to) => { location.hash = to }, `#/c/${other}`)
@@ -76,7 +84,7 @@ test.skipIf(!ready)('moves that overlap are named on the first one, and a list s
   const page = await ctx.newPage()
   await visit(page, `${owner.origin}/#/c/${demo.thread.id}`)
   await page.locator('.chat-history .message').first().waitFor()
-  await page.waitForTimeout(800)
+  await still(page)
   const before = (await motions(page)).length
   await page.evaluate(async () => {
     const make = (cls: string) => { const el = document.createElement('div'); el.className = cls; el.style.cssText = 'position:fixed;top:0;left:0;width:40px;height:40px'; document.body.append(el); return el }
@@ -120,7 +128,7 @@ test.skipIf(!ready)('the chat\'s own scroll handler, slow during a move, is time
   const page = await ctx.newPage()
   await visit(page, `${owner.origin}/#/c/${demo.thread.id}`)
   await page.locator('.chat-history .message').first().waitFor()
-  await page.waitForTimeout(800)
+  await still(page)
   const before = (await motions(page)).length
   const slowed = await page.evaluate(async () => {
     const list = document.querySelector<HTMLElement>('.messages')!

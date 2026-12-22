@@ -293,7 +293,8 @@ test.skipIf(!ready)('an archived thread: Unarchive is offered only to who may us
     await mine.unroute(`**/client/channels/${id}`)
     await unarchive.click()
     await mine.locator('.composer textarea').waitFor()
-    expect(await mine.locator('[role=alert]').count()).toBe(0)
+    // The hub's event opens the box; the refusal goes with the answer to the press, which can come after it.
+    await expect.poll(() => mine.locator('[role=alert]').count()).toBe(0)
   } finally {
     await mine.context().close()
     await theirs.context().close()
