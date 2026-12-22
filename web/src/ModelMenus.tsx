@@ -42,6 +42,8 @@ async function modelSpec(threadId: string, model: ThreadModel | undefined, openS
   const viewer = catalogueGuard([threadId])
   const list = await fresh
   if (!viewer()) throw new Error('The account changed.')
+  // Its machine is away: the hub answers with no model at all.
+  if (!list.length) throw new Error()
   return listSpec(threadId, model, openSheet, list, null)
 }
 
@@ -101,7 +103,7 @@ export function modelSheet(threadId: string, model: ThreadModel | undefined, ope
   model = store.data.sessions[threadId]?.model ?? model
   const known = knownModels(threadId), fresh = menuModels(threadId, model)
   const later = modelSpec(threadId, model, openSheet, fresh).catch((e) => unavailable('Model', nowRow(model), e))
-  return { ...(known ? listSpec(threadId, model, openSheet, known, fresh) : { title: 'Model', groups: [nowRow(model), waiting('Loading models')] }), later, again: () => modelSheet(threadId, model, openSheet) }
+  return { ...(known?.length ? listSpec(threadId, model, openSheet, known, fresh) : { title: 'Model', groups: [nowRow(model), waiting('Loading models')] }), later, again: () => modelSheet(threadId, model, openSheet) }
 }
 
 type Reasoning = Awaited<ReturnType<typeof reasoningFor>>

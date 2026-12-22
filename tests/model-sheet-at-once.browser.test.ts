@@ -198,3 +198,21 @@ check('desktop: a menu opened at the bottom of the thread list stays inside the 
     expect(b.y + b.height).toBeLessThanOrEqual(420)
   } finally { await p.context().close() }
 }, 60_000)
+
+// With the thread's machine away the hub answers with no model at all: the menu shrank to "Browse models", and the
+// model the thread is on was gone from it.
+check('no model came back: the menu keeps the one in use and says it could not load, with Retry', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  let away = true
+  try {
+    await p.route(/\/autocomplete/, (r) => (away ? r.fulfill({ json: { choices: [] } }) : r.fallback()))
+    await f.go(p, `#/c/${ids[3]!}`)
+    await p.locator('.model-badge .model-name').last().click()
+    const menu = p.locator('.sheet-layer .sheet').first()
+    await menu.getByRole('alert').getByText('Could not load.').waitFor()
+    expect(await menu.getByRole('menuitemradio', { checked: true }).count()).toBe(1)
+    away = false
+    await menu.getByRole('button', { name: 'Retry' }).click()
+    await menu.getByRole('menuitem', { name: 'Anthropic', exact: true }).waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
