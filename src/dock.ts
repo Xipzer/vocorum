@@ -37,6 +37,9 @@ export class DockError extends Error {
   }
 }
 
+// A change the ordering hub took: (repair, epoch, hash), epoch -1 for a repair's Welcome (the crate's `Taken`).
+export type Taken = { repair: number; epoch: number; hash: string }
+
 export type MailItem = { seq: number; kind: string; repair: number; epoch: number; nonce: string; alert: boolean; body: string; received: number }
 
 const SCHEMA = [
@@ -44,7 +47,8 @@ const SCHEMA = [
   // An undocked row stays for good, without address or fingerprint, so late mail finds a closed dock.
   `CREATE TABLE IF NOT EXISTS docks (
     id TEXT PRIMARY KEY, peer_address TEXT, peer_dock_key TEXT, peer_ca TEXT,
-    role TEXT NOT NULL CHECK (role IN ('sequencer', 'follower')), state TEXT NOT NULL, created INTEGER NOT NULL, undocked INTEGER)`,
+    role TEXT NOT NULL CHECK (role IN ('sequencer', 'follower')), state TEXT NOT NULL, created INTEGER NOT NULL, undocked INTEGER,
+    behind TEXT, fault TEXT)`,
   // route: a random id per dock and device; the peer writes it in `to` and never learns this hub's device ids.
   `CREATE TABLE IF NOT EXISTS dock_devices (
     dock TEXT NOT NULL, device TEXT NOT NULL, route TEXT NOT NULL UNIQUE, PRIMARY KEY (dock, device))`,
@@ -204,6 +208,8 @@ export class DockStore {
   private async take(dock: string, repair: number, epoch: number, hash: string, follows: (last: number | undefined) => boolean) {
     const { role } = await this.openDock(dock)
     if (role !== 'sequencer') throw new DockError(409, 'Not the ordering hub')
+    // A repair is the way out of a fault, and its number is above anything a device has seen: it is taken anyway.
+    if (epoch !== -1) await this.mayOrder(dock)
     if (!/^[A-Za-z0-9_-]{43}$/.test(hash) || !Number.isSafeInteger(repair) || repair < 0) throw new DockError(400, 'Bad commit')
     let taken = ''
     await this.db.batch([{ sql: 'INSERT INTO dock_epochs (dock, repair, epoch, hash, at) VALUES (?, ?, ?, ?, ?)', args: [dock, repair, epoch, hash, this.now()] }], 'write', (read) => {
@@ -218,7 +224,81 @@ export class DockStore {
       return true
     })
     if (taken === '') throw new DockError(409, 'Epoch out of order')
+    if (epoch === -1 && taken === hash) await this.db.execute({ sql: 'UPDATE docks SET behind = NULL, fault = NULL WHERE id = ?', args: [dock] })
     return { accepted: taken === hash, hash: taken }
+  }
+
+  // A hub restored from a backup has forgotten its last orders (section 11): it orders nothing while one of its own
+  // devices is ahead of it, or while its list and another's disagree.
+  private async mayOrder(dock: string) {
+    const row = (await this.db.execute({ sql: 'SELECT behind, fault FROM docks WHERE id = ?', args: [dock] })).rows[0]!
+    if (row['fault']) throw new DockError(409, 'Out of step')
+    if (row['behind']) throw new DockError(409, 'Behind a device: catching up')
+  }
+
+  // The changes this hub has taken or learnt, oldest first: for the comparison between hubs (6.5) and for devices.
+  async epochList(dock: string): Promise<Taken[]> {
+    await this.openDock(dock)
+    const rows = (await this.db.execute({ sql: 'SELECT repair, epoch, hash FROM dock_epochs WHERE dock = ? ORDER BY repair, epoch', args: [dock] })).rows
+    return rows.map((r) => ({ repair: Number(r['repair']), epoch: Number(r['epoch']), hash: String(r['hash']) }))
+  }
+
+  // A device of this hub, fetching mail, says which change it merged last. A hub that does not have it is behind.
+  async reportPosition(dock: string, last: Taken): Promise<{ behind: boolean; fault: boolean }> {
+    await this.openDock(dock)
+    const known = (await this.db.execute({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, last.repair, last.epoch] })).rows[0]
+    if (known && String(known['hash']) !== last.hash) {
+      await this.db.execute({ sql: "UPDATE docks SET fault = 'list differs from a device' WHERE id = ?", args: [dock] })
+      return { behind: false, fault: true }
+    }
+    if (!known) await this.db.execute({ sql: 'UPDATE docks SET behind = ? WHERE id = ?', args: [JSON.stringify(last), dock] })
+    const row = (await this.db.execute({ sql: 'SELECT behind, fault FROM docks WHERE id = ?', args: [dock] })).rows[0]!
+    return { behind: Boolean(row['behind']), fault: Boolean(row['fault']) }
+  }
+
+  // Learns a list of taken changes, from the other hub (6.5) or from one of its own devices. The longer list counts
+  // only if the shorter one is its beginning: a change already known must match, a new one must follow the last.
+  async learn(dock: string, list: Taken[]): Promise<{ added: number }> {
+    await this.openDock(dock)
+    let added = 0
+    let differs = false
+    for (const t of list) {
+      if (!Number.isSafeInteger(t.repair) || t.repair < 0 || !Number.isSafeInteger(t.epoch) || t.epoch < -1 || !/^[A-Za-z0-9_-]{43}$/.test(t.hash)) throw new DockError(400, 'Bad list')
+      await this.db.batch([{ sql: 'INSERT INTO dock_epochs (dock, repair, epoch, hash, at) VALUES (?, ?, ?, ?, ?)', args: [dock, t.repair, t.epoch, t.hash, this.now()] }], 'write', (read) => {
+        const existing = read({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, t.repair, t.epoch] }).rows[0]
+        if (existing) {
+          if (String(existing['hash']) !== t.hash) differs = true
+          return false
+        }
+        const highestRow = read({ sql: 'SELECT MAX(repair) AS r FROM dock_epochs WHERE dock = ?', args: [dock] }).rows[0]?.['r']
+        const empty = highestRow === null || highestRow === undefined
+        const highest = empty ? -1 : Number(highestRow)
+        // An older repair's entry this hub lacks contradicts nothing; it is not kept.
+        if (!empty && t.repair < highest) return false
+        const lastRow = read({ sql: 'SELECT MAX(epoch) AS e FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch >= 0', args: [dock, t.repair] }).rows[0]?.['e']
+        const last = lastRow === null || lastRow === undefined ? undefined : Number(lastRow)
+        // A repair's Welcome starts a higher number; a commit follows the last of its number, or is the first known.
+        const follows = t.epoch === -1 ? empty || t.repair > highest : last === undefined ? empty || t.repair === highest : t.epoch === last + 1
+        if (!follows) {
+          differs = true
+          return false
+        }
+        added++
+        return true
+      })
+      if (differs) break
+    }
+    if (differs) {
+      await this.db.execute({ sql: "UPDATE docks SET fault = 'lists differ' WHERE id = ?", args: [dock] })
+      throw new DockError(409, 'Out of step')
+    }
+    const row = (await this.db.execute({ sql: 'SELECT behind FROM docks WHERE id = ?', args: [dock] })).rows[0]!
+    if (row['behind']) {
+      const b = JSON.parse(String(row['behind'])) as Taken
+      const have = (await this.db.execute({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, b.repair, b.epoch] })).rows[0]
+      if (have && String(have['hash']) === b.hash) await this.db.execute({ sql: 'UPDATE docks SET behind = NULL WHERE id = ?', args: [dock] })
+    }
+    return { added }
   }
 
   // To the peer hub, kept until it answers; tries back off up to 15 minutes and never end while docked.

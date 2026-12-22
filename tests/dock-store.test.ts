@@ -204,4 +204,39 @@ describe('dock mailbox', () => {
     expect((await store.db.execute('SELECT body FROM dock_mail')).rows[0]!['body']).toBeNull()
     expect(Object.keys((await store.backupRows())[0]!).sort()).toEqual(['id', 'peer_address', 'peer_ca', 'role', 'state'])
   })
+
+  it('a hub restored from a backup orders nothing while one of its devices is ahead, and catches up from its list', async () => {
+    const { store } = await fresh()
+    const h = (x: string) => crypto.createHash('sha256').update(x).digest('base64url')
+    await store.takeCommit('d1', 0, 1, h('one'))
+    // The backup was taken here; the hub then took epoch 2 and 3, and was restored.
+    const device = [{ repair: 0, epoch: 1, hash: h('one') }, { repair: 0, epoch: 2, hash: h('two') }, { repair: 0, epoch: 3, hash: h('three') }]
+    expect(await store.reportPosition('d1', device[2]!)).toEqual({ behind: true, fault: false })
+    expect(await status(store.takeCommit('d1', 0, 2, h('other')))).toBe(409)
+    expect(await store.learn('d1', device)).toEqual({ added: 2 })
+    expect(await store.reportPosition('d1', device[2]!)).toEqual({ behind: false, fault: false })
+    expect(await store.takeCommit('d1', 0, 4, h('four'))).toEqual({ accepted: true, hash: h('four') })
+  })
+
+  it('a list that is not the beginning of the other stops ordering until a repair (6.5)', async () => {
+    const { store } = await fresh()
+    const h = (x: string) => crypto.createHash('sha256').update(x).digest('base64url')
+    await store.takeCommit('d1', 0, 1, h('one'))
+    await store.takeCommit('d1', 0, 2, h('two'))
+    expect(await status(store.learn('d1', [{ repair: 0, epoch: 1, hash: h('one') }, { repair: 0, epoch: 2, hash: h('forked') }]))).toBe(409)
+    expect(await status(store.takeCommit('d1', 0, 3, h('three')))).toBe(409)
+    expect(await store.reportPosition('d1', { repair: 0, epoch: 2, hash: h('forked') })).toEqual({ behind: false, fault: true })
+    expect(await store.takeRepair('d1', 1, h('w1'))).toEqual({ accepted: true, hash: h('w1') })
+    expect(await store.takeCommit('d1', 1, 1, h('after'))).toEqual({ accepted: true, hash: h('after') })
+    expect((await store.epochList('d1')).at(-2)).toEqual({ repair: 1, epoch: -1, hash: h('w1') })
+  })
+
+  it('a list that only goes further is learnt; one that skips is refused', async () => {
+    const { store } = await fresh()
+    const h = (x: string) => crypto.createHash('sha256').update(x).digest('base64url')
+    await store.createDock({ id: 'd3', peerAddress: 'p', peerDockKey: 'k', peerCa: 'ca', role: 'follower' })
+    expect(await store.learn('d3', [{ repair: 0, epoch: 1, hash: h('a') }, { repair: 0, epoch: 2, hash: h('b') }])).toEqual({ added: 2 })
+    expect(await store.learn('d3', [{ repair: 0, epoch: 1, hash: h('a') }])).toEqual({ added: 0 })
+    expect(await status(store.learn('d3', [{ repair: 0, epoch: 4, hash: h('d') }]))).toBe(409)
+  })
 })

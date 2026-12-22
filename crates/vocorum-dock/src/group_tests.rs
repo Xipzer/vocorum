@@ -610,3 +610,26 @@ fn only_a_receipt_from_the_other_person_empties_the_outbox() {
     assert!(matches!(a1.receive(&theirs, None), Event::Receipt { from_other_person: true, .. }));
     assert!(a1.me.store().outbox(DOCK).unwrap().is_empty());
 }
+
+#[test]
+fn every_device_keeps_the_same_list_of_taken_changes() {
+    let (alice, _, mut a1, mut a2, mut b1) = three();
+    let me = &a1.me;
+    let out = a1.group.as_mut().unwrap().refresh(me).unwrap();
+    assert_eq!(a1.g().pending_hash(), Some(out.commit_hash.as_str()));
+    a1.merge();
+    for d in [&mut a2, &mut b1] {
+        assert!(matches!(d.receive(&frame(&out.commit).unwrap(), None), Event::Commit { .. }));
+    }
+    let last = Taken { repair: 0, epoch: 2, hash: out.commit_hash.clone() };
+    for d in [&mut a1, &mut a2, &mut b1] {
+        assert_eq!(d.g().history().last(), Some(&last));
+    }
+    let (group, out, conf) = repair(&mut a1, &alice, &[&b1]);
+    let joined = join_repair(&mut b1, &out, &conf).unwrap();
+    let mut group = group;
+    group.repair_taken(&a1.me, &mut a1.trust).unwrap();
+    let taken = Taken { repair: 1, epoch: -1, hash: out.commit_hash.clone() };
+    assert_eq!(group.history().last(), Some(&taken));
+    assert_eq!(joined.history().last(), Some(&taken));
+}
