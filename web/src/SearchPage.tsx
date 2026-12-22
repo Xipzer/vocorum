@@ -17,7 +17,7 @@ import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
 import { CHANNEL_TABS as CHANNEL_ORDER, FileRows, hasOf as findsHas, LinkRows, MediaGrid, ResultPages, SearchPaging, tilesOf, useFinds, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { SearchFilters, filterValue, hasSearchWords, searchPlaces, searchWords } from './SearchFilters.tsx'
-import { Empty, memberGroup, memberName, memberStatus, Panel, revealTab, Snippet, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
+import { Empty, memberGroup, memberName, memberStatus, Panel, revealTab, Snippet, RosterNote, useThreadRoster, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
 import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
 import { byId, DM_GUILD, dmName, isDm, nameOfUser, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
@@ -198,7 +198,11 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   // name: a row per machine would search every machine's messages under one machine's name.
   const presence = usePresences()
   const machineName = useMachineName()
-  const matchedPeople = (state ? byAuthor(withMachines(state, people, presence)) : []).filter((r) => like(`${memberName(r, machineName)} ${r.user.global_name ?? ''} ${r.user.username}`))
+  // A thread's members are who is in it, as its own page lists them; from: still offers everyone,
+  // since who wrote here may have left.
+  const left = Boolean(channel && state?.left_threads?.includes(channel.id))
+  const roster = useThreadRoster(inThread && tab === 'members' ? channel!.id : undefined, left)
+  const matchedPeople = (state ? byAuthor(withMachines(state, inThread ? people.filter(u => roster?.has(u.id)) : people, presence, inThread)) : []).filter((r) => like(`${memberName(r, machineName)} ${r.user.global_name ?? ''} ${r.user.username}`))
   const memberCards = state && tab === 'members' && !desktop
     ? matchedPeople.slice(0, 100).map(r => ({ r, st: memberStatus(state, r, presence) }))
     : []
@@ -805,7 +809,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             )
           })
         ))}
-        {(tab === 'members' || tab === 'channels') && text && !typing && (tab === 'members' ? matchedPeople.length : guildChannels.filter((c) => like(c.name ?? '')).length) === 0 && (
+        {inThread && tab === 'members' && !roster?.size && <RosterNote read={left || Boolean(roster)} />}
+        {(tab === 'members' ? !inThread || roster?.size : tab === 'channels') && text && !typing && (tab === 'members' ? matchedPeople.length : guildChannels.filter((c) => like(c.name ?? '')).length) === 0 && (
           <Empty icon="search" title="No results">{`No ${tab} match these words.`}</Empty>
         )}
         {tab === 'channels' && (

@@ -49,3 +49,12 @@ test('everyone who may read a thread sees who is in it, joined or not; nobody el
   await owner.json(`/client/channels/${parent}/permissions/${joiner.id}`, { method: 'PUT', json: { type: 1, allow: '0', deny: String(P.VIEW_CHANNEL) } })
   expect(await read(reader.device)).toEqual([t.config.ownerUserId])
 })
+
+test('the agent that made a thread is in its list, also when the thread arrived without its members', async () => {
+  const { id } = await thread('roster_maker', 'Tidy the ledger')
+  const bot = t.config.botUserId
+  await t.hub.twin.prisma.channel.update({ where: { id }, data: { ownerId: bot } })
+  await t.hub.twin.prisma.threadMember.deleteMany({ where: { channelId: id, userId: bot } })
+  const ids = ((await owner.json(`/client/channels/${id}/thread-members`)) as { user_ids: string[] }).user_ids
+  expect(ids.sort()).toEqual([bot, t.config.ownerUserId].sort())
+})

@@ -61,6 +61,22 @@ test.skipIf(!ready)("an iPad: a thread's Search is Discord's page, line by line"
   } finally { await p.context().close() }
 }, 60_000)
 
+// A thread's page said one person, Search inside it four, everyone of the server (Chat Touch, 22 Dec).
+test.skipIf(!ready)("a thread's Search lists who is in the thread, as its own page does", async () => {
+  const p = await open(f.demo.thread.id)
+  try {
+    const read = () => p.evaluate(async (id) => ((await (await fetch(`/client/channels/${id}/thread-members`)).json()) as { user_ids: string[] }).user_ids.length, f.demo.thread.id)
+    const inThread = await read()
+    const server = await f.hub.twin.prisma.guildMember.count({ where: { guildId: f.demo.website.guildId } })
+    expect(inThread).toBeGreaterThan(0)
+    expect(server).toBeGreaterThan(inThread)
+    await magnifier(p).tap()
+    const rows = p.locator(`${SEARCH} .member-card .member`)
+    await rows.first().waitFor()
+    expect(await rows.count()).toBe(inThread)
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const size of [{ width: 1376, height: 1032 }, { width: 1032, height: 1376 }, { width: 834, height: 1194 }]) test.skipIf(!ready)(`an iPad ${size.width} wide: a channel's Search is the same page, and the chip's × widens it to the server`, async () => {
   const p = await open(f.demo.website.id, size)
   try {

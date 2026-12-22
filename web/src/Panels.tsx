@@ -2754,9 +2754,14 @@ export function withMachines(state: HubState, people: HubState['users'], presenc
   return expanded.filter((r) => r.machine || !shownAsMachine.has(r.user.id))
 }
 
+/** Where a thread's members would be listed, while they are read or cannot be. */
+export function RosterNote({ read }: { read: boolean }) {
+  return <p className="member-empty">{read ? 'Member list unavailable' : <LoadingMark size={20} label="Loading members" />}</p>
+}
+
 // Keep identities only for the currently open, authorised roster. Never
 // substitute the server list while loading or if an older hub lacks the read.
-function useThreadRoster(id: string | undefined, left: boolean) {
+export function useThreadRoster(id: string | undefined, left: boolean) {
   const viewer = useStore(d => d.viewerVersion)
   const [result, setResult] = useState<{ id: string; viewer: typeof viewer; ids: Set<string> } | null>(null)
   useEffect(() => {
@@ -2819,10 +2824,10 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
         {/* Most threads: one he has not joined shows no roster. The line stands where the rows would, in their card. */}
         {cards ? (
           <div className="member-card">
-            <p className="member-empty">{left || participants ? 'Member list unavailable' : <LoadingMark size={20} label="Loading members" />}</p>
+            <RosterNote read={left || Boolean(participants)} />
           </div>
         ) : (
-          <p className="member-empty">{left || participants ? 'Member list unavailable' : <LoadingMark size={20} label="Loading members" />}</p>
+          <RosterNote read={left || Boolean(participants)} />
         )}
       </div>
     </Panel>

@@ -351,6 +351,10 @@ export class ClientApi {
       const unknown = () => new HttpError(404, 'Unknown thread')
       if (!THREAD_TYPES.has(thread.type) || !thread.guildId || !view.listed.has(id)) throw unknown()
       const rows = await this.prisma.threadMember.findMany({ where: { channelId: id }, select: { userId: true } })
+      // On Discord whoever starts a thread is in it. A thread mirrored from there arrives without its
+      // members, so the agent that made it, and works in it, is named here as well.
+      const maker = thread.ownerId && !rows.some(row => row.userId === thread.ownerId) ? await this.prisma.user.findUnique({ where: { id: thread.ownerId }, select: { bot: true } }) : null
+      if (maker?.bot) rows.push({ userId: thread.ownerId! })
       // As on Discord, everyone who may read the thread sees who is in it, joined or not (19 Dec: only
       // those who joined did, so nine in ten threads showed no list). Reading it is checked above.
       // Project only identities already in this server, never profiles or devices.
