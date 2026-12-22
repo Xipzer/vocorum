@@ -386,8 +386,10 @@ export class AgentQueues {
     const body = await json(req, JSON_LIMIT)
     const features = Array.isArray(body['features']) ? body['features'].filter((f): f is string => typeof f === 'string').slice(0, 20) : bad('features must be a list')
     const key = botTokenKey((req.headers.authorization ?? '').replace(/^Bot\s+/i, ''))
-    // Said on a connection: a bot with none has nothing to hold it to.
-    if (!this.hub.twin.connectedGatewayTokens().has(key)) throw new HttpError(409, 'Connect to the gateway first')
+    // Said on a connection: a bot with none has nothing to hold it to. 503 is "ask again": after a restart of this hub a
+    // bot often says hello before its connection is back. Bots of before 23 December 2026 read any other no as "this hub
+    // knows no nonces" and gave up what the restart had cut off.
+    if (!this.hub.twin.connectedGatewayTokens().has(key)) throw new HttpError(503, 'Connect to the gateway first')
     // Said again on the same connection: what was reported since the first still counts.
     const before = this.hellos.get(machine)
     const previous = before?.key === key ? before : undefined

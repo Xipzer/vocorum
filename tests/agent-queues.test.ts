@@ -88,7 +88,8 @@ test('the choice is offered only after the bot says it takes it on a live connec
   expect((await send(thread.id, { content: 'later please', delivery: 'queue' })).status).toBe(409)
   expect((await send(thread.id, { content: 'odd', delivery: 'side' })).status).toBe(400)
   // A bot with no gateway connection has nothing to hold a hello to.
-  expect((await hello(peer)).status).toBe(409)
+  // Not a final no: a bot is told to ask again, or it gives up what a restart of the hub cut off.
+  expect((await hello(peer)).status).toBe(503)
   // One that does not name the feature is not offered it.
   expect((await hello(token, ['something-else'])).status).toBe(200)
   expect(summary(thread.id)).not.toHaveProperty('sendChoice')

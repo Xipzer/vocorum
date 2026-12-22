@@ -12,7 +12,7 @@ report, shows it, and passes actions back to that bot alone. Source: `src/agent-
 - The app's state names the feature: `features: ["delivery"]`.
 - A bot says it takes it after each gateway READY, with its machine credential:
   `POST /hub/hello {features: ["delivery"]}` (answers the features the hub knows of, and `limits.message`: the longest message text it takes from a bot, `null` for none; see docs/live-runs.md for the `live` feature, docs/delivery.md for `delivery-v1` and docs/mention-links.md for `mention-links-v1`). It holds for that
-  gateway connection only; a bot with no connection gets 409.
+  gateway connection only; a bot with no connection gets 503 and asks again.
 - A session summary (`GET /client/overview`, `SESSION_STATE`) carries `sendChoice: true` while the
   thread's machine has said so and the thread's agent posts through the hub, not through Discord.
 - A bot that can add says `delivery-add` beside it; its threads then carry `sendAdd: true` too.
