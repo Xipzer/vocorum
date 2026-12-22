@@ -3,10 +3,10 @@
 // Each dock step waits for the part it needs (dock-protocol.md section 9). While that part does not exist the
 // step is a todo; once it exists, the step fails until it is written, so nothing passes empty.
 // What only a changed app or hub can make with the cryptography itself is a test in the crate: its step here runs
-// exactly that test, and fails when it is gone.
+// exactly that test, and fails when it is gone. Without the crate's Rust toolchain the file skips, and says so.
 
 import crypto from 'node:crypto'
-import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { execFileSync, spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -38,6 +38,8 @@ function crateStep(name: string, tests: string[]) {
 // in a temporary folder. It reaches its hub only through the hub's routes, as the app does.
 const crateDir = path.join(root, 'crates/vocorum-dock')
 const cargoEnv = () => ({ ...process.env, PATH: `${os.homedir()}/.cargo/bin:${process.env['PATH']}` })
+const canBuild = spawnSync('cargo', ['+1.100.0', '--version'], { env: cargoEnv() }).status === 0
+if (!canBuild) console.warn('\nNo Rust 1.100.0 here: the two-hub Dock test will skip.\n')
 let driver = ''
 function buildDriver() {
   if (driver) return driver
@@ -117,7 +119,7 @@ const until = async (check: () => Promise<boolean>, ms = 15_000) => {
   return false
 }
 
-describe('dock between two hubs', () => {
+describe.skipIf(!canBuild)('dock between two hubs', () => {
   let home: TestHub
   let friend: TestHub
   let homeDevice: TestDevice
