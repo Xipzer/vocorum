@@ -100,7 +100,7 @@ import { useFailed, orNotDone } from './hub-away.ts'
 import { because, failureText } from './failure.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
-import { isCalledOff } from './writes.ts'
+import { hubAway, isCalledOff } from './writes.ts'
 import { pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
@@ -2666,8 +2666,9 @@ export function Chat({
     opened.current = channel.id
     // The first page has its own retry line. A second error over the footer
     // would still cover Jump to present after a successful retry on a tablet.
+    // With no hub in reach the note at the top says so, and a chat this device kept is asked for again by itself.
     void store.loadMessages(channel.id, { inPlace }).catch((e: unknown) => {
-      if (!inPlace && !store.data.messages[channel.id]?.initialFailed) fail(e)
+      if (!inPlace && !hubAway(e) && !store.data.messages[channel.id]?.initialFailed) fail(e)
     })
   }, [channel.id, last])
   // A gap opened under the reader (back from sleep): like Discord, they stay where they were,

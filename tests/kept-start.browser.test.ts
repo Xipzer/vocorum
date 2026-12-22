@@ -53,7 +53,8 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`with 
   if (size === 'desktop') await p.locator('.footer textarea').press('Enter')
   else await p.getByRole('button', { name: 'Send', exact: true }).click()
   await p.getByText(words).first().waitFor()
-  // In full, on a phone too.
+  // Said once, at the top, and in full: no second notice over the box, on what he just wrote.
+  expect(await p.locator('.snackbar').count()).toBe(0)
   expect(await note(p).evaluate((n) => [...n.querySelectorAll('span')].some((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline'))).toBe(false)
   // Nothing drawn from the device pretends to be live.
   expect(await p.locator('.presence.online, .st.busy, .typing').count()).toBe(0)
