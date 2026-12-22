@@ -54,11 +54,18 @@
 .ov-section.failed .ov-section-icon {
   color: var(--danger-text);
 }
-/* Rows sit on the page's own ground, a hairline between them (no box per section). */
+/* Rows sit on the page's own ground, a hairline between them (no box per section). The line is the row's own
+   shadow, so a row has round corners only under a pointer, where the line is gone: they bent its ends. */
+.ov-section > .ov-item {
+  border-radius: 0;
+}
 .ov-section > .ov-item + .ov-item {
   box-shadow: 0 -1px 0 var(--line);
 }
 @media (hover: hover) {
+  .ov-section > .ov-item:hover {
+    border-radius: var(--r-control);
+  }
   .ov-section > .ov-item:hover,
   .ov-section > .ov-item:hover + .ov-item {
     box-shadow: none;

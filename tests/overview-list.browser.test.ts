@@ -137,6 +137,11 @@ async function sized(width: number, height: number, phone = false) {
   p.setDefaultTimeout(10_000)
   return p
 }
+// The rows whose line above is drawn round a corner, so its ends turn down.
+const bent = (p: Page) => p.locator('.overview .ov-section > .ov-item + .ov-item').evaluateAll((all) => {
+  if (!all.length) return ['no rows']
+  return all.flatMap((el) => { const c = getComputedStyle(el); return c.boxShadow !== 'none' && c.borderTopLeftRadius !== '0px' ? [`${el.textContent?.slice(0, 30)} ${c.borderTopLeftRadius}`] : [] })
+})
 test.skipIf(!behaviour)('the Dashboard lists sessions on the page ground at every width, no box per section, and keeps growing with the window', async () => {
   // No separate wide layout and no box round each section; the page scales instead.
   let previous = 0
@@ -149,6 +154,7 @@ test.skipIf(!behaviour)('the Dashboard lists sessions on the page ground at ever
       const sections = p.locator('.overview .db .ov > .ov-section')
       expect(await sections.count()).toBe(4)
       for (const looks of await sections.evaluateAll((all) => all.map((el) => { const c = getComputedStyle(el); return [c.backgroundColor, c.boxShadow].join(' | ') }))) expect(looks).toBe('rgba(0, 0, 0, 0) | none')
+      expect(await bent(p), `${width}`).toEqual([])
       const rows = (await p.locator('.overview .db .ov').boundingBox())!.width
       expect(rows, `${width}`).toBeGreaterThan(previous)
       previous = rows
@@ -163,6 +169,7 @@ test.skipIf(!behaviour)('the Dashboard lists sessions on the page ground at ever
     const item = phone.locator('.overview .ov-section').first()
     await item.waitFor()
     expect(await item.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none')
+    expect(await bent(phone)).toEqual([])
   } finally {
     await phone.context().close()
   }
