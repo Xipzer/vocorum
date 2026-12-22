@@ -56,7 +56,7 @@ class Press {
   sending = false
   by: Promise<unknown> | undefined
   private timer = 0
-  constructor(readonly thing: string, readonly sets: string | undefined) {}
+  constructor(readonly thing: string, readonly sets: string | undefined, readonly owner: ReturnType<typeof writer>) {}
   waits(on: boolean) {
     window.clearTimeout(this.timer)
     if (on && !waiting.has(this)) this.timer = window.setTimeout(() => { waiting.add(this); changed() }, SHOWN_MS)
@@ -82,10 +82,12 @@ export function callOff(thing?: string) {
 const lines = new Map<string, Array<Press & { done?: Promise<void> }>>()
 function write<T>(again: Again, path: string, init: Init, { thing, sets, wait = WAIT_MS, gone, late }: Asked): Promise<T> {
   const owner = writer(), until = Date.now() + wait
-  const press: Press & { done?: Promise<void> } = new Press(thing, sets)
+  const press: Press & { done?: Promise<void> } = new Press(thing, sets, owner)
   const line = lines.get(thing) ?? []
-  const before = line.at(-1)?.done
-  const replaced = sets === undefined ? [] : line.filter((p) => p.sets === sets && !p.sending)
+  // Another account's, still on its way, is nothing this one waits for or takes the place of.
+  const own = line.filter((p) => p.owner === owner)
+  const before = own.at(-1)?.done
+  const replaced = sets === undefined ? [] : own.filter((p) => p.sets === sets && !p.sending)
   // unsure: tried while the page was connected, and not answered. The hub may have it, so nothing here says it was not
   // sent: it goes again, and the hub, which knows an attempt and compares what he saw, says what became of it.
   let lost = false, waited = false, unsure = false
