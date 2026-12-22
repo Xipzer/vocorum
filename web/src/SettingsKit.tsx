@@ -246,44 +246,50 @@ const alsoRefused = (was: Said | null, text: string): Said =>
   !was || was.ok ? { ok: false, text } : was.text.split('\n').includes(text) ? was : { ok: false, text: `${was.text}\n${text}` }
 const parkedWatchers = new Set<() => void>()
 export function useFeedback({ latestOnly = false, target }: { latestOnly?: boolean; target?: string } = {}) {
-  const [text, setText] = useState<Said | null>(null)
-  // For a single choice an older response must not label its replacement.
-  const latest = useRef(0)
-  // A page open on the target, now or later, shows the refusal once.
-  const key = target ? JSON.stringify([store.settingsViewer(), target]) : ''
-  useEffect(() => {
-    if (!key) return
-    const take = () => {
-      const parked = parkedRefusals.get(key)
-      if (!parked) return
-      parkedRefusals.delete(key)
-      setText(was => parked.reduce((said, why) => alsoRefused(said, `An earlier change was not saved. ${why}`), was))
-    }
-    take()
-    parkedWatchers.add(take)
-    return () => void parkedWatchers.delete(take)
-  }, [key])
-  // What this page shows now: nothing once it closed, else its account and target. An answer
-  // belongs to the account and target it was asked for; when the page has moved on (closed,
-  // another account, another server or role in the same page) it is not this page's to show.
+  // Each message carries the account and target it is about: the page may be on another by the time
+  // it comes (or while it is still shown), and it is never that one's.
+  const key = JSON.stringify([store.settingsViewer(), target ?? null])
+  const [shown, setShown] = useState<(Said & { of: string }) | null>(null)
+  const text = shown?.of === key ? shown : null
+  // What this page shows now: nothing once it closed, else its account and target.
   const showing = useRef<string | null>(key)
   useEffect(() => {
     showing.current = key
     return () => { showing.current = null }
   }, [key])
+  const say = (of: string, next: (was: Said | null) => Said | null) => setShown(was => {
+    if (of !== showing.current) return was
+    const said = next(was?.of === of ? was : null)
+    return said && { ...said, of }
+  })
+  // For a single choice an older response must not label its replacement.
+  const latest = useRef(0)
+  // A page open on the target, now or later, shows the refusal once.
+  useEffect(() => {
+    if (!target) return
+    const take = () => {
+      const parked = parkedRefusals.get(key)
+      if (!parked) return
+      parkedRefusals.delete(key)
+      say(key, was => parked.reduce((said, why) => alsoRefused(said, `An earlier change was not saved. ${why}`), was))
+    }
+    take()
+    parkedWatchers.add(take)
+    return () => void parkedWatchers.delete(take)
+  }, [key])
   const run = async (fn: () => Promise<unknown>, done?: string) => {
     const request = ++latest.current
     const viewer = store.settingsViewer()
-    const asked = target ? JSON.stringify([viewer, target]) : ''
+    const asked = JSON.stringify([viewer, target ?? null])
     const turn = (newest.get(asked) ?? 0) + 1
     if (target) newest.set(asked, turn)
     if (latestOnly) parkedRefusals.delete(asked)
     const replaced = () => latestOnly && !!target && newest.get(asked) !== turn
-    setText(null)
+    say(asked, () => null)
     try {
       await fn()
       // What was saved does not hide what another change was refused.
-      if (done && (!latestOnly || request === latest.current)) setText(was => !latestOnly && was && !was.ok ? was : { ok: true, text: done })
+      if (done && (!latestOnly || request === latest.current)) say(asked, was => !latestOnly && was && !was.ok ? was : { ok: true, text: done })
       return true
     } catch (e) {
       if (target && (showing.current !== asked || viewer !== store.settingsViewer())) {
@@ -291,16 +297,16 @@ export function useFeedback({ latestOnly = false, target }: { latestOnly?: boole
           parkedRefusals.set(asked, [...(parkedRefusals.get(asked) ?? []), message(e)])
           for (const take of [...parkedWatchers]) take()
         }
-      } else if (!latestOnly) setText(was => alsoRefused(was, message(e)))
-      else if (request === latest.current && !replaced()) setText({ ok: false, text: message(e) })
+      } else if (!latestOnly) say(asked, was => alsoRefused(was, message(e)))
+      else if (request === latest.current && !replaced()) say(asked, () => ({ ok: false, text: message(e) }))
       return false
     }
   }
-  const set: typeof setText = value => {
-    latest.current++
-    setText(value)
+  const set = (value: Said | null) => {
+    if (latestOnly) latest.current++
+    say(key, () => value)
   }
-  return { text, run, set: latestOnly ? set : setText }
+  return { text, run, set }
 }
 
 // With `onClear` the group may be left empty: picking the picked option again clears it.

@@ -14,13 +14,16 @@ afterAll(async () => { await f?.stop() })
 // A late local check after an accepted change, and a server error, are not
 // refusals. All writes are intercepted; the first one is held.
 // `everyone`: the server's Permissions page (@everyone), which stays open when another server opens.
-type Control = 'permission' | 'everyone' | 'separately' | 'colour' | 'category' | 'override'
+// `level`, `mute`: the server's own Notification settings, open the same way.
+type Control = 'permission' | 'everyone' | 'level' | 'mute' | 'separately' | 'colour' | 'category' | 'override'
 // `again`: closed and reopened, then a second choice, while the first is still out.
 type Event = 'reopen' | 'server' | 'viewer' | 'again'
 type Reply = 'refused' | 'accepted' | 'failed'
 const cases: Array<[Control, Event, Reply]> = []
-for (const control of ['permission', 'everyone', 'separately', 'colour', 'category', 'override'] as const) {
-  for (const event of ['reopen', 'server', 'viewer'] as const) cases.push([control, event, 'refused'])
+for (const control of ['permission', 'everyone', 'level', 'mute', 'separately', 'colour', 'category', 'override'] as const) {
+  // The store itself drops a notification choice's answer once another account took over.
+  const events: Event[] = control === 'level' || control === 'mute' ? ['reopen', 'server'] : ['reopen', 'server', 'viewer']
+  for (const event of events) cases.push([control, event, 'refused'])
   cases.push([control, 'viewer', 'accepted'], [control, 'reopen', 'failed'])
 }
 cases.push(['override', 'again', 'accepted'])
@@ -38,7 +41,8 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
   let firstId = '', viewer: 'first' | 'second' = 'first'
   const writes: Array<{ path: string; body: Record<string, unknown> }> = []
   const held = Promise.withResolvers<void>(), heldNext = Promise.withResolvers<void>()
-  const roleSide = control === 'permission' || control === 'everyone' || control === 'separately' || control === 'colour'
+  const notify = control === 'level' || control === 'mute'
+  const roleSide = notify || control === 'permission' || control === 'everyone' || control === 'separately' || control === 'colour'
   const everyone = { id: guild, name: '@everyone', color: 0, hoist: false, mentionable: false, managed: false, permissions: '0', position: 0 }
   await p.route('**/*', async r => {
     const req = r.request(), url = new URL(req.url()), path = url.pathname
@@ -68,6 +72,7 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     if (reply === 'refused') return r.fulfill({ status: 403, json: { error: 'Edit refused' } })
     if (reply === 'failed') return r.fulfill({ status: 503, json: { error: 'Hub busy' } })
     // Accepted: the hub replies, then echoes the change to every open client.
+    if (notify) return r.fulfill({ json: {} })
     const echo = (type: string, data: unknown) => setTimeout(() => f.hub.events.send(type, data), 30)
     if (path.startsWith(`/client/guilds/${guild}/roles/`)) {
       const edited = path.endsWith(`/${guild}`) ? everyone : role
@@ -107,7 +112,9 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     await p.locator('.side-title').click()
     await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
     await server.waitFor()
-    if (control === 'everyone') {
+    if (notify) {
+      await server.getByRole('button', { name: 'Notification settings', exact: true }).click()
+    } else if (control === 'everyone') {
       await server.getByRole('button', { name: 'Permissions', exact: true }).click()
     } else if (roleSide) {
       await server.getByRole('button', { name: 'Roles', exact: true }).click()
@@ -130,6 +137,8 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     await f.go(p, `#/c/${f.demo.website.id}`)
     await open()
     if (control === 'permission' || control === 'everyone') await layer.getByRole('switch', { name: 'Create invite' }).click()
+    if (control === 'level') await layer.getByRole('radio', { name: /^Nothing/ }).check({ force: true })
+    if (control === 'mute') await layer.getByLabel('Mute server', { exact: true }).selectOption({ label: '1 hour' })
     if (control === 'separately') await layer.getByRole('switch', { name: 'Show members separately' }).click()
     if (control === 'colour') await layer.getByRole('button', { name: '#1abc9c', exact: true }).click()
     if (control === 'category') await layer.getByLabel('Category', { exact: true }).selectOption(shelf.id)
@@ -179,7 +188,7 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     // Shown once: a later visit starts clean.
     await open()
     expect((await alerts()).filter(text => text.includes('not saved'))).toEqual([])
-    const target = control === 'everyone' ? `/client/guilds/${guild}/roles/${guild}` : roleSide ? `/client/guilds/${guild}/roles/${role.id}` : control === 'category' ? `/client/channels/${channel.id}/settings` : `/client/channels/${channel.id}/permissions/${guild}`
+    const target = notify ? `/client/notifications/${guild}` : control === 'everyone' ? `/client/guilds/${guild}/roles/${guild}` : roleSide ? `/client/guilds/${guild}/roles/${role.id}` : control === 'category' ? `/client/channels/${channel.id}/settings` : `/client/channels/${channel.id}/permissions/${guild}`
     expect(writes.map(w => w.path)).toEqual([target])
   } finally {
     held.resolve()
@@ -255,6 +264,38 @@ for (const kind of ['two permissions', 'one level'] as const) test.skipIf(!behav
     expect(await alerts()).toEqual([])
   } finally {
     for (const a of answers) a.resolve()
+    await p.unrouteAll({ behavior: 'wait' })
+    await p.context().close()
+  }
+}, 30_000)
+
+test.skipIf(!behaviour)('settings refusal: one already shown stays with its server when another opens in the same page', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  p.setDefaultTimeout(3000)
+  const guild = f.demo.website.guildId, other = snowflake()
+  const server = p.getByRole('dialog', { name: 'Server settings' })
+  await p.route('**/client/state', async r => {
+    const res = await r.fetch({ headers: { ...(await r.request().allHeaders()), 'x-vocorum-state': '' } })
+    const s = await res.json()
+    delete s.checkpoint
+    s.guilds = [{ id: guild, name: 'Orchard', icon: null }, { id: other, name: 'Garden', icon: null }].map(g => ({ ...g, owner_id: s.me.id, permissions: '8' }))
+    return r.fulfill({ response: res, json: s })
+  })
+  await p.route('**/client/notifications/**', r => r.fulfill({ status: 403, json: { error: 'Edit refused' } }))
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.side-title').click()
+    await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).click()
+    await server.getByRole('button', { name: 'Notification settings', exact: true }).click()
+    await server.getByRole('radio', { name: /^Nothing/ }).check({ force: true }).catch(() => {})
+    await server.getByRole('alert').filter({ hasText: 'Edit refused' }).waitFor()
+    await p.evaluate(value => localStorage.setItem(Object.keys(localStorage).find(k => k.startsWith('guild:'))!, value), other)
+    f.hub.events.send('GUILD_UPDATE', { id: other, name: 'Garden', icon: null })
+    await f.hub.events.flush()
+    await server.getByText('Channels and threads in Garden without their own setting use this.').waitFor()
+    await settle(p)
+    expect(await server.getByRole('alert').allTextContents()).toEqual([])
+  } finally {
     await p.unrouteAll({ behavior: 'wait' })
     await p.context().close()
   }

@@ -934,7 +934,7 @@ function DevicesPage() {
 // A guild's own level: what channels and threads without a setting use.
 function ServerDefault({ state, guildId, guildName }: { state: HubState; guildId: string; guildName: string }) {
   const n = state.notifications
-  const feedback = useFeedback({ latestOnly: true })
+  const feedback = useFeedback({ latestOnly: true, target: `level:${guildId}` })
   const level = n?.settings[guildId]?.level ?? n?.default_level ?? 'mentions'
   return (
     <Group title="Server default" note={`Channels and threads in ${guildName} without their own setting use this.`}>
@@ -1727,7 +1727,7 @@ function ServerNotificationsPage({ state }: { state: HubState }) {
 }
 
 function MuteControl({ scopeId, muted, label }: { scopeId: string; muted: string | null; label: string }) {
-  const feedback = useFeedback({ latestOnly: true })
+  const feedback = useFeedback({ latestOnly: true, target: `mute:${scopeId}` })
   const set = (until: number | null) => void feedback.run(() => store.setNotification(scopeId, { muted_until: until }))
   return (
     <>
