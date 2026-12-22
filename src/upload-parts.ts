@@ -23,8 +23,22 @@ export class UploadParts {
   private readonly writing = new Map<string, http.IncomingMessage>()
   private readonly turn = new Map<string, Promise<unknown>>()
   private swept = 0
+  private timer: NodeJS.Timeout | null = null
 
   constructor(private readonly dir: string, private readonly attachments: AttachmentStore) {}
+
+  // What was left behind goes also where nobody sends anything more.
+  start() {
+    const look = () => void this.sweep().catch((error) => console.warn('[uploads] unfinished ones were not looked through:', error))
+    look()
+    this.timer = setInterval(look, SWEEP_MS + 1000)
+    this.timer.unref()
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+  }
 
   private file(id: string) {
     return path.join(this.dir, id)

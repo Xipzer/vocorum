@@ -603,6 +603,7 @@ export class Hub {
     await timed('jobs', () => this.jobs.start())
     await timed('copy alarm', () => this.copyAlarm.start())
     await timed('terminal', () => this.terminal.start())
+    this.attachments.parts.start()
     // One that fails to start is left out; the hub runs without it.
     for (const extension of [...this.extensions]) {
       try {
@@ -651,6 +652,7 @@ export class Hub {
     this.terminal.stop()
     this.machineLive.stop()
     await this.files.stop()
+    this.attachments.parts.stop()
     await this.attachments.videos.stop()
     this.siteRelay.close()
     await this.privateListener?.stop()

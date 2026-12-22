@@ -115,3 +115,15 @@ test('one without a part for a day is gone, and none is in a backup', async () =
   expect(fs.readdirSync(parts()).filter((name) => name.startsWith(old.id))).toEqual([])
   expect((await of(begin('draft:photo-7'))).have).toBe(1000)
 })
+
+test('what was left behind goes at a start of the hub, with nothing more sent', async () => {
+  const { id } = await of(begin('draft:photo-8'))
+  await put(id, 0, file.subarray(0, 1000))
+  const past = new Date(Date.now() - 25 * 3600_000)
+  for (const name of [id, `${id}.json`]) fs.utimesSync(path.join(parts(), name), past, past)
+  const next = new UploadParts(parts(), t.hub.attachments)
+  next.start()
+  try {
+    await waitFor(() => !fs.existsSync(path.join(parts(), id)) && !fs.existsSync(path.join(parts(), `${id}.json`)))
+  } finally { next.stop() }
+})
