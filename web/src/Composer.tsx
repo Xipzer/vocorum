@@ -1241,13 +1241,22 @@ export function Composer({
       },
     })
   }), [channelId])
+  // Words put in the box from elsewhere: it is written in from their end as soon as it holds them.
+  const toEnd = useRef(false)
+  useLayoutEffect(() => {
+    const el = textarea.current
+    if (!toEnd.current || !el) return
+    toEnd.current = false
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+  })
   useEffect(() => {
     const receive = (event: Event) => {
       const e = event as CustomEvent<BoardCorrection>, el = textarea.current
       if (e.defaultPrevented || e.detail?.thread !== channelId || !el || el.disabled || command || recording || editing || sending.current) return
       const next = correctedDraft(underInvite.current ?? el.value, e.detail)
       e.preventDefault(); setText(next); setCaret({ start: next.length, end: next.length })
-      requestAnimationFrame(() => { if (textarea.current === el && el.value === next) { el.focus(); el.setSelectionRange(next.length, next.length) } })
+      toEnd.current = true
     }
     window.addEventListener(BOARD_CORRECT, receive)
     return () => window.removeEventListener(BOARD_CORRECT, receive)
@@ -1261,7 +1270,7 @@ export function Composer({
       if (!returned) return
       recoverText(returned, 'after')
       if (underInvite.current !== null || composition.current) return
-      requestAnimationFrame(() => { const el = textarea.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) } })
+      toEnd.current = true
     }
     window.addEventListener(SEND_AGAIN, again)
     return () => window.removeEventListener(SEND_AGAIN, again)
@@ -1465,14 +1474,6 @@ export function Composer({
     }
     editText(next)
     setCaret({ start: a, end: b })
-    requestAnimationFrame(() => {
-      const el = textarea.current
-      // Only if nothing changed since: never move a caret the user has moved on from.
-      if (!el || el.value !== next || el.selectionStart !== el.selectionEnd || el.selectionStart === a) return
-      el.focus()
-      el.setSelectionRange(a, b, direction)
-      setCaret({ start: a, end: b })
-    })
   }
   const chooseSuggestion = (s: Suggestion) => {
     if (!token) return
