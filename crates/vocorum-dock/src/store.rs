@@ -184,6 +184,23 @@ impl DockProvider {
         Ok(())
     }
 
+    /// Every group key in the store (docks, and a repair waiting as `<dock>#repair`).
+    pub(crate) fn group_keys(&self) -> Result<Vec<String>, StoreError> {
+        let mut stmt = self.db.prepare("SELECT dock FROM dock_groups")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// An undocked dock leaves nothing behind: its messages and its outbox go.
+    pub(crate) fn forget_dock(&self, dock: &str) -> Result<(), StoreError> {
+        for key in [dock.to_string(), format!("{dock}#repair")] {
+            self.db.execute("DELETE FROM dock_groups WHERE dock = ?1", [&key])?;
+        }
+        self.db.execute("DELETE FROM dock_messages WHERE dock = ?1", [dock])?;
+        self.db.execute("DELETE FROM dock_outbox WHERE dock = ?1", [dock])?;
+        Ok(())
+    }
+
     pub(crate) fn has_message(&self, dock: &str, id: &str) -> Result<bool, StoreError> {
         Ok(self.db.query_row("SELECT 1 FROM dock_messages WHERE dock = ?1 AND id = ?2", [dock, id], |_| Ok(())).optional()?.is_some())
     }

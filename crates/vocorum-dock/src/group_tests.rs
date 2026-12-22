@@ -944,3 +944,18 @@ fn after_the_safety_code_a_device_that_names_my_hub_or_belongs_to_another_is_not
     assert_eq!(a1.trust.pin_verified(&a1.me, &says(c1.me.signature_key(), &dave)).unwrap_err().to_string(), "not allowed: a device of another person");
     assert_eq!(a1.trust.pin_verified(&a1.me, &says(new.signature_key(), &dave)).unwrap(), new.id());
 }
+
+#[test]
+fn undocking_drops_the_friends_pins_that_no_other_dock_needs_and_keeps_the_tombstones() {
+    let (alice, bob, mut a1, b1) = docked();
+    let (c1, _with_carol) = alice_and_carol(&mut a1, &alice, &bob);
+    a1.trust.tombstones.insert("gone".into());
+    undock(&a1.me, &mut a1.trust, DOCK).unwrap();
+    assert!(DockGroup::load(&a1.me, DOCK).unwrap().is_none());
+    assert!(!a1.trust.pins.contains_key(b1.me.id()));
+    assert!(!a1.trust.hub_keys.contains_key("bob"));
+    assert!(a1.trust.pins.contains_key(c1.me.id()) && a1.trust.pins.contains_key(a1.me.id()));
+    assert!(a1.trust.tombstones.contains("gone"));
+    // Docking again with bob, now behind a new hub: his device is pinned under its new person.
+    a1.trust.pin("bob-new-hub", b1.me.signature_key()).unwrap();
+}

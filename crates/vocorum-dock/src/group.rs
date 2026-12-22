@@ -1183,6 +1183,38 @@ fn classify<E>(error: ProcessMessageError<E>, theirs: u64, ours: u64) -> Event {
     }
 }
 
+/// Undocking on this device: the group (and a repair of it), its messages and outbox go. The pins of devices of other
+/// people that are in no other dock go too, with their person's hub key once no pin is left, so docking again with a
+/// friend's new hub is not refused as "a device of another person" (Reviewer, 22 Dec). Tombstones stay, and so do my
+/// own person's pins.
+pub fn undock(me: &Identity, trust: &mut Trust, dock: &str) -> Result<(), DockError> {
+    me.provider.atomic(|| {
+        for (key, candidate) in [(dock.to_string(), false), (format!("{dock}#repair"), true)] {
+            if let Some(group) = DockGroup::load_key(me, dock, &key, candidate)? {
+                let mut group = group.group;
+                group.delete(me.provider.storage()).map_err(mls)?;
+            }
+        }
+        me.provider.forget_dock(dock)?;
+        let mut in_use = BTreeSet::new();
+        for key in me.provider.group_keys()? {
+            let (other, candidate) = match key.strip_suffix("#repair") {
+                Some(d) => (d.to_string(), true),
+                None => (key.clone(), false),
+            };
+            if let Some(g) = DockGroup::load_key(me, &other, &key, candidate)? {
+                in_use.extend(g.members());
+            }
+        }
+        let mine = trust.pins.get(me.id()).map(|p| p.person.clone()).ok_or(DockError::Refused("this device is not pinned"))?;
+        trust.pins.retain(|id, pin| pin.person == mine || in_use.contains(id));
+        let people: BTreeSet<String> = trust.pins.values().map(|p| p.person.clone()).collect();
+        trust.hub_keys.retain(|person, _| people.contains(person));
+        trust.stopped.remove(dock);
+        trust.save(me)
+    })
+}
+
 pub fn b64(bytes: &[u8]) -> String {
     B64.encode(bytes)
 }
