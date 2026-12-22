@@ -53,6 +53,8 @@ fn enclave() {
     return;
   }
   println!("cargo:rerun-if-changed=mac/Enclave.swift");
+  // Swift's own libraries are part of macOS. A build for an older one than the app's asks for them by @rpath.
+  println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
   let out = std::env::var("OUT_DIR").unwrap();
   let arch = if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("aarch64") { "arm64" } else { "x86_64" };
   // The app's own oldest macOS (tauri.conf.json, minimumSystemVersion).
