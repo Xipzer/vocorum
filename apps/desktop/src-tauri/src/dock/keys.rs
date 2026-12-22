@@ -67,11 +67,14 @@ pub async fn unlock(shelves: &std::sync::Arc<Shelves>, keys: &impl Keys) -> Resu
 }
 
 /// Kept by his hub, given for a press of its own each time.
+// An Apple device keeps its own key; its tests use this one too.
+#[cfg_attr(target_vendor = "apple", allow(dead_code))]
 pub struct AtHub<'a, L: Line> {
   pub line: &'a L,
   pub show: &'a (dyn Fn(Digits) + Send + Sync),
 }
 
+#[cfg_attr(target_vendor = "apple", allow(dead_code))]
 impl<L: Line> AtHub<'_, L> {
   async fn ask(&self, what: &str, path: &str, reason: &str) -> Result<Given, String> {
     let fields = match press(self.line, json!({ "for": what }), reason, self.show).await {
