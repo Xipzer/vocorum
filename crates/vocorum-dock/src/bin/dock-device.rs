@@ -8,7 +8,7 @@ use std::io::{BufRead, Write};
 use base64::engine::general_purpose::STANDARD_NO_PAD as B64;
 use base64::Engine;
 use serde_json::{json, Value};
-use vocorum_dock::group::{frame, unframe, Confirmation, DockGroup, Event, Identity, JoinAs, Outgoing, Trust};
+use vocorum_dock::group::{frame, is_own, undock, unframe, Confirmation, DockGroup, Entry, Event, Identity, JoinAs, Outgoing, Trust};
 use vocorum_dock::sas::{Accept, Accepter, Confirmed, DeviceInfo, Established, Key, MacMsg, Start, Starter, StarterWaiting, Verified};
 use vocorum_dock::store::DockProvider;
 
@@ -71,6 +71,7 @@ fn event(e: Event) -> Value {
         Event::Message { from, n, id, text, missing_before } => json!({"kind": "message", "from": from, "n": n, "id": id, "text": text, "missingBefore": missing_before}),
         Event::Commit { by, added, removed } => json!({"kind": "commit", "by": by, "added": added, "removed": removed}),
         Event::Receipt { from, n, ids, from_other_person, missing_before } => json!({"kind": "receipt", "from": from, "n": n, "ids": ids, "fromOtherPerson": from_other_person, "missingBefore": missing_before}),
+        Event::Entry { from, dock, kept } => json!({"kind": "entry", "from": from, "dock": dock, "kept": kept}),
         Event::Duplicate => json!({"kind": "duplicate"}),
         Event::Ahead => json!({"kind": "ahead"}),
         Event::TooOld => json!({"kind": "too old"}),
@@ -117,7 +118,7 @@ impl Device {
             "sasOnStart" => {
                 let start: Start = parse(v, "start")?;
                 let dock = start.dock.clone();
-                let (run, accept) = Accepter::on_start(start, self.info(v)?).map_err(err)?;
+                let (run, accept) = Accepter::on_start(start, self.info(v)?, v["own"].as_bool().unwrap_or(false)).map_err(err)?;
                 self.runs.insert(dock, Run::Accepter(run));
                 Ok(json!({"accept": accept}))
             }
@@ -163,7 +164,8 @@ impl Device {
                 let dock = s(v, "dock")?.to_string();
                 let Some(Run::Confirmed(run)) = self.runs.remove(&dock) else { return Err("no run waiting for a proof".into()) };
                 let verified = run.on_mac(parse::<MacMsg>(v, "mac")?).map_err(err)?;
-                self.trust.pin_verified(self.me.as_ref().ok_or("open first")?, &verified).map_err(err)?;
+                let me = self.me.as_ref().ok_or("open first")?;
+                if is_own(&dock) { self.trust.pin_own_verified(me, &verified) } else { self.trust.pin_verified(me, &verified) }.map_err(err)?;
                 self.trust.save(self.me()?).map_err(err)?;
                 let peer = verified.peer.clone();
                 self.verified.insert(dock, verified);
@@ -190,6 +192,68 @@ impl Device {
                 self.groups.insert(dock, group);
                 Ok(json!({"members": members}))
             }
+            // My own devices (3.3): the first device makes the self group; an approved one is added by its code.
+            "createOwn" => {
+                let dock = s(v, "dock")?.to_string();
+                let me = self.me.as_ref().ok_or("open first")?;
+                self.groups.insert(dock.clone(), DockGroup::create(me, &dock, 0).map_err(err)?);
+                Ok(json!({}))
+            }
+            "addOwnDevice" => {
+                let dock = s(v, "dock")?.to_string();
+                let kp = bytes(v, "keyPackage")?;
+                let verified = self.verified.get(&dock).ok_or("the safety code is not done")?.clone();
+                let Device { me, groups, trust, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                outgoing(&group(groups, me, v)?.add_own_device(me, trust, &verified, &kp).map_err(err)?)
+            }
+            "joinOwn" => {
+                let dock = s(v, "dock")?.to_string();
+                let welcome = bytes(v, "welcome")?;
+                let verified = self.verified.get(&dock).ok_or("the safety code is not done")?.clone();
+                let me = self.me.as_ref().ok_or("open first")?;
+                let group = DockGroup::join(me, &mut self.trust, &dock, unframe(&welcome).map_err(err)?, JoinAs::OwnFirst { verified: &verified }).map_err(err)?;
+                let members = group.members();
+                self.groups.insert(dock, group);
+                Ok(json!({"members": members}))
+            }
+            "joinAdded" => {
+                let dock = s(v, "dock")?.to_string();
+                let welcome = bytes(v, "welcome")?;
+                let me = self.me.as_ref().ok_or("open first")?;
+                let group = DockGroup::join(me, &mut self.trust, &dock, unframe(&welcome).map_err(err)?, JoinAs::Added).map_err(err)?;
+                let members = group.members();
+                self.groups.insert(dock, group);
+                Ok(json!({"members": members}))
+            }
+            // An entry for `of`, sealed in the self group `dock`.
+            "sendEntry" => {
+                let of = s(v, "of")?.to_string();
+                let Device { me, groups, trust, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                let entry: Entry = group(groups, me, &json!({"dock": of}))?.entry(trust, s(v, "label").unwrap_or(""));
+                Ok(json!({"body": B64.encode(group(groups, me, v)?.send_entry(me, &entry).map_err(err)?)}))
+            }
+            "addOwnDevices" => {
+                let kps = v["keyPackages"].as_array().ok_or("keyPackages is required")?.iter().map(|k| k.as_str().and_then(|k| B64.decode(k).ok()).ok_or("bad key package")).collect::<Result<Vec<_>, _>>()?;
+                let Device { me, groups, trust, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                outgoing(&group(groups, me, v)?.add_own_devices(me, trust, &kps).map_err(err)?)
+            }
+            "removeOwnDevices" => {
+                let ids: Vec<String> = parse(v, "devices")?;
+                let Device { me, groups, trust, .. } = self;
+                let me = me.as_ref().ok_or("open first")?;
+                outgoing(&group(groups, me, v)?.remove_own_devices(me, trust, &ids).map_err(err)?)
+            }
+            "undock" => {
+                let dock = s(v, "dock")?.to_string();
+                self.groups.remove(&dock);
+                let me = self.me.as_ref().ok_or("open first")?;
+                undock(me, &mut self.trust, &dock).map_err(err)?;
+                Ok(json!({}))
+            }
+            "trust" => Ok(json!({"pins": self.trust.pins.keys().collect::<Vec<_>>(), "tombstones": self.trust.tombstones})),
             "refresh" => {
                 let Device { me, groups, .. } = self;
                 let me = me.as_ref().ok_or("open first")?;

@@ -35,6 +35,37 @@ pub const BODY_MAX: usize = 64 * 1024;
 
 pub type DeviceId = String;
 
+/// A dock id that begins so is the self group of one person (3.3); no other dock may (Reviewer, 22 Dec).
+pub const OWN_PREFIX: &str = "self-";
+
+pub fn is_own(dock: &str) -> bool {
+    dock.starts_with(OWN_PREFIX)
+}
+
+/// What my other device tells a new one of a dock it is not in yet (3.3, step 4): one whole entry, never merged. A
+/// later entry for the same dock replaces it; for a dock the device is in, it changes nothing (Reviewer, 22 Dec).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    pub dock: String,
+    pub repair: u64,
+    pub epoch: u64,
+    pub hub_keys: BTreeMap<String, String>,
+    pub pins: BTreeMap<DeviceId, Pin>,
+    pub tombstones: BTreeSet<DeviceId>,
+    pub label: String,
+}
+
+/// An entry as kept until its Welcome comes, with the device that sent it: only that device may add me to the dock.
+#[derive(Serialize, Deserialize)]
+struct Held {
+    from: DeviceId,
+    entry: Entry,
+}
+
+fn entry_key(dock: &str) -> String {
+    format!("entry:{dock}")
+}
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum DockError {
     #[error("not allowed: {0}")]
@@ -180,6 +211,9 @@ impl Trust {
     /// Pins the other device of a dock after the safety code. Its person is its hub's dock key. That key is only what
     /// the other device says of itself, so one that names my own hub's is refused: it would count as mine.
     pub fn pin_verified(&mut self, me: &Identity, verified: &Verified) -> Result<DeviceId, DockError> {
+        if is_own(&verified.dock) {
+            return Err(DockError::Refused("a safety code for my own devices"));
+        }
         let mine = self.pins.get(me.id()).and_then(|p| self.hub_keys.get(&p.person)).and_then(|k| Ed25519PublicKey::from_base64(k).ok()).ok_or(DockError::Refused("this device is not pinned"))?;
         let theirs = Ed25519PublicKey::from_base64(&verified.peer.hub_key).map_err(|_| DockError::Malformed)?;
         if theirs == mine {
@@ -190,6 +224,24 @@ impl Trust {
         let id = self.pin(&person, &key)?;
         self.hub_keys.insert(person.clone(), person);
         Ok(id)
+    }
+
+    /// Pins a device of my own after the safety code for my own devices (3.3): it must name my own hub's key.
+    pub fn pin_own_verified(&mut self, me: &Identity, verified: &Verified) -> Result<DeviceId, DockError> {
+        if !is_own(&verified.dock) {
+            return Err(DockError::Refused("not a safety code for my own devices"));
+        }
+        let person = self.mine(me)?;
+        let mine = self.hub_keys.get(&person).and_then(|k| Ed25519PublicKey::from_base64(k).ok()).ok_or(DockError::Refused("no hub key of mine"))?;
+        if Ed25519PublicKey::from_base64(&verified.peer.hub_key).ok() != Some(mine) {
+            return Err(DockError::Refused("names another hub"));
+        }
+        let key = B64.decode(&verified.peer.mls_key).map_err(|_| DockError::Malformed)?;
+        self.pin(&person, &key)
+    }
+
+    fn mine(&self, me: &Identity) -> Result<String, DockError> {
+        self.pins.get(me.id()).map(|p| p.person.clone()).ok_or(DockError::Refused("this device is not pinned"))
     }
 
     fn live(&self, id: &str, signature_key: &[u8]) -> Option<&Pin> {
@@ -303,6 +355,9 @@ pub enum JoinAs<'a> {
     /// device's codes matched and its MAC checked: the Welcome's maker and the only other member must be that very
     /// key, because a hub can make up a Welcome (Reviewer, 22 Dec).
     First { verified: &'a Verified },
+    /// Into my self group, after the safety code for my own devices (3.3, step 3): the Welcome's maker must be the key
+    /// that code covered. The other members are pinned as mine in the same step, unless one is removed or another's.
+    OwnFirst { verified: &'a Verified },
     /// A new device of its own person, added with 3.3. All members are pinned through the self group.
     Added,
     /// A repair (6.4): this device was in the dock and its last group is `previous`.
@@ -328,6 +383,8 @@ pub enum Event {
     Commit { by: DeviceId, added: Vec<DeviceId>, removed: Vec<DeviceId> },
     /// A receipt for messages. It counts as "delivered" only from a device of the other person (6.4).
     Receipt { from: DeviceId, n: u64, ids: Vec<String>, from_other_person: bool, missing_before: u64 },
+    /// An entry from another device of mine, in the self group: `kept` when it is for a dock this device is not in.
+    Entry { from: DeviceId, dock: String, kept: bool },
     /// The same message twice: dropped, nothing shown.
     Duplicate,
     /// From an epoch that is not here yet: keep it until its commit is (rule 5).
@@ -351,18 +408,22 @@ struct Payload {
     /// A receipt: the ids of messages this device has taken. Numbered like messages, so a left-out receipt shows too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     r: Vec<String>,
+    /// An entry (3.3, step 4): only in the self group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    s: Option<Entry>,
     p: String,
 }
 
 /// Plain text inside the encryption, padded to a size bucket so the ciphertext tells only the bucket.
-fn seal_payload(n: u64, b: u64, id: &str, text: &str, receipt: &[String]) -> Result<Vec<u8>, DockError> {
-    let bare = serde_json::to_vec(&Payload { n, b, id: id.into(), t: text.into(), r: receipt.to_vec(), p: String::new() }).map_err(|_| DockError::Malformed)?;
+fn seal_payload(n: u64, b: u64, id: &str, text: &str, receipt: &[String], entry: Option<&Entry>) -> Result<Vec<u8>, DockError> {
+    let s = entry.cloned();
+    let bare = serde_json::to_vec(&Payload { n, b, id: id.into(), t: text.into(), r: receipt.to_vec(), s: s.clone(), p: String::new() }).map_err(|_| DockError::Malformed)?;
     let bucket = (bare.len().max(BODY_MIN / 2)).next_power_of_two();
     if bucket > BODY_MAX / 2 {
         return Err(DockError::TooLong);
     }
     let pad = "0".repeat(bucket - bare.len());
-    serde_json::to_vec(&Payload { n, b, id: id.into(), t: text.into(), r: receipt.to_vec(), p: pad }).map_err(|_| DockError::Malformed)
+    serde_json::to_vec(&Payload { n, b, id: id.into(), t: text.into(), r: receipt.to_vec(), s, p: pad }).map_err(|_| DockError::Malformed)
 }
 
 /// The envelope body: the MLS message's length, the message, zeros up to the next power of two (at least 256).
@@ -580,6 +641,9 @@ impl DockGroup {
         if self.group.members().count() != 1 || self.epoch() != 0 {
             return Err(DockError::Refused("only the first step of a new group"));
         }
+        if is_own(&self.dock) {
+            return Err(DockError::Refused("my own devices come in with add_own_device"));
+        }
         if verified.dock != self.dock {
             return Err(DockError::Refused("the safety code was for another dock"));
         }
@@ -599,6 +663,9 @@ impl DockGroup {
 
     /// Add devices of my own person (3.3). The hub must sign the statement after the passkey before others accept it.
     fn add_own_devices_inner(&mut self, me: &Identity, trust: &Trust, key_packages: &[Vec<u8>]) -> Result<Outgoing, DockError> {
+        if is_own(&self.dock) {
+            return Err(DockError::Refused("into my own devices only by the safety code"));
+        }
         let me_person = &trust.pins.get(me.id()).ok_or(DockError::Refused("this device is not pinned"))?.person;
         let mut kps = vec![];
         let mut ids = vec![];
@@ -621,6 +688,10 @@ impl DockGroup {
 
     /// Remove devices of my own person.
     fn remove_own_devices_inner(&mut self, me: &Identity, trust: &Trust, devices: &[DeviceId]) -> Result<Outgoing, DockError> {
+        // The self group first, then the docks: cut off half-way, the removed device gets no more entries.
+        if !is_own(&self.dock) && own_members(me)?.iter().any(|id| devices.contains(id)) {
+            return Err(DockError::Refused("remove it from my own devices first"));
+        }
         let me_person = &trust.pins.get(me.id()).ok_or(DockError::Refused("this device is not pinned"))?.person;
         let mut leaves = vec![];
         for member in self.group.members() {
@@ -689,8 +760,10 @@ impl DockGroup {
         // Checked before openmls opens the Welcome: opening it uses up this device's key package.
         let was_in = trust.highest_repair.contains_key(dock);
         match &how {
-            JoinAs::First { .. } | JoinAs::Added if was_in => return Err(DockError::Refused("already in this dock: only a repair")),
-            JoinAs::First { verified } if verified.dock != dock => return Err(DockError::Refused("the safety code was for another dock")),
+            JoinAs::First { .. } | JoinAs::Added | JoinAs::OwnFirst { .. } if was_in => return Err(DockError::Refused("already in this dock: only a repair")),
+            JoinAs::First { .. } | JoinAs::Added if is_own(dock) => return Err(DockError::Refused("into my own devices only by the safety code")),
+            JoinAs::OwnFirst { .. } if !is_own(dock) => return Err(DockError::Refused("not a group of my own devices")),
+            JoinAs::First { verified } | JoinAs::OwnFirst { verified } if verified.dock != dock => return Err(DockError::Refused("the safety code was for another dock")),
             JoinAs::Repair { previous, confirmation } => {
                 let hash = hash_b64url(welcome_bytes);
                 let signed = trust.hub_keys.values().any(|key| confirmation.signed_by(key));
@@ -720,18 +793,72 @@ impl DockGroup {
                 return Err(DockError::Refused("repair number not higher"));
             }
         }
+        let mine = trust.mine(me)?;
+        // Added: the members are those of the entry my other device sent, plus devices of mine (3.3, step 5).
+        let held: Option<Held> = match how {
+            JoinAs::Added => {
+                let bytes = me.provider.meta(&entry_key(dock))?.ok_or(DockError::Refused("no entry for this dock: ask my other device for it again"))?;
+                Some(serde_json::from_slice(&bytes).map_err(|_| DockError::Malformed)?)
+            }
+            _ => None,
+        };
         let mut members = BTreeSet::new();
+        let mut pin_now: Vec<(String, Vec<u8>)> = vec![];
         for member in staged.members() {
             let id = member_id(&member.credential, &member.signature_key).ok_or(DockError::Refused("credential does not name its key"))?;
-            if id != me.id() && trust.live(&id, &member.signature_key).is_none() {
-                return Err(DockError::Refused("a device that is not pinned, or was removed"));
+            if id != me.id() {
+                let removed = trust.tombstones.contains(&id) || held.as_ref().is_some_and(|h| h.entry.tombstones.contains(&id));
+                let mine_now = trust.live(&id, &member.signature_key).is_some_and(|p| p.person == mine);
+                let ok = match &how {
+                    JoinAs::OwnFirst { .. } => {
+                        if trust.pins.get(&id).is_some_and(|p| p.person != mine) {
+                            return Err(OTHER_PERSON);
+                        }
+                        pin_now.push((mine.clone(), member.signature_key.clone()));
+                        !removed
+                    }
+                    JoinAs::Added => {
+                        let entry = &held.as_ref().expect("held").entry;
+                        let in_entry = entry.pins.get(&id).is_some_and(|p| p.signature_key == member.signature_key);
+                        if let Some(p) = entry.pins.get(&id) {
+                            pin_now.push((p.person.clone(), p.signature_key.clone()));
+                        }
+                        !removed && (in_entry || mine_now)
+                    }
+                    _ => trust.live(&id, &member.signature_key).is_some(),
+                };
+                if !ok {
+                    return Err(DockError::Refused("a device that is not pinned, or was removed"));
+                }
             }
             members.insert(id);
         }
         let sender = staged.welcome_sender().map_err(mls)?;
         let maker = member_id(sender.credential(), sender.signature_key().as_slice()).ok_or(DockError::Refused("credential does not name its key"))?;
-        let maker_person = trust.pins.get(&maker).map(|p| p.person.clone()).ok_or(DockError::Refused("a device that is not pinned, or was removed"))?;
+        let maker_person = match how {
+            JoinAs::OwnFirst { .. } => mine.clone(),
+            _ => trust.pins.get(&maker).map(|p| p.person.clone()).ok_or(DockError::Refused("a device that is not pinned, or was removed"))?,
+        };
+        // A pin already held for another person, or a hub key that differs from the one known, is refused here, before
+        // anything changes.
+        for (person, key) in &pin_now {
+            if trust.pins.get(&device_id(key)).is_some_and(|p| &p.person != person) {
+                return Err(OTHER_PERSON);
+            }
+        }
+        if let Some(h) = &held {
+            if h.entry.hub_keys.iter().any(|(person, key)| trust.hub_keys.get(person).is_some_and(|known| known != key)) {
+                return Err(DockError::Refused("a hub key that differs from the one known"));
+            }
+        }
+        let mut left_out: Vec<DeviceId> = vec![];
         match how {
+            JoinAs::OwnFirst { verified } => {
+                let key = B64.decode(&verified.peer.mls_key).map_err(|_| DockError::Refused("not the device the safety code covered"))?;
+                if sender.signature_key().as_slice() != key.as_slice() {
+                    return Err(DockError::Refused("not the device the safety code covered"));
+                }
+            }
             JoinAs::First { verified } => {
                 if repair != 0 || members.len() != 2 || staged.group_context().epoch().as_u64() != 1 {
                     return Err(DockError::Refused("not the first step of a new group"));
@@ -743,9 +870,13 @@ impl DockGroup {
                 }
             }
             JoinAs::Added => {
-                let mine = trust.pins.get(me.id()).map(|p| &p.person);
-                if mine != Some(&maker_person) {
+                if mine != maker_person {
                     return Err(DockError::Refused("added by a device of another person"));
+                }
+                // The same maker, repair and next epoch as the entry, and the entry's devices all still in.
+                let h = held.as_ref().expect("held");
+                if h.from != maker || h.entry.repair != repair || staged.group_context().epoch().as_u64() != h.entry.epoch + 1 || h.entry.pins.keys().any(|id| !members.contains(id)) {
+                    return Err(DockError::Refused("not the dock my other device told of: ask it for the entry again"));
                 }
             }
             JoinAs::Repair { previous, confirmation } => {
@@ -770,11 +901,29 @@ impl DockGroup {
                 if !confirmation.check(hub_key, dock, repair, 0, &hash_b64url(welcome_bytes), "repair", &members) {
                     return Err(DockError::Refused("confirmation does not match"));
                 }
+                // In my own devices, a device a repair leaves out is removed (Reviewer, 22 Dec).
+                if is_own(dock) {
+                    left_out = previous.members().into_iter().filter(|id| !members.contains(id)).collect();
+                }
             }
         }
         let is_repair = matches!(how, JoinAs::Repair { .. });
         let late = matches!(how, JoinAs::Added);
         let group = staged.into_group(&me.provider).map_err(mls)?;
+        for (person, key) in &pin_now {
+            trust.pin(person, key)?;
+        }
+        if let Some(h) = held {
+            for (person, key) in h.entry.hub_keys {
+                trust.hub_keys.entry(person).or_insert(key);
+            }
+            trust.tombstones.extend(h.entry.tombstones);
+            me.provider.delete_meta(&entry_key(dock))?;
+        }
+        for id in left_out {
+            trust.removed_by.insert(id.clone(), maker.clone());
+            trust.tombstones.insert(id);
+        }
         trust.highest_repair.insert(dock.into(), repair);
         let mut joined = Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), missing: BTreeMap::new(), before: 0, late, pending: None, pending_hash: None, history: vec![], candidate: false };
         if is_repair {
@@ -839,7 +988,7 @@ impl DockGroup {
             return Err(DockError::Refused("a change of mine waits for the ordering hub"));
         }
         self.sent += 1;
-        let payload = seal_payload(self.sent, self.before, id, text, &[])?;
+        let payload = seal_payload(self.sent, self.before, id, text, &[], None)?;
         let message = self.group.create_message(&me.provider, &me.signer, &payload).map_err(mls)?;
         frame(&message.to_bytes().map_err(mls)?)
     }
@@ -906,6 +1055,17 @@ impl DockGroup {
                 if gaps.is_empty() {
                     self.missing.remove(&claimed);
                 }
+                if let Some(entry) = payload.s {
+                    if !is_own(&self.dock) {
+                        return Ok(Event::OutOfStep { sender: Some(claimed), reason: "an entry outside my own devices" });
+                    }
+                    let kept = !is_own(&entry.dock) && me.provider.group_state(&entry.dock)?.is_none();
+                    if kept {
+                        let held = Held { from: claimed.clone(), entry: entry.clone() };
+                        me.provider.set_meta(&entry_key(&entry.dock), &serde_json::to_vec(&held).map_err(|_| DockError::Malformed)?)?;
+                    }
+                    return Ok(Event::Entry { from: claimed, dock: entry.dock, kept });
+                }
                 if !payload.r.is_empty() {
                     let mine = trust.pins.get(me.id()).map(|p| &p.person);
                     let from_other_person = trust.pins.get(&claimed).map(|p| &p.person) != mine;
@@ -914,6 +1074,9 @@ impl DockGroup {
                 Ok(Event::Message { from: claimed, n: payload.n, id: payload.id, text: payload.t, missing_before })
             }
             ProcessedMessageContent::StagedCommitMessage(staged) => {
+                if is_own(&self.dock) && trust.pins.get(&claimed).map(|p| &p.person) != trust.pins.get(me.id()).map(|p| &p.person) {
+                    return Ok(Event::OutOfStep { sender: Some(claimed), reason: "not a device of mine" });
+                }
                 let epoch = self.epoch();
                 match self.check_commit(trust, &staged, &claimed, signature_key.as_deref(), bytes, epoch, confirmation) {
                     Ok((added, removed)) => {
@@ -1045,6 +1208,59 @@ impl DockGroup {
         })
     }
 
+    /// Into my self group, a device of mine whose safety code just matched (3.3, step 3): exactly that key, pinned as
+    /// mine with `Trust::pin_own_verified` first.
+    pub fn add_own_device(&mut self, me: &Identity, trust: &Trust, verified: &Verified, key_package: &[u8]) -> Result<Outgoing, DockError> {
+        me.provider.atomic(|| {
+            self.not_stopped(me)?;
+            me.provider.bump_turn()?;
+            if !is_own(&self.dock) || verified.dock != self.dock {
+                return Err(DockError::Refused("not the group of my own devices this code was for"));
+            }
+            let kp = Self::parse_key_package(me, key_package)?;
+            let leaf = kp.leaf_node();
+            if B64.decode(&verified.peer.mls_key).ok().as_deref() != Some(leaf.signature_key().as_slice()) {
+                return Err(DockError::Refused("not the device the safety code covered"));
+            }
+            let id = member_id(leaf.credential(), leaf.signature_key().as_slice()).ok_or(DockError::Refused("credential does not name its key"))?;
+            if trust.live(&id, leaf.signature_key().as_slice()).map(|p| &p.person) != Some(&trust.mine(me)?) {
+                return Err(DockError::Refused("not pinned as mine"));
+            }
+            let epoch = self.epoch();
+            let (commit, welcome, _) = self.group.add_members(&me.provider, &me.signer, &[kp]).map_err(mls)?;
+            self.pending = Some(("add".into(), vec![id.clone()]));
+            let out = self.outgoing(commit, Some(welcome), "add", vec![id], epoch)?;
+            self.save(me)?;
+            Ok(out)
+        })
+    }
+
+    /// This dock as one entry for a new device of mine (3.3, step 4): its repair and epoch, its devices with their
+    /// people's hub keys, the tombstones of those people, and its label.
+    pub fn entry(&self, trust: &Trust, label: &str) -> Entry {
+        let pins: BTreeMap<DeviceId, Pin> = self.members().into_iter().filter_map(|id| trust.pins.get(&id).map(|p| (id, p.clone()))).collect();
+        let people: BTreeSet<&String> = pins.values().map(|p| &p.person).collect();
+        let hub_keys = trust.hub_keys.iter().filter(|(person, _)| people.contains(person)).map(|(a, b)| (a.clone(), b.clone())).collect();
+        let tombstones = trust.tombstones.iter().filter(|id| trust.pins.get(*id).is_some_and(|p| people.contains(&p.person))).cloned().collect();
+        Entry { dock: self.dock.clone(), repair: self.repair, epoch: self.epoch(), hub_keys, pins, tombstones, label: label.into() }
+    }
+
+    /// An entry, sealed in my self group only.
+    pub fn send_entry(&mut self, me: &Identity, entry: &Entry) -> Result<Vec<u8>, DockError> {
+        if !is_own(&self.dock) || self.pending.is_some() {
+            return Err(DockError::Refused("entries go in my own group, with no change of mine waiting"));
+        }
+        me.provider.atomic(|| {
+            self.not_stopped(me)?;
+            me.provider.bump_turn()?;
+            self.sent += 1;
+            let payload = seal_payload(self.sent, self.before, "", "", &[], Some(entry))?;
+            let message = self.group.create_message(&me.provider, &me.signer, &payload).map_err(mls)?;
+            self.save(me)?;
+            frame(&message.to_bytes().map_err(mls)?)
+        })
+    }
+
     /// Add devices of my own person (3.3). Their hub must sign the statement after the passkey before others accept it.
     pub fn add_own_devices(&mut self, me: &Identity, trust: &Trust, key_packages: &[Vec<u8>]) -> Result<Outgoing, DockError> {
         me.provider.atomic(|| {
@@ -1141,7 +1357,7 @@ impl DockGroup {
             self.not_stopped(me)?;
             me.provider.bump_turn()?;
             self.sent += 1;
-            let payload = seal_payload(self.sent, self.before, "", "", ids)?;
+            let payload = seal_payload(self.sent, self.before, "", "", ids, None)?;
             let message = self.group.create_message(&me.provider, &me.signer, &payload).map_err(mls)?;
             self.save(me)?;
             frame(&message.to_bytes().map_err(mls)?)
@@ -1187,6 +1403,18 @@ fn classify<E>(error: ProcessMessageError<E>, theirs: u64, ours: u64) -> Event {
 /// people that are in no other dock go too, with their person's hub key once no pin is left, so docking again with a
 /// friend's new hub is not refused as "a device of another person" (Reviewer, 22 Dec). Tombstones stay, and so do my
 /// own person's pins.
+/// The devices in my self group, if this device is in one.
+pub fn own_members(me: &Identity) -> Result<BTreeSet<DeviceId>, DockError> {
+    for key in me.provider.group_keys()? {
+        if is_own(&key) && !key.ends_with("#repair") {
+            if let Some(g) = DockGroup::load(me, &key)? {
+                return Ok(g.members().into_iter().collect());
+            }
+        }
+    }
+    Ok(BTreeSet::new())
+}
+
 pub fn undock(me: &Identity, trust: &mut Trust, dock: &str) -> Result<(), DockError> {
     me.provider.atomic(|| {
         for (key, candidate) in [(dock.to_string(), false), (format!("{dock}#repair"), true)] {

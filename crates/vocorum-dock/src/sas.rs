@@ -41,6 +41,8 @@ pub enum SasError {
     Malformed,
     #[error("unsupported version")]
     Version,
+    #[error("a safety code of the other kind: for my own devices or for a friend's")]
+    Kind,
 }
 
 /// A device as the safety code binds it: the keys that are pinned once the codes match.
@@ -213,10 +215,14 @@ pub struct Accepter {
 }
 
 impl Accepter {
-    /// Step 2: commit to an ephemeral key before seeing the starter's.
-    pub fn on_start(start: Start, own: DeviceInfo) -> Result<(Self, Accept), SasError> {
+    /// Step 2: commit to an ephemeral key before seeing the starter's. `own_devices`: what this person started, adding
+    /// a device of their own or docking with a friend; a run of the other kind is refused (Reviewer, 22 Dec).
+    pub fn on_start(start: Start, own: DeviceInfo, own_devices: bool) -> Result<(Self, Accept), SasError> {
         if start.v != VERSION {
             return Err(SasError::Version);
+        }
+        if crate::group::is_own(&start.dock) != own_devices {
+            return Err(SasError::Kind);
         }
         if start.run.is_empty() || start.dock.is_empty() {
             return Err(SasError::Malformed);
@@ -318,7 +324,7 @@ mod tests {
 
     fn honest(a_dev: DeviceInfo, b_dev: DeviceInfo) -> Run {
         let (starter, start) = Starter::new("dock-1", a_dev);
-        let (accepter, accept) = Accepter::on_start(start, b_dev).unwrap();
+        let (accepter, accept) = Accepter::on_start(start, b_dev, false).unwrap();
         let (waiting, a_key) = starter.on_accept(accept).unwrap();
         let (b, b_key) = accepter.on_key(a_key).unwrap();
         let a = waiting.on_key(b_key).unwrap();
@@ -342,13 +348,13 @@ mod tests {
         let (alice, bob, mallory) = (device("x1", "Desktop app"), device("s1", "Laptop"), device("m1", "Laptop"));
         // Mallory answers Alice as if she were Bob, and starts her own run with Bob as if she were Alice.
         let (x_starter, x_start) = Starter::new("dock-1", alice.clone());
-        let (m_accepter, m_accept) = Accepter::on_start(x_start, mallory.clone()).unwrap();
+        let (m_accepter, m_accept) = Accepter::on_start(x_start, mallory.clone(), false).unwrap();
         let (x_waiting, x_key) = x_starter.on_accept(m_accept).unwrap();
         let (m_with_x, m_key_to_x) = m_accepter.on_key(x_key).unwrap();
         let x = x_waiting.on_key(m_key_to_x).unwrap();
 
         let (m_starter, m_start) = Starter::new("dock-1", mallory);
-        let (s_accepter, s_accept) = Accepter::on_start(m_start, bob).unwrap();
+        let (s_accepter, s_accept) = Accepter::on_start(m_start, bob, false).unwrap();
         let (m_waiting, m_key) = m_starter.on_accept(s_accept).unwrap();
         let (s, s_key) = s_accepter.on_key(m_key).unwrap();
         let m_with_s = m_waiting.on_key(s_key).unwrap();
@@ -362,10 +368,10 @@ mod tests {
     #[test]
     fn an_accepter_that_changes_its_key_after_committing_is_caught() {
         let (starter, start) = Starter::new("dock-1", device("x1", "Desktop app"));
-        let (accepter, accept) = Accepter::on_start(start.clone(), device("s1", "Laptop")).unwrap();
+        let (accepter, accept) = Accepter::on_start(start.clone(), device("s1", "Laptop"), false).unwrap();
         let (waiting, a_key) = starter.on_accept(accept).unwrap();
         // A second accepter object stands for a different key than the one committed to.
-        let (other, _) = Accepter::on_start(start, device("s1", "Laptop")).unwrap();
+        let (other, _) = Accepter::on_start(start, device("s1", "Laptop"), false).unwrap();
         let (_, swapped_key) = other.on_key(a_key.clone()).unwrap();
         let _ = accepter;
         assert_eq!(waiting.on_key(swapped_key).err(), Some(SasError::CommitmentMismatch));
@@ -375,7 +381,7 @@ mod tests {
     fn a_swapped_long_term_key_changes_the_codes() {
         let (alice, bob) = (device("x1", "Desktop app"), device("s1", "Laptop"));
         let (starter, start) = Starter::new("dock-1", alice);
-        let (accepter, mut accept) = Accepter::on_start(start, bob).unwrap();
+        let (accepter, mut accept) = Accepter::on_start(start, bob, false).unwrap();
         // The hub in between replaces Bob's hub key in the Accept on its way to Alice.
         accept.from.hub_key = B64.encode("hub-mallory");
         let (waiting, a_key) = starter.on_accept(accept).unwrap();
@@ -400,12 +406,12 @@ mod tests {
     #[test]
     fn an_all_zero_key_is_refused() {
         let (starter, start) = Starter::new("dock-1", device("x1", "Desktop app"));
-        let (_, accept) = Accepter::on_start(start.clone(), device("s1", "Laptop")).unwrap();
+        let (_, accept) = Accepter::on_start(start.clone(), device("s1", "Laptop"), false).unwrap();
         let (waiting, _) = starter.on_accept(accept.clone()).unwrap();
         let zero = Key { run: start.run.clone(), key: B64.encode([0u8; 32]) };
         // The commitment check runs first; a zero key with a matching commitment is refused by the exchange.
         assert!(waiting.on_key(zero.clone()).is_err());
-        let (accepter, _) = Accepter::on_start(start, device("s1", "Laptop")).unwrap();
+        let (accepter, _) = Accepter::on_start(start, device("s1", "Laptop"), false).unwrap();
         assert_eq!(accepter.on_key(zero).err(), Some(SasError::BadKey));
     }
 

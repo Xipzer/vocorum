@@ -165,6 +165,11 @@ impl DockProvider {
         Ok(self.db.query_row("SELECT value FROM dock_meta WHERE key = ?1", [key], |r| r.get(0)).optional()?)
     }
 
+    pub(crate) fn delete_meta(&self, key: &str) -> Result<(), StoreError> {
+        self.db.execute("DELETE FROM dock_meta WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
     pub(crate) fn set_meta(&self, key: &str, value: &[u8]) -> Result<(), StoreError> {
         self.db.execute("INSERT INTO dock_meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value", params![key, value])?;
         Ok(())
