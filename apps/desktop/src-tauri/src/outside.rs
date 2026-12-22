@@ -50,7 +50,8 @@ pub fn open_now(_app: &tauri::AppHandle, target: &str) -> Result<(), String> {
 pub fn computers_own(command: &mut std::process::Command) {
   // <root>/usr/bin/<app>, with the AppImage's starter in <root>.
   let Some(root) = std::env::current_exe().ok().and_then(|exe| exe.ancestors().nth(3).filter(|r| r.join("AppRun").exists()).map(|r| r.to_path_buf())) else { return };
-  for (name, value) in std::env::vars() {
+  // One that is not text is left as it is; `vars` would end the call there.
+  for (name, value) in std::env::vars_os().filter_map(|(n, v)| Some((n.into_string().ok()?, v.into_string().ok()?))) {
     match own(&root.to_string_lossy(), &name, &value) {
       Some(kept) if kept == value => {}
       Some(kept) => drop(command.env(name, kept)),
