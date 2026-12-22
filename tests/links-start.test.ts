@@ -19,8 +19,8 @@ beforeAll(async () => {
 })
 afterAll(async () => { await t?.cleanup() })
 
-// The links as they are right after a start, with the reading held until release().
-function started() {
+// The links as they are right after a start, with the reading held until release(): before it reads, or with what it read in hand.
+function started(when: 'before' | 'read' = 'before') {
   const sessions = t.hub.sessions as unknown as { links: Links; emit: (event: string, data: unknown) => void }
   sessions.links.stop()
   const links = new Links(t.hub, (counts) => sessions.emit('SESSION_LINKS', counts))
@@ -29,9 +29,17 @@ function started() {
   const held = new Promise<void>((resolve) => { release = resolve })
   const inner = links as unknown as { naming: (after: string) => Promise<unknown> }
   const naming = inner.naming.bind(links)
-  inner.naming = async (after) => { await held; return naming(after) }
+  let got = () => {}
+  const read = new Promise<void>((resolve) => { got = resolve })
+  inner.naming = async (after) => {
+    if (when === 'before') await held
+    const page = await naming(after)
+    got()
+    await held
+    return page
+  }
   void links.start()
-  return { links, release }
+  return { links, release, read }
 }
 
 test('the first page comes before the links are known, and they follow', async () => {
@@ -56,4 +64,19 @@ test('a message that names a thread during the reading does not stand in for all
   release()
   await links.whenReady()
   expect(links.counts()).toEqual({ [A]: 2, [B]: 1, [C]: 1 })
+})
+
+test('a message deleted or edited while its page is on its way does not come back with its old link', async () => {
+  const [D, E, F] = ['900000000000000204', '900000000000000205', '900000000000000206'] as const
+  for (const id of [D, E, F]) await t.hub.twin.mirrorChannel({ id, guildId: t.config.guildId, type: 11, name: id })
+  const [deleted, emptied, moved] = [await say(D, `see <#${E}>`), await say(E, `see <#${F}>`), await say(F, `see <#${D}>`)]
+  const { links, release, read } = started('read')
+  await read
+  await t.hub.twin.simulateUserMessageDelete({ channelId: D, messageId: deleted.id })
+  await t.hub.twin.simulateUserMessageEdit({ channelId: E, messageId: emptied.id, content: 'nothing to see' })
+  await t.hub.twin.simulateUserMessageEdit({ channelId: F, messageId: moved.id, content: `see <#${E}>` })
+  release()
+  await links.whenReady()
+  const counts = links.counts()!
+  expect([counts[D], counts[E], counts[F]]).toEqual([undefined, 1, 1])
 })

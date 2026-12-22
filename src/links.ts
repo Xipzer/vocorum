@@ -69,6 +69,8 @@ export class Links {
   private named: Promise<void> | null = null
   private scanned = false
   private scanning: Promise<void> | null = null
+  // Messages whose words changed or that went while the pages are read: what a page says of them is old.
+  private passed = new Set<string>()
   // Sessions named in a message that no Kimaki here knows, for the next look; and those a look did
   // not find: they run on other machines, and the refresh below finds one that comes later.
   private unknown = new Set<string>()
@@ -198,14 +200,15 @@ export class Links {
     for (let after = ''; ; ) {
       const rows = await this.naming(after)
       for (const r of rows) {
+        if (this.passed.has(r.id)) continue
         const candidate = { channelId: r.channelId, text: extractRefs(r.content, '[]'), embeds: extractRefs('', r.embeds), at: when(r.timestamp) }
-        // One that was seen meanwhile (observe) is newer than what this page read.
-        if ((candidate.text.length || candidate.embeds.length) && !this.candidates.has(r.id)) this.candidates.set(r.id, candidate)
+        if (candidate.text.length || candidate.embeds.length) this.candidates.set(r.id, candidate)
       }
       if (rows.length < 1000) break
       after = rows.at(-1)!.id
     }
     this.scanned = true
+    this.passed.clear()
   }
 
   // It reads all there is, so it does so on the second thread, where nobody waits for it.
@@ -249,12 +252,14 @@ export class Links {
   // Called for each dispatch; cheap when the message has no references.
   observe(event: string, data: any) {
     if (event === 'THREAD_CREATE' && data?.id) this.threads.add(data.id)
+    const message = event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE'
+    if (!this.scanned && data?.id && (event === 'MESSAGE_DELETE' || (message && typeof data.content === 'string'))) this.passed.add(data.id)
     if (event === 'MESSAGE_DELETE' && data?.id) {
       this.candidates.delete(data.id)
       if (this.byMessage.delete(data.id)) this.changed()
       return
     }
-    if ((event !== 'MESSAGE_CREATE' && event !== 'MESSAGE_UPDATE') || !data?.id || !data.channel_id) return
+    if (!message || !data?.id || !data.channel_id) return
     const known = this.candidates.get(data.id)
     const text = typeof data.content === 'string' ? extractRefs(data.content, '[]') : (known?.text ?? [])
     const embeds = data.embeds ? extractRefs('', JSON.stringify(data.embeds)) : (known?.embeds ?? [])
