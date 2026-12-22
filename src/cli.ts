@@ -26,6 +26,7 @@
 //                 getting started and moving from Discord: see src/onboard-cli.ts (all take --json)
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { botEnv, deviceListener, hubPaths, initHub, loadConfig, readSecret, saveConfig, snowflake, type HubConfig } from './config.ts'
 import { checkMachineGuilds, machineGuilds, machineTrust } from './machine-trust.ts'
@@ -297,13 +298,16 @@ async function main() {
       return
     }
     case 'start': {
-      const { foreignData, quietEnvironment, rehearsal } = await import('./rehearsal.ts')
+      const { foreignData, portTaken, quietEnvironment, rehearsal } = await import('./rehearsal.ts')
       if (rehearsal()) quietEnvironment(paths.root)
       const { source } = await import('./updates.ts')
       const version = path.resolve(import.meta.dirname, '..')
-      const refused = foreignData(source(version).dataOf?.(version), paths.root)
+      const owner = source(version).dataOf?.(version)
+      const refused = foreignData(owner, paths.root)
       if (refused) throw new Error(refused)
       const config = requireConfig()
+      const taken = portTaken(owner || path.join(os.homedir(), '.vocorum'), paths.root, config.port)
+      if (taken) throw new Error(taken)
       // The folder is this start's before an update's databases are copied or put back in it.
       const { holdFolder } = await import('./folder-owner.ts')
       holdFolder(paths)

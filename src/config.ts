@@ -4,7 +4,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { quiet, rehearsal } from './rehearsal.ts'
+import { quiet, rehearsal, unquiet } from './rehearsal.ts'
 import { writeWhole } from './whole-file.ts'
 
 export const DEFAULT_PORT = 47100
@@ -182,7 +182,8 @@ export function loadConfig(paths: HubPaths): HubConfig | null {
 }
 
 export function saveConfig(paths: HubPaths, config: HubConfig) {
-  writeWhole(paths.config, `${JSON.stringify(config, null, 2)}\n`)
+  const file = rehearsal() && fs.existsSync(paths.config) ? JSON.parse(fs.readFileSync(paths.config, 'utf8')) as HubConfig : null
+  writeWhole(paths.config, `${JSON.stringify(file ? unquiet(config, file) : config, null, 2)}\n`)
 }
 
 // Creates the hub dir, ids and secrets once; later calls only apply `updates`.

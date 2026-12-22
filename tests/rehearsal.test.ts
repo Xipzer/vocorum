@@ -10,7 +10,7 @@ import path from 'node:path'
 import { afterEach, expect, test } from 'vitest'
 import { loadConfig, saveConfig } from '../src/config.ts'
 import { jobs } from '../src/discord/local.ts'
-import { foreignData, quietEnvironment } from '../src/rehearsal.ts'
+import { foreignData, portTaken, quietEnvironment } from '../src/rehearsal.ts'
 import { pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 const before = { ...process.env }
@@ -95,4 +95,31 @@ test("a version that belongs to one hub's data starts on other data only as a re
   expect(foreignData(own, copy)).toContain('VOCORUM_REHEARSAL=1')
   process.env['VOCORUM_REHEARSAL'] = '1'
   expect(foreignData(own, copy)).toBeNull()
+  // The real data is nobody's to try something on: its hub would send, install and answer nothing.
+  expect(foreignData(own, link)).toContain('is the real hub')
+  expect(foreignData(null, copy)).toBeNull()
+})
+
+test('settings saved while it is said to be a rehearsal lose nothing the rehearsal left out', async () => {
+  const t = await hubWithEverything()
+  const live = { ...loadConfig(t.paths)!, updates: 'auto' as const, publicUrl: 'https://hub.example.test', privateListener: { host: '100.64.0.1', port: 443, names: ['hub.example.test'] } as never, copyAlerts: '1' }
+  saveConfig(t.paths, live)
+  // A command run in a shell where the word was left set, on the hub's own folder.
+  process.env['VOCORUM_REHEARSAL'] = '1'
+  saveConfig(t.paths, { ...loadConfig(t.paths)!, guildName: 'Renamed' })
+  delete process.env['VOCORUM_REHEARSAL']
+  expect(loadConfig(t.paths)).toEqual({ ...live, guildName: 'Renamed' })
+})
+
+test("a copy with the real hub's own port does not start: while that restarts, its agents would write to the copy", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-port-'))
+  ends.push(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const own = path.join(dir, 'own'), copy = path.join(dir, 'copy')
+  fs.mkdirSync(own); fs.mkdirSync(copy)
+  fs.writeFileSync(path.join(own, 'config.json'), JSON.stringify({ port: 47123 }))
+  expect(portTaken(own, copy, 47123)).toBeNull()
+  process.env['VOCORUM_REHEARSAL'] = '1'
+  expect(portTaken(own, copy, 47123)).toContain('47123')
+  for (const port of [0, 47124]) expect(portTaken(own, copy, port)).toBeNull()
+  expect(portTaken(path.join(dir, 'none'), copy, 47123)).toBeNull()
 })
