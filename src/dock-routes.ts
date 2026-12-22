@@ -25,7 +25,10 @@ const WINDOW_MS = 5 * 60_000
 // One press for a whole action (Reviewer, 22 Dec): adding a device opens a window for this device and these docks, in
 // which the hub signs each statement by itself; accepting one link opens one for retrying it while the other hub
 // does not answer. Five minutes, in memory: a restart closes them all.
-type Window = { device: string; purpose: string; docks: Set<string> | null; until: number }
+// An action's window names the docks, the action and exactly the devices it adds or removes (Reviewer, 22 Dec): a
+// session held for those five minutes can sign nothing else. Epoch and commit hash stay free, so a refused commit
+// built again needs no new press.
+type Window = { device: string; purpose: string; docks: Set<string> | null; action?: string; devices?: string; until: number }
 const windows = new WeakMap<DockStore, Window[]>()
 function openWindow(dock: DockStore, w: Window) {
   const now = Date.now()
@@ -49,7 +52,15 @@ const docksOf = (value: unknown) => {
   if (!Array.isArray(value) || value.length === 0 || value.length > 64 || value.some((d) => typeof d !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(d))) throw new HttpError(400, 'docks are required')
   return [...new Set(value as string[])].sort()
 }
-const actPurpose = (docks: string[]) => `dock-act:${sha(docks.join('|'))}`
+const devicesOf = (value: unknown) => {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 64 || value.some((d) => typeof d !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(d))) throw new HttpError(400, 'devices are required')
+  return [...new Set(value as string[])].sort()
+}
+const actionOf = (value: unknown) => {
+  if (typeof value !== 'string' || !ACTIONS.has(value)) throw new HttpError(400, 'action is add, remove or repair')
+  return value
+}
+const actPurpose = (docks: string[], action: string, devices: string[]) => `dock-act:${sha(JSON.stringify([docks, action, devices]))}`
 
 // What a passkey is asked for. Inviting and accepting let another person's hub in, so they take one, as adding a device
 // does (Reviewer, 22 Dec); undocking and withdrawing never do. A change's purpose names the hash of its statement.
@@ -60,7 +71,7 @@ function purposeOf(body: Record<string, unknown>, dock: DockStore, device: strin
     if (!link) throw new HttpError(400, 'Not a dock link')
     return acceptPurpose(link)
   }
-  if (body['for'] === 'act') return actPurpose(docksOf(body['docks']))
+  if (body['for'] === 'act') return actPurpose(docksOf(body['docks']), actionOf(body['action']), devicesOf(body['devices']))
   if (body['for'] === 'confirm') return statementOf(body, dock, device).then((s) => `dock-confirm:${sha(s)}`)
   throw new HttpError(400, 'for is invite, accept, act or confirm')
 }
@@ -101,7 +112,8 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       const body = await readJson<Record<string, unknown>>(req)
       const statement = await statementOf(body, dock, device)
       // Inside an action's window for this dock the hub signs by itself; otherwise this statement takes its own press.
-      const covered = body['challengeId'] === undefined && inWindow(dock, device, (w) => w.docks?.has(String(body['dock'])) === true)
+      const named = JSON.stringify(devicesOf(body['devices']))
+      const covered = body['challengeId'] === undefined && inWindow(dock, device, (w) => w.docks?.has(String(body['dock'])) === true && w.action === body['action'] && w.devices === named)
       if (!covered) await stepUp.confirmed(`dock-confirm:${sha(statement)}`, body)
       send(200, { signature: listener.signConfirmation(statement) })
       return true
@@ -109,10 +121,11 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
     // One press for a whole action on these docks (adding a device): the window, then each statement inside it.
     if (method === 'POST' && pathname === '/client/docks/act') {
       const body = await readJson<Record<string, unknown>>(req)
-      const docks = docksOf(body['docks'])
+      const [docks, action, devices] = [docksOf(body['docks']), actionOf(body['action']), devicesOf(body['devices'])]
       for (const id of docks) if (!(await dock.has(id, device))) throw new HttpError(404, 'Not in this dock')
-      await stepUp.confirmed(actPurpose(docks), body)
-      openWindow(dock, { device, purpose: actPurpose(docks), docks: new Set(docks), until: Date.now() + WINDOW_MS })
+      const purpose = actPurpose(docks, action, devices)
+      await stepUp.confirmed(purpose, body)
+      openWindow(dock, { device, purpose, docks: new Set(docks), action, devices: JSON.stringify(devices), until: Date.now() + WINDOW_MS })
       send(200, { until: Date.now() + WINDOW_MS })
       return true
     }

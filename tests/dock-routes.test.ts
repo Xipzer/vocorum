@@ -142,12 +142,16 @@ test('an invite gives a link to this hub, is listed without its token, and can b
   expect((await sam.fetch('/client/docks', { method: 'POST', json: { attempt: 'x' } })).status).toBe(403)
 })
 
-test('one press for a whole action: the hub signs each statement for those docks for five minutes, none for others', async () => {
-  const statement = (epoch: number, dock = 'd1') => ({ dock, repair: 0, epoch, commit_hash: 'D'.repeat(43), action: 'add', devices: ['dev-x'] })
-  expect((await post(laptop, '/client/docks/act', { docks: ['d1'] })).status).toBe(400)
-  expect((await post(laptop, '/client/docks/act', { docks: ['nope'], ...(await passkey(laptop, { for: 'act', docks: ['nope'] })) })).status).toBe(404)
-  expect((await post(laptop, '/client/docks/act', { docks: ['d1'], ...(await passkey(laptop, { for: 'act', docks: ['d1'] })) })).status).toBe(200)
-  for (const epoch of [5, 6]) expect((await post(laptop, '/client/docks/confirm', statement(epoch))).status).toBe(200)
+test('one press for a whole action: the hub signs statements of that action, those devices and docks only', async () => {
+  const statement = (epoch: number, over: Record<string, unknown> = {}) => ({ dock: 'd1', repair: 0, epoch, commit_hash: 'D'.repeat(43), action: 'add', devices: ['dev-x'], ...over })
+  const act = { docks: ['d1'], action: 'add', devices: ['dev-x'] }
+  expect((await post(laptop, '/client/docks/act', act)).status).toBe(400)
+  expect((await post(laptop, '/client/docks/act', { ...act, docks: ['nope'], ...(await passkey(laptop, { for: 'act', ...act, docks: ['nope'] })) })).status).toBe(404)
+  expect((await post(laptop, '/client/docks/act', { ...act, ...(await passkey(laptop, { for: 'act', ...act })) })).status).toBe(200)
+  // The same action built again (a refused commit): another epoch and hash, no new press.
+  for (const epoch of [5, 6]) expect((await post(laptop, '/client/docks/confirm', statement(epoch, { commit_hash: String(epoch).repeat(43) }))).status).toBe(200)
+  // Inside that window: adding another device, adding one more, removing, and a repair each take their own press.
+  for (const over of [{ devices: ['dev-y'] }, { devices: ['dev-x', 'dev-y'] }, { action: 'remove' }, { action: 'repair' }]) expect((await post(laptop, '/client/docks/confirm', statement(7, over))).status).toBe(400)
   // Not for another device of the same person, nor another dock.
   const tablet = await pairedDevice(t.hub, 'tablet')
   const tabletId = (await t.hub.store.listDevices()).find((d) => d.name === 'tablet')!.id
@@ -155,7 +159,7 @@ test('one press for a whole action: the hub signs each statement for those docks
   expect((await post(tablet, '/client/docks/confirm', statement(7))).status).toBe(400)
   await t.hub.dock!.createDock({ id: 'd2', peerAddress: 'peer.example:1', peerDockKey: 'k', peerCa: 'ca', role: 'sequencer', firstEpoch: 1 })
   await t.hub.dock!.addDevice('d2', ids['laptop']!)
-  expect((await post(laptop, '/client/docks/confirm', statement(1, 'd2'))).status).toBe(400)
+  expect((await post(laptop, '/client/docks/confirm', statement(1, { dock: 'd2' }))).status).toBe(400)
 })
 
 test('accepting names the whole link: a press for one link is not one for another with the same dock id', async () => {
