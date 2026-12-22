@@ -151,6 +151,12 @@ for (const [width, height] of [[1440, 900], [440, 956]] as const) {
     for (const [fill, green] of await greens(b)) expect(fill).toBe(green)
     await b.evaluate((el) => { (el as HTMLButtonElement).disabled = false })
     await shoot(p, 'unanswered', width)
+    // One that never got to the bot: the same line in its place, with the reason, and no notice elsewhere.
+    await p.route('**/client/interactions', (r) => r.fulfill({ status: 409, json: { message: 'The bot is not connected.' } }))
+    await b.click()
+    await expect.poll(() => failed.innerText()).toMatch(/The bot is not connected\.$/)
+    expect([await failed.count(), await p.locator('.snackbar').count(), await b.isDisabled()]).toEqual([1, 0, false])
+    await shoot(p, 'refused', width)
     await p.context().close()
   }, 60_000)
 }

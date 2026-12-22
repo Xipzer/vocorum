@@ -974,7 +974,8 @@ const MessageItem = memo(function MessageItem({
   }, [message.components, message.id])
   const [picker, setPicker] = useState<DOMRect | null>(null)
   // A press of its buttons the bot did not answer in time (Discord's red line under them).
-  const [unanswered, setUnanswered] = useState(false)
+  // The last press on its buttons came to nothing: why, or null for a bot that did not answer in time.
+  const [pressFailed, setPressFailed] = useState<{ why: string | null } | null>(null)
   // The emoji picker opened from the phone sheet's Edit: it chooses the double tap's reaction.
   const [tapPicker, setTapPicker] = useState<DOMRect | null>(null)
   // The confirmation and pickers belong to the version the reader saw.
@@ -1121,17 +1122,17 @@ const MessageItem = memo(function MessageItem({
     if (body.type === 'select' && button instanceof HTMLElement && button.matches('.select-trigger')) {
       answeredFrom.current = { button, height: button.closest<HTMLElement>('.message')?.offsetHeight ?? 0 }
     }
-    setUnanswered(false)
+    setPressFailed(null)
     try {
       const result = await pressControl({ ...body, channelId, messageId: message.id })
       if (stillCurrent && !stillCurrent()) return false
-      // Not answered in time: said under its buttons, as Discord does, not in a toast.
-      if (!result.acknowledged) return setUnanswered(true), false
+      // Not answered in time, or it never got there: said under its buttons, as Discord does, not in a toast.
+      if (!result.acknowledged) return setPressFailed({ why: null }), false
       onResult(result, message.id)
     } catch (e) {
       if (isCalledOff(e)) return store.failed(e), false
       if (stillCurrent && !stillCurrent()) return false
-      onError(e instanceof Error ? e.message : String(e))
+      setPressFailed({ why: e instanceof Error ? e.message : String(e) })
       return false
     }
   }
@@ -1509,7 +1510,7 @@ const MessageItem = memo(function MessageItem({
         {message.local && (message.local_failed !== undefined || message.local_waiting) && <SendState message={message} onSheet={onSheet} />}
         {mine && !message.local && message.inbox && <InboxState message={message} inbox={message.inbox} />}
         {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}
-        {unanswered && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{name} didn't respond in time</div>}
+        {pressFailed && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
           <div className="reactions" {...focusHome}>
