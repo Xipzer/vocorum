@@ -41,7 +41,7 @@ import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
 import { cronLabel, isDue, remindTime, remindSheet, timesSheet } from './remind.ts'
 import { authorColor, machineBotId, messageAuthorColor, nameColor, ownerOf, peopleIn, rolesOf } from './scope.ts'
 import { can, canInvite, P } from './perms.ts'
-import { shownFileName } from './spoiler-file.ts'
+import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { useUnreadLines } from './unread-lines.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { askWords, clock, dateTime, plain, sessionLine, summary, untilTime } from './text.ts'
@@ -618,7 +618,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
               {m.content && <div className="pin-text"><Markdown text={m.content} limit={600} ctx={ctx} /></div>}
               {Boolean(m.attachments?.length || m.embeds?.length) && (
                 <div className="pin-media">
-                  <Attachments attachments={m.attachments ?? []} flags={m.flags} ctx={ctx} single={PIN_PICTURE} />
+                  <Attachments attachments={listedFiles(m)} flags={m.flags} ctx={ctx} single={PIN_PICTURE} />
                   <Embeds embeds={m.embeds ?? []} ctx={ctx} />
                 </div>
               )}
@@ -1359,7 +1359,7 @@ function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext })
   return <div className="inbox-words">
     <div className="cm-text" ref={body} data-expanded={desktop || expanded}>
       <Markdown text={message.content} ctx={ctx} />
-      {message.attachments?.map(a => <div className="inbox-file" key={a.id}>{shownFileName(a)}</div>)}
+      {listedFiles(message).map(a => <div className="inbox-file" key={a.id}>{shownFileName(a)}</div>)}
       {!message.content && !message.attachments?.length && summary(message, ctx.userName)}
     </div>
     {!desktop && long && <button className="link-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Show more'}</button>}

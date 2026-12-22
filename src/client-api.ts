@@ -46,7 +46,8 @@ import { DELIVERY_STATE_FEATURE } from './inbox.ts'
 import { THREAD_NAMES_FEATURE } from './thread-names.ts'
 import { BRIEFING_FEATURE, SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
 import { RETRYING_FEATURE } from './sessions.ts'
-import { SEARCH_MEDIA_FEATURE, spoilerFile } from './search.ts'
+import { SEARCH_MEDIA_FEATURE } from './search.ts'
+import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
 import { CALLBACK as DISCORD_SERVERS_CALLBACK, DONE as DISCORD_SERVERS_DONE } from './discord-servers.ts'
 import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 import { subscriptionKeys } from './push.ts'
@@ -1260,13 +1261,17 @@ export class ClientApi {
   }
 
   // Each picture's colours, drawn in its place until it is there (attachments.ts). Never a spoiler's.
-  private async tinted<T extends { attachments: object[]; message_snapshots?: Array<{ message: { attachments?: object[] } }> }>(messages: T[]): Promise<T[]> {
-    type File = { id: string; filename?: string; flags?: number; spoiler?: boolean; tint?: string }
-    const files = messages.flatMap((m) => [...m.attachments, ...(m.message_snapshots ?? []).flatMap((s) => s.message?.attachments ?? [])] as File[])
-    const tints = await this.hub.store.tints([...new Set(files.filter((a) => !spoilerFile(a)).map((a) => a.id))])
+  private async tinted<T extends { attachments: object[]; components?: unknown; message_snapshots?: Array<{ message: { attachments?: object[]; components?: unknown } }> }>(messages: T[]): Promise<T[]> {
+    type Holder = { attachments?: Array<FileMark & { tint?: string }>; components?: unknown }
+    const holders = messages.flatMap((m) => [m, ...(m.message_snapshots ?? []).flatMap((s) => (s.message ? [s.message] : []))]) as Holder[]
+    const files = holders.flatMap((m) => {
+      const listed = listedFiles(m)
+      return (m.attachments ?? []).map((a, i) => ({ a, open: !spoilerFile(listed[i]!) }))
+    })
+    const tints = await this.hub.store.tints([...new Set(files.filter((f) => f.open).map((f) => f.a.id))])
     // Only the hub's own: a copied message keeps whatever its sender put beside a file.
-    for (const a of files) {
-      const tint = tints.get(a.id)
+    for (const { a, open } of files) {
+      const tint = open && tints.get(a.id)
       if (tint) a.tint = tint
       else delete a.tint
     }

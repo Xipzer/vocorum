@@ -82,6 +82,13 @@ test('search finds text, phrases, components and files, with filters, and follow
   await general.send({ flags: 1 << 15, files: [new AttachmentBuilder(Buffer.from('x'), { name: 'zebra.txt' })], components: [{ type: 10, content: 'Look at this' }, { type: 13, file: { url: 'attachment://zebra.txt' } }] } as never)
   expect((await search('zebra')).results.map((r: { snippet: string }) => r.snippet)).toEqual(['Look at this\n**zebra**.txt'])
 
+  const files = ['heron-a.txt', 'heron-b.png', 'heron-c.txt'].map((name) => new AttachmentBuilder(Buffer.from('x'), { name }))
+  await general.send({ flags: 1 << 15, files, components: [{ type: 10, content: 'Three of them' }, { type: 13, spoiler: true, file: { url: 'attachment://heron-a.txt' } }, { type: 12, items: [{ spoiler: true, media: { url: 'attachment://heron-b.png' } }] }, { type: 17, spoiler: true, components: [{ type: 13, file: { url: 'attachment://heron-c.txt' } }] }] } as never)
+  const named = (await search('heron')).results.map((r: { snippet: string }) => r.snippet)
+  expect(named).toHaveLength(1)
+  expect(named[0]).toMatch(/^Three of them\nSpoiler/)
+  expect(named[0]).not.toMatch(/heron/)
+
   await answer.edit('Rewritten answer about the reducer only.')
   expect((await search('"no text"')).total).toBe(0)
   expect((await search('rewritten')).total).toBe(1)

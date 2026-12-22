@@ -8,7 +8,7 @@ import { goes } from './gesture.ts'
 import { clock, formatted, shortDate } from './time-format.ts'
 import { voiceClock } from './waveform.ts'
 import { isVoiceNote, noteAttachment } from './recording.ts'
-import { isSpoiler } from './spoiler-file.ts'
+import { isSpoiler, listedFiles } from './spoiler-file.ts'
 import { media } from './breakpoints.ts'
 import { reducedMotion } from './motion.ts'
 
@@ -116,8 +116,8 @@ export function componentText(components: Component[] | undefined): string {
 export { askWords, together } from '../../src/ask-words.ts'
 
 // What a message with no text carries, named for a one-line preview.
-function carried(message: Pick<Message, 'attachments' | 'flags' | 'voice_note' | 'local_voice'>): string {
-  const first = message.attachments?.[0]
+function carried(message: Pick<Message, 'attachments' | 'components' | 'flags' | 'voice_note' | 'local_voice'>): string {
+  const first = listedFiles(message)[0]
   if (isVoiceNote(message)) {
     // The note's player's own clock (voiceClock, rounded up as Discord's), so the two never differ (X014).
     const recording = noteAttachment(message)

@@ -13,7 +13,7 @@ import { api, ApiError, type Attachment, type Channel, type SearchOrder, type Se
 import { Icon } from './icons.tsx'
 import { bytes, FileGlyph, InlineVideo, isSpoiler, kindOf, Lightbox, Thumbnail } from './Media.tsx'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
-import { shownFileName } from './spoiler-file.ts'
+import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { Empty, when } from './Panels.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
 import { PanelError } from './ErrorNote.tsx'
@@ -31,10 +31,10 @@ export function hasOf(kind: FindKind, media: boolean) {
 export const useMediaSearch = () => useStore((d) => d.state?.features?.includes('search-media') === true)
 
 // Pictures and videos, one tile each, in the order of their messages.
-export const tilesOf = (results: SearchResult[]) => results.flatMap((r) => (r.message.attachments ?? []).filter((a) => kindOf(a) === 'image' || kindOf(a) === 'video').map((a) => ({ a, r })))
+export const tilesOf = (results: SearchResult[]) => results.flatMap((r) => listedFiles(r.message).filter((a) => kindOf(a) === 'image' || kindOf(a) === 'video').map((a) => ({ a, r })))
 
 // The files that are neither picture nor video.
-const filesOf = (results: SearchResult[]) => results.flatMap((r) => (r.message.attachments ?? []).filter((a) => kindOf(a) !== 'image' && kindOf(a) !== 'video').map((a) => ({ a, r })))
+const filesOf = (results: SearchResult[]) => results.flatMap((r) => listedFiles(r.message).filter((a) => kindOf(a) !== 'image' && kindOf(a) !== 'video').map((a) => ({ a, r })))
 
 const host = (url: string) => {
   try {

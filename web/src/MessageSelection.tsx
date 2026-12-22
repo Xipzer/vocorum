@@ -5,7 +5,7 @@ import { api, type Message } from './api.ts'
 import { useDeleteState } from './deferred-delete.ts'
 import { Confirm } from './Confirm.tsx'
 import { Icon, Tick } from './icons.tsx'
-import { shownFileName } from './spoiler-file.ts'
+import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { plain } from './text.ts'
 import { FormError } from './ErrorNote.tsx'
 
@@ -105,7 +105,7 @@ export function PickRow({ message, allowed, selection, children }: { message: Me
   // Keep Undo interactive and leave the pending row out of range selection.
   if (deleting === 'waiting' || deleting === 'sent') return children
   const name = message.author.global_name ?? message.author.username
-  const file = message.attachments[0]
+  const file = listedFiles(message)[0]
   const excerpt = plain(message.content).slice(0, 100) || (file && shownFileName(file)) || message.embeds[0]?.title || 'Message'
   return <div className={`pick-row${checked ? ' picked' : ''}${allowed ? '' : ' unavailable'}`}>
     <div inert>{children}</div>

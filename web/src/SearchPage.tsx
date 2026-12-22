@@ -23,7 +23,7 @@ import { messageAuthorColor, peopleIn } from './scope.ts'
 import { byId, DM_GUILD, dmName, isDm, nameOfUser, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
 import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
-import { shownFileName } from './spoiler-file.ts'
+import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { dateTime, plain } from './text.ts'
 import { useDesktop, useTablet } from './viewport.ts'
 import { listen } from './perf.ts'
@@ -653,7 +653,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     // snippet and plain() say Spoiler), and a spoilered file's name reads the same.
     const excerpt = r.snippet
       ? <Snippet text={r.snippet} source={m.content} userName={nameOfUser} channelName={channelName} />
-      : <span className="snippet">{plain(m.content, nameOfUser, channelName).slice(0, cards ? 600 : 200) || m.attachments?.map(shownFileName).join(', ') || 'View message'}</span>
+      : <span className="snippet">{plain(m.content, nameOfUser, channelName).slice(0, cards ? 600 : 200) || listedFiles(m).map(shownFileName).join(', ') || 'View message'}</span>
     const avatar = <AuthorAvatar author={m.author} channel={latest} name={name} size="inline" />
     return <button key={m.id} data-result={m.id} className="result" aria-busy={opening?.hit === r} onClick={() => open(r)}>
       <span className="result-where" title={context}>{cards ? <>

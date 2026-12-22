@@ -5,6 +5,7 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, Component } from './api.ts'
+import { sameFile } from '../../src/spoiler-files.ts'
 import { Markdown, MdTable, keyValueBlock, type MarkdownContext } from './markdown.tsx'
 import { tableShape } from './table-columns.ts'
 import { Icon, type IconName } from './icons.tsx'
@@ -257,16 +258,9 @@ function comparison(children: Component[]): { head: string[]; rows: Array<[strin
   return { head: labels, rows: records.map((r) => [r[0]!, r.slice(1)]) }
 }
 
-// Whether an address is this attachment: its URL, its name as attachment://, or its id in the path.
-function same(url: unknown, a: Attachment) {
-  if (typeof url !== 'string' || !url) return false
-  if ([a.url,a.proxy_url,`attachment://${a.filename}`].includes(url)) return true
-  try { const u = new URL(url,'https://hub.invalid'); return /^(https?:)$/.test(u.protocol) && u.pathname.split('/').at(-2) === a.id && u.pathname.includes('/attachments/') } catch { return false }
-}
-
 // The attachment a gallery entry, File or thumbnail points at: by URL, attachment:// name or id.
 function fileOf(media: { url?: unknown; proxy_url?: unknown } | undefined, files: Attachment[]): Attachment | undefined {
-  const file = files.find((a) => same(media?.url, a) || same(media?.proxy_url, a))
+  const file = files.find((a) => sameFile(media?.url, a) || sameFile(media?.proxy_url, a))
   if (file) return file
   // Older component-only records may predate the separate attachments list.
   const link = typeof media?.url === 'string' && archiveLink(media.url)
@@ -306,7 +300,7 @@ export function unshown(attachments: Attachment[], components: Component[]): Att
     }
   }
   walk(components)
-  return shown.length ? attachments.filter(a => !shown.some(url => same(url, a))) : attachments
+  return shown.length ? attachments.filter(a => !shown.some(url => sameFile(url, a))) : attachments
 }
 
 /** `channelId`: where the message is, so its user, role and channel menus list that server's. */

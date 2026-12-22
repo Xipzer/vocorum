@@ -38,7 +38,8 @@ import { readJson, sendError, sendJson } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
 import { serveStatic } from './static.ts'
 import { PrivateListener } from './private-listener.ts'
-import { SearchIndex, spoilerFile } from './search.ts'
+import { SearchIndex } from './search.ts'
+import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
 import { Presence } from './presence.ts'
 import type { AppleService } from './apple-push.ts'
 import { Notifications } from './notifications.ts'
@@ -106,11 +107,11 @@ function snapshotFiles(extra: string | null | undefined): string[] {
   return snapshotIds(parseJson<{ message_snapshots?: unknown }>(extra)?.message_snapshots)
 }
 
-// What a message's attachments column, or a forward's extra, says of one file: its name and spoiler mark there.
-function filesNamed(raw: string | null | undefined, id: string) {
-  const value = parseJson<unknown>(raw) as { message_snapshots?: Array<{ message?: { attachments?: unknown } } | null> } | unknown[] | null
-  const lists = Array.isArray(value) ? [value] : Array.isArray(value?.message_snapshots) ? value.message_snapshots.map((s) => s?.message?.attachments) : []
-  return lists.flatMap((list) => (Array.isArray(list) ? list : [])).filter((a): a is { id: string; filename?: string; flags?: number; spoiler?: boolean } => a?.id === id)
+// Whether a message covers this file: among its own, or among those of what it forwards.
+function covers(m: { attachments: string; components: string; extra: string | null }, id: string) {
+  const forwarded = parseJson<{ message_snapshots?: unknown }>(m.extra)?.message_snapshots
+  const holders = [{ attachments: parseJson(m.attachments), components: parseJson(m.components) }, ...(Array.isArray(forwarded) ? forwarded.map((s: { message?: object } | null) => s?.message ?? {}) : [])] as Array<{ attachments?: FileMark[]; components?: unknown }>
+  return holders.some((h) => Array.isArray(h.attachments) && listedFiles(h).some((a) => a?.id === id && spoilerFile(a)))
 }
 
 // Constant time, whatever the lengths.
@@ -119,7 +120,7 @@ function sameSecret(a: string, b: string) {
 }
 
 // What tells which files a message gives its readers.
-const FILES = { id: true, attachments: true, extra: true, messageReference: true, channel: { select: { guildId: true } } } as const
+const FILES = { id: true, attachments: true, components: true, extra: true, messageReference: true, channel: { select: { guildId: true } } } as const
 
 const DEBUG = Boolean(process.env['VOCORUM_DEBUG'])
 // How long after the hub starts a bot may still be on its way back: discord.js may wait 6.5 s before it
@@ -904,8 +905,7 @@ export class Hub {
     const carriers = (await this.messagesWithAttachment(attachmentId)).filter((m) => m.channelId === channelId)
     const row = carriers.length ? await this.store.getAttachment(attachmentId) : null
     if (!row) return null
-    const marks = carriers.flatMap((m) => [m.attachments, m.extra].flatMap((raw) => filesNamed(raw, attachmentId)))
-    return { filename: row.filename, spoiler: marks.some(spoilerFile) }
+    return { filename: row.filename, spoiler: carriers.some((m) => covers(m, attachmentId)) }
   }
 
   // Every message that carries a file: in its own attachments, or in a forward's message_snapshots

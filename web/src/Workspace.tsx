@@ -12,7 +12,7 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Lightbox, unavailableFile } from './Media.tsx'
 import { originalProblem } from './media-export.tsx'
 import { LoadingMark } from './LoadingRows.tsx'
-import { shownFileName } from './spoiler-file.ts'
+import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { PdfPages } from './PdfPages.tsx'
 import { perMessage } from './per-message.ts'
 import { listen } from './perf.ts'
@@ -82,7 +82,7 @@ export function useOutputs(channelId: string) {
   const outputs = useMemo(() => {
     const groups = new Map<string, Output>()
     for (const message of list) {
-      for (const attachment of message.attachments) {
+      for (const attachment of listedFiles(message)) {
         // A board is an item the hub publishes; the file its message carries is the hub's own.
         if (message.board_carrier && attachment.filename === 'board.panel.md') continue
         if (attachment.waveform || unavailableFile(attachment)) continue

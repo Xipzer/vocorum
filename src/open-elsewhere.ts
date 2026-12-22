@@ -7,7 +7,7 @@
 import { P } from './access.ts'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
-import { spoilerFile } from './search.ts'
+import { spoilerFile } from './spoiler-files.ts'
 import { SPOILER_WORD } from './spoiler-text.ts'
 
 export const OPEN_ELSEWHERE_FEATURE = 'open-elsewhere'

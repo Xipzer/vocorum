@@ -5,6 +5,7 @@ import type { InStatement, InValue } from './sqlite.ts'
 import type { Hub } from './hub.ts'
 import { isVoice } from './mirror-voice.ts'
 import { displayText } from './secret-patterns.ts'
+import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
 import { SPOILER_WORD, coverBoxes, hideSpoilers } from './spoiler-text.ts'
 
 const SCHEMA = [
@@ -148,7 +149,7 @@ function listedMentions(raw: string | undefined): string[] {
 function bodyOf(row: Pick<Row, 'content' | 'components' | 'embeds' | 'attachments'>) {
   const components = JSON.parse(row.components) as unknown[]
   const embeds = JSON.parse(row.embeds) as Array<{ title?: string; description?: string; url?: unknown }>
-  const attachments = JSON.parse(row.attachments) as Array<{ filename?: string; content_type?: string; flags?: number; spoiler?: boolean }>
+  const attachments = listedFiles({ attachments: JSON.parse(row.attachments) as Array<FileMark & { content_type?: string }>, components })
   const visible = getMessageVisibleText({ content: row.content, components })
   const texts = [visible, ...embeds.flatMap((e) => [e.title ?? '', e.description ?? ''])]
   const body = [...texts, ...attachments.map((a) => a.filename ?? '')].join('\n').trim()
@@ -156,8 +157,6 @@ function bodyOf(row: Pick<Row, 'content' | 'components' | 'embeds' | 'attachment
   const shown: SnippetPart[] = [getMessageVisibleText({ content: row.content, components: coverBoxes(components) }), ...texts.slice(1), ...attachments.map((a) => (spoilerFile(a) ? null : a.filename ?? ''))]
   return { components, embeds, attachments, visible, body, shown }
 }
-
-export const spoilerFile = (a: { filename?: string; flags?: number; spoiler?: boolean }) => Boolean(a.filename?.startsWith('SPOILER_') || ((a.flags ?? 0) & 8) !== 0 || a.spoiler)
 
 type SnippetPart = string | null
 

@@ -74,8 +74,13 @@ test('each kind of place arrives with its name, at the device that was asked and
     await waitFor(() => a.offers.some((o) => o.url === url))
     expect(a.offers.at(-1)).toMatchObject({ from: { name: 'Laptop' }, url, kind, title, chat_id: url.includes(thread) ? thread : channel })
   }
+  // Covered by its component alone, a file has no name there either.
+  const box = await (bot.channels.cache.get(channel) as TextChannel).send({ flags: 1 << 15, files: [new AttachmentBuilder(Buffer.from('x'), { name: 'gift-list.txt' })], components: [{ type: 17, spoiler: true, components: [{ type: 13, file: { url: 'attachment://gift-list.txt' } }] }] } as never)
+  await ask(laptop, ids['iPhone']!, `#/c/${channel}?w=a:${box.attachments.first()!.id}`)
+  await waitFor(() => a.offers.length === 6)
+  expect(a.offers.at(-1)).toMatchObject({ kind: 'file', title: 'Spoiler' })
   await settle()
-  expect([a.offers.length, mine.offers.length, theirs.offers.length]).toEqual([5, 0, 0])
+  expect([a.offers.length, mine.offers.length, theirs.offers.length]).toEqual([6, 0, 0])
   expect(JSON.stringify(a.offers)).not.toContain('gift')
   for (const w of [a, mine, theirs]) w.ws.terminate()
   forget()
