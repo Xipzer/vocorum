@@ -309,7 +309,7 @@ function ViewerDashboard({ onOpen: open }: { onOpen: (id: string) => void }) {
           <OverviewBody onOpen={onOpen} />
         </div>
         <aside className="db-side">
-          <Accounts accounts={accounts} now={now} onOpen={onOpen} />
+          {accounts?.length === 0 ? <UsageLink onOpen={onOpen} /> : <Accounts accounts={accounts} now={now} onOpen={onOpen} />}
         </aside>
       </div>
       <div ref={foot} className="db-foot">{logs && <Log logs={logs} />}</div>
