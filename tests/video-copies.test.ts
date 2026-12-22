@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { backup } from '../src/backup.ts'
-import { copyArgs, VideoCopies, type VideoCopy } from '../src/video-copies.ts'
+import { copyArgs, copyBytes, VideoCopies, type VideoCopy } from '../src/video-copies.ts'
 import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 const has = (() => { try { return execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' }).includes('libx265') } catch { return false } })()
@@ -78,7 +78,7 @@ test.skipIf(!has)('a recording in HDR keeps its light, a large one gets smaller,
   const text = await send(Buffer.from('words'), 'x.txt', 'text/plain')
   expect(await (await ask(text)).json()).toEqual({ state: 'none', why: 'not_a_video' })
   const full = new VideoCopies(t.paths.attachments, 1e9)
-  expect(await full.want({ id: '5', filename: 'a.mp4', contentType: 'video/mp4' }, () => {})).toEqual({ state: 'none', why: 'no_room' })
+  expect(await full.want({ id: '5', filename: 'a.mp4', contentType: 'video/mp4' }, 'here', () => {})).toEqual({ state: 'none', why: 'no_room' })
 }, 120_000)
 
 test.skipIf(!has)('one at a time, and the end of the hub or of the original leaves no half of one', async () => {
@@ -87,7 +87,9 @@ test.skipIf(!has)('one at a time, and the end of the hub or of the original leav
   const row = (id: string) => { fs.mkdirSync(path.join(dir, id)); fs.writeFileSync(path.join(dir, id, 'a.mp4'), clip); return { id, filename: 'a.mp4', contentType: 'video/mp4' } }
   const videos = new VideoCopies(dir, 0)
   const ends: Record<string, VideoCopy[]> = { 1: [], 2: [], 3: [] }
-  for (const id of ['1', '2', '3']) await videos.want(row(id), (copy) => ends[id]!.push(copy))
+  for (const id of ['1', '2', '3']) await videos.want(row(id), 'here', (copy) => ends[id]!.push(copy))
+  // Asked again and again, it is told once.
+  for (let i = 0; i < 5; i++) await videos.want({ id: '3', filename: 'a.mp4', contentType: 'video/mp4' }, 'here', (copy) => ends[3]!.push(copy))
   await waitFor(() => fs.existsSync(path.join(dir, '1', '.previews')))
   expect(fs.existsSync(path.join(dir, '2', '.previews'))).toBe(false)
   videos.forget('1')
@@ -95,9 +97,14 @@ test.skipIf(!has)('one at a time, and the end of the hub or of the original leav
   await waitFor(() => ends[2]!.length > 0)
   await videos.stop()
   expect([ends[1]!.at(-1), ends[2]!.at(-1), ends[3]!.at(-1)].map((e) => e?.state)).toEqual(['none', 'none', 'none'])
+  expect(ends[3]).toHaveLength(1)
   expect(['1', '2'].flatMap((id) => fs.readdirSync(path.join(dir, id, '.previews')))).toEqual([])
   fs.rmSync(dir, { recursive: true })
 }, 60_000)
+
+test('two hours of it need their gigabytes free before they are begun', () => {
+  expect(copyBytes({ seconds: 7200, camera: false }) / 1e9).toBeCloseTo(4.6, 1)
+})
 
 test('a camera is told from a screen, and more than 60 pictures a second are not kept', () => {
   const facts = { seconds: 5, hdr: false, camera: false, fps: 120, width: 1320, height: 2868 }

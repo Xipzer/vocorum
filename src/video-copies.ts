@@ -33,7 +33,7 @@ const TOLD_EVERY_MS = 1000
 // none: 'no_ffmpeg' | 'no_room' | 'not_a_video' | 'failed' | 'busy'
 export type VideoCopy = { state: 'ready' } | { state: 'making'; done: number } | { state: 'none'; why: string }
 type Row = { id: string; filename: string; contentType: string }
-type Job = { row: Row; done: number; tell: Set<(copy: VideoCopy) => void>; stop: AbortController }
+type Job = { row: Row; done: number; tell: Map<string, (copy: VideoCopy) => void>; stop: AbortController }
 
 type Facts = { seconds: number; hdr: boolean; camera: boolean; fps: number; width: number; height: number }
 
@@ -50,13 +50,14 @@ export class VideoCopies {
     return path.join(this.dir, id, '.previews', COPY_FILE)
   }
 
-  // The copy as it stands, made if it is not there. `tell` hears how far it is, and how it ends.
-  async want(row: Row, tell: (copy: VideoCopy) => void): Promise<VideoCopy> {
+  // The copy as it stands, made if it is not there. `tell` hears how far it is, and how it ends: once for each `where`,
+  // however many apps ask there and however often.
+  async want(row: Row, where: string, tell: (copy: VideoCopy) => void): Promise<VideoCopy> {
     if (!videoFormat(row.contentType)) return { state: 'none', why: 'not_a_video' }
     if (fs.existsSync(this.fileOf(row.id))) return { state: 'ready' }
     const running = this.jobs.get(row.id)
     if (running) {
-      running.tell.add(tell)
+      running.tell.set(where, tell)
       return { state: 'making', done: running.done }
     }
     if (this.failed.has(row.id)) return { state: 'none', why: 'failed' }
@@ -64,8 +65,8 @@ export class VideoCopies {
     if (!this.room()) return { state: 'none', why: 'no_room' }
     if (this.jobs.size >= MAX_WAITING) return { state: 'none', why: 'busy' }
     // Asked for twice while the tools were looked for.
-    if (this.jobs.has(row.id)) return this.want(row, tell)
-    const job: Job = { row, done: 0, tell: new Set([tell]), stop: new AbortController() }
+    if (this.jobs.has(row.id)) return this.want(row, where, tell)
+    const job: Job = { row, done: 0, tell: new Map([[where, tell]]), stop: new AbortController() }
     this.jobs.set(row.id, job)
     this.line = this.line.then(async () => {
       const ends = await this.make(job).catch((error): VideoCopy => {
@@ -74,14 +75,15 @@ export class VideoCopies {
       })
       this.jobs.delete(row.id)
       if (ends.state === 'none' && ends.why === 'failed' && !job.stop.signal.aborted) this.failed.add(row.id)
-      for (const each of job.tell) each(ends)
+      for (const each of job.tell.values()) each(ends)
     })
     return { state: 'making', done: 0 }
   }
 
-  private room() {
+  // `bytes`: what is about to be written as well.
+  private room(bytes = 0) {
     const { bavail, bsize } = fs.statfsSync(this.dir)
-    return bavail * bsize > this.roomGb * 1e9
+    return bavail * bsize > this.roomGb * 1e9 + bytes
   }
 
   private async make(job: Job): Promise<VideoCopy> {
@@ -92,6 +94,8 @@ export class VideoCopies {
     const input = path.join(this.dir, row.id, row.filename)
     const facts = await factsOf(input, format)
     if (!facts) return { state: 'none', why: 'failed' }
+    // A long one can take gigabytes: they must fit above what stays free.
+    if (!this.room(copyBytes(facts))) return { state: 'none', why: 'no_room' }
     if (facts.hdr && !(await this.tools)!.hdr) return { state: 'none', why: 'no_ffmpeg' }
     const file = this.fileOf(row.id)
     const folder = path.dirname(file)
@@ -108,7 +112,7 @@ export class VideoCopies {
           job.done = Math.min(0.99, Math.max(job.done, seconds / facts.seconds))
           if (performance.now() - told < TOLD_EVERY_MS) return
           told = performance.now()
-          for (const each of job.tell) each({ state: 'making', done: job.done })
+          for (const each of job.tell.values()) each({ state: 'making', done: job.done })
         },
       })
       if (!(await fs.promises.stat(temp)).size) return { state: 'none', why: 'failed' }
@@ -131,6 +135,9 @@ export class VideoCopies {
     await this.line
   }
 }
+
+/** The most its copy takes. */
+export const copyBytes = ({ seconds, camera }: Pick<Facts, 'seconds' | 'camera'>) => (seconds * ((camera ? CAMERA : SCREEN).rate + 128_000)) / 8
 
 export function copyArgs(input: string, format: string, facts: Facts): string[] {
   const { side, rate } = facts.camera ? CAMERA : SCREEN
@@ -195,7 +202,7 @@ async function findOwn(): Promise<string[]> {
   const works = async (words: string[]) => promisify(execFile)(words[0]!, [...words.slice(1), 'true'], { timeout: 5000 }).then(() => true, () => false)
   const nice = process.platform === 'win32' ? [] : ['nice', '-n', '19']
   if (process.platform !== 'linux') return nice
-  // It takes this process's place in the scope: ending the child ends ffmpeg.
-  const scope = ['systemd-run', '--user', '--scope', '--quiet', '--collect', '-p', 'CPUWeight=1', '-p', 'IOWeight=1', ...nice]
+  // It takes this process's place in the scope: ending the child ends ffmpeg. A file made to need much memory gets no more than its share.
+  const scope = ['systemd-run', '--user', '--scope', '--quiet', '--collect', '-p', 'CPUWeight=1', '-p', 'IOWeight=1', '-p', 'MemoryMax=4G', ...nice]
   return (await works(scope)) ? scope : nice
 }

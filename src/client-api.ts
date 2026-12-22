@@ -541,7 +541,7 @@ export class ClientApi {
       if (!row || !(await this.hub.attachments.whole(row))) throw new HttpError(404, 'Unknown attachment')
       const about = { channel_id: channelId, message_id: mid, attachment_id: file }
       const url = (copy: VideoCopy) => copy.state === 'ready' ? { url: `/attachments/${file}/${encodeURIComponent(row.filename)}?playable=1`, content_type: COPY_TYPE } : {}
-      return send(200, await this.hub.attachments.videos.want(row, (copy) => this.hub.events.send('VIDEO_COPY', { ...about, ...copy, ...url(copy) }, { channelId })).then((copy) => ({ ...copy, ...url(copy) })))
+      return send(200, await this.hub.attachments.videos.want(row, `${channelId}/${mid}`, (copy) => this.hub.events.send('VIDEO_COPY', { ...about, ...copy, ...url(copy) }, { channelId })).then((copy) => ({ ...copy, ...url(copy) })))
     }
     if ((params = match('/client/channels/:id/messages/:mid/poll', pathname)) && (method === 'GET' || method === 'PUT')) {
       const body = method === 'PUT' ? await readJson(req, 4096) : null
