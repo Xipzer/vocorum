@@ -28,7 +28,7 @@ pub fn supported() -> bool {
 
 // A choice that was taken out is read as its twin.
 fn known(id: &str) -> Result<&'static str, String> {
-  let id = RETIRED.iter().find(|(old, _)| *old == id).map_or(id, |(_, twin)| *twin);
+  let id = RETIRED.chunks(2).find(|pair| pair[0] == id).map_or(id, |pair| pair[1]);
   IDS.iter().copied().find(|known| *known == id).ok_or_else(|| "UNKNOWN_ICON: this app was not built with that icon.".to_string())
 }
 

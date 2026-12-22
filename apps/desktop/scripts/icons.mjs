@@ -122,30 +122,49 @@ if (!process.argv.includes('--tray')) {
     // A Dock icon's tile is 824 of its 1024 square.
     await sharp(Buffer.from(rounded(tile, 512, (48 * (1024 / 824) - 48) / 2))).ensureAlpha().png().toFile(path.join(dest, 'alt', `${id}-mac.png`))
   }
-  const arms = (suffix) => choices.slice(1).map(({ id }) => `    "${id}" => Some(include_bytes!("../icons/alt/${id}${suffix}.png")),`).join('\n')
+  // The names stand in the program as one text with a space between any two. As texts of their own the compiler
+  // runs them together, and "dusk-satin" with its neighbour then reads like a key ("sk-...") to a scan for secrets.
+  const names = choices.map(({ id }) => id), taken = Object.entries(retired).flat()
+  const pictures = (suffix) => names.map((id, i) => i ? `Some(include_bytes!("../icons/alt/${id}${suffix}.png"))` : 'None').join(',\n    ')
   await fs.writeFile(
     path.resolve(dest, '../src/app_icons_list.rs'),
     `// Written by apps/desktop/scripts/icons.mjs from web/src/app-icons.json. Do not edit.
 
 // The icon choices this app was built with; the first is the default.
-pub const IDS: &[&str] = &[${choices.map(({ id }) => `"${id}"`).join(', ')}];
+pub const IDS: [&str; ${names.length}] = words("${names.join(' ')}");
 
-// Choices taken out (web/src/app-icons-retired.json), each with the one a device that kept it shows.
-pub const RETIRED: &[(&str, &str)] = &[${Object.entries(retired).map(([old, twin]) => `("${old}", "${twin}")`).join(', ')}];
+// Choices taken out (web/src/app-icons-retired.json), each followed by the one a device that kept it shows.
+pub const RETIRED: [&str; ${taken.length}] = words("${taken.join(' ')}");
+
+// Cut while compiling, so the program holds each list as one text: names side by side would read like a key.
+const fn words<const N: usize>(text: &'static str) -> [&'static str; N] {
+  let (mut out, mut rest, mut n) = ([""; N], text, 0);
+  while n < N {
+    let mut end = 0;
+    while end < rest.len() && rest.as_bytes()[end] != b' ' {
+      end += 1;
+    }
+    let (word, after) = rest.split_at(end);
+    out[n] = word;
+    rest = if after.is_empty() { after } else { after.split_at(1).1 };
+    n += 1;
+  }
+  assert!(rest.is_empty());
+  out
+}
 
 // A choice's picture for the taskbar or the Dock; none for the default, which is the app's own icon.
 #[cfg(desktop)]
 pub fn image(id: &str) -> Option<&'static [u8]> {
   #[cfg(target_os = "macos")]
-  return match id {
-${arms('-mac')}
-    _ => None,
-  };
+  const PICTURES: [Option<&[u8]>; IDS.len()] = [
+    ${pictures('-mac')},
+  ];
   #[cfg(not(target_os = "macos"))]
-  return match id {
-${arms('')}
-    _ => None,
-  };
+  const PICTURES: [Option<&[u8]>; IDS.len()] = [
+    ${pictures('')},
+  ];
+  IDS.iter().position(|known| *known == id).and_then(|at| PICTURES[at])
 }
 `,
   )

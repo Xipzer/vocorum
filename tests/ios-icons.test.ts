@@ -4,7 +4,7 @@ import { matchesHomeIcons } from './apps-e2e/ios-icons.ts'
 
 // The native app reports its generated IDS, independently of the picker read by the checker.
 const source = readFileSync(new URL('../apps/desktop/src-tauri/src/app_icons_list.rs', import.meta.url), 'utf8')
-const choices: string[] = JSON.parse(/^pub const IDS: .*? = &(\[.*\]);$/m.exec(source)![1]!)
+const choices = /^pub const IDS: .*? = words\("(.*)"\);$/m.exec(source)![1]!.split(' ')
 const report = {
   info: { features: ['app-icon'] },
   icons: { scope: 'home', current: choices[0], choices },

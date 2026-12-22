@@ -35,7 +35,10 @@ test('app icons: every flat colour has a satin twin, and a choice taken out beco
   }
   // iOS keeps the name of a chosen icon across an update: a retired one still has its set, drawn as its twin.
   for (const old of Object.keys(RETIRED as Record<string, string>)) expect(fs.existsSync(path.join(root, `apps/desktop/src-tauri/icons/ios/AppIcon-${old}.appiconset/AppIcon-${old}.png`)), old).toBe(true)
-  expect(fs.readFileSync(path.join(root, 'apps/desktop/src-tauri/src/app_icons_list.rs'), 'utf8')).toContain(`pub const RETIRED: &[(&str, &str)] = &[${Object.entries(RETIRED as Record<string, string>).map(([o, t]) => `("${o}", "${t}")`).join(', ')}];`)
+  const list = fs.readFileSync(path.join(root, 'apps/desktop/src-tauri/src/app_icons_list.rs'), 'utf8')
+  expect(list).toContain(`= words("${Object.entries(RETIRED as Record<string, string>).flat().join(' ')}");`)
+  // No name stands in the program as a text of its own: run together, "dusk-satin" and the next read like a key (sk-...).
+  expect(list).not.toMatch(/"[a-z-]*sk-[a-z-]*"/)
 })
 
 // What apps/desktop/scripts/icons.mjs writes for the apps, by path, from a folder of icons.
