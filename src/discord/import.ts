@@ -13,7 +13,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import path from 'node:path'
 import type { HubConfig, HubPaths } from '../config.ts'
-import { withComponentFiles } from '../mirror-files.ts'
+import { isDiscordCdn, withComponentFiles } from '../mirror-files.ts'
 import { findSecrets, HubAdmin, HubRefused, jobDir, mask, openHubDb, openTwin, readJson, writeJson } from './local.ts'
 import { DiscordRest, snowflakeTime, TEXT_TYPES, THREAD_TYPES } from './rest.ts'
 
@@ -391,10 +391,12 @@ async function downloadFile(url: string, into: string): Promise<{ file: string; 
 
 // `parent`: the channel a thread is in. The message a thread started from is there on Discord, and in the thread here.
 export async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: string, messages: Message[], into: string, parent?: string | null) {
-  const all = messages.flatMap((m) => (m.attachments ?? []).map((a) => ({ message: m.id, a })))
+  const left = (await hub.call<{ files: Array<{ message_id: string; id: string; url: string; size: number | null }> }>('POST', '/admin/mirror/files-left', { channel_id: channelId })).files ?? []
+  // A chat with one file that cannot be had is read whole again by every run: what the hub has of it is not fetched again.
+  const wanted = new Set(left.map((f) => `${f.message_id}/${f.id}`))
+  const all = messages.flatMap((m) => (m.attachments ?? []).map((a) => ({ message: m.id, a }))).filter(({ message, a }) => wanted.has(`${message}/${a.id}`) || !isDiscordCdn(a.url))
   // And what earlier runs left on Discord in messages not read again this time; no url: only the message can say.
   const tried = new Set(all.map(({ message, a }) => `${message}/${a.id}`))
-  const left = (await hub.call<{ files: Array<{ message_id: string; id: string; url: string; size: number | null }> }>('POST', '/admin/mirror/files-left', { channel_id: channelId })).files ?? []
   for (const f of left) if (!tried.has(`${f.message_id}/${f.id}`)) all.push({ message: f.message_id, a: { id: f.id, filename: '', url: f.url, ...(f.size !== null && { size: f.size }) } })
   const todo = all.filter(({ a }) => !a.url || isCdn(a.url))
   let copied = 0
@@ -416,6 +418,23 @@ export async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: str
     }
     return said.get(message)!
   }
+  // Discord answers for one message about once a second, so many are asked for as the pages they would be on. What a page
+  // steps over is gone. An empty page says nothing (Discord also gives it to who may not read history): then one message is
+  // asked for itself, and only its "gone" speaks for the rest.
+  const askTogether = async (messages: string[]) => {
+    let open = [...new Set(messages)].filter((m) => m !== channelId).sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1))
+    while (open.length > 2 && !noChannel.has(channelId)) {
+      const page = await rest.call<Message[]>('GET', `/channels/${channelId}/messages?limit=100&after=${BigInt(open[0]!) - 1n}`)
+      if (page.code === 10003) noChannel.add(channelId)
+      const there = new Map((page.data ?? []).map((m) => [m.id, m]))
+      const known = page.data ? there.size > 0 || (await asked(open[0]!)) === 'gone' : false
+      const end = there.size < 100 ? null : [...there.keys()].reduce((a, b) => (BigInt(a) > BigInt(b) ? a : b))
+      const past = (m: string) => end !== null && BigInt(m) > BigInt(end)
+      for (const m of open) if (!past(m) && !said.has(m)) said.set(m, there.get(m) ?? (known ? 'gone' : null))
+      open = open.filter(past)
+    }
+  }
+  await askTogether(todo.flatMap(({ message, a }) => (a.url ? [] : [message])))
   const again = async (message: string, id: string) => {
     const now = await asked(message)
     if (now === null || now === 'gone') return now

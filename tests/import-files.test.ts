@@ -134,7 +134,10 @@ test('a file is gone only when its message says so: voice notes, old marks and d
     const paths = t.paths, config = { ...t.config, port: t.hub.port }
     const deletes: string[] = [], asked: string[] = []
     const listed = new Set([...threads.slice(0, 2), channel].map((c) => c.id))
-    const there = (m: { id: string; attachments: Array<Record<string, unknown>> }) => ({ ...m, attachments: m.attachments.map((a) => ({ ...a, url: `${origin}/3/picture.png` })) })
+    const there = (m: { id: string; attachments: Array<Record<string, unknown>> }) => ({ ...m, attachments: m.attachments.map((a) => ({ ...a, url: `${a['url']}?now` })) })
+    // A link just read from Discord works; the stored ones do not any more.
+    const real = fetch
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => real(String(url).startsWith('https://cdn.discordapp.com/') ? `${origin}${String(url).endsWith('?now') ? '/3/picture.png' : '/7/gone.txt'}` : url, init))
     const answers: Record<string, unknown> = {
       [`/channels/${room}/messages/${all.voice.id}`]: there(all.voice), [`/channels/${room}/messages/${all.stale.id}`]: there(all.stale), [`/channels/${room}/messages/${all.marked.id}`]: there(all.marked),
       [`/channels/${room}/messages/${thread}`]: there(all.starter),
@@ -149,7 +152,7 @@ test('a file is gone only when its message says so: voice notes, old marks and d
         if (method !== 'GET') { deletes.push(`${method} ${route}`, ...(body?.messages ?? [])); return { status: 204, code: null, data: null } }
         asked.push(route)
         const at = route.split('/')[2]!
-        if (/messages\?/.test(route)) return { status: 200, code: null, data: route.includes('after=') ? [] : Object.values(all).filter((m) => (m.id === thread ? room : m.channel_id) === at) }
+        if (/messages\?/.test(route)) return { status: 200, code: null, data: route.includes('after=') ? Object.entries(answers).flatMap(([r, m]) => (r.startsWith(`/channels/${at}/`) && BigInt(r.split('/').at(-1)!) > BigInt(route.split('after=')[1]!) ? [m] : [])) : Object.values(all).filter((m) => (m.id === thread ? room : m.channel_id) === at) }
         if (at === closed) return { status: 403, code: 50001, data: null }
         if (!listed.has(at)) return { status: 404, code: 10003, data: null }
         return answers[route] ? { status: 200, code: null, data: answers[route] } : { status: 404, code: 10008, data: null }
@@ -182,5 +185,43 @@ test('a file is gone only when its message says so: voice notes, old marks and d
     expect(await executePlan(rest as never, paths, reviewed, { log: () => {} })).toMatchObject({ failed: 0, not_copied: 1 })
     expect(deletes.join(' ')).not.toMatch(new RegExp(`${thread}|${all.shut.id}|${all.cut.id}`))
     expect(deletes.join(' ')).toContain(all.voice.id)
-  } finally { await t.cleanup() }
+  } finally { vi.unstubAllGlobals(); await t.cleanup() }
 }, 60_000)
+
+test('many files that are not here are asked for by the page; an empty page alone proves nothing', async () => {
+  const { copyFiles } = await import('../src/discord/import.ts')
+  const id = (n: number) => String(1_400_000_000_000_000_000n + BigInt(n))
+  // 300 messages with a file each: every third is still on Discord, and 200 newer ones without a file.
+  const open = Array.from({ length: 300 }, (_, i) => id(i))
+  const there = [...open.filter((_, i) => i % 3 === 0), ...Array.from({ length: 200 }, (_, i) => id(1000 + i))]
+  const into = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-pages-'))
+  const run = async (chat: 'open' | 'no history' | 'shut' | 'empty') => {
+    let asked = 0
+    const gone: string[] = [], kept: string[] = []
+    const url = `http://127.0.0.1:${(cdn.address() as AddressInfo).port}/3/picture.png`
+    const message = (m: string) => ({ id: m, attachments: [{ id: `${m}1`, filename: 'picture.png', size: png.length, url }] })
+    const rest = { call: async (_method: string, route: string) => {
+      asked++
+      if (chat === 'shut') return { status: 403, code: 50001, data: null }
+      const after = /after=(\d+)/.exec(route)?.[1], one = route.split('/').at(-1)!
+      if (after) return { status: 200, code: null, data: chat === 'open' ? there.filter((m) => BigInt(m) > BigInt(after)).slice(0, 100).reverse().map(message) : [] }
+      if (chat === 'no history') return { status: 403, code: 50001, data: null }
+      return chat === 'open' && there.includes(one) ? { status: 200, code: null, data: message(one) } : { status: 404, code: 10008, data: null }
+    } }
+    const hub = { call: async (_method: string, route: string) => {
+      if (route.endsWith('files-left')) return { files: open.map((m) => ({ message_id: m, id: `${m}1`, url: '', size: null })) }
+      ;(route.endsWith('/missing') ? gone : kept).push(route.split('/')[4]!)
+      return {}
+    } }
+    return { ...(await copyFiles(rest as never, hub as never, id(5000), [], into)), asked, gone, kept }
+  }
+  try {
+    const all = await run('open')
+    expect(all).toMatchObject({ copied: 100, missing: 200, failed: 0 })
+    expect(all.kept).toEqual(open.filter((_, i) => i % 3 === 0))
+    expect(all.asked).toBeLessThan(5)
+    expect(await run('empty')).toMatchObject({ copied: 0, missing: 300, failed: 0, asked: 2 })
+    expect(await run('no history')).toMatchObject({ copied: 0, missing: 0, failed: 300, asked: 2 })
+    expect(await run('shut')).toMatchObject({ copied: 0, missing: 0, failed: 300, asked: 1 })
+  } finally { fs.rmSync(into, { recursive: true, force: true }) }
+})
