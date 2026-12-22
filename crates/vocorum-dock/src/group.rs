@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vodozemac::{Ed25519PublicKey, Ed25519Signature};
 
-use crate::sas::fields;
+use crate::sas::{fields, Verified};
 use crate::store::{DockProvider, StoreError};
 
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
@@ -278,8 +278,10 @@ impl Contest {
 
 /// How a device comes into a dock's group.
 pub enum JoinAs<'a> {
-    /// The first group, after the safety code: the inviting device and this one (rule 7).
-    First,
+    /// The first group, after the safety code: the inviting device and this one (rule 7). Only with the other
+    /// device's codes matched and its MAC checked: the Welcome's maker and the only other member must be that very
+    /// key, because a hub can make up a Welcome (Reviewer, 22 Dec).
+    First { verified: &'a Verified },
     /// A new device of its own person, added with 3.3. All members are pinned through the self group.
     Added,
     /// A repair (6.4): this device was in the dock and its last group is `previous`.
@@ -553,12 +555,19 @@ impl DockGroup {
 
     /// Rule 7: in a group this device has just made, alone, it adds the other person's first device, whose key
     /// was pinned by the safety code. Everyone else is added by their own person.
-    fn add_first_peer_inner(&mut self, me: &Identity, trust: &Trust, key_package: &[u8]) -> Result<Outgoing, DockError> {
+    fn add_first_peer_inner(&mut self, me: &Identity, trust: &Trust, verified: &Verified, key_package: &[u8]) -> Result<Outgoing, DockError> {
         if self.group.members().count() != 1 || self.epoch() != 0 {
             return Err(DockError::Refused("only the first step of a new group"));
         }
+        if verified.dock != self.dock {
+            return Err(DockError::Refused("the safety code was for another dock"));
+        }
         let kp = Self::parse_key_package(me, key_package)?;
         let leaf = kp.leaf_node();
+        // The key package comes as one more safety-code step; only the key the MAC covered is taken (Reviewer, 22 Dec).
+        if B64.decode(&verified.peer.mls_key).ok().as_deref() != Some(leaf.signature_key().as_slice()) {
+            return Err(DockError::Refused("not the device the safety code covered"));
+        }
         let id = member_id(leaf.credential(), leaf.signature_key().as_slice()).ok_or(DockError::Refused("credential does not name its key"))?;
         trust.live(&id, leaf.signature_key().as_slice()).ok_or(DockError::Refused("not pinned by the safety code"))?;
         let epoch = self.epoch();
@@ -659,7 +668,8 @@ impl DockGroup {
         // Checked before openmls opens the Welcome: opening it uses up this device's key package.
         let was_in = trust.highest_repair.contains_key(dock);
         match &how {
-            JoinAs::First | JoinAs::Added if was_in => return Err(DockError::Refused("already in this dock: only a repair")),
+            JoinAs::First { .. } | JoinAs::Added if was_in => return Err(DockError::Refused("already in this dock: only a repair")),
+            JoinAs::First { verified } if verified.dock != dock => return Err(DockError::Refused("the safety code was for another dock")),
             JoinAs::Repair { previous, confirmation } => {
                 let hash = hash_b64url(welcome_bytes);
                 let signed = trust.hub_keys.values().any(|key| confirmation.signed_by(key));
@@ -701,9 +711,14 @@ impl DockGroup {
         let maker = member_id(sender.credential(), sender.signature_key().as_slice()).ok_or(DockError::Refused("credential does not name its key"))?;
         let maker_person = trust.pins.get(&maker).map(|p| p.person.clone()).ok_or(DockError::Refused("a device that is not pinned, or was removed"))?;
         match how {
-            JoinAs::First => {
+            JoinAs::First { verified } => {
                 if repair != 0 || members.len() != 2 || staged.group_context().epoch().as_u64() != 1 {
                     return Err(DockError::Refused("not the first step of a new group"));
+                }
+                let key = B64.decode(&verified.peer.mls_key).map_err(|_| DockError::Refused("not the device the safety code covered"))?;
+                let other = staged.members().find(|m| member_id(&m.credential, &m.signature_key).as_deref() != Some(me.id()));
+                if other.map(|m| m.signature_key) != Some(key.clone()) || sender.signature_key().as_slice() != key.as_slice() {
+                    return Err(DockError::Refused("not the device the safety code covered"));
                 }
             }
             JoinAs::Added => {
@@ -990,11 +1005,11 @@ impl DockGroup {
 
     /// Rule 7: in a group this device has just made, alone, it adds the other person's first device, whose key
     /// was pinned by the safety code. Everyone else is added by their own person.
-    pub fn add_first_peer(&mut self, me: &Identity, trust: &Trust, key_package: &[u8]) -> Result<Outgoing, DockError> {
+    pub fn add_first_peer(&mut self, me: &Identity, trust: &Trust, verified: &Verified, key_package: &[u8]) -> Result<Outgoing, DockError> {
         me.provider.atomic(|| {
             self.not_stopped(me)?;
             me.provider.bump_turn()?;
-            let out = self.add_first_peer_inner(me, trust, key_package)?;
+            let out = self.add_first_peer_inner(me, trust, verified, key_package)?;
             self.save(me)?;
             Ok(out)
         })

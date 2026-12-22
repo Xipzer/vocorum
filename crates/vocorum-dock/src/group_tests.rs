@@ -1,6 +1,7 @@
 //! The device rules of `dock-protocol.md` sections 3, 6 and 11, in memory: alice and bob, each with a hub key.
 
 use super::*;
+use crate::sas::DeviceInfo;
 use vodozemac::Ed25519SecretKey;
 
 const DOCK: &str = "dock-1";
@@ -76,9 +77,9 @@ fn docked() -> (Person, Person, Device, Device) {
     a1.knows("bob", &b1);
     b1.knows("alice", &a1);
     a1.group = Some(DockGroup::create(&a1.me, DOCK, 0).unwrap());
-    let out = a1.group.as_mut().unwrap().add_first_peer(&a1.me, &a1.trust, &b1.me.key_package()).unwrap();
+    let out = a1.group.as_mut().unwrap().add_first_peer(&a1.me, &a1.trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
     a1.merge();
-    b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First).unwrap());
+    b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First { verified: &verified(DOCK, a1.me.signature_key()) }).unwrap());
     (alice, bob, a1, b1)
 }
 
@@ -283,14 +284,14 @@ fn rule_7_only_the_first_step_of_a_new_group_adds_the_other_person() {
     let stranger = Device::new(&bob, &alice, &bob);
     a1.knows("bob", &stranger);
     let me = &a1.me;
-    let refused = a1.group.as_mut().unwrap().add_first_peer(me, &a1.trust, &stranger.me.key_package());
+    let refused = a1.group.as_mut().unwrap().add_first_peer(me, &a1.trust, &verified(DOCK, stranger.me.signature_key()), &stranger.me.key_package());
     assert_eq!(refused.unwrap_err(), DockError::Refused("only the first step of a new group"));
     let refused = a1.group.as_mut().unwrap().add_own_devices(me, &a1.trust, &[stranger.me.key_package()]);
     assert_eq!(refused.unwrap_err(), DockError::Refused("a device of another person"));
 
     let mut fresh = DockGroup::create(&a1.me, "dock-2", 0).unwrap();
     let unpinned = Device::new(&bob, &alice, &bob);
-    let refused = fresh.add_first_peer(&a1.me, &a1.trust, &unpinned.me.key_package());
+    let refused = fresh.add_first_peer(&a1.me, &a1.trust, &verified("dock-2", unpinned.me.signature_key()), &unpinned.me.key_package());
     assert_eq!(refused.unwrap_err(), DockError::Refused("not pinned by the safety code"));
 }
 
@@ -303,11 +304,12 @@ fn rule_1_the_repair_number_lives_in_the_group_id_and_only_the_first_group_joins
     a1.knows("bob", &b1);
     b1.knows("alice", &a1);
     let mut later = DockGroup::create(&a1.me, DOCK, 2).unwrap();
-    let out = later.add_first_peer(&a1.me, &a1.trust, &b1.me.key_package()).unwrap();
-    assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First).err(), Some(DockError::Refused("not the first step of a new group")));
+    let out = later.add_first_peer(&a1.me, &a1.trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
+    assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First { verified: &verified(DOCK, a1.me.signature_key()) }).err(), Some(DockError::Refused("not the first step of a new group")));
     let mut other = DockGroup::create(&a1.me, "dock-9", 0).unwrap();
-    let out = other.add_first_peer(&a1.me, &a1.trust, &b1.me.key_package()).unwrap();
-    assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First).err(), Some(DockError::Refused("another dock")));
+    let out = other.add_first_peer(&a1.me, &a1.trust, &verified("dock-9", b1.me.signature_key()), &b1.me.key_package()).unwrap();
+    let v = verified(DOCK, a1.me.signature_key());
+    assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First { verified: &v }).err(), Some(DockError::Refused("another dock")));
 }
 
 fn repair(maker: &mut Device, person: &Person, with: &[&Device]) -> (DockGroup, Outgoing, Confirmation) {
@@ -366,9 +368,10 @@ fn nobody_repairs_the_other_persons_device_away() {
 fn a_device_already_in_the_dock_accepts_only_a_repair() {
     let (alice, bob, mut a1, mut b1) = docked();
     let mut fresh = DockGroup::create(&a1.me, DOCK, 5).unwrap();
-    let out = fresh.add_first_peer(&a1.me, &a1.trust, &b1.me.key_package()).unwrap();
+    let out = fresh.add_first_peer(&a1.me, &a1.trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
     let w = out.welcome.unwrap();
-    for how in [JoinAs::First, JoinAs::Added] {
+    let v = verified(DOCK, a1.me.signature_key());
+    for how in [JoinAs::First { verified: &v }, JoinAs::Added] {
         assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &w, how).err(), Some(DockError::Refused("already in this dock: only a repair")));
     }
     let _ = (alice, bob, &mut a1);
@@ -516,9 +519,9 @@ fn the_store_comes_back_after_a_restart_and_holds_no_plain_text() {
         trust.save(&me).unwrap();
         b1.trust.pin("alice", me.signature_key());
         let mut g = DockGroup::create(&me, DOCK, 0).unwrap();
-        let out = g.add_first_peer(&me, &trust, &b1.me.key_package()).unwrap();
+        let out = g.add_first_peer(&me, &trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
         g.merge_pending(&me, &mut trust).unwrap();
-        b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First).unwrap());
+        b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First { verified: &verified(DOCK, me.signature_key()) }).unwrap());
         let m = g.send(&me, "m1", marker).unwrap();
         assert_eq!(text(b1.receive(&m, None)).0, marker);
     }
@@ -556,9 +559,9 @@ fn a_change_pending_at_a_crash_is_merged_after_the_restart_if_the_hub_took_it() 
         trust.pin("bob", b1.me.signature_key());
         b1.trust.pin("alice", me.signature_key());
         let mut g = DockGroup::create(&me, DOCK, 0).unwrap();
-        let out = g.add_first_peer(&me, &trust, &b1.me.key_package()).unwrap();
+        let out = g.add_first_peer(&me, &trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
         g.merge_pending(&me, &mut trust).unwrap();
-        b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First).unwrap());
+        b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First { verified: &verified(DOCK, me.signature_key()) }).unwrap());
         commit = g.refresh(&me).unwrap().commit;
         // The hub takes it; the device stops before it merges.
     }
@@ -792,9 +795,9 @@ fn a_store_back_from_a_copy_is_told_by_its_hubs_seen_turn() {
         trust.pin("bob", b1.me.signature_key());
         b1.trust.pin("alice", me.signature_key());
         let mut g = DockGroup::create(&me, DOCK, 0).unwrap();
-        let out = g.add_first_peer(&me, &trust, &b1.me.key_package()).unwrap();
+        let out = g.add_first_peer(&me, &trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
         g.merge_pending(&me, &mut trust).unwrap();
-        b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First).unwrap());
+        b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First { verified: &verified(DOCK, me.signature_key()) }).unwrap());
         g.send(&me, "m1", "one").unwrap();
         me.store().db().execute_batch(&format!("VACUUM INTO '{}'", copy.display())).unwrap();
         g.send(&me, "m2", "two").unwrap();
@@ -824,4 +827,47 @@ fn a_device_that_starts_anew_is_not_taken_for_a_copy() {
     assert_eq!(me.store().turn_for_ack().unwrap(), 501);
     assert!(!me.store().restored(501).unwrap());
     assert!(me.store().restored(502).unwrap());
+}
+
+/// What `on_mac` gives once the codes matched and the MAC checked: the other device's key, for this dock.
+fn verified(dock: &str, key: &[u8]) -> Verified {
+    Verified { dock: dock.into(), peer: DeviceInfo { id: String::new(), name: "other".into(), kind: "linux".into(), mls_key: B64.encode(key), hub_key: String::new() } }
+}
+
+#[test]
+fn rule_7_a_made_up_first_welcome_is_refused_three_members_another_key_another_group() {
+    let (alice, bob, carol) = (Person::new("alice"), Person::new("bob"), Person::new("carol"));
+    let mut a1 = Device::new(&alice, &alice, &bob);
+    let mut b1 = Device::new(&bob, &alice, &bob);
+    let a2 = Device::new(&alice, &alice, &bob);
+    let c1 = Device::new(&carol, &alice, &bob);
+    a1.knows("bob", &b1);
+    a1.knows("carol", &c1);
+    b1.knows("alice", &a1);
+    b1.knows("alice", &a2);
+    b1.knows("carol", &c1);
+    let v = verified(DOCK, a1.me.signature_key());
+    // Another key: a device the code did not cover (carol's, pinned some other way) makes the first group with bob.
+    let mut c_trust = Trust::default();
+    c_trust.pin("bob", b1.me.signature_key());
+    let mut forged = DockGroup::create(&c1.me, DOCK, 0).unwrap();
+    let out = forged.add_first_peer(&c1.me, &c_trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
+    assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First { verified: &v }).err(), Some(DockError::Refused("not the device the safety code covered")));
+    // Three members, as a hub could make them with openmls itself.
+    let mut three = MlsGroup::new_with_group_id(&a2.me.provider, &a2.me.signer, &create_config(), group_id(DOCK, 0), a2.me.credential.clone()).unwrap();
+    let kps: Vec<KeyPackage> = [b1.me.key_package(), c1.me.key_package()].iter().map(|b| DockGroup::parse_key_package(&a2.me, b).unwrap()).collect();
+    let (_, welcome, _) = three.add_members(&a2.me.provider, &a2.me.signer, &kps).unwrap();
+    let w = welcome.tls_serialize_detached().unwrap();
+    assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &w, JoinAs::First { verified: &v }).err(), Some(DockError::Refused("not the first step of a new group")));
+    // The inviting device takes only the key package of the key the MAC covered.
+    let mut h = DockGroup::create(&a1.me, "dock-h", 0).unwrap();
+    assert_eq!(h.add_first_peer(&a1.me, &a1.trust, &verified("dock-h", b1.me.signature_key()), &c1.me.key_package()).err(), Some(DockError::Refused("not the device the safety code covered")));
+    // A safety code for another dock joins nothing here; the right one joins, once.
+    let mut g = DockGroup::create(&a1.me, DOCK, 0).unwrap();
+    let out = g.add_first_peer(&a1.me, &a1.trust, &verified(DOCK, b1.me.signature_key()), &b1.me.key_package()).unwrap();
+    let w = out.welcome.unwrap();
+    let v_other = Verified { dock: "dock-9".into(), ..v.clone() };
+    assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &w, JoinAs::First { verified: &v_other }).err(), Some(DockError::Refused("the safety code was for another dock")));
+    assert!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &w, JoinAs::First { verified: &v }).is_ok());
+    assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &w, JoinAs::First { verified: &v }).err(), Some(DockError::Refused("already in this dock: only a repair")));
 }

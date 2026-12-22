@@ -282,7 +282,9 @@ pub struct Confirmed {
 
 /// The other device's keys, to pin. Reached only when this person pressed "they match" and the other device's
 /// proof checks; that proof is sent only after the other person pressed "they match" too.
+/// Made only here, by `on_mac`: holding one proves the codes matched and the MAC checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Verified {
     pub dock: String,
     pub peer: DeviceInfo,
