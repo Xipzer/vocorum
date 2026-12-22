@@ -139,14 +139,17 @@ try {
     // updater's own request, which does not repeat one the hub answers 401: before the app proved its
     // token first, a check right after the end failed and waited for the next hour (19 Dec).
     await check('an ended session: the update check signs in again', async () => {
+      const live = () => hub.hub.events.connections().filter((c) => c.kind === 'app')
+      const old = new Set(live().map((c) => c.session?.token))
       await hub.hub.store.db.execute("DELETE FROM sessions WHERE kind = 'bearer'")
       const answer = await page.eval<string>(`window.__TAURI_INTERNALS__.invoke('check_app_update').then(() => 'checked', (e) => String(e))`)
       if (answer !== 'checked') throw new Error(answer)
       // The live connection is still the ended session's, which gets no alerts: the hub closes it at its
-      // next look (every half minute), and the app is back with its new session.
-      const old = new Set(hub.hub.events.connections().map((c) => c.session?.token))
+      // next look (every half minute, so perhaps already), and the app is back with its new session.
       await hub.hub.events.endExpired()
-      await until('the app on its new session', async () => hub.hub.events.connections().some((c) => c.kind === 'app' && c.session && !old.has(c.session.token)))
+      await until('the app on its new session', async () => live().some((c) => c.session && !old.has(c.session.token))).catch((e) => {
+        throw new Error(`${(e as Error).message}; its connections: ${live().map((c) => (old.has(c.session?.token) ? 'the ended session' : 'no session')).join(', ') || 'none'}`)
+      })
     })
     if (win?.occupied) skip('shows a native notification', beside)
     else await check('shows a native notification', async () => {
