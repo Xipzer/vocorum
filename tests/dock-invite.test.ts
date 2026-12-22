@@ -319,3 +319,19 @@ test('a joining row whose device was signed out is taken over by another of his 
   await b.store.joined(read.dock, (await b.listener.knock(read)).dockKey)
   expect(await b.store.has(read.dock, 'bob-laptop')).toBe(true)
 })
+
+test('a lost hello answer: the back-off against a hub still joining ends when it shows itself; the link again is 200 once docked', async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  const made = await a.store.invite('alice-laptop', 'lost')
+  const read = readLink(makeLink(a.listener.address(), made.dock, a.listener.fingerprint(), made.token))!
+  await b.store.join(read.dock, 'bob-laptop', { ca: read.fingerprint, address: read.address })
+  await b.listener.knock(read) // answered at a, the answer lost: b is still joining
+  await a.store.fromDevice(made.dock, 'alice-laptop', env(made.dock, { kind: 'sas', alert: false }))
+  expect(await settle(async () => Number((await a.store.db.execute({ sql: 'SELECT out_tries FROM docks WHERE id = ?', args: [made.dock] })).rows[0]!['out_tries']) > 0, [a])).toBe(true)
+  await a.store.db.execute({ sql: 'UPDATE docks SET out_next = ? WHERE id = ?', args: [Date.now() + 15 * 60_000, made.dock] })
+  // The same link again: b shows itself to a with the pinned certificate, the step goes at once.
+  await b.store.joined(read.dock, (await b.listener.knock(read)).dockKey)
+  expect(await settle(async () => (await kinds(b, made.dock, 'bob-laptop')).includes('sas'), [a])).toBe(true)
+  // And a day later, on the finished dock: no knock, simply docked.
+  expect(await b.store.join(read.dock, 'bob-laptop', { ca: read.fingerprint, address: read.address })).toBe(false)
+})

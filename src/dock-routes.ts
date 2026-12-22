@@ -147,7 +147,11 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       if (!link) throw new HttpError(400, 'Not a dock link')
       await pressed(dock, device, stepUp, acceptPurpose(link), body as Record<string, unknown>)
       // The row first (joining), then hello: a crash between them is finished by the same link again.
-      await dock.join(link.dock, device, { ca: link.fingerprint, address: link.address })
+      // Already docked with this link (pressed again a day later): nothing to knock for.
+      if (!(await dock.join(link.dock, device, { ca: link.fingerprint, address: link.address }))) {
+        send(200, { dock: link.dock })
+        return true
+      }
       const { dockKey } = await listener.knock(link).catch(async (error: unknown) => {
         if (error instanceof DockError && error.status === 410) await dock.notJoined(link.dock)
         throw error

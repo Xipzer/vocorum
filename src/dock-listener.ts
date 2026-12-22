@@ -248,6 +248,7 @@ export class DockListener {
       // Only dialled, never asked for a page; once this listener is not on loopback, no loopback or link-local address.
       if (!LOOPBACK.has(this.host) && isLocal(said.host)) throw new HttpError(400, 'Bad hello')
       await this.dock.hello(id, body.token, { ca: presented.fingerprint256, address: body.address as string, dockKey: body.dockKey })
+      await this.peerSeen(id)
       return sendJson(res, 200, { dockKey: this.identity.dockKey })
     }
     const peer = await this.dock.peer(id)
@@ -256,6 +257,7 @@ export class DockListener {
       throw new HttpError(404, 'No such dock')
     }
     if (!same(peer.ca, presented.fingerprint256)) throw new HttpError(404, 'No such dock')
+    await this.peerSeen(id)
     const body = await readJson<{ envelope?: Envelope }>(req, DOCK_PEER_LIMIT)
     if (route === 'undock') {
       await this.dock.undock(id)
@@ -267,6 +269,12 @@ export class DockListener {
     const isChange = envelope.kind === 'commit' || envelope.kind === 'welcome'
     if (isChange !== (route === 'commit')) throw new HttpError(400, 'Wrong route for this kind')
     sendJson(res, 200, isChange ? await this.dock.submit(id, envelope, 'peer') : await this.dock.deliver(id, envelope))
+  }
+
+  // The other hub showed itself with the pinned certificate: what waits for it is tried now, not after a back-off
+  // that grew while it was still joining (Hub, seventh read).
+  private async peerSeen(dock: string) {
+    if (await this.dock.peerBack(dock)) this.kick()
   }
 
   // Pass what waits for the other hubs now (also called after a device sent something). One pass at a time.

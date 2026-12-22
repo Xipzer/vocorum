@@ -360,6 +360,10 @@ export class DockStore {
   }
 
   // Where the other hub of a dock is and which certificate it must show; null for a dock that is unknown or closed.
+  async peerBack(dock: string) {
+    return (await this.db.execute({ sql: 'UPDATE docks SET out_tries = 0, out_next = 0 WHERE id = ? AND out_tries > 0', args: [dock] })).rowsAffected > 0
+  }
+
   async peer(dock: string): Promise<{ address: string; ca: string } | null> {
     const row = (await this.db.execute({ sql: "SELECT peer_address, peer_ca FROM docks WHERE id = ? AND state != 'undocked'", args: [dock] })).rows[0]
     if (!row || typeof row['peer_address'] !== 'string' || typeof row['peer_ca'] !== 'string') return null
