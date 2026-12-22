@@ -107,6 +107,11 @@ test.skipIf(!behaviour)(`${mode}: opened from the page it kept, with more than a
     for (let i = 0; i < 80 && !(await pane(p).locator(`#m-${had.at(-1)}`).count() && !(await p.locator('.history-gap').count())); i++) {
       await pane(p).evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true })); el.scrollTop -= el.clientHeight * 0.8 })
       await p.waitForTimeout(80)
+      // He waits at an outline he sees: one he leaves behind stays until he comes near it again.
+      await expect.poll(() => pane(p).evaluate((el) => {
+        const view = el.getBoundingClientRect()
+        return [...el.querySelectorAll('[data-gap]')].some((mark) => { const r = mark.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom })
+      }), { timeout: 10_000 }).toBe(false)
     }
     const shown = (await pane(p).locator('[id^="m-"]').evaluateAll((rows) => rows.map((r) => r.id.slice(2)))).filter((id) => all.includes(id))
     expect(shown).toEqual(all.slice(all.indexOf(shown[0]!)))
