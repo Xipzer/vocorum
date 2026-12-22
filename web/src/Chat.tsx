@@ -1086,7 +1086,7 @@ const MessageItem = memo(function MessageItem({
   const spoken = isVoiceNote(message)
   // A long job's live card, in the place of the bot's text bar for it (jobs.ts).
   const job = useJobFor(channelId, message.id)
-  const jobView = message.author.bot && !mine ? jobMessage(job, message.content) : null
+  const jobView = message.author.bot && !mine ? jobMessage(job, message) : null
   const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
   const thinking = message.author.bot && Boolean((message.flags ?? 0) & LOADING)
   const recording = recordingOf(message)

@@ -8,6 +8,9 @@ import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
 import { amount, hasCancelStatus, measured, part, useJobCancel, waits, type Job, type Progress } from './jobs.ts'
 import { clock, foldEnded } from './text.ts'
+import { historicalJobText, legacyOutcome, readMeter, type Outcome } from './job-outcome.ts'
+import type { Message } from './api.ts'
+export { legacyOutcome } from './job-outcome.ts'
 
 /** Seconds or minutes since a hub-clock time, as the card says it. */
 const since = (at: number) => span(Date.now() - at)
@@ -125,18 +128,12 @@ function ProgressBody({ job, stamp }: { job: Progress; stamp: string | null }) {
   </>
 }
 
-type Outcome = Progress & { state: 'done' | 'failed'; error: string | null; stamp: string | null; cancel?: Job['cancel'] }
-
-function readMeter(body: string) {
-  const meter = /^(-?\d+(?:\.\d+)?) of (\d+(?:\.\d+)?)(?: (.{1,16}?))? · \d{1,3}% [▰▱]{10}(?: · (.*))?$/.exec(body)
-  if (!meter || !Number.isFinite(Number(meter[1])) || !Number.isFinite(Number(meter[2])) || Number(meter[2]) <= 0) return null
-  return { value: Number(meter[1]), max: Number(meter[2]), unit: meter[3] ?? null, detail: meter[4] ?? null }
-}
-
 // Only recognise whole bot reports. These are snapshots of this message, never
 // inserted into the thread list or associated with another run by its title.
-export function jobMessage(job: Job | null, text: string) {
+export function jobMessage(job: Job | null, message: Pick<Message, 'content' | 'components'>) {
   if (job) return <JobCard job={job} />
+  const text = historicalJobText(message)
+  if (!text) return null
   const outcome = legacyOutcome(text)
   if (outcome) return <JobOutcome {...outcome} />
   const match = /^(⚠ )?\*\*([^\n]{1,80}?)\*\* · ([^\n]+)$/.exec(text)
@@ -150,22 +147,6 @@ export function jobMessage(job: Job | null, text: string) {
   if (!meter) return null
   if (ended) return <JobOutcome {...meter} label={label!} state="failed" error="Ended as stale" stamp={`Last update ${at(Number(ended[1]) * 1000)}`} />
   return <ActiveJob job={{ ...meter, label: label!, state: tail ? 'stalled' : 'running' }} stamp={tail ? `No update since ${at(Number(tail[1]) * 1000)}` : null} />
-}
-
-// A retry can move the job id to another message. Decode the old bot's timed
-// report and its compact successor only when the structured job is absent.
-export function legacyOutcome(text: string): Outcome | null {
-  const match = /^([✓✗]) \*\*([^\n]{1,80}?)\*\* · (?:([^\n]*?) · )?(done|failed)(?: (in|after) (\d+s|\d+m \d+s|\d+h \d+m))?(?:: ([\s\S]+))?$/.exec(text)
-  if (!match) return null
-  const [, sign, label, body, state, prep, duration, error] = match
-  const failed = sign === '✗'
-  if (failed !== (state === 'failed') || (!failed && error) || (body && !duration) || (prep && prep !== (failed ? 'after' : 'in'))) return null
-  const meter = body && readMeter(body)
-  return {
-    label: label!, state: failed ? 'failed' : 'done', error: error ?? null,
-    ...(meter || { value: null, max: null, unit: null, detail: body ?? null }),
-    stamp: (failed ? 'Failed' : 'Done') + (duration ? ` ${prep} ${duration}` : ''),
-  }
 }
 
 export function JobOutcome(job: Outcome) {
