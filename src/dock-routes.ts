@@ -215,8 +215,8 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       else send(200, await dock.fromDevice(p['id']!, device, envelope))
       return true
     }
-    // A device tells the changes it took (section 11): a restored hub catches up from it; a restored self group opens
-    // once every one of its devices has told.
+    // A device tells the changes it took (section 11), its newest 1,024 at most, oldest first, and only to a restored
+    // hub: it catches up from them; a restored self group opens once every one of its devices has told.
     p = match('/client/docks/:id/list', pathname)
     if (p && method === 'POST') {
       const body = await readJson<{ list?: unknown }>(req, DOCK_JSON_LIMIT)

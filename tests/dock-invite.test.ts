@@ -381,3 +381,62 @@ test('the group of my own devices: restored, it opens once every one of its devi
   await a.store.createOwn(fresh, 'alice-tablet', async (d) => d === 'alice-tablet')
   expect((await a.store.list()).filter((d) => d.role === 'self').map((d) => d.id)).toEqual([fresh])
 })
+
+// Hub's read of the group of my own devices (22 Dec 12:40), from his probe.
+const H = () => crypto.randomBytes(32).toString('base64url')
+const ownId = () => `self-${crypto.randomBytes(16).toString('base64url')}`
+const mineA = async (d: string) => d.startsWith('alice-')
+const row = async (h: Hub, id: string) => (await h.store.list()).find((d) => d.id === id)
+
+test('a restored group opens whichever device tells first; a device added later knows only its own part', async () => {
+  for (const order of [['phone', 'laptop'], ['laptop', 'phone']]) {
+    const [a, b] = [await hub('a'), await hub('b')]
+    const own = ownId()
+    const all = Array.from({ length: 5 }, (_, epoch) => ({ repair: 0, epoch, hash: H() }))
+    await a.store.createOwn(own, 'alice-laptop', mineA)
+    await a.store.addDevice(own, 'alice-phone')
+    await b.store.restoreDocks(await a.store.backupRows())
+    const lists: Record<string, typeof all> = { laptop: all, phone: all.slice(2) }
+    for (const d of order) await b.store.learn(own, lists[d]!, 'device', `alice-${d}`)
+    expect(await row(b, own), order.join(' then ')).toMatchObject({ state: 'open', fault: null })
+  }
+})
+
+test('while a group is open a device list adds nothing and faults nothing: 409 to that device alone', async () => {
+  const a = await hub('a')
+  const own = ownId()
+  await a.store.createOwn(own, 'alice-laptop', mineA)
+  await a.store.addDevice(own, 'alice-phone')
+  expect(await status(a.store.learn(own, [{ repair: 0, epoch: 0, hash: H() }], 'device', 'alice-phone'))).toBe(409)
+  expect(await a.store.submit(own, env(own, { kind: 'commit', epoch: 0, alert: false, body: framed('real') }), { device: 'alice-laptop' })).toMatchObject({ accepted: true })
+  expect(await status(a.store.learn(own, [{ repair: 0, epoch: 0, hash: H() }], 'device', 'alice-laptop'))).toBe(409)
+  expect(await row(a, own)).toMatchObject({ state: 'open', fault: null })
+  expect(await a.store.submit(own, env(own, { kind: 'commit', epoch: 1, alert: false, body: framed('next') }), { device: 'alice-laptop' })).toMatchObject({ accepted: true })
+})
+
+test('a device signed out after the others told opens the restored group', async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  const own = ownId()
+  await a.store.createOwn(own, 'alice-laptop', mineA)
+  await a.store.addDevice(own, 'alice-phone')
+  await b.store.restoreDocks(await a.store.backupRows())
+  await b.store.learn(own, [], 'device', 'alice-laptop')
+  expect((await row(b, own))?.state).toBe('restored')
+  await b.store.removeDevice('alice-phone')
+  expect((await row(b, own))?.state).toBe('open')
+})
+
+test('two devices at once make one group of my own devices', async () => {
+  const a = await hub('a')
+  const said = await Promise.all(['alice-laptop', 'alice-phone'].map((d) => status(a.store.createOwn(ownId(), d, mineA))))
+  expect(said.sort()).toEqual([200, 409])
+  expect((await a.store.list()).filter((d) => d.role === 'self')).toHaveLength(1)
+})
+
+test('a link naming a group of own devices is no dock link, and is not joined', async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  const own = ownId()
+  expect(readLink(makeLink(a.listener.address(), own, a.listener.fingerprint(), 'B'.repeat(43)))).toBeNull()
+  expect(await status(b.store.join(own, 'bob-laptop', { ca: 'x', address: '127.0.0.1:1' }))).toBe(400)
+  expect(await b.store.list()).toEqual([])
+})

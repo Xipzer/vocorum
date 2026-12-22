@@ -288,11 +288,23 @@ export class DockStore {
   // devices is signed in any more, and then the old one ends.
   async createOwn(id: string, device: string, samePerson: (device: string) => Promise<boolean>) {
     if (!OWN_ID.test(id)) throw new DockError(400, 'Not a group of your own devices')
-    const old = await this.ownGroup(samePerson)
-    if (old) {
-      for (const d of old.devices) if (await samePerson(d)) throw new DockError(409, 'Your devices have their group: approve this one from one of them')
-      await this.undock(old.id)
+    // One at a time: two devices at once would make two groups for one person (Hub, 22 Dec).
+    const before = this.owning
+    let done = () => {}
+    this.owning = new Promise<void>((resolve) => (done = resolve))
+    await before
+    try {
+      await this.createOwnNow(id, device, samePerson)
+    } finally {
+      done()
     }
+  }
+
+  private owning: Promise<void> = Promise.resolve()
+
+  private async createOwnNow(id: string, device: string, samePerson: (device: string) => Promise<boolean>) {
+    // A group with a signed-in device of mine is mine (sign-out takes a device out of every group).
+    if (await this.ownGroup(samePerson)) throw new DockError(409, 'Your devices have their group: approve this one from one of them')
     // A self group whose devices were all signed out belongs to nobody any more: it ends.
     for (const r of (await this.db.execute("SELECT id FROM docks d WHERE role = 'self' AND state != 'undocked' AND NOT EXISTS (SELECT 1 FROM dock_devices v WHERE v.dock = d.id)")).rows) await this.undock(String(r['id']))
     await this.tx((run) => {
@@ -359,6 +371,7 @@ export class DockStore {
   // Written before hello (Reviewer, 22 Dec): `joining`, the pinned fingerprint and no key yet. Returns false when the
   // dock is already made (the same link again after a lost answer). An undocked one is never made anew.
   async join(dock: string, device: string, peer: { ca: string; address: string }): Promise<boolean> {
+    if (OWN_ID.test(dock) || dock.startsWith('self-')) throw new DockError(400, 'Not a dock link')
     return this.tx((run) => {
       const row = run({ sql: 'SELECT state, peer_ca FROM docks WHERE id = ?', args: [dock] }).rows[0]
       if (row?.['state'] === 'undocked') throw new DockError(410, 'This dock was undocked here')
@@ -464,6 +477,8 @@ export class DockStore {
       { sql: 'DELETE FROM dock_turns WHERE device = ?', args: [device] },
       { sql: 'DELETE FROM dock_welcomes WHERE device = ?', args: [device] },
       { sql: 'DELETE FROM dock_invites WHERE device = ? AND used IS NULL', args: [device] },
+      // A restored self group waiting only for the device just signed out opens now (Hub, 22 Dec).
+      { sql: "UPDATE docks SET state = 'open' WHERE role = 'self' AND state = 'restored' AND EXISTS (SELECT 1 FROM dock_devices v WHERE v.dock = docks.id) AND NOT EXISTS (SELECT 1 FROM dock_devices v WHERE v.dock = docks.id AND v.reported = 0)", args: [] },
     ], 'write')
   }
 
@@ -827,11 +842,17 @@ export class DockStore {
     for (const t of list) this.checkTaken(t)
     let differs = false
     const added = await this.tx((run) => {
-      this.state(run, dock)
+      const { state } = this.state(run, dock)
+      // While open, and not behind one of its devices, the hub is what knows: a device's list adds nothing and faults
+      // nothing; that device alone gets 409 (Hub, 22 Dec).
+      const behind = Boolean(run({ sql: 'SELECT 1 FROM dock_devices WHERE dock = ? AND ahead IS NOT NULL', args: [dock] }).rows[0])
+      const mayAdd = from === 'peer' || state === 'restored' || behind
+      const refuse = () => new DockError(409, 'This hub knows its list')
       let added = 0
       for (const t of list) {
         const existing = run({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, t.repair, t.epoch] }).rows[0]
         if (existing) {
+          if (String(existing['hash']) !== t.hash && !mayAdd) throw refuse()
           if (String(existing['hash']) !== t.hash) differs = true
           if (differs) break
           continue
@@ -841,12 +862,16 @@ export class DockStore {
         const highest = empty ? -1 : Number(highestRow)
         // An older repair's entry this hub lacks contradicts nothing; it is not kept.
         if (!empty && t.repair < highest) continue
+        // Nor an epoch of the same repair before the first one known: a device added later told first (Hub, 22 Dec).
+        const firstRow = run({ sql: 'SELECT MIN(epoch) AS e FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch >= 0', args: [dock, t.repair] }).rows[0]?.['e']
+        if (t.epoch >= 0 && firstRow !== null && firstRow !== undefined && t.epoch < Number(firstRow)) continue
         if (t.repair > Math.max(highest, 0) + this.limits.repairAhead) throw new DockError(400, 'Bad list')
         const lastRow = run({ sql: 'SELECT MAX(epoch) AS e FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch >= 0', args: [dock, t.repair] }).rows[0]?.['e']
         const hasWelcome = Boolean(run({ sql: 'SELECT 1 FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = -1', args: [dock, t.repair] }).rows[0])
         const follows = t.epoch === -1
           ? empty || t.repair > highest
           : lastRow !== null && lastRow !== undefined ? t.epoch === Number(lastRow) + 1 : empty || (t.repair === highest && (!hasWelcome || t.epoch === 1))
+        if (!mayAdd) throw refuse()
         if (!follows) {
           differs = true
           break

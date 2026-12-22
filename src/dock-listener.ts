@@ -107,6 +107,8 @@ export function readLink(text: unknown): DockLink | null {
   const path = /^\/1\/([A-Za-z0-9_-]{16,64})$/.exec(url.pathname)
   const hash = /^#([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{32,64})$/.exec(url.hash)
   if (url.protocol !== 'vocorum-dock:' || !path || !hash || !url.port || url.username || url.password || url.search) return null
+  // A self- id is the group of one person's own devices, never a friend's dock (Hub, 22 Dec).
+  if (path[1]!.startsWith('self-')) return null
   const fingerprint = fingerprintFromLink(hash[1]!)
   const address = `${url.hostname}:${url.port}`
   if (!fingerprint || !parseAddress(address)) return null
