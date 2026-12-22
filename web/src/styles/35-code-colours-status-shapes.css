@@ -37,6 +37,12 @@
 .sem-key {
   color: var(--text-muted);
 }
+/* In an agent's reply a counted result and a name in code have a colour, and nothing else has (Xipz, 22 Dec).
+   Quiet lines, links, struck words and a web page's preview keep the colour they have. */
+.message[data-agent] .sem-pass { color: var(--ok-text); }
+.message[data-agent] .sem-fail { color: var(--danger-text); }
+.message[data-agent] .markdown :not(pre) > code { color: var(--info-text); }
+.message[data-agent] :is(.subtext, .relay, .meta-line, .status-row, .embed-card, a, s) :is(.sem-pass, .sem-fail, code) { color: inherit; }
 
 /* Status gutter shapes: ● ok, ▲ warning, ■ problem, ◆ tool, quiet dots for the rest. */
 .status-row > i {

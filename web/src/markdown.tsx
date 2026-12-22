@@ -8,6 +8,7 @@ import { isValidElement, memo, useEffect, useLayoutEffect, useRef, useState, typ
 import { documentText } from './document-text.ts'
 import { Icon } from './icons.tsx'
 import { nameMenu, usePress } from './Sheet.tsx'
+import { countedResults } from './counted-results.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { cutText, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpans } from '../../src/spoiler-text.ts'
 import { hourCycle, plain, timestampDate } from './text.ts'
@@ -236,7 +237,21 @@ function breakable(nodes: ReactNode[], key: string): ReactNode[] {
     return out
   })
 }
-function semantic(text: string, key: string): ReactNode[] {
+// A counted result is marked first (counted-results.ts); the words around it are read for machine tokens.
+function semantic(text: string, key: string, before = '', after = ''): ReactNode[] {
+  const results = countedResults(text, before, after)
+  if (!results.length) return tokens(text, key)
+  const out: ReactNode[] = []
+  let last = 0
+  for (const { from, to, passed } of results) {
+    if (from > last) out.push(...tokens(text.slice(last, from), `${key}r${from}`))
+    out.push(<span key={`${key}c${from}`} className={passed ? 'sem-pass' : 'sem-fail'}>{text.slice(from, to)}</span>)
+    last = to
+  }
+  if (last < text.length) out.push(...tokens(text.slice(last), `${key}r`))
+  return out
+}
+function tokens(text: string, key: string): ReactNode[] {
   const out: ReactNode[] = []
   let last = 0
   let n = 0
@@ -290,7 +305,8 @@ export function pieces(text: string): string[] {
 // Kimaki starts each text part with ⬥: drawn as a small accent diamond (the character
 // stays in the text, so copying is unchanged, and no font is needed to show it).
 const TEXT_MARK = /^⬥\s/
-type InlineContext = MarkdownContext & { inLink?: boolean }
+// `before`, `after`: the words around a bold or other mark, for what is read inside it.
+type InlineContext = MarkdownContext & { inLink?: boolean; before?: string; after?: string }
 
 // Give a file reference the same soft break after a directory as after a
 // hyphen. No invisible characters in copied paths or changes to code blocks.
@@ -322,14 +338,16 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
   const out: ReactNode[] = []
   let rest = text
   let n = 0
+  const lead = (at = 0) => ((ctx.before ?? '') + text.slice(Math.max(0, text.length - rest.length + at - 160), text.length - rest.length + at)).slice(-160)
   while (rest) {
     const m = INLINE.exec(rest)
     if (!m) {
-      out.push(...semantic(rest, `${key}-t${n}`))
+      out.push(...semantic(rest, `${key}-t${n}`, lead(), ctx.after))
       break
     }
-    if (m.index > 0) out.push(...semantic(rest.slice(0, m.index), `${key}-t${n}`))
+    if (m.index > 0) out.push(...semantic(rest.slice(0, m.index), `${key}-t${n}`, lead(), rest.slice(m.index, m.index + 40)))
     const k = `${key}-${n++}`
+    const within = () => ({ ...ctx, before: lead(m.index), after: (rest.slice(m.index + m[0].length, m.index + m[0].length + 40) + (ctx.after ?? '')).slice(0, 40) })
     const [, ticks, code, linkText, linkUrl, angleUrl, bareUrl, user, role, channel, ts, tsStyle, emojiName, emojiId, bold, underline, italic, italic2, strike, spoiler, escaped, sessionId, command, commandId, guildNav, everyone] = m
     const url = linkUrl ?? angleUrl ?? bareUrl
     const internalMatch = url ? /^https:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/\d+\/(\d+)(?:\/(\d+))?\/?$/.exec(url) : null
@@ -367,10 +385,10 @@ function inlinePiece(text: string, ctx: InlineContext, key: string, depth: numbe
     else if (command) out.push(<span key={k} className="mention command-mention" title={`/${command}`}>/{command}</span>)
     else if (guildNav) out.push(<span key={k} className="mention">{GUILD_NAV[guildNav]}</span>)
     else if (everyone) out.push(<span key={k} className="mention">@{everyone}</span>)
-    else if (bold !== undefined) out.push(<strong key={k}>{inline(bold, ctx, k, depth + 1)}</strong>)
-    else if (underline !== undefined) out.push(<u key={k}>{inline(underline, ctx, k, depth + 1)}</u>)
-    else if (italic !== undefined || italic2 !== undefined) out.push(<em key={k}>{inline((italic ?? italic2)!, ctx, k, depth + 1)}</em>)
-    else if (strike !== undefined) out.push(<s key={k}>{inline(strike, ctx, k, depth + 1)}</s>)
+    else if (bold !== undefined) out.push(<strong key={k}>{inline(bold, within(), k, depth + 1)}</strong>)
+    else if (underline !== undefined) out.push(<u key={k}>{inline(underline, within(), k, depth + 1)}</u>)
+    else if (italic !== undefined || italic2 !== undefined) out.push(<em key={k}>{inline((italic ?? italic2)!, within(), k, depth + 1)}</em>)
+    else if (strike !== undefined) out.push(<s key={k}>{inline(strike, within(), k, depth + 1)}</s>)
     else if (spoiler !== undefined) {
       const block = !ctx.inLink && holdsBlocks(spoiler)
       out.push(<Spoiler key={`${k}-${spoiler}`} inLink={ctx.inLink} block={block}>{block ? <Markdown text={spoiler} ctx={ctx} /> : inline(spoiler, ctx, k, depth + 1)}</Spoiler>)
