@@ -131,6 +131,8 @@ button.db-using-acct[aria-expanded='true'], button.db-using-acct:focus-visible {
 .db-limit-num { grid-area: num; text-align: right; overflow-wrap: anywhere; }
 .db-limit-num b { color: var(--text-strong); font-weight: 600; }
 .db-limit-when { grid-area: when; text-align: right; color: var(--text-muted); }
+/* No number beside it: a limit that has reset since it was read. */
+.db-limit-when.alone { grid-column: num / when; white-space: nowrap; }
 .db-acct > .db-quiet { margin-left: 28px; }
 .db-side-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }
 .db-side-foot .link-button { display: inline-flex; align-items: center; gap: 2px; padding: 0; }

@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { ApiError, call } from './api.ts'
-import type { PlanAccount } from './plans.ts'
+import { asOf, changesAt, type PlanAccount } from './plans.ts'
 import { store } from './store.ts'
 import { whileSeen } from './while-seen.ts'
 
@@ -119,10 +119,26 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
 }
 
 export const PLAN_ACCOUNT_FEATURE = 'plan-account'
-export const { useReport: usePlans, current: actionAccounts, guard: guardAccountAction } = ownerReport<{ accounts: PlanAccount[] }, PlanAccount[] | null>(
+const { useReport: usePlanReport, current: actionAccounts, guard: guardAccountAction } = ownerReport<{ accounts: PlanAccount[] }, PlanAccount[] | null>(
   'plan-usage', '/client/usage/plans', 'USAGE_PLANS', null, (_, reply) => reply.accounts,
   (accounts, removed) => accounts?.filter(a => !a.machines.some(name => removed.has(name))) ?? null,
   () => store.data.state?.hub_owner === true && !!store.data.state.features?.includes(PLAN_ACCOUNT_FEATURE))
+export { actionAccounts, guardAccountAction }
+
+/** The accounts as they stand now: a report is older than the moment one of its limits resets. */
+export function usePlans() {
+  const report = usePlanReport()
+  const [turn, setTurn] = useState(0)
+  const accounts = useMemo(() => report && asOf(report, Date.now()), [report, turn])
+  useEffect(() => {
+    const now = Date.now(), next = report && changesAt(report, now)
+    if (!next) return
+    // Looked at again within a day: a timer cannot hold a month.
+    const timer = window.setTimeout(() => setTurn(turn + 1), Math.min(next - now, 86_400_000))
+    return () => window.clearTimeout(timer)
+  }, [report, turn])
+  return accounts
+}
 
 export const MACHINE_LIVE_FEATURE = 'machine-stats'
 export type MachineLive = { name: string; cpu: number[]; mem: { used: number; total: number }; disk: { used: number; total: number }; at: number }

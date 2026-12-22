@@ -13,6 +13,8 @@ export type PlanLimit = {
   /** How long the limit's window is, in ms; with `resets_at` it says how far through it is. */
   window?: number
   resets_at?: number | null
+  /** Set by `asOf` on a limit that has reset since: when it was last read. What is used now is not known. */
+  last_read?: number
 }
 
 export type PlanAccount = {
@@ -49,6 +51,8 @@ export type PlanAccount = {
   last_limited?: { at: number; ms?: number; limit?: string; model?: string } | null
   /** When these numbers were read. */
   read_at: number
+  /** Set by `asOf`: it had no room when last read, and its limit has reset since. */
+  reset_since?: true
 }
 
 import { makerName, makerOf, type Maker } from './makers.ts'
@@ -63,6 +67,30 @@ export const share = (l: PlanLimit) => Math.max(0, Math.min(100, l.limit ? (l.us
 /** The limit nearest its end, or null when the account reports none. */
 export const tightest = (a: PlanAccount) => a.limits.reduce<PlanLimit | null>((best, l) => (!best || share(l) > share(best) ? l : best), null)
 
+/** What a report says as of `now`: a limit past its reset starts again unused, and a refusal past its
+ *  end no longer stands. That is worked out, not read: what is used since is not known, so such a limit
+ *  says when it was last read instead of a number. */
+export function asOf(accounts: PlanAccount[], now: number): PlanAccount[] {
+  const past = (at: number | null | undefined) => typeof at === 'number' && at <= now
+  return accounts.map((a) => {
+    const refused = a.status !== 'ok' && past(a.until)
+    if (!refused && !a.limits.some((l) => past(l.resets_at))) return a
+    const { since, until, limited_by, ...rest } = a
+    return {
+      ...rest,
+      ...((refused || a.limits.some((l) => past(l.resets_at) && share(l) >= 100)) && { reset_since: true as const }),
+      ...(refused ? { status: 'ok' as const } : { ...(since !== undefined && { since }), ...(until !== undefined && { until }), ...(limited_by && { limited_by }) }),
+      limits: a.limits.map((l) => (past(l.resets_at) ? { ...l, used: 0, resets_at: null, last_read: a.read_at } : l)),
+    }
+  })
+}
+
+/** When `asOf` next says something new, or null. */
+export function changesAt(accounts: PlanAccount[], now: number): number | null {
+  const times = accounts.flatMap((a) => [...(a.status !== 'ok' ? [a.until] : []), ...a.limits.map((l) => l.resets_at)]).filter((t): t is number => typeof t === 'number' && t > now)
+  return times.length ? Math.min(...times) : null
+}
+
 /** Refused for one model only: the rest of the account still works. */
 export const partly = (a: PlanAccount) => a.status === 'limited' && Boolean(a.limited_by?.model)
 
@@ -72,6 +100,9 @@ export function stateOf(a: PlanAccount): PlanState {
   const t = tightest(a)
   return t && share(t) >= CLOSE ? 'close' : 'ok'
 }
+
+/** Known to have room: not at a limit when last read, whatever has reset since. */
+export const hasRoom = (a: PlanAccount) => stateOf(a) !== 'stopped' && !a.reset_since
 
 export const limitState = (l: PlanLimit): PlanState => (share(l) >= 100 ? 'stopped' : share(l) >= CLOSE ? 'close' : 'ok')
 
@@ -125,6 +156,9 @@ export function span(ms: number): string {
   return h % 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h / 24}d`
 }
 
+/** How long ago, in one unit: "4m", "3h", "2d". */
+const age = (ms: number) => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))}m` : ms < 172_800_000 ? `${Math.round(ms / 3_600_000)}h` : `${Math.round(ms / 86_400_000)}d`)
+
 /** A moment by the clock: "14:20" today, "tomorrow 09:00", "Mon 09:00", "12 Dec". */
 export function moment(t: number, now: number): string {
   if (sameDay(t, now)) return clock(t)
@@ -141,6 +175,7 @@ export const rolling = (l: PlanLimit) => (l.window ?? 0) > 0 && l.window! <= 60_
 /** When a limit starts again, in words and by the clock: "resets in 2h 10m" and "16:52"; "back in 38m" once it is spent. */
 export function resets(l: PlanLimit, now: number): { words: string; at: string } | null {
   if (rolling(l)) return { words: 'each minute', at: '' }
+  if (l.last_read !== undefined) return { words: `Reset · read ${age(now - l.last_read)} ago`, at: '' }
   // A window that has not started (nothing used in it yet) has no reset to tell.
   if (!l.resets_at) return l.window && share(l) === 0 ? { words: 'not used yet', at: '' } : null
   if (l.resets_at <= now) return null
@@ -169,8 +204,8 @@ export function stateText(a: PlanAccount, now: number): string {
   if (a.status === 'credit') return a.since ? `Out of credit since ${moment(a.since, now)}` : 'Out of credit'
   if (a.status === 'login') return a.since ? `Signed out since ${moment(a.since, now)}` : 'Signed out'
   if (a.status === 'unreachable') return a.since ? `Not reachable since ${moment(a.since, now)}` : 'Not reachable'
-  // Nothing reported: nothing is claimed.
-  if (!a.limits.length) return ''
+  // Nothing reported, or not since a limit reset: nothing is claimed.
+  if (!a.limits.length || a.reset_since || a.limits.some((l) => l.last_read !== undefined)) return stateOf(a) === 'close' ? 'Close' : ''
   return stateOf(a) === 'close' ? 'Close' : 'Fine'
 }
 
@@ -204,15 +239,16 @@ export const device = (a: PlanAccount, all: PlanAccount[]) => (new Set(all.flatM
 export const activeOn = (a: PlanAccount) => a.active_on ?? (a.active && a.machines.length === 1 ? a.machines : [])
 /** Usable now: not out of credit, at a limit, signed out or unreachable (one model refused still is). */
 export const usable = (a: PlanAccount) => stateOf(a) !== 'stopped'
+const resetSince = (a: PlanAccount) => a.reset_since === true || a.limits.some((l) => l.last_read !== undefined)
 const usedShare = (a: PlanAccount) => {
   const t = tightest(a)
   return t ? share(t) : 0
 }
-/** What can be used first, what is in use first among those (on `machine`, when given), then the most
- *  room, logins before keys (a key is paid by use); what cannot be used now after all of them. */
+/** What can be used first, what is in use first among those (on `machine`, when given), then what is known
+ *  to have room before what has only reset since it was read, then the most room, logins before keys (a key is paid by use); what cannot be used now after all of them. */
 export function byUse(accounts: PlanAccount[], machine?: string): PlanAccount[] {
   const on = (a: PlanAccount) => (machine ? activeOn(a).includes(machine) : Boolean(a.active) || activeOn(a).length > 0)
-  return [...accounts].sort((a, b) => Number(usable(b)) - Number(usable(a)) || Number(on(b)) - Number(on(a)) || RANK[stateOf(b)] - RANK[stateOf(a)]
+  return [...accounts].sort((a, b) => Number(usable(b)) - Number(usable(a)) || Number(on(b)) - Number(on(a)) || Number(resetSince(a)) - Number(resetSince(b)) || RANK[stateOf(b)] - RANK[stateOf(a)]
     || Number(a.kind === 'key') - Number(b.kind === 'key') || usedShare(a) - usedShare(b) || a.provider.localeCompare(b.provider) || title(a).localeCompare(title(b)))
 }
 /** A provider as a machine has it: a Claude login and an Anthropic key are one, of which OpenCode uses one. */
@@ -271,8 +307,9 @@ export const kindLine = (a: PlanAccount) => (a.kind === 'key' ? `${a.provider} A
 export function headline(accounts: PlanAccount[], now: number): string {
   const total = accounts.length
   if (!total) return ''
-  const room = accounts.filter((a) => stateOf(a) !== 'stopped').length
-  const first = total === 1 ? (room ? 'Your account has room.' : 'Your account cannot be used now.') : room === total ? `All ${total} accounts have room.` : room === 0 ? `None of your ${total} accounts can be used now.` : `${room} of ${total} accounts ${room === 1 ? 'has' : 'have'} room.`
+  const room = accounts.filter(hasRoom).length
+  const since = accounts.some((a) => a.reset_since)
+  const first = total === 1 ? (room ? 'Your account has room.' : since ? 'Your account has reset since it was last read.' : 'Your account cannot be used now.') : room === total ? `All ${total} accounts have room.` : room === 0 ? (since ? `None of your ${total} accounts is known to have room.` : `None of your ${total} accounts can be used now.`) : `${room} of ${total} accounts ${room === 1 ? 'has' : 'have'} room.`
   // What is spent or close, and comes back by itself: the soonest of those.
   const waits: Array<{ at: number; what: string; whole?: true }> = []
   for (const a of accounts) {

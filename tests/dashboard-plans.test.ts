@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { activeText, byUse, device, kindLine, named, shortName, slots, stateText, lastLimited, type PlanAccount } from '../web/src/plans.ts'
+import { activeText, asOf, byUse, changesAt, device, hasRoom, headline, kindLine, named, shortName, resets, slots, stateOf, stateText, lastLimited, type PlanAccount } from '../web/src/plans.ts'
 
 test('already branded plans and provider limit codes read naturally everywhere', () => {
   const a: PlanAccount = { id: 'a', provider: 'Claude', name: 'Claude Pro', account: 'demo@example.org', kind: 'plan', machines: [], status: 'limited', limits: [], threads: [], read_at: 0, limited_by: { limit: 'seven_day' }, last_limited: { at: 1, limit: 'five_hour' } }
@@ -77,4 +77,42 @@ test('a card says where it is active, not just "in use"', () => {
   // An older hub says it is in use but not where.
   expect(activeText({ ...spare, active: true })).toBe('Active on beta')
   expect(activeText({ ...spare, machines: ['a', 'b'], active: true })).toBe('Active')
+})
+
+test('a limit past its reset has no number, and a refusal past its end no longer stands, before the machine reports again', () => {
+  const H = 3_600_000, now = 100 * H
+  const five = { id: 'five_hour', label: '5-hour limit', used: 96, window: 5 * H, resets_at: now + H }
+  const week = { id: 'seven_day', label: 'Weekly limit', used: 40, window: 168 * H, resets_at: now + 50 * H }
+  const a: PlanAccount = { id: 'a', provider: 'Claude', name: 'Max', kind: 'plan', machines: ['Mac'], status: 'ok', limits: [five, week], threads: [], read_at: now }
+  const refused: PlanAccount = { ...a, id: 'b', status: 'limited', since: now - H, until: now + H, limited_by: { limit: 'five_hour' }, limits: [{ ...five, used: 100 }, week] }
+  // Nothing has passed: the report itself.
+  expect(asOf([a, refused], now)).toEqual([a, refused])
+  expect(changesAt([a, refused], now)).toBe(now + H)
+  const [after, back] = asOf([a, refused], now + H)
+  expect(after!.limits).toEqual([{ ...five, used: 0, resets_at: null, last_read: now }, week])
+  expect([stateOf(a), stateOf(after!)]).toEqual(['close', 'ok'])
+  // Worked out, not read: no number and no "Fine", but how old the reading is.
+  expect(resets(after!.limits[0]!, now + H)?.words).toBe('Reset · read 1h ago')
+  expect(resets(after!.limits[0]!, now + 72 * H)?.words).toBe('Reset · read 3d ago')
+  expect([stateOf(refused), stateOf(back!), stateText(back!, now + H), stateText(after!, now + H)]).toEqual(['stopped', 'ok', '', ''])
+  expect(back).not.toHaveProperty('limited_by')
+  // The one that had room when read still counts as having it; the one that had none is not claimed to.
+  expect([hasRoom(after!), hasRoom(back!)]).toEqual([true, false])
+  expect(headline([after!, back!], now + H)).toMatch(/^1 of 2 accounts has room\./)
+  expect(headline([back!], now + H)).toContain('Your account has reset since it was last read.')
+  // A refusal with no known end stands, whatever else has reset.
+  const open: PlanAccount = { ...refused, until: null }
+  expect(asOf([open], now + 60 * H)[0]).toMatchObject({ status: 'limited', until: null, limited_by: { limit: 'five_hour' } })
+  expect(changesAt([after!], now + 60 * H)).toBeNull()
+})
+
+test('the login offered in place of a stopped one is one read to have room, before one that only reset since', () => {
+  const H = 3_600_000, now = 100 * H
+  const login = (id: string, used: number, resets_at: number, more: Partial<PlanAccount> = {}): PlanAccount => ({ id, provider: 'Claude', name: 'Max', account: `${id}@example.test`, kind: 'plan', machines: ['Mac'], status: 'ok',
+    limits: [{ id: 'five_hour', label: '5-hour limit', used, window: 5 * H, resets_at }], threads: [], read_at: now - 2 * H, ...more })
+  const stuck = login('stuck', 100, now + H, { status: 'limited', until: null, active: true, active_on: ['Mac'] })
+  const read = login('read', 90, now + H), since = login('since', 100, now - H)
+  const offer = (list: PlanAccount[]) => slots(asOf(list, now))[0]!.slots[0]!.switchTo?.id
+  expect(offer([stuck, since, read])).toBe('read')
+  expect(offer([stuck, since])).toBe('since')
 })

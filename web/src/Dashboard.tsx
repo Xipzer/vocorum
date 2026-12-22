@@ -15,7 +15,7 @@ import { Replicas } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
 import { useMachineName, useStore } from './store.ts'
-import { activeOn, activeText, byUse, kindLine, makerTitle, named, share, shortName, slots, stateOf, stateText, moment, tightest, title, usable, usedLeft, resets, type PlanAccount, type Slot } from './plans.ts'
+import { activeOn, activeText, byUse, hasRoom, kindLine, makerTitle, named, share, shortName, slots, stateOf, stateText, moment, tightest, title, usable, usedLeft, resets, type PlanAccount, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { CountBadge } from './CountBadge.tsx'
 import { accountMenu, accountScope, activate as makeActive, PAID_KEY, pickerScope, useAccountActions } from './account-actions.ts'
@@ -158,7 +158,7 @@ function stateWords(a: PlanAccount, now: number) {
 /** One line for a choice: what it is, its state, and its room or spend. */
 function brief(a: PlanAccount & Spend, now: number) {
   const t = tightest(a)
-  const room = a.kind === 'key' ? (a.spend?.month !== undefined ? `${money(a.spend.month)} this month` : '') : t && Number.isFinite(t.used) ? `${t.label} ${Math.round(share(t))}%` : ''
+  const room = a.kind === 'key' ? (a.spend?.month !== undefined ? `${money(a.spend.month)} this month` : '') : t && t.last_read !== undefined ? `${t.label}: ${resets(t, now)!.words}` : t && Number.isFinite(t.used) ? `${t.label} ${Math.round(share(t))}%` : ''
   return [a.kind === 'key' ? [PAID_KEY, a.hint].filter(Boolean).join(' · ') : kindLine(a), stateWords(a, now), room].filter(Boolean).join(' · ')
 }
 
@@ -219,8 +219,8 @@ function AccountRow({ a, all, now }: { a: PlanAccount & Spend; all: PlanAccount[
               <span className="db-limit-track">
                 <i style={{ width: `${share(l)}%` }} />
               </span>
-              <span className="db-limit-num num" title={`${t.used} · ${t.left}`}><b>{t.used.replace(/ used$/, '')}</b></span>
-              {r && <span className="db-limit-when" title={r.at}>{r.words.replace('resets in', 'in').replace('not used yet', 'Unused')}</span>}
+              {l.last_read === undefined && <span className="db-limit-num num" title={`${t.used} · ${t.left}`}><b>{t.used.replace(/ used$/, '')}</b></span>}
+              {r && <span className={`db-limit-when${l.last_read === undefined ? '' : ' alone'}`} title={r.at || undefined}>{r.words.replace('resets in', 'in').replace('not used yet', 'Unused')}</span>}
             </div>
           )
         })
@@ -334,7 +334,7 @@ function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; n
   // What can be used first; what cannot after it, though never hidden while it needs something done.
   const ordered = byUse(accounts)
   const shown = all ? ordered : ordered.filter((a, i) => i < capacity || actionNeeded(a))
-  const room = accounts.filter((a) => stateOf(a) !== 'stopped').length
+  const room = accounts.filter(hasRoom).length
   return (
     <section ref={section} className="db-side-block" aria-label="Accounts">
       <h3 className="db-h">
@@ -545,7 +545,7 @@ function ViewerDashboard({ onOpen }: { onOpen: (id: string) => void }) {
           <Tile tone={counts.waiting ? 'accent' : 'idle'} value={counts.waiting} label="need you" />
           <Tile tone={counts.failed ? 'bad' : 'idle'} value={counts.failed} label="failed" />
           <Tile tone="busy" value={counts.busy} label="running" />
-          {accounts && accounts.length > 0 && <Tile tone={accounts.some((a) => stateOf(a) === 'stopped' && a.active) ? 'warn' : 'ok'} value={accounts.filter((a) => stateOf(a) !== 'stopped').length} label={`of ${accounts.length} accounts with room`} />}
+          {accounts && accounts.length > 0 && <Tile tone={accounts.some((a) => stateOf(a) === 'stopped' && a.active) ? 'warn' : 'ok'} value={accounts.filter(hasRoom).length} label={`of ${accounts.length} accounts with room`} />}
         </div>
       </header>
       <Machines live={live} log={log?.machine ?? null} onLog={selectLog} terminal={terminal} onTerminal={setTerminal} />
