@@ -138,7 +138,8 @@ for (const [control, event, reply] of cases) test.skipIf(!behaviour)(`settings r
     await open()
     if (control === 'permission' || control === 'everyone') await layer.getByRole('switch', { name: 'Create invite' }).click()
     if (control === 'level') await layer.getByRole('radio', { name: /^Nothing/ }).check({ force: true })
-    if (control === 'mute') await layer.getByLabel('Mute server', { exact: true }).selectOption({ label: '1 hour' })
+    // '3 hours' stands in a channel's own menu, so it stands here too.
+    if (control === 'mute') await layer.getByLabel('Mute server', { exact: true }).selectOption({ label: '3 hours' })
     if (control === 'separately') await layer.getByRole('switch', { name: 'Show members separately' }).click()
     if (control === 'colour') await layer.getByRole('button', { name: '#1abc9c', exact: true }).click()
     if (control === 'category') await layer.getByLabel('Category', { exact: true }).selectOption(shelf.id)

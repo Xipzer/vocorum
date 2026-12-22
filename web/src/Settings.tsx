@@ -988,7 +988,7 @@ function Overrides({ state, guildId }: { state: HubState; guildId?: string }) {
   return (
     <Group title="Custom settings" note="Channels and threads with their own level or mute. Reset one to follow its parent again.">
       {entries.length === 0 ? (
-        <p className="settings-empty">Nothing has its own setting yet. Open a channel's Notifications to give it one.</p>
+        <p className="settings-empty">Nothing has its own setting yet. Open a channel's Notification Settings to give it one.</p>
       ) : (
         <div className="settings-list">
           {entries.map(([id, s]) => {
@@ -1780,8 +1780,8 @@ function MuteControl({ scopeId, muted, label }: { scopeId: string; muted: string
         ) : (
           <select className="settings-input settings-select" aria-label={label} value="" onChange={(e) => e.target.value && set(Date.now() + Number(e.target.value))}>
             <option value="">Mute for…</option>
-            {(['15 minutes', '1 hour', '8 hours', '24 hours'] as const).map((d) => (
-              <option key={d} value={MUTE_FOR[d]}>{d}</option>
+            {Object.entries(MUTE_FOR).map(([d, ms]) => (
+              <option key={d} value={ms}>{d}</option>
             ))}
             <option value={FOREVER}>Until I turn it back on</option>
           </select>
