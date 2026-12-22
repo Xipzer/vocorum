@@ -293,8 +293,9 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
     const choices = choicesOf(asking), above = !body && choices ? before(turn, asking, choices) : ''
     const draftInTurn = turn.some((m) => m.attachments.some((a) => /\.(md|eml)$/i.test(a.filename ?? '')))
     // A question too long to be read whole here is answered where it can be read, and so is one about sudo: also where only
-    // its code says so, or what stands above buttons sent alone.
-    const sudo = /\bsudo\b/.test(whole) || (!body && /\bsudo\b/.test(saidAbove(turn, turn.indexOf(asking))?.content ?? ''))
+    // its code says so, or what stands above buttons sent alone, with a command that is a message of its own between them.
+    const to = turn.indexOf(asking), from = said !== asking ? turn.indexOf(said) : body ? to : Math.max(0, turn.indexOf(saidAbove(turn, to)!))
+    const sudo = [whole, ...turn.slice(from, to).filter((m) => !isToolOnly(m)).map((m) => m.content)].some((words) => /\bsudo\b/i.test(words))
     const openOnly = Boolean(choices && (draftInTurn || whole.length > PLAIN_MAX || sudo || choices.some((c) => RISKY.test(c.label))))
     // Buttons not offered here are not sent along: with no words anywhere, their labels are the question.
     return { state: 'waiting', since: asking.timestamp, ask: { text: clip(body || (openOnly && askWords({ text: '', before: above, choices })) || '', 160), messageId: asking.id, ...(above && { before: above }), ...(said !== asking && { saidIn: said.id }), ...(choices && !openOnly && { choices }), ...(openOnly && { openOnly }) } }

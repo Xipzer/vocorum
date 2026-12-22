@@ -136,6 +136,13 @@ describe('deriveState', () => {
       expect(ask(words)).not.toHaveProperty('choices')
     }
     expect(ask('May I restart it?')).toMatchObject({ choices: [{ label: 'Yes' }, { label: 'Not now' }] })
+    // The command as a message of its own; a step the agent has already done is not what it asks.
+    const under = (words: string, between: string) => deriveState([owner('go'), bot(words), bot(between), bot('', { components: buttons('Yes', 'Not now') })], OWNER, { now: NOW }).ask
+    expect(ask('```\nsudo apt upgrade\n```')).toMatchObject({ openOnly: true })
+    for (const words of ['May I run this?', `<@${OWNER}> may I run this?`]) {
+      expect(under(words, '```\nsudo apt upgrade\n```')).toMatchObject({ openOnly: true })
+      expect(under(words, '-# ┣ shell _sudo -n true_')).toHaveProperty('choices')
+    }
   })
 
   test('buttons sent under a message that asks nothing carry the last of what it said', () => {
