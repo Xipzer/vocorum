@@ -25,8 +25,8 @@ export type VoiceUi = {
   listenOnly: boolean
   // Connection time in epoch milliseconds, for comparing with dated history.
   since: number | null
-  // The same connection on the page clock, for elapsed time across wall clock adjustments.
-  elapsedSince: number | null
+  // The same moment on the page's clock, for how long the call has gone (while `since` is set).
+  elapsedSince: number
   // A talk room: the call is with a thread's agent (the hub's Talk bot), not a voice channel.
   talk: boolean
   // Why the last talk ended, when the hub or the network ended it and not he (Talk.tsx shows it until
@@ -51,7 +51,7 @@ let ui: VoiceUi = {
   input: saved('input', ''),
   listenOnly: false,
   since: null,
-  elapsedSince: null,
+  elapsedSince: 0,
   talk: false,
   talkEnded: null,
 }
@@ -250,7 +250,7 @@ export function leave() {
   // to this device's own choice.
   const mute = ui.talk ? savedMute() : held || ui.mute
   held = false
-  set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, elapsedSince: null, talk: false, mute })
+  set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, talk: false, mute })
   background(null)
 }
 

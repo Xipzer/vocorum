@@ -372,7 +372,7 @@ function Strip({ state, channel, on, onOpen }: { state: HubState; channel: Chann
           <span className="voice-strip-place">
             <E>{channel?.name ?? 'Voice'}</E> / {guild}
           </span>
-          {voice.elapsedSince !== null && <span className="voice-strip-time">· <Elapsed start={voice.elapsedSince} /></span>}
+          {voice.since && <span className="voice-strip-time">· <Elapsed start={voice.elapsedSince} /></span>}
         </span>
       </button>
       <button className={`icon-button${micOff ? ' off' : ''}`} onClick={() => setMute(!voice.mute)} disabled={voice.listenOnly} aria-label={micOff ? 'Unmute' : 'Mute'} title={micOff ? 'Unmute' : 'Mute'}>
@@ -419,7 +419,7 @@ function Pill({ id, channel, onOpen }: { id: string; channel: Channel | undefine
         <span className={`voice-strip-status${voice.status === 'connecting' ? ' connecting' : ''}`}>
           <E>{channel?.name ?? 'Voice'}</E>
         </span>
-        {voice.elapsedSince !== null && (
+        {voice.since && (
           <span className="voice-strip-channel">
             <Elapsed start={voice.elapsedSince} />
           </span>
