@@ -98,6 +98,18 @@ test.skipIf(!ready)('the author sees the agent inbox separately from a successfu
     const refused = receipt('failed', 1, 'This thread has no session')
     const moved = { ...receipt('committed', 2), machine: 'Office', at: committed.at - 1000 }
     let emit: (t: string, d: unknown) => void
+    // What the hub would say of each: a page of history names it as well, as the real one's does. The read that goes with
+    // a new connection can end just after the first message, and without this it took the message's inbox away again.
+    const inbox = new Map<string, typeof committed>()
+    const stands = ({ id, inbox: now }: { id: string; inbox: typeof committed }) => {
+      const old = inbox.get(id)
+      if (!old || now.revision > old.revision || (now.revision === old.revision && old.state === 'committed')) inbox.set(id, now)
+    }
+    await page.route(/\/client\/channels\/\d+\/messages(\?|$)/, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      const response = await route.fetch(), body = await response.json()
+      await route.fulfill({ response, json: { ...body, messages: body.messages?.map((m: { id: string }) => ({ ...m, ...(inbox.has(m.id) && { inbox: inbox.get(m.id) }) })) } })
+    })
     // For a failure's words (`held`): each socket the page opened, each page of messages it was
     // answered, and each event made up here, at its time.
     const t0 = performance.now(), went: string[] = []
@@ -106,7 +118,7 @@ test.skipIf(!ready)('the author sees the agent inbox separately from a successfu
     await page.routeWebSocket('**/client/events', client => {
       const server = client.connectToServer()
       note('socket')
-      emit = (t, d) => { note(t); client.send(JSON.stringify({ t, d })) }
+      emit = (t, d) => { note(t); if (t === 'MESSAGE_DELIVERY') stands(d as { id: string; inbox: typeof committed }); client.send(JSON.stringify({ t, d })) }
       server.onMessage(raw => {
         const frame = JSON.parse(String(raw))
         if (frame.t === 'MESSAGE_CREATE' && frame.d.content?.startsWith(mark)) return
@@ -121,6 +133,7 @@ test.skipIf(!ready)('the author sees the agent inbox separately from a successfu
     await sends(page, async route => {
       const response = await route.fetch(), message = await response.json()
       messages.set(message.content, message)
+      stands({ id: message.id, inbox: committed })
       if (message.content === mark + 'early') {
         emit('MESSAGE_DELIVERY', { channel_id, id: message.id, inbox: accepted })
         emit('MESSAGE_CREATE', { ...message, inbox: committed })
