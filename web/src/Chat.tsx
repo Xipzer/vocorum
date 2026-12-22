@@ -2679,10 +2679,9 @@ export function Chat({
       })
     }, { capture: true, signal: lift.signal })
   }
-  // Jump to present, as Discord's: straight to the newest message. From far back, or above a stretch
-  // that is not loaded, the list becomes its newest messages and is drawn at its end in the same frame
-  // (gliding down what is loaded went one page at a time, through the stretch loading by itself, and
-  // flashed what it passed). Only from where the list runs on to the newest does it glide.
+  // Jump to present, one press to the newest message (follow.arrive). From far back, or above a stretch
+  // that is not loaded, the list becomes its newest messages (gliding down what is loaded went one page
+  // at a time, through the stretch loading by itself, and flashed what it passed).
   const toPresent = () => {
     const el = scroller.current
     if (!el) return
@@ -2695,9 +2694,7 @@ export function Chat({
     const top = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((n) => n.getBoundingClientRect().bottom > view)
     follow.toPresent(el)
     window.setTimeout(() => { if (scroller.current) landed(fromEnd(scroller.current), follow.toEnd) }, 1000)
-    if (!store.toPresent(channel.id, top?.id.slice(2))) return follow.glide(el, 'end')
-    // Kept at the end from here: the render that draws the newest messages puts the view there before it is shown.
-    follow.settle(el, 'end')
+    follow.arrive(el, store.toPresent(channel.id, top?.id.slice(2)))
   }
   // Discord's Jump To Top: the chat's oldest message, loaded where it is not yet, at the top of the view.
   const toTop = async () => {

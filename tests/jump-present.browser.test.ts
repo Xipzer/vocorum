@@ -3,8 +3,8 @@
 // hours since he last read it, scrolled up to its start and tapped the down arrow: each tap moved
 // one page of the missing hours, the button went after the first though he was hours from the
 // newest, and every tap flashed blank and the old place before the list moved. Discord: one tap goes
-// straight to the newest messages, drawn at once (no blank frame, no frame of the old place once the
-// new one is drawn), and the button stays until he is there. Opening a chat with new messages, its
+// straight to the newest messages, a little before the last of them, and glides there (jump-arrive): no
+// blank frame, and no frame of the old place once the new one is drawn. Opening a chat with new messages, its
 // "N new messages since" bar is there from the first frame, not seconds later.
 
 import fs from 'node:fs'
@@ -131,10 +131,10 @@ async function screencast(p: Page, name: string) {
 }
 
 for (const mode of MODES) {
-  test.skipIf(!behaviour)(`${mode}: from the start of a long thread with hours missing, one tap of Jump to present shows the newest message in the frame the control goes, followed, with no blank frame and no frame between`, async () => {
+  test.skipIf(!behaviour)(`${mode}: from the start of a long thread with hours missing, one tap of Jump to present goes to the newest messages in the frame the control goes, followed, with no blank frame and no frame between`, async () => {
     const { p, th, sent, missed } = await longThread(mode, 60, 420)
     try {
-      // Motion on, as most people have it: a glide would show every frame it passes.
+      // Motion on, as most people have it: a glide from here would show every frame it passes.
       await p.emulateMedia({ reducedMotion: 'no-preference' })
       await toStart(p)
       const button = mode === 'phone-app' ? p.locator('.present-button') : p.locator('.present-bar button')
@@ -151,18 +151,20 @@ for (const mode of MODES) {
       const frames = await filmed(p)
       await cast?.()
       fs.writeFileSync(path.join(shots, `21-jump-${mode}.json`), JSON.stringify(frames))
-      const shown = frames.findIndex((fr) => fr.newest)
-      expect(shown, 'the newest message never came into view').toBeGreaterThan(0)
+      const sameAsBefore = (fr: Frame) => fr.rows.length === before.length && fr.rows.every((r, i) => r === before[i])
+      // Every frame is the old place, untouched, until the one that draws the newest messages.
+      const shown = frames.findIndex((fr) => !sameAsBefore(fr))
+      expect(shown, 'nothing moved').toBeGreaterThan(0)
       // One tap is enough, and it is answered at once: nothing it needs is far away.
       expect(frames[shown]!.t - frames[0]!.t).toBeLessThan(500)
-      const sameAsBefore = (fr: Frame) => fr.rows.length === before.length && fr.rows.every((r, i) => r === before[i])
-      // Every frame is the old place, untouched, until the frame with the newest message: no frame
-      // between them (a glide through the hours, a page landing), none blank or of outlines.
-      expect(frames.slice(0, shown).filter((fr) => !sameAsBefore(fr)).map((fr) => fr.t)).toEqual([])
-      // From that frame on: the newest in view, never a message of the old place, never blank.
-      const after = frames.slice(shown)
-      expect(after.filter((fr) => !fr.newest || fr.rows.some((r) => before.includes(r)) || !fr.rows.length || fr.skeleton > 0).map((fr) => fr.t)).toEqual([])
-      // The control stays up until he is at the newest, and goes in that frame.
+      // From that frame on, never a message of the old place (a glide through the hours, a page landing),
+      // never blank or of outlines; and the newest comes into view and stays.
+      const after = frames.slice(shown), there = after.findIndex((fr) => fr.newest)
+      expect(after.filter((fr) => fr.rows.some((r) => before.includes(r)) || !fr.rows.length || fr.skeleton > 0).map((fr) => fr.t)).toEqual([])
+      expect(there, 'the newest message never came into view').toBeGreaterThanOrEqual(0)
+      expect(after[there]!.t - after[0]!.t).toBeLessThan(900)
+      expect(after.slice(there).filter((fr) => !fr.newest).map((fr) => fr.t)).toEqual([])
+      // The control stays up until he is taken there, and goes in that frame.
       expect(frames.slice(0, shown).filter((fr) => fr.button === 0).map((fr) => fr.t)).toEqual([])
       expect(after.filter((fr) => fr.button !== 0).map((fr) => fr.t)).toEqual([])
       expect(await fromBottom(p)).toBeLessThanOrEqual(2)

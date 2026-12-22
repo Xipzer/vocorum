@@ -188,28 +188,30 @@ export const displayName = (u: { username: string; global_name?: string | null }
 // Scrolls glide unless the system asks for reduced motion.
 export const motion = (): ScrollBehavior => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
 
-// Discord's paging and Jump to present glide (60 fps captures): 580 ms, cubic-bezier(0.23, 0.04, 0.23, 1).
-const GLIDE_MS = 580
 const curve = (s: number, a: number, b: number) => 3 * (1 - s) ** 2 * s * a + 3 * (1 - s) * s * s * b + s ** 3
-const ease = (t: number) => {
+const bezier = (x1: number, y1: number, x2: number, y2: number) => (t: number) => {
   let lo = 0, hi = 1
-  for (let i = 0; i < 20; i++) { const s = (lo + hi) / 2; if (curve(s, 0.23, 0.23) < t) lo = s; else hi = s }
-  return curve((lo + hi) / 2, 0.04, 1)
+  for (let i = 0; i < 20; i++) { const s = (lo + hi) / 2; if (curve(s, x1, x2) < t) lo = s; else hi = s }
+  return curve((lo + hi) / 2, y1, y2)
 }
+// Discord's paging and Jump to present glide on a computer (60 fps captures).
+const PAGE_GLIDE = { ms: 580, ease: bezier(0.23, 0.04, 0.23, 1) }
+// And to where a tap sends the list on a touch screen, near or far (nine jumps on an iPhone, 20 Dec: within 2%).
+export const TAP_GLIDE = { ms: 300, ease: bezier(0.42, 0, 0.58, 1) }
 export type Glide = { frame: number; to: number }
 // A numeric destination moves with anchored content. A live destination is
 // already absolute, even if it currently has the same value as on frame one.
 // Input stops a glide, so any other move of the scroll position on the way is the list keeping
 // its reader in place (older history added above): the glide moves with it.
 // `set` writes each position, for a caller that keeps track of the scrolls it makes.
-export function glide(el: HTMLElement, to: number | (() => number), g: Glide, done?: () => void, set = (top: number) => { el.scrollTop = top }) {
+export function glide(el: HTMLElement, to: number | (() => number), g: Glide, done?: () => void, set = (top: number) => { el.scrollTop = top }, { ms, ease } = PAGE_GLIDE) {
   cancelAnimationFrame(g.frame)
   g.to = typeof to === 'number' ? to : to()
   if (motion() === 'auto') { g.frame = 0; set(g.to); return done?.() }
   let from = el.scrollTop, shift = 0, last = from
   const start = performance.now()
   const step = (now: number) => {
-    const t = Math.min(1, Math.max(0, (now - start) / GLIDE_MS))
+    const t = Math.min(1, Math.max(0, (now - start) / ms))
     const moved = el.scrollTop - last
     if (Math.abs(moved) > 1) { shift += moved; from += moved }
     // A fixed target moves with the content; a live one (the end) is already where it should be.

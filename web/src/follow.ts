@@ -4,9 +4,10 @@
 //   'free'  the reader: they are somewhere else, and only they move the view
 //   glide   a glide under way (paging keys, Jump to present), to the end or to a place
 import { SLOP } from './gesture.ts'
-import { glide, type Glide } from './text.ts'
+import { glide, TAP_GLIDE, type Glide } from './text.ts'
 
-export type Follow = 'end' | 'free' | { glide: 'end' | 'place' }
+// `waits`: a glide to the end that starts in the render that draws the newest messages (arrive).
+export type Follow = 'end' | 'free' | { glide: 'end' | 'place'; waits?: true }
 
 // How far the list is from its end, and how close counts as being there.
 const bottom = (el: HTMLElement) => Math.max(0, el.scrollHeight - el.clientHeight)
@@ -26,6 +27,12 @@ const atEdge = (el: HTMLElement) => !SYSTEM_GLIDE && el.scrollTop <= 0
 // While such moves keep coming it stays so, for no longer than TAKEN_MOST from the press.
 const TAKEN = 1000
 const TAKEN_MOST = 3000
+// Jump to present in Discord, film by film (25 Nov on a computer, 20 Dec on an iPhone). From near, it
+// glides all the way. From further, the view is put a little before the newest message in one frame and
+// glides the last of the way: 2020 px in a pane of 842 on a computer, 62 pt on a phone.
+const NEAR = 2.4
+const LAST = 62
+const touch = () => window.matchMedia('(pointer: coarse)').matches
 
 // The keyboard trades list translation for scroll outside React. It must ask the
 // same reader as the chat's layout and ResizeObserver paths before doing so.
@@ -143,7 +150,7 @@ export class Following {
   // of latest"; his swipe back came down as the glide ended).
   private lifted(el: HTMLElement) {
     if (fromEnd(el) < -1) this.correctAfterLift(el)
-    else if (this.state === 'end' && fromEnd(el) > 1 && !this.reading(el)) this.glide(el, 'end')
+    else if (this.state === 'end' && fromEnd(el) > 1 && !this.reading(el)) this.glide(el, 'end', true)
   }
   // WebKit can leave the viewport past a shortened list without another resize.
   // Wait for the last momentum scroll, then correct only an actual overrun.
@@ -325,6 +332,7 @@ export class Following {
         }
       }
     }
+    if (typeof this.state === 'object' && this.state.waits) return this.lastOfTheWay(el)
     if (this.state !== 'end') return
     const from = fromEnd(el)
     // A resize can see even a fractional departure before the browser sends
@@ -385,15 +393,29 @@ export class Following {
     return drag
   }
 
-  // Discord's 580 ms glide, to the end as it is on each frame or to a fixed place. It ends at
-  // the end or free by where it was going, not by a later scroll event.
-  glide(el: HTMLElement, to: 'end' | number) {
+  // Discord's glide, to the end as it is on each frame or to a fixed place. It ends at the end
+  // or free by where it was going, not by a later scroll event. `tap`: he pressed for it on the
+  // screen, which on a touch screen has a pace of its own.
+  glide(el: HTMLElement, to: 'end' | number, tap = false) {
     const end = to === 'end'
     this.still(el)
     this.leaving = false
     if (end && isEnd(el)) this.settle(el, 'end')
     else this.state = { glide: end ? 'end' : 'place' }
-    glide(el, end ? () => bottom(el) : to, this.motion, () => this.settle(el, end ? 'end' : undefined), (top) => this.scroll(el, top))
+    glide(el, end ? () => bottom(el) : to, this.motion, () => this.settle(el, end ? 'end' : undefined), (top) => this.scroll(el, top), tap && touch() ? TAP_GLIDE : undefined)
+  }
+
+  // Jump to present arrives: he sees the last of the way to the newest message. `cut`: the list is
+  // about to become its newest messages, and is placed in the render that draws them (keep), before
+  // it is shown.
+  arrive(el: HTMLElement, cut: boolean) {
+    if (cut) this.state = { glide: 'end', waits: true }
+    else if (fromEnd(el) > NEAR * el.clientHeight) this.lastOfTheWay(el)
+    else this.glide(el, 'end', true)
+  }
+  private lastOfTheWay(el: HTMLElement) {
+    this.scroll(el, bottom(el) - (touch() ? LAST : NEAR * el.clientHeight))
+    this.glide(el, 'end', true)
   }
 
   // Where a glide under way is heading, else where the list is: the next paging step starts there.
