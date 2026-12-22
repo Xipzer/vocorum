@@ -16,6 +16,9 @@
   border-radius: var(--popout-r);
   box-shadow: var(--shadow-float);
 }
+/* Filmed on Discord: whole at once, 10 to the right, home in 180 ms; it goes in one frame. */
+:where(html:not([data-motion='reduce'])) .threads-popout { animation: popout-home var(--move) var(--ease-out); }
+@keyframes popout-home { from { translate: 10px 0; } }
 .threads-popout-title {
   padding: var(--threads-popout-title-pad);
   font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);

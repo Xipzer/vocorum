@@ -1481,7 +1481,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
     if (!wrap.current?.contains(on) && !pop.current?.contains(on)) return
     if (!threads.length || !hovers(e.currentTarget)) return
     clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setAt(wrap.current), at ? 0 : 300)
+    timer.current = window.setTimeout(() => setAt(wrap.current), at ? 0 : 220)
   }
   const leave = () => {
     clearTimeout(timer.current)

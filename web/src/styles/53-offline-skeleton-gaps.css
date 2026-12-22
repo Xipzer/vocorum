@@ -50,6 +50,10 @@
   box-shadow: var(--shadow-float);
   pointer-events: none;
 }
+/* What the app says for a moment slides in by its own height as it fades in, from the edge it stands at (Discord's toast). */
+/* None of it with reduced motion: a first frame out of place would still be drawn. */
+:where(html:not([data-motion='reduce'])) :is(.offline-notice, .copy-notice, .snackbar) { animation: said-in var(--move) var(--ease-out); }
+@keyframes said-in { from { translate: 0 var(--said-from, -100%); opacity: 0; } }
 /* As wide as its words: from the middle of the screen it would otherwise get half of a phone's width. */
 .offline-notice { width: max-content; max-width: calc(100vw - 24px); white-space: nowrap; }
 /* Opened on what the device kept: how old that is goes under it whole, where both do not fit on a phone's line. */
@@ -78,6 +82,7 @@ body:has(.offline-notice) .copy-notice { margin-top: 40px; }
 
 /* Full-screen settings put a page's title where the pill would be: there it waits at the foot instead. */
 html:has(.settings-layer:not(.phone, .dialog)) .offline-notice {
+  --said-from: 100%;
   top: auto;
   bottom: calc(env(safe-area-inset-bottom) + 24px);
 }

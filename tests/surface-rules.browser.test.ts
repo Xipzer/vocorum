@@ -293,3 +293,32 @@ test.skipIf(!classic)('the face on the emoji button grows under the pointer with
     expect(Math.max(...sizes)).toBeGreaterThan(1.15)
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!classic)('what the app says for a moment slides in from the edge it stands at, by its own height', async () => {
+  const p = await f.page('desktop', { theme: 'dark' })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.route('**/client/favourites/*', (r) => r.fulfill({ status: 403, json: { error: 'Not now.' } }))
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    // Where it first stands against where it rests, in its own heights: down from above, up from the foot.
+    await p.evaluate(() => {
+      const came: Record<string, number> = {}
+      Object.assign(window, { came })
+      document.addEventListener('animationstart', (e) => {
+        const el = e.target as HTMLElement, a = el.getAnimations().find((x) => (x as CSSAnimation).animationName === e.animationName)
+        if (!a || !el.matches('.snackbar, .copy-notice')) return
+        a.pause(); a.currentTime = 0; const first = el.getBoundingClientRect().top
+        a.finish(); came[el.classList[0]!] = Math.round(first - el.getBoundingClientRect().top) / Math.round(el.offsetHeight)
+      })
+    })
+    await p.locator('[data-thread-row][data-nav]').first().click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Add to Favorites' }).click()
+    await p.locator('.snackbar').waitFor()
+    await p.locator('.message').last().click({ button: 'right' })
+    await p.getByRole('menuitem', { name: /^Copy Text/ }).click()
+    await p.locator('.copy-notice').waitFor()
+    const came = (name: string) => p.evaluate((name) => (window as unknown as { came: Record<string, number> }).came[name] ?? 0, name)
+    await expect.poll(() => came('snackbar')).toBeCloseTo(1, 1)
+    await expect.poll(() => came('copy-notice')).toBeCloseTo(-1, 1)
+  } finally { await p.context().close() }
+}, 60_000)
