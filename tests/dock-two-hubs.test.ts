@@ -1,7 +1,5 @@
 // Dock, version 1: two throwaway hubs on one machine, each with its own owner and device.
 // Nothing is shared or exposed: both hubs listen on loopback in temporary folders.
-// Each dock step waits for the part it needs (dock-protocol.md section 9). While that part does not exist the
-// step is a todo; once it exists, the step fails until it is written, so nothing passes empty.
 // What only a changed app or hub can make with the cryptography itself is a test in the crate: its step here runs
 // exactly that test, and fails when it is gone. Without the crate's Rust toolchain the file skips, and says so.
 
@@ -17,16 +15,6 @@ import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 type TestHub = Awaited<ReturnType<typeof startTestHub>>
 
 const root = path.resolve(import.meta.dirname, '..')
-const PARTS = { hub: 'src/dock.ts', crate: 'crates/vocorum-dock/Cargo.toml', app: 'apps/desktop/src-tauri/src/dock.rs', screens: 'web/src/dock' } as const
-
-function step(name: string, needs: Array<keyof typeof PARTS>) {
-  const present = needs.filter((part) => fs.existsSync(path.join(root, PARTS[part])))
-  if (present.length === 0) return it.todo(name)
-  it(name, () => {
-    throw new Error(`Not written yet, but ${present.map((part) => PARTS[part]).join(' and ')} exists: write this step before landing it`)
-  })
-}
-
 // Shown by the app's own code, between two hubs (dock-app.test.ts) or alone (dock/tests.rs, dock/away.rs): here is only
 // that those tests are there.
 function appStep(name: string, tests: Array<[file: string, title: string]>) {
@@ -35,6 +23,7 @@ function appStep(name: string, tests: Array<[file: string, title: string]>) {
   })
 }
 const APP = 'tests/dock-app.test.ts'
+const SCREENS = 'tests/dock-screens.browser.test.ts'
 const SHELL = 'apps/desktop/src-tauri/src/dock/tests.rs'
 
 function crateStep(name: string, tests: string[]) {
@@ -665,7 +654,7 @@ describe.skipIf(!canBuild)('dock between two hubs', () => {
     }
   }, 60_000)
   appStep('a stopped safety-code run stays as failed; three failures kill the link', [[APP, 'a stopped run counts, and three end the link']])
-  step('docked text with a link, picture address and emoji causes no request from either hub or the web view', ['screens'])
+  appStep('docked text with a link, picture address and emoji causes no request from either hub or the web view', [[APP, 'a text with a link, a picture address and an emoji asks nothing of anyone but the hub'], [SCREENS, 'no request, no address, no storage knows a word of it']])
   appStep('a Workspace page or site cannot call any dock_* command', [[SHELL, 'fn every_command_answers_the_apps_own_page_only']])
   it('a dock.db made or restored gets a new run id; a device seeing another run reads from the start', async () => {
     const id = await dock()
@@ -713,7 +702,7 @@ describe.skipIf(!canBuild)('dock between two hubs', () => {
     expect((await home.hub.dock!.db.execute({ sql: 'SELECT COUNT(*) AS n FROM dock_outbox WHERE dock = ? AND nonce = ?', args: [id, kept.nonce] })).rows[0]!['n']).toBe(1)
   }, 120_000)
   appStep('the store stays shut until unlocked, and shuts on idle and screen lock', [[SHELL, 'fn the_store_stays_shut_until_unlocked_and_shuts_at_once'], ['apps/desktop/src-tauri/src/dock/away.rs', 'fn a_screen_that_locks_shuts_and_one_that_opens_does_not']])
-  step('a docked link opens nothing until the person confirms the sheet', ['screens'])
+  appStep('a docked link opens nothing until the person confirms the sheet', [[SCREENS, 'a link asks first and names the site in plain letters']])
   it('undock from either side drops queued mail at once and refuses anything later', async () => {
     const id = await dock()
     await send(friendDevice, id, env(id))

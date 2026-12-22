@@ -586,7 +586,7 @@ function Wave({ level }: { level: (() => number) | null }) {
 }
 
 // Discord's filled glyphs for the voice note bar and the send button.
-function SendGlyph() {
+export function SendGlyph() {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M4.2 3.9c-.6-.3-1.2.3-.9.9L7.8 12l-4.5 7.2c-.3.6.3 1.2.9.9l16.9-7.3c.6-.3.6-1.2 0-1.5Z" />

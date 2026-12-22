@@ -1,0 +1,84 @@
+/* Docked chats (web/src/dock): their rows in the list, the steps to a dock, the chat and what stands over it.
+   Messages, rows, dialogs and buttons keep the app's own looks; here is only what is theirs. */
+.dock-list { margin-top: 16px; }
+.dock-head { display: flex; align-items: center; justify-content: space-between; }
+.dock-face { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--avatar-bg); color: var(--text-muted); }
+.dock-word { flex: none; margin-left: auto; font: 400 12px/16px var(--font); color: var(--waiting); }
+.dock-word.over { color: var(--text-faint); }
+
+/* One thing to do, or a code, in the middle of the pane. */
+.dock-step { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); text-align: center; }
+.dock-step > .empty { margin: 0; max-width: 340px; }
+.dock-step-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.dock-compare > h2 { margin: 0; font: 600 20px/24px var(--font); color: var(--text-strong); text-wrap: balance; }
+.dock-compare > p { margin: 0; color: var(--text-muted); font: 400 14px/20px var(--font); }
+.dock-code { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 760px; margin: 8px 0 0; padding: 0; list-style: none; }
+.dock-code > li { display: grid; justify-items: center; align-content: center; gap: 8px; width: 96px; height: 104px; border-radius: var(--r-group); background: var(--group); border: 1px solid var(--group-line); }
+.dock-glyph { font: 400 40px/48px var(--font); }
+.dock-code b { font: 500 13px/16px var(--font); color: var(--text-strong); }
+.dock-compare > .dock-numbers { font: 500 16px/24px var(--mono); letter-spacing: 1px; white-space: pre; color: var(--text); }
+
+/* The chat. */
+.dock-messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding-bottom: 24px; outline: none; }
+.dock-messages > :first-child { margin-top: auto; }
+.dock-messages > .message { flex: none; margin-top: 0; }
+.dock-messages > .message:not(.compact) { margin-top: 16px; }
+.dock-messages > .message.system { gap: 16px; }
+.dock-start { flex: none; padding: 16px; }
+.dock-start > .avatar { width: 80px; height: 80px; font-size: 32px; }
+.dock-start > h1 { margin: 8px 0; font: 700 32px/40px var(--font); color: var(--text-strong); overflow-wrap: anywhere; }
+.dock-start > p { margin: 0; color: var(--text-muted); font: 400 16px/20px var(--font); }
+.dock-text { white-space: pre-wrap; overflow-wrap: anywhere; font: 400 var(--fs-body) / var(--lh-body, 22px) var(--font); color: var(--message-text); user-select: text; }
+.dock-link { display: inline; padding: 0; font: inherit; color: var(--link); text-align: left; text-decoration: underline; overflow-wrap: anywhere; }
+.dock-waits { display: flex; align-items: center; gap: 4px; font: 400 12px/16px var(--font); color: var(--text-faint); }
+.dock-note { flex: none; margin: 8px 16px; text-align: center; font: 400 13px/18px var(--font); color: var(--text-faint); }
+.dock-note > button { margin-left: 8px; color: var(--link); font: inherit; }
+.dock-foot { flex: none; }
+.dock-box .composer { display: flex; align-items: flex-end; }
+.dock-box textarea { flex: 1; min-width: 0; max-height: 40vh; resize: none; }
+.dock-stopped > span { flex: 1; min-width: 0; }
+.dock-stopped > svg { flex: none; }
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) { .dock-box .composer textarea { padding-left: 9px; } }
+.dock-told { margin: 0 16px 16px; padding: 16px; border: 1px solid var(--group-line); border-radius: var(--r-group); background: var(--group); }
+.dock-told > b { font: 600 15px/20px var(--font); color: var(--text-strong); }
+.dock-told > p { margin: 4px 0 0; font: 400 14px/20px var(--font); color: var(--text-muted); }
+.dock-told > div { display: flex; align-items: flex-end; gap: 8px; margin-top: 12px; }
+.dock-told .field { flex: 1; min-width: 0; margin: 0; }
+@media (pointer: coarse) { .dock-told .field input { height: 40px; } }
+
+/* His devices. */
+.dock-own { flex: 1; min-height: 0; overflow-y: auto; width: min(640px, 100%); margin: 0 auto; padding: 24px 16px; }
+.dock-own > h2, .dock-dialog h3 { margin: 24px 0 8px; font: 600 14px/20px var(--font); color: var(--text-muted); }
+.dock-own > h2:first-child { margin-top: 0; }
+.dock-own > ul, .dock-dialog ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.dock-device { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 0; color: var(--text-muted); }
+.dock-device > svg { flex: none; }
+.dock-device > span { flex: 1; min-width: 0; display: grid; gap: 2px; font: 400 13px/18px var(--font); overflow-wrap: anywhere; }
+.dock-device b { font: 500 15px/20px var(--font); color: var(--text-strong); }
+.dock-card { display: grid; gap: 4px; margin-bottom: 16px; padding: 16px; border: 1px solid var(--group-line); border-radius: var(--r-group); background: var(--group); font: 400 14px/20px var(--font); color: var(--text-muted); }
+.dock-card > b { font-weight: 600; color: var(--text-strong); }
+.dock-card > div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+
+/* What stands over it. */
+.dock-dialog p { margin: 0; font: 400 14px/20px var(--font); color: var(--text-muted); }
+.dock-dialog .dock-facts { gap: 12px; }
+.dock-facts > li { display: flex; gap: 12px; font: 400 14px/20px var(--font); color: var(--text); }
+.dock-facts svg { flex: none; margin-top: 1px; color: var(--text-muted); }
+.dock-link-field { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: var(--r-control); background: var(--code-bg, var(--bg-3)); color: var(--text-muted); text-align: left; }
+.dock-link-field > code { flex: 1; min-width: 0; font: 400 13px/18px var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.dock-link-field > svg { flex: none; }
+.dock-digits .modal-body { text-align: center; }
+.dock-digits output { display: block; font: 700 64px/72px var(--font); letter-spacing: 8px; text-indent: 8px; color: var(--text-strong); }
+.dock-digits .modal-body > span { color: var(--text-muted); }
+.dock-dialog .dock-act { font: 600 16px/22px var(--font); color: var(--text-strong); }
+.dock-ask .field input { width: 96px; font: 600 24px/32px var(--font); letter-spacing: 4px; text-align: center; }
+.dock-dialog .dock-from { font-size: 12px; line-height: 16px; }
+.dock-url { overflow-wrap: anywhere; }
+.confirm-card .dock-without { display: grid; margin: 12px 0 0; padding: 0; list-style: none; }
+.dock-without label { display: flex; align-items: center; gap: 8px; min-height: 32px; color: var(--text); }
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .dock-code > li { width: 80px; height: 92px; }
+  .dock-glyph { font-size: 34px; line-height: 40px; }
+  .dock-start > h1 { font-size: 26px; line-height: 32px; }
+}
+@media (pointer: coarse) { .dock-without label { min-height: 44px; } }

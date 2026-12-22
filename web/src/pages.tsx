@@ -1,9 +1,13 @@
 // The app's own pages (#/x/<id>), beside those an edition adds (extensions.tsx).
 
 import { extensions, type ClientExtension } from './extensions.tsx'
+import { DockPage } from './dock/DockPage.tsx'
 import { TerminalPage } from './TerminalPage.tsx'
 
-const OWN: ClientExtension[] = [{ id: 'terminal', title: 'Terminal', ownerOnly: true, Page: TerminalPage }]
+const OWN: ClientExtension[] = [
+  { id: 'terminal', title: 'Terminal', ownerOnly: true, Page: TerminalPage },
+  { id: 'docked', title: 'Docked chats', ownerOnly: true, Page: DockPage },
+]
 
 /** The page a route (`x:<id>`) opens, if this person may see it. */
 export const pageAt = (route: string | null, owner: boolean) =>

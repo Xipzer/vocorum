@@ -120,6 +120,9 @@ import { drawn, handling, listen, rendered } from './perf.ts'
 import { waitsToRetry } from './retrying.ts'
 import { useRowState } from './working.ts'
 import { askLogOut, LogOutHost } from './LogOut.tsx'
+import { DockAsks } from './dock/DockAsks.tsx'
+import { DockDialogs } from './dock/DockDialogs.tsx'
+import { DockList } from './dock/DockList.tsx'
 import { PairLinkHost } from './PairLinkNotice.tsx'
 import { SearchPanel } from './SearchPage.tsx'
 import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accent.ts'
@@ -2643,6 +2646,7 @@ function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { stat
               </button>
             </div>
           ))}
+        {!q && <DockList current={current} touch={touch} onOpen={onOpen} onSheet={setSheet} />}
       </div>
       {sheet && createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)}
     </>
@@ -3717,6 +3721,8 @@ function Main() {
       <CallPill state={state} current={channel?.id ?? null} listed={drawer} onOpen={open} />
       <TalkCall state={state} onOpen={open} />
       <LogOutHost />
+      <DockDialogs onOpen={open} />
+      <DockAsks />
       <PairLinkHost />
       <DeleteNotices />
       <OpenHereNotice />

@@ -1,0 +1,425 @@
+// A docked chat in the main pane: locked, the code to compare, the chat itself, or his own devices (dock-protocol).
+
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ChannelsButton } from '../ChannelsButton.tsx'
+import { copyText } from '../clipboard.tsx'
+import { SendGlyph } from '../Composer.tsx'
+import { Empty } from '../Empty.tsx'
+import { FormError } from '../ErrorNote.tsx'
+import { Icon, type IconName } from '../icons.tsx'
+import { LoadingMark } from '../LoadingRows.tsx'
+import { appPlatform } from '../native.ts'
+import { below, Sheet, usePress, type SheetAt, type SheetSpec } from '../Sheet.tsx'
+import { clock, dayTime, displayName, fullStamp, headDay, shortDate } from '../text.ts'
+import { useStore } from '../store.ts'
+import { isDesktop } from '../viewport.ts'
+import { CodeGrid, DeviceRow, whoReads } from './DockParts.tsx'
+import { deviceName, keepDraft, KINDS, nameOf, openAsk, OWN, parts, personOf, pick, read, readOlder, run, said as why, send, stillHere, theirs, unlock, useDock } from './dock.ts'
+import type { Device, Dock, Job, Kind, Line, List, Message, Said } from './shapes.ts'
+
+export function DockPage({ onMenu }: { onMenu: () => void }) {
+  const { open, list, picked } = useDock((d) => d)
+  const dock = list?.docks.find((d) => d.id === picked)
+  const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  const title = !open ? 'Docked chats' : picked === OWN ? 'Your devices' : dock ? personOf(dock) : 'Docked chats'
+  const menu = (e: React.MouseEvent<HTMLElement>) => dock && setSheet({ at: below(e.currentTarget, 'end'), title, groups: chatMenu(dock) })
+  return (
+    <section className="chat dock-page" onPointerDown={stillHere} onKeyDown={stillHere} onWheel={stillHere}>
+      <header className="chat-header">
+        <ChannelsButton onMenu={onMenu} />
+        <div className="chat-titles"><span className="chat-title"><Icon name="shield" size={20} className="title-icon" />{title}</span></div>
+        {open && dock?.compared && dock.state !== 'undocked' && (
+          <div className="chat-actions">
+            <button className="icon-button" onClick={() => openAsk({ kind: 'people', dock: dock.id })} aria-label="Who can read this" title="Who can read this"><Icon name="members" /></button>
+            <button className="icon-button" onClick={menu} aria-label="More" title="More"><Icon name="more" /></button>
+          </div>
+        )}
+      </header>
+      {open === null ? <LoadingMark /> : !open ? <Locked /> : !list ? <LoadingMark /> : picked === OWN ? <OwnDevices /> : dock ? <OneDock key={dock.id} dock={dock} onSheet={setSheet} /> : <None />}
+      {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
+    </section>
+  )
+}
+
+function chatMenu(dock: Dock): SheetSpec['groups'] {
+  return [
+    [
+      { label: 'Name and devices', icon: 'pencil', run: () => openAsk({ kind: 'people', dock: dock.id }) },
+      { label: 'Make the chat anew', icon: 'retry', run: () => openAsk({ kind: 'repair', dock: dock.id }) },
+    ],
+    [{ label: 'Undock', icon: 'leave', red: true, run: () => openAsk({ kind: 'undock', dock: dock.id }) }],
+  ]
+}
+
+/** One thing to do, in the middle of the pane. */
+function Step({ icon, title, done, children, foot }: { icon: IconName; title: string; done?: boolean; children?: ReactNode; foot?: ReactNode }) {
+  // Asked in a sheet, the sheet says it.
+  const error = useDock((d) => d.ask ? null : d.error)
+  return (
+    <div className="dock-step">
+      <Empty icon={icon} title={title} done={done}>{children}</Empty>
+      {foot && <div className="dock-step-foot">{foot}</div>}
+      <FormError>{error}</FormError>
+    </div>
+  )
+}
+
+function Locked() {
+  const { made, gone, busy } = useDock((d) => d)
+  const atHub = appPlatform() === 'windows' || appPlatform() === 'linux'
+  if (gone) return (
+    <Step icon="key" title="These chats can’t be opened any more" foot={<button className="button danger" disabled={busy} onClick={() => openAsk({ kind: 'anew' })}>Start again</button>}>
+      Their key is gone. Your other devices still have the chats.
+    </Step>
+  )
+  if (!made) return (
+    <Step icon="shield" title="Chat with someone on another hub" foot={<button className="button primary" disabled={busy} onClick={() => void unlock()}>Set up</button>}>
+      Only your devices and theirs can read it.{atHub && ' Your hub keeps the key: if the hub is lost or moved, this computer starts again.'}
+    </Step>
+  )
+  return (
+    <Step icon="key" title="Docked chats are locked" foot={<button className="button primary" disabled={busy} onClick={() => void unlock()}>Unlock</button>}>
+      Nothing arrives until you unlock them.
+    </Step>
+  )
+}
+
+const None = () => (
+  <Step icon="shield" title="No docked chat open" foot={<>
+    <button className="button primary" onClick={() => openAsk({ kind: 'invite' })}>Invite someone</button>
+    <button className="button" onClick={() => openAsk({ kind: 'accept' })}>Open a link</button>
+  </>} />
+)
+
+function OneDock({ dock, onSheet }: { dock: Dock; onSheet: (spec: SheetSpec) => void }) {
+  if (dock.compared) return <DockChat dock={dock} onSheet={onSheet} />
+  return <Compare dock={dock} />
+}
+
+// --- the code
+
+// A wrong code is a possible stranger between them; everything else that ends a try is only a stop.
+const DIFFERED = new Set(['no-match', 'wrong-proof'])
+
+const triesLeft = (runs: number) => (3 - runs === 1 ? 'One try left.' : `${3 - runs} tries left.`)
+
+function Compare({ dock }: { dock: Dock }) {
+  const { list, busy } = useDock((d) => d)
+  const warning = list?.warnings?.[dock.id]
+  const codes = dock.compare
+  if (codes?.step === 'compare') return (
+    <div className="dock-step dock-compare">
+      <h2>Does the other device show the same?</h2>
+      <p>Compare in person or on a phone call. Not in writing.</p>
+      <CodeGrid codes={codes} />
+      <div className="dock-step-foot">
+        <button className="button danger" disabled={busy} onClick={() => void run('matched', { dock: dock.id, yes: false })}>They’re different</button>
+        <button className="button success" disabled={busy} onClick={() => void run('matched', { dock: dock.id, yes: true })}>They match</button>
+      </div>
+    </div>
+  )
+  if (codes?.step === 'waits' || codes?.step === 'matched') return <Step icon="shield" title="Waiting for the other person">They have to say that the codes match, too.</Step>
+  if (codes) return <div className="dock-step"><LoadingMark label="Getting the codes" /></div>
+  if (warning?.dead || dock.state === 'undocked') return (
+    <Step icon="warn" title={warning ? 'This link has ended' : 'Undocked'} foot={<button className="button" disabled={busy} onClick={() => void run('forget', { dock: dock.id }, () => pick(null))}>Remove</button>}>
+      {warning && (DIFFERED.has(warning.why) ? 'The codes did not match. Someone may stand between you: talk to them before you try a new link.' : 'It was stopped three times. Make a new link to try again.')}
+    </Step>
+  )
+  const starts = dock.starts !== false && dock.state !== 'joining'
+  return (
+    <Step icon={warning ? 'warn' : 'shield'} title={!warning ? 'Now compare a code' : DIFFERED.has(warning.why) ? 'The codes did not match' : 'It was stopped'} foot={<>
+      <button className="button" onClick={() => openAsk({ kind: 'undock', dock: dock.id })}>End link</button>
+      {starts && <button className="button primary" disabled={busy} onClick={() => void run('compare', { dock: dock.id })}>{warning ? 'Try again' : 'Start'}</button>}
+    </>}>
+      {warning && DIFFERED.has(warning.why) ? `Someone may stand between you. ${triesLeft(warning.runs)}`
+        : warning ? triesLeft(warning.runs) : starts ? 'Call the other person, or sit together. It shows that nobody stands between you.' : 'Call the other person, or sit together. They press Start.'}
+    </Step>
+  )
+}
+
+// --- the chat
+
+// Which kinds of device he was told of, by chat: an id and kinds, nothing of the chat.
+const toldKey = (id: string) => `dock-told:${id}`
+const kindsOf = (devices: Device[]) => [...new Set(devices.map((d) => d.kind ?? 'unknown'))].sort().join(',')
+
+function DockChat({ dock, onSheet }: { dock: Dock; onSheet: (spec: SheetSpec) => void }) {
+  const words = useDock((d) => d.said[dock.id])
+  const trouble = useDock((d) => d.trouble)
+  const other = theirs(dock)
+  // Told once who can read, and again when a device of another kind is there: before anything can be written.
+  const kinds = kindsOf(other)
+  const [told, setTold] = useState(() => localStorage.getItem(toldKey(dock.id)) ?? '')
+  const known = other.length > 0 && other.some((d) => d.name || d.kind)
+  const news = known && kinds.split(',').some((k) => !told.split(',').includes(k))
+  const agree = () => { localStorage.setItem(toldKey(dock.id), kinds); setTold(kinds) }
+  const stop = stopOf(dock)
+  return <>
+    <Messages dock={dock} said={words} onSheet={onSheet} />
+    <div className="dock-foot">
+      {stop ? <Stopped dock={dock} stop={stop} /> : !known ? (
+        <div className="archived-bar" role="status">Waiting for the other device…</div>
+      ) : news ? <Told dock={dock} other={other} onAgree={agree} /> : <>
+        {trouble && dock.undelivered.length > 0 && <div className="footer-line" role="status">Your hub can’t be reached. What you write goes out later.</div>}
+        <Box dock={dock} />
+      </>}
+    </div>
+  </>
+}
+
+function Told({ dock, other, onAgree }: { dock: Dock; other: Device[]; onAgree: () => void }) {
+  const [name, setName] = useState(dock.label ?? '')
+  const mine = dock.devices.filter((d) => d.mine)
+  const lines = [whoReads('them', other), whoReads('you', mine)].filter(Boolean)
+  const agree = () => { if (name.trim() && name.trim() !== dock.label) void run('rename', { dock: dock.id, label: name.trim() }); onAgree() }
+  return (
+    <form className="dock-told" onSubmit={(e) => (e.preventDefault(), agree())}>
+      <b>{`${name.trim() || 'They'} can read this on ${other.map((d) => `${deviceName(d)} (${KINDS[d.kind ?? 'unknown']})`).join(', ')}`}</b>
+      {lines.length === 2 ? <p>On Windows and Linux, any program running as you or them, agents included, can read this chat while it is open.</p> : lines.map((l) => <p key={l}>{l}</p>)}
+      <div>
+        <label className="field"><span className="field-label">Their name, for you</span><input value={name} maxLength={80} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
+        <button className="button primary">Start writing</button>
+      </div>
+    </form>
+  )
+}
+
+type Stop = { words: string; act?: 'repair' | 'undock' | 'forget'; label?: string }
+function stopOf(d: Dock): Stop | null {
+  if (d.state === 'undocked') return { words: 'Undocked. The chat stays on this device until you delete it.', act: 'forget', label: 'Delete chat' }
+  if (d.removed) return { words: `This device was taken out by ${nameOf(d, d.removed)}.` }
+  if (d.stopped || d.fault?.code === 'stopped') return { words: 'One of the devices was taken out by another it had taken out itself. Undock, then dock again with a new code.', act: 'undock', label: 'Undock' }
+  if (d.fault?.repair) return { words: `${d.fault.by ? `${nameOf(d, d.fault.by)} is` : 'The devices are'} out of step. Nothing can be sent until the chat is made anew.`, act: 'repair', label: 'Make it anew' }
+  return null
+}
+function Stopped({ dock, stop }: { dock: Dock; stop: Stop }) {
+  return (
+    <div className="archived-bar dock-stopped" role="status">
+      <Icon name={dock.state === 'undocked' ? 'info' : 'warn'} size={18} />
+      <span>{stop.words}</span>
+      {stop.act && <button className={`button${stop.act === 'forget' ? ' danger' : ''}`} onClick={() => openAsk({ kind: stop.act!, dock: dock.id })}>{stop.label}</button>}
+    </div>
+  )
+}
+
+const GROUP_MS = 7 * 60_000
+const isLine = (e: Message | Line): e is Line => 'line' in e
+
+function Messages({ dock, said, onSheet }: { dock: Dock; said: Said | undefined; onSheet: (spec: SheetSpec) => void }) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const atEnd = useRef(true)
+  const me = useStore((d) => displayName(d.state?.users.find((u) => u.id === d.state!.me.id)))
+  const first = said?.messages[0]?.id
+  const was = useRef({ first, height: 0 })
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    // Older ones came in above: what he reads stays where it was.
+    if (was.current.first !== first && !atEnd.current) el.scrollTop += el.scrollHeight - was.current.height
+    if (atEnd.current) el.scrollTop = el.scrollHeight
+    was.current = { first, height: el.scrollHeight }
+  }, [said, first, dock.undelivered.length])
+  // What stands before his eyes is read: not behind the list on a phone, nor in a window he is not in.
+  const seen = () => {
+    if (dock.unread && atEnd.current && document.visibilityState === 'visible' && document.hasFocus() && scroller.current?.closest('[aria-hidden="true"]') === null) read(dock.id)
+  }
+  useEffect(seen)
+  useEffect(() => {
+    window.addEventListener('focus', seen)
+    return () => window.removeEventListener('focus', seen)
+  })
+  if (!said) return <div className="messages-wrap dock-messages"><LoadingMark /></div>
+  const entries = [...said.messages, ...said.lines].sort((a, b) => a.at - b.at)
+  const person = personOf(dock)
+  const lastCopied = entries.findLastIndex((e) => !isLine(e) && e.copiedFrom)
+  const missing = theirs(dock).reduce((n, d) => n + d.missing, 0)
+  const rows: ReactNode[] = []
+  let before: Message | null = null, day = ''
+  entries.forEach((e, i) => {
+    const today = new Date(e.at).toDateString()
+    if (today !== day) {
+      rows.push(<div key={`d${today}`} className="day-divider"><span>{today === new Date().toDateString() ? 'Today' : dayTime(new Date(e.at))}</span></div>)
+      ;[day, before] = [today, null]
+    }
+    if (isLine(e)) {
+      rows.push(<ChatLine key={`l${e.at}${e.line}${e.device}`} line={e} person={person} />)
+      before = null
+    } else {
+      rows.push(<Row key={e.id} dock={dock} message={e} name={e.mine ? me : person} compact={before?.device === e.device && e.at - before.at < GROUP_MS} onSheet={onSheet} />)
+      before = e
+    }
+    if (i === lastCopied && dock.copied) {
+      rows.push(<p key="copied" className="dock-note">{`Copied from ${deviceName(dock.devices.find((d) => d.id === dock.copied!.from))}, ${shortDate(new Date(dock.copied.at))}`}</p>)
+      before = null
+    }
+  })
+  return (
+    <div className="dock-messages" ref={scroller} role="log" aria-label={`Chat with ${person}`} tabIndex={0} onScroll={(e) => {
+      const el = e.currentTarget
+      atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+      if (el.scrollTop < 400) void readOlder(dock.id)
+      seen()
+    }}>
+      {!said.more && <div className="dock-start"><span className="avatar panel">{person.slice(0, 1).toUpperCase()}</span><h1>{person}</h1><p>Only your devices and theirs can read this chat.</p></div>}
+      {rows}
+      {missing > 0 && <p className="dock-note" role="status">{missing === 1 ? 'A message is missing. It was asked for again.' : `${missing} messages are missing. They were asked for again.`}</p>}
+      {dock.hidden > 0 && <p className="dock-note">{`${dock.hidden} ${dock.hidden === 1 ? 'message' : 'messages'} from a removed device not shown`}</p>}
+      {dock.fault?.code === 'newer-version' && <p className="dock-note" role="status">{`${nameOf(dock, dock.fault.by)} wrote with a newer Vocorum. Update this app to read it.`}<button type="button" onClick={() => void run('seen', { of: dock.id })}>OK</button></p>}
+      {dock.behind && !stopOf(dock) && <p className="dock-note" role="status">A change is still on its way. Newer messages wait for it.</p>}
+    </div>
+  )
+}
+
+const LINES: Record<Line['line'], { icon: IconName; words: (who: string, device: string) => string }> = {
+  docked: { icon: 'shield', words: () => 'The codes matched' },
+  added: { icon: 'monitor', words: (who, device) => `${who} added a device: ${device}` },
+  removed: { icon: 'monitor', words: (who, device) => `${who} removed a device: ${device}` },
+  repaired: { icon: 'retry', words: (who) => `${who} made the chat anew` },
+  undocked: { icon: 'leave', words: (who) => `${who} undocked` },
+}
+function ChatLine({ line, person }: { line: Line; person: string }) {
+  const { icon, words } = LINES[line.line]
+  return <div className="message system"><Icon name={icon} size={18} /><span>{words(line.mine ? 'You' : person, line.name ?? 'one without a name')}</span><time className="message-time num">{clock(line.at)}</time></div>
+}
+
+function Row({ dock, message, name, compact, onSheet }: { dock: Dock; message: Message; name: string; compact: boolean; onSheet: (spec: SheetSpec) => void }) {
+  const stamp = new Date(message.at).toISOString()
+  const waits = message.mine && dock.undelivered.includes(message.id)
+  const press = usePress((at: SheetAt) => onSheet({
+    at,
+    title: name,
+    groups: [
+      [{ label: 'Copy Text', icon: 'copy', run: () => void copyText(message.text) }],
+      [{ label: 'Delete on this device', icon: 'trash', red: true, run: () => void run('delete', { dock: dock.id, message: message.id }) }],
+    ],
+  }))
+  // Several devices of one person write as that person; the device is said on the name.
+  const device = deviceName(dock.devices.find((d) => d.id === message.device))
+  return (
+    <div className={`message${compact ? ' compact' : ''}`} tabIndex={-1} {...press}>
+      {compact && <span className="row-time" title={fullStamp(stamp)}>{clock(message.at)}</span>}
+      <div className="message-body">
+        {!compact && (
+          <div className="message-head">
+            <span className="author-avatar"><span className="avatar inline">{name.slice(0, 1).toUpperCase()}</span></span>
+            <span className="author" title={device}>{name}</span>
+            <span className="message-time"><span className="head-day">{headDay(stamp)}</span>{clock(message.at)}</span>
+          </div>
+        )}
+        <div className="dock-text">{parts(message.text).map((p, i) => p.url
+          ? <button key={i} type="button" className="dock-link" onClick={() => openAsk({ kind: 'link', url: p.url! })}>{p.text}</button>
+          : <span key={i}>{p.text}</span>)}</div>
+        {waits && <span className="dock-waits"><Icon name={dock.state === 'undocked' ? 'warn' : 'clock'} size={12} />{dock.state === 'undocked' ? 'Not delivered' : 'Not delivered yet'}</span>}
+      </div>
+    </div>
+  )
+}
+
+function Box({ dock }: { dock: Dock }) {
+  const [text, setText] = useState(dock.draft ?? '')
+  const [error, setError] = useState<string | null>(null)
+  const field = useRef<HTMLTextAreaElement>(null)
+  const person = personOf(dock)
+  useLayoutEffect(() => {
+    const el = field.current!
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [text])
+  useEffect(() => { if (isDesktop()) field.current?.focus({ preventScroll: true }) }, [])
+  const change = (next: string) => { setText(next); setError(null); keepDraft(dock.id, next) }
+  const go = async () => {
+    const words = text.trim()
+    if (!words) return
+    change('')
+    // Refused, his words are his again: before anything he wrote since.
+    try { await send(dock.id, words) } catch (e) { setText((now) => now ? `${words}\n${now}` : words); setError(why(e)) }
+  }
+  return (
+    <div className="footer dock-box">
+      <FormError>{error}</FormError>
+      <div className="composer-box"><div className="composer">
+        <textarea ref={field} rows={1} value={text} placeholder={`Message ${person}`} aria-label={`Message ${person}`} autoComplete="off" onChange={(e) => change(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && isDesktop()) { e.preventDefault(); void go() } }} />
+        {(text.trim() || !isDesktop()) && <button type="button" className="icon-button send" disabled={!text.trim()} onClick={() => void go()} aria-label="Send" title="Send"><SendGlyph /></button>}
+      </div></div>
+    </div>
+  )
+}
+
+// --- his own devices
+
+// Named as he knows it: the job has the ids the chats use.
+function jobTitle(job: Job, list: List, group: Dock | undefined) {
+  const names = job.devices.map((id) => list.own.devices.find((d) => d.dockId === id)?.name ?? group?.devices.find((d) => d.id === id)?.name ?? 'a device').join(' and ')
+  return job.action === 'add' ? `Add ${names} to your docked chats?` : job.action === 'remove' ? `Remove ${names} from your docked chats?` : 'Make the chat anew?'
+}
+
+function OwnDevices() {
+  const { list, busy, error } = useDock((d) => d)
+  if (!list) return null
+  const { compare, job, large } = list.own
+  const group = list.docks.find((d) => d.own)
+  const inside = group?.devices ?? []
+  const outside = (list.own.devices).filter((d) => !d.in)
+  if (compare?.step === 'compare') return (
+    <div className="dock-step dock-compare">
+      <h2>Does your other device show the same?</h2>
+      <CodeGrid codes={compare} />
+      <div className="dock-step-foot">
+        <button className="button danger" disabled={busy} onClick={() => void run('ownMatched', { yes: false })}>They’re different</button>
+        <button className="button success" disabled={busy} onClick={() => void run('ownMatched', { yes: true })}>They match</button>
+      </div>
+    </div>
+  )
+  if (compare) return <Step icon="monitor" title={compare.step === 'waits' ? 'Now press “They match” there, too' : 'Open docked chats on the other device'} />
+  return (
+    <div className="dock-own">
+      {list.sameId && <FormError>Another of your devices says it is this one. Sign one of them out.</FormError>}
+      {list.copied && <FormError>These chats are a copy from an earlier day. Lock them and start again on this device.</FormError>}
+      <FormError>{error}</FormError>
+      {job && (
+        <div className="dock-card" role="status">
+          <b>{jobTitle(job, list, group)}</b>
+          {/* The one press gives the chats as well: said here, where he decides (dock-protocol 3.5). */}
+          <span>{job.waits ? job.action === 'add' ? 'It gets everything written there so far.' : job.why ? 'It stopped half-way.' : 'It needs your confirmation.' : `${job.left.length} ${job.left.length === 1 ? 'chat' : 'chats'} left`}</span>
+          {job.waits && <div>
+            <button className="button" disabled={busy} onClick={() => void run('giveUp')}>Cancel</button>
+            <button className="button primary" disabled={busy} onClick={() => void run('goOn')}>Confirm</button>
+          </div>}
+        </div>
+      )}
+      {outside.concat(list.own.devices.filter((d) => d.in)).map((d) => {
+        const warning = list.warnings?.[`own:${d.device}`]
+        return warning && (
+          <div className="dock-card" key={`w${d.device}`} role="alert">
+            <b>{DIFFERED.has(warning.why) ? `The codes with ${d.name} did not match` : `The code with ${d.name} was stopped`}</b>
+            <span>{warning.dead ? 'Sign it out and pair it again.' : `${triesLeft(warning.runs)}`}</span>
+            <div><button className="button" onClick={() => void run('seen', { of: `own:${d.device}` })}>OK</button></div>
+          </div>
+        )
+      })}
+      {!job && list.own.absent.map((a) => (
+        <div className="dock-card" key={`a${a.device}`}>
+          <b>{`${deviceName(inside.find((d) => d.id === a.device))} is missing ${a.docks.length === 1 ? 'a chat' : `${a.docks.length} chats`}`}</b>
+          <span>{a.docks.map((id) => { const d = list.docks.find((x) => x.id === id); return d ? personOf(d) : 'A chat' }).join(', ')}</span>
+          <div><button className="button primary" disabled={busy} onClick={() => void run('bring', { device: a.device })}>Add</button></div>
+        </div>
+      ))}
+      {large.map((l) => (
+        <div className="dock-card" key={l.dock + l.device}>
+          <b>{`Copy ${Math.round(l.bytes / 1e6)} MB of chats to ${deviceName(inside.find((d) => d.id === l.device))}?`}</b>
+          <div><button className="button primary" disabled={busy} onClick={() => void run('copyLarge', { dock: l.dock, device: l.device })}>Copy</button></div>
+        </div>
+      ))}
+      {inside.length > 0 && <>
+        <h2>In your docked chats</h2>
+        <ul>{inside.map((d) => <DeviceRow key={d.id} device={d} dock={group}>{!d.me && <button className="button" disabled={busy || Boolean(job)} onClick={() => void run('remove', { devices: [d.id] })}>Remove</button>}</DeviceRow>)}</ul>
+      </>}
+      {outside.length > 0 && <>
+        <h2>Not in them</h2>
+        <ul>{outside.map((d) => <DeviceRow key={d.device} device={{ id: d.device, me: d.me, mine: true, name: d.name, kind: d.kind in KINDS ? d.kind as Kind : null, missing: 0, since: null, approvedBy: null }}>{!d.me && <button className="button" disabled={busy || Boolean(job)} onClick={() => void run('approve', { device: d.device })}>Approve</button>}</DeviceRow>)}</ul>
+      </>}
+      {inside.length === 0 && outside.length === 0 && <Empty icon="monitor" title="No devices yet">They come with your first docked chat.</Empty>}
+    </div>
+  )
+}

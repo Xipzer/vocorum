@@ -23,9 +23,9 @@ function findChromium(): string | undefined {
   const dirs = fs.existsSync(cache) ? fs.readdirSync(cache).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1])) : []
   return dirs.map((dir) => path.join(cache, dir, 'chrome-linux64/chrome')).find((bin) => fs.existsSync(bin))
 }
-const executablePath = findChromium()
+export const executablePath = findChromium()
 // FOLD_ENGINE=webkit runs the same windows in WebKit, the engine of the iPhone, iPad and Mac apps.
-const webkitRun = path.join(os.homedir(), '.cache/ms-playwright/webkit-2248/pw_run.sh')
+export const webkitRun = path.join(os.homedir(), '.cache/ms-playwright/webkit-2248/pw_run.sh')
 export const engine: 'chromium' | 'webkit' = process.env['FOLD_ENGINE'] === 'webkit' && fs.existsSync(webkitRun) ? 'webkit' : 'chromium'
 export const ready = Boolean(fs.existsSync(path.join(webDir, 'index.html')) && executablePath)
 /** The assertions run; the stills are taken instead under FOLD_SHOTS. */
