@@ -47,6 +47,12 @@ impl Gate {
     self.shut
   }
 
+  /// The screen is open again: true if the lock is shut. With no `window` of the app's he closed it before that,
+  /// and is still away: the time runs on until he opens it.
+  fn screen_open(&mut self, now: u64, window: bool) -> bool {
+    if window { self.back(now) } else { self.shut }
+  }
+
   /// The system's question ended without a yes. One that ended because he left is no "no".
   fn not_now(&mut self) {
     self.refused = self.since.is_none();
@@ -245,7 +251,8 @@ mod imp {
   /// The screen is open again. Within the time the main window returns, without taking the keyboard; after
   /// it, the cover stays, and asks when it comes to the front.
   pub fn back(app: &AppHandle) {
-    let shut = lock(app).gate().back(system::now());
+    let window = app.get_webview_window(COVER).is_some() || app.get_webview_window(crate::MAIN).is_some();
+    let shut = lock(app).gate().screen_open(system::now(), window);
     if let (false, Some(cover)) = (shut, app.get_webview_window(COVER)) {
       if let Some(main) = app.get_webview_window(crate::MAIN) {
         crate::updates::Resume::of(Some(&cover), false).apply(&main);
@@ -471,7 +478,7 @@ mod imp {
     }
 
     pub fn nothing() -> bool {
-      matches!(has(), Some(UserConsentVerifierAvailability::NotConfiguredForUser | UserConsentVerifierAvailability::DeviceNotPresent))
+      matches!(has(), Some(UserConsentVerifierAvailability::NotConfiguredForUser | UserConsentVerifierAvailability::DeviceNotPresent | UserConsentVerifierAvailability::DisabledByPolicy))
     }
 
     pub fn ask(app: &AppHandle, over: &str, reason: &str) -> bool {
@@ -551,6 +558,20 @@ mod tests {
     assert!(at_once.back(7));
     // Never away: nothing to shut.
     assert!(!gate(Some(0)).back(1));
+  }
+
+  #[test]
+  fn closed_to_the_tray_he_is_away_until_he_opens_it() {
+    let mut five = gate(Some(5));
+    five.leave(0);
+    // The screen locks and opens again within the time, and he does not open the app.
+    five.leave(MINUTE);
+    assert!(!five.screen_open(2 * MINUTE, false));
+    assert!(five.back(200 * MINUTE));
+    // With its window there, the open screen is his return.
+    let mut there = gate(Some(5));
+    there.leave(0);
+    assert!(!there.screen_open(2 * MINUTE, true) && !there.back(200 * MINUTE));
   }
 
   #[test]
