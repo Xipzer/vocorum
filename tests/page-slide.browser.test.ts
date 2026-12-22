@@ -148,18 +148,20 @@ for (const child of children) {
       await parent.waitFor()
       await settle(p)
       const words = (await parent.locator('.panel-body').innerText()).trim()
-      const over = { page: '.app > .side-panel:not([inert])', beneath: ['.app > .side-panel[inert]'] } as unknown as Kind
+      // A chat's page is there itself under its Search; Bookmarks takes the place of Notifications, which is kept as it was drawn.
+      const under = child.title ? '.app > .side-panel[inert]' : '.app > .channel-panel', panels = child.title ? 1 : 2
+      const over = { page: child.title ? '.app > .side-panel:not([inert])' : '.app > .search-panel', beneath: [under] } as unknown as Kind
       expect(await caught(p, () => parent.getByRole('button', { name: child.button, exact: true }).tap())).toBe(370)
       for (const share of [0, 0.4, 0.8]) asOne(await look(p, over, share), `coming, ${share}`)
-      expect(await p.locator('.app > .side-panel[inert] .panel-body').evaluate((el) => (el as HTMLElement).innerText.trim()), 'what it was opened from, as it was').toBe(words)
+      expect(await p.locator(`${under} .panel-body`).evaluate((el) => (el as HTMLElement).innerText.trim()), 'what it was opened from, as it was').toBe(words)
       await play(p); await settle(p)
-      expect(await p.locator('.app > .side-panel').count()).toBe(1)
+      expect(await p.locator('.app > .side-panel').count()).toBe(panels)
       await swipe(p, 0.12)
       asOne(await look(p, over), 'drawn a little')
       await liftOff(p)
       await play(p); await settle(p)
-      expect(await p.locator('.app > .side-panel').count()).toBe(1)
-      expect(await caught(p, () => p.locator('.app > .side-panel .panel-back').tap())).toBe(370)
+      expect(await p.locator('.app > .side-panel').count()).toBe(panels)
+      expect(await caught(p, () => p.locator(`${over.page} .panel-back`).tap())).toBe(370)
       for (const share of [0, 0.4, 0.8]) asOne(await look(p, over, share), `Back, ${share}`)
       // Until the page itself is back, what it was is seen, never the app beneath both.
       await p.evaluate(() => {

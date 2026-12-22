@@ -1,7 +1,8 @@
 // Search, as Discord's: full screen on a phone with the field focused, scoped to where it was
 // opened (a server: "Search in <server>"; a channel: an "in: #name" chip, × widens it to the
-// server). Tabs under the field: a server's Recent, Members, Channels, Media, Pins, Links, Files;
-// a channel's Recent, Members, Media, Pins, Threads, Links, Files. Once he types, Messages (n) comes
+// server). On an iPad it is a whole page as there, however it was opened (Panels.tsx panelForm).
+// Tabs under the field: a server's Recent, Members, Channels, Media, Pins, Links, Files; a channel's
+// Recent, Members, Media, Pins, Threads, Links, Files (no Threads in a thread). Once he types, Messages (n) comes
 // first and is chosen. Recent, where Search opens as Discord's does, keeps his past searches on this
 // device, each with ×, and Clear all, then Suggested channels and the newest Photos & Media. Members and Channels narrow as he types and pick a from: or in: filter;
 // Media, Pins, Links and Files are the hub's has: searches.
@@ -24,7 +25,7 @@ import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { dateTime, plain } from './text.ts'
-import { useDesktop } from './viewport.ts'
+import { useDesktop, useTablet } from './viewport.ts'
 import { listen } from './perf.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { keepPlace, takePlace } from './list-place.ts'
@@ -36,6 +37,8 @@ const LABEL: Record<Tab, string> = { messages: 'Messages', recent: 'Recent', mem
 // its channels after its members and no threads. Both open on Recent, as Discord's Search does; with
 // words typed, Messages takes its place (with its count) and is chosen. Recent is only for no words.
 const CHANNEL_TABS: Tab[] = ['recent', ...CHANNEL_ORDER]
+// Discord's iPad opens a channel's Search on its Members, with no Recent (Xipz's still, 22 Dec).
+const IPAD_CHANNEL_TABS: Tab[] = [...CHANNEL_ORDER]
 const SERVER_TABS: Tab[] = ['recent', ...CHANNEL_ORDER.flatMap((t): Tab[] => (t === 'threads' ? [] : t === 'members' ? ['members', 'channels'] : [t]))]
 const CHANNEL_TYPED: Tab[] = ['messages', ...CHANNEL_ORDER]
 const SERVER_TYPED: Tab[] = ['messages', ...SERVER_TABS.filter((t) => t !== 'recent')]
@@ -103,7 +106,7 @@ function byAuthor(rows: MemberRow[]): MemberRow[] {
 // What Search was showing when a result was opened, for Back to reopen it so (list-place.ts).
 type SearchReturn = { from: string; scope: SearchScope; q: string; tab: Tab; sort: SearchOrder; inChannel: string | null; at: ResultPlace }
 
-export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {}, whole }: { onClose: () => void; onJump: Jump; onOpen?: (id: string) => void; initial?: string; scope?: SearchScope; /** Opened from a whole page (an iPad's channel page): a whole page too (Panels.tsx panelForm). */ whole?: boolean }) {
+export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} }: { onClose: () => void; onJump: Jump; onOpen?: (id: string) => void; initial?: string; scope?: SearchScope }) {
   const [resume] = useState(() => {
     const r = takePlace<SearchReturn>('search')?.extra
     if (!initial && r && r.from === location.hash && r.scope.guildId === scope.guildId && r.scope.channelId === scope.channelId) return r
@@ -122,7 +125,9 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {},
   const guildName = guildId ? (store.guilds().find((g) => g.id === guildId)?.name ?? (state?.guild.id === guildId ? state.guild.name : null)) : null
   const [q, setQ] = useState(resume?.q ?? initial)
   const text = q.trim()
-  const tabs = text ? (channel ? CHANNEL_TYPED : SERVER_TYPED) : channel ? CHANNEL_TABS : SERVER_TABS
+  const tablet = useTablet()
+  const inThread = Boolean(channel && THREAD_TYPES.has(channel.type))
+  const tabs = (text ? (channel ? CHANNEL_TYPED : SERVER_TYPED) : !channel ? SERVER_TABS : tablet ? IPAD_CHANNEL_TABS : CHANNEL_TABS).filter((t) => t !== 'threads' || !inThread)
   // The tab he picked, while it is one of these; else Messages once he types, else the first. (The
   // first tab was chosen for him and kept as he typed: a channel's Members, its words' messages under it.)
   const [picked, setTab] = useState<Tab | null>(resume?.tab ?? null)
@@ -664,7 +669,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {},
   }
 
   return (
-    <Panel title={field} extra={desktop ? null : options} kind="search" whole={whole} onClose={onClose}>
+    <Panel title={field} extra={desktop ? null : options} kind="search" whole onClose={onClose}>
       <div ref={strip} className="search-tabs" role="tablist" aria-label="Search in">
         {tabs.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} aria-label={desktop && t === 'messages' && messagesCount !== null ? `Messages (${messagesCount})` : undefined} className={`search-tab${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>

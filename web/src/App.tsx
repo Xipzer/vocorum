@@ -3010,6 +3010,8 @@ function Main() {
   // Scheduled is a popover now, not a docked column. Restore it on a desktop reload in
   // this tab only: a new window must never open covered by another window’s popover.
   const [panel, setPanel] = useState<PanelState>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
+  // The chat whose own page is open: alone, or on an iPad under the Search opened from it.
+  const pageOf = panel?.kind === 'channel' || (panel?.kind === 'search' && panel.page) ? panel.channelId : undefined
   const showDashboard = useCallback((view: DashboardView) => setPanel(p => p?.kind === view.kind ? null : view), [])
   const scheduledOpen = panel?.kind === 'agents' && panel.tab === 'scheduled' && !panel.scheduledChannelId
   useEffect(() => {
@@ -3622,7 +3624,7 @@ function Main() {
           )}
         />
       ) : channel && channel.type === 15 ? (
-        <Forum key={`f${channel.id}`} channel={channel} state={state} onMenu={showChannels} onOpen={open} onSearch={() => setPanel({ kind: 'search', ...(isPhone() && { channelId: channel.id }) })} />
+        <Forum key={`f${channel.id}`} channel={channel} state={state} onMenu={showChannels} onOpen={open} onSearch={() => setPanel({ kind: 'search', ...(!isDesktop() && { channelId: channel.id }) })} />
       ) : channel && !(channel.type === 4) ? (
         <Chat
           // Every sibling here has its own key prefix: a panel keyed by the same id as the
@@ -3635,7 +3637,7 @@ function Main() {
           onModal={(m) => setModal(m)}
           jumpTo={jumpTo?.channelId === channel.id ? jumpTo : null}
           onJumpStarted={(request) => setJumpTo((pending) => pending === request ? null : pending)}
-          onSearch={() => setPanel({ kind: 'search', ...((isPhone() || isDm(channel)) && { channelId: channel.id }) })}
+          onSearch={() => setPanel({ kind: 'search', ...((!isDesktop() || isDm(channel)) && { channelId: channel.id }) })}
           open={panel && !(panel.kind === 'threads' && panel.modal) && (!('channelId' in panel) || panel.channelId === channel.id || panel.kind === 'threads') ? panel.kind : null}
           onPins={() => togglePanel({ kind: 'pins', channelId: channel.id })}
           onLinks={() => togglePanel({ kind: 'links', channelId: channel.id })}
@@ -3666,7 +3668,6 @@ function Main() {
           )}
         </section>
       )}
-      {panel?.kind === 'search' && <SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} whole={panel.page} onClose={() => setPanel(panel.page && panel.channelId ? { kind: 'channel', channelId: panel.channelId } : null)} onJump={jump} onOpen={(id) => (setPanel(null), open(id))} />}
       {linkSheet && <Sheet spec={linkSheet} onClose={() => setLinkSheet(null)} />}
       {selectedRole && roleSheet && holders && channel && <Sheet onClose={() => setRoleSheet(null)} spec={{
         title: `@${selectedRole.name}`, at: roleSheet.at,
@@ -3715,28 +3716,29 @@ function Main() {
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
       {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePopover key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
-      {panel?.kind === 'channel' && (() => {
+      {pageOf && (() => {
         const page = (
         <ChannelPage
-          key={`cp${panel.channelId}`}
-          channelId={panel.channelId}
+          key={`cp${pageOf}`}
+          channelId={pageOf}
           ctx={ctx}
           onClose={() => {
-            if (!isPhone() && current === panel.channelId) returnTitle.current = document.querySelector('.app > .chat .chat-header .chat-title')
+            if (!isPhone() && current === pageOf) returnTitle.current = document.querySelector('.app > .chat .chat-header .chat-title')
             setPanel(null)
           }}
           onJump={(c, m) => { jump(c, m); setPanel(null) }}
           onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }}
-          onCreate={() => startThread(panel.channelId)}
-          // An iPad's page opens its Search as a whole page too, and Search's way back is to the page.
-          onSearch={() => setPanel({ kind: 'search', channelId: panel.channelId, page: isTablet() })}
+          onCreate={() => startThread(pageOf)}
+          // An iPad's page stays where it is under its Search, whose way back is to the page.
+          onSearch={() => setPanel({ kind: 'search', channelId: pageOf, page: isTablet() })}
           // The page goes first: the options open over the chat they are about.
           onMore={() => { setPanel(null); requestAnimationFrame(() => sessionActions.options?.()) }}
         />
         )
         // A phone: the page is a drawer over the chat, as Discord's; an iPad keeps the whole screen.
-        return isPhone() ? <PanelDrawer key={`cpd${panel.channelId}`} place={`cpd${panel.channelId}`} title={plain(store.channel(panel.channelId)?.name ?? 'Channel')} onClose={() => setPanel(null)}>{page}</PanelDrawer> : page
+        return isPhone() ? <PanelDrawer key={`cpd${pageOf}`} place={`cpd${pageOf}`} title={plain(store.channel(pageOf)?.name ?? 'Channel')} onClose={() => setPanel(null)}>{page}</PanelDrawer> : page
       })()}
+      {panel?.kind === 'search' && <SearchPanel key={`search:${state.bot.id}:${state.me.id}`} initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={() => setPanel(panel.page && panel.channelId ? { kind: 'channel', channelId: panel.channelId } : null)} onJump={jump} onOpen={(id) => (setPanel(null), open(id))} />}
       {panel?.kind === 'members' && (panel.modal && isPhone()
         ? <PanelDrawer key={`md${panel.channelId}`} place={`md${panel.channelId}`} title="Members" onClose={() => setPanel(null)}><MembersPanel channelId={panel.channelId} onClose={() => setPanel(null)} /></PanelDrawer>
         : <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />)}

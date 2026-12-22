@@ -52,17 +52,13 @@ for (const [size, bar] of [[{ width: 1366, height: 1024 }, 32], [{ width: 834, h
     await members.waitFor()
     const first = await members.locator('.member, .members-group, .member-row').first().evaluate(rect)
     expect(first.top, 'the members start under the header').toBeGreaterThanOrEqual(bar)
-    // A form sheet (search: Panels.tsx panelForm) keeps clear of the bar too.
+    // Search, a whole page (Panels.tsx panelForm), keeps what it holds clear of the bar too.
     await p.keyboard.press('Escape')
     await p.getByRole('button', { name: 'Search messages' }).tap()
     const panel = p.locator('.app > .side-panel.search-panel')
     await panel.waitFor()
-    const inside = await panel.evaluate((el) => Math.round(Math.min(...[...el.children].filter((c) => (c as HTMLElement).offsetParent).map((c) => c.getBoundingClientRect().top))))
-    expect(inside, 'nothing of a panel is under the bar').toBeGreaterThanOrEqual(bar)
-    // Direct Search is a centred card. Its header starts at the card's inner edge
-    // even on a screen with a status bar above the card.
-    const card = await panel.evaluate(el => el.getBoundingClientRect().top + el.clientTop)
-    expect((await panel.locator(':scope > .panel-head').evaluate(rect)).top).toBe(Math.round(card))
+    const inside = await panel.evaluate((el) => Math.round(Math.min(...[...el.querySelectorAll('.panel-head > *')].filter((c) => (c as HTMLElement).offsetParent).map((c) => c.getBoundingClientRect().top))))
+    expect(inside, 'nothing of the page is under the bar').toBeGreaterThanOrEqual(bar)
     await p.context().close()
   }, 60_000)
 }
@@ -95,7 +91,8 @@ for (const theme of ['vocorum', 'dark']) for (const kind of ['channel', 'thread'
             const top = (await content.evaluate(rect)).top
             if (!bar) start = top
             const at = `${size.width} ${page === search ? 'Search' : 'details'} bar ${bar}`
-            expect.soft((await head.evaluate(rect)).bottom, at).toBe(base + bar)
+            // Search's field stands 24 under the bar, 42 high, as Discord's (tests/ipad-search).
+            expect.soft((await head.evaluate(rect)).bottom, at).toBe((page === search ? 74 : base) + bar)
             expect.soft(top - start, at).toBe(bar)
           }
         }

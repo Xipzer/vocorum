@@ -70,7 +70,7 @@ const SURFACES: Surface[] = [
   { name: "a channel's page on an iPad", mode: 'pushed', host: '.app > .channel-panel', tablet: true, open: p => tap(p, '.chat-header .chat-title') },
   { name: 'Notifications on an iPad', mode: 'pushed', host: '.side-panel.inbox-panel', tablet: true, open: p => tap(p, '.user-panel > .inbox-button') },
   // An iPad's form sheets and popovers: no X, a tap outside puts them away.
-  { name: 'Search on an iPad', mode: 'drawer', host: '.search-panel', tablet: true, open: p => btn(p, 'Search messages').tap() },
+  { name: 'Search on an iPad', mode: 'pushed', host: '.search-panel', tablet: true, open: p => btn(p, 'Search messages').tap() },
   { name: 'user Settings on an iPad', mode: 'ring', host: '.settings-layer', tablet: true, open: async p => { await tap(p, '.user-panel-me'); await tap(p, '.self-sheet .profile-dock button') } },
   { name: 'Server settings on an iPad', mode: 'ring', host: '.settings-layer', tablet: true, open: async p => { await tap(p, '.sidebar .side-title'); await p.getByRole('menuitem', { name: 'Server Settings', exact: true }).tap() } },
 ]

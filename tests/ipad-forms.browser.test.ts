@@ -1,5 +1,5 @@
 // An iPad presents every panel by one rule (Panels.tsx panelForm), as Discord's iPad app does there: a
-// panel that is a whole page on it (the channel and thread page from the header's name, Notifications:
+// panel that is a whole page on it (the channel and thread page from the header's name, Search, Notifications:
 // his report, 20 Dec, and Discord's iPad stills of 12 Dec) fills the window with its Back at the start of
 // its head; else a popover hung from the button that opened it while that button is on the screen, else
 // a form sheet, a card in the middle of the dimmed app. Neither draws an X on a touch screen (Xipz, 18 Dec):
@@ -33,7 +33,7 @@ type Surface = { name: string; form: 'popover' | 'form' | 'page' | 'whole'; host
 const SURFACES: Surface[] = [
   { name: "a channel's page", form: 'whole', host: '.side-panel.channel-panel', from: '.chat-header .chat-title', open: p => tap(p, '.chat-header .chat-title') },
   { name: "a thread's page", form: 'whole', host: '.side-panel.channel-panel', from: '.chat-header .chat-title', at: () => f.demo.thread.id, open: p => tap(p, '.chat-header .chat-title') },
-  { name: 'Search', form: 'form', host: '.side-panel.search-panel', open: p => p.getByRole('button', { name: 'Search messages', exact: true }).filter({ visible: true }).first().tap() },
+  { name: 'Search', form: 'whole', host: '.side-panel.search-panel', from: '.chat-header [aria-label="Search messages"]', open: p => p.getByRole('button', { name: 'Search messages', exact: true }).filter({ visible: true }).first().tap() },
   { name: "Threads from a channel's menu", form: 'form', host: '.side-panel.threads-panel', open: p => rowMenu(p, 'kimaki', 'Threads') },
   { name: 'Notifications (the Inbox)', form: 'whole', host: '.side-panel.inbox-panel', from: '.user-panel > .inbox-button', open: p => tap(p, '.user-panel > .inbox-button') },
   { name: 'Agents', form: 'popover', host: '.side-panel.agents-panel', from: '.user-panel > .agents-button', open: p => tap(p, '.user-panel > .agents-button') },

@@ -231,6 +231,42 @@
   justify-content: space-between;
   gap: var(--r-control);
 }
+/* An iPad: a whole page (Panels.tsx panelForm), as Discord's iPad app (Xipz's still of 22 Dec, 1376
+   wide, the bar 32): Back's middle 24 from the edge, the field from 42 to 69 from the right and 42 high,
+   24 under the bar, the options at its right; the tabs 16 in, their rule 72 under the field's middle;
+   a list's head, then its card 16 from both sides, 51 under that rule. */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  .search-panel.whole-page > .panel-head {
+    height: calc(74px + env(safe-area-inset-top));
+    padding: calc(24px + env(safe-area-inset-top)) 20px 8px 2px;
+    gap: 17px;
+    border-bottom: 0;
+  }
+  .search-panel.whole-page > .panel-head > .panel-back { margin-inline-end: -21px; }
+  .search-panel.whole-page .search-page-field {
+    height: 42px;
+    padding-inline: 12px 4px;
+    border-color: var(--line-strong);
+    background: color-mix(in srgb, var(--sheet), #000 14%);
+  }
+  .search-panel.whole-page .search-page-field:focus-within { border-color: var(--accent); box-shadow: none; }
+  .search-panel.whole-page .search-chip { padding-block: 4px; }
+  .search-panel.whole-page .search-tabs {
+    gap: 24px;
+    padding-inline: 16px;
+  }
+  .search-panel.whole-page .search-tab {
+    height: 40px;
+    font: var(--fw-semibold) var(--fs-small) / 20px var(--font);
+  }
+  .search-panel.whole-page .search-tab.on { color: var(--tab-accent, var(--accent)); }
+  .search-panel.whole-page .search-body { padding: 0 8px calc(16px + env(safe-area-inset-bottom)); }
+  .search-panel.whole-page .panel-meta:has(> .panel-tabs) { padding-inline: 8px; }
+  .search-panel.whole-page .search-head {
+    padding: 23px 8px 7px;
+    font: var(--fw-medium) var(--fs-body) / 20px var(--font);
+  }
+}
 /* Search owns the right end of the header while it is open, including
    when the results overlap the chat. Its controls never scroll with hits. */
 .header-search {

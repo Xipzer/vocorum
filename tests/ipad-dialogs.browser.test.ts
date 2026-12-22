@@ -24,7 +24,7 @@ const tap = (p: Page, sel: string) => p.locator(sel).filter({ visible: true }).f
 type Surface = { name: string; host: string; from: string; open: (p: Page) => Promise<void>; page?: boolean }
 const SURFACES: Surface[] = [
   { name: "a channel's page (a whole page)", host: '.side-panel.channel-panel', from: '.chat-header .chat-title', open: p => tap(p, '.chat-header .chat-title'), page: true },
-  { name: 'Search (a form sheet)', host: '.side-panel.search-panel', from: '.chat-header [aria-label="Search messages"]', open: p => tap(p, '.chat-header [aria-label="Search messages"]') },
+  { name: 'Search (a whole page)', host: '.side-panel.search-panel', from: '.chat-header [aria-label="Search messages"]', open: p => tap(p, '.chat-header [aria-label="Search messages"]'), page: true },
   { name: 'Notifications (a whole page)', host: '.side-panel.inbox-panel', from: '.user-panel > .inbox-button', open: p => tap(p, '.user-panel > .inbox-button'), page: true },
   { name: 'Agents (a popover)', host: '.side-panel.agents-panel', from: '.user-panel > .agents-button', open: p => tap(p, '.user-panel > .agents-button') },
 ]

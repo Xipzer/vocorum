@@ -102,9 +102,9 @@ export function navTurn(to: number): boolean {
 }
 
 // Discord's second kind of page (Notifications, Search, Pinned messages: PanelFrame's `page` form). What it was
-// opened from goes with it (pageFrame), on --page both ways: a phone's list or chat, an iPad's whole app, or
-// the page it was opened from (Bookmarks from Notifications, Search from a chat's page). That one is no longer
-// in the app by then: it is kept as it was drawn, for the slide in and for the way back, until it is again.
+// opened from goes with it (pageFrame), on --page both ways: a phone's list or chat, an iPad's whole app (with a
+// chat's page in it, under its Search), or the page in whose place it is drawn (Bookmarks from Notifications). That
+// one is no longer in the app by then: it is kept as it was drawn, for the slide in and for the way back, until it is again.
 type Kept = { page: HTMLElement; scrolls: Array<[Element, number]> }
 const parents = new WeakMap<Element, Kept>()
 let leaving: Kept | null = null

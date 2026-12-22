@@ -403,7 +403,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   // phone's page fills the screen and has its Back arrow; a computer's column or popout lies beside.
   const dialog = !desktop && (form === 'sheet' || form === 'form' || form === 'popover')
   const label = typeof title === 'string' ? title : kind ? kind[0]!.toUpperCase() + kind.slice(1) : 'Panel'
-  const moving = (out: boolean) => (box.current && !popout && (isPhone() || form === 'page') && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, modal, out, Boolean(pushed) || (kind === 'search' && Boolean(whole))) : null)
+  const moving = (out: boolean) => (box.current && !popout && (isPhone() || form === 'page') && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, modal, out, Boolean(pushed)) : null)
   const leaving = useRef(false)
   // Remember the actual trigger before a field can autofocus. Switching
   // dashboard tabs can reuse this frame with a different trigger.

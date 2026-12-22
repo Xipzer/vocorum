@@ -304,22 +304,18 @@ for (const [mode, app] of MODES) {
 // An iPad's header is the phone's (the name, and Search alone at its end): it has no field of its own for the
 // panel to put its field in, so the panel keeps the field, as it does on a phone. (It was put in the header's
 // hidden field: search opened beside the chat with its tabs and nothing to type in.)
-inBoth('an iPad: search opens as a form sheet with its field in the panel, focused, and what is typed there is searched', async (app) => {
+inBoth('an iPad: search opens as a whole page with its field in it, focused, and what is typed there is searched', async (app) => {
   const p = await open('channel', { app, size: IPAD })
   await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Search messages')
   const panel = (await p.locator('.side-panel.search-panel').boundingBox())!, typed = (await field(p).boundingBox())!
   expect(typed.x >= panel.x && typed.x + typed.width <= panel.x + panel.width && typed.y >= panel.y).toBe(true)
-  // The panel is a form sheet in the middle of the dimmed app (Panels.tsx panelForm); its tabs are under the field.
-  expect(Math.abs(panel.x + panel.width / 2 - IPAD.width / 2)).toBeLessThanOrEqual(1)
+  // The panel is the whole window (Panels.tsx panelForm; tests/ipad-search has its numbers); its tabs are under the field.
+  expect([panel.x, panel.y, panel.width, panel.height]).toEqual([0, 0, IPAD.width, IPAD.height])
   expect((await p.locator('.search-tabs').boundingBox())!.y).toBeGreaterThanOrEqual(typed.y + typed.height)
   await field(p).fill('flamingo')
   await p.locator('.search-panel .result', { hasText: 'migration finished' }).waitFor()
-  // No X is drawn on a touch screen's sheet (SheetDismiss). Its one Close is the way out kept for a
-  // keyboard and a screen reader (SheetWayOut), not drawn until a keyboard's focus is on it. A tap on
-  // the dim leaves search for the chat.
-  const closes = await p.locator('.search-panel').getByRole('button', { name: /^Close/ }).evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(); return [b.className, Math.round(r.width), Math.round(r.height)] }))
-  expect(closes).toEqual([['sheet-way-out', 1, 1]])
-  await p.touchscreen.tap(IPAD.width - 8, 120)
+  // A page is left by its Back.
+  await p.locator('.search-panel > .panel-head > .panel-back').tap()
   await p.locator('.search-panel').waitFor({ state: 'detached' })
   await p.context().close()
 }, 90_000)
@@ -480,12 +476,6 @@ for (const [name, size] of [['a phone', 'phone'], ['the narrowest phone', { widt
     const id = await longChannel()
     const p = await open('channel', { app, size, id })
     try {
-      // An iPad's header searches the server (as a computer's): he picks the channel from Channels.
-      if (size === IPAD) {
-        await p.getByRole('tab', { name: 'Channels' }).click()
-        await field(p).fill('starlake')
-        await p.locator('.search-place', { hasText: LONG }).click()
-      }
       await p.locator('.search-chip', { hasText: LONG }).waitFor()
       if (app.ios && size !== IPAD) await appKeyboard(p, KEYBOARD)
       expect(await field(p).getAttribute('placeholder')).toBe('Search')
