@@ -168,7 +168,7 @@ test.skipIf(!ready)('server rename keeps queued edits with their server and stop
   } finally { first.resolve(); await p.context().close() }
 })
 
-test.skipIf(!ready)('channel privacy does not continue a staged override after Manage Roles is lost', async () => {
+test.skipIf(!ready)('on an older hub, channel privacy does not continue a staged override after Manage Roles is lost', async () => {
   const p = await f.page('desktop')
   const first = Promise.withResolvers<void>()
   const id = f.demo.website.id
@@ -178,6 +178,8 @@ test.skipIf(!ready)('channel privacy does not continue a staged override after M
     await p.route('**/client/state', async r => {
       const response = await r.fetch()
       const state = await response.json()
+      // The hub sets it in one request now; one from before takes two, and the second can be too late.
+      state.features = state.features?.filter((x: string) => x !== 'private-channel')
       for (const c of state.channels ?? []) if (c.id === id) c.permissions = allowed ? '268436496' : '1040'
       await r.fulfill({ response, json: state })
     })
@@ -271,7 +273,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       const calls: string[] = []
       await p.route('**/client/channels/*/output', async r => {
         calls.push(new URL(r.request().url()).pathname)
-        await r.fulfill(calls.length === 1 ? { status: 503, json: { error: 'Retry output' } } : { json: {} })
+        await r.fulfill(calls.length === 1 ? { status: 409, json: { error: 'Retry output' } } : { json: {} })
       })
       const response = p.waitForResponse('**/client/channels/*/output')
       await output.getByText('Output feed', { exact: true }).click()
