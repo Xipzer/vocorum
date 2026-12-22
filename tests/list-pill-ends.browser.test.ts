@@ -38,8 +38,7 @@ for (const [name, size, touch] of [['phone', { width: 440, height: 956 }, true],
         return { top: end('.list-pill-dock.top .list-pill'), bottom: end('.list-pill-dock.bottom .list-pill'), list: end('.sidebar .channel-list'), panel: end('.user-panel') }
       })
       expect(at.top.height).toBe(at.bottom.height)
-      // The lower one ends where the account bar does, a pixel before the rows on a wide screen.
-      expect(Math.abs((at.top.left + at.top.right) / 2 - (at.bottom.left + at.bottom.right) / 2)).toBeLessThanOrEqual(0.5)
+      expect([at.bottom.left, at.bottom.right]).toEqual([at.top.left, at.top.right])
       for (const pill of [at.top, at.bottom]) {
         expect(pill.left).toBeGreaterThanOrEqual(at.list.left)
         expect(pill.right).toBeLessThanOrEqual(at.list.right)

@@ -1575,14 +1575,12 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
   const dockRef = useRef<HTMLDivElement>(null)
   const pillRef = useRef<HTMLButtonElement>(null)
   const floorRef = useRef(0)
-  const rightRef = useRef(0)
   // The pill hangs from a zero-height dock. Where it stands over the user panel is the stylesheet's
   // (its gap, its sides); this only tells it, after every layout, how far above the dock the panel's
-  // top lies and where the panel ends.
+  // top lies.
   const place = () => {
     if (edge !== 'bottom' || !pillRef.current || !dockRef.current) return
     dockRef.current.style.setProperty('--pill-lift', `${dockRef.current.getBoundingClientRect().top - floorRef.current}px`)
-    dockRef.current.style.setProperty('--pill-right', `${rightRef.current}px`)
   }
   const placeRef = useRef(place)
   placeRef.current = place
@@ -1643,7 +1641,6 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
         const panel = (document.querySelector('.side-main > .bulk-bar') ?? document.querySelector('.sidebar > .shell-mark') ?? document.querySelector('.voice-strip') ?? document.querySelector('.user-panel'))?.getBoundingClientRect()
         const floor = panel && panel.top < box.bottom ? panel.top : box.bottom
         floorRef.current = panel ? panel.top : box.bottom
-        rightRef.current = panel && dockRef.current ? dockRef.current.getBoundingClientRect().right - panel.right : 0
         // Rows occur in vertical order. Find where those past the edge end without measuring every
         // channel on every scroll frame (a row come within PILL_NEAR_PX of the edge counts as in view).
         // Re-read membership on DOM changes.

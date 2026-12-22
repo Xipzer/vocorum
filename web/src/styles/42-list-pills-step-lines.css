@@ -29,15 +29,14 @@
 .list-pill-dock.top .list-pill {
   top: var(--pill-top-gap);
 }
-/* Over the user panel (or the voice strip above it): clear of it by --pill-gap, ending where the
-   panel ends. The script says where the panel is (--pill-lift, --pill-right on the dock, App.tsx ListPills). */
+/* Over the user panel (or the voice strip above it): clear of it by --pill-gap. The script says where
+   the panel is (--pill-lift on the dock, App.tsx ListPills). */
 .list-pill-dock {
   --pill-gap: 6px;
   --pill-top-gap: 4px;
 }
 .list-pill-dock.bottom .list-pill {
   bottom: calc(var(--pill-gap) + var(--pill-lift, 2px));
-  right: var(--pill-right, 0px);
 }
 .list-pill.mentions {
   color: #fff;
@@ -147,7 +146,12 @@
   .side-main > .list-pill-dock.top {
     margin: 0;
   }
-  .side-main > .list-pill-dock.top .list-pill {
+  .side-main > .list-pill-dock.bottom {
+    left: 0;
+    right: 0;
+  }
+  /* Both ends alike: as wide as the rows they stand over, whatever the bar under them is. */
+  .side-main > .list-pill-dock .list-pill {
     left: 8px;
     right: 8px;
   }
