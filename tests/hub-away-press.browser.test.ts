@@ -132,10 +132,11 @@ test.skipIf(!behaviour)('an answer lost as the hub leaves: what he did goes agai
     await p.waitForTimeout(1500)
     await back()
     await p.waitForTimeout(1500)
-    got[name] = { made: (await c.done(p)) - before, tries, said: (await unreached(p).count()) > 0 }
+    got[name] = { made: (await c.done(p)) - before, again: tries > 1, said: (await unreached(p).count()) > 0 }
     await p.context().close()
   }
-  const once = { made: 1, tries: 2, said: false }
+  // How often it was asked for is the connection's affair: a hub on its way out can still answer something else.
+  const once = { made: 1, again: true, said: false }
   expect(got).toEqual({ 'a bookmark': once, 'a new forum post': once, 'a new channel': once })
 }, 60_000)
 

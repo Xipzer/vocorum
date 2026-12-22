@@ -51,7 +51,8 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
     await p.route('**/client/channels/*/threads', async route => {
       if (route.request().method() !== 'POST') return route.fulfill({ json: [] })
       expect(new URL(route.request().url()).pathname).toBe(`/client/channels/${id}/threads`)
-      const payload = route.request().postDataJSON()
+      const { attempt, ...payload } = route.request().postDataJSON()
+      expect(attempt).toEqual(expect.any(String))
       calls.push(payload)
       if (calls.length === 1 && !(await first.promise)) return route.fulfill({ status: 403, json: { error: 'Forum refused this submission' } })
       return route.fulfill({ json: { thread: { id: created, type: 11, name: payload.name, parent_id: id, guild_id: guildId,

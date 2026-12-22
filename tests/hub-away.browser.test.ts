@@ -151,8 +151,9 @@ test.skipIf(!behaviour)('Archive chosen while the hub is away waits for it and a
   await p.context().close()
 }, 60_000)
 
-// A time sync that sets the wall clock forward is not the minute gone by (clock-step.test.ts).
-test.skipIf(!behaviour)('Archive that met a hub away keeps its minute to wait for it when the wall clock is set forward (desktop)', async () => {
+// The minute is counted by the clock on the wall: a phone that slept through it does not press on waking. A time
+// sync that sets that clock past it looks the same: he is told, and nothing happens late.
+test.skipIf(!behaviour)('Archive that met a hub away is said not to have happened once the wall clock is past its minute (desktop)', async () => {
   const th = await thread('Archive through a clock step')
   const { p, away, back } = await open(`#/c/${f.demo.website.id}`)
   await row(p, th.id).waitFor()
@@ -170,12 +171,12 @@ test.skipIf(!behaviour)('Archive that met a hub away keeps its minute to wait fo
   await row(p, th.id).click({ button: 'right' })
   await p.getByRole('menuitem', { name: 'Close Thread', exact: true }).click()
   await waitFor(() => tried > 0)
-  await p.waitForTimeout(1000)
-  expect(await p.getByText('The thread was not archived.', { exact: false }).count()).toBe(0)
   await away()
   await p.waitForTimeout(500)
   await back()
-  await expect.poll(async () => (await f.demo.bot.channels.fetch(th.id, { force: true }) as ThreadChannel).archived, { timeout: 10_000 }).toBe(true)
+  await p.getByText('The thread was not archived.', { exact: false }).waitFor()
+  await p.waitForTimeout(500)
+  expect((await f.demo.bot.channels.fetch(th.id, { force: true }) as ThreadChannel).archived).toBe(false)
   await p.context().close()
 }, 60_000)
 
