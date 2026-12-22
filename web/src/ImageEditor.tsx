@@ -7,6 +7,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { ErrorNote } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { useModal } from './layers.ts'
 import { handling } from './perf.ts'
@@ -286,7 +287,7 @@ export function ImageEditor({ file: given, load, onDone, onClose }: { file?: Fil
           <span className="image-editor-title">Edit image</span>
           <button className="button success" onClick={() => void done()} disabled={!img || saving || !changed}>Done</button>
         </div>
-        {saveFailed && <div role="alert">The picture could not be saved. Your edits are still here. Try Done again.</div>}
+        {saveFailed && <ErrorNote className="image-editor-note" retry={() => void done()}>Couldn’t save the picture.</ErrorNote>}
         <div ref={stage} className="image-editor-stage" inert={saving}>
           {failed && <p className="image-editor-failed" role="alert">This picture could not be opened here.</p>}
           {!failed && !img && <p className="image-editor-loading" role="status">Opening the picture…</p>}

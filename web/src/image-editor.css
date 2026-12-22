@@ -59,6 +59,12 @@
   font: var(--fw-semibold) var(--fs-body) / 20px var(--font);
   color: var(--text-strong);
 }
+.image-editor-note {
+  flex: none;
+  align-self: center;
+  width: calc(100% - 32px);
+  margin-top: 4px;
+}
 .image-editor-stage {
   flex: 1;
   min-height: 0;
