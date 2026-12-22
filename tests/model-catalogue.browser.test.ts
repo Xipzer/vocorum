@@ -125,7 +125,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['desktop', 'phone',
         await provider.hover()
         await p.getByRole('menuitemradio', { name: /Twin/ }).waitFor()
         await shot('new-route')
-        expect.soft(await p.getByRole('menuitemradio', { name: /Twin/ }).innerText()).toContain('API only')
+        expect.soft(await p.getByRole('menuitemradio', { name: /Twin/ }).innerText()).toContain('API key')
         expect.soft(queries.length).toBeGreaterThanOrEqual(2)
         await revoke()
         await expect.poll(() => p.getByRole('menuitemradio', { name: /Twin/ }).count()).toBe(0)

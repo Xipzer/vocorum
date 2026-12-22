@@ -4,7 +4,7 @@ export type Offer = { name: string; value: string | number; released?: number; a
 // Said only when known: the same grey "Access unknown" under every model of a list said nothing.
 export function accessName(m: Offer) {
   if (m.access === 'plan') return 'Plan'
-  if (m.access === 'api') return 'API only'
+  if (m.access === 'api') return 'API key'
   return undefined
 }
 
