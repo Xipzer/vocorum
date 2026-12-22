@@ -1,7 +1,8 @@
 // Who reacted, as Discord shows it: a reaction's tooltip names the first few people, and the
 // Reactions list (a dialog on desktop, a sheet on phones) lists everyone under each emoji.
 
-import { LoadingMark } from './LoadingRows.tsx'
+import { Outlines } from './LoadingRows.tsx'
+import { ErrorNote } from './ErrorNote.tsx'
 import { BotTag } from './BotTag.tsx'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -59,7 +60,7 @@ export function ReactionTip({ channelId, messageId, reaction, anchor }: { channe
     let list = tipCache.get(key)
     if (!list) tipCache.set(key, (list = api.reactors(channelId, messageId, reaction.emoji, undefined, TIP_NAMES)))
     list.then((u) => live && setUsers(u), () => tipCache.get(key) === list && tipCache.delete(key))
-    void emojiName(reaction.emoji).then((n) => live && setName(n))
+    void emojiName(reaction.emoji).then((n) => live && setName(n), () => {})
     return () => void (live = false)
     // The summary is a new object whenever this emoji's reactions change.
   }, [channelId, messageId, reaction])
@@ -158,17 +159,10 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
           )
         })}
         {failed ? (
-          <li className="reactions-user" role="alert">
-            <span className="reactions-username">{failed}</span>
-            <button className="link-button" onClick={() => current && load(current.emoji)}>
-              Retry
-            </button>
-          </li>
+          <li><ErrorNote retry={() => current && load(current.emoji)}>{failed}</ErrorNote></li>
         ) : (
           current && !list && (
-            <li className="reactions-user">
-              <LoadingMark size={20} label="Loading reactions" />
-            </li>
+            <li><Outlines of="person" rows={3} label="Loading reactions" /></li>
           )
         )}
       </ul>

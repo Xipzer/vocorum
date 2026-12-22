@@ -37,7 +37,7 @@ function elsewhereSheet(url: string, at?: SheetSpec['at']): SheetSpec {
       ? there.map((d) => ({ itemKey: d.id, label: d.name, icon: deviceIcon(d.name, d.app?.platform), run: () => send(d.id, d.name) }))
       : [{ label: 'No other device has Vocorum open', disabled: true, run: () => {} }]] }
   }).catch((e) => unavailable(TITLE, [], e))
-  return { title: TITLE, at, groups: [waiting('Looking for your devices')], later }
+  return { title: TITLE, at, groups: [waiting('Looking for your devices')], later, again: () => elsewhereSheet(url, at) }
 }
 
 /** What another device of his asked this one to show: a notice that stays until he presses it or puts it away. */

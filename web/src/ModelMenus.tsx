@@ -4,7 +4,7 @@
 
 import { because } from './failure.ts'
 import { useEffect, useMemo, useState } from 'react'
-import { LoadingMark } from './LoadingRows.tsx'
+import { Outlines } from './LoadingRows.tsx'
 import { api, type ThreadModel } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
@@ -93,7 +93,7 @@ function nowRow(model: ThreadModel | undefined): SheetAction[] {
   return model ? [{ label: modelName(model), sub: model.effort && model.effort !== 'default' ? levelName(model.effort) : undefined, art: <ProviderMark model={model} size={18} />, radio: true, checked: true, run: () => {} }] : []
 }
 export const waiting = (label: string): SheetAction[] => [{ label, loading: true, disabled: true, run: () => {} }]
-export const unavailable = (title: string, rows: SheetAction[], e: unknown): SheetSpec => ({ title, groups: [rows, [{ label: because('Could not load.', e), disabled: true, run: () => {} }]] })
+export const unavailable = (title: string, rows: SheetAction[], e: unknown): SheetSpec => ({ title, groups: [rows, [{ label: because('Could not load.', e), failed: true, run: () => {} }]] })
 
 /** A thread's Model sheet, open at once on the model the app knows; the bot's list fills it in
  *  place (his bot is on another machine: waiting for it before the sheet, he gave up). */
@@ -101,7 +101,7 @@ export function modelSheet(threadId: string, model: ThreadModel | undefined, ope
   model = store.data.sessions[threadId]?.model ?? model
   const known = knownModels(threadId), fresh = menuModels(threadId, model)
   const later = modelSpec(threadId, model, openSheet, fresh).catch((e) => unavailable('Model', nowRow(model), e))
-  return { ...(known ? listSpec(threadId, model, openSheet, known, fresh) : { title: 'Model', groups: [nowRow(model), waiting('Loading models')] }), later }
+  return { ...(known ? listSpec(threadId, model, openSheet, known, fresh) : { title: 'Model', groups: [nowRow(model), waiting('Loading models')] }), later, again: () => modelSheet(threadId, model, openSheet) }
 }
 
 type Reasoning = Awaited<ReturnType<typeof reasoningFor>>
@@ -115,10 +115,10 @@ export function levelSheet(threadId: string, model: ThreadModel | undefined): Sh
   const fresh = reasoningFor(threadId, model)
   const known: SheetAction[] = [{ label: levelName(model?.effort), radio: true, checked: true, run: () => {} }]
   const later = fresh.then((r) => levelSpec(threadId, r, null)).catch((e) => unavailable('Reasoning', known, e))
-  if (!levels) return { title: 'Reasoning', groups: [known, waiting('Loading levels')], later }
+  if (!levels) return { title: 'Reasoning', groups: [known, waiting('Loading levels')], later, again: () => levelSheet(threadId, model) }
   const shown = model
   const matches = (live?: ThreadModel) => live?.id === shown?.id && live?.provider === shown?.provider
-  return { ...levelSpec(threadId, { model, choice, levels, matches }, fresh), later }
+  return { ...levelSpec(threadId, { model, choice, levels, matches }, fresh), later, again: () => levelSheet(threadId, model) }
 }
 
 // The Reasoning sheet from a model's levels: the bot's own, or the last it gave (`fresh` then is the
@@ -305,7 +305,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
         {categories.map(c => <option key={c.label}>{c.label}</option>)}
       </select>}
       <div className="bulk-model-list" role="radiogroup" aria-labelledby="bulk-model-list">
-        {!list && !error && <div className="bulk-model-loading"><LoadingMark size={20} label="Loading models" /></div>}
+        {!list && !error && <Outlines of="choice" label="Loading models" />}
         {list?.length === 0 && <div className="bulk-model-loading">No matching models</div>}
         {shown?.map((m) => (
           <button key={m.value} type="button" role="radio" aria-checked={pick?.model === m.value} className={`bulk-model-row${pick?.model === m.value ? ' on' : ''}`} onClick={() => { if (pick?.model !== m.value) void choose(m.value) }} disabled={locked}>
@@ -321,7 +321,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       <div className="field-label" id="bulk-model-level">Reasoning</div>
       <div className="bulk-levels" role="radiogroup" aria-labelledby="bulk-model-level">
         {!pick && <span className="field-description">Pick a model first.</span>}
-        {pick && !pick.levels && !pick.error && <LoadingMark size={20} label="Loading reasoning levels" />}
+        {pick && !pick.levels && !pick.error && <Outlines of="line" label="Loading reasoning levels" />}
         {pick?.error && <FormError retry={() => void choose(pick.model)}>{pick.error}</FormError>}
         {pick?.levels?.map((l) => (
           <button key={l.value} type="button" role="radio" aria-checked={pick.level === l.value} className={`bulk-level${pick.level === l.value ? ' on' : ''}`} onClick={() => setPick({ ...pick, level: l.value })} disabled={locked}>

@@ -1,7 +1,8 @@
 // Action sheet: a bottom sheet on phones (long press), a menu at the pointer on
 // desktop (right click). One history entry, so phone Back closes it; Esc too.
 
-import { LoadingMark } from './LoadingRows.tsx'
+import { Outlines } from './LoadingRows.tsx'
+import { PanelError } from './ErrorNote.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -27,14 +28,14 @@ import { keepPlace } from './sheet-place.ts'
 /** `toggle`: an on/off row, a switch on phones and a checkbox elsewhere. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
  *  beside the item and keeps this one open (null: none now, so a click runs `run`); phones run `run`. */
-export type SheetAction = { /** Same label, different target: never inherit a held key or mouse press. */ itemKey?: string; label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean | 'mixed'; /** The menu stays when it is pressed: one of several he sets in a row (a filter's). */ stays?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean; /** What the menu is waiting for: the loading mark in the row's place, its label only heard. */ loading?: boolean }
+export type SheetAction = { /** Same label, different target: never inherit a held key or mouse press. */ itemKey?: string; label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean | 'mixed'; /** The menu stays when it is pressed: one of several he sets in a row (a filter's). */ stays?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean; /** What the menu is waiting for: the outline of its rows, its label only heard. */ loading?: boolean; /** Its rows could not be read: `label` says so, with Retry where the sheet can be read `again`. */ failed?: boolean }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null; /** What it does not cover while there is room over the control. */ floor?: () => number | undefined } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }) & {
   /** Where the anchor is now, or null once it is gone: a window resized under an open sheet moves what it opened from. */
   measure?: () => DOMRect | null
 }
-export type SheetSpec = { messageActions?: boolean; /** What it shows once the rest has loaded: it opens at once on what is known and fills in place (a thread's Model, while its bot answers). Never rejects. */ later?: Promise<SheetSpec>; /** What the sheet is, the same each time it is drawn: one that goes for a rotation comes back in its place on the stack and in history (layers.ts). */ place?: string; /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; /** An iPad shows it as a form sheet: a card in the middle of the dimmed app, Discord iPad's 936pt wide and 32pt from the top and the foot (his own profile, from the user bar: its stills of 12 Dec). */ form?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; /** A bar that stands at a card's foot, which what it holds scrolls under. */ foot?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** The rows a card draws, when it is a list: a touch that began before they changed presses none of them. */ rows?: unknown; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
+export type SheetSpec = { messageActions?: boolean; /** What it shows once the rest has loaded: it opens at once on what is known and fills in place (a thread's Model, while its bot answers). Never rejects. */ later?: Promise<SheetSpec>; /** The same sheet read anew, for Retry on a `failed` row. */ again?: () => SheetSpec; /** What the sheet is, the same each time it is drawn: one that goes for a rotation comes back in its place on the stack and in history (layers.ts). */ place?: string; /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; /** An iPad shows it as a form sheet: a card in the middle of the dimmed app, Discord iPad's 936pt wide and 32pt from the top and the foot (his own profile, from the user bar: its stills of 12 Dec). */ form?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; /** A bar that stands at a card's foot, which what it holds scrolls under. */ foot?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** The rows a card draws, when it is a list: a touch that began before they changed presses none of them. */ rows?: unknown; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
 
 /** A menu that drops from the clicked control. */
 /** An anchor's live box, or null while it is gone or not laid out (an element hidden by a layout change). */
@@ -128,15 +129,22 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
     void spec.later?.then((to) => { if (live) setFilled({ from: spec, to: { ...spec, ...to, later: undefined } }) })
     return () => void (live = false)
   }, [spec])
+  const again = () => {
+    const next = spec.again?.()
+    if (!next) return
+    const put = (to: SheetSpec) => setFilled((was) => (was && was.from !== spec ? was : { from: spec, to: { ...spec, ...to, later: undefined } }))
+    put(next)
+    void next.later?.then(put)
+  }
   const fill = (s: SheetSpec) => (filled?.from === s ? filled.to : s)
   const open = leaving.current ?? { spec, picker }
   const shown = { ...open, spec: fill(open.spec) }
   // One list, so the one that is leaving keeps its place (and its state) when the new one comes.
-  const cards = [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} />)
+  const cards = [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} onAgain={again} />)
   return nested ? createPortal(cards, document.body) : cards
 }
 
-function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeaving: () => void }) {
+function SheetCard({ spec, onClose, picker, onLeaving, onAgain }: SheetProps & { onLeaving: () => void; onAgain: () => void }) {
   const panel = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
   const press = useLayerPress(spec.signal ?? (spec.card ? spec.rows ?? spec.title : spec))
@@ -248,6 +256,14 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       settle({ ...sub, ...to, later: undefined })
     })
     return true
+  }
+  /** The menu beside an item, read anew in its place. */
+  const flyAgain = (at: number) => {
+    const branch = path[at], next = branch?.spec.again?.()
+    if (!branch || !next) return
+    const put = (to: SheetSpec) => setPath((open) => (open[at]?.item === branch.item ? open.map((b, i) => (i === at ? { ...b, spec: { ...branch.spec, ...to, later: undefined } } : b)) : open))
+    put(next)
+    void next.later?.then(put)
   }
   const shutFly = (depth: number) => {
     window.clearTimeout(flyTimer.current)
@@ -534,6 +550,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   }
 
   const item = (action: SheetAction, depth: number) => {
+    // Rows on their way, or that could not be read: neither is a choice.
+    if (action.loading) return <Outlines key={action.label} of="choice" rows={3} label={action.label} />
+    if (action.failed) return <PanelError key={action.label} retry={(depth ? path[depth - 1]?.spec : spec)?.again && (() => (depth ? flyAgain(depth - 1) : onAgain()))}>{action.label}</PanelError>
     const toggle = Boolean(action.toggle || action.check)
     const box = action.check || (action.toggle && !isPhone)
     const more = Boolean(action.more && !isPhone && !picker)
@@ -568,7 +587,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       >
         {action.art ?? (action.icon && <Icon name={action.icon} size={isPhone ? 22 : 18} solid={isPhone && spec.messageActions} />)}
         <span className="sheet-item-text">
-          {action.loading ? <LoadingMark size={20} label={action.label} /> : action.label}
+          {action.label}
           {action.sub && <span className="sheet-sub-label">{action.sub}</span>}
         </span>
         {action.radio && <i className={`sheet-radio${action.checked ? ' on' : ''}`} />}

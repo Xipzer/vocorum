@@ -157,15 +157,8 @@
 }
 
 /* The bot is still finding its choices (said once it takes a moment), or did not answer. */
-.slash-note {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--suggest-row-h);
-  padding: 0 8px;
-}
 .slash-choices[data-asking='waiting'] {
-  animation: slash-asking 1ms 500ms both;
+  animation: slash-asking 1ms 200ms both;
 }
 @keyframes slash-asking {
   from { visibility: hidden; }

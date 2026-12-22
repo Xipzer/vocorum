@@ -4,7 +4,8 @@
 // what is still to come, is in the coordination notes (slash-catalogue.md).
 
 import { useCallback, useEffect, useState, type ReactNode, type SyntheticEvent } from 'react'
-import { LoadingMark } from './LoadingRows.tsx'
+import { Outlines } from './LoadingRows.tsx'
+import { FormError } from './ErrorNote.tsx'
 import { applyTheme, savedTheme, themeId, themes, type Theme } from './themes.ts'
 import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { api, type Command, type Message } from './api.ts'
@@ -22,7 +23,8 @@ import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever } from './notify.ts'
 import { remindOptions, remindTime } from './remind.ts'
 import { authorName, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useLinkedSessions, useStore } from './store.ts'
 import { toReminder, type NotifyLevel } from './api.ts'
-import { useWorkspaceItems, type WorkspaceItem } from './workspace-items.ts'
+import { onBack } from './hub-away.ts'
+import { useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
 import { openItemInWorkspace, openSiteInWorkspace } from './board-route.ts'
 import { clock, summary, untilTime } from './text.ts'
 
@@ -133,12 +135,12 @@ function ServicesCard({ close }: Ctx) {
 }
 
 function PinsCard({ channelId, close }: Ctx) {
-  const { pins, error } = usePins(channelId)
+  const { pins, error, retry } = usePins(channelId)
   const state = useStore((d) => d.state)
   // A bot is named as the chat names it: by its machine.
   const name = (m: Message) => authorName(state?.machine_bots, m.author, machineOf(state, store.channel(channelId)))
-  if (error) return <p className="vcard-line">Could not load pinned messages.</p>
-  if (!pins) return <p className="vcard-line"><LoadingMark size={20} label="Loading pinned messages" /></p>
+  if (error) return <FormError retry={retry}>{error}</FormError>
+  if (!pins) return <Outlines of="line" rows={3} label="Loading pinned messages" />
   if (!pins.length) return <p className="vcard-line">Nothing is pinned here.</p>
   return (
     <ul className="vcard-list">
@@ -367,7 +369,7 @@ function ThreadsCard({ channelId, close }: Ctx) {
 const KIND_WORDS: Record<WorkspaceItem['kind'], string> = { html: 'Page', doc: 'Document', site: 'Site', email: 'Email' }
 const workspaceOn = () => store.data.state?.features?.includes('workspace-items') === true
 function WorkspaceCard({ channelId, close }: Ctx) {
-  const items = useWorkspaceItems(channelId)
+  const items = useWorkspaceItems(channelId), read = useWorkspaceRead(channelId)
   const open = (i: WorkspaceItem) => {
     close()
     if (i.kind === 'site') openSiteInWorkspace(channelId, i.id)
@@ -389,7 +391,8 @@ function WorkspaceCard({ channelId, close }: Ctx) {
           {items.length > 5 && <li className="vcard-line">{`${items.length - 5} more`}</li>}
         </ul>
       ) : (
-        <p className="vcard-line">Nothing is in this thread’s Workspace yet.</p>
+        read.retry ? <FormError retry={read.retry}>Couldn't load the Workspace.</FormError> : !read.known ? <Outlines of="line" rows={3} label="Loading the Workspace" />
+          : <p className="vcard-line">Nothing is in this thread’s Workspace yet.</p>
       )}
     </>
   )
@@ -399,8 +402,14 @@ const STATE_WORDS: Record<string, string> = { busy: 'Working', waiting: 'Waiting
 function LinksCard({ channelId, close }: Ctx) {
   const links = useStore((d) => d.linked[channelId])
   const sessions = useLinkedSessions(channelId)
-  useEffect(() => void store.loadLinks(channelId).catch(store.failed), [channelId])
-  if (!links) return <p className="vcard-line"><LoadingMark size={20} label="Loading linked sessions" /></p>
+  const [lost, setLost] = useState(false)
+  const read = useCallback(() => {
+    setLost(false)
+    void store.loadLinks(channelId).catch(() => setLost(true))
+  }, [channelId])
+  useEffect(read, [read])
+  useEffect(() => (lost ? onBack(read) : undefined), [lost, read])
+  if (!links) return lost ? <FormError retry={read}>Couldn't load the linked sessions.</FormError> : <Outlines of="line" rows={3} label="Loading linked sessions" />
   return (
     <>
       {links.length ? (

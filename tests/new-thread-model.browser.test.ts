@@ -205,7 +205,12 @@ for (const size of ['desktop', 'phone'] as const)
     await menu.getByRole('menuitem', { name: /^Google/ }).waitFor({ timeout: 2000 })
     refuse = true
     go()
-    await expect.poll(() => menu.innerText()).toContain('Could not load')
+    await menu.getByRole('alert').getByText('Could not load').waitFor()
+    // Retry reads it again where it stands: the menu does not close.
+    refuse = false
+    await menu.getByRole('button', { name: 'Retry' }).click()
+    await menu.getByRole('menuitem', { name: /^Google/ }).waitFor()
+    expect(await menu.getByRole('alert').count()).toBe(0)
     await p.keyboard.press('Escape')
     await menu.waitFor({ state: 'detached' })
 

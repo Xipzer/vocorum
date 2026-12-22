@@ -80,7 +80,7 @@ function levelSheet(channelId: string, choice: NewThreadChoice | null, channel: 
   const now: SheetAction[] = [{ label: levelName(choice?.variant) || 'Default', radio: true, checked: true, run: () => {} }]
   const known = knownLevels(channelId, model)
   const later = levelsFor(channelId, model).then((levels) => levelSpec(channelId, model, choice, channel, levels)).catch((e) => unavailable('Reasoning', now, e))
-  return { ...(known ? levelSpec(channelId, model, choice, channel, known) : { title: 'Reasoning', groups: [now, waiting('Loading levels')] }), later }
+  return { ...(known ? levelSpec(channelId, model, choice, channel, known) : { title: 'Reasoning', groups: [now, waiting('Loading levels')] }), later, again: () => levelSheet(channelId, choice, channel) }
 }
 
 function levelSpec(channelId: string, model: string, choice: NewThreadChoice | null, channel: ModelChoice | null, levels: Level[]): SheetSpec {
@@ -104,7 +104,7 @@ function pickerSheet(channelId: string, choice: NewThreadChoice | null, channel:
   const value = choice?.model ?? channel?.value
   const now: SheetAction[] = value ? [{ label: choice?.name ?? channel?.name ?? value, art: <ProviderMark model={asModel(value)} size={18} />, radio: true, checked: true, run: () => {} }] : []
   const later = fresh.then((list) => pickerSpec(channelId, choice, channel, openSheet, list, null)).catch((e) => unavailable(TITLE, now, e))
-  return { ...(known ? pickerSpec(channelId, choice, channel, openSheet, known, fresh) : { title: TITLE, groups: [now, waiting('Loading models')] }), later }
+  return { ...(known ? pickerSpec(channelId, choice, channel, openSheet, known, fresh) : { title: TITLE, groups: [now, waiting('Loading models')] }), later, again: () => pickerSheet(channelId, choice, channel, openSheet) }
 }
 
 // `fresh`: the bot's list on its way, while `list` is the last one it gave.

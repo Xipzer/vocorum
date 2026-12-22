@@ -19,6 +19,11 @@
 .outlines[data-of='page'] { flex: 1; gap: 20px; padding: 24px 20px; }
 .outlines[data-of='page'] .outline .skeleton-bar.name { height: 16px; border-radius: 8px; }
 .outlines[data-of='line'] .outline { height: 20px; }
+.outlines[data-of='choice'] .outline { min-height: 36px; padding: 0 8px; }
+.outlines[data-of='choice'] .outline-mark { width: 18px; height: 18px; border-radius: var(--r-inline); }
+.sheet-layer.phone .outlines[data-of='choice'] .outline { min-height: var(--sheet-row-h); padding: 0 16px; gap: 15px; }
+.outlines[data-of='emoji'] { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); padding-top: 38px; }
+.outlines[data-of='emoji'] .outline { height: 48px; justify-content: center; }
 
 /* A long list's outline fades towards its foot: how many there are is not known yet. */
 .panel-body > .outlines:is([data-of='find'], [data-of='card'], [data-of='tile']) { -webkit-mask-image: linear-gradient(#000 30%, transparent); mask-image: linear-gradient(#000 30%, transparent); }
