@@ -359,6 +359,13 @@
   place-content: center;
   color: #fff;
 }
+/* A file's own mark stands where its icon is, never over its name. */
+.upload-thumb.file .upload-thumb-mark {
+  inset: 0 auto 0 0;
+  width: 42px;
+  background: var(--bg-4);
+  color: var(--text-muted);
+}
 /* Waiting for the connection: the picture dimmed under a clock and the word, no red edge. */
 .upload-thumb.waiting :is(img, video) {
   opacity: 0.4;
@@ -367,10 +374,7 @@
   gap: 2px;
 }
 .upload-thumb.file.waiting .upload-thumb-mark {
-  inset: 0 auto 0 0;
   width: 56px;
-  background: var(--bg-4);
-  color: var(--text-muted);
 }
 .upload-thumb.file.waiting .upload-thumb-name {
   padding-left: 22px;
@@ -387,9 +391,7 @@
   color: var(--danger-text);
 }
 .upload-thumb.file.failed .upload-thumb-mark {
-  inset: 0 auto 0 0;
   width: 56px;
-  background: var(--bg-4);
 }
 .upload-thumb.file.failed .upload-thumb-name {
   padding-left: 22px;

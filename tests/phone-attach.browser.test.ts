@@ -464,6 +464,23 @@ test.skipIf(!ready)('a phone: the line that says what waits or works is above th
   }
 }, 120_000)
 
+test.skipIf(!ready)('a phone: a file marked as a spoiler shows the mark in its icon\'s place, and its name stays clear', async () => {
+  const id = await thread('Spoiler')
+  const page = await open({ width: 390, height: 844 }, id, 'Spoiler')
+  try {
+    await pick(page, [{ name: 'the-notes-of-today.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') }])
+    const thumb = page.locator('.upload-thumb.file:not(.busy)')
+    await thumb.locator('.upload-thumb-open').tap()
+    await page.getByRole('menuitemcheckbox', { name: 'Mark as spoiler' }).tap()
+    await page.keyboard.press('Escape')
+    await page.locator('.sheet-layer').waitFor({ state: 'detached' })
+    const mark = (await thumb.locator('.upload-thumb-mark svg').boundingBox())!, name = (await thumb.locator('.upload-thumb-name').boundingBox())!, icon = (await thumb.locator('.upload-thumb-open > svg').boundingBox())!
+    expect(mark.x + mark.width).toBeLessThanOrEqual(name.x)
+    expect(Math.abs(mark.x + mark.width / 2 - icon.x - icon.width / 2)).toBeLessThanOrEqual(1)
+    if (shots) await page.locator('.footer').screenshot({ path: path.join(shots, 'attach-390-spoiler-file.png'), animations: 'disabled' })
+  } finally { await page.context().close() }
+})
+
 test.skipIf(!ready)('desktop keeps its tiles inside the box, and a failed tile its reason on hover', async () => {
   const id = await thread('Desk')
   const page = await open({ width: 1440, height: 900 }, id, 'Desk')
