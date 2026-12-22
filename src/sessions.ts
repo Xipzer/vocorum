@@ -278,8 +278,8 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
     const draftInTurn = turn.some((m) => m.attachments.some((a) => /\.(md|eml)$/i.test(a.filename ?? '')))
     // A question too long to be read whole here is answered where it can be read.
     const openOnly = Boolean(choices && (draftInTurn || whole.length > PLAIN_MAX || /\bsudo\b/.test(body) || choices.some((c) => RISKY.test(c.label))))
-    // Buttons not offered here are not sent along: with no words either, their labels are the question.
-    return { state: 'waiting', since: asking.timestamp, ask: { text: clip(body || (openOnly && askWords({ text: '', choices })) || '', 160), messageId: asking.id, ...(above && { before: above }), ...(said !== asking && { saidIn: said.id }), ...(choices && !openOnly && { choices }), ...(openOnly && { openOnly }) } }
+    // Buttons not offered here are not sent along: with no words anywhere, their labels are the question.
+    return { state: 'waiting', since: asking.timestamp, ask: { text: clip(body || (openOnly && askWords({ text: '', before: above, choices })) || '', 160), messageId: asking.id, ...(above && { before: above }), ...(said !== asking && { saidIn: said.id }), ...(choices && !openOnly && { choices }), ...(openOnly && { openOnly }) } }
   }
   if (asking) return { state: 'idle', since: asking.timestamp }
   if (last && fresh(last.timestamp, ASK_TTL) && (isErrorCallout(last.components) || canResume(last.components) || /^(\*\*)?(error\b|.*ended with an error)/i.test(plainText(last.content)))) {
@@ -637,7 +637,9 @@ export class Sessions {
     const { ownerUserId } = this.hub.options.config
     const { turn } = currentTurn(await this.recent(channelId), ownerUserId)
     const open = turn.find((m) => m.id === messageId && asks(m, ownerUserId) && !answered(turn)(m))
-    return open ? askWords({ text: clip(plainText(asked(saidIn(turn, open, ownerUserId), ownerUserId)), 160), choices: choicesOf(open) }) ?? '' : null
+    if (!open) return null
+    const choices = choicesOf(open)
+    return askWords({ text: clip(plainText(asked(saidIn(turn, open, ownerUserId), ownerUserId)), 160), before: choices && before(turn, open, choices), choices }) ?? ''
   }
 
   private async compute(channelId: string, quiet: boolean) {
