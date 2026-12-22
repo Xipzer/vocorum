@@ -28,7 +28,7 @@ async function message(id: string, content: string, say: Say): Promise<unknown> 
   const queued = isActiveThread(sessions[id]) && threadTakesDelivery(state, sessions[id])
   const sent = send({ channelId: id, content, ...(queued && { delivery: 'queue' as const }) })
   if (!sent.saved) return say(id, { state: 'failed', why: sent.error })
-  return sent.answer.then(() => say(id, { state: queued ? 'queued' : 'arrived' }), (e: Error) => { say(id, { state: 'failed', why: e.message }); return e })
+  return sent.answer.then(() => say(id, { state: queued ? 'queued' : 'arrived' }), (e: Error) => { say(id, { state: 'failed', why: failureText(e) }); return e })
 }
 
 /** The Resume button of its last failure is pressed: the run goes on where it stopped and nothing is posted. */

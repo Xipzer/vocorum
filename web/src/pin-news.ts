@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { onIncoming, store, useStore } from './store.ts'
 import { api, type Message } from './api.ts'
+import { because } from './failure.ts'
 
 const pending = new Map<string, readonly string[]>()
 const listeners = new Set<() => void>()
@@ -55,7 +56,7 @@ export function usePins(channelId: string, key = '', acknowledge = false) {
       if (!live || store.data.accessVersion !== access) return
       setView({ channelId, access, pins: messages })
       if (acknowledge) clearPinNews(channelId, messages.map(m => m.id))
-    }, (e: Error) => { if (live) setView({ channelId, access, error: e.message }) })
+    }, (e: unknown) => { if (live) setView({ channelId, access, error: because('Couldn’t load the pinned messages.', e) }) })
     return () => { live = false }
   }, [channelId, access, key, acknowledge, attempt])
   const current = view?.channelId === channelId && view.access === access ? view : undefined

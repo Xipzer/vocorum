@@ -26,6 +26,7 @@ import { sessionActions } from './Sheet.tsx'
 import { explain } from './Tooltip.tsx'
 import { onLayer, useLayer } from './layers.ts'
 import { authorName, machineOf, store, useAgentName, useStore } from './store.ts'
+import { failureText } from './failure.ts'
 import { clock, plain, untilTime } from './text.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useAgentBusy } from './working.ts'
@@ -376,7 +377,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
         void rereadQueue(channelId)
       } else note(item.id, { kind: 'failed', text: "The agent didn't answer. Try again.", item, index }, ACTION_FAILED_MS)
     } catch (e) {
-      note(item.id, { kind: 'failed', text: e instanceof Error ? e.message : 'Not done. Try again.', item, index }, ACTION_FAILED_MS)
+      note(item.id, { kind: 'failed', text: failureText(e, 'Not done. Try again.'), item, index }, ACTION_FAILED_MS)
     }
   }
 
@@ -416,7 +417,7 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
       } else if (result === 'started') failed('Already started: nothing was merged')
       else failed("The agent didn't answer. Try again.")
     } catch (e) {
-      failed(e instanceof Error ? e.message : 'Not done. Try again.')
+      failed(failureText(e, 'Not done. Try again.'))
     }
   }
   // A press on the switch while it is off: its reason is shown again, so the press is answered.

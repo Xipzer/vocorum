@@ -10,6 +10,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, call } from './api.ts'
 import { store, useStore } from './store.ts'
+import { failureText } from './failure.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { can, canSend, P } from './perms.ts'
 import { answersOf, answersText, carryPicks, checkBriefing, checkPicks, NEWEST_ONLY, type Picks, type Sent } from '../../src/briefing.ts'
@@ -221,7 +222,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
         // The hub hands it to the machine that published the page, and says whether its agent took it.
         return void call<{ result: 'done' | 'unanswered' }>(`/client/threads/${state.thread}/workspace/${state.item}/actions`, { method: 'POST', json: { v: state.v, attachment: state.attachment, name, data: data ?? null } }).then(
           (answer) => (answer.result === 'done' ? reply({}) : refuse('The agent did not answer.')),
-          (error: unknown) => refuse(error instanceof ApiError && error.status === 404 ? 'This hub does not take actions from pages yet.' : error instanceof Error ? error.message : 'The action could not be sent.'),
+          (error: unknown) => refuse(error instanceof ApiError && error.status === 404 ? 'This hub does not take actions from pages yet.' : failureText(error, 'The action could not be sent.')),
         )
       }
       if (m.method === 'vocorum/open-newest') {
@@ -285,7 +286,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
             } catch { /* The stored reply is authoritative. */ }
             reply({ sent: { v: answer.sent.v, at: answer.sent.at, picks: answer.sent.picks, user: answer.sent.user_id } })
           },
-          (error: unknown) => refuse(error instanceof ApiError && error.status === 404 ? 'This hub does not take answers from pages yet.' : error instanceof Error ? error.message : 'The answers could not be sent.'),
+          (error: unknown) => refuse(error instanceof ApiError && error.status === 404 ? 'This hub does not take answers from pages yet.' : failureText(error, 'The answers could not be sent.')),
         )
       }
       refuse('Method not found', -32601)
