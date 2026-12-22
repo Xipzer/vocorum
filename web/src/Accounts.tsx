@@ -46,7 +46,8 @@ const limitText = (l: PlanLimit, now: number) => {
   const r = resets(l, now)
   return l.last_read !== undefined ? `${l.label}: ${r!.words}` : !Number.isFinite(l.used) ? `${l.label}: unavailable` : [`${l.label} ${usedLeft(l).used.replace(/ used$/, '')}`, r?.words].filter(Boolean).join(', ')
 }
-const spendText = (a: Account) => (a.spend?.month === undefined ? '' : `${money(a.spend.month)}${a.spend_limit ? ` of ${money(a.spend_limit.month)}` : ''} this month${a.spend.today === undefined ? '' : `, ${money(a.spend.today)} today`}`)
+/** What a key's agents have spent, by each machine's own count of its runs. */
+export const spendText = (a: Account) => (a.spend?.month === undefined ? '' : `${money(a.spend.month)}${a.spend_limit ? ` of ${money(a.spend_limit.month)}` : ''} this month${a.spend.today === undefined ? '' : `, ${money(a.spend.today)} today`}`)
 const stateWords = (a: Account, now: number) => (a.status === 'ok' ? '' : stateText(a, now))
 
 /** For a choice: what it is, its state, and its room or spend. */
