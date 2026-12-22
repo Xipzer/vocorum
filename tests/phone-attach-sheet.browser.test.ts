@@ -1004,7 +1004,10 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`full photo drawer:
     expect(await shellState(page, s => s.uploads.length)).toBe(0)
     await page.evaluate(() => { window.__shell.held = true })
     await quick.tap()
+    // A second tap where Send was ticks no photo under it.
+    await page.touchscreen.tap(hit.x + hit.width / 2, hit.y + hit.height / 2)
     await expect.poll(() => rings(page)).toEqual(['50', '50'])
+    expect(await drawer.locator('.attach-tile.on').count()).toBe(0)
     await photos.nth(2).tap()
     expect(await shellState(page, s => s.uploads.length)).toBe(2)
     await page.evaluate(() => window.__shell.release())

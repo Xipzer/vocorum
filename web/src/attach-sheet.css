@@ -318,13 +318,16 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.4);
 }
 /* Clear the action bar by 8pt. The last row can scroll clear of Send too. */
-.attach-quick {
+.attach-quick, .attach-quick-guard {
   position: absolute;
   right: max(16px, env(safe-area-inset-right));
   bottom: calc(76px + max(16px, env(safe-area-inset-bottom) - 9px));
   z-index: 3;
 }
 .attach-quick[inert] { opacity: 0; pointer-events: none; }
+.attach-quick-guard { z-index: 2; width: 56px; height: 56px; }
+/* Gone with the second half of a double tap (Composer.tsx), not a motion. */
+.attach-quick[inert] + .attach-quick-guard { visibility: hidden; transition: visibility 0s 350ms; }
 :where(html:not([data-motion='reduce'])) .attach-quick { transition: opacity var(--move) ease-out; }
 @starting-style { :where(html:not([data-motion='reduce'])) .attach-quick { opacity: 0; } }
 .attach-sheet:has(> .attach-quick:not([inert])) .attach-photos {

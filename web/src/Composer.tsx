@@ -1851,11 +1851,15 @@ export function Composer({
   const inPhotos = openedAs === 'attach' && uploads.length > 0 && !localInput
   const placeSend = (button: React.ReactElement) => inPhotos && sendSlot ? createPortal(button, sendSlot) : button
   // Let only the glyph fade out. An empty selection loses its action immediately.
+  // The second tap of a quick double one lands on what is left there, not on the photo under it.
   const photoSend = (
-    <div className="attach-quick" inert={!inPhotos}>
-      <div ref={setSendSlot} />
-      {!inPhotos && <span aria-hidden="true"><SendGlyph /></span>}
-    </div>
+    <>
+      <div className="attach-quick" inert={!inPhotos}>
+        <div ref={setSendSlot} />
+        {!inPhotos && <span aria-hidden="true"><SendGlyph /></span>}
+      </div>
+      <div className="attach-quick-guard" aria-hidden="true" />
+    </>
   )
   const toggleDrawer = (kind: 'attach' | 'emoji') => {
     if (openedAs === kind) return closeAdding(true)
@@ -1864,14 +1868,22 @@ export function Composer({
   }
   useBackCloses(opened, () => closeAdding())
   // A touch anywhere above the box (the chat, the header) puts the sheet away, as Discord's does;
-  // the touch goes on to what it landed on.
+  // the touch goes on to what it landed on. A button there takes its press first: the chat comes down
+  // as the sheet goes, and the button was gone from under the finger before it had been pressed.
   useEffect(() => {
     if (!opened) return
-    const away = (e: PointerEvent) => {
-      if (e.target instanceof Element && !e.target.closest('.footer, .sheet-layer, .modal-layer, [role=dialog]')) closeAdding()
-    }
-    document.addEventListener('pointerdown', away, true)
-    return () => document.removeEventListener('pointerdown', away, true)
+    const off = new AbortController()
+    let press: AbortController | undefined
+    document.addEventListener('pointerdown', (e: PointerEvent) => {
+      press?.abort()
+      if (!(e.target instanceof Element) || e.target.closest('.footer, .sheet-layer, .modal-layer, [role=dialog]')) return
+      if (!e.target.closest('button, a[href], [role=button]')) return closeAdding()
+      press = new AbortController()
+      const once = { capture: true, once: true, signal: press.signal }
+      document.addEventListener('click', () => window.setTimeout(closeAdding), once)
+      document.addEventListener('pointercancel', () => closeAdding(), once)
+    }, { capture: true, signal: off.signal })
+    return () => { off.abort(); press?.abort() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened])
   useLayer(Boolean(addingNow), () => closeAdding(), { late: true })
