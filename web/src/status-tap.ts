@@ -12,7 +12,10 @@ const scrolls = (el: Element) => {
   return y === 'auto' || y === 'scroll'
 }
 
-export function frontScroller(): Element | null {
+/** The window event that says which list is about to run to its top (`detail`). */
+export const TO_TOP = 'vocorum:to-top'
+
+function frontScroller(): Element | null {
   const w = window.innerWidth
   const h = window.innerHeight
   for (const fy of [0.5, 0.4, 0.6, 0.3, 0.7]) {
@@ -26,6 +29,8 @@ export function frontScroller(): Element | null {
 export function installStatusTap() {
   const tap = () => {
     const el = frontScroller()
+    // Its owner hears of it first: what the list is to have at its top is drawn before the run begins.
+    if (el) window.dispatchEvent(new CustomEvent(TO_TOP, { detail: el }))
     if (el) scrollList(el, () => el.scrollTo({ top: 0, behavior: motion() }))
   }
   window.addEventListener('vocorum:status-tap', tap)

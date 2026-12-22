@@ -58,11 +58,12 @@ import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName,
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
 import { clock, fullStamp, headDay, headTime, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
 import { Following, fromEnd, isEnd, wheelOn } from './follow.ts'
+import { useLateRows } from './late-rows.ts'
 import { CollapseHere } from './CollapseHere.tsx'
 import { followTouch, SLOP } from './gesture.ts'
 import { replyIn, setReply, useReply } from './reply.ts'
 import { Reveal } from './reveal.ts'
-import { frontScroller } from './status-tap.ts'
+import { TO_TOP } from './status-tap.ts'
 import { shareOrigin } from './native.ts'
 import { remindSheet, remindTime } from './remind.ts'
 import { levelSheet, modelSheet } from './ModelMenus.tsx'
@@ -2146,6 +2147,7 @@ function items(list: Message[], gaps?: Gap[], reveal?: string): Item[] {
 }
 
 type FeedItem = Item | { kind: 'run'; id: string; messages: Message[] }
+const rowId = (item: FeedItem) => (item.kind === 'message' ? item.message.id : item.id)
 
 // The headline shape of a post, numbers and hashes blanked: "Deployed build #".
 function signature(m: Message): string {
@@ -2703,7 +2705,8 @@ export function Chat({
   const drawn = useRef(false)
   const veiled = isWaiting(entry) && !drawn.current && !entry?.overdue
   // Nothing older or missing is asked for until he is at his place.
-  const history = useMessageHistory(channel.id, entry, scroller, follow, el => noteStood(el), el => takeShift(el), () => isWaiting(entry))
+  const late = useLateRows(scroller, follow, output || hasDestination || Boolean(reveal || selection.picked))
+  const history = useMessageHistory(channel.id, entry, scroller, follow, el => noteStood(el), el => takeShift(el), () => late.on || isWaiting(entry), late.few)
   const seeking = useRef<object>(undefined)
   const [, gaveUp] = useState(0)
   // For the stall log: how long a chat that had to be fetched took to show its messages. Most of
@@ -3074,6 +3077,7 @@ export function Chat({
   // Discord's Jump To Top: the chat's oldest message, loaded where it is not yet, at the top of the view.
   const toTop = async () => {
     if (!scroller.current) return
+    late.whole()
     waitingJump.current = null
     const mine = ++jumping.current
     const page = store.data.messages[channel.id]
@@ -3155,14 +3159,17 @@ export function Chat({
   // list is this chat, the move is his, as a wheel's or a finger's is: a row that grows in the same
   // moment (a live job's card, an image) must not make the list take it for the page's layout and
   // keep him at the newest message.
+  const whole = useRef(late.whole)
+  whole.current = late.whole
   useEffect(() => {
-    const tapped = () => {
-      if (!scroller.current || frontScroller() !== scroller.current) return
+    const tapped = (e: Event) => {
+      if (!scroller.current || (e as CustomEvent).detail !== scroller.current) return
+      whole.current()
       follow.nudge()
       stopGlide()
     }
-    window.addEventListener('vocorum:status-tap', tapped)
-    return () => window.removeEventListener('vocorum:status-tap', tapped)
+    window.addEventListener(TO_TOP, tapped)
+    return () => window.removeEventListener(TO_TOP, tapped)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   // His finger's drag of the list has scrolled it, or gone past the slop where it cannot scroll:
@@ -3669,13 +3676,17 @@ export function Chat({
   const rowPins = useCallback(() => latest.current.onPins(), [])
   const rowResult = useCallback((result: InteractionResult, messageId: string) => latest.current.onResult(result, messageId), [])
   const rowSelect = useCallback((id: string) => latest.current.start(id), [])
+  const rowOf = (id: string) => rows.findIndex((item) => (item.kind === 'message' ? item.message.id === id : item.kind !== 'day' && item.messages.some((m) => m.id === id)))
   // The first new message's row, the row the New messages line stands above, and the one right above that line.
-  const newAt = firstNew ? rows.findIndex((item) => (item.kind === 'message' ? item.message.id === firstNew : item.kind !== 'day' && item.messages.some((m) => m.id === firstNew))) : -1
+  const newAt = firstNew ? rowOf(firstNew) : -1
   // A day that begins with it is new too: the line stands above its date.
   const lineAt = rows[newAt - 1]?.kind === 'day' && !gapBars.has(newAt - 1) ? newAt - 1 : newAt
   const readAt = lineAt - 1
   const readRow = newAt > 0 && !gapBars.has(readAt) && !selection.picked ? rows[readAt] : undefined
   const lastRead = readRow?.kind === 'message' ? readRow.message.id : undefined
+  // On a phone what lies above his place is drawn once the chat has slid in.
+  const from = !late.on ? 0 : late.from(rows, rowId, place.current ? place.current.map((p) => rowOf(p.id)).find((at) => at >= 0) ?? 0 : entering.current && newAt >= 0 ? readAt : rows.length)
+  late.useRest(!placeholder && rows.length > 0)
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
     const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
@@ -3940,6 +3951,7 @@ export function Chat({
           {!veiled && <>
           {/* While earlier pages load by themselves as he scrolls up, the button is not shown (still
               there for a keyboard, and its room kept); only a page that failed shows it (MES0004). */}
+          {from === 0 && <>
           {entry?.hasMore && entry.list.length > 0 && (history.filling || (history.state === 'loading' && entry.loading) ? <HistorySkeleton /> : <div className={`history-edge${history.state === 'error' ? '' : ' quiet'}`} aria-live="polite"><button aria-label="Load earlier messages" onClick={() => void history.older()}>
             <Icon name="back" size={14} /><span>{history.state === 'error' ? 'Could not load history. Try again' : 'Load earlier messages'}</span>
           </button></div>)}
@@ -3967,8 +3979,10 @@ export function Chat({
               startedBy={owner && <b style={{ color: facts.nameColor(owner.id, owner.bot ? botName : null) ?? undefined }}>{authorName(state.machine_bots, owner, botName)}</b>} />
           )}
           {gapBars.get(-1)?.map(gapBar)}
+          </>}
           {/* One flat list: a row keeps its key, and so all it holds (an open menu, a sound), as the New line or a gap beside it comes and goes. */}
           {rows.flatMap((item, at) => {
+            if (at < from) return []
             const render = () => {
               const head = item.kind === 'retries' && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} color={facts.nameColor(item.messages[0]!.author.id, item.messages[0]!.author.bot ? botName : null)} /> : undefined
               if (item.kind === 'retries') return <Retries key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} head={head} />

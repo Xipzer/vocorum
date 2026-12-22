@@ -8,7 +8,8 @@ import { travellingList } from './scroll-anchor.ts'
 
 // `gap`: held for a page loading into the gap before this message, which can land above or below what is on screen.
 // `ran`: the list has run to its top since (the status bar's tap), away from the rows he saw then.
-type Anchor = { rows: Array<{ node: HTMLElement; y: number }>; scroll?: number; gap?: string; ran?: string; arrived?: true }
+// `above`: held for rows the chat has and draws only now, from when that number was this.
+type Anchor = { rows: Array<{ node: HTMLElement; y: number }>; scroll?: number; gap?: string; ran?: string; arrived?: true; above?: number }
 
 // The first row after a page boundary can gain a date or lose its header.
 // Prefer a whole row beyond it. Keep neighbours at their own content offsets
@@ -45,7 +46,8 @@ const QUIET = 300
 // It alone switches the browser's scroll anchoring off (data-prepending) while a page it asked
 // for is on its way: the list holds the view itself then. `paused`: he is not at his place in the chat
 // yet, so nothing is asked for from where he is. A question, as a move of his ends it with no render between.
-export function useMessageHistory(channel: string, entry: ChannelMessages | undefined, scroller: RefObject<HTMLDivElement | null>, follow: Following, anchored: (el: HTMLDivElement) => void, takeShift: (el: HTMLDivElement) => number, paused: () => boolean = () => false) {
+// `above`: changes as rows the chat has, and did not draw at first, go in above (late-rows.ts).
+export function useMessageHistory(channel: string, entry: ChannelMessages | undefined, scroller: RefObject<HTMLDivElement | null>, follow: Following, anchored: (el: HTMLDivElement) => void, takeShift: (el: HTMLDivElement) => number, paused: () => boolean = () => false, above = 0) {
   const pausing = paused()
   const anchor = useRef<Anchor | null>(null)
   const [state, setState] = useState<'ready' | 'loading' | 'error'>('ready')
@@ -182,6 +184,10 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       if (fillRead.current === mine) { fillRead.current = 0; setFillTurn((n) => n + 1) }
     }
   }
+  // Rows of its own go in above with this render: what is in view stays, as when an older page lands.
+  const drew = useRef(above)
+  if (drew.current !== above && drew.current && !anchor.current && scroller.current) anchor.current = { ...capture(scroller.current), above: drew.current }
+  drew.current = above
   // Read before the commit changes the rows: a native move can be ahead of its scroll event.
   if (anchor.current && scroller.current) {
     anchor.current.scroll = scroller.current.scrollTop
@@ -248,11 +254,16 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       void ready.then(settled)
       return () => { current = false }
     }
-    keepAnchor(a, el, entry.loading, !entry.loading || !follow.holding(el))
-    if (entry.loading) return
+    const own = a.above !== undefined
+    if (own) {
+      follow.above(el)
+      a.scroll = undefined
+    }
+    keepAnchor(a, el, entry.loading, !entry.loading || own || !follow.holding(el))
+    if (own ? a.above === above : entry.loading) return
     anchor.current = null; delete el.dataset.prepending
-    if (!a.gap) setState('ready')
-  }, [entry, state, scroller, follow])
+    if (!a.gap && !own) setState('ready')
+  }, [entry, state, scroller, follow, above])
 
   useLayoutEffect(() => {
     if (wanted.current && entry && !entry.loading) void older()

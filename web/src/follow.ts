@@ -315,6 +315,11 @@ export class Following {
     if (!isEnd(el) && !this.resting(el)) this.release()
   }
 
+  // Rows went in above him. An offset short of the list's own is a move of his whose scroll event is still to come.
+  above(el: HTMLElement) {
+    if (el.scrollTop < this.at - 1 && !this.resting(el)) this.release()
+  }
+
   // A row has updated on its own. ResizeObserver runs after frame callbacks. Close
   // the gap now, unless the reader has already moved up and scroll has yet to fire.
   grew() {

@@ -21,6 +21,13 @@ const navMs = (name = '--nav') => {
 let navRun: { to: number; from: number; anims: Animation[]; /** The page of the second kind it moves; none for a chat. */ page?: Element; /** With a page: where the slide it opened over was going, already said. */ over?: number; end?: () => void; held?: boolean; release?: () => void; then?: () => void } | null = null
 /** Whether a slide is under way. */
 export const navSliding = () => Boolean(navRun)
+/** `run` once no slide is under way and no finger drags a chat or the list. Returns what calls it off. */
+export function whenStill(run: () => void): () => void {
+  const moves = () => navRun || 'stack' in document.documentElement.dataset || document.querySelector('.app > .chat[data-swiping]')
+  const look = () => { if (moves()) frame = requestAnimationFrame(look); else run() }
+  let frame = requestAnimationFrame(look)
+  return () => cancelAnimationFrame(frame)
+}
 // Where a running slide is now; it stops there and hands its place back.
 export function navStop(): number | null {
   const run = navRun

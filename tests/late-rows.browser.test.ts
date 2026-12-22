@@ -1,0 +1,261 @@
+// A tap on a row of the list builds the chat, and only then can it slide in: the longest frame of the most common move
+// on a phone. Half of it was rows above the view, ten screens of them. The chat comes in with the rows round his place
+// now and the rest is drawn once it is in (web/src/late-rows.ts): the first frame looks as it always did, and nothing
+// moves when the rest goes in.
+import type { Page } from 'playwright-core'
+import type { ThreadChannel } from 'discord.js'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold, long: ThreadChannel, short: ThreadChannel, other: ThreadChannel
+const COUNT = 45
+const text = (i: number) => `Message ${i}.\n${'Some words that fill a few lines of a phone. '.repeat(1 + (i % 4))}`
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  const make = async (name: string, words: (i: number) => string, count = COUNT) => {
+    const th = await f.demo.kimaki.threads.create({ name })
+    for (let i = 0; i < count; i++) await th.send(words(i))
+    return th
+  }
+  long = await make('Long messages', text)
+  // One line each and all by the same hand: twelve of them do not fill a phone.
+  short = await make('Short messages', (i) => `Line ${i}`)
+  other = await make('Another one', (i) => `Elsewhere ${i}`, 3)
+}, 120_000)
+afterAll(async () => { await f?.stop() })
+
+const phone = async () => {
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  for (const th of [long, short, other]) {
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator('.chat-history .message').last().waitFor()
+    await p.waitForTimeout(400)
+  }
+  return p
+}
+// Back goes to the chat before, if there is one, and only then to the list.
+const list = async (p: Page) => {
+  for (let i = 0; i < 4 && !(await p.locator('.sidebar.open').count()); i++) {
+    await p.locator('.chat-header .menu').click()
+    await p.waitForTimeout(700)
+  }
+  await p.waitForFunction(() => document.querySelector('.sidebar.open') && !('stack' in document.documentElement.dataset))
+}
+// On the list, with another chat beneath it than the one about to be opened: that one is there already.
+const listOver = async (p: Page, id: string) => {
+  await list(p)
+  await p.locator(`.sidebar.open [data-nav="${id}"]`).evaluate((row) => (row as HTMLElement).click())
+  await p.waitForTimeout(700)
+  await list(p)
+}
+type Frame = { rows: number; above: number; moving: boolean; full: boolean; fromEnd: number; at: Record<string, number> }
+// From the press on, each frame as it is painted: how many messages, whether they fill the view, and where those in view stand.
+const film = (p: Page, id: string, frames = 70) => p.locator(`.sidebar.open [data-nav="${id}"]`).evaluate(async (row, frames) => {
+  const look = (): Frame | null => {
+    const el = document.querySelector<HTMLElement>('.app > .chat .chat-history')
+    if (!el) return null
+    const box = el.getBoundingClientRect(), rows = [...el.querySelectorAll<HTMLElement>('.message')], at: Record<string, number> = {}
+    for (const r of rows) { const b = r.getBoundingClientRect(); if (b.bottom > box.top && b.top < box.bottom) at[r.id] = Math.round(b.top - box.top) }
+    return {
+      rows: rows.length, above: Math.round((el.scrollTop / el.clientHeight) * 10) / 10, moving: 'stack' in document.documentElement.dataset, at,
+      full: Boolean(rows[0] && rows[0].getBoundingClientRect().top <= box.top), fromEnd: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop),
+    }
+  }
+  const seen: Frame[] = []
+  ;(row as HTMLElement).click()
+  // Asked at the end of each frame, when it is as it will be painted.
+  for (let i = 0; i < frames; i++) await new Promise<void>((done) => requestAnimationFrame(() => { const now = look(); if (now) seen.push(now); done() }))
+  return seen
+}, frames)
+const still = (seen: Frame[]) => {
+  const last = seen.at(-1)!
+  expect(seen.filter((s) => JSON.stringify(s.at) !== JSON.stringify(last.at)).map((s) => s.at), 'frames in which a message in view stood elsewhere').toEqual([])
+  expect(seen.filter((s) => !s.full).length, 'frames with nothing at the top of the view').toBe(0)
+}
+
+test.skipIf(!behaviour)('phone: a chat comes in with what he sees of it, and the rest is drawn once it is in', async () => {
+  const p = await phone()
+  try {
+    for (const th of [long, short]) {
+      await listOver(p, other.id)
+      const seen = await film(p, th.id), moving = seen.filter((s) => s.moving)
+      expect(moving.length).toBeGreaterThan(3)
+      // Of short ones as many as fill the view.
+      if (th === long) expect(Math.max(...moving.map((s) => s.rows)), 'rows drawn while it slides').toBeLessThanOrEqual(24)
+      // A flick as it comes in has a screen to go.
+      expect(Math.min(...seen.map((s) => s.above)), 'screens above him').toBeGreaterThanOrEqual(1)
+      expect(seen.at(-1)!.rows, 'rows in the end').toBe(COUNT)
+      expect(seen.at(-1)!.fromEnd).toBe(0)
+      still(seen)
+    }
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('phone: at the place he left a chat it is the same, and he stays there', async () => {
+  const p = await phone()
+  try {
+    await list(p)
+    await film(p, long.id, 60)
+    await p.locator('.app > .chat .chat-history').evaluate((el) => {
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -900, bubbles: true }))
+      el.scrollTop -= 900
+    })
+    await p.waitForTimeout(600)
+    const place = () => p.locator('.app > .chat .chat-history').evaluate((el) => {
+      const top = el.getBoundingClientRect().top, row = [...el.querySelectorAll('.message')].find((r) => r.getBoundingClientRect().top >= top)!
+      return `${row.id} ${Math.round(row.getBoundingClientRect().top - top)}`
+    })
+    const was = await place()
+    await listOver(p, other.id)
+    const seen = await film(p, long.id)
+    expect(Math.min(...seen.filter((s) => s.moving).map((s) => s.rows)), 'rows drawn while it slides').toBeLessThan(COUNT)
+    expect(seen.at(-1)!.rows).toBe(COUNT)
+    still(seen)
+    expect(await place()).toBe(was)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour || engine !== 'chromium')('phone: caught by a finger on its way in, a chat draws the rest only once it is let go', async () => {
+  const p = await phone()
+  try {
+    const cdp = await p.context().newCDPSession(p)
+    const touch = (type: string, x?: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: x === undefined ? [] : [{ x, y: 300 }] })
+    const rows = () => p.locator('.app > .chat .chat-history .message').count()
+    await listOver(p, other.id)
+    // Held at a quarter of its way, however slow the machine draws.
+    await p.locator(`.sidebar.open [data-nav="${long.id}"]`).evaluate(async (row) => {
+      ;(row as HTMLElement).click()
+      await new Promise((r) => requestAnimationFrame(r))
+      for (const a of document.getAnimations()) if ((a.effect as KeyframeEffect).target?.matches('.app > .chat, .sidebar')) { a.pause(); a.currentTime = Number(a.effect!.getComputedTiming().duration) / 4 }
+    })
+    await touch('touchStart', 340)
+    for (let x = 344; x < 370; x += 4) await touch('touchMove', x)
+    await p.waitForTimeout(700)
+    expect(await p.locator('.app > .chat[data-swiping]').count(), 'the finger has it').toBe(1)
+    expect(await rows(), 'under the finger').toBeLessThan(COUNT)
+    // A quick move back: it goes on in.
+    for (const x of [340, 300, 260]) await touch('touchMove', x)
+    await touch('touchEnd')
+    await expect.poll(rows).toBe(COUNT)
+    expect(await p.locator('.app > .chat .chat-history').evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop))).toBe(0)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour || engine !== 'chromium')('phone: read on by a finger before the rest is there, it goes in above and what he reads stays', async () => {
+  const p = await phone()
+  try {
+    const cdp = await p.context().newCDPSession(p)
+    const touch = (type: string, y?: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: y === undefined ? [] : [{ x: 200, y }] })
+    const pane = p.locator('.app > .chat .chat-history'), rows = () => pane.locator('.message').count()
+    const place = () => pane.evaluate((el) => {
+      const top = el.getBoundingClientRect().top, row = [...el.querySelectorAll('.message')].find((r) => r.getBoundingClientRect().top >= top)!
+      return { id: row.id, y: Math.round(row.getBoundingClientRect().top - top) }
+    })
+    await listOver(p, other.id)
+    // The slide is held just before its end, however slow the machine draws, until the finger is on the list.
+    await p.locator(`.sidebar.open [data-nav="${long.id}"]`).evaluate(async (row) => {
+      ;(row as HTMLElement).click()
+      await new Promise((r) => requestAnimationFrame(r))
+      for (const a of document.getAnimations()) if ((a.effect as KeyframeEffect).target?.matches('.app > .chat, .sidebar')) { a.pause(); a.currentTime = Number(a.effect!.getComputedTiming().duration) * 0.99 }
+    })
+    await touch('touchStart', 300)
+    for (let y = 310; y <= 500; y += 10) { await touch('touchMove', y); await p.waitForTimeout(16) }
+    await p.evaluate(() => { for (const a of document.getAnimations()) if (a.playState === 'paused') a.play() })
+    await p.waitForFunction(() => !('stack' in document.documentElement.dataset))
+    await p.waitForTimeout(500)
+    const was = await place()
+    expect(await rows(), 'under the finger').toBeLessThan(COUNT)
+    await touch('touchEnd')
+    await expect.poll(rows).toBe(COUNT)
+    await p.waitForTimeout(300)
+    expect(await place()).toEqual(was)
+    expect(await pane.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop)), 'he is still where he read').toBeGreaterThan(100)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('phone: with something new it opens at the message he read last, and he stays there', async () => {
+  const th = await f.demo.kimaki.threads.create({ name: 'Moved on' })
+  for (let i = 0; i < COUNT; i++) await th.send(text(i))
+  const p = await phone()
+  try {
+    await f.go(p, `#/c/${th.id}`)
+    await p.locator('.chat-history .message', { hasText: `Message ${COUNT - 1}.` }).waitFor()
+    await p.waitForTimeout(1500)
+    await listOver(p, other.id)
+    for (let i = 0; i < 9; i++) await th.send(`New: ${text(i)}`)
+    await p.waitForTimeout(800)
+    const seen = await film(p, th.id)
+    expect(Math.min(...seen.filter((s) => s.moving).map((s) => s.rows)), 'rows drawn while it slides').toBeLessThan(COUNT)
+    expect(seen.at(-1)!.rows).toBeGreaterThanOrEqual(COUNT)
+    expect(seen.at(-1)!.fromEnd, 'not at the newest').toBeGreaterThan(100)
+    expect(await p.locator('.app > .chat .new-divider').count()).toBe(1)
+    still(seen)
+  } finally { await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('phone: left again at once, a chat draws nothing more under the list, and the rest when he is back', async () => {
+  const p = await phone()
+  try {
+    await listOver(p, other.id)
+    const open = (id: string) => p.locator(`.sidebar.open [data-nav="${id}"]`).evaluate((row) => (row as HTMLElement).click())
+    const rows = () => p.locator('.app > .chat .chat-history .message').count()
+    await open(long.id)
+    // Back in the first frame after it is in.
+    await p.evaluate(async () => {
+      const slides = () => 'stack' in document.documentElement.dataset
+      while (!slides()) await new Promise((r) => requestAnimationFrame(r))
+      while (slides()) await new Promise((r) => requestAnimationFrame(r))
+      document.querySelector<HTMLElement>('.app > .chat .chat-header .menu')!.click()
+    })
+    await p.locator('.sidebar.open').waitFor()
+    const left = await rows()
+    expect(left, 'rows as he leaves').toBeLessThan(COUNT)
+    await p.waitForTimeout(1000)
+    expect(await rows(), 'rows under the list').toBe(left)
+    await open(long.id)
+    await expect.poll(rows).toBe(COUNT)
+    expect(await p.locator('.app > .chat .chat-history').evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop))).toBe(0)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('phone: a tap on the status bar as it comes in goes to the top of all it holds', async () => {
+  const p = await phone()
+  try {
+    await listOver(p, other.id)
+    await p.locator(`.sidebar.open [data-nav="${long.id}"]`).evaluate(async (row) => {
+      ;(row as HTMLElement).click()
+      const look = () => new Promise((r) => requestAnimationFrame(r))
+      // The first frame in which its messages lie under the middle of the screen, where the tap looks for them.
+      while (!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.chat-history')) await look()
+      window.dispatchEvent(new Event('vocorum:status-tap'))
+    })
+    const pane = p.locator('.app > .chat .chat-history')
+    await expect.poll(() => pane.locator('.message').count()).toBe(COUNT)
+    await expect.poll(() => pane.evaluate((el) => el.scrollTop), { timeout: 6000 }).toBe(0)
+    await p.waitForTimeout(500)
+    expect(await pane.evaluate((el) => el.scrollTop)).toBe(0)
+    expect(await pane.locator('.message', { hasText: 'Message 0.' }).isVisible()).toBe(true)
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('a computer draws the whole chat at once, as before', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${long.id}`)
+    await expect.poll(() => p.locator('.chat-history .message').count()).toBe(COUNT)
+    await f.go(p, `#/c/${other.id}`)
+    await p.locator('.chat-history .message', { hasText: 'Elsewhere 2' }).waitFor()
+    const rows = await p.evaluate(async (id) => {
+      location.hash = `#/c/${id}`
+      for (let i = 0; i < 60; i++) {
+        await new Promise((r) => requestAnimationFrame(r))
+        const n = document.querySelectorAll('.chat-history .message').length
+        if (n > 5) return n
+      }
+      return 0
+    }, long.id)
+    expect(rows).toBe(COUNT)
+  } finally { await p.context().close() }
+}, 60_000)
