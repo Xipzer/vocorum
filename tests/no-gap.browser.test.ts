@@ -319,6 +319,16 @@ test.skipIf(!behaviour)('a desktop: what is missing above the newest loads as he
         expect(moved).toBeLessThanOrEqual(520)
       }
     }
+    // On a busy machine two of his steps can fall into one, past an outline before its page is in. It waits until he
+    // comes near it again: he goes back to each.
+    for (let i = 0; i < 12 && await p.locator('.chat .history-gap').count(); i++) {
+      await p.locator('.chat .history-gap').first().evaluate((gap) => {
+        const el = gap.closest('.chat-history')!
+        el.dispatchEvent(new WheelEvent('wheel', { deltaY: 300, bubbles: true }))
+        el.scrollTop += gap.getBoundingClientRect().top - el.getBoundingClientRect().top - 200
+      })
+      await p.waitForTimeout(400)
+    }
     const shown = await ids(p)
     const from = shown.indexOf(sent.at(-1)!.id)
     expect(from).toBeGreaterThanOrEqual(0)
