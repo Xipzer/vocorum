@@ -5,8 +5,8 @@ import type { MachineSummary, SessionSummary } from './api.ts'
 import { lastRead } from './last-read.ts'
 import { store, useStore } from './store.ts'
 
-const machinesRead = lastRead<MachineSummary[]>('machines', () => (store.data.sessionsRead ? store.data.machines : undefined))
-const sessionsRead = lastRead<Record<string, SessionSummary>>('sessions', () => (store.data.sessionsRead ? Object.fromEntries(Object.entries(store.data.sessions).filter(([, s]) => s.state !== 'idle')) : undefined))
+const machinesRead = lastRead<MachineSummary[]>('machines', () => (store.data.sessionsRead ? store.data.machines : undefined), true)
+const sessionsRead = lastRead<Record<string, SessionSummary>>('sessions', () => (store.data.sessionsRead ? Object.fromEntries(Object.entries(store.data.sessions).filter(([, s]) => s.state !== 'idle')) : undefined), true)
 
 const NONE: Record<string, SessionSummary> = {}
 type Read = 'now' | 'earlier' | 'not yet'

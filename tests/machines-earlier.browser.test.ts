@@ -145,3 +145,24 @@ test.skipIf(!ready)('a device the hub signed out keeps none of it', async () => 
     await expect.poll(kept).toBe(0)
   } finally { it.release(); await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('the services and numbers go from the device of a person who no longer owns the hub', async () => {
+  const it = await app('desktop')
+  const { p } = it
+  const kept = () => p.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('lastRead:')).map((key) => key.slice(9)).sort())
+  try {
+    await it.start()
+    await it.show('Stats')
+    await panel(p).getByRole('meter', { name: 'CPU' }).first().waitFor()
+    await p.reload()
+    expect(await kept()).toEqual(expect.arrayContaining(['machines-live', 'services']))
+    await p.route('**/client/state*', async (r) => {
+      // A reload may take the page away from under an answer.
+      try { const answer = await r.fetch(); await r.fulfill({ response: answer, json: { ...await answer.json(), hub_owner: false } }) } catch { await r.abort().catch(() => {}) }
+    })
+    await p.reload()
+    await p.locator('.chat-header').waitFor()
+    await p.reload()
+    expect((await kept()).filter((name) => name !== 'machines' && name !== 'sessions')).toEqual([])
+  } finally { it.release(); await p.context().close() }
+}, 60_000)

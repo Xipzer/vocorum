@@ -27,7 +27,8 @@ const programsRead = lastRead<StartedProgram[]>('programs')
 export function useStartedPrograms(): { rows: Started[] | null; told: (programs: StartedProgram[]) => void } {
   const known = useStore((d) => d.state?.hub_owner !== false && d.state?.features?.includes('started-programs') === true)
   const threads = useStore((d) => d.state?.threads)
-  const [programs, setPrograms] = useState<StartedProgram[] | null>(() => programsRead.get()?.value ?? null)
+  // From earlier they are to be read only: Stop is for what runs now.
+  const [programs, setPrograms] = useState<StartedProgram[] | null>(() => programsRead.get()?.value.map((p) => ({ ...p, stops: false })) ?? null)
   useEffect(() => {
     if (!known) return setPrograms(null)
     const viewer = store.viewerGuard()

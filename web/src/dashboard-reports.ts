@@ -97,7 +97,7 @@ function ownerReport<Reply, Value>(name: string, feature: string, path: string, 
       // previous grant must not supply the choices for a new one.
       if (grant !== previous) actionable = false
       const before = removed.size ? kept.get() : undefined
-      if (before) kept.set(without(before.value, removed))
+      if (before) kept.set(without(before.value, removed), before.at)
       if ((value === empty && !request) || (allowed && !removed.size && grant === previous)) return
       // A bulk reply can contain the previous registration. Retire the read
       // now and keep the other machines' samples until the next report.

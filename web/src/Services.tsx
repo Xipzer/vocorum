@@ -261,9 +261,10 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const [tab, setTab] = useState(servicesTab)
   const pick = (next: ServicesTab) => { chooseServicesTab(next); setTab(next) }
   const now = useStore((d) => d.services)
+  const owns = useStore((d) => d.state?.hub_owner !== false)
   const hostNow = useStore((d) => d.servicesHost)
   // Until the hub says them, those this device read last: to be read only, for what is done here is done to what runs now.
-  const before = now ? undefined : servicesRead.get()?.value
+  const before = now || !owns ? undefined : servicesRead.get()?.value
   const all = now ?? before?.services ?? null, host = now ? hostNow : before?.host
   const threadNames = useStore((d) => d.state?.threads)
   const machineName = useMachineName()

@@ -10,6 +10,7 @@ type Entry = { at: number; value: unknown }
 const held = new Map<string, Entry | null>()
 const fresh = new Set<string>()
 const sources = new Map<string, () => unknown>()
+const ownersOnly = new Set<string>()
 let owner: string | undefined
 
 function whose() {
@@ -18,8 +19,10 @@ function whose() {
   return now
 }
 
-/** `source`: what the store has of it now, taken as the app is put away; without it `set` says each answer. */
-export function lastRead<T>(name: string, source?: () => T | null | undefined) {
+/** `source`: what the store has of it now, taken as the app is put away; without it `set` says each answer.
+ *  `everyone`: not the hub owner's alone; the rest goes from the device of a person who no longer is that. */
+export function lastRead<T>(name: string, source?: () => T | null | undefined, everyone = false) {
+  if (!everyone) ownersOnly.add(name)
   if (source) sources.set(name, source)
   return {
     get(): { value: T; at: number } | undefined {
@@ -35,17 +38,20 @@ export function lastRead<T>(name: string, source?: () => T | null | undefined) {
       }
       return (entry ?? undefined) as { value: T; at: number } | undefined
     },
-    set(value: T) {
+    /** `at`: when it was said, where that was not now. */
+    set(value: T, at = Date.now()) {
       if (!whose()) return
-      held.set(name, { at: Date.now(), value })
+      held.set(name, { at, value })
       fresh.add(name)
     },
-    drop() {
-      held.set(name, null)
-      fresh.delete(name)
-      try { localStorage.removeItem(PREFIX + name) } catch { /* nothing is kept there */ }
-    },
+    drop() { drop(name) },
   }
+}
+
+function drop(name: string) {
+  held.set(name, null)
+  fresh.delete(name)
+  try { localStorage.removeItem(PREFIX + name) } catch { /* nothing is kept there */ }
 }
 
 /** Written as the app is put away, not at each answer. */
@@ -56,6 +62,7 @@ function write() {
     const value = source()
     if (value !== null && value !== undefined) { held.set(name, { at: Date.now(), value }); fresh.add(name) }
   }
+  if (store.data.state?.hub_owner === false) for (const name of ownersOnly) drop(name)
   for (const name of fresh) {
     const entry = held.get(name)
     if (entry) try { localStorage.setItem(PREFIX + name, JSON.stringify({ owner, ...entry })) } catch { /* the device is full: it then begins empty */ }
