@@ -97,15 +97,18 @@ export function useConnectComputer(): Connecting | null {
   }
 }
 
-/** Under a first message on a hub with no agent: why nothing answers, and the way on. */
-export function NobodyAnswers() {
+// What the first agent is given of what was asked before it (the hub's askedSince): the last hour.
+const JUST_ASKED_MS = 3_600_000
+
+/** Under a first message on a hub with no agent: why nothing answers, and the way on. `sent`: when that message was. */
+export function NobodyAnswers({ sent }: { sent: string }) {
   const connect = useConnectComputer()
   const told = useStore((d) => d.state?.hub_owner !== true)
   if (told) return <div className="nobody-answers" role="status">No agent is connected yet. The owner can connect one.</div>
   if (!connect) return null
   return (
     <div className="nobody-answers" role="status">
-      <span>{connect.under}</span>
+      <span>{Date.now() - Date.parse(sent) < JUST_ASKED_MS ? connect.under : connect.line}</span>
       {connect.button}
       {connect.bar}
       {connect.question}

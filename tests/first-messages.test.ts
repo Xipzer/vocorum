@@ -25,9 +25,12 @@ test('the first agent of Home #general gets what nobody answered, in order, once
     await say('Answered')
     await expect.poll(() => heard.length).toBe(1)
     await heard[0]!.reply('An answer from before')
+    // From before this was set up, on a hub that has been in use: not asked now.
+    const old = await say('Delete the old photos folder') as { id: string }
+    await t.hub.twin.prisma.message.update({ where: { id: old.id }, data: { timestamp: new Date(Date.now() - 2 * 3_600_000) } })
     await say('Help me with my project')
     await say('Are you there?')
-    await expect.poll(() => heard.filter((m) => !m.author.bot).length).toBe(3)
+    await expect.poll(() => heard.filter((m) => !m.author.bot).length).toBe(4)
     heard.length = 0
     const bind = async (machine: string) => {
       initHub(t.paths, { generalAgent: { machine, channelId: general } })

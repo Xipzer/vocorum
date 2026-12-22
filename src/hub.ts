@@ -23,6 +23,7 @@ import { ThreadCounts } from './thread-counts.ts'
 import { ClientEvents, type Audience } from './events.ts'
 import { RESUME, Sessions } from './sessions.ts'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
+import { askedSince } from './connect-machine.ts'
 import { machineGuilds, machineTrust } from './machine-trust.ts'
 import { handleShared } from './shared-services.ts'
 import { holdFolder, releaseFolder } from './folder-owner.ts'
@@ -660,10 +661,11 @@ export class Hub {
 
   // Home #general got its first agent: what people asked there before is given to it as if it had
   // been there, so nobody types it again. Only what nothing answered (no bot since, no thread on
-  // it), the last few, oldest first.
+  // it), the last few, oldest first, and nothing from before he set it up: on a hub that has been in
+  // use, words of months ago would be done as if he asked them now.
   private async giveUnanswered({ channelId, machine }: { channelId: string; machine: string }) {
     const db = this.twin.prisma
-    const last = await db.message.findMany({ where: { channelId }, orderBy: { timestamp: 'desc' }, take: 5 })
+    const last = await db.message.findMany({ where: { channelId, timestamp: { gte: askedSince(this.options.paths) } }, orderBy: { timestamp: 'desc' }, take: 5 })
     const bots = new Set((await db.user.findMany({ where: { id: { in: last.map((m) => m.authorId) }, bot: true }, select: { id: true } })).map((u) => u.id))
     const answered = last.findIndex((m) => bots.has(m.authorId))
     const asked = (answered < 0 ? last : last.slice(0, answered)).filter((m) => m.type === 0 || m.type === 19)

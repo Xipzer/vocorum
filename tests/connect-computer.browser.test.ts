@@ -110,6 +110,10 @@ test.skipIf(!behaviour)('away from that computer it says where to go; a first me
     await p.locator('.composer textarea').press('Enter')
     if (!await p.locator('.message', { hasText: 'Hello, can you help me?' }).count()) await p.getByRole('button', { name: 'Send' }).tap()
     await expect.poll(() => p.locator('.nobody-answers').innerText()).toBe('Your message is answered once an agent is connected. Open Vocorum on studio-pc to connect it.')
+    // Nor is an answer promised to words of long ago.
+    await f.hub.twin.prisma.message.updateMany({ where: { channelId: home }, data: { timestamp: new Date(Date.now() - 2 * 3_600_000) } })
+    await p.reload()
+    await expect.poll(() => p.locator('.nobody-answers').innerText()).toBe('No agent is connected yet. Open Vocorum on studio-pc to connect it.')
     // All of it stands above the message box.
     await expect.poll(async () => (await p.locator('.nobody-answers').boundingBox())!.y + (await p.locator('.nobody-answers').boundingBox())!.height).toBeLessThanOrEqual((await p.locator('.composer').boundingBox())!.y)
     s.local = { ...s.local, stage: 'failed', failed: 'install' }

@@ -20,7 +20,7 @@ const WORKED: NodeJS.Platform[] = ['linux']
 export const setsUpHere = (platform = process.platform) => WORKED.includes(platform)
 export type ConnectStage = 'install' | 'setup' | 'start' | 'ready' | 'failed'
 /** `pid`: who is doing it; none yet while the hub starts its job. */
-type Progress = { machine: string; stage: ConnectStage; gotMb?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; at: string; pid?: number }
+type Progress = { machine: string; stage: ConnectStage; gotMb?: number; failed?: Exclude<ConnectStage, 'ready' | 'failed'>; at: string; /** When this try was started. */ began?: string; pid?: number }
 /** What the owner's page shows. `needs`: what is downloaded first, null when it is all there. `here`: he is at that computer. */
 export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; /** What it downloads in all. */ ofMb: number; here: boolean; machine: string | null; /** Of this computer (computers.ts). */ state: AgentState; /** Its Kimaki was set up by hand: the hub cannot start it. */ byHand: boolean; stage: ConnectStage | null; failed: Progress['failed'] | null }
 
@@ -52,6 +52,16 @@ const readProgress = (paths: HubPaths): Progress | null => {
 export function unfinished(paths: HubPaths, general: { machine: string } | null | undefined): string | null {
   const progress = readProgress(paths)
   return progress && progress.stage !== 'ready' && progress.machine !== general?.machine ? progress.machine : null
+}
+
+// Before this try was started, or before now where the hub has none (`vocorum kimaki general`): what
+// he had just asked when he saw that nobody answers. The app promises an answer to no older message
+// (ConnectComputer.tsx), and what was said on a hub that has been in use is not a question any more.
+const JUST_ASKED_MS = 3_600_000
+/** From when on what nobody answered in #general is given to its first agent. */
+export function askedSince(paths: HubPaths): Date {
+  const progress = readProgress(paths)
+  return new Date((going(progress) && progress?.began ? Date.parse(progress.began) : Date.now()) - JUST_ASKED_MS)
 }
 
 /** A machine name from the computer's: lower case letters, digits and dashes. */
@@ -98,9 +108,10 @@ export async function connectMachine(config: HubConfig, paths: HubPaths, options
   const machine = before.here ?? options.machine ?? machineName()
   let stage: Exclude<ConnectStage, 'ready' | 'failed'> = 'install'
   const say = (next: Partial<Progress> & { stage: ConnectStage }) => {
-    writeJson(progressFile(paths), { machine, at: new Date().toISOString(), pid: process.pid, ...next } satisfies Progress)
+    writeJson(progressFile(paths), { machine, at: new Date().toISOString(), began, pid: process.pid, ...next } satisfies Progress)
   }
   const other = readJson<Progress | null>(progressFile(paths), null)
+  const began = (going(other) && other?.began) || new Date().toISOString()
   if (other?.pid && other.pid !== process.pid && going(other)) throw new Error('This computer is being connected already.')
   // One from an earlier try; the hub's own job may have been cancelled before it got here.
   if (!going(other)) fs.rmSync(cancelFile(paths), { force: true })
@@ -185,7 +196,7 @@ export async function startConnect(paths: HubPaths, repo: string): Promise<void>
   // Looked at and taken in one step, so two presses at once start one job; the page shows it at once.
   if (going(readJson<Progress | null>(progressFile(paths), null))) return
   fs.rmSync(cancelFile(paths), { force: true })
-  writeJson(progressFile(paths), { machine, stage: 'install', at: new Date().toISOString() } satisfies Progress)
+  writeJson(progressFile(paths), { machine, stage: 'install', at: new Date().toISOString(), began: new Date().toISOString() } satisfies Progress)
   // Without a service manager the job starts Kimaki itself, so it must not be a unit that ends with it.
   const { serviceManager } = await import('./platform.ts')
   await detach(paths, JOB, ['kimaki', JOB], { cli: path.join(repo, 'bin', 'vocorum.js'), unit: (await serviceManager()) !== null })
