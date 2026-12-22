@@ -15,10 +15,11 @@ afterAll(async () => { await f?.stop() })
 
 // The app for Windows: its own bar, 32 high, over the page.
 const titled = (p: Page) => p.evaluate(() => { document.documentElement.dataset['chrome'] = 'windows' })
-const placed = (p: Page) => p.locator('.sheet[role=menu]').first().evaluate(async (el) => {
+const placed = (p: Page) => p.locator('.sheet[role=menu], .wsl-sheet').first().evaluate(async (el) => {
   await Promise.allSettled(document.getAnimations().map((a) => a.finished))
+  const list = el.querySelector('.wsl-scroll') ?? el
   const r = el.getBoundingClientRect(), row = el.querySelector('.sheet-item')!.getBoundingClientRect()
-  return { top: r.top, bottom: r.bottom, first: row.top >= r.top && row.bottom <= r.bottom, scrolled: el.scrollTop, more: el.scrollHeight > el.clientHeight }
+  return { top: r.top, bottom: r.bottom, first: row.top >= r.top && row.bottom <= r.bottom, scrolled: list.scrollTop, more: list.scrollHeight > list.clientHeight }
 })
 
 for (const height of [1028, 720]) test(`the Workspace's list, ${height} high: under its title, its first row whole, clear of the message box`, async () => {

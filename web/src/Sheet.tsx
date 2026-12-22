@@ -34,7 +34,7 @@ export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start
   /** Where the anchor is now, or null once it is gone: a window resized under an open sheet moves what it opened from. */
   measure?: () => DOMRect | null
 }
-export type SheetSpec = { messageActions?: boolean; /** What it shows once the rest has loaded: it opens at once on what is known and fills in place (a thread's Model, while its bot answers). Never rejects. */ later?: Promise<SheetSpec>; /** What the sheet is, the same each time it is drawn: one that goes for a rotation comes back in its place on the stack and in history (layers.ts). */ place?: string; /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; /** An iPad shows it as a form sheet: a card in the middle of the dimmed app, Discord iPad's 936pt wide and 32pt from the top and the foot (his own profile, from the user bar: its stills of 12 Dec). */ form?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; /** A bar that stands at a card's foot, which what it holds scrolls under. */ foot?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
+export type SheetSpec = { messageActions?: boolean; /** What it shows once the rest has loaded: it opens at once on what is known and fills in place (a thread's Model, while its bot answers). Never rejects. */ later?: Promise<SheetSpec>; /** What the sheet is, the same each time it is drawn: one that goes for a rotation comes back in its place on the stack and in history (layers.ts). */ place?: string; /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; /** An iPad shows it as a form sheet: a card in the middle of the dimmed app, Discord iPad's 936pt wide and 32pt from the top and the foot (his own profile, from the user bar: its stills of 12 Dec). */ form?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; /** A bar that stands at a card's foot, which what it holds scrolls under. */ foot?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** The rows a card draws, when it is a list: a touch that began before they changed presses none of them. */ rows?: unknown; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
 
 /** A menu that drops from the clicked control. */
 /** An anchor's live box, or null while it is gone or not laid out (an element hidden by a layout change). */
@@ -89,6 +89,9 @@ export function DrawerClose({ onClick }: { onClick: () => void }) {
 /** How long a sheet's way out takes from where it stands, and on what curve. */
 const wayOut = (el: Element) => motionAt(el, el.matches('.whole') ? '--popsheet-out-whole' : '--popsheet-out', '--popsheet-out-ease')
 
+// A list card is no taller than this, however many rows it has (40-workspace.css .wsl-sheet).
+const LIST = 680
+
 /** One sheet at a time, but one opened while the last still slides away (a quick second tap)
  *  is a new sheet over it: the leaving one ends only itself, and the new one stays open. */
 export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
@@ -134,7 +137,7 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
 function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeaving: () => void }) {
   const panel = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
-  const press = useLayerPress(spec.signal ?? (spec.card ? spec.title : spec))
+  const press = useLayerPress(spec.signal ?? (spec.card ? spec.rows ?? spec.title : spec))
   const closing = useRef(false)
   const ended = useRef(false)
   // A finger come down on the dim, until it lifts.
@@ -432,8 +435,10 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     const place = () => {
       const { offsetWidth: width, offsetHeight } = el
       // A menu scrolls: its whole height, not the one a place before gave it.
-      const scrolls = el.getAttribute('role') === 'menu'
-      const height = scrolls ? el.scrollHeight + offsetHeight - el.clientHeight : offsetHeight
+      // So does a card that is a list, inside itself.
+      const inner = spec.rows ? el.querySelector('[data-rows]') : null
+      const scrolls = el.getAttribute('role') === 'menu' || inner !== null
+      const height = inner ? Math.min(LIST, offsetHeight + inner.scrollHeight - inner.clientHeight) : scrolls ? el.scrollHeight + offsetHeight - el.clientHeight : offsetHeight
       const opened = spec.at ?? { x: window.innerWidth / 2 - width / 2, y: window.innerHeight / 3 }
       const at = 'rect' in opened ? { ...opened, rect: opened.measure?.() ?? opened.rect } : opened
       if ('above' in at) setPos({ left: fitX(at.above === 'end' ? at.rect.right - width : at.rect.left, width), bottom: window.innerHeight - at.rect.top + 8 })

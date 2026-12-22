@@ -19,7 +19,8 @@ import { SheetDismiss } from './SheetDismiss.tsx'
 import { focusBack, focusNow, openerNow, useLayer } from './layers.ts'
 import { parkOnList } from './live-rows.ts'
 import type { MarkdownContext } from './markdown.tsx'
-import { bytes, SpoilerCover } from './Media.tsx'
+import { bytes, previewUrl, SpoilerCover } from './Media.tsx'
+import { appCan, native } from './native.ts'
 import { can, P } from './perms.ts'
 import { isSpoiler } from './spoiler-file.ts'
 import { drawn, listen } from './perf.ts'
@@ -31,9 +32,10 @@ import { byId, machineOf, store, useStore } from './store.ts'
 import { displayName } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { agoAt, forgetScrolls, kindOf, stem, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
-import { usePage } from './WorkspacePage.tsx'
+import { WorkspaceList, type ListForm, type ListKind, type ListRow } from './WorkspaceList.tsx'
+import { pickedHere, usePage } from './WorkspacePage.tsx'
 import { siteState, useSite } from './WorkspaceSite.tsx'
-import { seen, setShowing, unseen, useWorkspaceItems, type WorkspaceItem } from './workspace-items.ts'
+import { dismissForm, pageSrc, seen, setShowing, unseen, useWorkspaceItems, type WorkspaceItem } from './workspace-items.ts'
 
 type Mode = 'panel' | 'cover' | 'full'
 // A file from the thread has its `output`; an agent's document too, read from the hub (`hub`);
@@ -46,6 +48,44 @@ const MIN = 420
 // Under this width a Panel's header has no room for the size and age beside the tools.
 const NARROW = 640
 const ICONS: Record<Shown, IconName> = { image: 'image', video: 'play', audio: 'speaker', markdown: 'file', table: 'menu', code: 'code', pdf: 'file', file: 'file', page: 'bolt', site: 'link' }
+
+const LISTED: Record<Shown, ListKind> = { image: 'picture', video: 'video', audio: 'sound', markdown: 'document', table: 'table', code: 'code', pdf: 'document', file: 'document', page: 'page', site: 'site' }
+// What he never opened is not new for ever: after a week it stands under its day.
+const NEW_FOR = 7 * 86_400_000
+// A larger text or PDF is not read for the sake of its small copy.
+const LOOK_TEXT = 256 * 1024, LOOK_PDF = 24 * 1024 * 1024
+
+// How a form stands for him. One that owes nothing asks only what an earlier send of it answered.
+function formOf(thread: string, item: WorkspaceItem): ListForm | undefined {
+  const f = item.form
+  if (!f) return
+  const sent = item.answers?.filter((a) => a.briefing === f.briefing).at(-1)
+  const count = (state: string) => sent?.answers.filter((a) => a.state === state).length || undefined
+  const last = { asks: f.asks, owed: f.owed, picked: 0, at: sent?.at, skipped: count('skipped'), left: count('open') }
+  if (f.state === 'sent' || !f.owed) return { ...last, state: 'sent' }
+  if (f.state === 'closed') return { ...last, state: 'closed', why: f.why }
+  const act = (dismissed: boolean) => () => void dismissForm(thread, { id: item.id, v: f.v }, dismissed).catch(() => {})
+  const open = { asks: f.asks, owed: f.owed, picked: pickedHere(thread, item, f.briefing) }
+  if (f.dismissed) return { ...open, state: 'dismissed', onRestore: act(false) }
+  return f.state === 'open' ? { ...open, state: 'waiting', onDismiss: act(true) } : { ...open, state: 'quiet' }
+}
+
+// What the small copy of an item is made of: its newest version, never a covered one.
+function lookOf(i: Item, covered: (a: Attachment) => boolean): ListRow['look'] {
+  if (i.hub?.site) return
+  if (!i.output) {
+    const src = !native || appCan('workspace') ? pageSrc(i.hub!.versions.at(-1)!) : null
+    return src ? { kind: 'page', url: src } : undefined
+  }
+  const a = i.output.versions.at(-1)!.attachment
+  if (covered(a)) return
+  switch (i.output.kind) {
+    case 'image': return { kind: 'picture', url: previewUrl(a.url, a.width, 80) }
+    case 'video': return { kind: 'picture', url: `${a.url}${a.url.includes('?') ? '&' : '?'}poster=1` }
+    case 'pdf': return a.size <= LOOK_PDF ? { kind: 'pdf', url: a.url } : undefined
+    case 'markdown': case 'table': case 'code': return a.size <= LOOK_TEXT ? { kind: 'words', url: a.url } : undefined
+  }
+}
 
 const ext = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
 const slug = (s: string) => s.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'file'
@@ -337,35 +377,32 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
         run()
       } }
     }
-    const meta = (i: Item) => {
-      const n = newest(i)
-      const last = i.output?.versions.at(-1)
-      const m = last?.message
-      const who = i.hub ? (bots?.[i.hub.machine]?.name ?? i.hub.machine) : m && (m.author.bot && machine ? (bots?.[machine]?.name ?? machine) : displayName(m.author))
-      if (i.hub?.site) return `${who} · ${siteState(i.hub.site)}`
-      return `${who} · ${agoAt(i.hub ? Date.parse(i.hub.updated_at) : last!.at)}${n > 1 ? ` · v${n}` : ''}${i.hub && unseen(i.hub) ? ' · new' : ''}`
+    const who = (i: Item) => {
+      const m = i.output?.versions.at(-1)?.message
+      return (i.hub ? (bots?.[i.hub.machine]?.name ?? i.hub.machine) : m && (m.author.bot && machine ? (bots?.[machine]?.name ?? machine) : displayName(m.author))) ?? ''
     }
-    const row = (i: Item) => ({ label: called(i, i.id === item?.id ? v : undefined), sub: meta(i), icon: ICONS[kindOfItem(i)], radio: true, checked: i.id === item?.id, ...choice(choiceKey(i), () => show(i)) })
-    const mine = items.filter((i) => i.hub)
-    const files = items.filter((i) => !i.hub)
+    const row = (i: Item): ListRow => {
+      const hub = i.hub, at = hub ? Date.parse(hub.updated_at) : i.output!.versions.at(-1)!.at
+      const form = hub && formOf(channelId, hub)
+      return {
+        ...choice(choiceKey(i), () => show(i)), title: called(i, i.id === item?.id ? v : undefined), kind: form ? 'form' : LISTED[kindOfItem(i)], icon: form ? 'poll' : ICONS[kindOfItem(i)],
+        who: who(i), at, age: agoAt(at), v: hub?.site ? 1 : newest(i), fresh: Boolean(hub && unseen(hub) && (!form || form.state === 'quiet') && Date.now() - at < NEW_FOR), checked: i.id === item?.id,
+        ...(hub?.site && { live: siteState(hub.site) }), look: lookOf(i, covered), ...(form && { form }),
+      }
+    }
     // One of his files goes by its attachment; what an agent published by its name and version.
     const place = item && (item.hub ? addressOf(item, v) : `a:${item.output!.versions[v]!.attachment.id}`)
-    const spec: SheetSpec = {
-      title: 'Workspace',
-      at,
-      groups: [
-        ...(depth > 0 ? [[{ label: 'Back', icon: 'back' as const, ...choice(`back:${depth}`, () => history.back()) }]] : []),
-        ...(mine.length ? [mine.map(row)] : []),
-        ...(files.length ? [files.map(row)] : []),
-        place ? elsewhereRow(`#/c/${channelId}?w=${place}`, setOther, at).map((row) => ({ ...row, ...choice('elsewhere', row.run) })) : [],
-        ...(more ? [[{ label: loading ? 'Reading older messages…' : 'Find earlier files', icon: 'search' as const, ...choice('earlier', loadEarlier) }]] : []),
-      ],
-    }
-    return { spec, ids }
+    const rows = items.map(row)
+    const before = depth > 0 ? [{ label: 'Back', icon: 'back' as const, ...choice(`back:${depth}`, () => history.back()) }] : []
+    const after = [
+      ...(place ? elsewhereRow(`#/c/${channelId}?w=${place}`, setOther, at).map((row) => ({ ...row, ...choice('elsewhere', row.run) })) : []),
+      ...(more ? [{ label: loading ? 'Reading older messages…' : 'Find earlier files', icon: 'search' as const, ...choice('earlier', loadEarlier) }] : []),
+    ]
+    return { at, rows, before, after, ids }
   }
   const drawnMenu = menuAt && fileMenu(menuAt)
   // A redraw of the same choices must not cancel a finger still down.
-  const signature = drawnMenu && JSON.stringify(drawnMenu.spec.groups)
+  const signature = drawnMenu && JSON.stringify([drawnMenu.rows, drawnMenu.before, drawnMenu.after])
   const menu = useMemo(() => drawnMenu, [menuAt, signature]) // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (menu) choices.current = menu.ids
@@ -376,7 +413,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     setOther(null)
     return () => choices.current.clear()
   }, [access, channelId])
-  if (menuAt && !menu?.spec.groups.length) setMenuAt(null)
+  if (menuAt && !menu?.rows.length && !menu?.before.length && !menu?.after.length) setMenuAt(null)
 
   const room = useRoom(!phone && mode !== 'full')
   const kind: Shown = item ? kindOfItem(item) : 'markdown'
@@ -529,7 +566,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     <div className="wsp-grab-area">
       {phone && <div className="wsp-grab" aria-hidden="true" />}
       <header className="panel-head wsp-head" onDoubleClick={(e) => { if (phone || (e.target as Element).closest('button, a')) return; grow(mode === 'panel' ? 'cover' : 'panel') }}>
-        <button className="wsp-title" onClick={(e) => openMenu(e.currentTarget)} aria-haspopup="menu" aria-label={`${item ? called(item, v) : 'Workspace'}: the thread's files`} disabled={!items.length && !more}>
+        <button className="wsp-title" onClick={(e) => openMenu(e.currentTarget)} aria-haspopup="dialog" aria-label={`${item ? called(item, v) : 'Workspace'}: the thread's files`} disabled={!items.length && !more}>
           <span className="look-name">{item ? called(item, v) : 'Workspace'}</span>
           <Icon name="down" size={16} />
           {item && !item.hub?.site && <span className="ws-meta num wsp-meta">{bytes(item.output ? item.output.versions[v]!.attachment.size : item.hub!.versions[v]!.size)} · {agoAt(item.output ? item.output.versions[v]!.at : Date.parse(item.hub!.versions[v]!.at))}</span>}
@@ -579,7 +616,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
           </div>
         </>
       )}
-      {menu && menuAt && <Sheet opening={menuAt} spec={menu.spec} onClose={() => setMenuAt(null)} />}
+      {menu && menuAt && <Sheet opening={menuAt} onClose={() => setMenuAt(null)} spec={{ title: 'Workspace', at: menuAt, tablet: false, groups: [], cardClass: 'wsl-sheet', rows: menu, card: (finish) => <WorkspaceList rows={menu.rows} before={menu.before} after={menu.after} finish={finish} /> }} />}
       {other && <Sheet spec={other} onClose={() => setOther(null)} />}
     </aside>
   )

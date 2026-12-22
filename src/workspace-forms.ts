@@ -7,6 +7,7 @@ import path from 'node:path'
 import { P } from './access.ts'
 import { HttpError } from './auth.ts'
 import { askItems, carryPicks, checkBriefing, type Briefing } from './briefing.ts'
+import type { FormWhy, ItemForm, OpenForm } from './form-types.ts'
 import type { Hub } from './hub.ts'
 
 export const FORMS_FEATURE = 'workspace-forms'
@@ -16,10 +17,7 @@ const TAG = /^<script\b[^>]*\sdata-vk-briefing(?=[\s=/>])[^>]*>/i
 // A page is read whole for its form up to this; the hub takes no larger Briefing.
 const LIMIT = 64 * 1024 * 1024
 
-export type FormWhy = 'replaced' | 'not needed'
-/** `asks`: its questions; `owed`: those no earlier send of it answered or skipped. `quiet`: from before forms waited. */
-export type ItemForm = { v: number; briefing: string; asks: number; owed: number; state: 'open' | 'quiet' | 'sent' | 'closed'; why?: FormWhy; dismissed?: true }
-export type OpenForm = { thread_id: string; id: string; title: string; machine: string; v: number; asks: number; owed: number; at: string }
+export type { FormWhy, ItemForm, OpenForm } from './form-types.ts'
 
 const COLUMNS = `f.thread, f.id, f.v, f.briefing, f.asks, f.owed, f.state, f.why, f.at, i.title, i.machine,
   EXISTS(SELECT 1 FROM workspace_briefing_answers a WHERE a.thread=f.thread AND a.id=f.id AND a.v=f.v AND a.briefing=f.briefing) AS sent,

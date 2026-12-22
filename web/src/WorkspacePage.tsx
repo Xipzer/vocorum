@@ -112,6 +112,12 @@ function readDraft(viewer: string, thread: string, item: WorkspaceItem, id: stri
   }
   return null
 }
+/** How many of a form's questions he has picked on this device and not sent. */
+export function pickedHere(thread: string, item: WorkspaceItem, form: string): number {
+  const viewer = reader(thread)
+  if (!viewer || !item.versions.some((x) => x.v === 1 && fileId(x))) return 0
+  return Object.keys(readDraft(viewer, thread, item, form, lastSent(item, form, item.v, store.data.state?.me.id ?? '')) ?? {}).length
+}
 // What was last sent from this Briefing, from this version or an earlier one.
 function lastSent(item: WorkspaceItem, id: string, upTo: number, viewer: string): Sent | null {
   const sent = (item.answers ?? []).filter((a) => a.user_id === viewer && a.briefing === id && a.v <= upTo).at(-1)

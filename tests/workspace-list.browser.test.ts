@@ -1,0 +1,96 @@
+// The Workspace's list (web/src/WorkspaceList.tsx): the forms that wait for him on top with how many questions, then
+// what is new, then the rest by day, each with a small copy of what it opens. He missed two forms in the menu it was (22 Dec).
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { AttachmentBuilder, type ThreadChannel } from 'discord.js'
+import type { Page } from 'playwright-core'
+import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { waitFor } from './helpers.ts'
+
+let f: Fold, work: ThreadChannel
+const put = async (id: string, kind: string, type: string, body: string, title = '') => {
+  const r = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/${id}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': type, 'x-ws-kind': kind, 'x-ws-title': encodeURIComponent(title), ...(kind === 'doc' && { 'x-ws-filename': `${id}.md` }) }, body })
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
+}
+const form = (title: string, ...ids: string[]) => JSON.stringify({ title, sections: [{ title: 'Needs you', items: ids.map((id) => ({ id, title: `Question ${id}`, choices: [{ label: 'Yes' }, { label: 'No' }] })) }] })
+
+beforeAll(async () => {
+  if (!ready || !behaviour) return
+  f = await startFold()
+  work = await f.demo.kimaki.threads.create({ name: 'Fence and gate' })
+  const { default: sharp } = await import('sharp')
+  const png = await sharp({ create: { width: 640, height: 400, channels: 3, background: '#38761d' } }).png().toBuffer()
+  await work.send({ content: 'The plan as a picture.', files: [new AttachmentBuilder(png, { name: 'garden.png' })] })
+  await waitFor(() => f.hub.sessions.summaryOf(work.id)?.machine)
+  await put('prices', 'doc', 'text/markdown', '# Prices\n\n- Oak posts, **four** of them')
+  await put('board', 'html', 'text/html', '<!doctype html><title>Board</title><body style="margin:0;background:#a61c00">', 'Fence board')
+  await put('gate', 'briefing', 'application/json', form('The gate', 'one', 'two', 'three'))
+  await put('sent', 'briefing', 'application/json', form('The posts', 'one', 'two'))
+}, 120_000)
+afterAll(async () => { await f?.stop() })
+
+const list = (p: Page) => p.locator('.wsl-sheet')
+const row = (p: Page, title: string) => list(p).locator('.wsl-row', { hasText: title })
+const group = (p: Page, title: string) => list(p).getByRole('region', { name: title }).or(list(p).locator(`section[aria-label="${title}"]`))
+async function openList(p: Page, touch: boolean) {
+  const title = p.locator('.wsp-title')
+  await title.waitFor()
+  await (touch ? title.tap() : title.click())
+  await list(p).waitFor()
+}
+
+for (const [name, size, touch] of [['desktop', { width: 1440, height: 900 }, false], ['phone', { width: 440, height: 956 }, true]] as const)
+  test.skipIf(!behaviour)(`${name}: what waits for him is on top and counted, what he dismisses comes back with one press`, async () => {
+    const p = await f.page(size, { theme: 'dark' }, touch ? { touch: true, ios: true } : {})
+    const press = (l: ReturnType<Page['locator']>) => (touch ? l.tap() : l.click())
+    try {
+      await f.go(p, `#/c/${work.id}?w=board`)
+      if (!touch) {
+        // One of the two is sent, from its page's own route.
+        const sent = await p.evaluate(async (id) => (await fetch(`/client/threads/${id}/workspace/sent/actions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ v: 1, name: 'briefing', data: { briefing: 'briefing', picks: { one: { choice: 'Yes' }, two: { skip: true } }, answers: [{ id: 'one', title: 'one', state: 'answered', answer: 'Yes' }, { id: 'two', title: 'two', state: 'skipped', answer: null }], text: 'Answers' } }) })).status, work.id)
+        expect(sent).toBe(200)
+      }
+      await openList(p, touch)
+      const waits = group(p, 'Waiting for your answer')
+      await expect.poll(() => waits.locator('.wsl-row').count()).toBe(1)
+      expect(await waits.innerText()).toMatch(/The gate[\s\S]*3 questions[\s\S]*Form/)
+      expect(await list(p).locator('h3').first().innerText()).toBe('Waiting for your answer')
+      expect(await row(p, 'The posts').innerText()).toMatch(/Sent .*1 skipped/)
+      // Small copies: the picture, the page itself, the document's first words.
+      await expect.poll(() => row(p, 'garden').locator('img').evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true)
+      await expect.poll(() => row(p, 'Fence board').locator('iframe').count()).toBe(1)
+      await expect.poll(() => row(p, 'Prices').locator('.wsl-look').innerText()).toContain('Oak posts, four')
+      // Few items: nothing to search in.
+      expect(await list(p).locator('.search').count()).toBe(0)
+      if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/list-${name}-${engine}.png` })
+      await press(row(p, 'The gate').getByRole('button', { name: 'Dismiss: The gate' }))
+      await expect.poll(() => row(p, 'The gate').innerText()).toContain('Dismissed')
+      expect(await waits.locator('.wsl-row').count()).toBe(1)
+      await press(row(p, 'The gate').getByRole('button', { name: 'Undo dismiss: The gate' }))
+      await expect.poll(() => row(p, 'The gate').innerText()).toContain('3 questions')
+      await press(row(p, 'The gate').locator('.wsl-item'))
+      await list(p).waitFor({ state: 'detached' })
+      await expect.poll(() => p.locator('.wsp-title .look-name').innerText()).toBe('The gate')
+    } finally { await p.context().close() }
+  }, 60_000)
+
+test.skipIf(!behaviour)('a long list: found by its words, narrowed to a kind, walked with the arrows', async () => {
+  for (const id of ['ash', 'beech', 'cedar', 'elm', 'fir', 'hazel']) await put(id, 'doc', 'text/markdown', `# ${id}`, `Notes on ${id}`)
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  try {
+    await f.go(p, `#/c/${work.id}?w=board`)
+    await openList(p, false)
+    const rows = list(p).locator('.wsl-row')
+    await list(p).getByRole('button', { name: 'Documents' }).click()
+    await expect.poll(() => rows.count()).toBe(7)
+    await list(p).getByLabel('Search the Workspace').fill('notes elm')
+    await expect.poll(() => rows.count()).toBe(1)
+    await p.keyboard.press('ArrowDown')
+    expect(await rows.locator('.wsl-item').evaluate((el) => el === document.activeElement)).toBe(true)
+    await p.keyboard.press('ArrowUp')
+    await p.keyboard.type('x')
+    await list(p).getByText('Nothing found').waitFor()
+    await list(p).getByRole('button', { name: 'Clear search' }).click()
+    await list(p).getByRole('button', { name: 'Documents' }).click()
+    await expect.poll(() => rows.count()).toBe(11)
+  } finally { await p.context().close() }
+}, 60_000)

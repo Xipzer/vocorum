@@ -59,7 +59,7 @@ async function fixture(size: Size, kind: Kind) {
     }
   })
   const pop = p.locator('.workspace-pop'), title = pop.locator('.wsp-title')
-  const menu = p.locator('.sheet-layer:not([data-leaving]) .sheet[role=menu]')
+  const menu = p.locator('.sheet-layer:not([data-leaving]) .wsl-sheet')
   const row = (label: string) => menu.locator('.sheet-item', { hasText: new RegExp(`^${label}`) })
   const choice = row('Notes')
   const book = kind === 'file' ? pop.locator('.look-body') : p.frameLocator(kind === 'site' ? '.wss-frame' : '.wsp-frame').locator('html')

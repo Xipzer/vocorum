@@ -49,7 +49,7 @@ for (const [name, size] of [['desktop', 'desktop'], ['tablet', { width: 834, hei
       if (shots) await p.screenshot({ path: path.join(shots, `board-document-${name}-${engine}.png`) })
 
       await pop.locator('.wsp-title').click()
-      const menu = p.locator('.sheet[role=menu]')
+      const menu = p.locator('.wsl-sheet')
       await menu.waitFor()
       const rows = await menu.locator('.sheet-item').allInnerTexts()
       expect(rows.filter((row) => /release check|board/i.test(row))).toHaveLength(1)

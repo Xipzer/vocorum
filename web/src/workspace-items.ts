@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { ApiError, call, type Message } from './api.ts'
 import type { Answer, Picks } from '../../src/briefing.ts'
+import type { ItemForm } from '../../src/form-types.ts'
 import { markAsked } from './board-asks.ts'
 import { appReady, setWorkspaceOrigin, shareOrigin, workspaceUrl } from './native.ts'
 import { store } from './store.ts'
@@ -22,6 +23,8 @@ export type WorkspaceItem = {
   /** A live site: the agent's dev server on its machine, at a private address of its own that stays the same. */
   site?: { status: 'running' | 'stopped' | 'unknown'; port: number; path: string; url: string; checked_at?: string }
   /** What was sent from Briefings on this page (docs/briefing.md), oldest first: one per version and Briefing. */
+  /** The questions its newest version asks (src/workspace-forms.ts); none on a page without a form and on an older hub. */
+  form?: ItemForm
   answers?: Array<{ v: number; briefing: string; picks: Picks; answers: Answer[]; text: string; user_id: string; at: string }>
 }
 
@@ -102,6 +105,8 @@ if (typeof window !== 'undefined')
       asked.delete(data.id)
       if (lists.delete(data.id)) tell()
     }
+    // A form was sent, closed, opened or dismissed, here or on another device: its item says so.
+    if (type === 'WORKSPACE_FORM' && asked.has(data.thread_id)) read(data.thread_id)
     if (type !== 'WORKSPACE_ITEM' && type !== 'WORKSPACE_ITEM_CLOSED') return
     const d = data as { thread_id: string; id: string; show?: boolean }
     // The agent asks him to look: the thread's Workspace button is marked, and nothing opens.
@@ -164,6 +169,27 @@ export function seen(thread: string, item: WorkspaceItem, v: number) {
     tell()
   }
   void call(`/client/threads/${thread}/workspace/${item.id}/seen`, { method: 'POST', json: { v } }).catch(() => {})
+}
+
+/** He dismisses the form he has, for himself, or takes that back: it shows at once, and is as it was if the hub refuses. */
+export async function dismissForm(thread: string, item: { id: string; v: number }, dismissed: boolean) {
+  const mark = (on: boolean) => {
+    const list = lists.get(thread)
+    if (!list?.some((i) => i.id === item.id && i.form?.v === item.v)) return
+    lists.set(thread, list.map((i) => {
+      if (i.id !== item.id || i.form?.v !== item.v) return i
+      const { dismissed: _, ...form } = i.form
+      return { ...i, form: { ...form, ...(on && { dismissed: true as const }) } }
+    }))
+    tell()
+  }
+  mark(dismissed)
+  try {
+    await call(`/client/threads/${thread}/workspace/${item.id}/form`, { method: 'POST', json: { v: item.v, dismissed } })
+  } catch (error) {
+    mark(!dismissed)
+    throw error
+  }
 }
 
 /** Where a page is shown from: the hub's content origin before the version's path; inside the app, the app's own way to it. */
