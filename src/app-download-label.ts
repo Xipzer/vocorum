@@ -6,8 +6,16 @@ const KINDS: Record<string, string> = { appimage: 'AppImage', deb: '.deb', rpm: 
 // A Mac's browser does not say which chip it has: the file for every Mac first, then Apple's own.
 export const MAC_ORDER = ['universal', 'aarch64', 'x86_64']
 
-export function downloadLabel(platform: string) {
-  const [system, arch = '', kind] = platform.split('-')
+// The chip a file is for. The hub's own list files the universal Mac app (from 0.2.92) under
+// darwin-aarch64; its name says universal.
+export function archOf(platform: string, file = '') {
+  const arch = platform.split('-')[1] ?? ''
+  return platform.startsWith('darwin-') && /_universal\./.test(file) ? 'universal' : arch
+}
+
+export function downloadLabel(platform: string, file = '') {
+  const [system, , kind] = platform.split('-')
+  const arch = archOf(platform, file)
   if (system === 'darwin') return arch === 'universal' ? 'Mac' : `Mac, ${CHIPS[arch] ?? arch}`
   if (system === 'windows') return 'Windows'
   return `Linux, ${KINDS[kind ?? ''] ?? kind ?? arch}`

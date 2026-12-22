@@ -22,7 +22,7 @@ import { useBackEntry, useLayer } from './layers.ts'
 import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
 import { focusHome } from './live-rows.ts'
-import { downloadLabel, MAC_ORDER } from '../../src/app-download-label.ts'
+import { archOf, downloadLabel, MAC_ORDER } from '../../src/app-download-label.ts'
 
 const fmtTime = (ms: number) => dayTime(new Date(ms))
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
@@ -1368,7 +1368,7 @@ export function thisSystem(userAgent = navigator.userAgent): 'windows' | 'darwin
 }
 function ThisComputerApp({ downloads }: { downloads: AppDownload[] }) {
   const system = thisSystem()
-  const mine = downloads.filter((i) => i.platform.split('-')[0] === system).sort((a, b) => MAC_ORDER.indexOf(a.platform.split('-')[1]!) - MAC_ORDER.indexOf(b.platform.split('-')[1]!))
+  const mine = downloads.filter((i) => i.platform.split('-')[0] === system).sort((a, b) => MAC_ORDER.indexOf(archOf(a.platform, a.file)) - MAC_ORDER.indexOf(archOf(b.platform, b.file)))
   if (!mine.length) return null
   return (
     <div className="settings-add-app">
@@ -1376,7 +1376,7 @@ function ThisComputerApp({ downloads }: { downloads: AppDownload[] }) {
       <div className="settings-add-actions">
         {mine.map((i) => (
           <a key={i.file} className="button small" href={i.url ?? `/client/app/files/${encodeURIComponent(i.version ?? '')}/${encodeURIComponent(i.file)}`} download={i.url ? undefined : i.file} target={i.url ? '_blank' : undefined} rel={i.url ? 'noopener' : undefined}>
-            {downloadLabel(i.platform)}
+            {downloadLabel(i.platform, i.file)}
           </a>
         ))}
       </div>

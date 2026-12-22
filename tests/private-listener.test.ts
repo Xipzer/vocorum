@@ -236,6 +236,12 @@ test('the setup page offers the app for the visitor\'s own system first, the bro
   expect(lead(pub)).not.toContain('Intel')
   expect(lead(pub)).not.toContain('Apple Silicon')
   expect(lead(pub)).not.toContain('Not sure which')
+  // The hub's own universal file (listed under darwin-aarch64) is for every Mac too.
+  const own = (file: string) => ({ ...installers[0]!, platform: 'darwin-aarch64', file })
+  const universal = enrolPage({ appUrl: 'https://x', fingerprint: 'AA', hostsLine: '', code: 'ABC123', userAgent: 'Mozilla/5.0 (Macintosh)', installers: [own('Vocorum_0.3.0_universal.dmg')] })
+  expect(lead(universal)).toContain('>Download for Mac<')
+  expect(universal).toContain('macOS (universal)')
+  expect(universal).not.toContain('Apple Silicon')
   expect(lead(pub)).not.toContain('Version')
   // A hub with no app to give: the page is as it was.
   expect(enrolPage({ appUrl: 'https://x', fingerprint: 'AA', hostsLine: '', code: 'ABC123', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' })).not.toContain('Get the Vocorum app')

@@ -21,7 +21,7 @@ import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
 import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, signableIps, type CaFiles } from './ca.ts'
 import type { PrivateListenerConfig } from './config.ts'
-import { downloadLabel, MAC_ORDER } from './app-download-label.ts'
+import { archOf, downloadLabel, MAC_ORDER } from './app-download-label.ts'
 
 const WILDCARD = new Set(['0.0.0.0', '::', '', '*'])
 const RETRY_MS = 5000
@@ -235,7 +235,8 @@ const BUNDLES: Record<string, string> = { appimage: 'AppImage', deb: '.deb', rpm
 function installersSection(code: string, installers: Installer[]) {
   if (installers.length === 0) return ''
   const row = (i: Installer) => {
-    const [system = '', arch = '', bundle] = i.platform.split('-')
+    const [system = '', , bundle] = i.platform.split('-')
+    const arch = archOf(i.platform, i.file)
     const kind = bundle ? `, ${BUNDLES[bundle] ?? bundle}` : ''
     return `<li><a href="/app/${code}/${encodeURIComponent(i.file)}">${xml(SYSTEMS[system] ?? system)} (${xml(arch)})${xml(kind)}, version ${xml(i.version)}</a> <span class="sub">${(i.size / 1_048_576).toFixed(1)} MB</span><code class="cmd">SHA-256 ${i.sha256}</code></li>`
   }
@@ -256,8 +257,8 @@ function appFirst(code: string, installers: Download[], userAgent: string, appLi
   const system = systemOf(userAgent)
   const mine = installers.filter((i) => i.platform.split('-')[0] === system)
   if (!mine.length) return ''
-  const order = (i: Download) => (system === 'darwin' ? MAC_ORDER.indexOf(i.platform.split('-')[1] ?? '') : 0)
-  const label = (i: Download) => `Download for ${downloadLabel(i.platform)}`
+  const order = (i: Download) => (system === 'darwin' ? MAC_ORDER.indexOf(archOf(i.platform, i.file)) : 0)
+  const label = (i: Download) => `Download for ${downloadLabel(i.platform, i.file)}`
   const buttons = [...mine].sort((a, b) => order(a) - order(b)).map((i, n) => `<li><a class="button${n ? ' second' : ''}" href="${xml(i.url ?? `/app/${code}/${encodeURIComponent(i.file)}`)}">${xml(label(i))}</a>${i.version && i.size ? `<span class="sub">Version ${xml(i.version)}, ${(i.size / 1_048_576).toFixed(0)} MB</span>` : ''}</li>`).join('')
   const which = system === 'darwin' && mine.length > 1 ? '<li>Not sure which? Apple menu, <b>About This Mac</b>: a line called Chip means Apple Silicon, Processor means Intel.</li>' : ''
   const unsigned = system === 'darwin' ? '<li>Open it. If macOS says it cannot check the app, open System Settings, Privacy and Security, and choose <b>Open Anyway</b>.</li>'
