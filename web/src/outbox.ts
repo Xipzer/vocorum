@@ -684,26 +684,43 @@ const answersAgain = (o: Outgoing) => { if (o.reply && !replyIn(o.channelId)) se
  *  what is typed there. `files` takes the files back to that box; the record stays until they are there. */
 export function takeBack(nonce: string, files: (o: Outgoing, box: string) => Promise<unknown>) {
   let o: Outgoing | undefined
-  update(nonce, (row) => (goingUp(row) ? o = { ...row, back: true } : undefined))
+  // Of the record only the way back is left. That is shorter than what stood there, so a full device can write it
+  // too, and the message cannot go after all at the next start.
+  update(nonce, (row) => {
+    if (!goingUp(row)) return
+    o = row
+    const { owner, author, channelId, fileKey } = row
+    return { owner, nonce, author, channelId, content: row.typed ?? row.content, fileKey, files: row.files!.map(({ key, filename, size }) => ({ key, filename, size })), back: true }
+  })
   if (!o) return
-  const was = o, box = draftOf(was.channelId), words = was.typed ?? was.content
+  const was = o
   settle(was, new Gone('This send was cancelled.'))
   sendFeedback(nonce, 'cancel')
   store.dropNonce(was.channelId, nonce)
   answersAgain(was)
-  const listening = boxes.get(was.channelId)
-  if (listening?.size) for (const l of listening) l(words, '', null, was, [])
+  wordsBack(was)
+  returned(was, files)
+  void drain()
+}
+const wordsBack = (o: Outgoing) => {
+  const listening = boxes.get(o.channelId), box = draftOf(o.channelId), words = o.typed ?? o.content
+  if (listening?.size) for (const l of listening) l(words, '', null, o, [])
   else if (words) {
     const typed = readDraft(box)
     writeDraft(box, typed ? `${words}\n${typed}` : words)
   }
-  returned(was, files)
-  void drain()
 }
-const returned = (o: Outgoing, files: (o: Outgoing, box: string) => Promise<unknown>) => void files(o, draftOf(o.channelId)).then(() => update(o.nonce, (row) => (row.back ? null : undefined)), () => { /* the next start brings them */ })
-/** After a restart: what was taken back and had not reached its box yet. */
-export function finishTakingBack(files: (o: Outgoing, box: string) => Promise<unknown>) {
-  for (const o of read()) if (o.back) returned(o, files)
+const returned = (o: Outgoing, files: (o: Outgoing, box: string) => Promise<unknown>) => void files(o, draftOf(o.channelId)).then(() => {
+  // Words a full device could not keep in their box have the record's room now.
+  if (update(o.nonce, (row) => (row.back ? null : undefined))) writeDraft(draftOf(o.channelId), readDraft(draftOf(o.channelId)))
+}, () => { /* the next start brings them */ })
+/** What was taken back and had not reached its box yet; at a start (`first`) its words too, where the box had no room for them. */
+export function finishTakingBack(files: (o: Outgoing, box: string) => Promise<unknown>, first = false) {
+  for (const o of read()) {
+    if (!o.back) continue
+    if (first && !readDraft(draftOf(o.channelId)).includes(o.content)) wordsBack(o)
+    returned(o, files)
+  }
 }
 
 /** The messages of a chat still to go, to show after a reload. */

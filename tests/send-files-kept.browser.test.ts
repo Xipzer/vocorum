@@ -232,6 +232,38 @@ test.skipIf(!behaviour)('the device is full before its files are up: it goes all
   } finally { await s.end() }
 }, 60_000)
 
+test.skipIf(!behaviour)('Cancel on a full device, and the page ended at once: it is not sent after all, its words and file are in the box', async () => {
+  const s = await scene('Full at Cancel')
+  const { p } = s
+  try {
+    await add(p, 'one.txt')
+    await say(p, 'Not after all')
+    await row(p, 'Not after all').locator('.upload-state').waitFor()
+    await fill(p, 'zz-full')
+    // The page ends before the file is back in its box: what is written there now never gets to its end.
+    await p.evaluate(() => {
+      const put = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (...args) {
+        const again = () => { this.count().onsuccess = again }
+        again()
+        return put.apply(this, args)
+      }
+    })
+    await row(p, 'Not after all').getByRole('button', { name: 'Cancel' }).click()
+    await expect.poll(() => box(p).inputValue()).toBe('Not after all')
+    s.gate.open = true
+    for (const start of ['the next', 'one more']) {
+      await p.reload({ waitUntil: 'domcontentloaded' })
+      await expect.poll(() => tiles(p), { message: start }).toEqual(['one.txt'])
+      await expect.poll(() => rowsKept(p), { message: start }).toBe(0)
+      expect(await box(p).inputValue(), start).toBe('Not after all')
+      expect(await p.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('draft:')).map(([, v]) => v)), start).toEqual(['Not after all'])
+    }
+    await p.waitForTimeout(1000)
+    expect(s.posts).toEqual([])
+  } finally { await s.end() }
+}, 60_000)
+
 test.skipIf(!behaviour)('the hub cannot be reached: the message says so, and its files and it go when it can', async () => {
   const s = await scene('Hub away')
   const { p } = s

@@ -176,8 +176,11 @@ export function cancelSend(nonce: string) {
   outbox.takeBack(nonce, goBack)
 }
 
+let begun: string | null | undefined
 const scan = () => {
-  outbox.finishTakingBack(goBack)
+  const first = begun !== outbox.sender()
+  begun = outbox.sender()
+  outbox.finishTakingBack(goBack, first)
   for (const o of outbox.uploadingNow()) carry(o)
   for (const nonce of carried.keys()) look(nonce)
 }
