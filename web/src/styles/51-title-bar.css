@@ -29,6 +29,22 @@ html[data-chrome] #root > :not(.titlebar) {
   user-select: none;
   -webkit-user-select: none;
 }
+/* A dialog's shade starts under the bar, so the bar takes its own, with all that is on it and in the same
+   time, as Discord's. The window's buttons and the place to drag it by still work through it. */
+.titlebar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--scrim);
+  opacity: 0;
+  transition: opacity var(--backdrop-out) var(--pop-ease);
+  pointer-events: none;
+}
+html[data-chrome]:has(:is(.settings-scrim, .overlay, .image-editor-layer):not([data-leaving])) .titlebar::after {
+  opacity: 1;
+  transition-duration: var(--backdrop-in);
+}
 /* Discord's: the place's 16px mark, 8px, then its name in 14px medium. */
 .titlebar-place {
   max-width: calc(100% - 300px);

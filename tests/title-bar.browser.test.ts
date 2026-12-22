@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
 import { Hub } from '../src/hub.ts'
@@ -116,6 +117,38 @@ check('full-screen server settings own the window controls and restore the chat 
     await layer.waitFor({ state: 'detached' })
     await p.locator('.titlebar-place').waitFor()
     expect(await p.locator('#root').getAttribute('aria-hidden')).toBeNull()
+  } finally { await context.close() }
+}, 30_000)
+
+check('a dialog shades the bar with all that is on it, and the window can still be moved', async () => {
+  const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' })
+  try {
+    const k = owner.cookie!.indexOf('=')
+    await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    await context.addInitScript(bridge)
+    const p = await context.newPage()
+    p.setDefaultTimeout(5000)
+    await p.goto(`${owner.origin}/#/c/${channelId}`)
+    await p.locator('.titlebar-place').waitFor()
+    // How bright the brightest thing on the bar's right end is: its icons, not its ground.
+    const bright = async () => {
+      const { data } = await sharp(await p.screenshot({ clip: { x: 900, y: 0, width: 300, height: 32 } })).greyscale().raw().toBuffer({ resolveWithObject: true })
+      return Math.max(...data)
+    }
+    const plain = await bright()
+    for (const [open, shown] of [
+      [() => p.getByRole('button', { name: 'Open settings' }).first().click(), '.settings-scrim'],
+      [() => p.keyboard.press('Control+k'), '.overlay'],
+    ] as const) {
+      await open()
+      await p.locator(shown).waitFor()
+      await expect.poll(bright, { message: shown }).toBeLessThan(plain * 0.6)
+      await p.mouse.click(480, 16)
+      expect(await p.evaluate(() => (window as unknown as { __windowActions: string[] }).__windowActions.at(-1))).toBe('drag')
+      await p.keyboard.press('Escape')
+      await p.locator(shown).waitFor({ state: 'detached' })
+      await expect.poll(bright).toBe(plain)
+    }
   } finally { await context.close() }
 }, 30_000)
 

@@ -310,13 +310,6 @@
 
 /* User settings: Discord's centred dialog, at most 1400x912 and 40px clear of the window's
    edges; a 252px nav, a 48px header with the page title and close, a 696px column. */
-/* The app strip sits above the scrim. Shade its surface without changing
-   the window's hit regions, the dialog bounds or its modal focus boundary. */
-html[data-chrome]:has(.settings-scrim) .titlebar {
-  background-image: linear-gradient(var(--scrim), var(--scrim));
-}
-html[data-chrome]:has(.settings-scrim) .titlebar-place { color: var(--text-muted); }
-
 /* Server and channel settings own the whole window. Extend the two surfaces
    to the top, keeping scrolling content below the window controls. */
 html[data-chrome]:has(.settings-window) .titlebar {
