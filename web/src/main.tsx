@@ -12,7 +12,8 @@ import { keepFresh, uiMounted } from './fresh.ts'
 import { installKeyboardDock, installKeyboardOverlay } from './keyboard.ts'
 import { installStatusTap } from './status-tap.ts'
 import { installStill } from './still.ts'
-import { installHubFresh, native } from './native.ts'
+import { playFromBlobs } from './linux-media.ts'
+import { installHubFresh, linuxApp, native } from './native.ts'
 import { markDesktop } from './viewport.ts'
 import { installRegionFocus } from './region-focus.ts'
 import { rendered } from './perf.ts'
@@ -31,6 +32,7 @@ installHubFresh()
 markDesktop()
 installRegionFocus()
 installEmojiCopy()
+if (linuxApp) playFromBlobs()
 installTelemetry({
   state: () => store.data.state,
   subscribe: store.subscribe,

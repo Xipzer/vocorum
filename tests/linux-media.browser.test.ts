@@ -1,0 +1,138 @@
+// The Linux app's player loads nothing from the app's own address; the page hands it each file as a
+// blob (web/src/linux-media.ts). Here every media request to the page's own address fails, as there,
+// and only fetch gets the file.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { build } from 'esbuild'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+
+const cache = path.join(os.homedir(), '.cache/ms-playwright')
+const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) && fs.readdirSync(cache).sort().reverse()
+  .map(d => path.join(cache, d, 'chrome-linux64/chrome')).find(f => fs.existsSync(f)))
+const check = test.runIf(!!executablePath)
+const origin = 'http://127.0.0.1:9877/'
+let browser: Browser, script: string
+function silence(seconds: number) {
+  const size = seconds * 16000, data = Buffer.alloc(44 + size)
+  data.write('RIFF'); data.writeUInt32LE(36 + size, 4); data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16)
+  data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22); data.writeUInt32LE(8000, 24); data.writeUInt32LE(16000, 28)
+  data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34); data.write('data', 36); data.writeUInt32LE(size, 40)
+  return data
+}
+beforeAll(async () => {
+  if (!executablePath) return
+  const bundle = await build({ bundle: true, write: false, format: 'iife', stdin: { resolveDir: path.resolve(import.meta.dirname, '../web/src'), contents: "import { playFromBlobs } from './linux-media.ts'\nif (!location.search) playFromBlobs()" } })
+  script = bundle.outputFiles[0]!.text
+  browser = await chromium.launch({ executablePath, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'] })
+}, 60_000)
+afterAll(() => browser?.close())
+
+async function open(search = '') {
+  const p = await browser.newPage()
+  const read: string[] = []
+  await p.route('**/*', async (r) => {
+    const q = r.request(), at = new URL(q.url()).pathname
+    if (at === '/') return r.fulfill({ contentType: 'text/html', body: `<body><script>${script}</script></body>` })
+    if (q.resourceType() === 'media') return r.abort()
+    read.push(at)
+    if (at.includes('slow')) await new Promise((done) => setTimeout(done, 400))
+    return at.includes('gone') ? r.fulfill({ status: 404 }) : r.fulfill({ contentType: 'audio/wav', body: silence(3) })
+  })
+  await p.goto(origin + search)
+  return { p, read }
+}
+const player = (p: Page, attributes: string) => p.evaluate((a) => {
+  document.body.insertAdjacentHTML('beforeend', `<audio id="a" ${a}></audio>`)
+  const w = window as unknown as { errors: number }
+  w.errors = 0
+  document.querySelector('audio')!.addEventListener('error', () => w.errors++)
+}, attributes)
+const now = (p: Page) => p.evaluate(() => { const a = document.querySelector('audio')!; return { blob: a.src.startsWith('blob:'), length: a.duration || 0, playing: !a.paused && a.currentTime > 0, errors: (window as unknown as { errors: number }).errors } })
+
+check('without it no file of the page plays here, as in the Linux app', async () => {
+  const { p } = await open('?bare')
+  await player(p, 'preload="none" src="/attachments/1/a.wav"')
+  expect(await p.evaluate(() => document.querySelector('audio')!.play().then(() => 'played', (e) => e.name))).toBe('NotSupportedError')
+  await p.close()
+})
+
+check('a player gets its file when it is played, and not before', async () => {
+  const { p, read } = await open()
+  await player(p, 'preload="none" src="/attachments/1/a.wav?hm=x#t=1"')
+  await p.waitForTimeout(200)
+  expect(read).toEqual([])
+  await p.evaluate(() => document.querySelector('audio')!.play())
+  await expect.poll(() => now(p)).toEqual({ blob: true, length: 3, playing: true, errors: 0 })
+  expect(await p.evaluate(() => document.querySelector('audio')!.currentTime)).toBeGreaterThanOrEqual(1)
+  // Again: the file it has.
+  await p.evaluate(async () => { const a = document.querySelector('audio')!; a.pause(); await a.play() })
+  expect(read).toEqual(['/attachments/1/a.wav'])
+  await p.close()
+})
+
+check('one that loads or plays by itself gets it too, from where it was to start', async () => {
+  const { p, read } = await open()
+  await player(p, 'preload="metadata" src="/attachments/1/a.wav"')
+  await expect.poll(() => now(p)).toEqual({ blob: true, length: 3, playing: false, errors: 0 })
+  await p.evaluate(() => document.querySelector('audio')!.remove())
+  await player(p, 'autoplay src="/attachments/2/b.wav"')
+  await expect.poll(() => now(p)).toEqual({ blob: true, length: 3, playing: true, errors: 0 })
+  await p.evaluate(() => document.querySelector('audio')!.remove())
+  await player(p, 'preload="metadata"')
+  await p.evaluate(() => { const a = document.querySelector('audio')!; a.src = '/attachments/3/c.wav'; a.currentTime = 2 })
+  await expect.poll(() => now(p)).toEqual({ blob: true, length: 3, playing: false, errors: 0 })
+  await expect.poll(() => p.evaluate(() => document.querySelector('audio')!.currentTime)).toBe(2)
+  expect(read).toHaveLength(3)
+  await p.close()
+})
+
+check('a pause, or its row gone, while the file is on its way: it does not start', async () => {
+  const { p } = await open()
+  for (const end of ['pause', 'remove'] as const) {
+    await player(p, 'preload="none" src="/attachments/1/slow.wav"')
+    expect(await p.evaluate(async (end) => {
+      const a = document.querySelector('audio')!, started = a.play().then(() => 'played', (e) => e.name)
+      a[end]()
+      const said = await started
+      const paused = a.paused
+      a.remove()
+      return [said, paused]
+    }, end)).toEqual(['AbortError', true])
+  }
+  await p.close()
+})
+
+check('a file that is not there is one error, and is asked for again the next time', async () => {
+  const { p, read } = await open()
+  await player(p, 'preload="metadata" src="/attachments/1/gone.wav"')
+  await expect.poll(async () => (await now(p)).errors).toBe(1)
+  expect(await p.evaluate(() => document.querySelector('audio')!.play().then(() => 'played', (e) => e.name))).toBe('NotSupportedError')
+  await p.waitForTimeout(200)
+  expect(read).toHaveLength(2)
+  expect((await now(p)).blob).toBe(false)
+  await p.close()
+})
+
+check('a file goes with its player, and a sound outside the page plays again', async () => {
+  const { p } = await open()
+  await player(p, 'preload="metadata" src="/attachments/1/a.wav"')
+  await expect.poll(async () => (await now(p)).length).toBe(3)
+  const readable = (blob: string) => p.evaluate((u) => fetch(u).then(() => true, () => false), blob)
+  const first = await p.evaluate(() => document.querySelector('audio')!.src)
+  expect(await readable(first)).toBe(true)
+  await p.evaluate(() => { document.querySelector('audio')!.src = '/attachments/2/b.wav' })
+  await expect.poll(() => readable(first)).toBe(false)
+  await expect.poll(async () => (await now(p)).length).toBe(3)
+  const second = await p.evaluate(() => document.querySelector('audio')!.src)
+  expect(second).toMatch(/^blob:/)
+  expect(await p.evaluate(async () => {
+    document.querySelector('audio')!.remove()
+    const a = new Audio('/sounds/ring.wav')
+    for (let i = 0; i < 2; i++) { await a.play(); a.pause() }
+    return a.src.startsWith('blob:')
+  })).toBe(true)
+  expect(await readable(second)).toBe(false)
+  await p.close()
+})
