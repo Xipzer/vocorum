@@ -89,8 +89,11 @@ const SCHEMA = [
   // route: a random id per dock and device; the peer writes it in `to` and never learns this hub's device ids.
   // ahead: a change this device says it merged and this hub does not know. It goes with the device, so one that is
   // signed out cannot leave the dock waiting for a change that never was.
+  // since_repair, since_epoch: the change that added it. That one and those before it are not for it: it cannot read
+  // them. Null: there from the start.
   `CREATE TABLE IF NOT EXISTS dock_devices (
-    dock TEXT NOT NULL, device TEXT NOT NULL, route TEXT NOT NULL UNIQUE, ahead TEXT, PRIMARY KEY (dock, device))`,
+    dock TEXT NOT NULL, device TEXT NOT NULL, route TEXT NOT NULL UNIQUE, ahead TEXT, since_repair INTEGER, since_epoch INTEGER,
+    PRIMARY KEY (dock, device))`,
   // The Welcome for a device of this hub's own person being added (3.3), kept aside under its commit's hash until
   // that hash is taken. It never travels in an envelope, so the other hub neither holds it nor learns the route.
   `CREATE TABLE IF NOT EXISTS dock_welcomes (
@@ -233,7 +236,7 @@ export class DockStore {
   }
 
   async sweepDevices(signedIn: Set<string>) {
-    const devices = (await this.db.execute('SELECT DISTINCT device FROM dock_devices')).rows.map((r) => String(r['device']))
+    const devices = (await this.db.execute('SELECT device FROM dock_devices UNION SELECT device FROM dock_welcomes UNION SELECT device FROM dock_turns')).rows.map((r) => String(r['device']))
     for (const device of devices) if (!signedIn.has(device)) await this.removeDevice(device)
     // Mail whose device has no route in that dock any more.
     await this.db.execute('DELETE FROM dock_mail WHERE NOT EXISTS (SELECT 1 FROM dock_devices d WHERE d.dock = dock_mail.dock AND d.device = dock_mail.device)')
@@ -256,7 +259,10 @@ export class DockStore {
 
   // Stores one copy per own device in the dock (or the routes named); a nonce already there stores nothing.
   private store(run: Run, dock: string, envelope: Envelope, body: Buffer) {
-    const devices = run({ sql: 'SELECT device, route FROM dock_devices WHERE dock = ?', args: [dock] }).rows
+    const devices = run({
+      sql: `SELECT device, route FROM dock_devices WHERE dock = ?${envelope.kind === 'commit' ? ' AND (since_repair IS NULL OR (since_repair, since_epoch) < (?, ?))' : ''}`,
+      args: [dock, ...(envelope.kind === 'commit' ? [envelope.repair, envelope.epoch] : [])],
+    }).rows
     const targets = envelope.to === 'group' ? devices : devices.filter((d) => (envelope.to as string[]).includes(String(d['route'])))
     if (targets.length === 0) return 0
     const control = CONTROL.has(envelope.kind)
@@ -348,12 +354,11 @@ export class DockStore {
       if (dockRow.role === 'follower') {
         if (from === 'device') {
           this.queue(run, dock, envelope, body)
-          // Given again after its commit came back (the device kept it): let it out now.
+          // Given again after its commit came back (the device kept it): let out now, or deleted if another was taken.
           const known = run({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, envelope.repair, envelope.epoch] }).rows[0]
-          if (known && String(known['hash']) === hash) this.release(run, dock, envelope.repair, envelope.epoch, hash)
+          if (known) this.release(run, dock, envelope.repair, envelope.epoch, String(known['hash']))
         } else {
-          const before = run({ sql: 'SELECT 1 FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, envelope.repair, envelope.epoch] }).rows[0]
-          if (!before) this.store(run, dock, envelope, body)
+          this.store(run, dock, envelope, body)
           run({ sql: 'INSERT INTO dock_epochs (dock, repair, epoch, hash, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', args: [dock, envelope.repair, envelope.epoch, hash, this.now()] })
           const kept = run({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, envelope.repair, envelope.epoch] }).rows[0]
           if (String(kept?.['hash']) !== hash) run({ sql: "UPDATE docks SET fault = 'the ordering hub took two changes for one epoch' WHERE id = ?", args: [dock] })
@@ -361,10 +366,9 @@ export class DockStore {
         }
         return { forwarded: true as const }
       }
-      const before = run({ sql: 'SELECT 1 FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, envelope.repair, envelope.epoch] }).rows[0]
       const taken = this.take(run, dock, dockRow, envelope.repair, envelope.epoch, hash)
-      // Stored and queued only when taken now: taken again, a device added by it since must not get it.
-      if (taken === hash && !before) {
+      // Also when it was taken before: after a restore this hub may know it from the list only, and nobody here has it.
+      if (taken === hash) {
         this.store(run, dock, envelope, body)
         this.queue(run, dock, envelope, body)
       }
@@ -380,18 +384,22 @@ export class DockStore {
     return { device: w.device, nonce: w.nonce, body }
   }
 
-  // The change (repair, epoch) was taken with this hash: its Welcomes go out, each to a new row and as the first
-  // thing in that device's box, after the commit was stored for the others. Welcomes for another hash go.
+  // The change (repair, epoch) was taken with this hash: its Welcomes go out, after the commit was stored for the
+  // others. Each device gets a new place, so the Welcome is the first thing in its box: one that joins again as a new
+  // device cannot read what waited for the old one. Given again later, it already has that place, and what came since
+  // stays. Welcomes for another hash or an earlier change go.
   private release(run: Run, dock: string, repair: number, epoch: number, hash: string) {
     const rows = run({ sql: 'SELECT device, nonce, body FROM dock_welcomes WHERE dock = ? AND repair = ? AND epoch = ? AND hash = ?', args: [dock, repair, epoch, hash] }).rows
     for (const r of rows) {
       const device = String(r['device'])
-      run({ sql: 'INSERT INTO dock_devices (dock, device, route) VALUES (?, ?, ?) ON CONFLICT (dock, device) DO NOTHING', args: [dock, device, crypto.randomBytes(16).toString('base64url')] })
-      const route = String(run({ sql: 'SELECT route FROM dock_devices WHERE dock = ? AND device = ?', args: [dock, device] }).rows[0]!['route'])
+      if (run({ sql: 'SELECT 1 FROM dock_devices WHERE dock = ? AND device = ? AND (since_repair, since_epoch) >= (?, ?)', args: [dock, device, repair, epoch] }).rows[0]) continue
+      const route = crypto.randomBytes(16).toString('base64url')
+      this.leave(run, dock, device)
+      run({ sql: 'INSERT INTO dock_devices (dock, device, route, since_repair, since_epoch) VALUES (?, ?, ?, ?, ?)', args: [dock, device, route, repair, epoch] })
       const body = Buffer.from(r['body'] as Uint8Array)
       this.store(run, dock, { v: 1, dock, kind: 'welcome', repair, epoch, to: [route], nonce: String(r['nonce']), body: body.toString('base64') }, body)
     }
-    run({ sql: 'DELETE FROM dock_welcomes WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, repair, epoch] })
+    run({ sql: 'DELETE FROM dock_welcomes WHERE dock = ? AND (repair, epoch) <= (?, ?)', args: [dock, repair, epoch] })
   }
 
   // The ordering hub's rule: the first change for (repair, epoch) is taken; the same hash again is taken again (an
