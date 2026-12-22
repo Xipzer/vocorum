@@ -3850,7 +3850,8 @@ export function App() {
     // A hub that is only slow is given a little longer than one that kept nothing here: opened on what the
     // device kept and changed a moment later, the lists would move under his finger.
     let timer = window.setTimeout(() => void store.hasKept().then((has) => {
-      if (!has) return setSlow(true)
+      // The state is there and only the sign-in check hangs: nothing kept would be opened.
+      if (!has || store.data.state) return setSlow(true)
       timer = window.setTimeout(() => void openKept().then((open) => { if (!open) setSlow(true) }), 2000)
     }), 3000)
     return () => window.clearTimeout(timer)
