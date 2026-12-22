@@ -684,7 +684,11 @@ export function drain(): Promise<void> {
   }
   running = run().catch(() => {
     store.fail('Could not update pending messages on this device. Check storage and try again.')
-  }).finally(() => { running = null })
+  }).finally(() => {
+    running = null
+    // Asked for between the last look and here: nothing else would send that one.
+    if (again) void drain()
+  })
   return running
 }
 
