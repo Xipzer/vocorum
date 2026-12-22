@@ -58,7 +58,7 @@
 }
 .talk-stage-state b {
   font: 600 20px/26px var(--font);
-  color: var(--figure-tone);
+  color: var(--figure-word);
 }
 .talk-stage[data-phase='muted'] .talk-stage-state b,
 .talk-stage[data-phase='offline'] .talk-stage-state b {

@@ -420,6 +420,36 @@ test.skipIf(!ready)('a talk opens with the mic live though the bar rests muted, 
   await context.close()
 }, 60_000)
 
+test.skipIf(!ready)('the word for what the call is doing reads on every theme', async () => {
+  const { context, page } = await open('phone')
+  const { bubble, face } = await talkTo(page)
+  await face.click()
+  await expect.poll(() => bubble.getAttribute('data-open')).toBe('true')
+  await face.click()
+  await page.locator('.talk-stage-state b').waitFor()
+  const faint = await page.evaluate(() => {
+    const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+    const light = (colour: string) => {
+      canvas.fillStyle = colour
+      canvas.fillRect(0, 0, 1, 1)
+      const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+    }
+    const found: string[] = []
+    for (const theme of ['light', 'dark', 'ash', 'onyx']) for (const phase of ['ready', 'speaking', 'listening', 'thinking', 'working', 'down', 'muted', 'offline']) {
+      document.documentElement.dataset['theme'] = theme
+      const stage = document.querySelector<HTMLElement>('.talk-stage')!
+      stage.dataset['phase'] = phase
+      const word = light(getComputedStyle(stage.querySelector('.talk-stage-state b')!).color), under = light(getComputedStyle(document.querySelector('.talk-screen')!).backgroundColor)
+      const ratio = (Math.max(word, under) + 0.05) / (Math.min(word, under) + 0.05)
+      if (ratio < 4.5) found.push(`${theme} ${phase} ${ratio.toFixed(1)}`)
+    }
+    return found
+  })
+  expect(faint).toEqual([])
+  await context.close()
+}, 60_000)
+
 test.skipIf(!ready)('no Talk bot, no Talk', async () => {
   await hub.store.revokeBot('talk')
   await hub.reload()

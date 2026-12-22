@@ -20,6 +20,24 @@
 .figure-tone[data-phase='down'] {
   --figure-tone: var(--danger);
 }
+/* The phase's word. The tones are made to glow on dark: as words on Light they stand at 1.6 to 3:1, so
+   there they lean to the text colour, as --busy-text does. Green, pink and red have words of their own on
+   the dark ones. */
+.figure-tone {
+  --figure-word: var(--figure-tone);
+}
+.figure-tone[data-phase='listening'] {
+  --figure-word: var(--ok-text);
+}
+.figure-tone[data-phase='working'] {
+  --figure-word: var(--busy-text);
+}
+.figure-tone[data-phase='down'] {
+  --figure-word: var(--danger-text);
+}
+:root[data-theme='light'] .figure-tone {
+  --figure-word: color-mix(in oklab, var(--figure-tone) 45%, var(--text-strong));
+}
 .voice-figure {
   position: relative;
   flex: none;
