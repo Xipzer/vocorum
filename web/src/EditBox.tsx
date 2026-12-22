@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { softwareReturn } from './keyboard.ts'
 import { textHeight } from './text-height.ts'
 
 // Words edited where they stand: a message in the chat, or one that is still scheduled. Enter saves,
@@ -27,7 +28,8 @@ export function EditBox({ text, busy, canSave = true, grows = false, before, onT
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return
           if (e.key === 'Escape') onCancel()
-          if (e.key === 'Enter' && !e.shiftKey) {
+          // An on-screen keyboard's Return is a new line, as in the message box: saving is the word under it.
+          if (e.key === 'Enter' && !e.shiftKey && !softwareReturn()) {
             e.preventDefault()
             if (!e.repeat) onSave()
           }

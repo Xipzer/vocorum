@@ -1,6 +1,6 @@
 // Keys that belong to one owner. An IME composition in the message box owns every key until it
 // ends, including the app's navigation and history chords; a menu owns navigation keys; on a phone
-// the software Return stays a new line through a switch while hardware Enter sends.
+// the software Return stays a new line through a switch and while editing, and hardware Enter sends or saves.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
 import { appKeyboard, behaviour, engine, startFold, type Fold } from './fold-kit.ts'
@@ -120,5 +120,31 @@ test.skipIf(!behaviour)('phone app: software Return is a new line through dismis
     await p.evaluate(id => { location.hash = `#/c/${id}` }, topic)
     await expect.poll(() => box.inputValue()).toBe(`${draft}\nsecond`)
     expect(posts).toHaveLength(1)
+  } finally { await p.context().close() }
+})
+
+test.skipIf(!behaviour)('phone app: editing a message, software Return is a new line and saves nothing; hardware Enter saves', async () => {
+  const p = await f.page('phone', {}, { ios: true, touch: true })
+  const saves: string[] = []
+  p.on('request', r => { if (r.method() === 'PATCH' && /\/messages\/\d+$/.test(new URL(r.url()).pathname)) saves.push(String((r.postDataJSON() as { content: string }).content)) })
+  try {
+    const { box } = await open(p)
+    const { id } = await p.evaluate((channel) => fetch(`/client/channels/${channel}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'First line' }) }).then(r => r.json() as Promise<{ id: string }>), topic)
+    const row = p.locator(`#m-${id}`), edit = row.locator('.edit-box textarea')
+    await row.waitFor()
+    await box.fill('')
+    await box.press('ArrowUp')
+    await edit.waitFor()
+    await appKeyboard(p, 320)
+    await edit.press('End')
+    await edit.press('Enter')
+    await edit.pressSequentially('second line')
+    expect(await edit.inputValue()).toBe('First line\nsecond line')
+    expect(saves).toEqual([])
+    // Dismissed: a hardware keyboard's Enter saves.
+    await appKeyboard(p, 0)
+    await edit.press('Enter')
+    await edit.waitFor({ state: 'detached' })
+    expect(saves).toEqual(['First line\nsecond line'])
   } finally { await p.context().close() }
 })
