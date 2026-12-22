@@ -112,6 +112,29 @@ test.skipIf(!classic)('a phone and a menu hold as many rows as on Discord', asyn
   } finally { await p.context().close() }
 }, 60_000)
 
+// A field nobody is in is still seen as a field: in a dialog it has the ground and the line it has in Settings.
+test.skipIf(!classic)('a text field in a dialog stands out from it, in every look', async () => {
+  for (const theme of ['dark', 'light', 'ash', 'onyx']) {
+    const p = await f.page({ width: 1440, height: 900 }, { theme })
+    try {
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      await p.locator('.sidebar .side-title').click()
+      await p.getByRole('menuitem', { name: /^Create channel$/i }).click()
+      const field = p.getByRole('dialog', { name: 'Create Channel' }).locator('.field input:not([type=radio])')
+      await field.evaluate((el: HTMLElement) => el.blur())
+      await p.waitForTimeout(300)
+      const seen = await field.evaluate((el) => {
+        const probe = document.createElement('input'); probe.className = 'settings-input'; document.body.append(probe)
+        const look = (e: Element) => { const c = getComputedStyle(e); return [c.backgroundColor, c.boxShadow] }
+        const [own, settings] = [look(el), look(probe)]; probe.remove()
+        return { own, settings, dialog: getComputedStyle(el.closest('.modal')!).backgroundColor }
+      })
+      expect(seen.own, theme).toEqual(seen.settings)
+      expect(seen.own[0], theme).not.toBe(seen.dialog)
+    } finally { await p.context().close() }
+  }
+}, 90_000)
+
 // A ring drawn round a control is cut by a list or a fold that hides what runs over its edge. There it is
 // drawn inside the control instead (52-accessibility.css).
 test.skipIf(!classic)('the keyboard’s ring is whole wherever Tab goes', async () => {
