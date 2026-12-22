@@ -47,6 +47,11 @@ impl Gate {
     self.shut
   }
 
+  /// The system's question ended without a yes. One that ended because he left is no "no".
+  fn not_now(&mut self) {
+    self.refused = self.since.is_none();
+  }
+
   fn opened(&mut self) {
     (self.shut, self.since, self.refused) = (false, None, false);
   }
@@ -284,7 +289,7 @@ mod imp {
       }
       // With nothing left to ask with (Hello or the password was taken away) it opens, or he could never come in.
       if !asked(&app, COVER, "open Vocorum").await && !system::nothing() {
-        lock(&app).gate().refused = true;
+        lock(&app).gate().not_now();
         return;
       }
       lock(&app).gate().opened();
@@ -556,10 +561,14 @@ mod tests {
 
   #[test]
   fn a_no_is_kept_until_he_leaves_again() {
-    let mut g = Gate { minutes: Some(0), shut: true, refused: true, ..Default::default() };
+    let mut g = Gate { minutes: Some(0), shut: true, ..Default::default() };
+    g.not_now();
     assert!(g.back(5) && g.refused);
     g.leave(6);
     assert!(!g.refused && g.shut);
+    // He left while the question stood there: the system ends it, and he is asked again.
+    g.not_now();
+    assert!(g.back(7) && !g.refused);
   }
 
   #[test]

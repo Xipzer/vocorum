@@ -79,7 +79,8 @@ final class Lock: NSObject {
   @objc private func open() {
     ask("open Vocorum") { [weak self] yes in
       guard let self = self, self.shut else { return }
-      self.refused = !yes
+      // iOS ends a question when he leaves in the middle of it: that is no "no", and he is asked on his way back.
+      self.refused = !yes && self.since == nil
       guard yes else { return }
       (self.shut, self.since) = (false, nil)
       self.lift()
