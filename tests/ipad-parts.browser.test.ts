@@ -3,13 +3,15 @@
 // Numbers are Discord's captures of 12 Dec (1376 x 1032, the bar 32). Synthetic data, both engines.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
+import { ChannelType } from 'discord.js'
 import { ready, screenBars, startFold, type Fold } from './fold-kit.ts'
 import { holdRow } from './hold-kit.ts'
 
-let f: Fold
+let f: Fold, lounge: string
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
+  lounge = (await f.demo.website.guild.channels.create({ name: 'lounge', type: ChannelType.GuildVoice, parent: f.demo.website.parentId })).id
 }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
@@ -52,5 +54,15 @@ test.skipIf(!ready)("an iPad: a question's words stand in the middle of its shee
     await p.waitForTimeout(500)
     expect((await box(title)).x).toBe((await box(p.locator('.sheet.confirm'))).x)
     expect(await p.locator('.sheet.confirm').evaluate((el) => getComputedStyle(el).animationName), 'it slides, as a sheet').not.toBe('card-in')
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)("an iPad: a voice channel's name is in its header once, on one line", async () => {
+  const p = await open(lounge)
+  try {
+    const head = p.locator('.voice-view > .chat-header')
+    expect(await head.getByText('lounge', { exact: true }).filter({ visible: true }).count()).toBe(1)
+    const invite = head.getByRole('button', { name: 'Invite people' })
+    expect(await invite.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.width, r.height] })).toEqual([44, 44])
   } finally { await p.context().close() }
 }, 60_000)

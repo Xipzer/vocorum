@@ -196,6 +196,21 @@
     background: none;
   }
 }
+/* An iPad keeps the header, as its chats do: the name is its title, once, and audio, invite and chat are
+   icons at its end, side by side. */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  .voice-view > .chat-header .voice-name-chip { display: none; }
+  .voice-view > .chat-header .voice-chips { display: flex; flex: none; margin-left: auto; }
+  .voice-chip {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--r-control);
+    color: var(--text);
+  }
+  .voice-chip:active { background: var(--active); }
+}
 
 .voice-tile-name .voice-mic {
   display: none;
