@@ -93,6 +93,7 @@ function stored(key: string) {
   if (raw) try { return JSON.parse(raw) } catch { /* leave the original in place */ }
 }
 
+const NO_ROOM = 'Could not save this message on this device. Free some space and try again.'
 // How a message stands now, where the device had no room for it over what it holds (`over`). It goes on from here
 // for this page's life, so a full device cannot stop a message that was sent before it was full.
 const unkept = new Map<string, { over: string; now: string }>()
@@ -162,17 +163,21 @@ const read = (): Outgoing[] => {
   } catch { return [] }
 }
 // An obsolete action returns undefined: leave the current record byte-for-byte intact.
-const update = (nonce: string, change: (o: Outgoing) => Outgoing | null | undefined) => {
+// `kept`: what the next start must know too: with no room for it on the device it throws, and nothing has changed.
+const update = (nonce: string, change: (o: Outgoing) => Outgoing | null | undefined, kept = false) => {
   const key = PREFIX + nonce
   const raw = localStorage.getItem(key)
   const entry = raw ? recoverEntry(stored(key)) : null
   if (complete(entry) && entry.nonce === nonce) {
     const next = change(entry)
     if (next === undefined) return
-    unkept.delete(key)
     const now = next && JSON.stringify(next)
     if (!now) localStorage.removeItem(key)
-    else try { keepText(key, now) } catch { unkept.set(key, { over: raw!, now }) }
+    else try { keepText(key, now) } catch {
+      if (kept) throw new Error(NO_ROOM)
+      unkept.set(key, { over: raw!, now })
+    }
+    if (!now || localStorage.getItem(key) === now) unkept.delete(key)
     heldChanged()
     turnsMoved()
     return true
@@ -588,7 +593,7 @@ export function send(o: Intent, replyTo?: Message, nonce = nonceNow()): Commit {
   try {
     keepText(PREFIX + entry.nonce, JSON.stringify(entry))
   } catch {
-    return { saved: false, error: 'Could not save this message on this device. Free some space and try again.' }
+    return { saved: false, error: NO_ROOM }
   }
   store.sendLocal(o.channelId, o.content, replyTo, o.reply?.ping ?? true, o.flags, o.delivery, undefined, entry.nonce, shownFiles(o))
   const answer = new Promise<Message>((sent, refused) => answers.set(entry.nonce, { intent: entry, sent, refused }))
@@ -851,7 +856,7 @@ async function sendAll() {
       // word. Marked before it leaves, since the page can end while it is on its way.
       if (!keepsNonces()) {
         if (next.tried) throw new Unconfirmed()
-        if (!update(next.nonce, o => sameAttempt(o, next) ? { ...o, tried: true } : undefined)) continue
+        if (!update(next.nonce, o => sameAttempt(o, next) ? { ...o, tried: true } : undefined, true)) continue
       }
       const posted = await postWithRecovery(next, generation)
       if (!activeWriter(next.owner, generation)) return

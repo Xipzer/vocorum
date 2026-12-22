@@ -458,3 +458,23 @@ test('a full device keeps what it already has through a reload and an edit, and 
   expect(reopened.disk.get('draft:a')?.map(k => [k.name, k.description, k.blob?.size])).toEqual([['keep.png', 'edited', 20]])
   expect(reopened.files.list('draft:a').map(f => !!f.unsaved)).toEqual([false, true])
 })
+
+test('an edited picture is not put back as it was before the edit when the bytes are read again', async () => {
+  let room: Promise<number | undefined> = Promise.resolve(undefined), free = () => {}
+  const s = setup({ room: () => room })
+  s.files.add('draft:a', [png('plan.png', 500)])
+  await s.files.flushed()
+  const { key } = s.files.list('draft:a')[0]!
+  room = new Promise((go) => { free = () => go(undefined) })
+  s.files.replaceFile('draft:a', key, png('plan.png', 40))
+  await s.settle()
+  const renewed = s.files.renew()
+  await s.settle()
+  s.waiting.at(-1)!.fail(new Error('gone'))
+  await s.settle()
+  free()
+  await renewed
+  await s.files.flushed()
+  expect(s.files.list('draft:a')[0]!.file!.size).toBe(40)
+  expect(s.disk.get('draft:a')![0]!.blob!.size).toBe(40)
+})

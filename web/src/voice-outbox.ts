@@ -318,6 +318,8 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
     // a repair or a late refusal, must still own our last successful write.
     let saved = retry ? given : undefined
     const persist = async (fragments?: string) => {
+      // Its bytes may have gone while it was going up (onBytesLost).
+      d = await readable(d)
       const guard = saved && { draft: saved, current: durable ? undefined : current }
       if (await saveVoice(key, d, durable ? undefined : from, fragments, guard) === false) return false
       if (!how.via) saved = d
@@ -376,6 +378,8 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         // One the device keeps already stays as it is there, with its row: only this step could not be written.
         if (retry) {
           pressed.delete(key)
+          // It goes again later, and as one the hub did not take it holds nothing back meanwhile.
+          if (store.data.online && inReach === reached) passed.add(key)
           set(key, { ...NONE, draft: given })
           if (current()) mark(given)
           tell(key, { kind: 'unsent', draft: given, durable: true, waiting: quiet, inChat: quiet })

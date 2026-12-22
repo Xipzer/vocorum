@@ -189,3 +189,27 @@ test('an answer cut off part of the way is a hub not reached, never the browser\
   })))
   await expect(api.message(channelId, '81')).rejects.toMatchObject({ status: 0, message: "Can't reach the hub. Check the connection and try again." })
 })
+
+test('a hub without nonces never gets a message twice because the device was full when it went', async () => {
+  const disk: Record<string, string> = {}
+  let full = false
+  vi.stubGlobal('localStorage', Object.defineProperties(disk, {
+    getItem: { value: (k: string) => disk[k] ?? null },
+    setItem: { value: (k: string, v: string) => { if (full) throw new Error('Full'); disk[k] = v } },
+    removeItem: { value: (k: string) => { delete disk[k] } },
+  }))
+  await begin([])
+  const post = vi.spyOn(api, 'send').mockImplementation(never)
+  for (const content of ['one', 'two']) {
+    const sent = outbox.send({ channelId, content })
+    if (sent.saved) sent.answer.catch(() => {})
+  }
+  full = true
+  await vi.advanceTimersByTimeAsync(60_000)
+  // Room again, and the app is started again.
+  full = false
+  await begin([])
+  void outbox.drain()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(said(post).filter((words) => words === 'two')).toEqual(['two'])
+})

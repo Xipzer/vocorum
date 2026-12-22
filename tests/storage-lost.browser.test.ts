@@ -23,6 +23,8 @@ beforeAll(async () => {
       import { bindInput, draftOf, inputHub } from './input-owner.ts'
       import { deliverVoice } from './voice-outbox.ts'
       import { draftFiles } from './uploads.ts'
+      import { waitsTurn } from './turns.ts'
+      import { nonceNow } from './outbox.ts'
       import { voiceKey, sentKey, listVoice, saveVoice, saveFiles, loadFiles, forgetVoice } from './voiceDraft.ts'
       import { openMessages, keepPage, flushKept, keptRead, keptPage, forgetMessages } from './message-cache.ts'
       const me = { id: '31', username: 'Reader' }, state = { me, users: [me], bot: { id: '20' }, input_guild_id: '12', channels: [{ id: '71', type: 0 }], threads: [], features: ['message-nonce'] }
@@ -30,10 +32,11 @@ beforeAll(async () => {
       const box = voiceKey(inputHub(state), me.id, '71'), text = (b) => b.text()
       store.data.messages = { '71': { list: [], loading: false, hasMore: false } }
       // The hub: away, or it takes what comes and says how much that was.
-      let away = true, took = []
+      let away = true, took = [], slow
       api.upload = async (file, name) => {
         if (away) throw new ApiError(0, 'Not reached')
         took.push(name + ' ' + (await file.arrayBuffer()).byteLength)
+        await slow // The hub has it, and its answer comes later.
         return { id: String(1000000000000000000n + BigInt(took.length)), filename: name, size: file.size, url: '/x' }
       }
       api.send = async (id, body) => ({ id: '91', author: me, channel_id: '71', nonce: body.nonce, content: '', flags: 8192, attachments: [{ id: body.attachmentIds[0] }], embeds: [], mentions: [] })
@@ -79,6 +82,17 @@ beforeAll(async () => {
           for (let n = 0; n < 100 && took.length < 2; n++) await new Promise((go) => setTimeout(go, 50))
           return took.sort()
         },
+        // The hub in reach: what he types now, does the note hold it?
+        holds: () => { store.data.online = true; return waitsTurn('typed', '71', nonceNow()) },
+        // A note whose upload is on its way when the storage goes.
+        begin() {
+          away = false
+          let go; slow = new Promise((done) => { go = done })
+          const sent = deliverVoice({ key: box, nonce: '901', name: 'voice-message.m4a', blob: new Blob([new Uint8Array(70_000)], { type: 'audio/mp4' }), meta: { durationSecs: 4, waveform: '' } })
+          window.finish = () => { go(); return sent.then((end) => ({ end, failed: row()?.local_failed ?? null })) }
+          return (async () => { while (!took.length) await new Promise((done) => setTimeout(done, 20)); return 'begun' })()
+        },
+        finish: () => window.finish(),
         out: () => Promise.all([forgetVoice(), forgetMessages()]).then(() => 'gone'),
       }
     ` },
@@ -88,7 +102,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { phone: { wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean) => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { phone: { holds: () => Promise<boolean>; begin: () => Promise<string>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean) => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -163,5 +177,26 @@ test.skipIf(!ready)('a waiting note whose next step could not be written keeps i
     }
     await full(false)
     expect(await run('back')).toEqual(['photo.png 50000', 'voice-message.m4a 70000'])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a waiting note whose next step cannot be written holds no words back', async () => {
+  const { context, p, run } = await start()
+  try {
+    await run('wait')
+    await run('holds')
+    await p.evaluate(() => (window as unknown as Phone).phone.full(true))
+    await p.waitForTimeout(6_000)
+    expect(await run('holds')).toBe(false)
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a note that is going up when the storage process is ended goes all the same', async () => {
+  const { context, end, run } = await start()
+  try {
+    expect(await run('begin')).toBe('begun')
+    await end()
+    expect(await run('finish')).toEqual({ end: 'sent', failed: null })
+    expect((await run('read')).notes).toEqual([])
   } finally { await context.close() }
 }, 60_000)

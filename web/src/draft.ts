@@ -591,11 +591,15 @@ export function createDraftFiles(deps: {
       const lost = new Map([...drafts].flatMap(([, files]) => files.map((u) => [u.key, u.file] as const)))
       copies.clear()
       for (const draft of [...drafts.keys()]) {
-        await writes.get(draft)
+        // An edit may still be on its way there: until the last write has ended the device has what was before it.
+        for (let last; (last = writes.get(draft));) {
+          await last
+          if (writes.get(draft) === last) break
+        }
         for (const k of (await deps.keep.load(draft).catch(() => undefined)) ?? []) {
           const at = home(draft, k.key), u = list(at).find((x) => x.key === k.key)
           // Edited since, or never kept: what the page has is all there is.
-          if (!k.blob || !k.file || !u?.file || u.unsaved || u.file !== lost.get(k.key)) continue
+          if (!k.blob || !k.file || !u?.file || u.unsaved || u.file !== lost.get(k.key) || k.blob.size !== u.file.size) continue
           const file = fileOf(k.blob, k.file)
           if (u.preview) URL.revokeObjectURL(u.preview)
           patch(at, k.key, { file, preview: visual(file.type) ? URL.createObjectURL(file) : undefined })
