@@ -2034,16 +2034,17 @@ test.skipIf(!ready)('list pills: a row below the fold shows a pill 26px tall, 6p
   const at = await p2.evaluate(() => {
     const pill = document.querySelector<HTMLElement>('.list-pill')!
     for (const a of pill.getAnimations()) a.finish()
-    const r = pill.getBoundingClientRect(), panel = document.querySelector('.user-panel')!.getBoundingClientRect()
-    return { pills: document.querySelectorAll('.list-pill').length, pill: { x: r.x, y: r.y, width: r.width, height: r.height }, panel: { x: panel.x, y: panel.y, width: panel.width } }
+    const r = pill.getBoundingClientRect(), panel = document.querySelector('.user-panel')!.getBoundingClientRect(), list = document.querySelector('.channel-list')!.getBoundingClientRect()
+    return { list: { left: list.left, right: list.right }, pills: document.querySelectorAll('.list-pill').length, pill: { x: r.x, y: r.y, width: r.width, height: r.height }, panel: { x: panel.x, y: panel.y, width: panel.width } }
   })
   // Unread, or a mention if an earlier test left one below the fold: either way one pill.
   expect(at.pills).toBe(1)
   // Discord: 26px tall, 6px above the user panel.
-  const { pill, panel } = at
+  const { pill, panel, list } = at
   expect(Math.round(pill.height)).toBe(26)
   expect(Math.round(panel.y - (pill.y + pill.height))).toBe(6)
-  expect(Math.round(pill.x + pill.width)).toBe(Math.round(panel.x + panel.width))
+  // As wide as the rows, 8 in from the list on each side, as the upper pill is (list-pill-ends).
+  expect([Math.round(pill.x - list.left), Math.round(list.right - pill.x - pill.width)]).toEqual([8, 8])
   const side = await p2.locator('.sidebar').boundingBox()
   await p2.screenshot({ path: path.join(shots, 'list-pills.png'), clip: { x: side!.x, y: 0, width: side!.width, height: 360 } })
   await ctx2.close()
