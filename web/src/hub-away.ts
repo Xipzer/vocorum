@@ -41,6 +41,30 @@ export function useHubRestarting(): { update: boolean } | null {
   return now && performance.now() < now.until ? now : null
 }
 
+// Out of reach for longer than a quick reconnect takes, or opened on what the device kept. One clock for the whole app,
+// so the note at the top and a message he sends meanwhile say it together.
+const AWAY_SAID_MS = 3000
+let awaySaid = false, awayTimer: number | undefined
+const awayListeners = new Set<() => void>()
+const sayAway = (said: boolean) => {
+  if (said !== awaySaid) (awaySaid = said, awayListeners.forEach((tell) => tell()))
+}
+const watchAway = () => {
+  const { online, keptAt, state } = store.data
+  if (online || !state || keptAt !== undefined) {
+    window.clearTimeout(awayTimer)
+    awayTimer = undefined
+    sayAway(keptAt !== undefined)
+  } else if (!awaySaid) awayTimer ??= window.setTimeout(() => sayAway(true), AWAY_SAID_MS)
+}
+store.subscribe(watchAway)
+const onAwaySaid = (tell: () => void) => {
+  awayListeners.add(tell)
+  return () => void awayListeners.delete(tell)
+}
+/** Whether the app says now that the hub is away; `on` false: this one does not ask. */
+export const useAwaySaid = (on = true) => useSyncExternalStore(onAwaySaid, () => on && awaySaid)
+
 /** Runs `run` each time the hub is back after a gap. Returns the way to stop. */
 export const onReconnect = (run: () => void) => {
   const off = store.onEvent((type) => void (type === 'RESYNC' && run()))

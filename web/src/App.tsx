@@ -18,7 +18,7 @@ import { undoDelete, useDeletes } from './deferred-delete.ts'
 import { api, ApiError, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { hubAway } from './writes.ts'
 import { remindTime } from './remind.ts'
-import { orNotDone, STOP_WAIT_MS, useHubRestarting, whenHubAnswers } from './hub-away.ts'
+import { orNotDone, STOP_WAIT_MS, useAwaySaid, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, dmStatus, machineIcon, StatusDot, useTypes } from './Avatar.tsx'
 import { Chat } from './Chat.tsx'
@@ -2699,12 +2699,7 @@ function OfflineNotice() {
   const waiting = useWaitsElsewhere()
   // Opened on what this device kept: how old that is, from the first moment.
   const keptAt = useStore((d) => d.keptAt)
-  const [shown, setShown] = useState(false)
-  useEffect(() => {
-    if (online) return setShown(false)
-    const timer = window.setTimeout(() => setShown(true), 3000)
-    return () => window.clearTimeout(timer)
-  }, [online])
+  const shown = useAwaySaid()
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
   if (keptAt === undefined && (online || !(shown || waiting))) return null

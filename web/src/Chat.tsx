@@ -100,7 +100,7 @@ import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { EditBox } from './EditBox.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
-import { useFailed, orNotDone, useHubRestarting } from './hub-away.ts'
+import { useAwaySaid, useFailed, orNotDone, useHubRestarting } from './hub-away.ts'
 import { because, failureText } from './failure.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
@@ -143,7 +143,8 @@ function VoiceMark({ message }: { message: Message }) {
     const timer = window.setTimeout(() => setSent(false), 650)
     return () => clearTimeout(timer)
   }, [sent])
-  const sending = message.local && !message.local_waiting && message.local_failed === undefined
+  const waits = useWaits(message)
+  const sending = message.local && !waits && message.local_failed === undefined
   return sending || sent ? <SendMark size={16} done={sent} /> : <Icon name="mic" size={16} />
 }
 
@@ -652,6 +653,10 @@ const DOUBLE_TAP_KEY = 'emoji:double-tap'
 export const doubleTapEmoji = () => localStorage.getItem(DOUBLE_TAP_KEY) ?? QUICK[0]!
 const setDoubleTap = (emoji: string) => localStorage.setItem(DOUBLE_TAP_KEY, emoji)
 
+/** Whether this row of his waits for the hub: its sender says so, or the hub is away and the note at the top says so.
+ *  Files on their way up say it on their own line (UploadingState). */
+const useWaits = (message: Message) => useAwaySaid(Boolean(message.local) && !goingUp(message)) || message.local_waiting === true
+
 // A row of his own that the hub does not have, as Discord's: it stays in the chat. Waiting: the hub
 // was not reached and it goes again by itself; a clock and "Waiting to send", calm. Failed: the hub
 // refused it; one red mark says so. What can be done with it is its sender's to say (unsent.ts: Retry,
@@ -897,6 +902,7 @@ const MessageItem = memo(function MessageItem({
   onResult: (result: InteractionResult, messageId: string) => void
   onError: (why: unknown) => void
 }) {
+  const waits = useWaits(message)
   drawn('message')
   const { me, users, icons, bots, guildName, bookmarks, myRoles } = facts
   // By the id index: every row asks on every hub event, and a search of the threads made each
@@ -1337,7 +1343,7 @@ const MessageItem = memo(function MessageItem({
   const showReactions = (emoji: string) => message.reactions_summary?.length && onSheet(reactionsSheet(channelId, message.id, emoji))
   // A row the hub does not have is not a message yet: its menu is what can be done with the send.
   const held = usePress((at) => {
-    const unsent = message.local && (message.local_failed !== undefined || message.local_waiting) ? unsentActions(message) : null
+    const unsent = message.local && (message.local_failed !== undefined || waits) ? unsentActions(message) : null
     return unsent ? onSheet(unsentSheet(message, unsent, at)) : openMenu(at)
   }, actionSignal)
   // A picture's own menu (image-menu.tsx), and anything drawn outside the row (the viewer), are not the row's.
@@ -1365,7 +1371,7 @@ const MessageItem = memo(function MessageItem({
     if ((e.target as Element).closest('.spoiler')) return
     // A row of his own the hub does not have (waiting, or refused), on a phone: a tap on it offers
     // what its sender can do with it (Retry, Copy Text or Save audio, Delete), as Discord's.
-    const unsent = isPhone() && message.local && (message.local_failed !== undefined || message.local_waiting) && !(e.target as Element).closest('button, a') ? unsentActions(message) : null
+    const unsent = isPhone() && message.local && (message.local_failed !== undefined || waits) && !(e.target as Element).closest('button, a') ? unsentActions(message) : null
     if (unsent) return onSheet(unsentSheet(message, unsent))
     if (!isPhone() || message.local || (e.target as Element).closest('button, a, input, textarea, video, audio, img, pre, [role=button], .sheet-layer')) return
     const now = performance.now(), last = lastTap.current
@@ -1484,7 +1490,7 @@ const MessageItem = memo(function MessageItem({
     <ScopeChannel.Provider value={channelId}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-reply={!message.local && !privateReply && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-reply={!message.local && !privateReply && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" onClick={() => onJump(reference.id)}>
@@ -1571,9 +1577,9 @@ const MessageItem = memo(function MessageItem({
             <button className="link-button" onClick={() => void changeReaction(reactions.forget(nonce))}>Dismiss</button>
           </div>
         ))}
-        {message.local && (message.local_failed !== undefined || message.local_waiting) && <SendState message={message} onSheet={onSheet} />}
+        {message.local && (message.local_failed !== undefined || waits) && <SendState message={message} onSheet={onSheet} />}
         {goingUp(message) && <UploadingState message={message} />}
-        {message.local && !message.local_voice && message.local_failed === undefined && !message.local_waiting && !goingUp(message) && <BehindState message={message} />}
+        {message.local && !message.local_voice && message.local_failed === undefined && !waits && !goingUp(message) && <BehindState message={message} />}
         {mine && !message.local && message.inbox && <InboxState message={message} inbox={message.inbox} />}
         {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {pressFailed && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
