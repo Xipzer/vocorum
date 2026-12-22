@@ -9,6 +9,7 @@
 // written in pieces with room for him between them, and stands only once the last piece does (the head names them).
 
 import type { HubStateIn } from './api.ts'
+import { dropDb, openDb } from './device-db.ts'
 
 const DB = 'vocorum-start'
 const STORE = 'start'
@@ -27,9 +28,7 @@ const settled = <T>(r: IDBRequest<T>) => new Promise<T>((resolve, reject) => { r
 const written = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error) })
 
 async function database() {
-  const r = indexedDB.open(DB, 1)
-  r.onupgradeneeded = () => void r.result.createObjectStore(STORE)
-  const db = await settled(r)
+  const db = await openDb(DB, 1, (r) => void r.result.createObjectStore(STORE))
   // Deleted by a sign-out in another window: this one lets go of it.
   db.onversionchange = () => db.close()
   return db
@@ -102,8 +101,5 @@ export async function keptStart(owner: string | null, days: number): Promise<Kep
 export async function forgetStart() {
   generation++
   if (!available()) return
-  await new Promise<void>((resolve) => {
-    const r = indexedDB.deleteDatabase(DB)
-    r.onsuccess = r.onerror = r.onblocked = () => resolve()
-  })
+  await dropDb(DB)
 }

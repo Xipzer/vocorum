@@ -2,6 +2,7 @@
 import { appForget, appLeft, appLetGo, type LeftTake } from './app-mic.ts'
 import type { Going } from './busy-contract.ts'
 import type { KeptFile } from './draft.ts'
+import { keptDb } from './device-db.ts'
 import { currentInput, inputGeneration, writer } from './input-owner.ts'
 import { storable, unpack, withBlobs } from './idb-blobs.ts'
 
@@ -37,21 +38,11 @@ const fromStored = (row: VoiceDraft | undefined): VoiceDraft | undefined => {
   const blob = unpack(row.blob), revision = row.revision && { ...row.revision, blob: unpack(row.revision.blob) as Blob }
   return { ...row, ...(blob && { blob }), ...(revision && { revision }) }
 }
-let opened: Promise<IDBDatabase> | undefined
-function database() {
-  return opened ??= new Promise((resolve, reject) => {
-    // Files (v2) and partial recordings (v3) leave with this database on sign-out.
-    const r = indexedDB.open('vocorum-voice-drafts', 4)
-    r.onupgradeneeded = () => {
-      for (const name of ['drafts', 'files']) if (!r.result.objectStoreNames.contains(name)) r.result.createObjectStore(name, { keyPath: 'key' })
-      if (!r.result.objectStoreNames.contains('audio')) r.result.createObjectStore('audio')
-      if (!r.result.objectStoreNames.contains('bytes')) r.result.createObjectStore('bytes')
-    }
-    // A newer build in another tab may upgrade it: let go rather than block that tab.
-    r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); opened = undefined }; resolve(r.result) }
-    r.onerror = () => reject(r.error)
-  })
-}
+// Files (v2) and partial recordings (v3) leave with this database on sign-out.
+const { open: database, drop } = keptDb('vocorum-voice-drafts', 4, ({ result: db }) => {
+  for (const name of ['drafts', 'files']) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'key' })
+  for (const name of ['audio', 'bytes']) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name)
+})
 // Installed notes used guild:user:channel. Only a server-confirmed primary
 // guild and the matching viewer can recover them. Moving the key and bytes
 // together prevents a second window recovering another copy.
@@ -567,11 +558,5 @@ export async function forgetVoice() {
   generation++
   memory.clear()
   void appForget()
-  const db = await opened?.catch(() => undefined)
-  opened = undefined
-  db?.close()
-  await new Promise<void>((resolve) => {
-    const r = indexedDB.deleteDatabase('vocorum-voice-drafts')
-    r.onsuccess = r.onerror = r.onblocked = () => resolve()
-  })
+  await drop()
 }

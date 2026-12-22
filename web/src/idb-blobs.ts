@@ -8,13 +8,17 @@ export type Packed = { bytes: ArrayBuffer; type: string }
 const packs = new WeakMap<Blob, Packed>()
 let blobless = false
 
-export const refusesBlobs = (e: unknown) => e instanceof DOMException && e.name === 'UnknownError' && /preparing Blob\/File data/i.test(e.message)
+// By name, since what a frame's storage gives is of the frame's own classes (device-db.ts).
+const isA = (v: unknown, ...names: string[]) => names.includes(Object.prototype.toString.call(v).slice(8, -1))
+export const refusesBlobs = (e: unknown) => isA(e, 'DOMException') && (e as DOMException).name === 'UnknownError' && /preparing Blob\/File data/i.test((e as DOMException).message)
 
 /** A stored value as a Blob: a Blob as it is, kept bytes as a new Blob (which remembers them), else undefined. */
 export function unpack(v: unknown): Blob | undefined {
   if (v instanceof Blob) return v
+  if (isA(v, 'File')) { const { name, type, lastModified } = v as File; return new File([v as File], name, { type, lastModified }) }
+  if (isA(v, 'Blob')) return new Blob([v as Blob], { type: (v as Blob).type })
   const p = v as Packed | null | undefined
-  if (!(p?.bytes instanceof ArrayBuffer) || typeof p.type !== 'string') return undefined
+  if (!p || !isA(p.bytes, 'ArrayBuffer') || typeof p.type !== 'string') return undefined
   const blob = new Blob([p.bytes], { type: p.type })
   packs.set(blob, p)
   return blob

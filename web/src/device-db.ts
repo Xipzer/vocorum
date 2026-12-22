@@ -1,0 +1,66 @@
+// The databases this device keeps his notes, files and chats in: one way in for all of them.
+//
+// WebKit has them in a process of its own, which a phone may end while the app sleeps. All connections of the page
+// are closed then, and its document is refused a new one ("Connection to Indexed Database server lost. Refresh the
+// page to try again"): nothing he recorded, picked or was sent was stored any more until the app was started again.
+// A new document gets a connection, so from then on the way in is that of an empty frame. What it reads is of the
+// frame's own classes: `instanceof` does not know them (idb-blobs.ts).
+type Upgrade = (r: IDBOpenDBRequest, was: number) => void
+
+let frame: HTMLIFrameElement | undefined
+const way = () => frame?.contentWindow?.indexedDB ?? indexedDB
+const lost = (e: unknown) => /Indexed Database server lost/i.test(String((e as Error | null)?.message))
+
+async function ask<T>(request: (db: IDBFactory) => Promise<T>) {
+  const was = way()
+  try { return await request(was) } catch (e) {
+    if (!lost(e)) throw e
+    // Of several refused at once, the first makes the frame.
+    if (way() === was) {
+      const old = frame
+      frame = document.createElement('iframe')
+      frame.hidden = true
+      document.documentElement.append(frame)
+      // Not at once: what else was asked of it has its refusal still to come, and a frame taken out says nothing.
+      if (old) setTimeout(() => old.remove(), 10_000)
+    }
+    return request(way())
+  }
+}
+
+export const openDb = (name: string, version: number, upgrade: Upgrade) => ask((db) => new Promise<IDBDatabase>((resolve, reject) => {
+  const r = db.open(name, version)
+  r.onupgradeneeded = ({ oldVersion }) => upgrade(r, oldVersion)
+  r.onsuccess = () => resolve(r.result)
+  r.onerror = () => reject(r.error)
+}))
+
+/** The database goes, with all that is in it. */
+export const dropDb = (name: string) => ask((db) => new Promise<void>((resolve, reject) => {
+  const r = db.deleteDatabase(name)
+  r.onsuccess = r.onblocked = () => resolve()
+  r.onerror = () => reject(r.error)
+})).catch(() => {})
+
+/** One connection for the page's life: opened at the first need, and again after it was closed or refused. */
+export function keptDb(name: string, version: number, upgrade: Upgrade) {
+  let opened: Promise<IDBDatabase> | undefined
+  const open = () => {
+    if (opened) return opened
+    const now = opened = openDb(name, version, upgrade)
+    const gone = () => { if (opened === now) opened = undefined }
+    now.then((db) => {
+      // A newer build in another tab may upgrade it: let go rather than block that tab.
+      db.onversionchange = () => { db.close(); gone() }
+      db.onclose = gone
+    }, gone)
+    return now
+  }
+  const drop = async () => {
+    const db = await opened?.catch(() => undefined)
+    opened = undefined
+    db?.close()
+    await dropDb(name)
+  }
+  return { open, drop }
+}

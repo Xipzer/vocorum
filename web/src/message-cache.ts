@@ -11,6 +11,7 @@
 // Board's carrier. Signing out, or being signed out by the hub, deletes it all (forgetMessages).
 
 import type { Message } from './api.ts'
+import { keptDb } from './device-db.ts'
 import { forgetStart } from './kept-start.ts'
 
 const DB = 'vocorum-messages'
@@ -25,7 +26,6 @@ type Entry = { key: string; owner: string; channelId: string; savedAt: number; b
 
 let owner: string | null = null
 let generation = 0
-let opened: Promise<IDBDatabase> | undefined
 // This owner's pages, read once when the app signs in, so a chat can be drawn from them at once.
 const pages = new Map<string, Message[]>()
 let ready: Promise<void> = Promise.resolve()
@@ -33,20 +33,12 @@ const due = new Map<string, { before?: Message[]; messages: Message[] }>()
 let timer = 0
 
 const available = () => typeof indexedDB !== 'undefined'
-function database() {
-  return (opened ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const r = indexedDB.open(DB, 2)
-    r.onupgradeneeded = ({ oldVersion }) => {
-      const store = oldVersion ? r.transaction!.objectStore(STORE) : r.result.createObjectStore(STORE, { keyPath: 'key' })
-      if (!oldVersion) store.createIndex('owner', 'owner')
-      // A save needs the age and size of the other pages, never their message bodies.
-      store.createIndex('bounds', ['owner', 'channelId', 'savedAt', 'bytes'])
-    }
-    // A newer build in another tab may upgrade it: let go rather than block that tab.
-    r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); opened = undefined }; resolve(r.result) }
-    r.onerror = () => reject(r.error)
-  }))
-}
+const { open: database, drop } = keptDb(DB, 2, (r, was) => {
+  const store = was ? r.transaction!.objectStore(STORE) : r.result.createObjectStore(STORE, { keyPath: 'key' })
+  if (!was) store.createIndex('owner', 'owner')
+  // A save needs the age and size of the other pages, never their message bodies.
+  store.createIndex('bounds', ['owner', 'channelId', 'savedAt', 'bytes'])
+})
 const done = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error) })
 
 // Whose pages this device holds, so they are read as the app loads, beside the hub's first
@@ -294,13 +286,7 @@ export async function forgetMessages() {
   timer = 0
   await start
   if (!available()) return
-  const db = await opened?.catch(() => undefined)
-  opened = undefined
-  db?.close()
-  await new Promise<void>((resolve) => {
-    const r = indexedDB.deleteDatabase(DB)
-    r.onsuccess = r.onerror = r.onblocked = () => resolve()
-  })
+  await drop()
 }
 
 // The app loading: the pages of whoever was signed in here last are read now. The hub's state

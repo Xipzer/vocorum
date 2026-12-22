@@ -4,6 +4,7 @@
 // about the person, so sign-out removes it (signout.ts).
 
 import { useSyncExternalStore } from 'react'
+import { dropDb, openDb } from './device-db.ts'
 import { storable, unpack, withBlobs } from './idb-blobs.ts'
 
 const DB = 'vocorum-wallpaper'
@@ -27,14 +28,7 @@ const tell = () => {
   for (const l of listeners) l()
 }
 
-function database() {
-  return new Promise<IDBDatabase>((resolve, reject) => {
-    const r = indexedDB.open(DB, 1)
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE)
-    r.onsuccess = () => resolve(r.result)
-    r.onerror = () => reject(r.error)
-  })
-}
+const database = () => openDb(DB, 1, (r) => void r.result.createObjectStore(STORE))
 async function store(blob: Blob | null) {
   const db = await database()
   try {
@@ -130,10 +124,7 @@ export function setWallpaperDim(dim: number) {
 /** Sign out: the picture goes with the account's other things. */
 export async function forgetWallpaper() {
   show(null)
-  await new Promise<void>((resolve) => {
-    const r = indexedDB.deleteDatabase(DB)
-    r.onsuccess = r.onerror = r.onblocked = () => resolve()
-  })
+  await dropDb(DB)
 }
 
 /** The picture's address while one is set (for its preview in Settings), else null. */
