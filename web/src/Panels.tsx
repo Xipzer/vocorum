@@ -576,7 +576,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
   // A new pin can be much older than the chat's loaded window.
   const news = usePinNews(channelId)
   const pinnedKey = [...new Set([...(list ?? []).filter((m) => m.pinned).map((m) => m.id), ...(news ?? [])])].join(',')
-  const desk = useDesk()
+  const desk = useDesk(), touch = useTablet()
   const state = useStore((d) => d.state)
   const { pins, error, remove, retry } = usePins(channelId, pinnedKey, true)
   const desktop = useDesktop()
@@ -627,7 +627,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
       </div>
       {desk && pins?.length === 0 && (
         <p className="pins-protip">
-          <b>Protip:</b> Users with the Pin Messages permission can pin a message from its context menu.
+          <b>Protip:</b> Users with the Pin Messages permission can pin a message {touch ? 'by holding it' : 'from its context menu'}.
         </p>
       )}
     </Panel>

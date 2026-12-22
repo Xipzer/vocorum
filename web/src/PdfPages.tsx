@@ -11,6 +11,7 @@ import { LoadingMark } from './components.tsx'
 import { onBack } from './hub-away.ts'
 import { openPdf, type PdfDoc } from './pdf.ts'
 import { listen } from './perf.ts'
+import { motion } from './text.ts'
 
 // A page not drawn yet, in the viewer: nothing, at the page's shape.
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
@@ -139,7 +140,7 @@ export function PdfPages({ file, url, name, download, positions }: { file: strin
     return () => job.abort()
   }, [doc, view])
 
-  const go = (n: number) => box.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  const go = (n: number) => box.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start', behavior: motion() })
 
   if (failed)
     return (
