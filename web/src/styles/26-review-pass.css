@@ -154,7 +154,8 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] :is(.chat, .chat > 
 @media (hover: hover) {
   :is(.side-panel, .threads-modal) .thread-row:hover {
   }
-  .message:not(.needs):hover {
+  /* Not while his wheel moves the list (useMessageToolbar.ts). */
+  .message:not(.needs, :where([data-wheeling] *)):hover {
     background: var(--fill-row-hover);
   }
 }

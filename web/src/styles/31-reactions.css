@@ -78,7 +78,7 @@
   opacity: 1;
 }
 @media (hover: hover) {
-  .message:hover .reaction.add {
+  .message:hover:not(:where([data-wheeling] *)) .reaction.add {
     opacity: 1;
   }
 }

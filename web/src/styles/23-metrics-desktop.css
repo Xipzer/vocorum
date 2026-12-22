@@ -186,7 +186,7 @@
   display: none;
 }
 @media (min-width: 768px) and (min-height: 600px) and (hover: hover), (min-width: 768px) and (pointer: fine) and (hover: hover), (min-width: 768px) and (pointer: none) and (hover: hover) {
-  .chat:not(.picking) .message.compact:not(.needs):hover > .row-time {
+  .chat:not(.picking) .message.compact:not(.needs, :where([data-wheeling] *)):hover > .row-time {
     display: block;
     position: absolute;
     left: 0;

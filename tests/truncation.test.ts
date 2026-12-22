@@ -134,7 +134,7 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'styles/37-agent-markdown.css: .markdown .channel-chip .chip-lead',
   ]],
   ['out of the flow (absolute or fixed) and the app\'s own short words or a time: no row is sized by it', [
-    'styles/23-metrics-desktop.css: .chat:not(.picking) .message.compact:not(.needs):hover > .row-time',
+    'styles/23-metrics-desktop.css: .chat:not(.picking) .message.compact:not(.needs, :where([data-wheeling] *)):hover > .row-time',
     "styles/60-compact-messages.css: :root[data-messages='compact'] .message-head .message-time",
     'styles/53-offline-skeleton-gaps.css: .offline-age',
     'send-choices.css: .hold-tip',

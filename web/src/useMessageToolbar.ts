@@ -4,33 +4,76 @@
 // message's sheet, and a bar there only by the keyboard's focus.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { raises, ringed } from './last-input.ts'
+import { listen } from './perf.ts'
 
 type Source = 'pointer' | 'keyboard'
 type Owner = { set: (on: boolean) => void; source: Source }
 let owner: Owner | null = null
 
+// While his wheel moves the list under a resting pointer no message has a bar or a light, as in Discord
+// (its computer app, 25 Nov, four turns of the wheel): both go as the list sets off, and the message then
+// under the pointer has them 200 ms after its last move. Built for every message that passed, they were a
+// good part of what a scroll cost. A list that moves by itself, as an answer is written, takes no bar away.
+const STILL = 200
+let wheeled: { list: Element | null; at: number } = { list: null, at: 0 }
+let moving: { list: Element; timer: number; next: Owner['set'] | null } | null = null
+function settle() {
+  if (!moving) return
+  const { list, timer, next } = moving
+  moving = null
+  window.clearTimeout(timer)
+  list.removeAttribute('data-wheeling')
+  if (next) give(next, 'pointer')
+}
+function give(set: Owner['set'], source: Source) {
+  if (owner?.set !== set) { owner?.set(false); set(true) }
+  owner = { set, source }
+}
+if (typeof document !== 'undefined') {
+  const heard = { capture: true, passive: true }
+  listen(document, 'wheel', (e) => {
+    if (!e.ctrlKey && e.deltaY) wheeled = { list: e.target instanceof Element ? e.target.closest('.chat-history') : null, at: performance.now() }
+  }, heard)
+  listen(document, 'scroll', (e) => {
+    const { list, at } = wheeled
+    if (!list || e.target !== list || performance.now() - at > STILL) return
+    if (moving?.list !== list) {
+      settle()
+      moving = { list, timer: 0, next: null }
+      list.setAttribute('data-wheeling', '')
+      if (owner?.source === 'pointer') { moving.next = owner.set; owner.set(false); owner = null }
+    }
+    window.clearTimeout(moving.timer)
+    moving.timer = window.setTimeout(settle, STILL)
+  }, heard)
+}
+
 export function useMessageToolbar() {
   const [hot, set] = useState(false)
   const pointer = useRef('')
-  const take = (source: Source) => {
-    if (owner?.set !== set) { owner?.set(false); set(true) }
-    owner = { set, source }
-  }
+  const take = (source: Source) => give(set, source)
+  const enter = (row: Element) => { if (moving?.list.contains(row)) moving.next = set; else take('pointer') }
   const release = () => {
     if (owner?.set === set) { owner = null; set(false) }
   }
-  useEffect(() => () => { if (owner?.set === set) owner = null }, [])
+  useEffect(() => () => {
+    if (owner?.set === set) owner = null
+    if (moving?.next === set) moving.next = null
+  }, [])
   return { hot, warm: {
-    onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType !== 'touch' && !e.buttons && raises(e.currentTarget)) take('pointer') },
+    onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType !== 'touch' && !e.buttons && raises(e.currentTarget)) enter(e.currentTarget) },
     // A menu that closed over the row leaves the pointer on it without an enter: moving it there takes the bar.
-    onPointerMove: (e: React.PointerEvent) => { if (owner?.set !== set && e.pointerType !== 'touch' && !e.buttons && raises(e.currentTarget)) take('pointer') },
+    onPointerMove: (e: React.PointerEvent) => { if (owner?.set !== set && e.pointerType !== 'touch' && !e.buttons && raises(e.currentTarget)) enter(e.currentTarget) },
     onPointerDownCapture: (e: React.PointerEvent) => {
       pointer.current = e.pointerType
+      // A press is on what is under the pointer now: that message has its bar at once.
+      settle()
       if (e.pointerType === 'touch') release()
       else if (raises(e.currentTarget)) take('pointer')
     },
     onPointerLeave: () => {
       pointer.current = ''
+      if (moving?.next === set) moving.next = null
       if (owner?.source === 'pointer') release()
     },
     onKeyDownCapture: (e: React.KeyboardEvent) => {
