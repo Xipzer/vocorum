@@ -134,12 +134,25 @@ export async function pageOf(dock: DockStore, people: People, asker: string, act
   return { page, adds }
 }
 
+// Someone must be able to answer: a marked device, still signed in as the same person, that is not the asking one nor
+// one that is being added. Without one the app would show two digits for two minutes to nobody.
+export async function someoneConfirms(dock: DockStore, people: People, asker: string, adds: Set<string>) {
+  for (const { device } of await confirmers(dock)) if (device !== asker && !adds.has(device) && (await people.facts(device)) && (await people.canConfirm(device))) return
+  throw new DockError(424, 'No other device of yours may confirm for this one')
+}
+
 // One open request per asking device: a new one takes the place of the last. The person types the two digits this
 // device shows on the one that confirms, so a request nobody made does not go through.
 export function ask(dock: DockStore, asker: string, purpose: string, what: { page: Page; adds: Set<string> }) {
   const a: Ask = { id: crypto.randomBytes(16).toString('base64url'), asker, purpose, ...what, digits: String(crypto.randomInt(10, 100)), until: performance.now() + ASK_MS, state: 'waiting', tried: false, by: null }
   open(dock).set(asker, a)
+  dock.onAsk()
   return { id: a.id, digits: a.digits, seconds: ASK_MS / 1000 }
+}
+
+// The person no longer waits on the asking device.
+export function withdrawAsk(dock: DockStore, asker: string) {
+  if (open(dock).delete(asker)) dock.onAsk()
 }
 
 export function askState(dock: DockStore, asker: string, id: string) {
@@ -171,6 +184,7 @@ export async function typed(dock: DockStore, people: People, device: string, id:
   const a = await waiting(dock, people, device, id)
   if (digits !== a.digits) {
     a.state = 'refused'
+    dock.onAsk()
     throw new DockError(403, 'Not the number on that computer. Start there again.')
   }
   a.tried = true
@@ -188,10 +202,12 @@ export function given(dock: DockStore, a: Ask, by: string) {
   if (open(dock).get(a.asker) !== a || a.state !== 'waiting') throw new DockError(410, 'This request is over')
   a.state = 'confirmed'
   a.by = by
+  dock.onAsk()
 }
 
 export async function refuse(dock: DockStore, people: People, device: string, id: string) {
   ;(await waiting(dock, people, device, id)).state = 'refused'
+  dock.onAsk()
 }
 
 // The act itself, by the device that asked: once, for exactly this purpose, while the one that confirmed still may.

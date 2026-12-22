@@ -687,6 +687,7 @@ export class Hub {
         }, 50)
         told.unref()
       }
+      this.dock.onAsk = () => void this.events.send('DOCK_ASK', {}, { hubOwner: true })
       await this.sweepDock()
     } catch (error) {
       this.dock?.close()

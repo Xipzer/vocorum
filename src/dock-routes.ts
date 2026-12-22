@@ -5,7 +5,7 @@
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { DockError, type DockStore, type Envelope, type Taken } from './dock.ts'
-import { ask, askPurpose, askState, asksFor, confirmers, given, hasStoreKey, makeStoreKey, markConfirmer, ownDevices, mayConfirm, pageOf, refuse, storeKey, tellCrateId, toConfirm, typed, useAsk, type People } from './dock-confirm.ts'
+import { ask, askPurpose, askState, asksFor, confirmers, given, hasStoreKey, makeStoreKey, markConfirmer, ownDevices, mayConfirm, pageOf, refuse, someoneConfirms, storeKey, tellCrateId, toConfirm, typed, useAsk, withdrawAsk, type People } from './dock-confirm.ts'
 import { copyRoute } from './dock-copy.ts'
 import { match, readJson } from './http.ts'
 import crypto from 'node:crypto'
@@ -219,7 +219,14 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       const purpose = await purposeOf(body, dock, device)
       const { act, ...about } = aboutOf(body)
       for (const id of about.docks ?? []) if (!(await dock.has(id, device))) throw new HttpError(404, 'Not in this dock')
-      send(200, ask(dock, device, purpose, await pageOf(dock, people, device, act, about)))
+      const what = await pageOf(dock, people, device, act, about)
+      await someoneConfirms(dock, people, device, what.adds)
+      send(200, ask(dock, device, purpose, what))
+      return true
+    }
+    if (method === 'DELETE' && pathname === '/client/docks/ask') {
+      withdrawAsk(dock, device)
+      send(200, { ok: true })
       return true
     }
     let a = match('/client/docks/ask/:id', pathname)

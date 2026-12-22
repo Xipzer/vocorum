@@ -454,6 +454,20 @@ impl Hub {
   /// Windows Hello), and the follow-up call goes with the signature. Only the routes and actions of
   /// `step_up_route` can be confirmed, so a page cannot have the key sign anything else.
   pub async fn step_up(&self, route: &str, action: &str, body: serde_json::Value) -> Result<serde_json::Value, HubError> {
+    let (method, path) = step_up_route(route, action).map_err(HubError::Other)?;
+    self.confirmed(route, serde_json::json!({ "action": action }), None, step_up_reason(route, action), method, &path, body).await
+  }
+
+  /// The number another device of his shows for a Dock act, and then his press here for it (dock-protocol.md 6e). Only what
+  /// the hub calls a confirm for another device is signed this way.
+  pub async fn dock_answer(&self, id: &str, digits: &str) -> Result<serde_json::Value, HubError> {
+    let (ask, act) = dock_answer_routes(id).map_err(HubError::Other)?;
+    self.confirmed(&ask, serde_json::json!({ "digits": digits }), Some("dock-for:"), "confirm a change to your docked chats".into(), reqwest::Method::POST, &act, serde_json::Value::Null).await
+  }
+
+  // Asks `route` for a challenge with `ask`, has the approval key sign it, and makes the call it is for.
+  #[allow(clippy::too_many_arguments)]
+  async fn confirmed(&self, route: &str, ask: serde_json::Value, only: Option<&str>, reason: String, method: reqwest::Method, path: &str, body: serde_json::Value) -> Result<serde_json::Value, HubError> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Confirm {
@@ -464,7 +478,6 @@ impl Hub {
     let Some(tag) = self.config.approval_tag.clone() else {
       return Err(HubError::Other("This device can't confirm with its own key. Use a passkey in a browser instead.".into()));
     };
-    let (method, path) = step_up_route(route, action).map_err(HubError::Other)?;
     let json = |v: serde_json::Value| {
       let mut headers = reqwest::header::HeaderMap::new();
       headers.insert(reqwest::header::CONTENT_TYPE, reqwest::header::HeaderValue::from_static("application/json"));
@@ -476,14 +489,16 @@ impl Hub {
       if status.is_success() {
         Ok(body)
       } else {
-        Err(HubError::Other(body.get("error").and_then(|e| e.as_str()).unwrap_or("The hub refused it").to_string()))
+        Err(HubError::Answered(status.as_u16(), body.get("error").and_then(|e| e.as_str()).unwrap_or("The hub refused it").to_string()))
       }
     };
-    let (headers, payload) = json(serde_json::json!({ "action": action }));
+    let (headers, payload) = json(ask);
     let confirm: Confirm = serde_json::from_value(read(self.send(reqwest::Method::POST, route, headers, payload).await?).await?)
       .map_err(|e| HubError::Other(e.to_string()))?;
+    if only.is_some_and(|only| !confirm.purpose.starts_with(only)) {
+      return Err(HubError::Other("The hub asked for another confirm than this".into()));
+    }
     let message = format!("vocorum-app-approve\n{}\n{}\n{}", confirm.challenge, confirm.purpose, self.config.key_id);
-    let reason = step_up_reason(route, action);
     let signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes(), &reason))
       .await
       .map_err(|e| HubError::Other(e.to_string()))?
@@ -497,7 +512,7 @@ impl Hub {
     out.insert("keyId".into(), self.config.key_id.clone().into());
     out.extend(signed);
     let (headers, payload) = json(serde_json::Value::Object(out));
-    read(self.send(method, &path, headers, payload).await?).await
+    read(self.send(method, path, headers, payload).await?).await
   }
 
   /// This device leaves the hub for good: the hub revokes it (sessions, push, sockets), with this
@@ -812,6 +827,14 @@ pub fn step_up_route(route: &str, action: &str) -> Result<(reqwest::Method, Stri
   }
 }
 
+/// Where the number goes, and then the press, for the request `id` of another device.
+fn dock_answer_routes(id: &str) -> Result<(String, String), String> {
+  if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')) {
+    return Err("not a request".into());
+  }
+  Ok((format!("/client/docks/asks/{id}/passkey"), format!("/client/docks/asks/{id}")))
+}
+
 /// What the system's question says he confirms, for a route `step_up_route` answers.
 fn step_up_reason(route: &str, action: &str) -> String {
   let name = route.split('/').nth(3).unwrap_or("");
@@ -825,7 +848,15 @@ fn step_up_reason(route: &str, action: &str) -> String {
 
 #[cfg(test)]
 mod step_up_tests {
-  use super::{step_up_reason, step_up_route};
+  use super::{dock_answer_routes, step_up_reason, step_up_route};
+
+  #[test]
+  fn an_answer_goes_to_the_request_it_names_and_nowhere_else() {
+    assert_eq!(dock_answer_routes("aB-_9").unwrap(), ("/client/docks/asks/aB-_9/passkey".into(), "/client/docks/asks/aB-_9".into()));
+    for id in ["", "../own", "x/passkey", "x?y", &"x".repeat(65)] {
+      assert!(dock_answer_routes(id).is_err(), "{id}");
+    }
+  }
 
   #[test]
   fn the_question_names_the_act() {

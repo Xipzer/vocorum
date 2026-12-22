@@ -149,6 +149,9 @@ describe.skipIf(!built)('the app between two hubs', () => {
     return dock as string
   }
   async function compared(dock: string) {
+    // Only the side that invited begins, and each page is told which it is.
+    expect([(await a.dock(dock) as any).starts, (await b.dock(dock) as any).starts]).toEqual([true, false])
+    await expect(b.do('compare', { dock })).rejects.toThrow('other-side-starts')
     await a.do('compare', { dock })
     await both(async () => (await a.dock(dock)).compare?.step === 'compare' && (await b.dock(dock)).compare?.step === 'compare')
     const [x, y] = [(await a.dock(dock)).compare!, (await b.dock(dock)).compare!]

@@ -179,6 +179,8 @@ export class DockStore {
   private runId = ''
   // Something is here for one of this hub's devices: they are told to look, and no more than that (hub.ts).
   onNews = () => {}
+  // A confirm asked for on another device begins or ends (dock-confirm.ts).
+  onAsk = () => {}
 
   private constructor(file: string, private readonly now: () => number, private readonly limits: DockLimits) {
     this.db = openSqlite(file)

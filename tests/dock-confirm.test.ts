@@ -71,6 +71,34 @@ const asked = async (from: App, what: Record<string, unknown>) => {
   return a as unknown as { id: string; digits: string }
 }
 
+test('a request nobody can answer is refused, and each begin and end is told to the owner, empty', async () => {
+  const told: unknown[] = []
+  const send = t.hub.events.send.bind(t.hub.events)
+  t.hub.events.send = ((event: string, data: unknown, audience: unknown) => {
+    if (event === 'DOCK_ASK') told.push([data, audience])
+    return send(event as never, data as never, audience as never)
+  }) as never
+  const linux = await app('linux')
+  const begin = () => asked(linux, { for: 'key' })
+  const ends: Array<(a: { id: string; digits: string }) => Promise<unknown>> = [
+    (a) => confirm(phone, a.id, a.digits),
+    (a) => confirm(phone, a.id, a.digits === '10' ? '11' : '10'),
+    (a) => phone.fetch(`/client/docks/asks/${a.id}`, { method: 'DELETE' }),
+    () => linux.fetch('/client/docks/ask', { method: 'DELETE' }),
+  ]
+  for (const end of ends) {
+    told.length = 0
+    const a = await begin()
+    expect(told).toEqual([[{}, { hubOwner: true }]])
+    await end(a)
+    expect(told).toEqual([[{}, { hubOwner: true }], [{}, { hubOwner: true }]])
+    expect((await phone.json('/client/docks/asks')).asks).toEqual([])
+  }
+  // The only one that may is signed out.
+  await t.hub.store.revokeDevice(phoneId)
+  expect((await post(linux, '/client/docks/ask', { for: 'unlock' })).status).toBe(424)
+})
+
 test('the key of a store is made once and opened only with a press of its own each time', async () => {
   const { device: pc } = await paired('pc')
   expect(await pc.json('/client/docks/key')).toEqual({ made: false })
@@ -219,6 +247,8 @@ test('wrong digits, "that was not me", a new request or two minutes end a reques
   expect((await post(linux, '/client/docks/unlock', { asked: a.id })).status).toBe(403)
   // A device never confirms its own request.
   vi.restoreAllMocks()
+  expect((await post(phone, '/client/docks/ask', { for: 'unlock' })).status).toBe(424)
+  await markConfirmer(t.hub.dock!, (await paired('tablet')).id, null)
   const own = await phone.json('/client/docks/ask', { method: 'POST', json: { for: 'unlock' } })
   expect((await phone.json('/client/docks/asks')).asks).toEqual([])
   expect(await confirm(phone, own.id, own.digits)).toBe(404)

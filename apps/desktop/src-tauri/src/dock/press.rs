@@ -41,7 +41,8 @@ pub fn answered((status, body): (u16, Value)) -> Result<Value, No> {
   if (200..300).contains(&status) {
     return Ok(body);
   }
-  Err(No::Failed(said(status, &body)))
+  // Only the asking for a confirm on another device answers so.
+  Err(No::Failed(if status == 424 { "no-confirmer".into() } else { said(status, &body) }))
 }
 
 const LOOK_AGAIN: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 1500 });

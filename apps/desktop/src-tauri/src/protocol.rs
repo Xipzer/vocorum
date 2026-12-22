@@ -247,7 +247,8 @@ const EVERYWHERE: &[&str] = &["upload-pieces", "resumed", "workspace", "workspac
 // Where the app has an approval key to answer with (approval.rs: Touch ID, Face ID, Windows Hello; Linux has none).
 // "step-up": confirm_step_up answers the hub's confirm routes (secrets, a machine's terminal) with the approval key.
 // "app-lock": lock_state, lock_set and lock_look keep the app's own lock (lock.rs).
-const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up", "app-lock"];
+// "dock-answer": dock_answer gives the confirm another device of his asks for a docked chat (lib.rs).
+const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up", "app-lock", "dock-answer"];
 // The iPhone and iPad app.
 // "photos": the attach sheet's library (src/photos.rs); "photos-pick": iOS's own picker; "photos-edit": GET /app/photos/thumb/<id>?edit=1&w=N gives a picture at up to 4096 px for the page's editor.
 // "keyboard": the web view itself ends at the keyboard's top (photos/ios/Sources/Keyboard.swift).
@@ -272,6 +273,10 @@ fn features_on(os: &str) -> Vec<&'static str> {
     words.extend(WITH_AN_APPROVAL_KEY);
   }
   words.extend(if os == "ios" { ON_IOS } else { ON_DESKTOP });
+  // "dock": the docked chats are in this build (dock.rs: the dock_ commands).
+  if cfg!(feature = "dock") {
+    words.push("dock");
+  }
   // "app-icon": app_icons and set_app_icon, where the app can change its icon (app_icons.rs): the Home
   // Screen on iOS, the Dock or taskbar while it runs on a computer; not under Wayland, where a window has
   // no icon of its own (only a running Linux app can tell, so only Linux asks).
@@ -464,13 +469,17 @@ mod tests {
       assert!(words.contains(&"hub-fresh") && words.contains(&"hub-socket"), "{os}");
       assert_eq!(words.contains(&"step-up"), os != "linux", "{os}");
       assert_eq!(words.contains(&"app-lock"), os != "linux", "{os}");
+      assert_eq!(words.contains(&"dock-answer"), os != "linux", "{os}");
+      assert_eq!(words.contains(&"dock"), cfg!(feature = "dock"), "{os}");
     }
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
     let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "app-icon"];
     was.sort();
-    was.insert(was.partition_point(|w| *w < "app-lock"), "app-lock");
+    was.extend(["app-lock", "dock-answer"]);
+    was.extend(cfg!(feature = "dock").then_some("dock"));
+    was.sort();
     assert_eq!(ios, was);
     for word in ["upload-pieces", "resumed", "copy-image", "open-video", "workspace", "workspace-sites", "pair-code", "pair-advanced", "alerts"] {
       for os in ["macos", "windows", "linux"] {

@@ -668,6 +668,24 @@ async fn confirm_step_up(state: tauri::State<'_, State>, route: String, action: 
   hub.step_up(&route, &action, body.unwrap_or(Value::Null)).await.map_err(|e| e.message())
 }
 
+/// His answer here to a Dock act on another device of his: the number that one shows, then this device's approval key
+/// (feature "dock-answer"). In every build with such a key, also one without docked chats of its own. Refuses with
+/// { code, detail }: hub-403 is the wrong number, hub-404 and hub-410 that the request is over.
+#[tauri::command]
+async fn dock_answer(window: tauri::WebviewWindow, state: tauri::State<'_, State>, id: String, digits: String) -> Result<(), Value> {
+  let no = |code: &str, detail: String| serde_json::json!({ "code": code, "detail": detail });
+  if window.label() != MAIN {
+    return Err(no("not-from-here", String::new()));
+  }
+  let hub = state.hub().ok_or_else(|| no("hub-away", String::new()))?;
+  match hub.dock_answer(&id, &digits).await {
+    Ok(_) => Ok(()),
+    Err(hub::HubError::Answered(status, words)) => Err(no(&format!("hub-{status}"), words)),
+    Err(hub::HubError::Unreachable(words)) => Err(no("hub-away", words)),
+    Err(error) => Err(no("not-confirmed", error.message())),
+  }
+}
+
 /// A hub socket for the page (feature "hub-socket", sockets.rs): its id; frames come on `channel`.
 #[tauri::command]
 async fn hub_socket_open(state: tauri::State<'_, State>, path: String, query: String, channel: Channel<tauri::ipc::InvokeResponseBody>) -> Result<u64, String> {
@@ -1155,6 +1173,7 @@ pub fn run() {
       approve_request,
       confirm_secret,
       confirm_step_up,
+      dock_answer,
       hub_socket_open,
       hub_socket_send,
       hub_socket_close,

@@ -697,7 +697,7 @@ impl<L: Line + 'static> Desk<L> {
       let mut lost: Vec<String> = note(&s.me, &format!("lost:{dock}"))?.unwrap_or_default();
       lost.extend(s.me.store().outbox(&dock).map_err(say)?.into_iter().map(|q| q.id));
       set(&s.me, &format!("lost:{dock}"), Some(&lost).filter(|l| !l.is_empty()))?;
-      for key in ["change", "ahead", "owed", "posted", "at", "fault", "runs", "fresh", "removal", "contest", "who", "hidden"] {
+      for key in ["change", "ahead", "owed", "posted", "at", "fault", "runs", "fresh", "removal", "contest", "who", "hidden", "starts"] {
         s.me.set_note(&format!("{key}:{dock}"), None).map_err(say)?;
       }
       for from in s.me.notes(&format!("gaps:{dock}:")).map_err(say)? {
@@ -1061,6 +1061,8 @@ impl<L: Line + 'static> Desk<L> {
     let mut fields = self.pressed(json!({ "for": "invite" }), own, "invite someone to a docked chat").await?;
     fields.insert("attempt".into(), random().into());
     let made = self.ask("POST", "/client/docks".into(), fields.into()).await?;
+    let dock = made["dock"].as_str().ok_or("hub-answer")?.to_owned();
+    self.shelves.run(move |s| set(&s.me, &format!("starts:{dock}"), Some(&true))).await?;
     self.sync().await?;
     Ok(made)
   }
@@ -1083,6 +1085,9 @@ impl<L: Line + 'static> Desk<L> {
       self.shelves.run(move |s| {
         if DockGroup::load(&s.me, &id).map_err(say)?.is_some() {
           return Err("already-compared".into());
+        }
+        if note::<bool>(&s.me, &format!("starts:{id}"))? != Some(true) {
+          return Err("other-side-starts".into());
         }
         if s.count(&id)? > FAILS {
           return Ok((s.failed(&id, "too-many-codes")?, None));
@@ -1273,6 +1278,8 @@ impl<L: Line + 'static> Desk<L> {
       "endInvite" => self.end_invite(text("dock")?).await,
       "stop" => {
         self.stop.notify_waiters();
+        // The question on his other device goes too. When this does not arrive, it is over by itself in two minutes.
+        let _ = self.line.call("DELETE", "/client/docks/ask".into(), Value::Null).await;
         Ok(())
       }
       "seen" => self.seen(text("of")?).await,
@@ -1325,6 +1332,8 @@ impl<L: Line + 'static> Desk<L> {
           "hidden": note::<u64>(&s.me, &format!("hidden:{dock}"))?.unwrap_or(0),
           "state": state,
           "compare": s.runs.get(&dock).map(Run::shown),
+          // The device that invited begins the code; the other one waits for it.
+          "starts": note::<bool>(&s.me, &format!("starts:{dock}"))?.unwrap_or(false),
           "compared": group.is_some() || s.me.kept_verified(&dock).map_err(say)?.is_some(),
           "devices": devices,
           "undelivered": s.me.store().outbox(&dock).map_err(say)?.into_iter().map(|q| q.id).chain(note::<Vec<Unsent>>(&s.me, &format!("unsent:{dock}"))?.unwrap_or_default().into_iter().map(|u| u.id)).chain(note::<Vec<String>>(&s.me, &format!("lost:{dock}"))?.unwrap_or_default()).collect::<Vec<_>>(),
