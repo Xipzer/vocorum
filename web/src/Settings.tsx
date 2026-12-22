@@ -44,6 +44,7 @@ import { navigationViewer } from './navigation-viewer.ts'
 import { isPhone, PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { askLogOut } from './LogOut.tsx'
 import { motionAt, reduceMotionChosen, setReduceMotion } from './motion.ts'
+import { canFeel, hapticsOn, setHaptics } from './haptics.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 import { listen } from './perf.ts'
@@ -1346,6 +1347,7 @@ function AccessibilityPage({ state }: { state: HubState }) {
         </Item>
       </Group>
       <ReduceMotion />
+      <Haptics />
       <Group title="Visual density" note="Saved on this device.">
         <Item stack label="Chat message display" note="Change the appearance of chat messages. Compact puts the time and name on the line of the text and hides avatars.">
           <Radios
@@ -1775,6 +1777,19 @@ function ReduceMotion() {
   )
 }
 
+// The taps felt in the hand (haptics.ts). Not shown where there is nothing to feel.
+function Haptics() {
+  const [on, setOn] = useState(hapticsOn)
+  if (!canFeel()) return null
+  return (
+    <Group title="Touch" note="Saved on this device.">
+      <Item label="Haptics">
+        <Switch label="Haptics" checked={on} onChange={(v) => { setHaptics(v); setOn(v) }} />
+      </Item>
+    </Group>
+  )
+}
+
 // Discord's Advanced page: Developer Mode, kept on this device.
 function VoiceSettingsPage() {
   const voice = useVoice()
@@ -1855,7 +1870,7 @@ const USER_SECTIONS: NavItem[] = [
 ]
 const APP_SECTIONS: NavItem[] = [
   { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'theme vocorum og dark accent colour color cyan pink chat background dot pattern dots gradient app icon logo layout column widths reduced motion time format clock 12-hour 24-hour am pm' },
-  { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'text readability text size in chat font scaling visual density chat message display default compact cozy avatars space between message groups spacing preview' },
+  { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'haptics vibration touch text readability text size in chat font scaling visual density chat message display default compact cozy avatars space between message groups spacing preview' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push test custom mute' },
   { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'developer mode copy message id' },
   { id: 'voice', label: 'Voice & Video', icon: 'mic', keywords: 'call microphone mute deafen noise suppression audio output speaker playback' },

@@ -5,6 +5,9 @@
 // Kinds, as UIKit's: 'selection' (a value or a choice changes under the finger), 'light' /
 // 'medium' / 'heavy' / 'soft' / 'rigid' (an impact: a hold that took, a detent reached, a swipe
 // past its point), 'success' / 'warning' / 'error' (an outcome).
+//
+// The shared controls give their own, so a new screen has them without asking: a switch 'light', a
+// choice in a group, a mark of a slider and an emoji 'selection', a reaction and a copy 'light'.
 
 import { appCan, invoke } from './native.ts'
 
@@ -12,9 +15,19 @@ export type HapticKind = 'selection' | 'light' | 'medium' | 'heavy' | 'soft' | '
 
 const PULSE: Record<HapticKind, number | number[]> = { selection: 4, light: 6, medium: 10, heavy: 16, soft: 6, rigid: 8, success: [8, 40, 8], warning: [12, 60, 12], error: [16, 50, 16, 50, 16] }
 
+// On unless he turned it off on this device (Settings, Accessibility).
+const KEY = 'haptics'
+export const hapticsOn = () => localStorage.getItem(KEY) !== 'off'
+export function setHaptics(on: boolean) {
+  if (on) localStorage.removeItem(KEY)
+  else localStorage.setItem(KEY, 'off')
+}
+/** Whether this device can be felt at all: the iPhone app, or a browser that can vibrate a phone. */
+export const canFeel = () => appCan('haptics') || (typeof navigator.vibrate === 'function' && window.matchMedia('(pointer: coarse)').matches)
+
 /** Plays a tap now. */
 export function haptic(kind: HapticKind) {
-  if (typeof document === 'undefined' || document.hidden) return
+  if (typeof document === 'undefined' || document.hidden || !hapticsOn()) return
   if (appCan('haptics')) return void invoke('haptic', { kind }).catch(() => {})
   try { navigator.vibrate?.(PULSE[kind]) } catch { /* not allowed here */ }
 }
@@ -22,7 +35,7 @@ export function haptic(kind: HapticKind) {
 /** Gets the engine ready for a tap about to come (a finger has come down on a hold or a drag),
  *  so the tap is on time. Only the app has anything to prepare. */
 export function prepareHaptic(kind: HapticKind) {
-  if (appCan('haptics')) void invoke('haptic_prepare', { kind }).catch(() => {})
+  if (appCan('haptics') && hapticsOn()) void invoke('haptic_prepare', { kind }).catch(() => {})
 }
 
 // Only sends requested here give feedback. A socket echo, the HTTP receipt and recovery

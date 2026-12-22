@@ -547,6 +547,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           // sheet, still down, never presses what the sheet holds. A held key repeats on no control.
           if (strayPress(e)) return
           if (more && openFly(action, e.currentTarget, byKey(), depth)) return
+          if (isPhone && action.radio && !action.checked) haptic('selection')
+          else if (isPhone && toggle) haptic('light')
           finish(action.run, action.duringTap)
         }}
       >

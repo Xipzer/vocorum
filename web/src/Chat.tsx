@@ -67,6 +67,7 @@ import { PickRow, SelectionDock, useMessageSelection } from './MessageSelection.
 import { parsePermission, PermissionCard } from './Permission.tsx'
 import { memberRows, RequestCard } from './Panels.tsx'
 import type { HubRequest } from './api.ts'
+import { haptic } from './haptics.ts'
 
 const NO_REQUESTS: HubRequest[] = []
 import { NoticeSlot } from './notices.tsx'
@@ -1019,7 +1020,7 @@ const MessageItem = memo(function MessageItem({
     try { await action } catch (e) { onError((e as Error).message) }
     try { setPendingReactions(reactions.read()) } catch { onError('Could not read reactions on this device.') }
   }
-  const toggle = (emoji: string) => void changeReaction(reactions.send(emoji, !mineOn(emoji)))
+  const toggle = (emoji: string) => { haptic('light'); void changeReaction(reactions.send(emoji, !mineOn(emoji))) }
   const canManage = can(P.MANAGE_MESSAGES, channelId)
   const pinOk = can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)
   const bookmarked = useStore(() => store.isBookmarked(message.id))

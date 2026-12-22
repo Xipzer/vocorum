@@ -16,6 +16,7 @@ import { store, useStore } from './store.ts'
 import { isPhone } from './viewport.ts'
 import { handling } from './perf.ts'
 import { W } from './menu-words.ts'
+import { haptic } from './haptics.ts'
 
 type Item = [emoji: string, name: string]
 type Group = { name: string; emoji: Item[] }
@@ -96,6 +97,8 @@ export function EmojiPicker({ anchor, guildId, onPick, onClose, multiple = false
   picked.current = onPick
   const spec = useMemo<SheetSpec>(() => ({ title: 'Pick an emoji', groups: [], popover: !phone, half: phone ? { shown: 0.62, from: '.emoji-head' } : undefined, cardClass: 'emoji-picker', at,
     card: (finish) => <Emoji guildId={guildId} onPick={(e, shift) => {
+      // A reaction gives its own (Chat.tsx).
+      if (!multiple) haptic('selection')
       if (multiple && shift && !phone) picked.current(e)
       else finish(() => picked.current(e))
     }} />,
@@ -109,7 +112,7 @@ export function EmojiPicker({ anchor, guildId, onPick, onClose, multiple = false
 export function EmojiDrawer({ guildId, onPick, onDelete }: { guildId?: string; onPick: (emoji: string) => void; onDelete?: () => void }) {
   return (
     <div className="emoji-picker emoji-drawer">
-      <Emoji guildId={guildId} onPick={onPick} onDelete={onDelete} />
+      <Emoji guildId={guildId} onPick={(e) => { haptic('selection'); onPick(e) }} onDelete={onDelete} />
     </div>
   )
 }

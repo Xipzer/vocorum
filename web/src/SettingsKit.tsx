@@ -9,6 +9,7 @@ import { focusNow, openerNow } from './layers.ts'
 import { forever } from './notify.ts'
 import { store } from './store.ts'
 import { weekdayTime } from './text.ts'
+import { haptic } from './haptics.ts'
 export { Switch } from './Switch.tsx'
 
 const PENDING = 'Coming with the hub update'
@@ -310,7 +311,7 @@ export function Radios<T extends string>({ name, label, value, options, onChange
     <div className="settings-radios" role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <label key={o.id} className={`settings-radio${value === o.id ? ' on' : ''}${disabled ? ' disabled' : ''}`}>
-          <input type="radio" name={name} value={o.id} checked={value === o.id} disabled={disabled} onChange={() => onChange?.(o.id)} onClick={() => value === o.id && onClear?.()} onKeyDown={(e) => e.key === ' ' && value === o.id && onClear && (e.preventDefault(), onClear())} />
+          <input type="radio" name={name} value={o.id} checked={value === o.id} disabled={disabled} onChange={() => { haptic('selection'); onChange?.(o.id) }} onClick={() => value === o.id && onClear?.()} onKeyDown={(e) => e.key === ' ' && value === o.id && onClear && (e.preventDefault(), onClear())} />
           <i className="settings-dot" aria-hidden="true" />
           {o.swatch && <i className="settings-swatch" style={{ background: o.swatch }} aria-hidden="true" />}
           <span className="settings-radio-text">
@@ -349,7 +350,7 @@ export function Slider({ label, value, stops, unit = 'px', onChange }: { label: 
           </span>
         </span>
       ))}
-      <input type="range" min={min} max={max} step={1} value={value} aria-label={label} aria-valuetext={`${value}${unit}`} onKeyDown={onKey} onChange={(e) => onChange(nearest(Number(e.target.value)))} />
+      <input type="range" min={min} max={max} step={1} value={value} aria-label={label} aria-valuetext={`${value}${unit}`} onKeyDown={onKey} onChange={(e) => { const to = nearest(Number(e.target.value)); if (to !== value) { haptic('selection'); onChange(to) } }} />
     </div>
   )
 }

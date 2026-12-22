@@ -1,6 +1,7 @@
 // Taps felt in the hand go to the app's own haptics where it has them ("haptics" in its info),
 // since iOS's WebKit ignores navigator.vibrate: a long press, the send choices, the voice note's
-// lock, a swipe past its point. Elsewhere navigator.vibrate.
+// lock, a swipe past its point. Elsewhere navigator.vibrate. The shared controls (a switch, a choice,
+// a slider's mark, a reaction, an emoji, a copy) give their own, and one switch turns them all off.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -125,5 +126,45 @@ test.skipIf(!ready)('without the app haptics: the same long press uses navigator
     await page.locator('.sheet-layer').waitFor()
     expect(await page.evaluate(() => (window as unknown as { __taps: string[] }).__taps)).toEqual([])
     expect(await page.evaluate(() => (window as unknown as { __buzz: unknown[] }).__buzz.length)).toBe(1)
+  } finally { await page.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('in the app: a reaction, a copy, an emoji, a switch, a choice and a slider are each felt once; turned off in Accessibility, nothing is', async () => {
+  const page = await open(['haptics'])
+  try {
+    await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } }) })
+    const taps = async (run: () => Promise<unknown>) => {
+      await page.waitForTimeout(300)
+      const from = (await feedback(page)).length
+      await run()
+      await page.waitForTimeout(300)
+      return (await feedback(page)).slice(from)
+    }
+    const row = page.locator('.message', { has: page.locator('.reaction') })
+    const menu = async () => { await hold(page, '.message'); await page.locator('.sheet-layer').waitFor(); await page.waitForTimeout(400) }
+    await menu()
+    expect(await taps(async () => { await page.locator('.sheet-quick').first().tap(); await row.locator('.reaction').first().waitFor() }), 'a reaction from the sheet').toEqual(['haptic:light'])
+    expect(await taps(() => row.locator('.reaction').first().tap()), 'the reaction pressed again').toEqual(['haptic:light'])
+    await menu()
+    expect(await taps(() => page.getByRole('menuitem', { name: 'Copy Text' }).tap()), 'a copy').toEqual(['haptic:light'])
+    await page.locator('.composer .emoji-button').tap()
+    await page.locator('.emoji-drawer').waitFor()
+    expect(await taps(() => page.locator('.emoji-drawer .emoji-cell, .emoji-drawer [role=gridcell], .emoji-drawer .emoji-grid button').first().tap()), 'an emoji for the box').toEqual(['haptic:selection'])
+    await page.locator('.composer textarea').fill('')
+    const accessibility = async () => {
+      if (await page.locator('.chat-header .menu').locator('visible=true').count()) await page.locator('.chat-header .menu').first().tap()
+      await page.locator('.sidebar').getByRole('button', { name: 'Settings', exact: true }).tap()
+      await page.getByRole('button', { name: 'Accessibility', exact: true }).first().tap()
+      await page.getByRole('switch', { name: 'Haptics' }).waitFor()
+    }
+    await page.keyboard.press('Escape')
+    await accessibility()
+    const other = page.locator('.settings-radio:not(.on)').first()
+    expect(await taps(() => other.tap()), 'a choice').toEqual(['haptic:selection'])
+    const slider = page.locator('.settings-slider input').first()
+    expect(await taps(() => slider.evaluate((el: HTMLInputElement) => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!; for (const v of [el.max, el.max]) { set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })) } })), 'a mark reached, then the same mark').toEqual(['haptic:selection'])
+    expect(await taps(() => page.getByRole('switch', { name: 'Reduce motion' }).tap()), 'a switch').toEqual(['haptic:light'])
+    expect(await taps(async () => { await page.getByRole('switch', { name: 'Haptics' }).tap(); await page.getByRole('switch', { name: 'Reduce motion' }).tap() }), 'turned off').toEqual([])
+    expect(await taps(() => page.getByRole('switch', { name: 'Haptics' }).tap()), 'turned on again').toEqual(['haptic:light'])
   } finally { await page.context().close() }
 }, 60_000)

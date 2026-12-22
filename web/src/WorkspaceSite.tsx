@@ -11,6 +11,7 @@ import { appCan, appReady, native, siteFrame } from './native.ts'
 import { isPhone } from './viewport.ts'
 import type { WorkspaceItem } from './workspace-items.ts'
 import { WorkspaceLink } from './WorkspaceAction.tsx'
+import { haptic } from './haptics.ts'
 
 // It runs as itself on its own origin: same-origin there is its own, not the app's.
 const SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-same-origin'
@@ -150,7 +151,7 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
       {!phone && (
         <div className="segmented wss-width" role="radiogroup" aria-label="Width">
           {WIDTHS.map((w) => (
-            <button key={w.id} type="button" role="radio" aria-checked={w.id === width} className="segment num" onClick={() => setWidth(w.id)}>
+            <button key={w.id} type="button" role="radio" aria-checked={w.id === width} className="segment num" onClick={() => { if (w.id !== width) haptic('selection'); setWidth(w.id) }}>
               {w.label}
             </button>
           ))}

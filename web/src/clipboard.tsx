@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { store } from './store.ts'
+import { haptic } from './haptics.ts'
 
 // A menu has normally closed by the time the clipboard answers. Show its
 // result over the current view, without keeping any copied content there.
@@ -9,6 +10,7 @@ const pill = (ok: boolean, label: string) => (ok ? store.notice(label, undefined
 
 export function showCopyResult(ok: boolean, label: string) {
   latest++
+  haptic(ok ? 'light' : 'error')
   dismiss = pill(ok, label)
 }
 
@@ -28,10 +30,11 @@ export async function copyText(text: string, label = 'Copied', current?: () => b
   try {
     await navigator.clipboard.writeText(text)
   } catch {
-    if (valid()) dismiss = pill(false, 'Could not copy. Try again.')
+    if (valid()) { haptic('error'); dismiss = pill(false, 'Could not copy. Try again.') }
     return false
   }
   if (!valid()) return false
+  haptic('light')
   if (label) dismiss = pill(true, label)
   return true
 }

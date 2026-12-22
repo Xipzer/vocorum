@@ -60,6 +60,7 @@ import { failureLine, waitsToRetry } from './retrying.ts'
 import { bellSheet, effective } from './notify.ts'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { W } from './menu-words.ts'
+import { haptic } from './haptics.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -1065,7 +1066,7 @@ function DensitySwitch({ value, onChange }: { value: Density; onChange: (d: Dens
   return (
     <div className="segmented cm-density" role="radiogroup" aria-label="Show">
       {DENSITIES.map((d, i) => (
-        <button key={d.id} ref={(el) => { buttons.current[i] = el }} type="button" role="radio" aria-checked={d.id === value} tabIndex={d.id === value ? 0 : -1} className="segment" onClick={() => onChange(d.id)} onKeyDown={(e) => step(e, i)}>
+        <button key={d.id} ref={(el) => { buttons.current[i] = el }} type="button" role="radio" aria-checked={d.id === value} tabIndex={d.id === value ? 0 : -1} className="segment" onClick={() => { if (d.id !== value) haptic('selection'); onChange(d.id) }} onKeyDown={(e) => step(e, i)}>
           {d.label}
         </button>
       ))}
