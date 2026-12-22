@@ -327,6 +327,12 @@
   overflow-y: auto;
   z-index: 20;
 }
+/* A finger's row, on an iPad too: the 32 below is a mouse's. */
+@media (pointer: coarse) {
+  .palette {
+    --suggest-row-h: 44px;
+  }
+}
 .slash-item {
   display: flex;
   gap: 10px;

@@ -639,9 +639,16 @@
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .composer .send {
+    position: relative;
     width: 36px;
     height: 36px;
     margin: 4px;
+  }
+  /* The whole slot is Send's to a finger. */
+  .composer .send::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
   }
   .composer .send > svg {
     width: 22px;

@@ -82,6 +82,16 @@ export const HOLD_MS = 300
 // short one.
 const clock = () => performance.now()
 const STOPPED = 'The microphone stopped.'
+
+/** Why no microphone opened, in words he can act on. */
+function trouble(e: unknown) {
+  if (!navigator.mediaDevices) return 'recording needs the app, or an https address.'
+  const name = e instanceof Error || e instanceof DOMException ? e.name : ''
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'access is off. Allow it for Vocorum in this device’s settings.'
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'none was found on this device.'
+  if (name === 'NotReadableError' || name === 'AbortError') return 'it did not start. Another app may be using it.'
+  return e instanceof Error ? e.message : String(e)
+}
 const INTERRUPTED = 'Recording was interrupted.'
 /** How long the microphone stays open after a take, for the next press to record at once. */
 export const WARM_MS = 2500
@@ -526,7 +536,7 @@ export class Recorder {
   }
 
   private unavailable(e: unknown) {
-    this.events().onError(`Microphone unavailable: ${e instanceof Error ? e.message : String(e)}`)
+    this.events().onError(`Microphone unavailable: ${trouble(e)}`)
   }
 
   // Where the finger is: from moves, since some browsers report 0,0 on release.
