@@ -33,7 +33,7 @@ function useTypers(channelId: string) {
   const typing = useTyping(channelId)
   const users = useStore((d) => d.state?.users)
   const [, expired] = useState(0)
-  const now = Date.now()
+  const now = performance.now()
   // Not himself, at another device of his.
   const me = useStore((d) => d.state?.me.id)
   const all = Object.entries(typing ?? {}).filter(([id]) => id !== me).map(([id, until]) => {
@@ -49,7 +49,7 @@ function useTypers(channelId: string) {
   useEffect(() => {
     if (!any) return
     const id = window.setInterval(() => {
-      const now = Date.now()
+      const now = performance.now()
       const users = store.data.state?.users
       const still = Object.entries(store.data.typing[channelId] ?? {}).filter(([who, until]) => who !== me && until + (users?.find((u) => u.id === who)?.bot ? TYPING_GRACE_MS : 0) > now)
       if (still.length !== live.length) expired((n) => n + 1)
@@ -103,7 +103,7 @@ export function useWork(channelId: string, row = false): Work {
   const evidence = summaryBusy || live || bots.length > 0
   const busy = useStore((d) => Boolean(channelId) && isWorking(d.sessions[channelId], evidence))
   if (!busy) seenSince.delete(channelId)
-  else if (!seenSince.has(channelId)) seenSince.set(channelId, Date.now())
+  else if (!seenSince.has(channelId)) seenSince.set(channelId, performance.now())
   return {
     busy,
     // An explicit agent stop can outlive its last typing pulse: that retired pulse is never a typing line.
@@ -111,10 +111,11 @@ export function useWork(channelId: string, row = false): Work {
     typing: typers.filter(t => !t.bot).map(t => t.name),
     began: () => store.data.sessions[channelId]?.runStartedAt ?? null,
     // The hub's clock where it has been sampled (run-clock.ts), else the run's start by this device's
-    // clock, else when this device first saw it.
+    // clock, else since this device first saw it.
     elapsed: () => {
       const s = store.data.sessions[channelId]
-      return elapsedRun(s) ?? Math.max(0, Date.now() - (s?.state === 'busy' && s.runStartedAt ? s.runStartedAt : (seenSince.get(channelId) ?? Date.now())))
+      const now = performance.now()
+      return elapsedRun(s) ?? Math.max(0, s?.state === 'busy' && s.runStartedAt ? Date.now() - s.runStartedAt : now - (seenSince.get(channelId) ?? now))
     },
   }
 }

@@ -51,7 +51,7 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
   let lastTap: { at: number; x: number; y: number } | null = null
   // Where a one-finger touch began: a touch that moved is not a tap, zoomed or not.
   let down1: { x: number; y: number } | null = null
-  let touchedAt = 0
+  let touchedAt = -Infinity
   const limit = () => (el && options.max ? Math.max(1, options.max(el)) : MAX)
   const write = (glide: boolean) => {
     if (!el) return
@@ -100,7 +100,9 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
     zoomAt(Math.max(2, naturalScale(el!)), x, y, true)
   }
   const start = (e: TouchEvent) => {
-    touchedAt = Date.now()
+    // Times here are the events' own (timeStamp, on performance.now()'s clock), never the wall clock's,
+    // which a time sync steps: a step between a touch and its click let a ghost click through.
+    touchedAt = e.timeStamp
     down1 = e.touches.length === 1 ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY } : null
     if (!take()) return
     if (e.touches.length >= 2) {
@@ -137,7 +139,7 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
     if (e.touches.length === 0) pan = null
     // A double tap: two short taps close together, one finger each.
     if (options.doubleTap && !pinching && !moved && e.touches.length === 0 && e.changedTouches.length === 1 && el) {
-      const t = e.changedTouches[0]!, now = Date.now()
+      const t = e.changedTouches[0]!, now = e.timeStamp
       if (lastTap && now - lastTap.at < 320 && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 30) {
         lastTap = null
         if (e.cancelable) e.preventDefault()
@@ -161,7 +163,7 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
     zoomAt(s * Math.exp(-step * (e.ctrlKey ? 0.01 : 0.002)), e.clientX, e.clientY, false)
   }
   let drag: { id: number; x: number; y: number; tx: number; ty: number; moved: boolean } | null = null
-  let dragged = 0
+  let dragged = -Infinity
   const down = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse' || e.button !== 0 || !take() || s <= 1) return
     e.preventDefault()
@@ -178,7 +180,7 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
   }
   const up = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.id) return
-    if (drag.moved) dragged = Date.now()
+    if (drag.moved) dragged = e.timeStamp
     drag = null
     layer.removeAttribute('data-dragging')
     keep()
@@ -186,7 +188,7 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
   }
   const dbl = (e: MouseEvent) => {
     // A touch's own double tap is handled above; a browser may also make a dblclick of it.
-    if (Date.now() - touchedAt < 800 || !take()) return
+    if (e.timeStamp - touchedAt < 800 || !take()) return
     e.preventDefault()
     toggle(e.clientX, e.clientY)
   }
@@ -222,7 +224,7 @@ export function installPinch(layer: HTMLElement, picture: () => HTMLElement | nu
     /** Zoom by a factor about the middle of the screen (keys + and -). */
     zoomBy: (factor: number) => { if (take()) zoomAt(s * factor, window.innerWidth / 2, window.innerHeight / 2, true) },
     /** Whether a mouse drag just ended: the click that follows it is not a tap. */
-    justDragged: () => Date.now() - dragged < 300,
+    justDragged: () => performance.now() - dragged < 300,
     stop: () => {
       for (const remove of off) remove()
       layer.removeEventListener('touchcancel', end)

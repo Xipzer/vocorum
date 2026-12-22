@@ -232,9 +232,10 @@ export function HoldHint({ on }: { on: boolean }) {
   const [since, setSince] = useState(0)
   useEffect(() => {
     if (!on || seen()) return
-    const at = since || Date.now()
+    // On performance.now(): a time sync stepping the wall clock does not cut the hint short or keep it.
+    const at = since || performance.now()
     setSince(at)
-    const id = window.setTimeout(() => { learnt(); setSince(0) }, Math.max(0, at + HINT_MS - Date.now()))
+    const id = window.setTimeout(() => { learnt(); setSince(0) }, Math.max(0, at + HINT_MS - performance.now()))
     return () => window.clearTimeout(id)
   }, [on, since])
   return since && on && !seen() ? <span className="hold-tip" aria-hidden="true">Hold Send for more ways</span> : null

@@ -2853,7 +2853,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
     const c = all.find((x) => x.id === id)
     return c ? (state.threads.some((t) => t.id === id) ? plain(c.name ?? '') : `#${c.name}`) : 'elsewhere'
   }
-  const now = Date.now()
+  const now = performance.now()
   const isTyping = (id: string) => (typing?.[id] ?? 0) > now
   const status = (id: string) => (id === state.me.id ? ownStatus(state, presence[id]) : (presence[id]?.status ?? 'offline'))
   // What a member's line says under the name: one rule for a person, the shared bot and a

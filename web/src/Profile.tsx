@@ -114,7 +114,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
     const c = [...state.channels, ...state.threads].find((x) => x.id === id)
     return c ? (state.threads.some((t) => t.id === id) ? plain(c.name ?? '') : `#${c.name}`) : 'elsewhere'
   }
-  const working = (typing ?? 0) > Date.now()
+  const working = (typing ?? 0) > performance.now()
   // Where Discord lists roles: an agent's machine and what it is doing, a person's devices.
   const chips: Array<{ id?: string; dot: string; text: string }> = user.bot
     ? [

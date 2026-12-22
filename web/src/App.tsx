@@ -2467,10 +2467,10 @@ function DmRowAvatar({ channel, peer, status }: { channel: Channel; peer?: strin
   const typing = useTyping(visible && peer ? channel.id : null)
   const until = peer ? typing?.[peer] : undefined
   const [clock, expire] = useState(0)
-  const live = until !== undefined && until > Date.now()
+  const live = until !== undefined && until > performance.now()
   useEffect(() => {
     if (!live) return
-    const id = window.setTimeout(() => expire(n => n + 1), Math.max(1, until - Date.now()))
+    const id = window.setTimeout(() => expire(n => n + 1), Math.max(1, until - performance.now()))
     return () => window.clearTimeout(id)
   }, [live, until, clock])
   return <span className={`dm-avatar${live ? ' typing' : ''}`} ref={picture}>

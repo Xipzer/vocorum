@@ -3255,7 +3255,7 @@ class Store {
         // A notice lasts ten seconds; one from before this window showed the channel says what is left.
         const lasts = typeof d.expires_in_ms === 'number' ? Math.max(0, Math.min(10_000, d.expires_in_ms)) : 10_000
         const known = this.data.typing[d.channel_id]?.[d.user_id] ?? 0
-        this.setTyping(d.channel_id, { ...(this.data.typing[d.channel_id] ?? {}), [d.user_id]: Math.max(known, Date.now() + lasts) })
+        this.setTyping(d.channel_id, { ...(this.data.typing[d.channel_id] ?? {}), [d.user_id]: Math.max(known, performance.now() + lasts) })
         break
       }
     }

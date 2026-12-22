@@ -177,7 +177,8 @@ export function queueMark(message: Message, queue: ThreadQueue | undefined): Que
 export const FORK_FOLLOW_MS = 60_000
 const forks = new Map<string, { channelId: string; at: number }>()
 export function followFork(channelId: string, messageId: string) {
-  forks.set(messageId, { channelId, at: Date.now() })
+  // On performance.now(): a stepped wall clock must not end or stretch the follow.
+  forks.set(messageId, { channelId, at: performance.now() })
 }
 export function forkTyped(channelId: string) {
   for (const [id, f] of forks) if (f.channelId === channelId) forks.delete(id)
@@ -186,7 +187,7 @@ export function forkTyped(channelId: string) {
 export function forkToOpen(channelId: string, messageId: string, here: string | null) {
   const f = forks.get(messageId)
   forks.delete(messageId)
-  return Boolean(f && f.channelId === channelId && here === channelId && Date.now() - f.at <= FORK_FOLLOW_MS)
+  return Boolean(f && f.channelId === channelId && here === channelId && performance.now() - f.at <= FORK_FOLLOW_MS)
 }
 
 /** A message that says where it stands after its time keeps its own head (does not group). An added one belongs to

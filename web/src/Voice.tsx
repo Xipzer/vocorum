@@ -26,13 +26,13 @@ const nameOf = (state: HubState, id: string) => {
 }
 
 // How long this device has been in the call.
-function Elapsed({ since }: { since: number }) {
+function Elapsed({ start }: { start: number }) {
   const [, tick] = useState(0)
   useEffect(() => {
     const id = window.setInterval(() => tick((n) => n + 1), 1000)
     return () => window.clearInterval(id)
   }, [])
-  const s = Math.max(0, Math.floor((Date.now() - since) / 1000))
+  const s = Math.max(0, Math.floor((performance.now() - start) / 1000))
   const two = (n: number) => String(n).padStart(2, '0')
   return (
     <span className="num" role="timer" aria-label="Call time">
@@ -372,7 +372,7 @@ function Strip({ state, channel, on, onOpen }: { state: HubState; channel: Chann
           <span className="voice-strip-place">
             <E>{channel?.name ?? 'Voice'}</E> / {guild}
           </span>
-          {voice.since && <span className="voice-strip-time">· <Elapsed since={voice.since} /></span>}
+          {voice.elapsedSince !== null && <span className="voice-strip-time">· <Elapsed start={voice.elapsedSince} /></span>}
         </span>
       </button>
       <button className={`icon-button${micOff ? ' off' : ''}`} onClick={() => setMute(!voice.mute)} disabled={voice.listenOnly} aria-label={micOff ? 'Unmute' : 'Mute'} title={micOff ? 'Unmute' : 'Mute'}>
@@ -419,9 +419,9 @@ function Pill({ id, channel, onOpen }: { id: string; channel: Channel | undefine
         <span className={`voice-strip-status${voice.status === 'connecting' ? ' connecting' : ''}`}>
           <E>{channel?.name ?? 'Voice'}</E>
         </span>
-        {voice.since && (
+        {voice.elapsedSince !== null && (
           <span className="voice-strip-channel">
-            <Elapsed since={voice.since} />
+            <Elapsed start={voice.elapsedSince} />
           </span>
         )}
       </button>

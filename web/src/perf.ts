@@ -621,7 +621,8 @@ export function onFeel(fn: (r: FeltRecord) => void) {
 }
 
 /** The gestures whose touch was in the last `ms`, oldest first. */
-export const feltSince = (ms: number) => felt.filter((r) => r.at >= Date.now() - ms)
+// By each record's own `m` (this clock), not its wall `at`: a stepped wall clock moved the window.
+export const feltSince = (ms: number) => felt.filter((r) => r.m >= clock() - ms)
 
 // Typing: each change to a text box, from the input event to the frame that shows it, and the
 // script before that frame. WebKit has no Event Timing API, so the page times it itself. Kept as
