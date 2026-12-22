@@ -30,6 +30,7 @@ import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
 import { below, sessionActions, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, timesSheet } from './remind.ts'
+import { replyIn, setReply } from './reply.ts'
 import { ApiError, api, reportWriting, stopWriting, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { Lightbox } from './Media.tsx'
@@ -671,11 +672,11 @@ export function Composer({
   channels,
   replyTo,
   replyPing,
+  replies = 0,
   onReplyPing,
   onCancelReply,
   drawing,
   onDrawn,
-  onReplyAgain,
   onResult,
   onError,
   target,
@@ -687,13 +688,13 @@ export function Composer({
   channels: Array<{ id: string; name: string }>
   replyTo: Message | null
   replyPing: boolean
+  /** The replies he has started since the chat was opened: each puts the caret in the box; one met again there does not. */
+  replies?: number
   onReplyPing: (ping: boolean) => void
   onCancelReply: () => void
   /** A picture from the chat being drawn on; Done attaches the drawing here. */
   drawing?: { url: string; name: string } | null
   onDrawn?: (done: boolean) => void
-  /** A send taken back was a reply: it is one again, unless he has started another. */
-  onReplyAgain?: (id: string, ping: boolean) => void
   onResult: (result: InteractionResult, name: string) => void
   onError: (message: string) => void
 }) {
@@ -1214,7 +1215,6 @@ export function Composer({
     // He took it back himself (Cancel, uploads.ts, which brings its files).
     if (!cause) {
       if (content) recoverText(content, 'before')
-      if (sent.reply) onReplyAgain?.(sent.reply.id, sent.reply.ping)
       return
     }
     if (files.length && sent.fileKey) {
@@ -1228,9 +1228,9 @@ export function Composer({
     // Held back as a secret: the words stay in the box and the bar asks what to do with them.
     const spans = heldSpans(cause)
     if (!spans) return onError(error)
-    const restoredReply = replyRevision.current
+    const answers = replyIn(channelId)
     const current = () => sameViewer() && guardOwner.current?.nonce === sent.nonce && guardOwner.current.revision === textRevision.current
-    const changed = () => !current() || replyRevision.current !== restoredReply ||
+    const changed = () => !current() || replyIn(channelId)?.id !== answers?.id || replyIn(channelId)?.ping !== answers?.ping ||
       attachmentsChanged(draftKey, files, sent.attachments, reviewing.current)
     setGuard({
       nonce: sent.nonce,
@@ -1254,12 +1254,13 @@ export function Composer({
           }
           if (files.length) draftFiles.remove(draftKey, files.map((u) => u.key))
           if (textRevision.current === revision) setText(t => t === content ? '' : t.startsWith(`${content}\n`) ? t.slice(content.length + 1) : t)
+          if (sent.reply && replyIn(channelId)?.id === sent.reply.id) setReply(channelId, null)
           setGuard(null)
           void result.answer.catch(() => {})
         } finally { sending.current = false }
       },
     })
-  }), [channelId, onReplyAgain])
+  }), [channelId])
   // Words put in the box from elsewhere: it is written in from their end as soon as it holds them.
   const toEnd = useRef(false)
   useLayoutEffect(() => {
@@ -1386,8 +1387,8 @@ export function Composer({
     return () => { observer.disconnect(); line.disconnect(); window.removeEventListener(KEYBOARD_EVENT, moved) }
   }, [touchPhone, recording, command])
   useEffect(() => {
-    if (replyTo) textarea.current?.focus()
-  }, [replyTo])
+    if (replies) textarea.current?.focus()
+  }, [replies])
 
   const slashQuery = !inviting && (!command || editingInvite) && !recording && /^\/(\S*)$/.exec(text)?.[1]
   const schedulesOn = useStore((d) => d.reminders !== null)

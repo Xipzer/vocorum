@@ -1520,7 +1520,8 @@ export class ClientApi {
     // allowed_mentions leaves it out); replyTo is the older field.
     const replyTo = typeof reference?.['message_id'] === 'string' ? reference['message_id'] : typeof body['replyTo'] === 'string' ? body['replyTo'] : null
     const allowed = body['allowed_mentions'] as { replied_user?: unknown } | undefined
-    const replied = replyTo ? await this.messageIn(v, channelId, replyTo) : null
+    // A message deleted meanwhile leaves nothing to answer: his words go without it (Discord's fail_if_not_exists: false).
+    const replied = replyTo ? await this.messageIn(v, channelId, replyTo).catch((error) => { if (error instanceof HttpError && error.status === 404) return null; throw error }) : null
     const pinged = replied && replied.authorId !== v.userId && (allowed ? allowed.replied_user === true : true) ? await this.prisma.user.findUnique({ where: { id: replied.authorId } }) : null
     const delivery = chosen ?? (thread && body['join'] === true ? await this.joined(v, channelId, body['join_after']) : null)
     const message = await this.hub.twin.simulateUserMessage({
@@ -1532,7 +1533,7 @@ export class ClientApi {
       mentionRoles: voice ? [] : await this.mentionedRoles(v, channel, content),
       flags: (voice ? MessageFlags.IsVoiceMessage : 0) | (Number(body['flags']) & MessageFlags.SuppressNotifications),
       ...(pinged && { mentions: [userToAPI(pinged)] }),
-      ...(replyTo && { type: MessageType.Reply, messageReference: { message_id: replyTo, channel_id: channelId, guild_id: channel.guildId ?? undefined } }),
+      ...(replied && { type: MessageType.Reply, messageReference: { message_id: replied.id, channel_id: channelId, guild_id: channel.guildId ?? undefined } }),
       ...((delivery || spoken) && { extra: { ...(delivery && { delivery } satisfies { delivery: Delivery }), ...(spoken && { talk: true }) } }),
       ...(nonce !== null && { nonce, once }),
     })

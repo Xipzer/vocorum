@@ -29,6 +29,7 @@ import { FileGuardRefused, fileRevision, loadFiles, saveFiles, takeFiles } from 
 import { photoLibrary } from './photos.ts'
 import { bits, P } from './perms.ts'
 import { heldSpans } from './SecretGuard.tsx'
+import { replyIn, setReply } from './reply.ts'
 import { store } from './store.ts'
 import { sendFeedback } from './haptics.ts'
 import { keptPicture, pictureIs, uploadId } from './sent-files.ts'
@@ -659,6 +660,8 @@ export function redrawFiles(nonce: string) {
   const o = selected(nonce)
   if (o && goingUp(o)) store.redrawNonce(o.channelId, shownRow(o), () => true)
 }
+// What goes back to him is a reply again, unless he has started another by now.
+const answersAgain = (o: Outgoing) => { if (o.reply && !replyIn(o.channelId)) setReply(o.channelId, o.reply) }
 /** Not sent after all, while its files were going up: its row goes and its words are in the box again, ahead of
  *  what is typed there. `files` takes the files back to that box; the record stays until they are there. */
 export function takeBack(nonce: string, files: (o: Outgoing, box: string) => Promise<unknown>) {
@@ -669,6 +672,7 @@ export function takeBack(nonce: string, files: (o: Outgoing, box: string) => Pro
   settle(was, new Gone('This send was cancelled.'))
   sendFeedback(nonce, 'cancel')
   store.dropNonce(was.channelId, nonce)
+  answersAgain(was)
   const listening = boxes.get(was.channelId)
   if (listening?.size) for (const l of listening) l(words, '', null, was, [])
   else if (words) {
@@ -1042,6 +1046,7 @@ async function refuse(o: Outgoing, error: Error, confirmedDenial = false) {
   store.dropNonce(o.channelId, o.nonce)
   // Its words go back where he wrote them, ahead of anything typed there since: into the open
   // message box, or into the chat's kept draft when its box is not open.
+  answersAgain(o)
   if (listening?.size) for (const l of listening) l(o.content, error.message, error, o, files)
   else {
     const key = draftOf(o.channelId)

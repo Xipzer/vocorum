@@ -60,6 +60,7 @@ import { clock, fullStamp, headDay, headTime, pageStep, plain, summary, together
 import { Following, fromEnd, isEnd, wheelOn } from './follow.ts'
 import { CollapseHere } from './CollapseHere.tsx'
 import { followTouch, SLOP } from './gesture.ts'
+import { replyIn, setReply, useReply } from './reply.ts'
 import { Reveal } from './reveal.ts'
 import { frontScroller } from './status-tap.ts'
 import { shareOrigin } from './native.ts'
@@ -2390,17 +2391,12 @@ export function Chat({
   const keptEntry = useMemo(() => { const list = keptPage(channel.id); return list?.length ? { list, hasMore: true, loading: true, kept: true as const } : undefined }, [channel.id])
   const entry = useStore((d) => d.messages[channel.id]) ?? keptEntry
   const { asked, waiting } = useWorkspaceWaiting(channel.id, entry?.list, state.me.id)
-  const [replyTo, setReplyTo] = useState<Message | null>(null)
+  const { replyTo, replyPing } = useReply(channel.id, entry?.list, Boolean(entry && !entry.loading && !entry.initialPending))
   // Shift-clicking Reply starts the reply without pinging the author, as on Discord.
-  const [replyPing, setReplyPing] = useState(true)
   const [drawing, setDrawing] = useState<{ message: Message; url: string; name: string } | null>(null)
   const setDrawingOn = useCallback((message: Message, picture: { url: string; name: string }) => setDrawing({ message, url: picture.url, name: picture.name }), [])
-  const startReply = useCallback((m: Message, ping = true) => { setReplyTo(m); setReplyPing(ping) }, [])
-  const replying = Boolean(replyTo)
-  const replyAgain = useCallback((id: string, ping: boolean) => {
-    const m = store.data.messages[channel.id]?.list.find((m) => m.id === id)
-    if (m && !replying) startReply(m, ping)
-  }, [channel.id, replying, startReply])
+  const [replies, setReplies] = useState(0)
+  const startReply = useCallback((m: Message, ping = true) => { setReply(channel.id, { id: m.id, ping, message: m }); setReplies((n) => n + 1) }, [channel.id])
   const [receipts, setReceipts] = useState<Array<{ id: string; name: string; channelId: string }>>([])
   const [said, setSaid] = useState('')
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
@@ -3857,11 +3853,11 @@ export function Chat({
                 channels={state.channels.filter((c) => c.type === 0 && (c.guild_id ?? state.guild.id) === (channel.guild_id ?? state.guild.id) && can(P.VIEW_CHANNEL, c)).map((c) => ({ id: c.id, name: c.name ?? '' }))}
                 replyTo={replyTo}
                 replyPing={replyPing}
-                onReplyPing={setReplyPing}
-                onCancelReply={() => setReplyTo(null)}
+                replies={replies}
+                onReplyPing={(ping) => { if (replyTo) setReply(channel.id, { id: replyTo.id, ping, message: replyTo }) }}
+                onCancelReply={() => setReply(channel.id, null)}
                 drawing={drawing}
                 onDrawn={(done) => { if (done && drawing) startReply(drawing.message); setDrawing(null) }}
-                onReplyAgain={replyAgain}
                 onResult={commandResult}
                 onError={fail}
               />

@@ -334,6 +334,20 @@ test('a forward keeps its file when its source is edited or deleted; a copy with
   expect([await load(edited.file), await load(deleted.file)]).toEqual([404, 404])
 })
 
+test('a reply to a message deleted meanwhile is sent, as a plain message', async () => {
+  const id = await chat('reply-gone'), other = await chat('reply-elsewhere')
+  const post = (json: object, to = id) => owner.fetch(`/client/channels/${to}/messages`, { method: 'POST', json })
+  const asked: any = await (await post({ content: 'which?' })).json(), elsewhere: any = await (await post({ content: 'not here' }, other)).json()
+  const answered: any = await (await post({ content: 'this', message_reference: { message_id: asked.id } })).json()
+  expect([answered.type, answered.message_reference.message_id]).toEqual([19, asked.id])
+  expect((await owner.fetch(`/client/channels/${id}/messages/${asked.id}`, { method: 'DELETE' })).ok).toBe(true)
+  for (const target of [asked.id, elsewhere.id]) {
+    const late: any = await (await post({ content: 'that one', message_reference: { message_id: target }, allowed_mentions: { replied_user: true } })).json()
+    expect(late).toMatchObject({ content: 'that one', type: 0, mentions: [] })
+    expect(late.message_reference ?? null).toBe(null)
+  }
+})
+
 test('a bot forwarding a forward passes on the message it carries and its file', async () => {
   const [from, middle, to] = [await chat('bot-twice-from'), await chat('bot-twice-middle'), await chat('bot-twice-to')]
   const file = await upload('bot-twice.txt')
