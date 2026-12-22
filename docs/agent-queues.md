@@ -30,8 +30,8 @@ thread when it came within 15 seconds: by the hub's clock, or by `join_after`, t
 between the two presses, which outlives a slow upload and a time without a connection.
 
 - The last one still waits in the queue: this one is queued too.
-- Otherwise it is added. After a fork, after one that was removed or lost, or where the bot cannot
-  add, it goes as any other message. It is never refused: the person did not choose it.
+- Otherwise it is added. After a fork, after one that was removed or lost, where the agent has asked
+  something and waits, or where the bot cannot add, it goes as any other message. It is never refused: the person did not choose it.
 - The message carries the way it went as `delivery`, written with it, so a send that comes again
   (`enforce_nonce`) keeps the way it had. A `. queue` or `. btw` typed at its end wins, at the bot.
 

@@ -1477,6 +1477,8 @@ export class ClientApi {
   // upload or a time without a connection. The way is written with the message, so a send that
   // comes again has the one it had.
   private async joined(v: Viewer, channelId: string, after: unknown): Promise<Delivery | null> {
+    // The agent asks something: what he writes is the answer, and added it would wait behind the question.
+    if (this.hub.sessions.summaryOf(channelId)?.state === 'waiting') return null
     const pressed = typeof after === 'number' && after >= 0 && after <= JOIN_MS
     const last = await this.prisma.message.findFirst({
       where: { channelId, authorId: v.userId, type: { in: [MessageType.Default, MessageType.Reply] }, ...(!pressed && { timestamp: { gte: new Date(Date.now() - JOIN_MS) } }) },

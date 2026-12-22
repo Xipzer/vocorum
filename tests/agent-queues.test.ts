@@ -275,6 +275,14 @@ test('a message joins his last one where that went: behind a queued one, never i
   expect(await join()).toBe('queue')
 })
 
+test('a message written to an open question answers it: it does not join, so nothing keeps it waiting', async () => {
+  const thread = await addingSession('joining-question')
+  await sentAs(thread.id, { content: 'put it live' })
+  await (await bot!.channels.fetch(thread.id) as TextChannel).send({ content: '**Permission Required**\nMay I run the deploy?', components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Accept', custom_id: 'permission:1:once' }] }] as never })
+  await waitFor(() => summary(thread.id)?.state === 'waiting')
+  expect(await sentAs(thread.id, { content: 'no, tomorrow', join: true })).not.toHaveProperty('delivery')
+})
+
 test('a joined send that comes again is the same message, and goes the way it went', async () => {
   const thread = await addingSession('joining-once')
   await sentAs(thread.id, { content: 'look at this' })
