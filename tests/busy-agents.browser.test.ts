@@ -21,7 +21,7 @@ import { ChannelType, Client, GatewayIntentBits, type TextChannel, type ThreadCh
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
 import sharp from 'sharp'
-import { LOGIN, pairedDevice, rewriteState, startTestHub, visit, type TestDevice, shownText, shownTexts } from './helpers.ts'
+import { LOGIN, pairedDevice, rewriteState, startTestHub, visit, vocorumLook, type TestDevice, shownText, shownTexts } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 import { BLOCK_BYTES, CAPS, parseBlock } from '../src/board-blocks.ts'
 import type { Route } from 'playwright-core'
@@ -538,6 +538,7 @@ async function open(view: View, width?: number, features = true, { motion = fals
   const split = device.cookie!.indexOf('=')
   await context.addCookies([{ name: device.cookie!.slice(0, split), value: device.cookie!.slice(split + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   await fields.install(context, { flag: features })
+  await vocorumLook(context)
   vi.setSystemTime(NOW)
   const page = await context.newPage()
   page.setDefaultTimeout(10_000)

@@ -11,7 +11,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, Client, Gate
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
 import sharp from 'sharp'
-import { LOGIN, startTestHub, waitFor, visit } from './helpers.ts'
+import { LOGIN, startTestHub, waitFor, visit, vocorumLook } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
@@ -130,6 +130,7 @@ beforeAll(async () => {
 
   browser = await chromium.launch({ executablePath })
   desktop = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, serviceWorkers: 'block' })
+  await vocorumLook(desktop)
   page = await desktop.newPage()
   const cdp = await desktop.newCDPSession(page)
   await cdp.send('WebAuthn.enable')

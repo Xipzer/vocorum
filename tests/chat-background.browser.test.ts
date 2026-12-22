@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, startTestHub } from './helpers.ts'
+import { LOGIN, startTestHub, vocorumLook } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -48,6 +48,7 @@ beforeAll(async () => {
   demo = await startDemoBot(hub)
   browser = await chromium.launch({ executablePath })
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, serviceWorkers: 'block' })
+  await vocorumLook(context)
   page = await context.newPage()
   page.setDefaultTimeout(8_000)
   const cdp = await context.newCDPSession(page)

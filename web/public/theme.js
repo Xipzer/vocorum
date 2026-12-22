@@ -2,12 +2,13 @@
 try {
   var root = document.documentElement
   // Any theme by its id (themes.ts); a build without that theme's sheet shows Vocorum and corrects itself.
-  // Dark was once stored as "og".
-  var theme = localStorage.getItem('theme')
+  // No saved theme is Discord's default, Dark (DEFAULT_THEME in themes.ts). Dark was once stored as "og".
+  var theme = localStorage.getItem('theme') || 'dark'
   if (theme === 'og') localStorage.setItem('theme', (theme = 'dark'))
   if (localStorage.getItem('themeAuto') === 'on' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) theme = 'light'
   if (theme && /^[a-z0-9-]+$/.test(theme) && theme !== 'vocorum') root.dataset.theme = theme
-  if (theme === 'dark') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#121214')
+  // The browser's bar: the page's own colour is Dark's; Vocorum's frame is its own (BAR in themes.ts).
+  if (theme === 'vocorum') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#060608')
   var gradient = localStorage.getItem('themeGradient')
   if (gradient && /^[a-z0-9-]+$/.test(gradient)) root.dataset.themeGradient = gradient
   // The accent, as accent.ts applies it: his choice for every theme (a preset or a hex of his own)

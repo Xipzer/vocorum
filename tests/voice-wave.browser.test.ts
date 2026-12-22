@@ -12,7 +12,7 @@ import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, visit, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, visit, type TestDevice, vocorumLook } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { barCount, barHeight, phoneBarHeight, phoneBars, waveBars, waveformBytes, waveformOf } from '../web/src/waveform.ts'
 
@@ -92,6 +92,7 @@ afterAll(async () => {
 async function open(view: 'desktop' | 'phone') {
   const phone = view === 'phone'
   const ctx = await browser.newContext({ viewport: phone ? { width: 402, height: 874 } : { width: 1440, height: 900 }, deviceScaleFactor: phone ? 3 : 1, ...(phone && { hasTouch: true, isMobile: true }), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  await vocorumLook(ctx)
   const k = owner.cookie!.indexOf('=')
   await ctx.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()

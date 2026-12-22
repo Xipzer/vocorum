@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
-import { LOGIN, startTestHub, visit } from './helpers.ts'
+import { LOGIN, startTestHub, visit, vocorumLook } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 import { iosApp, IOS_USER_AGENT, MODES, overlayOn } from './fold-kit.ts'
@@ -49,6 +49,7 @@ beforeAll(async () => {
   demo = await startDemoBot(hub)
   browser = await chromium.launch({ executablePath })
   context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  await vocorumLook(context)
   page = await context.newPage()
   // Reloads of the state land late, as on a busy machine: changes made meanwhile must stay.
   let loads = 0

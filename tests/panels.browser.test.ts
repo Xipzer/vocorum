@@ -11,7 +11,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, listedThread, rewriteState, startTestHub, visit } from './helpers.ts'
+import { LOGIN, listedThread, rewriteState, startTestHub, visit, vocorumLook } from './helpers.ts'
 import { readSecret } from '../src/config.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
@@ -115,6 +115,7 @@ beforeAll(async () => {
   for (let i = 0; i < 60; i++) await demo.thread.send(`filler ${i}`)
   browser = await chromium.launch({ executablePath })
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  await vocorumLook(context)
   page = await context.newPage()
   const cdp = await context.newCDPSession(page)
   await cdp.send('WebAuthn.enable')

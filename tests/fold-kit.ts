@@ -11,7 +11,7 @@ import { webkit } from 'playwright-webkit'
 import WebSocket from 'ws'
 import { Hub } from '../src/hub.ts'
 import { startDemoBot } from './demo-bot.ts'
-import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, visit, vocorumLook } from './helpers.ts'
 
 export const webDir = process.env['FOLD_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
 export const shots = process.env['HUB_SCREENSHOTS'] ?? path.join(os.tmpdir(), 'hub-screenshots')
@@ -274,7 +274,7 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
   // `windows`: the page is told it is the Windows app (its title bar drawn), with the app's
   // bridge standing in for the Rust side and its events from the hub's own socket.
   // `ios`: the page is told it is the iPhone or iPad app (IOS_APP_FEATURES, or the features given).
-  const page = async (size: Size = 'desktop', storage: Record<string, string> = {}, { touch = size === 'phone', windows = false, ios = false, locale, scale }: { touch?: boolean; windows?: boolean; ios?: boolean | string[]; /** The device's language ('en-US'): what Auto time follows. */ locale?: string; /** Device pixels per CSS pixel (an iPhone's 3). */ scale?: number } = {}): Promise<Page> => {
+  const page = async (size: Size = 'desktop', storage: Record<string, string | null> = {}, { touch = size === 'phone', windows = false, ios = false, locale, scale }: { touch?: boolean; windows?: boolean; ios?: boolean | string[]; /** The device's language ('en-US'): what Auto time follows. */ locale?: string; /** Device pixels per CSS pixel (an iPhone's 3). */ scale?: number } = {}): Promise<Page> => {
     const phone = size === 'phone'
     const key = phone ? 'phone' : 'desktop'
     if (!cookies.has(key)) cookies.set(key, (await pairedDevice(hub, key)).cookie!)
@@ -301,7 +301,9 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
     if (ios) await iosApp(context, origin, device, features)
     // Times read in 24-hour, whatever the test machine's language, as the tests' expectations are written; a test of
     // the time format gives its own (timeFormat 'auto', '12' or '24').
-    await context.addInitScript((pairs) => { for (const [k, v] of Object.entries(pairs)) localStorage.setItem(k, v) }, { timeFormat: '24', ...storage })
+    await context.addInitScript((pairs) => { for (const [k, v] of Object.entries(pairs)) if (v !== null) localStorage.setItem(k, v) }, { timeFormat: '24', ...storage })
+    // The Vocorum look unless the test names a theme, or gives theme: null for a device with none saved (the default).
+    if (!('theme' in storage)) await vocorumLook(context)
     const p = await context.newPage()
     if (engine === 'webkit') carrySession(p, cookie, origin)
     p.setDefaultTimeout(10_000)

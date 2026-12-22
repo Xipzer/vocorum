@@ -9,7 +9,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
 import { P } from '../src/access.ts'
-import { LOGIN, pairedDevice, startTestHub, TestDevice, visit } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, TestDevice, visit, vocorumLook } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -25,6 +25,7 @@ let browser: Browser
 // A signed-in page for a device (the owner's unless another is given).
 async function open(hash: string, device: TestDevice = owner, login = LOGIN): Promise<Page> {
   const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': login }, serviceWorkers: 'block', reducedMotion: 'reduce' })
+  await vocorumLook(c)
   const k = device.cookie!.indexOf('=')
   await c.addCookies([{ name: device.cookie!.slice(0, k), value: device.cookie!.slice(k + 1), url: device.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const p = await c.newPage()
@@ -632,6 +633,7 @@ test.skipIf(!ready)("a message that mentions you carries Discord's highlight in 
   // A phone: the same gold, and the row is the row the phone draws for anyone: padding, height,
   // the words' column and the avatar's place, for a row that starts a run and one that continues it.
   const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce' })
+  await vocorumLook(c)
   const k = owner.cookie!.indexOf('=')
   await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const phone = await c.newPage()

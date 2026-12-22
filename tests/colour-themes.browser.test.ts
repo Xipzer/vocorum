@@ -1,11 +1,61 @@
 // Colour themes use their own base for readable text. Choosing a flat theme must
 // clear the overlay, without changing the user’s independent accent or wallpaper.
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
 import { ready, startFold, shots, stage, MODES, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
+
+// A device with no saved theme opens in Discord's own default, Dark, from the first paint (the browser's bar and
+// an installed app's frame with it, and the sign-in screen before any session); Vocorum stays first in the row, a
+// choice of Vocorum is kept, and a theme he saved is never changed.
+test.skipIf(!ready || Boolean(stage))('no saved theme opens in Dark from the first paint; Vocorum is first and stays when chosen', async () => {
+  const first = () => (window as unknown as { __first: unknown }).__first
+  const watchFirst = (p: Page) => p.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+    (window as unknown as { __first: unknown }).__first = { theme: document.documentElement.dataset['theme'] ?? null, bar: document.querySelector('meta[name="theme-color"]')?.getAttribute('content') }
+  }))
+  const dark = { theme: 'dark', bar: '#121214' }
+  // Signed out: the sign-in screen.
+  const out = await f.page('desktop', { theme: null })
+  try {
+    await out.context().clearCookies()
+    const p = out
+    await watchFirst(p)
+    await p.goto(`${f.origin}/`)
+    await p.getByRole('heading').first().waitFor()
+    await expect.poll(() => p.evaluate(first)).toEqual(dark)
+    expect(await p.evaluate(() => localStorage.getItem('theme'))).toBeNull()
+  } finally { await out.context().close() }
+  const p = await f.page('desktop', { theme: null })
+  try {
+    await watchFirst(p)
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    expect(await p.evaluate(first)).toEqual(dark)
+    expect(await p.locator('meta[name="theme-color"]').getAttribute('content')).toBe(dark.bar)
+    // An installed app's frame and splash, before any page draws.
+    const manifest = await p.evaluate(async () => (await fetch('/manifest.webmanifest')).json() as Promise<{ theme_color: string; background_color: string }>)
+    expect({ theme_color: manifest.theme_color, background_color: manifest.background_color }).toEqual({ theme_color: dark.bar, background_color: dark.bar })
+    await p.locator('.user-audio').getByRole('button', { name: 'Open settings' }).click()
+    await p.locator('.settings-nav-item', { hasText: /^Appearance$/ }).click()
+    const row = p.getByRole('radiogroup', { name: 'Theme', exact: true })
+    await expect.poll(() => row.getByRole('radio').evaluateAll((all) => all.map((r) => r.getAttribute('aria-label')))).toEqual(['Vocorum', 'Light', 'Ash', 'Dark', 'Onyx'])
+    expect(await row.getByRole('radio', { name: 'Dark' }).isChecked()).toBe(true)
+    await row.locator('label', { has: p.getByRole('radio', { name: 'Vocorum', exact: true }) }).click()
+    expect(await p.evaluate(() => document.documentElement.dataset['theme'] ?? null)).toBeNull()
+    await p.reload()
+    await p.locator('.chat-header').first().waitFor()
+    expect(await p.evaluate(first)).toEqual({ theme: null, bar: '#060608' })
+  } finally { await p.context().close() }
+  const ash = await f.page('desktop', { theme: 'ash' })
+  try {
+    await watchFirst(ash)
+    await f.go(ash, `#/c/${f.demo.website.id}`)
+    expect(await ash.evaluate(first)).toMatchObject({ theme: 'ash' })
+    expect(await ash.evaluate(() => localStorage.getItem('theme'))).toBe('ash')
+  } finally { await ash.context().close() }
+}, 60_000)
 
 test.skipIf(!ready)('an open Appearance picker follows system changes without pinning the old accent or backdrop', async () => {
   const p = await f.page('desktop', { accent: 'pink', themeAuto: 'on' })

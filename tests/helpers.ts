@@ -6,6 +6,10 @@ import { Hub, type HubOptions } from '../src/hub.ts'
 import { SoftAuthenticator } from './authenticator.ts'
 import type { BrowserContext, Locator, Page } from 'playwright-core'
 
+/** The tests were written on the Vocorum look, the default before Discord's Dark: a device of `context` shows it
+ * until a theme is saved there. A test of the default look leaves this out. */
+export const vocorumLook = (context: BrowserContext) => context.addInitScript(() => { if (localStorage.getItem('theme') === null) localStorage.setItem('theme', 'vocorum') })
+
 export const LOGIN = 'owner@example.com'
 
 export async function startTestHub({ tailscaleLogin = LOGIN, push, extensions, gatewayIdentifyTimeoutMs }: { tailscaleLogin?: string | null; push?: HubOptions['push']; extensions?: HubOptions['extensions']; gatewayIdentifyTimeoutMs?: number } = {}) {

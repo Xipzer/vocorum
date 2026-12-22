@@ -1193,7 +1193,7 @@ function AppearancePage() {
   const side = columns.side
   return (
     <Page title="Appearance">
-      <Group title="Themes" note="Vocorum is the default look; the others are Discord’s themes, under its names. Saved on this device.">
+      <Group title="Themes" note="Vocorum’s own look, then Discord’s themes under their names. Saved on this device.">
         {offered.some((t) => t.light) && (
           <Item label="Same as device theme" note="Light while your device is in its light mode; the theme picked below otherwise.">
             <Switch label="Same as device theme" checked={auto} onChange={(on) => { setAuto(on); setSameAsDevice(on); setGradient(savedGradient()) }} />

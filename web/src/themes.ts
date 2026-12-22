@@ -1,5 +1,6 @@
-// Themes, saved on this device, named as Discord's row: Vocorum (ours, the default look), then
-// Discord's Light, Ash, Dark and Onyx, and its colour themes. A theme is a
+// Themes, saved on this device, named as Discord's row: Vocorum (ours, first in the row), then
+// Discord's Light, Ash, Dark and Onyx, and its colour themes. A device with no saved theme shows
+// Discord's own default, Dark (DEFAULT_THEME; public/theme.js paints it before the app loads). A theme is a
 // `:root[data-theme='<id>']` rule and a colour theme a `:root[data-theme-gradient='<id>']` rule
 // (Design writes them from measured tables), and the picker lists what the loaded stylesheets
 // hold: a theme whose sheet is not loaded is not offered, so none shows with guessed colours.
@@ -25,6 +26,8 @@ const BUILT_IN: Record<string, Omit<ThemeInfo, 'id' | 'label' | 'light'>> = {
   vocorum: { chat: '#0d0d10' },
 }
 const BAR: Record<string, string> = { vocorum: '#060608' }
+/** What a device with no saved theme shows: Discord's own default on its desktop and phone apps. */
+export const DEFAULT_THEME: Theme = 'dark'
 /** Names a theme had before: what was stored or typed under them is the theme they became. */
 const ALIAS: Record<string, Theme> = { og: 'dark' }
 export const themeId = (name: string | null): string | null => (name ? (ALIAS[name] ?? name) : null)
@@ -89,7 +92,7 @@ export function savedTheme(): Theme {
   const stored = localStorage.getItem('theme')
   const saved = themeId(stored)
   if (saved !== stored && saved) localStorage.setItem('theme', saved)
-  return has(saved) ? saved : 'vocorum'
+  return has(saved) ? saved : has(DEFAULT_THEME) ? DEFAULT_THEME : 'vocorum'
 }
 export const sameAsDevice = () => localStorage.getItem('themeAuto') === 'on' && has('light')
 export function savedGradient(): string | null {
@@ -137,8 +140,8 @@ function show() {
 
 export function applyTheme(theme: Theme) {
   localStorage.removeItem('themeGradient')
-  if (theme === 'vocorum') localStorage.removeItem('theme')
-  else localStorage.setItem('theme', theme)
+  // Every choice is saved, Vocorum too: no saved theme means the default, which is not Vocorum.
+  localStorage.setItem('theme', theme)
   show()
 }
 export function setSameAsDevice(on: boolean) {

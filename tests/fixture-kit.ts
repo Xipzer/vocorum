@@ -118,7 +118,7 @@ export const chrome = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache
 export async function startScene(webDir: string) {
   const { chromium } = await import('playwright-core')
   const { Hub } = await import('../src/hub.ts')
-  const { LOGIN, pairedDevice, startTestHub } = await import('./helpers.ts')
+  const { LOGIN, pairedDevice, startTestHub, vocorumLook } = await import('./helpers.ts')
   const { startDemoBot } = await import('./demo-bot.ts')
   const t = await startTestHub({ extensions: [] })
   await t.hub.stop()
@@ -127,11 +127,13 @@ export async function startScene(webDir: string) {
   const owner = await pairedDevice(t.hub)
   const demo = await startDemoBot(t.hub)
   const browser = await chromium.launch({ executablePath: chrome })
-  const page = async (size: Size, storage: Record<string, string> = {}) => {
+  const page = async (size: Size, storage: Record<string, string | null> = {}) => {
     const c = await browser.newContext({ viewport: { width: size.width, height: size.height }, ...(size.phone && { isMobile: true, hasTouch: true }), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce' })
     const k = owner.cookie!.indexOf('=')
     await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
-    await c.addInitScript((pairs) => { for (const [k, v] of Object.entries(pairs)) localStorage.setItem(k, v) }, storage)
+    await c.addInitScript((pairs) => { for (const [k, v] of Object.entries(pairs)) if (v !== null) localStorage.setItem(k, v) }, storage)
+    // The Vocorum look unless the test names a theme, or gives theme: null for a device with none saved (the default).
+    if (!('theme' in storage)) await vocorumLook(c)
     const p = await c.newPage()
     p.setDefaultTimeout(10_000)
     return p
