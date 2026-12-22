@@ -61,6 +61,8 @@ import { liveRows } from './live-rows.ts'
 
 // How far above where it pressed a holding finger is off Send's square (half its 36pt): rising to the lock.
 const RISE_PX = 18
+// How far the lock itself goes up with that finger.
+const LOCK_RISE = 24
 
 type Upload = DraftFile
 
@@ -2124,7 +2126,7 @@ export function Composer({
     const reach = recorder.cancelLine() ?? (bin ? Math.max(1, from.x - (bin.right + 16)) : 200)
     const near = Math.min(1, -dx / reach), up = Math.min(1, -dy / 72)
     if (lockPart.current) {
-      lockPart.current.style.translate = `0 ${Math.round(-24 * up)}px`
+      lockPart.current.style.translate = `0 ${Math.round(-LOCK_RISE * up)}px`
       lockPart.current.style.opacity = String(Math.max(0, 1 - 1.4 * near))
       lockPart.current.style.setProperty('--rec-up', String(1 - up))
     }
@@ -2148,6 +2150,19 @@ export function Composer({
     zoneWas.current = rec.zone
   }, [rec.zone, rec.held])
   const holding = rec.held
+  // The lock floats over the end of the history. The players it reaches on its way up give it room while it is
+  // there, on the way back down too; every other player stays as it is, and the history does not move.
+  useLayoutEffect(() => {
+    const lock = holding && lockPart.current, chat = lock && lock.closest('.chat')
+    if (!lock || !chat) return
+    const shut = lock.querySelector('.rec-shut')!.getBoundingClientRect(), foot = lock.getBoundingClientRect().bottom
+    const reached = [...chat.querySelectorAll('.chat-history .voice-message')].filter((player) => {
+      const box = player.getBoundingClientRect()
+      return box.bottom > shut.top - LOCK_RISE && box.top < foot && box.right > shut.left
+    })
+    for (const player of reached) player.toggleAttribute('data-beside-lock', true)
+    return () => { for (const player of reached) player.toggleAttribute('data-beside-lock', false) }
+  }, [holding])
   useLayoutEffect(() => {
     if (holding) mark('mic-hold', { shown: true })
     if (holding) return

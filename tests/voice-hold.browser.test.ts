@@ -128,16 +128,16 @@ async function film(p: Page) {
   return () => p.evaluate(() => { window.film.on = false; return window.film })
 }
 
-async function phone(ios = true, theme?: string, previous?: number) {
+async function phone(ios = true, theme?: string, previous?: number, lengths = [182]) {
   const p = await f.page(previous ? { width: previous, height: previous === 440 ? 956 : 740 } : 'phone', theme ? { theme } : ios ? {} : { theme: 'dark' }, { touch: true, ios })
   // On his phone the hold moves: its motion is what is measured.
   await p.emulateMedia({ reducedMotion: 'no-preference' })
   await p.context().addInitScript(microphone)
   if (previous) await p.route(`**/client/channels/${f.demo.thread.id}/messages?*`, async r => {
     const response = await r.fetch(), data = await response.json()
-    data.messages = [{ ...data.messages.at(-1), flags: 8192, content: 'Transcript. '.repeat(32), embeds: [], components: [], attachments: [
-      { id: '71', filename: 'prior.ogg', size: 256, duration_secs: 182, waveform: 'AAhgfA==', content_type: 'audio/ogg', url: '/attachments/71/prior.ogg?ex=12&hm=ab' },
-    ] }]
+    data.messages = lengths.map((duration_secs, i) => ({ ...data.messages.at(-1), id: String(BigInt(data.messages.at(-1).id) + BigInt(i)), flags: 8192, content: lengths.length > 1 ? '' : 'Transcript. '.repeat(32), embeds: [], components: [], attachments: [
+      { id: String(71 + i), filename: 'prior.ogg', size: 256, duration_secs, waveform: 'AAhgfA==', content_type: 'audio/ogg', url: `/attachments/${71 + i}/prior.ogg?ex=12&hm=ab` },
+    ] }))
     await r.fulfill({ response, json: data })
   })
   await f.go(p, `#/c/${f.demo.thread.id}`)
@@ -222,6 +222,42 @@ for (const ios of [true, false]) test.skipIf(!fingers)(`phone ${ios ? 'app' : 'b
     }
     await drop()
     await expect.poll(async () => Math.abs(await bottom() - before)).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const width of [390, 440]) test.skipIf(!fingers)(`phone app ${width}: only a player the lock can reach gives it room`, async () => {
+  const { p, touch, slide, at, drop } = await phone(true, undefined, width, [182, 95, 182, 6, 182])
+  try {
+    await expect.poll(() => p.locator('.voice-message').count()).toBe(5)
+    await p.evaluate(() => document.fonts.ready)
+    await frames(p, 6)
+    const players = () => p.locator('.voice-message').evaluateAll(all => all.map(el => {
+      const box = el.getBoundingClientRect()
+      return { top: box.top, bottom: box.bottom, right: box.right, width: box.width, bars: el.querySelectorAll('.voice-wave span').length }
+    }))
+    const before = await players()
+    await touch('touchStart')
+    await p.locator('.rec-lock').waitFor()
+    await frames(p, 6)
+    const held = await players()
+    // Everywhere the lock goes, and where it stands shut.
+    let top = Infinity, bottom = 0, left = Infinity
+    for (const dy of [0, 36, 60, 100]) {
+      await slide({ x: at.x, y: at.y - dy }, 4, 2)
+      for (const r of await p.locator('.rec-pill, .rec-shut').evaluateAll(parts => parts.filter(x => Number(getComputedStyle(x).opacity)).map(x => x.getBoundingClientRect().toJSON()))) {
+        top = Math.min(top, r.top); bottom = Math.max(bottom, r.bottom); left = Math.min(left, r.left)
+      }
+    }
+    const reached = before.map(b => b.bottom > top && b.top < bottom && b.right > left)
+    note(`players-${width}`, { before, held, top, bottom, left, reached })
+    expect(reached).toContain(true)
+    expect(reached.filter(yes => !yes).length).toBeGreaterThanOrEqual(3)
+    for (const [i, was] of before.entries()) {
+      if (reached[i]) expect(held[i]!.right, `player ${i} gives way`).toBeLessThanOrEqual(left)
+      else expect(held[i], `player ${i} stays`).toEqual(was)
+    }
+    await drop()
+    await expect.poll(players).toEqual(before)
   } finally { await p.context().close() }
 }, 60_000)
 

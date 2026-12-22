@@ -789,13 +789,13 @@
   color: var(--text);
   pointer-events: none;
 }
-/* The lock floats. Fit the player beside its 56px square instead of moving
-   history up on press and down on release. Keep the lane on the return trip. */
-.chat:has(.chat-foot .mic.send) .chat-history .voice-message {
+/* The lock floats. A player it reaches fits beside its 56px square (Composer.tsx marks it), instead of
+   the history moving up on press and down on release. */
+.voice-message[data-beside-lock] {
   max-width: calc(100% - 64px);
 }
 @media (max-width: 380px) {
-  .chat:has(.chat-foot .mic.send) .chat-history .voice-message { gap: 4px; }
+  .voice-message[data-beside-lock] { gap: 4px; }
 }
 .rec-lock {
   position: absolute;
