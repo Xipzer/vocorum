@@ -275,8 +275,27 @@ async function headMoved(repo: string): Promise<number | null> {
   return moved ? Number(moved) * 1000 : null
 }
 
+// A node_modules that is a link out of the checkout (to another checkout's) would be rewritten by
+// the install: refused, with what to do.
+function ownPackages(repo: string) {
+  const top = fs.realpathSync(repo)
+  const places = ['node_modules', ...['vendor', 'packages'].flatMap((group) => {
+    const dir = path.join(repo, group)
+    return fs.existsSync(dir) ? fs.readdirSync(dir).map((name) => path.join(group, name, 'node_modules')) : []
+  })]
+  for (const place of places) {
+    const full = path.join(repo, place)
+    if (!fs.lstatSync(full, { throwIfNoEntry: false })?.isSymbolicLink()) continue
+    const target = fs.realpathSync.native(full)
+    if (target !== top && !target.startsWith(top + path.sep)) {
+      throw new Error(`${place} in ${repo} is a link to another folder (${target}), so installing here would change that one. Remove the link and run again: it installs its own.`)
+    }
+  }
+}
+
 // The packages the checkout's lockfile names.
 async function install(repo: string) {
+  ownPackages(repo)
   // A service's PATH is often bare: bin/pnpm.mjs finds pnpm the way the first run did.
   const searchPath = pnpmPath(repo)
   if (!searchPath) throw new Error('pnpm is not installed where the hub can find it. Run: npm install -g pnpm')
