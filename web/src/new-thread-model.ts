@@ -114,7 +114,8 @@ function channelModel(channelId: string): Promise<ModelChoice | null> {
   return load
 }
 
-/** The channel's model as last heard, asked for afresh here and when a bot that was away is back; undefined until anything is known. */
+/** The channel's model as last heard, asked for afresh here and when a bot that was away is back; undefined while
+ *  the first answer is awaited, null with none to come (its machine is off). */
 export function useChannelModel(channelId: string): ModelChoice | null | undefined {
   const online = useAgentOnline(channelId)
   useEffect(() => {
@@ -122,7 +123,8 @@ export function useChannelModel(channelId: string): ModelChoice | null | undefin
     channelModel(channelId).then((m) => { if (live) hear(channelId, m) }, () => { if (live && !heard(channelId)) hear(channelId, null) })
     return () => { live = false }
   }, [channelId, online])
-  return useSyncExternalStore(subscribe, () => heard(channelId))
+  const known = useSyncExternalStore(subscribe, () => heard(channelId))
+  return known === undefined && online === false ? null : known
 }
 
 /** The message names an agent (`/x-agent`): its agent's model comes before the channel's. */

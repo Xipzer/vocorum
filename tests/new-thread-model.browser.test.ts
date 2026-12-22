@@ -242,6 +242,15 @@ test.skipIf(!runnable)('a bot that is away when a channel is opened: the row is 
   await until(() => f.hub.twin.connectedGatewayTokens().size === 0, 'the bot is away')
   // The hub tells who is there at most every 100 ms.
   await p.waitForTimeout(500)
+  // Opened now, where its model was never heard: no empty line over the box while the hub waits seconds for a bot not there.
+  const first = await f.page('phone', { theme: 'dark' })
+  let waits = 0
+  await first.route('**/client/autocomplete', () => { waits++ })
+  await f.go(first, `#/c/${f.demo.kimaki.id}`)
+  await expect.poll(() => waits).toBe(1)
+  await first.waitForTimeout(300)
+  expect(await first.locator('.new-thread-model').count()).toBe(0)
+  await first.context().close()
   away = false
   await f.demo.bot.login(token)
   await expect.poll(() => name.innerText().catch(() => '')).toContain('Claude Fable 5.2')
