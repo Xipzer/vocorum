@@ -52,6 +52,18 @@ test('Vocorum supplies the shared quote, control and label colours', () => {
   }
 })
 
+// The page's first colour (index.html, the web app's manifest) is the default theme's ground; the
+// apps read it from index.html at build time for the colour before the page draws (ground.rs).
+test("the page's first colour is the default theme's ground", () => {
+  const id = /^export const DEFAULT_THEME: Theme = '([a-z0-9-]+)'$/m.exec(fs.readFileSync(path.join(dir, 'themes.ts'), 'utf8'))![1]!
+  const theme = THEMES.find((t) => t.id === id)!
+  const ground = values(theme.file, id).get('--theme-color')
+  const html = fs.readFileSync(path.resolve(dir, '../index.html'), 'utf8')
+  expect(/<meta name="theme-color" content="(#[0-9a-f]{6})" \/>/.exec(html)![1]).toBe(ground)
+  const manifest = JSON.parse(fs.readFileSync(path.resolve(dir, '../public/manifest.webmanifest'), 'utf8'))
+  expect([manifest.background_color, manifest.theme_color]).toEqual([ground, ground])
+})
+
 test('the stylesheet list ends with the themes, Dark first', () => {
   const listed = [...fs.readFileSync(path.join(dir, 'stylesheets.ts'), 'utf8').matchAll(/^import\s+'\.\/([\w/-]+\.css)'/gm)].map((m) => m[1]!)
   expect(listed.slice(-THEMES.length)).toEqual(THEMES.map((t) => t.file))

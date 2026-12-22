@@ -6,6 +6,7 @@ mod approval;
 mod bundles;
 mod events;
 mod felt;
+mod ground;
 mod hub;
 mod page;
 mod pairing;
@@ -330,7 +331,7 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
     .focused(data_dir().is_none() && resume.as_ref().is_none_or(|r| r.focus))
     .inner_size(1180.0, 780.0)
     .min_inner_size(380.0, 520.0)
-    .background_color(tauri::window::Color(6, 6, 8, 255))
+    .background_color(tauri::window::Color(ground::GROUND[0], ground::GROUND[1], ground::GROUND[2], 255))
     .zoom_hotkeys_enabled(true)
     .disable_drag_drop_handler();
   // The page draws Discord's 32px title bar (TitleBar.tsx): macOS keeps its traffic
@@ -1070,7 +1071,7 @@ pub fn run() {
   }
   #[cfg(target_os = "ios")]
   {
-    builder = builder.plugin(vocorum_photos::init());
+    builder = builder.plugin(vocorum_photos::init(ground::GROUND));
   }
   // The system ended the page's process: the page is loaded again in place (page.rs). Windows hears of
   // it from WebView2 instead (page::watch).

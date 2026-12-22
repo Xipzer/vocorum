@@ -38,7 +38,18 @@ impl<R: Runtime> Photos<R> {
   }
 }
 
-pub fn init<R: Runtime>() -> TauriPlugin<R> {
+/// The colour the web view shows before the page draws (the app's ground.rs), as 0xRRGGBB.
+static GROUND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Read by the Swift side (Keyboard.fallback) when the web view is made.
+#[cfg(target_os = "ios")]
+#[no_mangle]
+pub extern "C" fn vocorum_photos_ground() -> u32 {
+  GROUND.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn init<R: Runtime>(ground: [u8; 3]) -> TauriPlugin<R> {
+  GROUND.store(u32::from_be_bytes([0, ground[0], ground[1], ground[2]]), std::sync::atomic::Ordering::Relaxed);
   Builder::new("vocorum-photos")
     .setup(|app, api| {
       #[cfg(target_os = "ios")]

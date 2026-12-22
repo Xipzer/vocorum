@@ -30,5 +30,18 @@ fn main() {
       }
     }
   }
+  // The colour before the page draws (ground.rs) is the page's own first colour: index.html's
+  // theme-color, which is the default theme's ground. The page as built into the app (../dist) when
+  // the build has it; the Mac and iPhone builds are sent only that and this folder. A tree with only
+  // a stand-in page (the shell's unit tests) reads the page's source, web/index.html.
+  let tag = r##"<meta name="theme-color" content="#"##;
+  let ground = ["../dist/index.html", "../../../web/index.html"].into_iter().find_map(|page| {
+    println!("cargo:rerun-if-changed={page}");
+    let html = std::fs::read_to_string(page).ok()?;
+    let at = html.find(tag)? + tag.len();
+    html.get(at..at + 6).filter(|hex| hex.chars().all(|c| c.is_ascii_hexdigit())).map(str::to_owned)
+  });
+  let ground = ground.expect("neither ../dist/index.html nor web/index.html names a six-digit theme-color");
+  println!("cargo:rustc-env=VOCORUM_GROUND={ground}");
   tauri_build::build()
 }

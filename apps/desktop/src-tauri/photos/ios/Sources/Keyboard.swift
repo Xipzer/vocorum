@@ -130,8 +130,12 @@ final class Keyboard: NSObject {
     webview.evaluateJavaScript(script, completionHandler: nil)
   }
 
-  // The page's theme-color today (--bg-1), shown only until the page has been read.
-  static let fallback = UIColor(red: 0x06 / 255, green: 0x06 / 255, blue: 0x08 / 255, alpha: 1)
+  // The default theme's ground, shown only until the page has been read: the app's Rust side holds
+  // it (ground.rs, from index.html's theme-color at build time).
+  static let fallback: UIColor = {
+    let rgb = vocorumPhotosGround()
+    return UIColor(red: CGFloat(rgb >> 16 & 0xff) / 255, green: CGFloat(rgb >> 8 & 0xff) / 255, blue: CGFloat(rgb & 0xff) / 255, alpha: 1)
+  }()
 
   private func paint(_ colour: UIColor) {
     guard let webview = webview else { return }
@@ -348,3 +352,7 @@ final class Keyboard: NSObject {
     }
   }
 }
+
+// Defined by the plugin's Rust side (photos/src/lib.rs), linked into the same app.
+@_silgen_name("vocorum_photos_ground")
+private func vocorumPhotosGround() -> UInt32
