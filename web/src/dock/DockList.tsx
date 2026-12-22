@@ -32,7 +32,8 @@ export function DockList({ current, touch, onOpen, onSheet }: { current: string 
       ],
       [
         { label: 'Your devices', icon: 'monitor', run: () => show(OWN, onOpen) },
-        { label: 'Lock now', icon: 'key', run: lock },
+        // In the press itself: after it, an action waits until the menu is gone.
+        { label: 'Lock now', icon: 'key', duringTap: true, run: lock },
       ],
     ],
   })

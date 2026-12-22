@@ -22,6 +22,8 @@ export function DockPage({ onMenu }: { onMenu: () => void }) {
   const { open, list, picked } = useDock((d) => d)
   const dock = list?.docks.find((d) => d.id === picked)
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  // It names the person, and holds what was said: it goes with the lock.
+  if (sheet && !open) setSheet(null)
   const title = !open ? 'Docked chats' : picked === OWN ? 'Your devices' : dock ? personOf(dock) : 'Docked chats'
   const menu = (e: React.MouseEvent<HTMLElement>) => dock && setSheet({ at: below(e.currentTarget, 'end'), title, groups: chatMenu(dock) })
   return (
@@ -37,7 +39,7 @@ export function DockPage({ onMenu }: { onMenu: () => void }) {
         )}
       </header>
       {open === null ? <LoadingMark /> : !open ? <Locked /> : !list ? <LoadingMark /> : picked === OWN ? <OwnDevices /> : dock ? <OneDock key={dock.id} dock={dock} onSheet={setSheet} /> : <None />}
-      {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
+      {open && sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </section>
   )
 }

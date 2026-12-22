@@ -84,6 +84,26 @@ test.skipIf(!ready)('locked: one press unlocks, a refused one leaves them locked
   await page.context().close()
 }, 60_000)
 
+test.skipIf(!ready)('Lock now locks in the press itself, and a lock takes an open menu with its name along', async () => {
+  const page = await open(fake({ list: list([dock({ label: 'Sam' })]), said: { 'dock-sam': SAID } }))
+  await row(page, 'Sam').click()
+  await page.locator('.dock-messages .message', { hasText: 'Did the keys arrive?' }).click({ button: 'right' })
+  const item = page.getByRole('menuitem', { name: 'Delete on this device' })
+  await item.waitFor()
+  await news(page, { kind: 'shut' })
+  await item.waitFor({ state: 'detached' })
+  await change(page, { open: true })
+  await page.getByRole('button', { name: 'Unlock' }).click()
+  await page.getByText('Did the keys arrive?').waitFor()
+  expect(await item.count()).toBe(0)
+  // A menu waits for the page's way back before it does what was pressed: a lock waits for nothing.
+  await page.evaluate(() => { history.back = () => {} })
+  await page.getByRole('button', { name: 'Docked chats menu' }).click()
+  await page.getByRole('menuitem', { name: 'Lock now' }).click()
+  await page.getByText('Docked chats are locked').waitFor()
+  await page.context().close()
+}, 60_000)
+
 test.skipIf(!ready)('the first time on Windows says what a lost hub costs; a key that is gone asks before anything is deleted', async () => {
   const first = await open(fake({ open: false, made: false }), { platform: 'windows' })
   await first.getByText('if the hub is lost or moved, this computer starts again', { exact: false }).waitFor()
