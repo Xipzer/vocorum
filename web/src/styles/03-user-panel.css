@@ -297,13 +297,14 @@ html[data-desktop] .sidebar.with-rail::before {
 }
 .user-audio button:disabled { opacity: 0.55; cursor: default; }
 html[data-desktop]:not([data-side-collapsed=true]) .voice-strip > .icon-button:not(.leave) { display: none; }
-/* A browser has no native title bar, so the global controls share this space. */
+/* A browser has no native title bar, so the global controls share this space. A pair is 42 wide with its
+   gap: a pixel more here is a letter less of his name. */
 .user-panel.with-global-controls { gap: 0; }
 .user-panel.with-global-controls > .icon-button { margin: 0; min-width: 28px; width: 28px; padding: 0; }
 .user-panel.with-global-controls .user-panel-me { gap: 6px; padding-right: 2px; }
 .user-panel.with-global-controls .user-audio { gap: 0; }
 .user-panel.with-global-controls .user-audio-pair > button:first-child { width: 28px; }
-.user-panel.with-global-controls .user-audio-pair > button:last-child { width: 14px; }
+.user-panel.with-global-controls .user-audio-pair > button:last-child { width: 13px; }
 /* A bar narrower than it opens at (310 inside its border and padding: the list at its first width):
    Agents, Machines, the Inbox and an update fold into one More (App.tsx PanelMore), so his name
    keeps its room beside the microphone, headphones and settings, as on Discord's narrow web.

@@ -35,6 +35,8 @@ const bar = (p: Page) => p.evaluate(() => {
     shown: shown.map(name),
     outside: shown.filter((c) => { const r = c.getBoundingClientRect(); return r.left < panel.left - 0.5 || r.right > panel.right + 0.5 }).map(name),
     me: Math.round(document.querySelector('.user-panel-me')!.getBoundingClientRect().width),
+    // What the name lacks of its whole width, in fractions of a pixel (scrollWidth rounds).
+    cut: (() => { const el = document.querySelector('.user-panel-line > span')!, text = document.createRange(); text.selectNodeContents(el); return Math.max(0, text.getBoundingClientRect().width - el.getBoundingClientRect().width) })(),
     // A count on his avatar, shown only while nothing else on the bar can carry it.
     face: [...document.querySelectorAll<HTMLElement>('.user-panel-me .count-badge')].filter((c) => c.getClientRects().length).map((c) => c.textContent),
   }
@@ -49,6 +51,8 @@ test.skipIf(!behaviour)('a narrow user bar folds Agents, Machines and the Inbox 
   }
   // At the list's first width the bar is as it was: each button its own, no More.
   expect(seen['first']!.shown).toEqual(['me', 'agents-button', 'machines-button', 'inbox-button', 'Unmute', 'Microphone options', 'Deafen', 'Audio output options', 'Open settings'])
+  // A five-letter name stands whole there: what is added to a button is taken from the buttons, not from it.
+  expect(seen['first']!.cut).toBe(0)
   // Narrower: one More in their place, nothing outside the bar, and his name keeps its room
   // (before, 72 and then 42 px for his avatar and name together: the name cut to nothing).
   for (const label of ['narrower', 'narrowest']) {
