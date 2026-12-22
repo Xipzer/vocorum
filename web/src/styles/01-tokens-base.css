@@ -463,6 +463,13 @@
      member list, pulled down, is off the screen 217 ms after it sets off (film 1, row X050;
      drawn frames of one run 6/8/17/28/41/52/63/71/79/85/89% of the way, a second alike), where ours went in 160. */
   --popsheet-out-whole: 220ms;
+  /* A small menu beside what was held (.sheet-layer.pop), measured from Discord's iPhone app holding a
+     server's icon (6 Dec): one spring both ways (critically damped, 26 a second), half its size to
+     whole, its dark with it. Off its icon 21% of the way at 33 ms, 67% at 89, 88% at 139. */
+  --popmenu-in: 300ms;
+  --popmenu-in-ease: linear(0, 0.139, 0.375, 0.582, 0.735, 0.838, 0.904, 0.945, 0.969, 0.984, 0.992, 0.997, 1);
+  --popmenu-out: 220ms;
+  --popmenu-out-ease: linear(0, 0.115, 0.324, 0.523, 0.681, 0.796, 0.876, 0.929, 0.964, 0.986, 1);
   --popsheet-out-ease: linear(0, 0.03 10.4%, 0.15 20.8%, 0.3 31.3%, 0.45 41.7%, 0.59 52.1%, 0.7 62.5%, 0.8 72.9%, 0.91 83.3%, 0.98 93.8%, 1);
   /* Measured from Discord desktop at 60 fps: popups that animate do so briefly and decelerate. */
   --pop-ease: cubic-bezier(0, 0, 0.2, 1);

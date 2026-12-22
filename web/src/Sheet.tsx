@@ -192,7 +192,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   const room = useRef(0)
   // How it felt (perf.ts): from the touch that opened it to its first frame.
   useLayoutEffect(() => mark('sheet-open', { shown: true }), [])
-  const [pos, setPos] = useState<{ left: number; top: number } | { left: number; bottom: number } | null>(null)
+  const [pos, setPos] = useState<{ left: number; top: number; transformOrigin?: string } | { left: number; bottom: number } | null>(null)
   // A picked action runs once the Back that closes this sheet has landed, so an action
   // that navigates (or opens another sheet) is not undone by it.
   const after = useRef<(() => void) | null>(null)
@@ -220,6 +220,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // (his ruling, 20 Dec), whoever opens it; what a long press opens there is still the sheet card.
   const paged = useContext(PageMenus) && !pressed && !spec.form && !spec.card && !spec.confirm && !picker
   const isPhone = (narrow || ((Boolean(spec.tablet) || paged || Boolean(spec.form) || pressed) && touchWide)) && !spec.popover
+  // A small menu beside what was held (a server's icon), on a touch screen: it grows from there.
+  const pop = Boolean(spec.popover) && (narrow || (touchWide && !spec.card))
   const formCard = Boolean(spec.form) && touchWide && !spec.popover
   const whole = paged && touchWide && !spec.popover
   // Where the keyboard lies over the page, a sheet stands over it only while a field keeps it up. A
@@ -279,7 +281,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // from inside, it has already slid.
   const entry = useBackEntry(true, () => {
     const el = layer.current
-    if (el?.classList.contains('phone') && el.dataset['leaving'] === undefined) {
+    if (el?.matches('.phone, .pop') && el.dataset['leaving'] === undefined) {
       onLeaving()
       leave(el, end, popSheetMotion().out, true)
     } else end()
@@ -433,7 +435,11 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       const opened = spec.at ?? { x: window.innerWidth / 2 - width / 2, y: window.innerHeight / 3 }
       const at = 'rect' in opened ? { ...opened, rect: opened.measure?.() ?? opened.rect } : opened
       if ('above' in at) setPos({ left: fitX(at.above === 'end' ? at.rect.right - width : at.rect.left, width), bottom: window.innerHeight - at.rect.top + 8 })
-      else if ('side' in at) setPos(placedBeside(at.rect, width, height, at.side))
+      else if ('side' in at) {
+        const to = placedBeside(at.rect, width, height, at.side)
+        // It grows from the edge beside what it hangs from, level with that (`pop`).
+        setPos({ ...to, transformOrigin: `${at.side === 'left' ? '100%' : '0'} ${Math.min(height, Math.max(0, at.rect.top - to.top))}px` })
+      }
       // Still loading, it takes the room it is about to need, and does not change sides once filled.
       else if ('rect' in at) setPos((was) => dropped(at.rect, width, spec.later ? Math.max(height, FILLED) : height, at.align, at.pane, { floor: at.floor?.(), up: Boolean(was && 'bottom' in was) }))
       else setPos({ left: fitX(at.x, width), top: fitY(at.y, height) })
@@ -496,8 +502,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       modal.release()
       onLeaving()
       leave(layer.current, go, 120)
-    } else if (isPhone) {
-      // A bottom sheet slides back down, from wherever a drag left it, as the backdrop clears.
+    } else if (isPhone || pop) {
+      // A bottom sheet slides back down, from wherever a drag left it, as the backdrop clears; a
+      // small menu goes back into what it grew from.
       modal.release()
       onLeaving()
       leave(layer.current, go, popSheetMotion().out, true)
@@ -505,8 +512,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   }
   const finish = (run: () => void, duringTap = false) => {
     if (closing.current || ended.current || spec.signal?.aborted) return
-    // A confirmed action happens as the question starts to leave, not after it.
-    if (spec.confirm || duringTap) { run(); close(); return }
+    // A confirmed action happens as the question starts to leave, not after it; a small menu's too,
+    // whose rows open the next sheet over it as it goes.
+    if (spec.confirm || pop || duringTap) { run(); close(); return }
     const act = spec.signal ? () => { if (!spec.signal?.aborted) run() } : run
     if (entry.isTop()) after.current = act
     else window.setTimeout(act, 0)
@@ -578,7 +586,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     <div
       ref={layer}
       data-message-actions={isPhone && spec.messageActions || undefined}
-      className={`sheet-layer${isPhone ? ' phone' : ''}${isPhone && !narrow ? ' tablet' : ''}${whole ? ' whole-page' : ''}${formCard ? ' form-card' : ''}${spec.popover && (narrow || (touchWide && !spec.card)) ? ' pop' : ''}`}
+      className={`sheet-layer${isPhone ? ' phone' : ''}${isPhone && !narrow ? ' tablet' : ''}${whole ? ' whole-page' : ''}${formCard ? ' form-card' : ''}${pop ? ' pop' : ''}`}
       onPointerDown={(e) => {
         if (e.target !== e.currentTarget) return
         if (retarget && e.pointerType === 'mouse' && e.button === 2) return

@@ -76,6 +76,82 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone: a long press on a serve
   } finally { await p.context().close() }
 }, 60_000)
 
+// Discord's iPhone app, 6 Dec, 120 fps: one spring both ways, from half its size at the icon.
+test.skipIf(!behaviour || engine !== 'chromium')('phone: the menu grows out of the held icon and goes back into it, and a row of it opens its sheet at once', async () => {
+  const p = await f.page('phone', { 'developer-mode': '1' })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    const icon = p.locator(server).first()
+    await icon.waitFor()
+    const r = (await icon.boundingBox())!, g = (await icon.locator('.rail-guild').boundingBox())!
+    const cdp = await p.context().newCDPSession(p)
+    // The menu's moves held at their first frame, as it comes (`:not`: as it goes).
+    const held = (selector: string) => p.evaluate((selector) => new Promise<void>((done) => {
+      const look = () => {
+        const layer = document.querySelector(selector)
+        if (!layer) return requestAnimationFrame(look)
+        for (const a of layer.getAnimations({ subtree: true })) a.pause()
+        done()
+      }
+      look()
+    }), selector)
+    const press = async (then: string) => {
+      const holding = held(then)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }] })
+      try { await holding } finally { await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) }
+    }
+    const at = (ms: number) => p.evaluate((ms) => {
+      const layer = document.querySelector('.sheet-layer.pop')!, card = layer.querySelector<HTMLElement>('.sheet')!
+      for (const a of layer.getAnimations({ subtree: true })) a.currentTime = ms
+      const box = card.getBoundingClientRect()
+      return { size: box.width / card.offsetWidth, shown: Number(getComputedStyle(card).opacity), dark: Number(getComputedStyle(layer, '::before').opacity), left: box.left, top: box.top }
+    }, ms)
+    await press('.sheet-layer.pop')
+    const rest = await at(299.9)
+    expect(rest.size).toBeCloseTo(1, 2)
+    for (const [ms, part] of [[0, 0], [33, 0.21], [89, 0.67], [139, 0.88]] as const) {
+      const now = await at(ms)
+      expect(now.size, `its size at ${ms} ms`).toBeCloseTo(0.5 + part / 2, 1)
+      expect(Math.abs(now.shown - part), `shown at ${ms} ms`).toBeLessThan(0.05)
+      expect(Math.abs(now.dark - part), `the dark at ${ms} ms`).toBeLessThan(0.05)
+      // It stays beside the icon, level with it.
+      expect(Math.abs(now.left - rest.left)).toBeLessThan(1)
+      expect(Math.abs(now.top - rest.top)).toBeLessThan(1)
+    }
+    expect(rest.left).toBeGreaterThanOrEqual(g.x + g.width)
+    // Back: the same way in, a little quicker.
+    const play = () => p.evaluate(() => { for (const a of document.getAnimations()) a.play() })
+    await play()
+    const going = held('.sheet-layer.pop[data-leaving]')
+    await p.evaluate(() => history.back())
+    await going
+    for (const [ms, part] of [[0, 1], [44, 0.68], [88, 0.32], [132, 0.12]] as const) {
+      const now = await at(ms)
+      expect(now.size, `its size ${ms} ms into going`).toBeCloseTo(0.5 + part / 2, 1)
+      expect(Math.abs(now.shown - part), `shown ${ms} ms into going`).toBeLessThan(0.05)
+      expect(Math.abs(now.left - rest.left)).toBeLessThan(1)
+    }
+    await play()
+    await p.locator('.sheet-layer').waitFor({ state: 'detached' })
+    // A row's sheet rises as the menu goes, not after it.
+    await press('.sheet-layer.pop')
+    await play()
+    const leaving = held('.sheet-layer.pop[data-leaving]')
+    await p.locator('.sheet-layer.pop .sheet-item', { hasText: 'More Options' }).tap()
+    await leaving
+    await p.locator('.sheet-layer.phone .sheet-item', { hasText: 'Copy Server ID' }).waitFor()
+    expect(await p.locator('.sheet-layer.pop[data-leaving]').count()).toBe(1)
+    await play()
+    await p.locator('.sheet-layer.pop').waitFor({ state: 'detached' })
+    // One Back closes it and leaves the list as it was.
+    await p.evaluate(() => history.back())
+    await p.locator('.sheet-layer').waitFor({ state: 'detached' })
+    await icon.waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('phone: a tap on a server icon still opens the server and shows no menu', async () => {
   const p = await f.page('phone')
   try {
