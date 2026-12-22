@@ -120,8 +120,14 @@ for (const theme of ['vocorum', 'dark']) {
       await b.p.getByText('Fixture refused', { exact: true }).waitFor()
       const staged = await b.raw()
       expect(staged).toContain(latest)
-      if (action === 'discard') await a.p.getByRole('button', { name: 'Discard edit' }).click()
-      else {
+      if (action === 'discard') {
+        await a.p.getByRole('button', { name: 'Discard edit' }).click()
+        // Said on the edit itself, in full, and clear of the message box.
+        const note = a.p.locator('.missing-edit [role="alert"]', { hasText: 'Not discarded: it changed in another window' })
+        await note.waitFor()
+        const [at, foot] = [(await note.boundingBox())!, (await a.p.locator('.chat-foot').boundingBox())!]
+        expect([at.y + at.height <= foot.y, await note.locator('.error-note-text').evaluate((el) => el.scrollWidth <= el.clientWidth), await a.p.locator('.snackbar').count()]).toEqual([true, true, 0])
+      } else {
         const arrived = a.p.waitForResponse(r => r.request().method() === 'PATCH')
         release()
         await (await arrived).finished()
@@ -139,6 +145,12 @@ for (const theme of ['vocorum', 'dark']) {
       expect(a.requests).toEqual([{ content: correction, edited_timestamp: null }])
       expect(b.requests).toEqual([{ content: correction, edited_timestamp: latest }])
       expect(fresh.requests).toEqual([])
+      if (action === 'discard') {
+        // He has the newer one before him now: discarding again takes that away.
+        await a.p.getByRole('button', { name: 'Discard edit' }).click()
+        await a.review.waitFor({ state: 'detached' })
+        await expect.poll(() => a.raw()).toBeNull()
+      }
     } finally { release(); await ctx.close() }
   }, 20_000)
 

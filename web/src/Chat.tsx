@@ -1678,7 +1678,7 @@ function MissingEdits({ channel, messages, loading }: { channel: Channel; messag
   const viewer = useStore(d => d.viewerVersion)
   const pending = useStore(d => !!d.pendingAccess)
   const [ids, setIds] = useState(() => editIds(channel.id))
-  const [open, setOpen] = useState<{ id: string; saved: EditProposal | null; unfinished: EditProposal | null } | null>(null)
+  const [open, setOpen] = useState<{ id: string; saved: EditProposal | null; unfinished: EditProposal | null; failed?: 'changed' | 'kept' } | null>(null)
   useEffect(() => {
     const refresh = () => setIds(editIds(channel.id))
     refresh()
@@ -1709,7 +1709,18 @@ function MissingEdits({ channel, messages, loading }: { channel: Channel; messag
         if (unfinished && sameEdit(draft.unfinished(), unfinished)) draft.typing(null)
         setOpen(null)
         setIds(editIds(channel.id))
-      } catch { store.fail('Could not remove the saved edit. Check the other window.') }
+      } catch {
+        // Another window saved other words, or discarded them: those are what he looks at now, and
+        // nothing of them goes until he says so again.
+        try {
+          const now = { saved: draft.read(), unfinished: draft.unfinished() }
+          if (!sameEdit(now.saved, saved)) {
+            setOpen(now.saved || now.unfinished ? { id, ...now, failed: 'changed' } : null)
+            return setIds(editIds(channel.id))
+          }
+        } catch { /* This device's storage does not answer: said below. */ }
+        setOpen({ id, saved, unfinished, failed: 'kept' })
+      }
     }
     return <div key={id} className="missing-edit"><div className="send-waiting">
       <span>{knownDeletions().has(`${channel.id}:${id}`) ? 'Original message was deleted' : 'Original message not loaded'}</span>
@@ -1717,6 +1728,7 @@ function MissingEdits({ channel, messages, loading }: { channel: Channel; messag
       {reviewing && <button className="link-button" onClick={() => void discard()}>Discard edit</button>}
       </div>
       {reviewing && <div className="edit-box"><textarea aria-label="Saved correction" readOnly rows={Math.min(8, words.text.split('\n').length + 1)} value={words.text} /></div>}
+      {reviewing && open.failed && <ErrorNote {...(open.failed === 'kept' && { retry: () => void discard() })}>{open.failed === 'kept' ? 'Couldn’t discard the saved edit' : 'Not discarded: it changed in another window'}</ErrorNote>}
     </div>
   })
 }
