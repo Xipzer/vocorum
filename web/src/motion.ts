@@ -79,6 +79,12 @@ export function motionAt(el: Element, length: string, curve: string): Clock {
   return { ms: reduced ? 0 : ms(style.getPropertyValue(length).trim(), 0), ease: style.getPropertyValue(curve).trim() || 'ease' }
 }
 
+/** Once what now moves `el`, or anything in it, has come to its end, however late a busy page let it begin. Never a timer
+ *  of about its length, which on such a page cuts it short. `only` the moves asked for; the endless ones are never waited for. */
+export function moved(el: Element, only: (a: Animation) => boolean = () => true): Promise<unknown> {
+  return Promise.allSettled(el.getAnimations({ subtree: true }).filter((a) => only(a) && Number.isFinite(a.effect?.getComputedTiming().endTime)).map((a) => a.finished))
+}
+
 /** Puts a sheet where it rests without sliding it there: `apply` writes its place (a half height
  *  measured after it was drawn), and no transition of it or anything in it runs for that change.
  *  Only a move between two places it has stood at is slid. */

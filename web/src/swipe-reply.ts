@@ -11,6 +11,7 @@
 
 import { followSwipe, scrollsAcross } from './gesture.ts'
 import { solidPath } from './icons.tsx'
+import { moved } from './motion.ts'
 import { listen } from './perf.ts'
 
 /** How far the row must travel for the lift to reply (Discord's catch point, in px). */
@@ -21,7 +22,10 @@ const REPLY_MAX = 96
 const SKIP = 'input, textarea, select, [contenteditable=true], video, audio, .sheet-layer, .lightbox, .overlay, [data-swipe="off"], [data-drag-handle]'
 
 // Past the catch point the row gives less the further it is pulled.
-const rubber = (x: number) => x <= REPLY_AT ? x : REPLY_AT + ((x - REPLY_AT) * (REPLY_MAX - REPLY_AT)) / (x - REPLY_AT + (REPLY_MAX - REPLY_AT))
+const GIVE = REPLY_MAX - REPLY_AT
+const rubber = (x: number) => x <= REPLY_AT ? x : REPLY_AT + ((x - REPLY_AT) * GIVE) / (x - REPLY_AT + GIVE)
+/** How far a finger has come for a row that stands `dx` over. */
+const drawnBy = (dx: number) => dx <= REPLY_AT ? dx : REPLY_AT + ((dx - REPLY_AT) * GIVE) / Math.max(1, REPLY_MAX - dx)
 
 /** Hears swipes to reply on the message rows (`.message[data-reply]`) of `list`. `reply` is given
  *  the message's id. Returns what stops hearing them. */
@@ -45,6 +49,9 @@ export function swipeToReply(list: HTMLElement, reply: (id: string) => void): ()
       past: REPLY_AT,
       flick: false,
       take() {
+        // Caught on its way back, it is the finger's from where it is.
+        const at = row.hasAttribute('data-reply-return') ? Math.max(0, -parseFloat(getComputedStyle(row).translate) || 0) : 0
+        delete row.dataset['replyReturn']
         row.dataset['replySwipe'] = ''
         if (!arrow()) {
           const a = document.createElement('span')
@@ -53,14 +60,14 @@ export function swipeToReply(list: HTMLElement, reply: (id: string) => void): ()
           a.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="${solidPath('reply')}" fill="currentColor" fill-rule="evenodd"/></svg>`
           row.append(a)
         }
-        return 0
+        return drawnBy(at)
       },
       move(along, past) {
         draw(rubber(along))
         row.toggleAttribute('data-reply-armed', past)
       },
       end(_along, _velocity, goes, lifted) {
-        // Springs back from where it was let go (the stylesheet's transition), then is the row again.
+        // Springs back from where it was let go, its arrow with it (the stylesheet's transition), then is the row again.
         delete row.dataset['replySwipe']
         row.removeAttribute('data-reply-armed')
         row.dataset['replyReturn'] = ''
@@ -72,7 +79,7 @@ export function swipeToReply(list: HTMLElement, reply: (id: string) => void): ()
           row.style.removeProperty('--reply-dx')
           row.style.removeProperty('--reply-on')
         }
-        window.setTimeout(tidy, 260)
+        void moved(row, (a) => 'transitionProperty' in a).then(tidy)
         if (goes && lifted) reply(id)
       },
     })

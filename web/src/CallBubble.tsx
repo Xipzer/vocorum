@@ -15,6 +15,7 @@ import { FOOT, keyboardLift, keyboardOverlay } from './keyboard.ts'
 import { listen } from './perf.ts'
 import { ringed } from './last-input.ts'
 import { fingerSpeed } from './finger-speed.ts'
+import { moved } from './motion.ts'
 
 const SIZE = 64
 const EDGE = 12 // from the sides, the status bar and the home bar
@@ -229,7 +230,8 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
     const sizes = new ResizeObserver(settle)
     sizes.observe(document.documentElement)
     for (const f of document.querySelectorAll('.footer, .chat-header')) sizes.observe(f)
-    const later = () => window.setTimeout(settle, 320)
+    // A screen on its way in or out, a box that rises: once more where they have come to rest.
+    const later = () => requestAnimationFrame(() => void moved(document.documentElement).then(settle))
     const marks = new MutationObserver(() => {
       settle()
       for (const f of document.querySelectorAll('.footer, .chat-header')) sizes.observe(f)

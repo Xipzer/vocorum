@@ -129,6 +129,47 @@ for (const [mode, size, ios] of MODES) {
   }, 60_000)
 }
 
+// Its way back is the browser's own move, which on a busy page begins late. A timer of its length put the row back in one
+// frame there, and the arrow went in one frame everywhere.
+test.skipIf(!ready)('let go, the row and its arrow go back together, a busy page or not, and a finger takes the row on its way', async () => {
+  const { p, row } = await open('phone', true)
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    const rest = await shift(row)
+    await swipe(row, { dx: -50, lift: false })
+    // Chromium begins the way back at the next frame it draws, so a page held up shows all of it, late. WebKit's clock runs on
+    // meanwhile and the row is home when the page is free again: there it is read on a page that is not held up.
+    const seen = await row.evaluate(async (r, held) => {
+      const w = window as unknown as { __lift: () => void }, home = r.parentElement!.getBoundingClientRect().left, frames: Array<{ x: number; arrow: number }> = []
+      w.__lift()
+      const busy = performance.now() + held
+      while (performance.now() < busy) { /* what a phone does as a chat comes in */ }
+      for (let i = 0; i < 40; i++) {
+        await new Promise(requestAnimationFrame)
+        const arrow = r.querySelector('.reply-swipe')
+        frames.push({ x: r.getBoundingClientRect().left - home, arrow: arrow ? Number(getComputedStyle(arrow).opacity) : -1 })
+      }
+      return frames
+    }, engine === 'chromium' ? 330 : 0)
+    const way = seen.filter((s) => s.x < rest - 3 && s.x > rest - 47)
+    expect(way.length, `on its way back: ${JSON.stringify(seen.slice(0, 12))}`).toBeGreaterThan(2)
+    expect(way.some((s) => s.arrow > 0.1 && s.arrow < 0.7), `the arrow goes with it: ${JSON.stringify(seen.slice(0, 12))}`).toBe(true)
+    await expect.poll(() => row.locator('.reply-swipe').count()).toBe(0)
+    // Caught half way back.
+    await swipe(row, { dx: -60, lift: false })
+    const half = await row.evaluate((r) => {
+      (window as unknown as { __lift: () => void }).__lift()
+      for (const a of r.getAnimations({ subtree: true })) { a.pause(); a.currentTime = 60 }
+      return Math.round(r.getBoundingClientRect().left - r.parentElement!.getBoundingClientRect().left)
+    })
+    expect(half).toBeLessThan(rest - 8)
+    await swipe(row, { dx: -30, steps: 3, ms: 30, lift: false })
+    expect(Math.abs((await shift(row)) - (half - 30)), `from ${half}`).toBeLessThanOrEqual(2)
+    await liftFinger(p)
+    await expect.poll(() => shift(row)).toBe(rest)
+  } finally { await p.context().close() }
+}, 60_000)
+
 // A picture every 50 ms of one swipe past the point and its return, for the film beside Discord's.
 test.skipIf(!ready || !FILM || engine !== 'chromium')('film: one swipe to reply, every 50 ms', async () => {
   const { p, row } = await open('phone', true)
