@@ -224,6 +224,26 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
   await p.context().close()
 }, 120_000)
 
+// His film, 22 Dec: two fingers slid the page sideways and it stayed there, its left edge cut off. Longer words than
+// the screen, in every part that takes them.
+test.skipIf(!behaviour || !kit)('a phone: long words anywhere leave the page no wider than the screen', async () => {
+  const at = await f.demo.kimaki.threads.create({ name: 'Long words' })
+  await at.send('Your Briefing is in the Workspace.')
+  await waitFor(() => f.hub.sessions.summaryOf(at.id)?.machine)
+  const long = 'Monitor, second try: the build that failed runs again tonight with the longer time limit, and I report here', path = '/srv/storage/build/cache/a-very-long-folder-name/without-any-space/in-it/report-2026-12-22.json'
+  const body = await spec()
+  body.timeline = [{ when: 'Tonight', what: long }, { when: '10 Dec 21:00 UTC, after the restart', what: path }]
+  Object.assign(body.sections[0]!.items[0]!, { text: [path, `<code>${path}</code>`] })
+  await publish(body, true, at)
+  const p = await f.page('phone')
+  try {
+    await open(p, true, at)
+    await inPage(p).locator('.vk-brief table').waitFor()
+    const wide = await inPage(p).locator('html').evaluate((el) => ({ page: el.scrollWidth, screen: el.clientWidth }))
+    expect(wide.page).toBe(wide.screen)
+  } finally { await p.context().close() }
+}, 90_000)
+
 test.skipIf(!behaviour || !kit)('a phone: the answers bar folds its list away, and Send works the same', async () => {
   // Its own thread, with its own first answer sent: the test stands without the one above.
   const mine = await f.demo.kimaki.threads.create({ name: 'On a phone' })
