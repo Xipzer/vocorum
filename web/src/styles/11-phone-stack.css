@@ -31,12 +31,23 @@
   }
   /* The shadow a chat casts from its edge as it slides over the list or another chat is its own, so
      it moves with it, and it is drawn only as strongly as its place allows: the slide or the finger
-     sets its opacity (edge.ts). At rest, and once the chat has gone, there is none. */
+     sets its opacity (edge.ts). At rest, and once the chat has gone, there is none.
+     A strip 44px wide with the fall-off of a shadow of -12px 0 32px at 0.6, not that shadow: its
+     blur, as large as the screen, was worked out as the finger set off, and in WebKit that was two
+     thirds of the wait for the first frame. */
   .app > .chat::after {
     content: '';
     position: absolute;
-    inset: 0;
-    box-shadow: -12px 0 32px rgb(0 0 0 / 0.6);
+    inset: 0 100% 0 auto;
+    width: 44px;
+    background: linear-gradient(to left,
+      rgb(0 0 0 / 0.464) 0px, rgb(0 0 0 / 0.415) 4px, rgb(0 0 0 / 0.359) 8px, rgb(0 0 0 / 0.300) 12px,
+      rgb(0 0 0 / 0.241) 16px, rgb(0 0 0 / 0.185) 20px, rgb(0 0 0 / 0.136) 24px, rgb(0 0 0 / 0.095) 28px,
+      rgb(0 0 0 / 0.063) 32px, rgb(0 0 0 / 0.040) 36px, rgb(0 0 0 / 0.024) 40px, rgb(0 0 0 / 0.000) 44px);
+    /* Weaker towards the screen's top and bottom, as that shadow ended there. */
+    --end: rgb(0 0 0 / 0.5), rgb(0 0 0 / 0.691) 8px, rgb(0 0 0 / 0.841) 16px, rgb(0 0 0 / 0.933) 24px, #000 40px;
+    mask: linear-gradient(to bottom, var(--end)), linear-gradient(to top, var(--end));
+    mask-composite: intersect;
     opacity: 0;
     pointer-events: none;
   }

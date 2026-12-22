@@ -19,7 +19,7 @@ export const pageFrame = (p: number) => ({
 
 // The shadow a chat casts from its left edge as it slides over the list or the chat before
 // is as strong as the layer's place, 0 to
-// 1 as in navFrame, allows (edge.ts draws it). It reaches EDGE px past the edge (-12px 0 32px):
+// 1 as in navFrame, allows (edge.ts draws it). It reaches EDGE px past the edge (the strip's width):
 // whole while at least that much of the layer is on the screen, then down with what is left of
 // it, and none once the layer is gone.
 const EDGE = 44

@@ -12,8 +12,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 
-// How far the edge shadow reaches past the layer's edge (-12px 0 32px): it may be whole only
-// while at least that much of the layer is on the screen.
+// How far the edge shadow reaches past the layer's edge: it may be whole only while at least that
+// much of the layer is on the screen.
 const REACH = 44
 
 let f: Fold
@@ -43,9 +43,9 @@ type Seen = { name: string; x: number; shadow: number }
 type Frame = { t: number; seen: Seen[] }
 
 // Every frame while `act` runs and until nothing has moved for a while: where each layer that can
-// cast the edge shadow stands, and how strong a shadow it casts there (its own box-shadow or its
-// ::after's, cast to the left, by its colour's alpha against the shadow's own 0.6 and the opacity
-// it is drawn at).
+// cast the edge shadow stands, and how strong a shadow it casts there (a box-shadow of its own or its
+// ::after's, cast to the left, by its colour's alpha against the shadow's own 0.6, or the strip its
+// ::after draws, and the opacity it is drawn at).
 async function film(p: Page, act: () => Promise<unknown>): Promise<Frame[]> {
   await p.evaluate(() => {
     const w = window as unknown as { film?: Promise<Frame[]>; acted?: boolean }
@@ -60,7 +60,7 @@ async function film(p: Page, act: () => Promise<unknown>): Promise<Frame[]> {
           const alpha = Number(m[1]!.split(',')[3] ?? 1)
           if (Number(m[2]) < 0) most = Math.max(most, alpha / 0.6)
         }
-        return most
+        return style.content !== 'none' && style.backgroundImage.startsWith('linear-gradient(to left') ? 1 : most
       }
       const tick = (now: number) => {
         const seen: Seen[] = []
@@ -121,7 +121,9 @@ for (const theme of ['vocorum', 'dark'] as const)
       const y = await lastNote(p)
       const swipe = await finger(p, [24, y])
       await swipe.to([200, y])
-      report.push(...faults(await film(p, async () => { await swipe.to([260, y], { steps: 2, ms: 30 }); await swipe.lift(); await atList(p) }), W).map((s) => `swipe back: ${s}`))
+      const swiped = await film(p, async () => { await swipe.to([260, y], { steps: 2, ms: 30 }); await swipe.lift(); await atList(p) })
+      expect(Math.max(...swiped.flatMap((fr) => fr.seen.map((s) => s.shadow))), 'the film sees the shadow').toBeGreaterThan(0.9)
+      report.push(...faults(swiped, W).map((s) => `swipe back: ${s}`))
       // Back, tapped.
       await p.locator('.sidebar .channel', { hasText: 'shadows' }).first().tap()
       await p.waitForFunction(() => !document.querySelector('.sidebar.open') && document.documentElement.dataset['stack'] === undefined)
@@ -146,6 +148,44 @@ for (const theme of ['vocorum', 'dark'] as const)
       expect(report).toEqual([])
     } finally { await p.context().close() }
   }, 90_000)
+
+// His most common move, the swipe back: on his iPhone the chat stood still for four frames as the finger set off. The
+// blur of its edge shadow was as large as the screen and was worked out in the first of them. What comes up with the
+// finger is cheap to draw, and the shadow on the list is the one it was: its strength at each distance from the edge.
+test.skipIf(!behaviour)('phone: under a finger the chat casts the shadow it always did, and nothing on the move has a blur as large as the screen', async () => {
+  const p = await phone()
+  try {
+    await p.addStyleTag({ content: '.sidebar { background: #fff !important } .sidebar * { visibility: hidden !important }' })
+    const y = await lastNote(p)
+    const swipe = await finger(p, [24, y])
+    await swipe.to([200, y])
+    const { edge, large } = await p.evaluate(() => {
+      const moving = [...document.querySelectorAll<HTMLElement>('*')].filter((el) => el.style.willChange || el.getAnimations().length)
+      const faces = [...moving.map((el) => [el, null] as const), ...moving.flatMap((el) => ['::before', '::after'].map((part) => [el, part] as const))]
+      return {
+        edge: document.querySelector('.app > .chat')!.getBoundingClientRect().left,
+        large: faces.flatMap(([el, part]) => {
+          const style = getComputedStyle(el, part), blurs = [...style.boxShadow.matchAll(/px (?:-?[\d.]+)px ([\d.]+)px/g)].some((m) => Number(m[1]) > 0)
+          return (part && style.content === 'none') || !blurs || parseFloat(style.width) * parseFloat(style.height) < (innerWidth * innerHeight) / 4 ? [] : [`${el.className}${part ?? ''}: ${style.boxShadow}`]
+        }),
+      }
+    })
+    const shot = `data:image/png;base64,${(await p.screenshot({ clip: { x: 0, y: 300, width: 390, height: 1 }, scale: 'css' })).toString('base64')}`
+    const seen = await p.evaluate(async ({ shot, edge }) => {
+      const picture = Object.assign(new Image(), { src: shot })
+      await picture.decode()
+      const canvas = new OffscreenCanvas(picture.width, 1), draw = canvas.getContext('2d')!
+      draw.drawImage(picture, 0, 0)
+      return [1, 6, 12, 20, 28, 36, 60].map((far) => [far, draw.getImageData(Math.round(edge) - far, 0, 1, 1).data[0]! / 255])
+    }, { shot, edge })
+    // What a shadow of -12px 0 32px at 0.6 leaves of white, that far from the edge.
+    const was = new Map([[1, 0.542], [6, 0.605], [12, 0.693], [20, 0.808], [28, 0.9], [36, 0.957], [60, 1]])
+    for (const [far, left] of seen) expect(Math.abs(left! - was.get(far!)!), `${far} px from the edge: ${left!.toFixed(3)} of white, was ${was.get(far!)}`).toBeLessThan(0.025)
+    await swipe.lift()
+    await atList(p)
+    expect(large, 'drawn anew as the finger sets off').toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
 
 // The strip: every frame of the last 100 ms of a swipe back let go (and the frame after it), as
 // drawn. The slide is held at each of those frames by its own clock, so a busy machine cannot
