@@ -37,7 +37,7 @@ beforeAll(async () => {
       store.data.messages = { [channel]: { list: [], loading: false, hasMore: false } }
       const posts = [], outcomes = [], notices = []
       let uploads = 0, hang = 0, refuse = 0
-      store.notice = t => notices.push(t)
+      store.fail = t => notices.push(t)
       onVoiceOutcome(channel, o => outcomes.push(o.kind))
       const row = () => store.data.messages[channel].list.find(m => m.local && m.nonce === nonce)
       // 271 seconds of a phone's recording, as bytes: only their size and type matter here.

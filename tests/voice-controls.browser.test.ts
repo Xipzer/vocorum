@@ -32,7 +32,7 @@ beforeAll(async () => {
       const box = voiceKey(inputHub(store.data.state), me.id, channel), key = sentKey(box, nonce), caption = draftOf(channel)
       store.data.messages = { [channel]: { list: [], loading: false, hasMore: false } }
       const posts = [], outcomes = [], uploads = [], notices = []
-      store.notice = t => notices.push(t)
+      store.fail = t => notices.push(t)
       const row = () => store.data.messages[channel].list.find(m => m.local && m.nonce === nonce)
       const receipt = { id: '91', author: me, channel_id: channel, nonce, content: '', flags: 8192, attachments: [{ id: '111' }], embeds: [], mentions: [] }
       let release, unlock, waiting = false, refuse = true
