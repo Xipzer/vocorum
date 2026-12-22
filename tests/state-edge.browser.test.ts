@@ -1,18 +1,15 @@
 // A card's state is its left edge (item 113, web/src/card-edges.css): any element with
 // data-edge="<state>" gets Discord's accent bar, its colour from one map of theme tokens. Here: a job
-// card in each state, as the chat draws it, and Board typed blocks, as the Board draws them. The bar
+// card in each state, as the chat draws it. The bar
 // is a 4px bar inside the card's outline (its top to its bottom, the outline showing round it) in its state's
 // colour, and a stalled job card has no amber outline any more. FOLD_SHOTS takes stills: job cards,
-// a Board and a notice, desktop and the phone app, Vocorum and Dark.
+// and a notice, desktop and the phone app, Vocorum and Dark.
 
 import fs from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
-import { parseBlock, type Block } from '../src/board-blocks.ts'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
 const TOKEN: Record<string, string> = { info: '--accent', running: '--accent', waiting: '--warn', stale: '--warn', done: '--ok', failed: '--danger', idle: '--line-raised' }
@@ -140,67 +137,9 @@ for (const [where, size] of [['a desktop window', 'desktop'], ['the phone app', 
     }
   }, 90_000)
 
-// The Board's typed blocks as the Board draws them (AgentBoard.tsx's card around BoardBlock), laid in
-// the app's own page so its sheets and theme apply.
-const block = (kind: string, value: unknown): Block => {
-  const r = parseBlock(kind, JSON.stringify(value))
-  if (!('block' in r)) throw new Error(`${kind}: ${r.invalid}`)
-  return r.block
-}
-const BLOCKS: Array<[Block, string | undefined]> = [
-  [block('step', { label: 'Running the cache tests', state: 'running', tool: 'vitest' }), 'running'],
-  [block('steps', { items: [{ label: 'Measure', outcome: 'done' }, { label: 'Build', outcome: 'failed' }, { label: 'Ship', outcome: 'pending' }] }), 'failed'],
-  [block('tests', { passed: 41, failed: 2, skipped: 0, failures: [{ name: 'cold start race', message: 'two fills' }] }), 'failed'],
-  [block('tests', { passed: 43, failed: 0, skipped: 1 }), 'done'],
-  [block('progress', { items: [{ label: 'Outage-safe sync comparison', value: 135, max: 270 }] }), 'running'],
-  [block('status', { items: [{ label: 'Gate', value: 'Waiting', tone: 'warn' }, { label: 'Build', value: 'Green', tone: 'ok' }] }), 'waiting'],
-  [block('step', { label: 'Queued', state: 'pending' }), 'idle'],
-  [block('table', { columns: ['Surface', 'Width'], rows: [['Board', 400]] }), undefined],
-]
-async function board(p: Page) {
-  const { BoardBlock, edgeOf } = await import('../web/src/BoardBlocks.tsx')
-  const ctx = { md: { userName: () => null, channelName: () => null }, file: () => undefined, showDiff: () => {}, choices: {}, choose: async () => {} } as never
-  const html = BLOCKS.map(([b], i) => {
-    const e = edgeOf(b)
-    return `<div class="board-block" id="bb-${i}" data-kind="${b.kind}"${e ? ` data-edge="${e}"` : ''}>${renderToStaticMarkup(createElement(BoardBlock, { block: b, ctx }))}</div>`
-  }).join('')
-  await p.evaluate((html) => {
-    const plane = document.createElement('section')
-    plane.className = 'board-section edge-test-plane'
-    plane.style.cssText = 'position:fixed;inset:0;z-index:999;overflow:auto;padding:16px;background:var(--bg-1);align-content:start'
-    plane.innerHTML = `<h3 class="ws-label">Now</h3>${html}`
-    document.body.append(plane)
-  }, html)
-}
-
-test.skipIf(!behaviour)('Board blocks: each block with a state is a card with its edge, and the edge follows the block', async () => {
-  const { edgeOf } = await import('../web/src/BoardBlocks.tsx')
-  expect(BLOCKS.map(([b]) => edgeOf(b))).toEqual(BLOCKS.map(([, e]) => e))
-  for (const theme of ['vocorum', 'dark'] as const) {
-    const p = await open('desktop', theme)
-    try {
-      await board(p)
-      for (const [i, [b, state]] of BLOCKS.entries()) {
-        const el = p.locator(`#bb-${i}`)
-        const e = await edge(el)
-        if (!state) {
-          expect(e.content, b.kind).toBe('none')
-          continue
-        }
-        expect(e.colour, `${b.kind} ${theme}`).toBe(await token(p, TOKEN[state]!))
-        expect(e.at).toEqual([0, 0, 0])
-        expect(e.width).toBe(4)
-        expect(near(await painted(el, 2), e.colour), `${b.kind} ${theme}`).toBe(true)
-      }
-    } finally {
-      await p.context().close()
-    }
-  }
-}, 90_000)
-
 for (const theme of ['vocorum', 'dark'] as const)
   for (const size of ['desktop', 'phone'] as const)
-    test.skipIf(!stills)(`stills: job cards, a Board and a notice, ${size}, ${theme}`, async () => {
+    test.skipIf(!stills)(`stills: job cards and a notice, ${size}, ${theme}`, async () => {
       const p = await open(size, theme)
       try {
         await card(p, 'failed').waitFor()
@@ -214,8 +153,6 @@ for (const theme of ['vocorum', 'dark'] as const)
         if (size === 'desktop') await notice.hover()
         await still(p, `edge-notice-${size}-${theme}`, undefined, size === 'desktop' ? { pointer: { x: 0, y: 0 } } : {})
         await notice.waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {})
-        await board(p)
-        await still(p, `edge-board-${size}-${theme}`)
       } finally {
         await p.context().close()
       }

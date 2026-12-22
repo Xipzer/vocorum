@@ -59,7 +59,7 @@ const faults = (p: Page, selector: string) => p.evaluate((sel) => {
       range.selectNodeContents(t)
       const r = range.getBoundingClientRect(), cut = el.getBoundingClientRect(), clips = getComputedStyle(el).overflowX !== 'visible'
       if (!r.width) continue
-      if (el.matches('.bb-bar-head > .num') && r.height > 24) say(`"${words}" is broken over lines`)
+      if (el.matches('.job-bar-head > .num') && r.height > 24) say(`"${words}" is broken over lines`)
       const seen = clips ? new DOMRect(Math.max(r.left, cut.left), r.top, Math.min(r.right, cut.right) - Math.max(r.left, cut.left), r.height) : r
       if (seen.left < outer.left - 1 || seen.right > outer.right + 1) say(`"${words.slice(0, 24)}" leaves its box`)
       const whole = el.classList.contains('job-label') && box.querySelector('[aria-expanded="true"]')

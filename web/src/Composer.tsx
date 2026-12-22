@@ -7,7 +7,6 @@ import { currentInput, draftOf, inputGeneration, inputHub } from './input-owner.
 import { beforeInvite, hasInvite, inviteOption, invitePrefix, inviteReplacement, reservedInvite, type DraftRange } from './invite-input.ts'
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-document.ts'
 import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
 import { EmojiDrawer, EmojiPicker, recentEmoji, rememberEmoji, savedTone, withTone } from './EmojiPicker.tsx'
@@ -1313,17 +1312,6 @@ export function Composer({
     el.focus()
     el.setSelectionRange(el.value.length, el.value.length)
   })
-  useEffect(() => {
-    const receive = (event: Event) => {
-      const e = event as CustomEvent<BoardCorrection>, el = textarea.current
-      if (e.defaultPrevented || e.detail?.thread !== channelId || !el || el.disabled || command || recording || editing || sending.current) return
-      const next = correctedDraft(underInvite.current ?? el.value, e.detail)
-      e.preventDefault(); setText(next); setCaret({ start: next.length, end: next.length })
-      toEnd.current = true
-    }
-    window.addEventListener(BOARD_CORRECT, receive)
-    return () => window.removeEventListener(BOARD_CORRECT, receive)
-  }, [channelId, command, recording, editing])
   // "Send again" on a message that never ran: its text comes back here, after what is typed.
   useEffect(() => {
     const again = (event: Event) => {

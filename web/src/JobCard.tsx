@@ -55,7 +55,7 @@ function Bar({ job }: { job: Progress }) {
   if (p === null || (p === 0 && !counted && job.state !== 'failed')) return null
   const fill = { '--job-at': `${p}%` } as React.CSSProperties
   return (
-    <div className="bb-track job-track" role="progressbar" aria-label={job.label} aria-valuemin={0} aria-valuemax={counted ? job.max! : 100} aria-valuenow={counted ? job.value! : p}>
+    <div className="job-track" role="progressbar" aria-label={job.label} aria-valuemin={0} aria-valuemax={counted ? job.max! : 100} aria-valuenow={counted ? job.value! : p}>
       <i style={fill} />
     </div>
   )
@@ -111,7 +111,7 @@ const Name = ({ job, id }: { job: Progress; id?: string }) => <span className="j
 
 function ProgressHead({ job }: { job: Progress }) {
   const far = amount(job)
-  return <span className="bb-bar-head">
+  return <span className="job-bar-head">
     <Name job={job} />
     {far && <span className="num">{far}</span>}
   </span>
@@ -177,7 +177,7 @@ function JobMeter({ job }: { job: Job }) {
   }
   const left = Number(Math.max(0, max - value).toPrecision(12))
   return <span className="job-meter num">
-    <span className="bb-track job-track" aria-hidden="true"><i style={{ width: `${part(job)}%` }} /></span>
+    <span className="job-track" aria-hidden="true"><i style={{ width: `${part(job)}%` }} /></span>
     <span>{value} done · {left} left</span>
   </span>
 }

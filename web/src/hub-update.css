@@ -51,7 +51,7 @@
 .update-name { display: flex; gap: 2px 8px; flex-wrap: wrap; align-items: center; }
 .update-state { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .update-state svg { flex: none; }
-/* In the shared status words' colours, as a Board's (board-blocks.css); Unknown stays grey. */
+/* In the shared status words' colours; Unknown stays grey. */
 .update-state[data-tone='ok'] { color: var(--ok-text); }
 .update-state[data-tone='info'] { color: var(--info-text); }
 .update-state[data-tone='warn'] { color: var(--warn-text); }

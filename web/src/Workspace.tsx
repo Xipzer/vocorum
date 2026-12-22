@@ -64,9 +64,9 @@ export function agoAt(at: number) {
   return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
-export function useOutputs(channelId: string, boardMessage: string | null = null) {
+export function useOutputs(channelId: string) {
   const entry = useStore((d) => d.messages[channelId])
-  // Scan older outputs in bounded batches on request. Opening the Board
+  // Scan older outputs in bounded batches on request: opening the Workspace
   // should not page hundreds of unrelated messages into the active chat.
   const [pages, setPages] = useState(0)
   useEffect(() => {
@@ -82,7 +82,8 @@ export function useOutputs(channelId: string, boardMessage: string | null = null
     const groups = new Map<string, Output>()
     for (const message of list) {
       for (const attachment of message.attachments) {
-        if (message.id === boardMessage && attachment.filename === 'board.panel.md') continue
+        // A board is an item the hub publishes; the file its message carries is the hub's own.
+        if (message.board_carrier && attachment.filename === 'board.panel.md') continue
         if (attachment.waveform || unavailableFile(attachment)) continue
         const kind = kindOf(attachment)
         const key = `${kind}:${stem(attachment.filename)}`
@@ -96,7 +97,7 @@ export function useOutputs(channelId: string, boardMessage: string | null = null
       }
     }
     return [...groups.values()].sort((a, b) => (snowflakeGt(a.versions.at(-1)!.message!.id, b.versions.at(-1)!.message!.id) ? -1 : 1))
-  }, [list, boardMessage])
+  }, [list])
   return { list, outputs, loading: Boolean(entry?.hasMore && pages > 0), more: Boolean(entry?.hasMore), loadEarlier: () => setPages(MAX_PAGES) }
 }
 

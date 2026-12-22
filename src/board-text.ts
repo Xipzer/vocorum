@@ -33,7 +33,7 @@ const attached = (file?: string) => file && `File in this thread: ${plain(file)}
 function words(block: Block, chosen?: string): string[] {
   switch (block.kind) {
     case 'step': return [`**${plain(block.label)}**: ${joined(STATE[block.state], block.tool && plain(block.tool), took(block.started, block.ended), block.detail)}`]
-    case 'steps': return [block.items.map((s, i) => `${i + 1}. ${plain(s.label)}: ${joined(STATE[s.outcome], s.tool && plain(s.tool), took(s.started, s.ended))}`).join('\n')]
+    case 'steps': return [block.items.map((s, i) => `${i + 1}. ${plain(s.label)}: ${joined(STATE[s.active && s.outcome === 'pending' ? 'running' : s.outcome], s.tool && plain(s.tool), took(s.started, s.ended))}`).join('\n')]
     case 'status': return [block.items.map((s) => `- **${plain(s.label)}**: ${s.value}`).join('\n')]
     case 'progress': return [block.items.map((p) => `- **${plain(p.label)}**: ${joined(`${p.value} of ${p.max}`, p.detail)}`).join('\n')]
     case 'files': return [table(['File', 'Change', 'Lines'], block.items.map((f) => [f.from ? `${plain(f.from)} to ${plain(f.path)}` : plain(f.path), CHANGE[f.change], lines(f.add, f.del)]))]

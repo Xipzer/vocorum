@@ -9,8 +9,6 @@ import { eventApplied, eventSettled } from './perf.ts'
 import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { bits, P } from './perms.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
-import { BOARD_UPDATED } from './board-document.ts'
-import { patchLive } from './board-live.ts'
 import { BOARD_AUTO_OPEN } from './board-route.ts'
 import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
@@ -2860,14 +2858,7 @@ class Store {
         }
         break
       case 'PANEL_UPDATE':
-        if (d?.slot === 'board' && typeof d.thread_id === 'string') {
-          window.dispatchEvent(new CustomEvent(BOARD_UPDATED, { detail: d.thread_id }))
-          if (d.open === true && typeof d.v === 'number') window.dispatchEvent(new CustomEvent(BOARD_AUTO_OPEN, { detail: { thread: d.thread_id, v: d.v } }))
-        }
-        break
-      // One live block of the latest version, straight into the block that shows it.
-      case 'PANEL_BLOCK':
-        if (d?.slot === 'board' && typeof d.thread_id === 'string' && typeof d.v === 'number' && typeof d.id === 'string' && typeof d.text === 'string') patchLive(d.thread_id, d.v, d.id, d.text, typeof d.updated_at === 'string' ? d.updated_at : undefined)
+        if (d?.slot === 'board' && typeof d.thread_id === 'string' && d.open === true && typeof d.v === 'number') window.dispatchEvent(new CustomEvent(BOARD_AUTO_OPEN, { detail: { thread: d.thread_id, v: d.v } }))
         break
       case 'ROUTINES_UPDATE': {
         const m = d as MachineRoutines

@@ -55,7 +55,7 @@ for (const [where, size, app] of [['a desktop window', 'desktop', {}], ['a phone
       await card(p).waitFor()
       // The bar's text is not drawn under the card: one card, not two.
       expect(await p.locator(`#m-${bar} .markdown`).count()).toBe(0)
-      expect(await shownText(card(p).locator('.bb-bar-head'))).toMatch(/^Model downloads\s+33\.2 of 304\.5 GB · 10%$/)
+      expect(await shownText(card(p).locator('.job-bar-head'))).toMatch(/^Model downloads\s+33\.2 of 304\.5 GB · 10%$/)
       expect(await card(p).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('33.2')
       expect(await card(p).locator('.job-detail').innerText()).toBe('8 files')
       // Live, so not a word about how fresh it is, now or a few seconds on.
@@ -75,7 +75,7 @@ for (const [where, size, app] of [['a desktop window', 'desktop', {}], ['a phone
       await p.locator('.waiting-jobs').waitFor()
       await p.waitForTimeout(1500)
       const second = await put('models', { value: 151, detail: '4 of 8 files' })
-      await expect.poll(() => card(p).locator('.bb-bar-head .num').innerText()).toBe('151 of 304.5 GB · 49%')
+      await expect.poll(() => card(p).locator('.job-bar-head .num').innerText()).toBe('151 of 304.5 GB · 49%')
       const gap = heard(second) - heard(first)
       expect(gap).toBeGreaterThan(1500)
       expect(await p.locator('.waiting-jobs .job-line').innerText()).toContain('151 done · 153.5 left')
@@ -271,7 +271,7 @@ test.skipIf(!behaviour)('a job at 0 of 5 draws its empty track and its count on 
     expect(await cardTrack.count(), 'the card draws its track').toBe(1)
     expect(await cardTrack.getAttribute('aria-valuenow')).toBe('0')
     expect(await cardTrack.getAttribute('aria-valuemax')).toBe('5')
-    expect(await c.locator('.bb-bar-head .num').innerText()).toBe('0 of 5')
+    expect(await c.locator('.job-bar-head .num').innerText()).toBe('0 of 5')
     expect(await c.locator('.job-fresh').count(), 'a job with a number has no clock').toBe(0)
     await line(p).click()
     const row = p.locator('.waiting-jobs .job-line', { hasText: 'Desktop build' })

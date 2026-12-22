@@ -283,7 +283,8 @@
 .queue-why { color: var(--danger-text); }
 .queue-row[data-note='failed'] .queue-note { color: var(--danger-text); }
 .queue-row[data-note='started'] .queue-note { color: var(--warn-text); }
-.queue-note.shimmer, .queue-merge-note.shimmer, .queue-auto-sub.shimmer { background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-strong) 50%, var(--text-muted) 100%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: bb-shimmer 1.6s linear infinite; animation-play-state: var(--ambient, running); align-self: flex-start; }
+@keyframes words-shimmer { to { background-position: -200% 0; } }
+.queue-note.shimmer, .queue-merge-note.shimmer, .queue-auto-sub.shimmer { background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-strong) 50%, var(--text-muted) 100%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: words-shimmer 1.6s linear infinite; animation-play-state: var(--ambient, running); align-self: flex-start; }
 .queue-merge-note.shimmer { width: fit-content; }
 /* Merge's waiting, in the title's place: in the middle of the head's row, as the title was. */
 .queue-head > .queue-merge-note { align-self: center; min-width: 0; }

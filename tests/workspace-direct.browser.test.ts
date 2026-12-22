@@ -10,14 +10,13 @@ import { snowflake } from '../src/config.ts'
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
-type Kind = 'page' | 'site' | 'file' | 'board'
+type Kind = 'page' | 'site' | 'file'
 type Input = 'mouse' | 'touch' | 'Space' | 'middle'
 const frames = (p: Page) => p.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
 const site = 'http://127.0.0.1:49153'
 const date = new Date().toISOString()
 const html = '<!doctype html><body style="height:4000px"><h1>Local</h1></body>'
 const markdown = '# Local\n\n' + 'A paragraph.\n\n'.repeat(85)
-const prompt = '```board:actions\n' + JSON.stringify({ id: 'choice', prompt: 'Example', options: [{ id: 'one', label: 'Example 1', send: 'Local' }] }) + '\n```\n\n'
 const page = (vs: number[], first = 100, suffix = '') => ({
   id: 'page', kind: 'html', machine: 'kimaki', title: 'Report', v: vs.at(-1)!, seen_v: 99, updated_at: date,
   versions: vs.map(v => ({ v, at: date, size: html.length, content_type: 'text/html', filename: 'report.html',
@@ -53,9 +52,8 @@ async function fixture(kind: Kind, version: number, phone: boolean, more = false
   const pop = p.locator('.workspace-pop')
   const control = (name: string) => pop.locator(`[aria-label="${name}"]`).first()
   const list = `**/client/threads/${thread.id}/workspace`
-  const panels = `**/client/threads/${thread.id}/panels`
-  const route = `${kind === 'file' ? 'sample.md' : kind}@${kind === 'board' ? 1 : version}`
-  let report = page([1,2,3]), endpoint = preview(), status = 200, versions = [1,2,3]
+  const route = `${kind === 'file' ? 'sample.md' : kind}@${version}`
+  let report = page([1,2,3]), endpoint = preview(), status = 200
   let earlier = 0
   let files = docs([501,502,503])
   let message: Record<string, unknown> = {}
@@ -68,8 +66,6 @@ async function fixture(kind: Kind, version: number, phone: boolean, more = false
   await p.route(`${site}/**`, r => r.fulfill({ contentType: 'text/html', body: html }))
   await p.route('**/attachments/**', r => r.fulfill({ contentType: 'text/markdown', body: markdown }))
   await p.route(list, r => r.fulfill({ status, json: { items: [report, endpoint], thread_id: thread.id } }))
-  await p.route(panels, r => r.fulfill({ json: { seen_version: 99, board: { thread_id: thread.id, machine: 'kimaki',
-    message_id: carrier.id, versions: versions.map(v => ({ v, updated_at: date, title: `Reading ${v}`, markdown: prompt + markdown })) } } }))
   await p.route(`**/client/channels/${thread.id}/messages?**`, async r => {
     if (new URL(r.request().url()).searchParams.has('before')) {
       earlier++
@@ -81,7 +77,6 @@ async function fixture(kind: Kind, version: number, phone: boolean, more = false
     for (const m of data.messages) if (m.id === carrier.id) {
       message = { ...m }
       if (kind === 'file' && !buried) m.attachments = files
-      if (kind === 'board') m.attachments = [{ id: '801', filename: 'board.panel.md', size: 256, content_type: 'text/markdown', url: '/attachments/801/board.panel.md' }]
     }
     // A short chat asks for more itself. Fill the viewport before counting
     // the explicit menu choice, so only that choice can ask for older rows.
@@ -134,12 +129,6 @@ async function fixture(kind: Kind, version: number, phone: boolean, more = false
       await (await wait).finished()
       if (viewer) await pop.waitFor({ state: 'detached', timeout: 3000 })
       else if (status === 403) await pop.locator('.wsp-empty').waitFor({ timeout: 3000 })
-    } else if (kind === 'board') {
-      if (change === 'advance') versions.push(versions.at(-1)! + 1)
-      if (change === 'prune') versions = [4,5,6]
-      const wait = p.waitForResponse(panels)
-      await event('PANEL_UPDATE', { slot: 'board', thread_id: thread.id, v: versions.at(-1) })
-      await (await wait).finished()
     } else if (kind === 'file') {
       if (change === 'replace') files = docs([501,502,601])
       if (change === 'adjacent') files = docs([501,602,503])
@@ -180,7 +169,6 @@ async function fixture(kind: Kind, version: number, phone: boolean, more = false
     await f.go(p, `#/c/${thread.id}?w=${route}`)
     await pop.locator('.wsp-title').waitFor()
     if (legacy) await pop.locator('.wsp-download').waitFor({ timeout: 3000 })
-    else if (kind === 'board') await pop.locator('.agent-board h2').waitFor({ timeout: 3000 })
     else if (kind === 'file') await pop.locator('.look-body h1').waitFor({ timeout: 3000 })
     else await p.frameLocator(kind === 'page' ? '.wsp-frame' : '.wss-frame').locator('h1').waitFor({ timeout: 3000 })
     await frames(p)
@@ -267,31 +255,6 @@ for (const [kind,label,change,version,step] of [
     } finally { await q.close() }
   }, 20_000)
 }
-for (const [label,change,keep,next] of [
-  ['Show','advance','v3','v5'], ['Older board version','prune','v6','v5'],
-  ['Older board version','advance','v3','v2'], ['Newer board version','advance','v2','v3'],
-] as const) for (const input of ['mouse','Space','touch'] as const) {
-  test.skipIf(!behaviour)(`direct board ${label} ${input} ${change}`, async () => {
-    const q = await fixture('board', 1, input === 'touch')
-    try {
-      if (label === 'Newer board version') await q.control('Older board version').click()
-      if (label === 'Show') await q.update('advance')
-      const action = label === 'Show' ? q.pop.locator('.board-newer') : q.control(label)
-      const lift = await hold(q.p, action, input)
-      await q.update(change)
-      if (label === 'Show') expect(await action.textContent()).toContain('v5')
-      await q.block()
-      expect(await q.shown()).toBe(keep)
-      await lift()
-      await frames(q.p)
-      const changed = label === 'Show' || change === 'prune'
-      expect(await q.shown()).toBe(changed ? keep : next)
-      if (changed) { await action.click(); expect(await q.shown()).toBe(next) }
-      expect((await q.counts()).routes).toEqual([])
-    } finally { await q.close() }
-  }, 20_000)
-}
-
 for (const change of ['same','renew','deny','viewer','replace','advance'] as const) {
   test.skipIf(!behaviour)(`direct focused link across ${change}`, async () => {
     const q = await fixture('page',3,false)
@@ -405,16 +368,15 @@ for (const change of ['same','replace','deny','viewer','back'] as const) {
     } finally { await q.close() }
   }, 20_000)
 }
-for (const kind of ['page','file','board'] as const) {
+for (const kind of ['page','file'] as const) {
   test.skipIf(!behaviour)(`direct ${kind} deliberate keyboard sequence follows the same arrow`, async () => {
     const q = await fixture(kind,3,false)
     try {
-      const button = q.control(kind === 'board' ? 'Older board version' : older)
+      const button = q.control(older)
       await button.focus()
       await q.block()
       await q.p.keyboard.down('Enter')
       const apply = async (v: number) => {
-        if (kind === 'board') return
         const url = `${kind === 'file' ? 'sample.md' : kind}@${v}`
         await expect.poll(async () => (await q.counts()).routes.at(-1), { timeout: 2000 }).toBe(url)
         // Only the synthetic address changes. Nothing is opened.
@@ -429,8 +391,7 @@ for (const kind of ['page','file','board'] as const) {
       await apply(2)
       await expect.poll(q.shown, { timeout: 2000 }).toMatch(/^v2/)
       expect(await button.evaluate(el => el === document.activeElement)).toBe(true)
-      if (kind !== 'board') await q.p.keyboard.down('Enter')
-      else { await q.p.keyboard.up('Enter'); await q.p.keyboard.down('Enter') }
+      await q.p.keyboard.down('Enter')
       await q.p.keyboard.up('Enter')
       await apply(1)
       await expect.poll(q.shown, { timeout: 2000 }).toMatch(/^v1/)
@@ -516,27 +477,6 @@ for (const change of ['same','port','address'] as const) {
     } finally { await q.close() }
   }, 20_000)
 }
-for (const input of ['mouse','Space','touch'] as const) {
-  test.skipIf(!behaviour)(`direct historical Board newest ${input} after publication`, async () => {
-    const q = await fixture('board',1,input === 'touch')
-    try {
-      await q.control('Older board version').click()
-      await expect.poll(q.shown).toBe('v2')
-      const action = q.pop.locator('.bb-older button')
-      await action.waitFor({ timeout: 2500 })
-      const lift = await hold(q.p, action, input)
-      await q.update('advance')
-      await q.block()
-      await lift()
-      await frames(q.p)
-      expect(await q.shown()).toBe('v2')
-      await action.click()
-      await expect.poll(q.shown, { timeout: 2000 }).toBe('v4')
-      expect((await q.counts()).routes).toEqual([])
-    } finally { await q.close() }
-  },20_000)
-}
-
 for (const change of ['access','deny','viewer'] as const) for (const input of ['mouse','Space'] as const) {
   test.skipIf(!behaviour)(`direct ${input} held through ${change}`, async () => {
     const q = await fixture('page',3,false)

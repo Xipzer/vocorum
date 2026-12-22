@@ -1,5 +1,7 @@
 # Workspace Board blocks
 
+Boards are being retired: the app draws none of these any more, and the hub writes them out as Markdown in the Board's document (see [workspace-board-api.md](workspace-board-api.md)).
+
 A Workspace Board (see [workspace-board-api.md](workspace-board-api.md)) is one Markdown file per thread. Inside it, an agent can place typed blocks that Vocorum draws with its own components: the current step with a live clock, status, progress, changed files, diffs, test results, tables, charts, images, previews and logs. This page is the contract for anything that writes a board, Kimaki included.
 
 ## Writing a block

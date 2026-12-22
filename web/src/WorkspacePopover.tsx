@@ -11,7 +11,6 @@
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Attachment, Channel, Message } from './api.ts'
-import { AgentBoard } from './AgentBoard.tsx'
 import { setWorkspaceItem, workspaceDepth, workspaceItem } from './board-route.ts'
 import { drawerPull } from './gesture.ts'
 import { Failsafe } from './Failsafe.tsx'
@@ -41,7 +40,6 @@ type Mode = 'panel' | 'cover' | 'full'
 type Item = { id: string; title: string; output?: Output; hub?: WorkspaceItem }
 type Shown = Kind | 'page' | 'site'
 
-const BOARD = 'board.panel.md'
 const INSET = 8
 const MIN = 420
 // Under this width a Panel's header has no room for the size and age beside the tools.
@@ -50,8 +48,8 @@ const ICONS: Record<Shown, IconName> = { image: 'image', video: 'play', audio: '
 
 const ext = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
 const slug = (s: string) => s.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'file'
-// An item is named by its file without the version marks (hero-2.png is hero.png); the old board is `board`.
-const itemId = (o: Output) => (o.name === BOARD ? 'board' : `${slug(stem(o.name))}.${ext(o.name)}`)
+// An item is named by its file without the version marks (hero-2.png is hero.png).
+const itemId = (o: Output) => `${slug(stem(o.name))}.${ext(o.name)}`
 const shown = (o: Output) => o.kind !== 'file' && o.kind !== 'code' ? true : ext(o.name) === 'json'
 
 const widthKey = (kind: Shown) => `ws-width:${kind}`
@@ -172,8 +170,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const items = useMemo<Item[]>(
     () => [
       ...published.filter((i) => i.versions.length || i.site).map((i) => ({ id: i.id, title: i.title, hub: i, ...(i.kind === 'doc' && { output: hubOutput(i) }) })),
-      // The hub keeps a board as a document of the same address; the board itself is then drawn no more.
-      ...outputs.filter((o) => shown(o) && !(o.name === BOARD && published.some((i) => i.id === 'board'))).map((o) => ({ id: itemId(o), title: o.name === BOARD ? 'Board' : o.label, output: o })),
+      ...outputs.filter(shown).map((o) => ({ id: itemId(o), title: o.label, output: o })),
     ],
     [outputs, published],
   )
@@ -184,7 +181,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const covered = (a: Attachment) => isSpoiler(a) && !asked.has(a.id)
   const called = (i: Item, at?: number) => {
     const o = i.hub ? undefined : i.output
-    if (!o || o.name === BOARD) return i.title
+    if (!o) return i.title
     if (!covered(o.versions.at(-1)!.attachment)) return o.name
     const here = at === undefined ? undefined : o.versions[at]?.attachment
     return here && !covered(here) ? here.filename.replace(/^SPOILER_/, '') : i.title
@@ -196,7 +193,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const addressOf = (i: Item, at: number) => {
     const o = i.hub ? undefined : i.output
     const here = o?.versions[at]?.attachment
-    return o && here && o.name !== BOARD && covered(o.versions.at(-1)!.attachment) ? `a:${here.id}` : `${i.id}@${versionAt(i, at)}`
+    return o && here && covered(o.versions.at(-1)!.attachment) ? `a:${here.id}` : `${i.id}@${versionAt(i, at)}`
   }
   const address = useAddress()
   const want = parse(address)
@@ -215,8 +212,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     ? { ...target, output: { ...target.output, kind: kindOf(target.output.versions[v]!.attachment) } } : target
   const missing = Boolean(want && !target)
   // An explicit page or site version cannot match a chat file. Keep
-  // searching for attachment addresses, Board and old extensionless links.
-  const searchHistory = missing && (!want?.v || want.id === 'board' || want.id.startsWith('a:') || want.id.includes('.'))
+  // searching for attachment addresses and old extensionless links.
+  const searchHistory = missing && (!want?.v || want.id.startsWith('a:') || want.id.includes('.'))
   useEffect(() => {
     if (searchHistory && more && !loading) loadEarlier()
   }, [searchHistory, more, loading, loadEarlier])
@@ -556,9 +553,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       {!phone && mode === 'panel' && <div className="wsp-resize" role="separator" aria-orientation="vertical" aria-label="Resize the Workspace" {...resize} />}
       {item ? (
         <Failsafe of={`${item.id}@${v}`} instead={() => <>{head(null)}<div className="wsp-body"><div className="look-nopdf"><Icon name="file" size={28} /><p role="status">This could not be shown.</p></div></div></>}>
-        {item.output?.name === BOARD ? (
-          <BoardFrame key={channelId} thread={channelId} channel={channel} ctx={ctx} onJump={onJump} onCorrect={() => { if (phone) close() }} head={head} />
-        ) : item.output ? (
+        {item.output ? (
           <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
         ) : item.hub!.site ? (
           <SiteFrame key={item.id} item={item.hub!} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
@@ -599,25 +594,6 @@ function FileFrame({ onAsk, ...frame }: FrameProps & { onAsk: (a: Attachment) =>
   )
 }
 
-// The agent's board: its typed blocks drawn as components (AgentBoard, BoardBlocks), live, with its own
-// versions, choices and corrections, read from the hub's board and not from the carrier's file. He may
-// write to it (choose, correct) where he may write in the thread, as the board always allowed.
-function BoardFrame({ thread, channel, ctx, onJump, onCorrect, head }: { thread: string; channel: Channel | undefined; ctx: MarkdownContext; onJump: (channelId: string, messageId: string) => void; onCorrect: () => void; head: (tools: ReactNode) => ReactNode }) {
-  const outputOnly = useStore(() => channel && store.isOutput(channel))
-  const writable = Boolean(channel && !outputOnly && !channel.thread_metadata?.archived && !channel.thread_metadata?.locked && can(P.SEND_MESSAGES_IN_THREADS, channel))
-  const boardCtx = useMemo(() => ({ ...ctx, openMessage: onJump }), [ctx, onJump])
-  return (
-    <>
-      {head(null)}
-      <div className="wsp-body look-board">
-        <AgentBoard thread={thread} ctx={boardCtx} writable={writable} onCarrier={noCarrier} onCorrect={onCorrect}>
-          <p className="ws-meta ws-pad">The board is no longer available.</p>
-        </AgentBoard>
-      </div>
-    </>
-  )
-}
-const noCarrier = () => {}
 
 // One item: its viewer's tools in the header, its body below. Its source and compare switches start
 // afresh with each item.

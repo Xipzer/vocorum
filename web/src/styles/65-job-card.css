@@ -1,5 +1,8 @@
-/* A long job's live card and its line above the message box (JobCard.tsx): the Board's progress
-   block in look (board-blocks.css .bb-bar-head, .bb-track), in the theme's tokens. */
+/* A long job's live card and its line above the message box (JobCard.tsx), in the theme's tokens. */
+.job-bar-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; line-height: 18px; color: var(--text); }
+.job-bar-head .num { color: var(--text-muted); }
+.job-track { height: 6px; margin-top: 4px; border-radius: 3px; background: var(--line-raised); overflow: hidden; }
+.job-track > i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
 .job-card,
 .job-report {
   display: flex;
@@ -9,9 +12,9 @@
 }
 .job-card .job-track { margin-top: 0; }
 /* How far it is stays in one piece: beside the name while the name keeps most of the line, else under it. */
-.job-card .bb-bar-head { flex-wrap: wrap; gap: 0 8px; }
-.job-card .bb-bar-head > .job-label { flex: 1 1 0; min-width: min(100%, 60%); }
-.job-card .bb-bar-head > .num { flex: none; white-space: nowrap; }
+.job-card .job-bar-head { flex-wrap: wrap; gap: 0 8px; }
+.job-card .job-bar-head > .job-label { flex: 1 1 0; min-width: min(100%, 60%); }
+.job-card .job-bar-head > .num { flex: none; white-space: nowrap; }
 .job-label {
   font-weight: var(--fw-medium);
   color: var(--text-strong);
@@ -198,13 +201,13 @@
 .job-outcome .job-state { flex: none; }
 /* The name keeps its room: why it failed is cut first. */
 .job-outcome summary .job-error { color: inherit; flex: 0 1000 auto; min-width: 20%; }
-.job-outcome .bb-bar-head { min-width: 0; font: inherit; }
-.job-outcome:not([open]) .bb-bar-head .num,
+.job-outcome .job-bar-head { min-width: 0; font: inherit; }
+.job-outcome:not([open]) .job-bar-head .num,
 .job-outcome[open] summary :is(.job-state, .job-error) { display: none; }
 .job-outcome:not([open]) { padding-block: var(--r-inline); }
 .job-outcome[open] summary { align-items: flex-start; }
 .job-outcome[open] summary > svg { margin-top: 2px; }
-.job-outcome[open] .bb-bar-head { flex: 1; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.job-outcome[open] .job-bar-head { flex: 1; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 .job-report { margin-top: 8px; }
 .job-outcome.done .job-track > i { background: var(--ok); }
 .job-outcome.failed .job-track > i { background: var(--danger); }

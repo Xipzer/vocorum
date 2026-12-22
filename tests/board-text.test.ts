@@ -7,7 +7,7 @@ const block = (kind: string, value: unknown) => '```board:' + kind + '\n' + JSON
 const at = (s: string) => `2026-11-28T10:${s}Z`
 const CASES: Record<string, [unknown, string]> = {
   step: [{ label: 'Running the suite', state: 'done', tool: 'bash', started: at('00:00'), ended: at('01:05'), detail: '1,204 tests' }, '**Running the suite**: Done, bash, 1m 5s, 1,204 tests'],
-  steps: [{ items: [{ label: 'Read | write', tool: 'read', outcome: 'done', started: at('00:00'), ended: at('00:09') }, { label: 'Fix it', outcome: 'pending' }] }, '1. Read \\| write: Done, read, 9s\n2. Fix it: Pending'],
+  steps: [{ items: [{ label: 'Read | write', tool: 'read', outcome: 'done', started: at('00:00'), ended: at('00:09') }, { label: 'Fix it', active: true }, { label: 'Ship' }] }, '1. Read \\| write: Done, read, 9s\n2. Fix it: Running\n3. Ship: Pending'],
   status: [{ items: [{ label: 'Branch', value: 'main' }, { label: 'Tests', value: 12, tone: 'ok' }] }, '- **Branch**: main\n- **Tests**: 12'],
   progress: [{ items: [{ label: 'Plan', value: 4, max: 6, detail: 'two left' }] }, '- **Plan**: 4 of 6, two left'],
   files: [{ items: [{ path: 'src/a_b.ts', change: 'M', add: 3, del: 1 }, { path: 'b.ts', change: 'R', from: 'old.ts' }] }, '| File | Change | Lines |\n| --- | --- | --- |\n| src/a\\_b.ts | Changed | +3 -1 |\n| old.ts to b.ts | Renamed |   |'],

@@ -1,6 +1,5 @@
 // own-press.ts alone in a fresh document (Chromium, its keys the keyboard's own). A held Enter is one
-// press on every control: a Board's danger choice (the real BoardBlock) is armed and not then confirmed,
-// a button, a link and a row that acts as a button take no repeat, and no handler hears one. What it
+// press on every control: a button, a link and a row that acts as a button take no repeat, and no handler hears one. What it
 // leaves alone: a field's typing, and a control that says it steps while held (data-key-repeat). The
 // sheets' cases are in costly-actions.browser.test.ts, the app's in held-key-anywhere.browser.test.ts.
 import fs from 'node:fs'
@@ -30,17 +29,9 @@ beforeAll(async () => {
       import './stylesheets.ts'
       import { strayPress } from './own-press.ts'
       import { createRoot } from 'react-dom/client'
-      import { BoardBlock } from './BoardBlocks.tsx'
       window.log = []
-      const block = { kind: 'actions', id: 'ask', prompt: 'Ship it?', options: [
-        { id: 'ship', label: 'Ship', send: 'Ship it.', style: 'primary' },
-        { id: 'drop', label: 'Drop it', send: 'Drop the branch.', style: 'danger' },
-      ] }
-      // The agent never says who chose: the choices stay to be pressed again, as after an answer that changes nothing.
-      const ctx = { md: { userName: () => null, channelName: () => null }, file: () => undefined, showDiff: () => {}, choices: {}, choose: async (_block, option) => { window.log.push(option) } }
       const say = (what) => () => window.log.push(what)
       createRoot(document.querySelector('#root')).render(<>
-        <BoardBlock block={block} ctx={ctx} />
         <button className="plain" onClick={say('plain')}>Plain</button>
         <a className="link" href="#there" onClick={say('link')}>Link</a>
         <div className="row" role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') say('row')() }}>Row</div>
@@ -81,23 +72,6 @@ async function holdEnter() {
   for (let i = 0; i < 6; i++) { await p.keyboard.down('Enter'); await p.waitForTimeout(40) }
   await p.keyboard.up('Enter')
 }
-
-check('a Board danger choice: a held Enter arms it and does not confirm it; a second press does', async () => {
-  await launch()
-  await p.getByRole('button', { name: 'Drop it', exact: true }).focus()
-  await holdEnter()
-  await p.getByRole('button', { name: 'Confirm: Drop it', exact: true }).waitFor()
-  expect(await log()).toEqual([])
-  await p.keyboard.press('Enter')
-  await expect.poll(log).toEqual(['drop'])
-  // Space, held, is one press too (its click comes as the key goes up).
-  await p.getByRole('button', { name: 'Drop it', exact: true }).focus()
-  await p.keyboard.down(' ')
-  for (let i = 0; i < 4; i++) await p.keyboard.down(' ')
-  await p.keyboard.up(' ')
-  await p.getByRole('button', { name: 'Confirm: Drop it', exact: true }).waitFor()
-  expect(await log()).toEqual(['drop'])
-})
 
 check('a held Enter presses a button, a link and a row once, and no handler hears its repeats; Space too', async () => {
   await launch()

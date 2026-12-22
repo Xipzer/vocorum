@@ -11,8 +11,8 @@ afterAll(async () => { if (f) await f.stop() })
 const site = 'http://127.0.0.1:49152'
 const date = new Date().toISOString()
 const html = '<!doctype html><body style="height:4000px"><h1>Reader</h1></body>'
-const board = (v: number) => ({ name: 'board.panel.md', attachment: Buffer.from(
-  `---\npanel: board\ntitle: Reading\nv: ${v}\n---\n## Details\n` + Array.from({ length: 65 }, (_, n) => `Paragraph ${n} in version ${v}.`).join('\n\n')) })
+const reading = (v: number) => ({ name: v === 1 ? 'reading.md' : `reading-${v}.md`, attachment: Buffer.from(
+  '## Details\n' + Array.from({ length: 65 }, (_, n) => `Paragraph ${n} in version ${v}.`).join('\n\n')) })
 const link = (v = 1) => ({ id: 'site', kind: 'site', title: 'Preview', machine: 'kimaki', v, updated_at: date, versions: [], seen_v: v,
   site: { status: 'running', path: '/', port: 4100 + v, url: `${site}/preview-${v}` } })
 const page = (id: string, title: string, v = 1, first = 100) => ({ id, title, v, kind: 'html', machine: 'kimaki', updated_at: date, seen_v: v,
@@ -20,10 +20,10 @@ const page = (id: string, title: string, v = 1, first = 100) => ({ id, title, v,
     content_type: 'text/html', url: `/attachments/${first+i}/${id}.html`, page_url: `/toolbar-frame/${id}/${first+i}` })) })
 const frames = (p: Page) => p.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
 type Size = 'desktop' | 'phone'
-type Kind = 'page' | 'site' | 'board'
+type Kind = 'page' | 'site' | 'file'
 async function fixture(size: Size, kind: Kind) {
   const thread = await f.demo.kimaki.threads.create({ name: 'Toolbar checks' })
-  const carrier = await thread.send({ content: 'Reading', files: [board(1)] })
+  await thread.send({ content: 'Reading', files: [reading(1)] })
   const p = await f.page(size)
   const events = await pairedEvents(f, p)
   const errors: string[] = []
@@ -62,7 +62,7 @@ async function fixture(size: Size, kind: Kind) {
   const menu = p.locator('.sheet-layer:not([data-leaving]) .sheet[role=menu]')
   const row = (label: string) => menu.locator('.sheet-item', { hasText: new RegExp(`^${label}`) })
   const choice = row('Notes')
-  const book = kind === 'board' ? pop.locator('.look-board') : p.frameLocator(kind === 'site' ? '.wss-frame' : '.wsp-frame').locator('html')
+  const book = kind === 'file' ? pop.locator('.look-body') : p.frameLocator(kind === 'site' ? '.wss-frame' : '.wsp-frame').locator('html')
   const place = (value?: number) => book.evaluate((el, y) => { if (y !== undefined) el.scrollTop = y; return el.scrollTop }, value)
   const state = () => p.evaluate(() => {
     const el = document.activeElement!
@@ -104,9 +104,9 @@ async function fixture(size: Size, kind: Kind) {
     await frames(p)
   }
   const revise = async () => {
-    await carrier.edit({ content: 'Reading', attachments: [], files: [board(2)] })
+    await thread.send({ content: 'Reading again', files: [reading(2)] })
     await f.hub.events.flush()
-    if (kind === 'board') await pop.locator('.board-newer').waitFor()
+    await p.locator('.chat-history', { hasText: 'Reading again' }).waitFor()
   }
   const close = async () => {
     try {
@@ -116,9 +116,9 @@ async function fixture(size: Size, kind: Kind) {
     } finally { await p.context().close() }
   }
   try {
-    await f.go(p, `#/c/${thread.id}?w=${kind}@1`)
+    await f.go(p, `#/c/${thread.id}?w=${kind === 'file' ? 'reading.md' : kind}@1`)
     await title.waitFor()
-    if (kind === 'board') await pop.locator('.agent-board h2').waitFor()
+    if (kind === 'file') await pop.locator('.look-doc h2').waitFor()
     else await book.locator('h1').waitFor()
     await frames(p)
     return { p, pop, menu, title, row, choice, place, state, open, closed, update, revise, close }
@@ -141,7 +141,7 @@ async function defer(p: Page) {
   })
 }
 for (const size of ['desktop','phone'] as const) {
-  for (const kind of ['page','site','board'] as const) {
+  for (const kind of ['page','site','file'] as const) {
     test.skipIf(!behaviour)(`toolbar ${size} ${kind}: refresh, insertion, resize and Escape keep the reader`, async () => {
       const q = await fixture(size, kind)
       try {
@@ -153,7 +153,7 @@ for (const size of ['desktop','phone'] as const) {
         expect(await q.place()).toBe(236)
         await q.update('insert')
         await q.row('Extra').waitFor()
-        if (kind === 'board') await q.revise()
+        if (kind === 'file') await q.revise()
         await q.p.setViewportSize(size === 'phone' ? { width: 420, height: 790 } : { width: 1070, height: 750 })
         await frames(q.p)
         expect(await q.state()).toMatchObject({ menus: 1, layers: 1, focus: 'menu', rows: [] })
@@ -165,12 +165,12 @@ for (const size of ['desktop','phone'] as const) {
       } finally { await q.close() }
     }, 25_000)
   }
-  for (const change of ['same','insert','remove','replace','newer','site','deny','reopen','board'] as const) {
+  for (const change of ['same','insert','remove','replace','newer','site','deny','reopen','file'] as const) {
     test.skipIf(!behaviour)(`toolbar ${size} deferred ${change}`, async () => {
-      const q = await fixture(size, change === 'site' ? 'board' : 'page')
+      const q = await fixture(size, change === 'site' ? 'file' : 'page')
       try {
         await q.open()
-        const target = change === 'site' ? q.row('Preview') : change === 'board' ? q.row('Board') : q.choice
+        const target = change === 'site' ? q.row('Preview') : change === 'file' ? q.row('reading') : q.choice
         await target.waitFor()
         await defer(q.p)
         if (size === 'phone') await target.tap()
@@ -179,7 +179,7 @@ for (const size of ['desktop','phone'] as const) {
         await q.p.evaluate(() => (window as any).resume())
         expect((await q.state()).rows).toEqual([])
         if (change === 'reopen') await q.open()
-        else if (change === 'board') { await q.revise(); await frames(q.p) }
+        else if (change === 'file') { await q.revise(); await frames(q.p) }
         else await q.update(change)
         const count = await q.p.evaluate(() => (window as any).deliver())
         expect(count).toBeGreaterThan(0)
@@ -247,7 +247,7 @@ for (const change of ['same','replace','resize','remove','deny'] as const) {
 }
 
 test.skipIf(!behaviour)('toolbar phone resize during animated dismissal does not reopen the menu', async () => {
-  const q = await fixture('phone', 'board')
+  const q = await fixture('phone', 'file')
   try {
     await q.p.emulateMedia({ reducedMotion: 'no-preference' })
     await q.open()
@@ -321,7 +321,7 @@ for (const input of ['mouse','Space'] as const) for (const change of ['same','re
 }
 for (const change of ['same','insert','replace','remove','deny'] as const) {
   test.skipIf(!behaviour)(`toolbar phone choice during animated exit and ${change}`, async () => {
-    const q = await fixture('phone', 'board')
+    const q = await fixture('phone', 'file')
     try {
       await q.p.emulateMedia({ reducedMotion: 'no-preference' })
       await q.open()
@@ -348,7 +348,7 @@ for (const change of ['same','insert','replace','remove','deny'] as const) {
 for (const size of ['desktop', 'phone'] as const) {
   for (const change of ['return','regrant','renew'] as const) {
     test.skipIf(!behaviour)(`toolbar ${size} pending action across ${change}`, async () => {
-      const q = await fixture(size, 'board')
+      const q = await fixture(size, 'file')
       try {
         await q.open()
         await defer(q.p)

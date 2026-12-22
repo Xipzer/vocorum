@@ -1,33 +1,18 @@
 // The Workspace under each of the five themes reads as the theme does. The picture viewer sits on
 // its own black backdrop in every theme, so its words and buttons are light in every theme, Light
-// included. A Board's status words are text (4.5:1 on the block, at rest and under the pointer) and
-// do not take the accent: an accent he picks is for fills and marks, never for words. Chart marks
-// are 3:1 on the block; the legend's words are text, only its swatch takes the series colour.
+// included.
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 
 const THEMES = ['vocorum', 'light', 'ash', 'dark', 'onyx']
-const fence = (kind: string, value: unknown) => '```board:' + kind + '\n' + JSON.stringify(value) + '\n```'
-const now = new Date().toISOString()
-const board = () => Buffer.from(`---\npanel: board\ntitle: Look\nv: 1\n---\n` + [
-  fence('status', { id: 'st', items: [{ label: 'Build', value: 'green', tone: 'ok' }, { label: 'Disk', value: '91%', tone: 'warn' }, { label: 'Deploy', value: 'failed', tone: 'bad' }, { label: 'Queue', value: '3', tone: 'info' }] }),
-  fence('files', { id: 'fl', items: [{ path: 'web/src/a.ts', change: 'M', add: 4, del: 2 }, { path: 'web/src/b.ts', change: 'A', add: 9 }, { path: 'web/src/c.ts', change: 'D', del: 7 }, { path: 'web/src/e.ts', change: 'R', from: 'web/src/d.ts' }] }),
-  fence('tests', { id: 'unit', passed: 12, failed: 0 }),
-  fence('chart', { id: 'ch', type: 'bar', series: [{ name: 'Runs', values: [1, 3, 2] }, { name: 'Fails', values: [1, 2, 1] }, { name: 'Flaky', values: [2, 1, 3] }], labels: ['a', 'b', 'c'] }),
-  fence('requests', { id: 'rq', items: [{ id: 'r1', at: now, words: 'Fix the button', asks: [{ id: 'a1', text: 'Fix it', state: 'doing' }, { id: 'a2', text: 'Ship', state: 'waiting-you', note: 'needs OK' }, { id: 'a3', text: 'Wait', state: 'waiting-agent', note: 'agent' }, { id: 'a4', text: 'Done one', state: 'done' }] }] }),
-].join('\n') + '\n')
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
 let f: Fold
-let boardThread: string, files: string
+let files: string
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold()
-  const t = await f.demo.kimaki.threads.create({ name: 'Board look' })
-  await t.send('Board fixture')
-  await t.send({ content: 'Board updated', files: [{ name: 'board.panel.md', attachment: board() }] })
-  boardThread = t.id
   const w = await f.demo.kimaki.threads.create({ name: 'Pictures look' })
   await w.send({ content: 'Two pictures', files: [{ name: 'a.png', attachment: png }, { name: 'b.png', attachment: png }] })
   files = w.id
@@ -80,7 +65,6 @@ const settle = (p: Page) => p.evaluate(async () => {
   await new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))
   await Promise.allSettled(document.getAnimations().filter(a => Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished))
 })
-const STATUS = ['.bb-status dd', '.bb-change', '.bb-add', '.bb-del', '.bb-ask-state', '.bb-legend > span', '.bb-tests-verdict']
 
 for (const theme of THEMES) {
   for (const size of ['desktop', 'phone'] as const) {
@@ -114,33 +98,4 @@ for (const theme of THEMES) {
       } finally { await close() }
     }, 40_000)
   }
-  test.skipIf(!behaviour)(`themes ${theme}: a Board's status words read as text, at rest and under the pointer, and keep off the accent`, async () => {
-    const own = await page(theme, 'desktop')
-    const odd = await page(theme, 'desktop', '#ff00ff')
-    // A pink accent turns working cyan, so the two never read as one: its words still read.
-    const pink = await page(theme, 'desktop', 'pink')
-    try {
-      for (const { p } of [own, odd, pink]) {
-        await f.go(p, `#/c/${boardThread}?w=board`)
-        await p.locator('.board-block[data-kind="requests"] .bb-ask-state').first().waitFor({ timeout: 15_000 })
-        await settle(p)
-      }
-      const p = own.p
-      expect(await below(p, STATUS.join(', '), 4.5)).toEqual([])
-      expect(await below(p, '.bb-chart rect[data-series]', 3, 'mark')).toEqual([])
-      expect(await below(p, '.bb-legend i', 3, 'mark')).toEqual([])
-      for (const row of await p.locator('.bb-file').all()) {
-        await row.hover()
-        await settle(p)
-        expect(await below(p, '.bb-file:hover :is(.bb-change, .bb-add, .bb-del)', 4.5)).toEqual([])
-      }
-      // Words keep their colour whatever accent he picks; the accent is for fills and marks.
-      const colours = (q: Page) => q.locator(STATUS.join(', ')).evaluateAll(els => els.map(el => `${el.textContent?.trim()}: ${getComputedStyle(el).color}`))
-      expect(await colours(odd.p)).toEqual(await colours(p))
-      // A chart's marks too: a series is a theme colour that reads, not his accent.
-      const marks = (q: Page) => q.locator('.bb-chart rect[data-series], .bb-legend i').evaluateAll(els => els.map(el => getComputedStyle(el).fill + getComputedStyle(el).backgroundColor))
-      expect(await marks(odd.p)).toEqual(await marks(p))
-      expect(await below(pink.p, STATUS.join(', '), 4.5)).toEqual([])
-    } finally { await own.close(); await odd.close(); await pink.close() }
-  }, 60_000)
 }
