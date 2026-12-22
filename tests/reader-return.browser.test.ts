@@ -41,6 +41,9 @@ test.skipIf(!ready)('returning above a burst restores the first visible row and 
     await list.hover()
     await p.mouse.wheel(0, -950)
     await expect.poll(() => list.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeGreaterThan(800)
+    // WebKit animates the wheel: his place is where it comes to rest.
+    let last = NaN
+    await expect.poll(async () => { const at = await list.evaluate(el => el.scrollTop), still = at === last; last = at; return still }, { interval: 120 }).toBe(true)
     const place = await list.evaluate(el => {
       const top = el.getBoundingClientRect().top
       const row = [...el.querySelectorAll('[id^="m-"]')].find(r => r.getBoundingClientRect().top >= top)!
