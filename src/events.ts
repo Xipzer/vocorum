@@ -12,6 +12,7 @@ import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { closeGently } from 'discord-digital-twin/src'
 import { HttpError } from './auth.ts'
 import { P, THREAD_TYPES } from './access.ts'
+import { snowflakeTime } from './discord/rest.ts'
 import type { Hub } from './hub.ts'
 import type { DeviceUi } from './store.ts'
 import { traceInteraction } from './interaction-trace.ts'
@@ -183,7 +184,7 @@ export class ClientEvents {
     }).catch((error) => console.error('[thread counts]', error))
   }
   private wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
-  private sockets = new Map<WebSocket, DeviceConnection & { sequence: number }>()
+  private sockets = new Map<WebSocket, DeviceConnection & { sequence: number; since: number }>()
 
   // Number only frames actually delivered to this window, after all viewer,
   // fixture and focus checks. A new socket has its own sequence starting at
@@ -532,7 +533,7 @@ export class ClientEvents {
       if (audience.lacks && connection.takes.has(audience.lacks)) continue
       if (!decisions.has(userId)) {
         grants?.set(userId, jobGrant ?? this.hub.access.generation)
-        decisions.set(userId, (await this.allowed(userId, audience)) ? (audience.shape ? await audience.shape(userId) : data) : null)
+        decisions.set(userId, (await this.allowed(userId, audience)) && (!audience.channelId || (await this.hearsChange(userId, event, data as Data, audience.channelId))) ? (audience.shape ? await audience.shape(userId) : data) : null)
       }
       if (audience.channelId && connection.channelId !== audience.channelId && (await this.hub.access.fixture(userId, audience.channelId))) continue
       let payload = decisions.get(userId)
@@ -542,7 +543,7 @@ export class ClientEvents {
         // regrant, so never carry an old payload across that boundary.
         if (grants && grants.get(userId) !== this.hub.access.generation) {
           const next = this.hub.access.generation
-          if (next !== grants.get(userId)! + 1 || !audience.channelId || !await this.allowed(userId, audience)) continue
+          if (next !== grants.get(userId)! + 1 || !audience.channelId || !await this.allowed(userId, audience) || !await this.hearsChange(userId, event, data as Data, audience.channelId)) continue
           if (connection.channelId !== audience.channelId && await this.hub.access.fixture(userId, audience.channelId)) continue
           payload = audience.shape ? await audience.shape(userId) : data
           if (payload == null || next !== this.hub.access.generation) continue
@@ -766,7 +767,15 @@ export class ClientEvents {
       return owner === undefined ? access.can(userId, data.channel_id, 0n) : owner === userId
     }
     const channelId = data.channel_id
-    return typeof channelId === 'string' && access.can(userId, channelId, 0n)
+    return typeof channelId === 'string' && (await access.can(userId, channelId, 0n)) && this.hearsChange(userId, event, data, channelId)
+  }
+
+  // A change comes with the whole message, and a pin, a link's preview or a thread started from it changes an old one.
+  // Someone who may not read what was said before hears of those that came while he was here: he has them already.
+  private async hearsChange(userId: string, event: string, data: Data, channelId: string) {
+    if (event !== 'MESSAGE_UPDATE' || (await this.hub.access.can(userId, channelId, P.READ_MESSAGE_HISTORY))) return true
+    const here = Math.min(...[...this.sockets.values()].filter((c) => c.userId === userId).map((c) => c.since))
+    return snowflakeTime(data.id ?? '0') >= here
   }
 
   async upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer) {
@@ -777,7 +786,7 @@ export class ClientEvents {
       const userId = this.hub.userOf(device)
       this.hub.checkIdentity(req, userId)
       this.wss.handleUpgrade(req, socket, head, (ws) => {
-        const connection: DeviceConnection & { sequence: number } = { sequence: 0, deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined }
+        const connection: DeviceConnection & { sequence: number; since: number } = { sequence: 0, since: Date.now(), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined }
         this.sockets.set(ws, connection)
         keepPulse(ws, () => {
           ws.ping()

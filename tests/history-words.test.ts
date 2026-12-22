@@ -69,3 +69,20 @@ test('an agent that waits for an answer shows as waiting, without its question',
   ownerHears.close()
   memberHears.close()
 })
+
+test('a pin or a thread on an old message does not bring its words to someone who may not read them', async () => {
+  const shut = (await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: SHUT } })).parentId!
+  const old = await say(shut, 'said before he came')
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const [ownerHears, memberHears] = [await events(owner), await events(member)]
+  const changes = (heard: typeof ownerHears) => heard.got.filter((e) => e.t === 'MESSAGE_UPDATE').map((e) => e.d.content)
+  await owner.fetch(`/client/channels/${shut}/pins/${old.id}`, { method: 'PUT', json: {} })
+  await owner.fetch(`/client/channels/${shut}/messages/${old.id}/threads`, { method: 'POST', json: { name: 'from it' } })
+  const now = await say(shut, 'said while he is here')
+  await owner.fetch(`/client/channels/${shut}/pins/${now.id}`, { method: 'PUT', json: {} })
+  await waitFor(() => changes(ownerHears).includes('said while he is here') && changes(memberHears).length > 0)
+  expect(changes(ownerHears)).toContain('said before he came')
+  expect(new Set(changes(memberHears))).toEqual(new Set(['said while he is here']))
+  ownerHears.close()
+  memberHears.close()
+})
