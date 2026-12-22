@@ -252,6 +252,10 @@ export class DockStore {
     return (await this.db.execute({ sql: 'SELECT dock, created, expires FROM dock_invites WHERE used IS NULL AND expires > ? ORDER BY created', args: [this.now()] })).rows.map((r) => ({ dock: String(r['dock']), created: Number(r['created']), expires: Number(r['expires']) }))
   }
 
+  async has(dock: string, device: string) {
+    return (await this.db.execute({ sql: "SELECT 1 FROM dock_devices v JOIN docks d ON d.id = v.dock WHERE v.dock = ? AND v.device = ? AND d.state IN ('open', 'restored')", args: [dock, device] })).rows.length > 0
+  }
+
   async hasInvite(dock: string) {
     return (await this.db.execute({ sql: 'SELECT 1 FROM dock_invites WHERE dock = ?', args: [dock] })).rows.length > 0
   }

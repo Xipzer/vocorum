@@ -89,15 +89,51 @@ test('what a device puts beside the envelope stays here: the other hub gets the 
   expect(JSON.parse(Buffer.from(line.rows[0]!['envelope'] as Uint8Array).toString())).toEqual(named)
 })
 
+// A fresh passkey for one dock act of this device.
+async function passkey(device: TestDevice, json: Record<string, unknown>) {
+  const { challengeId, options } = await device.json('/client/docks/passkey', { method: 'POST', json })
+  return { challengeId, response: device.authenticator.authenticate(options, device.origin) }
+}
+
+test('inviting and accepting take a fresh passkey, each for its own act only', async () => {
+  expect((await post(laptop, '/client/docks', { attempt: 'no-key' })).status).toBe(400)
+  const forConfirm = await passkey(laptop, { for: 'accept', link: 'vocorum-dock://127.0.0.1:20001/1/AAAAAAAAAAAAAAAAAAAAAA#' + 'A'.repeat(43) + '.' + 'B'.repeat(43) })
+  expect((await post(laptop, '/client/docks', { attempt: 'wrong-key', ...forConfirm })).status).toBe(400)
+  const made = await post(laptop, '/client/docks', { attempt: 'with-key', ...(await passkey(laptop, { for: 'invite' })) })
+  expect(made.status).toBe(200)
+  const dock = ((await made.json()) as { dock: string }).dock
+  // Used once: the same answer again is refused.
+  expect((await laptop.fetch(`/client/docks/${dock}`, { method: 'DELETE' })).status).toBe(200)
+  expect((await laptop.json('/client/docks')).invites).toEqual([])
+})
+
+test('a change confirmed with the passkey gets the hub signature over exactly that statement', async () => {
+  const { confirmStatement } = await import('../src/dock-listener.ts')
+  const statement = { dock: 'd1', repair: 0, epoch: 4, commit_hash: 'C'.repeat(43), action: 'add', devices: ['dev-b', 'dev-a'] }
+  expect((await post(laptop, '/client/docks/confirm', statement)).status).toBe(400)
+  const answer = await post(laptop, '/client/docks/confirm', { ...statement, ...(await passkey(laptop, { for: 'confirm', ...statement })) })
+  expect(answer.status).toBe(200)
+  const { signature } = (await answer.json()) as { signature: string }
+  const key = crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(t.hub.dockListener!['identity'].dockKey, 'base64').toString('base64url') }, format: 'jwk' })
+  const text = confirmStatement('d1', 0, 4, 'C'.repeat(43), 'add', ['dev-a', 'dev-b'])
+  expect(crypto.verify(null, Buffer.from(text), key, Buffer.from(signature, 'base64'))).toBe(true)
+  // A passkey given for one statement does not sign another.
+  const other = { ...statement, action: 'remove' }
+  expect((await post(laptop, '/client/docks/confirm', { ...other, ...(await passkey(laptop, { for: 'confirm', ...statement })) })).status).toBe(400)
+  // Only a device in that dock.
+  expect((await post(laptop, '/client/docks/confirm', { ...statement, dock: 'nope' })).status).toBe(404)
+})
+
 test('an invite gives a link to this hub, is listed without its token, and can be withdrawn; a link to itself is refused', async () => {
-  const answer = await post(laptop, '/client/docks', { attempt: 'a-1' })
+  const answer = await post(laptop, '/client/docks', { attempt: 'a-1', ...(await passkey(laptop, { for: 'invite' })) })
   const made = (await answer.json()) as { link: string; dock: string }
   expect(answer.status, JSON.stringify(made)).toBe(200)
   expect(made.link).toMatch(/^vocorum-dock:\/\/127\.0\.0\.1:\d+\/1\//)
   const listed = await laptop.json('/client/docks')
   expect(listed.invites.map((i: { dock: string }) => i.dock)).toEqual([made.dock])
   expect(JSON.stringify(listed)).not.toContain(made.link.split('.').pop())
-  expect((await post(laptop, '/client/docks/accept', { link: made.link })).status).toBe(400)
+  const toItself = await post(laptop, '/client/docks/accept', { link: made.link, ...(await passkey(laptop, { for: 'accept', link: made.link })) })
+  expect([toItself.status, ((await toItself.json()) as { error: string }).error]).toEqual([400, 'This link is to this hub'])
   expect((await post(laptop, '/client/docks/accept', { link: 'https://example.com' })).status).toBe(400)
   expect((await laptop.fetch(`/client/docks/invites/${made.dock}`, { method: 'DELETE' })).status).toBe(200)
   expect((await laptop.json('/client/docks')).invites).toEqual([])

@@ -31,8 +31,12 @@ const ANSWER_LIMIT = 4096
 const LOOP_MS = 1000
 const FIRST_PORTS = [20000, 29999] as const
 
-// dockKey: the public half of the hub's Ed25519 dock signing key (section 3), raw 32 bytes as base64url.
-export type DockTls = { key: string; cert: string; fingerprint: string; dockKey: string }
+// dockKey: the public half of the hub's Ed25519 dock signing key (section 3), raw 32 bytes as base64 without padding,
+// as the crate reads it. sign: an Ed25519 signature with it, in the same encoding.
+export type DockTls = { key: string; cert: string; fingerprint: string; dockKey: string; sign: (text: string) => string }
+
+const b64 = (bytes: Buffer) => bytes.toString('base64').replace(/=+$/, '')
+export const isDockKey = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9+/]{43}$/.test(value) && Buffer.from(value, 'base64').length === 32
 
 // The hub's dock signing key, made on first use like the certificate: under another name, 0600 from its first byte.
 function ensureDockSigning(root: string) {
@@ -48,8 +52,16 @@ function ensureDockSigning(root: string) {
     }
     fs.renameSync(fresh, file)
   }
-  const raw = crypto.createPublicKey(crypto.createPrivateKey(fs.readFileSync(file))).export({ format: 'jwk' }).x!
-  return raw
+  const privateKey = crypto.createPrivateKey(fs.readFileSync(file))
+  const dockKey = b64(Buffer.from(crypto.createPublicKey(privateKey).export({ format: 'jwk' }).x!, 'base64url'))
+  return { dockKey, sign: (text: string) => b64(crypto.sign(null, Buffer.from(text, 'utf8'), privateKey)) }
+}
+
+// The statement a hub signs once its person confirmed a change with a passkey (3.2), exactly as the crate's
+// Confirmation::statement: the label, then each part as |<UTF-8 length>:<part>, device ids sorted.
+export function confirmStatement(dock: string, repair: number, epoch: number, commitHash: string, action: string, devices: string[]) {
+  const parts = [dock, String(repair), String(epoch), commitHash, action, ...[...devices].sort()]
+  return 'vocorum-dock-confirm-v1' + parts.map((p) => `|${Buffer.byteLength(p, 'utf8')}:${p}`).join('')
 }
 
 // Node writes a fingerprint as 32 hex pairs with colons; a link carries it as base64url.
@@ -132,7 +144,7 @@ export async function ensureDockTls(root: string, mayMake = true): Promise<DockT
     await fs.promises.rename(newCert, cert)
   }
   const pem = { key: fs.readFileSync(key, 'utf8'), cert: fs.readFileSync(cert, 'utf8') }
-  return { ...pem, fingerprint: new crypto.X509Certificate(pem.cert).fingerprint256, dockKey: ensureDockSigning(root) }
+  return { ...pem, fingerprint: new crypto.X509Certificate(pem.cert).fingerprint256, ...ensureDockSigning(root) }
 }
 
 const isLocal = (host: string) => LOOPBACK.has(host) || /^127\./.test(host) || /^169\.254\./.test(host) || /^fe[89ab][0-9a-f]:/i.test(host) || host === '::' || host === '0.0.0.0'
@@ -232,7 +244,7 @@ export class DockListener {
       if (!(await this.dock.hasInvite(id))) throw new HttpError(404, 'Used or run out')
       const body = await readJson<{ token?: unknown; address?: unknown; dockKey?: unknown }>(req, 4096)
       const said = parseAddress(body.address)
-      if (typeof body.token !== 'string' || !said || typeof body.dockKey !== 'string' || Buffer.from(body.dockKey, 'base64url').length !== 32) throw new HttpError(400, 'Bad hello')
+      if (typeof body.token !== 'string' || !said || !isDockKey(body.dockKey)) throw new HttpError(400, 'Bad hello')
       // Only dialled, never asked for a page; once this listener is not on loopback, no loopback or link-local address.
       if (!LOOPBACK.has(this.host) && isLocal(said.host)) throw new HttpError(400, 'Bad hello')
       await this.dock.hello(id, body.token, { ca: presented.fingerprint256, address: body.address as string, dockKey: body.dockKey })
@@ -332,6 +344,11 @@ export class DockListener {
     return this.identity.fingerprint
   }
 
+  // The hub's signature over a confirmed statement (3.2), only after its person's passkey.
+  signConfirmation(statement: string) {
+    return this.identity.sign(statement)
+  }
+
   // This hub's address for a link and for the other hub to keep. Loopback until Xipz says yes to a port.
   address() {
     return `127.0.0.1:${this.port}`
@@ -353,7 +370,7 @@ export class DockListener {
     } catch {
       dockKey = undefined
     }
-    if (typeof dockKey !== 'string' || Buffer.from(dockKey, 'base64url').length !== 32) throw new DockError(502, 'Could not be reached')
+    if (!isDockKey(dockKey)) throw new DockError(502, 'Could not be reached')
     return { dockKey }
   }
 

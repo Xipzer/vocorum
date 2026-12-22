@@ -6,7 +6,8 @@ import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { DockError, type DockStore, type Envelope } from './dock.ts'
 import { match, readJson } from './http.ts'
-import { DOCK_PEER_LIMIT, makeLink, readLink, type DockListener } from './dock-listener.ts'
+import crypto from 'node:crypto'
+import { DOCK_PEER_LIMIT, confirmStatement, makeLink, readLink, type DockListener } from './dock-listener.ts'
 
 export const DOCK_FEATURE = 'dock-v1'
 // The largest request: a change and its Welcome beside it, each an envelope of at most 64 KB padded, as base64.
@@ -14,18 +15,62 @@ const DOCK_JSON_LIMIT = 2 * DOCK_PEER_LIMIT
 
 type Send = (status: number, value: unknown) => void
 
+// A fresh passkey for one act of this device (step-up.ts): good once within five minutes, for that purpose only.
+export type DockStepUp = { options: (purpose: string) => Promise<unknown>; confirmed: (purpose: string, body: Record<string, unknown>) => Promise<unknown> }
+
+const ACTIONS = new Set(['add', 'remove', 'repair'])
+const sha = (text: string) => crypto.createHash('sha256').update(text).digest('base64url')
+
+// What a passkey is asked for. Inviting and accepting let another person's hub in, so they take one, as adding a device
+// does (Reviewer, 22 Dec); undocking and withdrawing never do. A change's purpose names the hash of its statement.
+function purposeOf(body: Record<string, unknown>, dock: DockStore, device: string): Promise<string> | string {
+  if (body['for'] === 'invite') return 'dock-invite'
+  if (body['for'] === 'accept') {
+    const link = readLink(body['link'])
+    if (!link) throw new HttpError(400, 'Not a dock link')
+    return `dock-accept:${link.dock}`
+  }
+  if (body['for'] === 'confirm') return statementOf(body, dock, device).then((s) => `dock-confirm:${sha(s)}`)
+  throw new HttpError(400, 'for is invite, accept or confirm')
+}
+
+async function statementOf(body: Record<string, unknown>, dock: DockStore, device: string) {
+  const { dock: id, repair, epoch, commit_hash: hash, action, devices } = body as { dock?: unknown; repair?: unknown; epoch?: unknown; commit_hash?: unknown; action?: unknown; devices?: unknown }
+  if (typeof id !== 'string' || !Number.isSafeInteger(repair) || (repair as number) < 0 || !Number.isSafeInteger(epoch) || (epoch as number) < 0) throw new HttpError(400, 'Bad statement')
+  if (typeof hash !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(hash) || typeof action !== 'string' || !ACTIONS.has(action)) throw new HttpError(400, 'Bad statement')
+  if (!Array.isArray(devices) || devices.length === 0 || devices.length > 64 || devices.some((d) => typeof d !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(d)) || new Set(devices).size !== devices.length) throw new HttpError(400, 'Bad statement')
+  // Only a device in that dock confirms its changes.
+  if (!(await dock.has(id, device))) throw new HttpError(404, 'Not in this dock')
+  return confirmStatement(id, repair as number, epoch as number, hash, action, devices as string[])
+}
+
 const turnOf = (value: unknown) => {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new HttpError(400, 'turn is required')
   return value
 }
 
 // True when the request was a Dock route and was answered.
-export async function dockClientRoute(dock: DockStore, device: string, owner: boolean, req: http.IncomingMessage, method: string, pathname: string, send: Send, samePerson: (device: string) => Promise<boolean>, listener: DockListener | null): Promise<boolean> {
+export async function dockClientRoute(dock: DockStore, device: string, owner: boolean, req: http.IncomingMessage, method: string, pathname: string, send: Send, samePerson: (device: string) => Promise<boolean>, listener: DockListener | null, stepUp: DockStepUp): Promise<boolean> {
   if (!pathname.startsWith('/client/docks')) return false
   if (!owner) throw new HttpError(403, 'Only the hub owner docks')
   try {
     if (method === 'GET' && pathname === '/client/docks') {
       send(200, { docks: await dock.list(), invites: await dock.invites() })
+      return true
+    }
+    if (method === 'POST' && pathname === '/client/docks/passkey') {
+      const body = await readJson<Record<string, unknown>>(req)
+      send(200, await stepUp.options(await purposeOf(body, dock, device)))
+      return true
+    }
+    // A change confirmed with the passkey: the hub signs exactly the statement the device declared (3.2). The receiving
+    // devices check it against the commit, so the hub need not see what a sealed commit does.
+    if (method === 'POST' && pathname === '/client/docks/confirm') {
+      if (!listener) throw new HttpError(503, 'The dock listener is off')
+      const body = await readJson<Record<string, unknown>>(req)
+      const statement = await statementOf(body, dock, device)
+      await stepUp.confirmed(`dock-confirm:${sha(statement)}`, body)
+      send(200, { signature: listener.signConfirmation(statement) })
       return true
     }
     // An invite: the link holds where this hub's listener is, its certificate's fingerprint, the dock and a one-time
@@ -34,6 +79,7 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       if (!listener) throw new HttpError(503, 'The dock listener is off')
       const body = await readJson<{ attempt?: unknown }>(req)
       if (typeof body.attempt !== 'string') throw new HttpError(400, 'attempt is required')
+      await stepUp.confirmed('dock-invite', body)
       const made = await dock.invite(device, body.attempt)
       send(200, { dock: made.dock, link: makeLink(listener.address(), made.dock, listener.fingerprint(), made.token), expires: made.expires })
       return true
@@ -43,6 +89,7 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       const body = await readJson<{ link?: unknown }>(req)
       const link = readLink(body.link)
       if (!link) throw new HttpError(400, 'Not a dock link')
+      await stepUp.confirmed(`dock-accept:${link.dock}`, body)
       // The row first (joining), then hello: a crash between them is finished by the same link again.
       await dock.join(link.dock, device, { ca: link.fingerprint, address: link.address })
       const { dockKey } = await listener.knock(link).catch(async (error: unknown) => {

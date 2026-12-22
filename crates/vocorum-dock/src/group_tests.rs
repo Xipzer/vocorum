@@ -871,3 +871,22 @@ fn rule_7_a_made_up_first_welcome_is_refused_three_members_another_key_another_g
     assert!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &w, JoinAs::First { verified: &v }).is_ok());
     assert_eq!(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &w, JoinAs::First { verified: &v }).err(), Some(DockError::Refused("already in this dock: only a repair")));
 }
+
+/// A statement signed by the hub (src/dock-listener.ts, confirmStatement and the dock signing key) checks here:
+/// the same bytes on both sides, a non-ASCII dock id and unsorted devices included. Made once with a throwaway key.
+#[test]
+fn a_confirmation_signed_by_the_hub_in_typescript_checks_in_the_crate() {
+    let c = Confirmation {
+        dock: "dock-\u{e9}1".into(),
+        repair: 2,
+        epoch: 7,
+        commit_hash: "A".repeat(43),
+        action: "remove".into(),
+        devices: vec!["zz".into(), "aa".into()],
+        signature: "VwGSnnRDFJm1ePNTmxtRNFsr6rxkMTu1JXj1iAq6mBJuLcor63m8jMyA3v5U5lE/I5TfJ0pZ3WEdpxoeskA1CA".into(),
+    };
+    let key = "isVe1O3sgat/pYoPyeers/MuqacBsgGBwT3GfelG8ls";
+    assert_eq!(Confirmation::statement(&c.dock, c.repair, c.epoch, &c.commit_hash, &c.action, &c.devices), "vocorum-dock-confirm-v1|8:dock-\u{e9}1|1:2|1:7|43:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|6:remove|2:aa|2:zz");
+    assert!(c.signed_by(key));
+    assert!(!Confirmation { action: "add".into(), ..c.clone() }.signed_by(key));
+}
