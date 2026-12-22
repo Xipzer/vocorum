@@ -59,6 +59,9 @@ const OVERLAY = `(() => {
       finger.style.display = 'block'
       finger.style.transform = 'translate(' + t.clientX + 'px,' + t.clientY + 'px)'
     }
+    // Over a framed page the events are that page's own: the journey says where the pointer is (framed, in glide).
+    window.__gifAt = (x, y) => { arrow.style.display = 'block'; arrow.style.transform = 'translate(' + (x - 3) + 'px,' + (y - 2) + 'px)' }
+    window.__gifRing = ring
     for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) addEventListener(type, touch, true)
   }
   if (document.documentElement) add(); else addEventListener('DOMContentLoaded', add)
@@ -72,7 +75,7 @@ export async function showPointer(page: Surface) {
 
 const at = new WeakMap<Surface, { x: number; y: number }>()
 /** Moves the pointer to `target` (a point or the middle of an element) at a hand's pace. */
-export async function glide(page: Surface, target: Target | { x: number; y: number }, { ms = 450 } = {}) {
+export async function glide(page: Surface, target: Target | { x: number; y: number }, { ms = 450, framed = false }: { ms?: number; /** It goes over a framed page. */ framed?: boolean } = {}) {
   const to = 'x' in target ? target : await centre(target)
   // With no move of its own yet, the pointer comes in from a little below and to the left, inside the window.
   const { height } = page.viewportSize()!
@@ -80,7 +83,9 @@ export async function glide(page: Surface, target: Target | { x: number; y: numb
   const steps = Math.max(8, Math.round(ms / 16))
   for (let i = 1; i <= steps; i++) {
     const t = i / steps, e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2
-    await page.mouse.move(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e)
+    const x = from.x + (to.x - from.x) * e, y = from.y + (to.y - from.y) * e
+    await page.mouse.move(x, y)
+    if (framed) await evaluate(page, `(window.__gifAt(${x}, ${y}), 1)`)
     await page.waitForTimeout(ms / steps)
   }
   at.set(page, to)
@@ -92,9 +97,10 @@ async function centre(target: Target) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 }
 /** Glides to `target` and clicks it. */
-export async function press(page: Surface, target: Target, options: { ms?: number; button?: 'left' | 'right' } = {}) {
-  await glide(page, target, options)
+export async function press(page: Surface, target: Target | { x: number; y: number }, options: { ms?: number; button?: 'left' | 'right'; framed?: boolean } = {}) {
+  const { x, y } = await glide(page, target, options)
   await page.waitForTimeout(120)
+  if (options.framed) await evaluate(page, `(window.__gifRing(${x}, ${y}), 1)`)
   await page.mouse.down({ button: options.button ?? 'left' })
   await page.waitForTimeout(70)
   await page.mouse.up({ button: options.button ?? 'left' })

@@ -5,6 +5,7 @@
 // GIF_ONLY=hover-card,model-menu films some of them. Needs what the Linux app tests need
 // (tests/apps-e2e/linux.ts: tauri-driver, WebKitWebDriver, a display) and ffmpeg.
 
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type TextChannel } from 'discord.js'
@@ -287,7 +288,7 @@ if (want('workspace')) {
   await work.send(using('anthropic/claude-opus-5-5', 'high'))
   await work.send('Building the deploy dashboard.')
   for (let i = 0; i < 50 && !hub.sessions.summaryOf(work.id)?.machine; i++) await wait(100)
-  const html = fs.readFileSync(path.resolve(import.meta.dirname, '../web/workspace-kit/sample.html'), 'utf8')
+  const html = fs.readFileSync(path.resolve(import.meta.dirname, '../web/workspace-kit/sample.html'), 'utf8').replaceAll('/kit/v1/', '/kit/v3/')
   const res = await fetch(`${origin}/hub/workspace/${work.id}/items/deploys`, { method: 'PUT', headers: { authorization: `Bot ${desk.credential}`, 'content-type': 'text/html', 'x-ws-kind': 'html', 'x-ws-title': encodeURIComponent('Deploys this week') }, body: html })
   if (!res.ok) throw new Error(`Workspace: ${res.status} ${await res.text()}`)
   await work.send(`The dashboard is in the Workspace: 23 deploys, 2 rolled back.\n${FOOTER('2m 05s', 7)}`)
@@ -331,6 +332,86 @@ if (want('agents-machines')) {
     await desktop.waitForTimeout(2600)
   })
   await desktop.keyboard.press('Escape')
+}
+
+// 7. A Briefing: every decision an agent needs, on one page beside the session, answered in place and sent once.
+if (want('briefing')) {
+  const release = await session(website, 'Get the new site ready to go live', 'New site, ready to go live')
+  await release.send(using('anthropic/claude-opus-5-5', 'high'))
+  await release.send('Gathering where things stand and what I need from you.')
+  for (let i = 0; i < 50 && !hub.sessions.summaryOf(release.id)?.machine; i++) await wait(100)
+  const res = await fetch(`${origin}/hub/workspace/${release.id}/items/go-live`, { method: 'PUT', headers: { authorization: `Bot ${desk.credential}`, 'content-type': 'application/json', 'x-ws-kind': 'briefing' }, body: JSON.stringify({
+    title: 'New site: ready to go live', subtitle: 'Two decisions, then I publish it.',
+    sections: [
+      { title: 'Needs you', items: [
+        { id: 'when', title: '1. When should it go live?', text: ['Every old link is checked: 212 of 212 work.'], choices: [{ label: 'Tonight, 22:00', primary: true }, { label: 'Monday morning' }] },
+        { id: 'old', title: '2. What happens to the old site?', text: ['It costs a little each month and is the way back.'], choices: [{ label: 'Keep it for a month', primary: true }, { label: 'Take it down' }] },
+      ] },
+      { title: 'Done', items: [{ id: 'speed', title: 'Pages open in 0.4 s', badge: 'was 1.9 s', tone: 'ok' }] },
+    ],
+    stats: [{ value: '212', label: 'links checked' }, { value: '0.4 s', label: 'to open a page' }],
+  }) })
+  if (!res.ok) throw new Error(`Briefing: ${res.status} ${await res.text()}`)
+  await release.send(`Built and checked. Two decisions are left,\nboth in the Briefing.\n${FOOTER('6m 20s', 18)}`)
+  await hub.sessions.recompute(release.id)
+  // The one Send comes to the agent as a click on its own item, which it takes.
+  desk.bot.on('interactionCreate', async (i) => {
+    if (!i.isButton() || !i.customId.startsWith('ws:go-live:')) return
+    await i.deferUpdate().catch(() => {})
+    await release.sendTyping()
+    await wait(1600)
+    await release.send(`Got both. Live tonight at 22:00.\nThe old site stays for a month.\n${FOOTER('8s', 19)}`)
+  })
+  await open(desktop, release, 'Two decisions are left')
+  await desktop.mouse.move(700, 400)
+  const page = '.wsp-frame'
+  sizes['briefing'] = await film(desktop, { out: gif('briefing'), width: WIDTH }, async () => {
+    await desktop.waitForTimeout(500)
+    await press(desktop, desktop.locator('.app > .chat .chat-header').getByRole('button', { name: /^Workspace/ }), { ms: 800 })
+    await desktop.locator(page).waitFor()
+    const tonight = await desktop.inFrame(page, '.vk-brief-choice', 'Tonight, 22:00')
+    await desktop.waitForTimeout(1500)
+    await press(desktop, tonight, { ms: 700, framed: true })
+    await desktop.waitForTimeout(900)
+    await press(desktop, await desktop.inFrame(page, '.vk-brief-choice', 'Keep it for a month'), { ms: 600, framed: true })
+    await desktop.waitForTimeout(900)
+    await press(desktop, await desktop.inFrame(page, '.vk-brief-send'), { ms: 700, framed: true })
+    await desktop.getByText('Live tonight at 22:00').first().waitFor()
+    await desktop.waitForTimeout(2200)
+  })
+  await desktop.keyboard.press('Escape')
+}
+
+// 8. Talking to an agent: the app records what its microphone hears. SAY is a spoken sound file (with its words in SAY_WORDS),
+// played into a sound server of its own (PULSE_SERVER) whose only microphone hears it; without one this clip is not filmed.
+const say = process.env['SAY']
+if (want('voice') && say) {
+  const shop = await session(website, 'Look over the shop before the sale starts', 'Shop check before the sale')
+  await shop.send(using('anthropic/claude-opus-5-5', 'high'))
+  await shop.send(`The shop is ready for the sale: every page opens and the prices are right.\n${FOOTER('1m 12s', 9)}`)
+  // As Kimaki answers a voice note.
+  desk.bot.on('messageCreate', async (m) => {
+    if (m.author.bot || m.channelId !== shop.id) return
+    await shop.send('🎤 Transcribing voice message...')
+    await wait(900)
+    await shop.send(`📝 **Transcribed message:** ${process.env['SAY_WORDS'] ?? ''}`)
+    await shop.sendTyping()
+    await wait(1100)
+    await shop.send(using('anthropic/claude-opus-5-5', 'high'))
+    await shop.send(step('shell', 'Time the checkout on a slow phone'))
+  })
+  await open(desktop, shop, 'The shop is ready for the sale')
+  await desktop.mouse.move(900, 500)
+  sizes['voice'] = await film(desktop, { out: gif('voice'), width: WIDTH }, async () => {
+    await desktop.waitForTimeout(500)
+    await press(desktop, desktop.locator('.composer .mic'), { ms: 700 })
+    await desktop.locator('.recording-label[aria-busy=false]').waitFor()
+    await new Promise<void>((done, fail) => spawn('paplay', [say], { stdio: 'inherit' }).on('error', fail).on('close', () => done()))
+    await press(desktop, desktop.getByRole('button', { name: 'Send voice message' }), { ms: 200 })
+    await glide(desktop, { x: 900, y: 420 }, { ms: 500 })
+    await desktop.getByText('Time the checkout on a slow phone').first().waitFor()
+    await desktop.waitForTimeout(1800)
+  })
 }
 
 clearInterval(stats)

@@ -118,7 +118,7 @@ export class AppWindow extends AppLocator {
   async goto(hash: string) { await this.run.eval(`(location.hash = ${JSON.stringify(hash)}, 1)`) }
   /** The device's own settings a demo shows (its theme, a 24-hour clock) and the person's display name, then a fresh load. */
   async present({ theme = 'dark', name = 'Sam' } = {}) {
-    await this.run.eval(`(localStorage.setItem('theme', ${JSON.stringify(theme)}), localStorage.setItem('timeFormat', '24'), fetch('/client/me', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ global_name: ${JSON.stringify(name)} }) }))`)
+    await this.run.eval(`(localStorage.setItem('theme', ${JSON.stringify(theme)}), localStorage.setItem('timeFormat', '24'), localStorage.setItem('voice:mute', '0'), fetch('/client/me', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ global_name: ${JSON.stringify(name)} }) }))`)
     await this.reload()
   }
   /** Loads the app's page again and waits for its sidebar. */
@@ -128,6 +128,17 @@ export class AppWindow extends AppLocator {
     await this.locator('.sidebar').waitFor({ timeout: 30_000 })
   }
   screenshot() { return this.run.screenshot!() }
+  /** The middle of what `css` leads to (the one whose words hold `text`) in the page framed by `frame`, in the window's own coordinates. */
+  async inFrame(frame: string, css: string, text = '') {
+    const until = performance.now() + this.timeout
+    while (performance.now() < until) {
+      const outer = await this.locator(frame).boundingBox()
+      const inner = outer && await this.run.evalIn!<{ x: number; y: number } | null>(frame, `((e) => { if (!e) return null; const r = e.getBoundingClientRect(); return r.width ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null })([...document.querySelectorAll(${JSON.stringify(css)})].find((e) => e.textContent.includes(${JSON.stringify(text)})))`).catch(() => null)
+      if (inner) return { x: outer!.x + inner.x, y: outer!.y + inner.y }
+      await sleep(50)
+    }
+    throw new Error(`Never showed in ${frame}: ${css} ${text}`)
+  }
 
   private pointer(actions: unknown[]) { return this.run.actions!([{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions }]) }
   private keys(actions: unknown[]) { return this.run.actions!([{ type: 'key', id: 'keys', actions }]) }

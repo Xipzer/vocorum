@@ -9,6 +9,8 @@ export type AppRun = {
   profile?: string
   // Evaluates an expression in the app's page (awaited if it is a promise).
   eval<T = unknown>(expression: string): Promise<T>
+  // The same in the page framed by the first element `css` leads to (Linux).
+  evalIn?<T = unknown>(css: string, expression: string): Promise<T>
   // Memory (the system's own figure) and CPU of the app and its webview processes.
   measure(seconds: number): Promise<{ memoryMB: number; cpuPercent: number; byProcess?: { name: string; memoryMB: number }[] }>
   // Whether the system was asked to show a notification with this text.

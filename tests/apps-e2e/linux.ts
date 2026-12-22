@@ -97,6 +97,19 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
       if (!r.ok || body.value.e || body.value.message) throw new Error(body.value.e ?? body.value.message ?? `WebDriver ${r.status}`)
       return body.value.v as T
     },
+    async evalIn<T>(css: string, expression: string): Promise<T> {
+      const post = async (at: string, body: object) => {
+        const r = await fetch(`${base}/session/${session}/${at}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+        if (!r.ok) throw new Error(`${at}: ${r.status} ${await r.text()}`)
+        return ((await r.json()) as { value: unknown }).value
+      }
+      await post('frame', { id: await post('element', { using: 'css selector', value: css }) })
+      try {
+        return (await post('execute/sync', { script: `return (${expression})`, args: [] })) as T
+      } finally {
+        await post('frame', { id: null })
+      }
+    },
     async measure(seconds: number) {
       const pid = findPid(dataDir)
       if (!pid) throw new Error('the app process is gone')
