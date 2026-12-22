@@ -89,6 +89,6 @@ test.skipIf(!behaviour)('a time names no emoji: it goes at once, whatever the li
     await f.go(p, `#/c/${thread}`)
     await write(p, 'zz-clock at 12:30:45 today')
     await expect.poll(() => onHub(p, thread, 'zz-clock'), { timeout: 3_000 }).toEqual(['zz-clock at 12:30:45 today'])
-    expect(await kept(p)).toBe(0)
+    await expect.poll(() => kept(p)).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
