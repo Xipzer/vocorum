@@ -687,6 +687,12 @@ export class Hub {
     await this.dock.sweepDevices(new Set((await this.store.listDevices()).filter((d) => !d.revokedAt).map((d) => d.id)))
   }
 
+  // A device signed out leaves its docks too. A mailbox that fails never holds up the signing out: the device is shut
+  // out by then, and the sweep takes its rows later.
+  async leaveDocks(device: string) {
+    await this.dock?.removeDevice(device).catch((error: unknown) => console.warn(`vocorum: a signed-out device keeps its place in the docks until the next sweep (${String((error as Error).message)})`))
+  }
+
   reload() {
     const next = this.reloading.then(() => this.applyConfig())
     this.reloading = next.catch(() => {})
@@ -718,7 +724,7 @@ export class Hub {
     await this.sessions.reloadBots()
     await this.presence.reload()
     await this.refreshLogins()
-    await this.sweepDock()
+    await this.sweepDock().catch((error: unknown) => console.warn(`vocorum: dock sweep (${String((error as Error).message)})`))
     this.access.invalidate()
     const devices = await this.store.listDevices()
     for (const device of devices) if (device.revokedAt) this.disconnectDevice(device.id)
@@ -1094,7 +1100,7 @@ export class Hub {
     const userId = device.userId
     if (!(await this.firstPairingAllowed(req, userId)) || !userId) {
       await this.store.revokeDevice(device.id)
-      await this.dock?.removeDevice(device.id)
+      await this.leaveDocks(device.id)
       throw new HttpError(403, 'Forbidden: this device is not on an allowed Tailscale account')
     }
     await this.store.setProfile(userId, { tailscaleLogin: login })
@@ -1265,7 +1271,7 @@ export class Hub {
     if (user.id === this.options.config.ownerUserId) throw new HttpError(400, 'The owner cannot be removed')
     for (const device of (await this.store.listDevices()).filter((d) => !d.revokedAt && this.userOf(d) === user.id)) {
       await this.store.revokeDevice(device.id)
-      await this.dock?.removeDevice(device.id)
+      await this.leaveDocks(device.id)
       this.disconnectDevice(device.id)
     }
     for (const member of await this.twin.prisma.guildMember.findMany({ where: { userId: user.id } })) await this.twin.removeGuildMember({ guildId: member.guildId, userId: user.id })

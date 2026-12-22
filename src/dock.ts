@@ -359,7 +359,10 @@ export class DockStore {
     const waiting = run({ sql: 'SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM dock_outbox WHERE dock = ? AND control = ?', args: [dock, control ? 1 : 0] }).rows[0]!
     if (run({ sql: 'SELECT 1 FROM dock_outbox WHERE dock = ? AND nonce = ?', args: [dock, envelope.nonce] }).rows[0]) return
     if (Number(waiting['n']) + 1 > (control ? this.limits.controlItems : this.limits.waitingItems) || Number(waiting['bytes']) + body.length > this.limits.waitingBytes) throw new DockError(507, 'Outbox full')
-    run({ sql: 'INSERT INTO dock_outbox (dock, nonce, control, size, envelope) VALUES (?, ?, ?, ?, ?)', args: [dock, envelope.nonce, control ? 1 : 0, body.length, Buffer.from(JSON.stringify(envelope))] })
+    // Field by field: whatever else a device wrote beside them is not the other hub's to see.
+    const { kind, repair, epoch, to, nonce, alert, confirm } = envelope
+    const named: Envelope = { v: 1, dock, kind, repair, epoch, to, nonce, ...(alert === true && { alert }), ...(confirm !== undefined && { confirm }), body: envelope.body }
+    run({ sql: 'INSERT INTO dock_outbox (dock, nonce, control, size, envelope) VALUES (?, ?, ?, ?, ?)', args: [dock, nonce, control ? 1 : 0, body.length, Buffer.from(JSON.stringify(named))] })
   }
 
   // A commit or a repair's Welcome, from one of this hub's devices or from the peer hub. On the ordering hub it is

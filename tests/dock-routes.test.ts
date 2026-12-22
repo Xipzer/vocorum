@@ -54,7 +54,8 @@ test('a message from one device reaches the other and the peer line, never itsel
   const other = await desktop.json('/client/docks/d1/mail')
   expect(other.items.map((i: { nonce: string }) => i.nonce)).toEqual([m.nonce])
   expect(other.seen).toBe(0)
-  expect((await t.hub.dock!.dueForPeer()).map((o) => o.nonce)).toContain(m.nonce)
+  // In the line, whether its first try was made by now or not.
+  expect((await t.hub.dock!.db.execute('SELECT nonce FROM dock_outbox')).rows.map((o) => o['nonce'])).toContain(m.nonce)
   expect((await post(desktop, '/client/docks/d1/ack', { run: other.run, seq: other.items[0].seq, read: true, turn: 2 })).status).toBe(200)
   expect((await desktop.json('/client/docks/d1/mail')).items).toEqual([])
   expect((await desktop.json('/client/docks/d1/mail')).seen).toBe(2)
@@ -78,4 +79,27 @@ test('a Welcome goes beside a commit only for a signed-in device of the sender\'
   for (const d of await t.hub.store.listDevices()) ids[d.name] = d.id
   expect(await (await post(laptop, '/client/docks/d1/mail', { envelope: commit, turn: 10, welcome: welcome(ids['phone']!) })).json()).toMatchObject({ accepted: true })
   expect((await phone.json('/client/docks/d1/mail')).items.map((i: { kind: string }) => i.kind)).toEqual(['welcome'])
+})
+
+test('what a device puts beside the envelope stays here: the other hub gets the named fields only', async () => {
+  const m = { ...mail(), device: ids['laptop'], name: 'laptop' }
+  expect((await post(laptop, '/client/docks/d1/mail', { envelope: m, turn: 11 })).status).toBe(200)
+  const line = await t.hub.dock!.db.execute({ sql: 'SELECT envelope FROM dock_outbox WHERE nonce = ?', args: [m.nonce] })
+  const { device: _device, name: _name, ...named } = m
+  expect(JSON.parse(Buffer.from(line.rows[0]!['envelope'] as Uint8Array).toString())).toEqual(named)
+})
+
+test('a mailbox that fails holds up no signing out, and no reload', async () => {
+  const tablet = await pairedDevice(t.hub, 'tablet')
+  for (const d of await t.hub.store.listDevices()) ids[d.name] = d.id
+  const gone: string[] = []
+  const cut = t.hub.disconnectDevice.bind(t.hub)
+  t.hub.disconnectDevice = (id) => { gone.push(id); cut(id) }
+  t.hub.dock!.close()
+  expect((await laptop.fetch(`/client/devices/${ids['tablet']}`, { method: 'DELETE' })).status).toBe(200)
+  expect(gone).toContain(ids['tablet'])
+  expect((await tablet.fetch('/client/state')).status).toBe(401)
+  gone.length = 0
+  await t.hub.reload()
+  expect(gone).toContain(ids['tablet'])
 })
