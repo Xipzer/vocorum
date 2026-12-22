@@ -77,8 +77,6 @@
 }
 .login-error {
   margin: 8px 0 0;
-  font: 400 14px/18px var(--font);
-  color: var(--danger-text);
 }
 .login-card .login-divider {
   margin: 24px 0 16px;

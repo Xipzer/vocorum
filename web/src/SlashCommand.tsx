@@ -20,7 +20,7 @@ import { LoadingMark } from './LoadingRows.tsx'
 import { store, useStore } from './store.ts'
 import { catalogueKey, modelSuggestions, notePick } from './models.ts'
 import { writer } from './input-owner.ts'
-import { ErrorNote } from './ErrorNote.tsx'
+import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { CommandUnreadable, commandDrafts, type CommandForm, type CommandRevision, type RecoveredCommand } from './outbox.ts'
 import { motion } from './text.ts'
 import { hasInvite, inviteOption, reservedInvite } from './invite-input.ts'
@@ -931,7 +931,7 @@ function SlashHeader({ command, app, options, focused, inBox, miss, uploading, e
           )}
         </div>
         {line && <div className={`slash-head-line${miss ? ' missing' : ''}`} role={miss ? 'alert' : 'status'}>{line}</div>}
-        {error && <div className="error slash-error" role="alert">{error}</div>}
+        <FormError className="slash-error">{error}</FormError>
       </div>
       {files}
     </div>

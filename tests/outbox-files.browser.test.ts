@@ -122,7 +122,7 @@ test.skipIf(!ready)('sent while its file waits: the message goes, once, with the
     // Nothing goes while the file cannot: the error for a failed file is not said.
     await page.waitForTimeout(800)
     expect(await onHub(owner, 'zz-wait')).toEqual([])
-    expect(await page.locator('.composer-error, .error', { hasText: 'failed to upload' }).count()).toBe(0)
+    expect(await page.locator('.composer-error, .error-note', { hasText: 'failed to upload' }).count()).toBe(0)
     await page.unroute('**/client/uploads')
     await back(page)
     await expect.poll(() => onHub(owner, 'zz-wait'), { timeout: 15_000 }).toEqual(['zz-wait here is the chart [waited.png]'])

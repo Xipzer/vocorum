@@ -25,6 +25,7 @@ import { chrome } from './TitleBar.tsx'
 import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
 import { send } from './outbox.ts'
+import { FormError } from './ErrorNote.tsx'
 
 export type ProfileOf = { user: User; machine?: string | null }
 type Action = { label: string; icon: IconName; run: () => void; go?: boolean }
@@ -245,7 +246,7 @@ function MessageField({ name, to, finish, allowed }: { name: string; to: string;
       }
     }}>
       <input readOnly={busy} value={text} onChange={(e) => setText(e.target.value)} placeholder={`Message @${name}`} aria-label={`Message @${name}`} enterKeyHint="send" />
-      {error && <div role="alert">{error}</div>}
+      <FormError>{error}</FormError>
     </form>
   )
 }

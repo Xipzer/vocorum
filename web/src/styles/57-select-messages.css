@@ -50,7 +50,7 @@
 .selection-controls { display: flex; gap: 8px; align-items: center; min-height: 40px; }
 .selection-controls strong { flex: 1; font-size: 14px; color: var(--text-strong); }
 .selection-controls .pick-delete { color: var(--danger-text); }
-.selection-dock > p { margin: 0 0 6px; color: var(--danger-text); overflow-wrap: anywhere; }
+.selection-dock > .error-note { margin: 0 0 6px; }
 .confirm-card {
   width: min(360px, calc(100% - 32px));
   padding: 20px;

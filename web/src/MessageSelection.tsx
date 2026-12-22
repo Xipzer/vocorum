@@ -7,6 +7,7 @@ import { Confirm } from './Confirm.tsx'
 import { Icon, Tick } from './icons.tsx'
 import { shownFileName } from './spoiler-file.ts'
 import { plain } from './text.ts'
+import { FormError } from './ErrorNote.tsx'
 
 const LIMIT = 100
 const rows = (root: Element | null) => [...(root?.querySelectorAll<HTMLButtonElement>('button[data-pick-id]') ?? [])]
@@ -122,7 +123,7 @@ function DeleteReview({ count, back, submit }: { count: number; back: () => void
 
 export function SelectionDock({ selection: s }: { selection: Selection }) {
   return <div className="selection-dock" role="region" aria-label="Message selection">
-    {s.error && <p role="alert">{s.error}</p>}
+    <FormError>{s.error}</FormError>
     <div className="selection-controls">
       <strong className="num" role="status">{s.busy ? 'Deleting…' : `${s.picked!.size} selected`}</strong>
       <button className="button pick-cancel" disabled={s.busy} onClick={s.cancel}>Cancel</button>

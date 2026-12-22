@@ -47,3 +47,11 @@ export function ErrorNote({ children, retry, actions = [], detail, className, ro
     </div>
   )
 }
+
+/** Under the fields of a dialog or a form: why it was not done, in full. The form's own button tries it again. */
+export const FormError = ({ children, className = '', ...note }: Omit<Parameters<typeof ErrorNote>[0], 'role'>) => children ? <ErrorNote className={`in-full ${className}`.trim()} {...note}>{children}</ErrorNote> : null
+
+/** In a panel's place: what could not be read. */
+export const PanelError = ({ className = '', ...note }: Parameters<typeof FormError>[0]) => (
+  <div className={`panel-pad ${className}`.trim()} data-row-action=""><FormError {...note} /></div>
+)

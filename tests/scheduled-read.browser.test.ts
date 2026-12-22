@@ -118,7 +118,7 @@ async function fixture(phone: boolean, initial: Result = [], cancel?: string, sn
   const panel = p.locator('.agents-panel')
   const list = p.locator('.scheduled-list'), empty = list.getByText('Nothing scheduled', { exact: true })
   const status = list.locator('[role=status]'), alert = list.locator('[role=alert]')
-  const retry = alert.getByRole('button', { name: 'Try again' })
+  const retry = alert.getByRole('button', { name: 'Retry' })
   const open = async () => {
     if (!await panel.count()) await p.locator('.agents-button').first().evaluate(el => (el as HTMLElement).click())
     if (!await list.count()) await panel.getByRole('tab', { name: 'Scheduled' }).click()

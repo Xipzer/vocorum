@@ -16,6 +16,8 @@ import { store, useMachineName, useStore } from './store.ts'
 import { clock, clockSeconds, dateTime, plain } from './text.ts'
 import { whileSeen } from './while-seen.ts'
 import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
+import { FormError, PanelError } from './ErrorNote.tsx'
+import { because, failureText } from './failure.ts'
 
 const SERVICE_LABEL: Record<Service['status'], string> = { running: 'Running', waiting: 'Waiting', stopped: 'Stopped', failed: 'Failed', restarting: 'Crash loop', starting: 'Starting' }
 const SERVICE_DOT: Record<Service['status'], string> = { running: 'ok', waiting: 'idle', stopped: 'idle', failed: 'failed', restarting: 'failed', starting: 'busy' }
@@ -277,9 +279,8 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const [error, setError] = useState<string | null>(null)
   // What the last action from here did, shown on that service's page.
   const [outcome, setOutcome] = useState<{ unit: string; did: ServiceOutcome } | null>(null)
-  useEffect(() => {
-    store.loadServices().then(() => setError(null), (e: Error) => setError(e.message))
-  }, [])
+  const load = () => void store.loadServices().then(() => setError(null), (e: Error) => setError(because('The services were not read.', e)))
+  useEffect(load, [])
   const allSites = useLaunchedSites()
   const sites = allSites && (threadId ? allSites.filter((x) => x.thread === threadId) : narrowed ? [] : allSites)
   const asking = useAskAgent()
@@ -329,7 +330,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
         </div>
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
-        {error && <div className="error panel-pad">{error}</div>}
+        {error && <PanelError retry={load}>{error}</PanelError>}
         {list.length > 0 && (
           <div className="service-find">
             <label className="service-search"><Icon name="search" size={18} /><input value={query} placeholder="Find a service" aria-label="Find a service" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} /></label>
@@ -439,7 +440,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
         setEvents([...a.events, ...b.events].sort((x, y) => y.at - x.at))
         setCpu(a.usage?.cpu ?? null)
       },
-      (e: Error) => { if (live && !signal.aborted) setError(e.message) },
+      (e: Error) => { if (live && !signal.aborted) setError(because('What it did was not read.', e)) },
     )
     return () => { live = false }
   }, [unit, signal, job?.unit, refresh])
@@ -481,7 +482,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
                 // A quick job can finish with the same status. Its request
                 // still belongs in History, even without another list event.
                 .then((did) => { onOutcome(did ?? null); if (!signal.aborted) setRefresh(n => n + 1) })
-                .catch((e: Error) => { if (!signal.aborted) setError(e.message) })
+                .catch((e: Error) => { if (!signal.aborted) setError(failureText(e, `It did not ${doing.verb}.`)) })
                 .finally(() => { if (!signal.aborted) setBusy(false) })
             },
           },
@@ -532,7 +533,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
               ))}
               <AskButton onAsk={(from) => asking.ask(askOf(service, all, status!), from)} />
             </div>
-            {error && <div className="error" role="alert">{error}</div>}
+            <FormError>{error}</FormError>
             <dl className="service-facts num" data-count={facts.filter(Boolean).length}>
               {facts.filter((f): f is [string, ReactNode] => Boolean(f)).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
             </dl>

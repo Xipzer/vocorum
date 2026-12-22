@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { focusHome } from './live-rows.ts'
+import { FormError } from './ErrorNote.tsx'
 
 type Choice = { value: string; label: string }
 type Key = 'from' | 'in' | 'has' | 'mentions' | 'author' | 'during' | 'before' | 'after'
@@ -89,6 +90,6 @@ export function SearchFilters({ query, people, channels, advanced, media, onAppl
       {!selected.includes('during') && selected.length < 2 && <button type="button" className="button medium" data-row-action="" onClick={() => update(!selected.length ? 'during' : selected[0] === 'before' ? 'after' : 'before', [''])}>+ Add date</button>}
     </div>
     {advanced && field('author', 'Author Type', 'Who sent the message', [{ value: 'user', label: 'People' }, { value: 'bot', label: 'Bots' }], 'Anyone')}
-    {combined.length > 500 && <div role="alert" className="error">Shorten the search to 500 characters.</div>}
+    {combined.length > 500 && <FormError>Shorten the search to 500 characters.</FormError>}
   </Dialog>
 }

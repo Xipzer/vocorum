@@ -16,6 +16,7 @@ import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { Empty, when } from './Panels.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
+import { PanelError } from './ErrorNote.tsx'
 
 export type FindKind = 'media' | 'links' | 'files'
 /** A channel's tabs, in one order on its page and in Search within it: Members, then what is in it. */
@@ -112,12 +113,7 @@ export function ResultPages({ found }: { found: ReturnType<typeof useFinds> }) {
 
 export function SearchPaging({ found }: { found: ReturnType<typeof useFinds> }) {
   const { results, total, busy, error, more, offset } = found
-  if (error) return (
-    <div className="error panel-pad search-error" role="alert">
-      <span>{error}</span>
-      <button className="button" onClick={more}>Retry</button>
-    </div>
-  )
+  if (error) return <PanelError className="search-error" retry={more}>{error}</PanelError>
   if (total === null || offset + results.length >= total) return null
   return <button className="button more" disabled={busy} onClick={more}>{busy ? <LoadingMark size={20} label="Loading more" /> : 'Load more'}</button>
 }

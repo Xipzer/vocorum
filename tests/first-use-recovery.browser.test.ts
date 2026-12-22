@@ -76,7 +76,7 @@ for(const theme of ['vocorum','dark']) {
       await p.screenshot({path:path.join(shots,`pins-${theme}.png`)})
       expect.soft(await panel.getByRole('status',{name:'Loading pinned messages'}).count()).toBe(1)
       expect(await panel.getByText('No pinned messages').count()).toBe(0)
-      gate.resolve();await panel.locator('.error').waitFor()
+      gate.resolve();await panel.locator('.error-note').waitFor()
       fail=false
       await panel.getByRole('button',{name:'Retry'}).click({timeout:2000})
       await panel.getByText('No pinned messages').waitFor()

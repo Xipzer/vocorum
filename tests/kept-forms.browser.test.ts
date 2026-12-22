@@ -52,6 +52,7 @@ async function typed(p: Page, form: Form) {
   return words
 }
 
+const LONG = 'You can’t do this here: your role on this hub does not allow it, and only its owner can change that in the settings.'
 for (const form of FORMS) {
   test.skipIf(!behaviour)(`${form.name}: left before the hub refused it, he is told and his words are there`, async () => {
     const p = await f.page('desktop')
@@ -73,6 +74,33 @@ for (const form of FORMS) {
     await p.getByText(`${form.notDone} Refused by the test.`).waitFor()
     await form.open(p)
     expect(await values(p, form)).toEqual(words)
+    await p.context().close()
+  }, 60_000)
+
+  // Xipz, 20 Dec: an error is drawn one way, on the thing that failed, never as loose red text under it.
+  for (const size of /^(New post|Your answer)$/.test(form.name) ? (['desktop', 'phone'] as const) : (['desktop'] as const)) test.skipIf(!behaviour)(`${form.name}, ${size}: refused, the form says why in the app's one error, all of it, and goes again`, async () => {
+    const p = await f.page(size)
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const words = await typed(p, form)
+    let refuse = true
+    await p.route(form.route, (r) => r.request().method() !== 'POST' || (form.name === 'Your answer' && r.request().postDataJSON().type !== 'modal') ? r.fallback()
+      : refuse ? r.fulfill({ status: 403, json: { error: LONG } }) : r.fulfill({ status: 502, json: { error: 'Bad gateway' } }))
+    await form.submit(p)
+    const place = p.locator('.forum-new, [role=dialog]'), note = place.locator('.error-note[role=alert]')
+    await note.waitFor()
+    expect(await note.locator('.error-note-text').innerText()).toBe(LONG)
+    const drawn = await note.evaluate((el) => {
+      const text = el.querySelector('.error-note-text')!, form = el.closest('.forum-new, [role=dialog]')!.getBoundingClientRect(), own = el.getBoundingClientRect()
+      return { all: text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight, inside: own.left >= form.left && own.right <= form.right }
+    })
+    expect(drawn).toEqual({ all: true, inside: true })
+    expect(await place.locator('.error').count()).toBe(0)
+    if (process.env['ERROR_SHOTS']) await p.screenshot({ path: `${process.env['ERROR_SHOTS']}/${form.name.replace(' ', '-')}-${size}.png` })
+    expect(await values(p, form)).toEqual(words)
+    // A hub that broke has nothing to tell him: the app says what was not done.
+    refuse = false
+    await form.submit(p)
+    await expect.poll(() => note.locator('.error-note-text').innerText()).toBe(form.notDone)
     await p.context().close()
   }, 60_000)
 

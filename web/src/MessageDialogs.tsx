@@ -16,6 +16,8 @@ import { store } from './store.ts'
 import { plain } from './text.ts'
 import { exclusive, nonceNow, once, sender, stands } from './outbox.ts'
 import { threadsFrom } from './api.ts'
+import { FormError } from './ErrorNote.tsx'
+import { failureText } from './failure.ts'
 
 const MAX_TARGETS = 5
 
@@ -56,7 +58,7 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
         sessionActions.openThread?.(thread.id)
       },
       (e: Error) => {
-        setError(e.message)
+        setError(failureText(e, 'The thread was not created.'))
         setBusy(false)
       },
     )
@@ -82,7 +84,7 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
         <span className="field-label">Thread Name</span>
         <input value={title} maxLength={100} autoFocus placeholder="New Thread" onFocus={(e) => e.target.select()} onChange={(e) => change({ title: e.target.value })} />
       </label>
-      {error && <div className="error" role="alert">{error}</div>}
+      <FormError>{error}</FormError>
     </Dialog>
   )
 }
@@ -166,7 +168,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
       close()
       store.notice(sent > 1 ? `Message forwarded to ${sent} places.` : 'Message forwarded.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(failureText(e, 'The message was not forwarded.'))
       setBusy(false)
     }
   }
@@ -203,7 +205,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
         {targets.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
       </div>
       <Quote message={message} name={name} ctx={ctx} />
-      {error && <div className="error" role="alert">{error}</div>}
+      <FormError>{error}</FormError>
     </Dialog>
   )
 }

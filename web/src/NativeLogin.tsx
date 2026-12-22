@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import { loginError } from './login.ts'
 import { appCan, appInfo, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
 import { pairLinkOf } from './pair-link.ts'
+import { FormError } from './ErrorNote.tsx'
 
 type Step = 'start' | 'code' | 'advanced'
 
@@ -140,17 +141,7 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
           <p>{busy ?? (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? new URL(paired).hostname : 'On a device that is signed in, open Settings, Devices, Add a device.')}</p>
         </div>
         {error && (
-          <div className="login-error" role="alert">
-            {error.text}
-            {error.then === 'advanced' && step !== 'advanced' && (
-              <>
-                {' '}
-                <button className="link-button" onClick={() => go('advanced')}>
-                  Open Advanced setup
-                </button>
-              </>
-            )}
-          </div>
+          <FormError className="login-error" actions={error.then === 'advanced' && step !== 'advanced' ? [{ label: 'Open Advanced setup', run: () => go('advanced') }] : []}>{error.text}</FormError>
         )}
         {paired !== null && step === 'start' && (
           <>

@@ -91,11 +91,6 @@
 }
 .voice-error {
   margin: 0 16px 8px;
-  padding: 10px 12px;
-  border-radius: var(--r-control);
-  background: rgb(255 77 94 / 0.1);
-  color: var(--danger-text);
-  font: 400 14px/18px var(--font);
 }
 .voice-dock-bar {
   padding: 0 16px calc(16px + env(safe-area-inset-bottom));

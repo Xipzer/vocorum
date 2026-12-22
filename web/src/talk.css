@@ -124,10 +124,6 @@
 }
 .talk-error {
   max-width: min(560px, 100%);
-  margin: 0;
-  text-align: center;
-  font: 400 14px/18px var(--font);
-  color: var(--danger-text);
 }
 /* Why a talk ended (Talk.tsx TalkEnded): over every screen, above the home bar, until dismissed. */
 .talk-ended {

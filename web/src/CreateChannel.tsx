@@ -12,6 +12,8 @@ import { store } from './store.ts'
 import { goTo } from './layers.ts'
 import type { Channel } from './api.ts'
 import { newChannelsIn } from './api.ts'
+import { FormError } from './ErrorNote.tsx'
+import { failureText } from './failure.ts'
 
 /** What a create dialog is opened for. `copy`: Discord's Duplicate Channel, a new channel with the
  *  name, type, topic and permissions of this one (never its threads, messages or project folder). */
@@ -52,7 +54,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, o
         if (!category && channel.type !== 2) goTo(`#/c/${channel.id}`)
       },
       (e: Error) => {
-        setError(e.message)
+        setError(failureText(e, `The ${what.toLowerCase()} was not created.`))
         setBusy(false)
       },
     )
@@ -88,7 +90,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, o
       {!copy && <Item label={`Private ${what}`} note={`Only selected members and roles will be able to view this ${what.toLowerCase()}.`}>
         <Switch label={`Private ${what}`} checked={secret} onChange={(secret) => change({ secret })} />
       </Item>}
-      {error && <div className="error" role="alert">{error}</div>}
+      <FormError>{error}</FormError>
     </Dialog>
   )
 }

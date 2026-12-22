@@ -19,6 +19,7 @@ import { talkView, type TalkView } from './talk-view.ts'
 import { Tail, VoiceFigure } from './VoiceFigure.tsx'
 import { endedTalk, holdTalk, join, leave, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
 import { focusHome } from './live-rows.ts'
+import { FormError } from './ErrorNote.tsx'
 
 const NONE: Message[] = []
 
@@ -187,7 +188,7 @@ function TalkScreen({ call, onClose, onThread }: { call: Call; onClose: () => vo
           <b>{view.label}</b>
           {view.sub && <span>{view.sub}</span>}
         </div>
-        {voice.error && <p className="talk-error" role="alert">{voice.error}</p>}
+        <FormError className="talk-error">{voice.error}</FormError>
         <Words view={view} agent={call.agentName} />
         <Spoken view={view} agent={call.agentName} />
       </div>

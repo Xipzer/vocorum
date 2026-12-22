@@ -27,6 +27,7 @@ import { fingerSpeed } from './finger-speed.ts'
 import { completesSwipe } from './gesture.ts'
 import { listen } from './perf.ts'
 import { onReconnect, useFailed } from './hub-away.ts'
+import { FormError } from './ErrorNote.tsx'
 import { previewSize } from '../../src/preview-widths.ts'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
 
@@ -1649,7 +1650,7 @@ function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollPro
     <div className={`poll${closed ? ' closed' : ''}`}>
       <div className="poll-question">{poll.question.text}</div>
       <div className="poll-hint">{closed ? 'Final results' : readOnly ? 'Read-only poll' : poll.allow_multiselect ? 'Select one or more answers' : 'Select one answer'}</div>
-      {error && <div role="alert">{error}</div>}
+      <FormError>{error}</FormError>
       <div className="poll-answers">
         {poll.answers.map((a) => {
           const c = counts.get(a.answer_id)

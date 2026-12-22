@@ -7,12 +7,13 @@ import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { extensions, type RenameSuggester } from './extensions.tsx'
-import { reasonFor } from './failure.ts'
+import { reasonFor, because, failureText } from './failure.ts'
 import { keptAt } from './kept.ts'
 import { isHubOwner } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
 import { store } from './store.ts'
 import { isCalledOff } from './writes.ts'
+import { FormError } from './ErrorNote.tsx'
 
 // How long a suggestion may take before the dialog says there is none.
 export const SUGGEST_MS = 50_000
@@ -134,7 +135,7 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
     } catch (e) {
       if (pending.current !== controller) return
       if (controller.signal.aborted) setAsk({ state: 'none', note: 'No suggestion' })
-      else setAsk({ state: 'error', message: e instanceof Error ? e.message : String(e) })
+      else setAsk({ state: 'error', message: because('No name was suggested.', e) })
     } finally {
       clearTimeout(timer)
       if (pending.current === controller) pending.current = null
@@ -148,7 +149,7 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
     setError(null)
     const apply = suggester.applyName && (async () => suggester.applyName!(spec.id, next))
     const saved = await saveName(spec.id, spec.title, next, apply, (e) => {
-      if (open.current) setError(e.message)
+      if (open.current) setError(failureText(e, 'The thread was not renamed.'))
       return open.current
     })
     if (saved) close()
@@ -190,9 +191,9 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
         )}
         {ask.state === 'suggested' && <span className="field-description">Suggested by {suggester.name}. Edit it or save.</span>}
         {ask.state === 'none' && <span className="field-description">{ask.note}</span>}
-        {ask.state === 'error' && <span className="error">Could not get a suggestion: {ask.message}</span>}
+        {ask.state === 'error' && <FormError>{ask.message}</FormError>}
       </div>
-      {error && <div className="error" role="alert">{error}</div>}
+      <FormError>{error}</FormError>
     </Dialog>
   )
 }

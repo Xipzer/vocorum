@@ -17,6 +17,7 @@ import { Sheet, below, sessionActions, type SheetAction, type SheetSpec } from '
 import { inputRetries, inputs, join, leave, outputs, setDeaf, setInput, setMute, setNoise, setOutput, toggleDeaf, toggleMute, useVoice, type VoiceUi } from './voice.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { usePresence, useStore } from './store.ts'
+import { FormError } from './ErrorNote.tsx'
 
 export const inVoice = (state: HubState, channelId: string) => (state.voice_states ?? []).filter((v) => v.channel_id === channelId)
 const connectionLabel = (v: VoiceUi) => v.status === 'connecting' ? 'Connecting…' : v.listenOnly ? 'Voice connected · Listen-only' : 'Voice connected'
@@ -312,7 +313,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
           )}
         </div>
       )}
-      {voice.error && (voice.channelId === channel.id || !voice.channelId) && <div className="voice-error" role="alert">{voice.error}</div>}
+      {(voice.channelId === channel.id || !voice.channelId) && <FormError className="voice-error">{voice.error}</FormError>}
       <div className="voice-dock-bar">
         <Controls state={state} channel={channel} here={here} chat={pane && { open: chatOpen, toggle: () => showChat(!chatOpen) }} />
       </div>

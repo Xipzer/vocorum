@@ -15,6 +15,7 @@ import { store, useMachineName, useStore } from './store.ts'
 import { endShell, openShell, pickShell, pressKey, shellLeft, shellText, showShell, TERMINAL_FEATURE, TERMINAL_ROUTE, terminalUrl, usePicked, useShells, type Shell, type ShellKey } from './terminal-live.ts'
 import { dateTime } from './text.ts'
 import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
+import { FormError } from './ErrorNote.tsx'
 
 type Status = { hub_on: boolean; machine_on: boolean; online: boolean; level_ok: boolean; session: { opened_at: number; device: string } | null }
 type Entry = { session: string; kind: 'open' | 'command' | 'close'; text: string | null; device: string; at: number }
@@ -101,7 +102,7 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (ok: boolean) =
       {ready && <button type="button" className="button primary medium" disabled={off} aria-label={`Open on ${name}`} onClick={() => void act(() => openShell(machine).then(() => pickShell(machine)))}>Open</button>}
       {online && !status.hub_on && <button type="button" className="button medium" disabled={off} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Icon name="key" size={18} /> Turn on</button>}
       {waits && <Command text="kimaki terminal on" />}
-      {problem && <p className="tm-problem" role="alert">{problem}</p>}
+      <FormError className="tm-problem">{problem}</FormError>
     </li>
   )
 }

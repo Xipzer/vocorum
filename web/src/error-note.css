@@ -51,3 +51,6 @@
 /* The connection's note stands where its pill stood, at the top of the chat (53-offline-skeleton-gaps.css). */
 .offline-notice.error-note { height: auto; max-width: calc(100vw - 24px); pointer-events: auto; }
 .offline-notice.error-note .error-note-acts { flex-basis: auto; margin-left: auto; }
+/* Why a form was not saved, or a list not read: there is room for it, so it is read in full. */
+.error-note.in-full { max-width: none; }
+.error-note.in-full .error-note-text { white-space: normal; overflow-wrap: anywhere; }

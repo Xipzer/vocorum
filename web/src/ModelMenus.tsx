@@ -15,6 +15,7 @@ import { sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
 import { plain } from './text.ts'
 import { accessName } from './model-order.ts'
+import { FormError } from './ErrorNote.tsx'
 
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1))
 
@@ -190,6 +191,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
   const sessions = useStore(d => d.sessions)
   const [list, setList] = useState<ModelChoice[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [reads, setReads] = useState(0)
   const [pick, setPick] = useState<{ model: string; level: string; levels?: Level[]; error?: string } | null>(null)
   const [done, setDone] = useState<number | null>(null)
   const [total, setTotal] = useState(0)
@@ -219,11 +221,11 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
     const load = () => current() && void commonModels(ready, query.trim()).then(models => {
       if (active && current()) setList(models)
     }, e => {
-      if (active && viewer()) setError(e instanceof Error ? e.message : String(e))
+      if (active && viewer()) setError(because('The models were not read.', e))
     })
     const timer = window.setTimeout(load, query ? 180 : 0)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [ready.join(), query, available])
+  }, [ready.join(), query, available, reads])
 
   // Each click (including Retry) owns its level choices. A late answer must
   // never replace the next pick, even when switching from A to B and back.
@@ -237,7 +239,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       const level = levels.find(l => l.value === usual)?.value ?? levels.find(l => l.value === 'none')?.value ?? levels[0]!.value
       setPick(current => current === request ? { model, levels, level } : current)
     } catch (e) {
-      const error = e instanceof Error ? e.message : String(e)
+      const error = because('The reasoning levels were not read.', e)
       setPick(current => current === request ? { ...request, error } : current)
     }
   }
@@ -291,7 +293,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       )}
     >
       {behind > 0 && <p className="field-description">{behind} {behind === 1 ? 'thread is' : 'threads are'} left out: {behind === 1 ? 'its bot' : 'their bot'} can only change models from its own menu.</p>}
-      {error && <div className="error" role="alert">Could not load the models: {error}</div>}
+      <FormError retry={() => setReads(n => n + 1)}>{error}</FormError>
       <div className="field">
       <div className="field-label" id="bulk-model-list">Model</div>
       <input type="search" className="input" placeholder="Search by model or provider" aria-label="Search models" value={query} disabled={locked}
@@ -319,7 +321,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       <div className="bulk-levels" role="radiogroup" aria-labelledby="bulk-model-level">
         {!pick && <span className="field-description">Pick a model first.</span>}
         {pick && !pick.levels && !pick.error && <LoadingMark size={20} label="Loading reasoning levels" />}
-        {pick?.error && <span role="alert" className="error">Could not load reasoning: {pick.error} <button type="button" className="link-button" onClick={() => void choose(pick.model)}>Retry</button></span>}
+        {pick?.error && <FormError retry={() => void choose(pick.model)}>{pick.error}</FormError>}
         {pick?.levels?.map((l) => (
           <button key={l.value} type="button" role="radio" aria-checked={pick.level === l.value} className={`bulk-level${pick.level === l.value ? ' on' : ''}`} onClick={() => setPick({ ...pick, level: l.value })} disabled={locked}>
             {levelName(l.value)}
@@ -328,10 +330,10 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
       </div>
       </div>
       {failures.length > 0 && (
-        <div className="error" role="alert">
+        <FormError>
           {failures.length} not changed:
           <ul>{failures.map((f) => <li key={f.id}>{name(f.id)}{f.error ? `: ${f.error}` : ''}</li>)}</ul>
-        </div>
+        </FormError>
       )}
     </Dialog>
   )

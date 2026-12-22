@@ -9,6 +9,7 @@ import { api, ApiError, type MachineProjects, type ProjectFolder, type ProjectMa
 import { Dialog } from './Dialog.tsx'
 import { goTo } from './layers.ts'
 import { store, useStore } from './store.ts'
+import { FormError } from './ErrorNote.tsx'
 import { projectSlug } from '../../src/project-slug.ts'
 
 // The hub's refusals in his words.
@@ -240,21 +241,21 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
           'It gets its own folder and its own channel, where its agent works.'
         )}
       </p>
-      {!target && <div className="error" role="alert">{changedComputer}</div>}
-      {target && (failed || error) && <div className="error" role="alert">{failed || error}</div>}
+      {!target && <FormError>{changedComputer}</FormError>}
+      {target && <FormError>{failed || error}</FormError>}
       {target && !target.registration && !pending && (
         <p className="new-project-where">This hub identifies computers by name only. Check the computer before creating a project.</p>
       )}
       {target && pending && (busy || visible ? (
         <p className="new-project-where" role="status">{busy ? 'Checking the project list…' : 'This folder has a project channel.'}</p>
       ) : (
-        <div className="error" role="alert">
+        <FormError>
           {pending.reason} {!target.registration
             ? 'This hub cannot verify the original computer. Check its channels before creating another project.'
             : pending.directory
             ? 'It may already exist. Check again before creating another project.'
             : 'There was no folder preview to check. Look for the channel before creating another project.'}
-        </div>
+        </FormError>
       ))}
       {target && !pending && (
         <button type="button" className="link-button" disabled={busy || !available} onClick={onExisting}>
@@ -313,8 +314,8 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
         <button type="button" className="button medium" onClick={close}>Done</button>
       </>
     )}>
-      {!target && <div className="error" role="alert">{changedComputer}</div>}
-      {target && failed && <div className="error" role="alert">{failed}</div>}
+      {!target && <FormError>{changedComputer}</FormError>}
+      {target && <FormError>{failed}</FormError>}
       {target && !failed && (!list || list.candidates === null) && <p className="new-project-where" role="status">Looking for folders on {machine}…</p>}
       {target && available && list?.candidates && !folders.length && <p className="new-project-where">No other project folders on {machine}.</p>}
       {folders.map((folder) => (
@@ -339,7 +340,7 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
           </div>
         </div>
       ))}
-      {error && <div className="error" role="alert">{error}</div>}
+      <FormError>{error}</FormError>
     </Dialog>
   )
 }

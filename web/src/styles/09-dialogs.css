@@ -297,7 +297,7 @@
   color: var(--text);
   overflow-wrap: anywhere;
 }
-.modal.new-project .error {
+.modal.new-project .error-note {
   margin: 0 0 12px;
 }
 .project-folder {

@@ -33,7 +33,7 @@ import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { authorName, type ListedChats, DM_GUILD, dmName, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, rolesHere, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
-import { failureText } from './failure.ts'
+import { failureText, because } from './failure.ts'
 import { orNotDone } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
 import { cronLabel, isDue, remindTime, remindSheet, timesSheet } from './remind.ts'
@@ -63,6 +63,7 @@ import { W } from './menu-words.ts'
 import { haptic } from './haptics.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
+import { FormError, PanelError } from './ErrorNote.tsx'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -585,7 +586,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
   return (
     <Panel title="Pinned messages" icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor=".chat-header [aria-label='Pinned messages']">
       <div ref={body} className="panel-body" {...liveRows}>
-        {error && <div className="error panel-pad" data-row-action="" role="alert">{error} <button className="link-button" onClick={retry}>Retry</button></div>}
+        {error && <PanelError retry={retry}>{error}</PanelError>}
         {!error && !pins && <LoadingRows label="Loading pinned messages" rows={INBOX_ROWS} />}
         {pins?.length === 0 && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
         {pins?.map((m) => {
@@ -901,9 +902,9 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
 }
 
 export function ChatMentions({ channelId, onClose, onJump }: { channelId: string; onClose: () => void; onJump: Jump }) {
-  const { list, error, unread } = useMentions(undefined, channelId)
+  const { list, error, unread, retry } = useMentions(undefined, channelId)
   return <Panel title="Mentions here" icon="at" count={list?.length} onClose={onClose}>
-    <div className="panel-body">{error ? <p className="error panel-pad">{error}</p> : !list ? <LoadingRows label="Loading mentions" rows={INBOX_ROWS} /> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
+    <div className="panel-body">{error ? <PanelError retry={retry}>{error}</PanelError> : !list ? <LoadingRows label="Loading mentions" rows={INBOX_ROWS} /> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
   </Panel>
 }
 
@@ -1176,7 +1177,7 @@ function CompactMentions({ source, onJump, only, setOnly, hidden: filteredOut }:
           </div>
       <div className="panel-body" ref={scroller} {...liveRows}>
         <div className="ov mentions-page">
-          {error && <div className="error" role="alert">{error}</div>}
+          <FormError>{error}</FormError>
           {(list?.length ?? 0) > 0 && (
             <div className="cm-bar">
               <DensitySwitch value={density} onChange={setDensity} />
@@ -1405,7 +1406,7 @@ const INBOX_ROWS: OutlineRow[] = [{ name: 104, lines: ['72%'] }, { name: 104, li
 
 /** A list in a panel that is still read, or could not be. */
 export function InboxRead({ error, retry, label = 'Loading inbox' }: { error: string | null; retry: () => void; label?: string }) {
-  if (error) return <div role="alert" className="error panel-pad" data-row-action="">{error} <button className="link-button" onClick={retry}>Try again</button></div>
+  if (error) return <PanelError retry={retry}>{error}</PanelError>
   return <LoadingRows label={label} rows={INBOX_ROWS} />
 }
 
@@ -1727,7 +1728,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   )))) : []
   const phoneBody = (
     <div className="panel-body notifications" ref={notificationsBody} {...inboxRows}>
-      {alerts.failed && <div role="alert">Could not check dismissed alerts.</div>}
+      {alerts.failed && <PanelError>Could not check dismissed alerts.</PanelError>}
       {error && <InboxRead error={error} retry={source.retry} />}
       {requests.map((r) => <RequestCard key={r.id} request={r} />)}
       {due.map((r) => <ReminderRow key={r.id} reminder={r} due onJump={onJump} onOpen={onOpen} />)}
@@ -1810,7 +1811,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         </div>
       ) : page ? phoneBody : (
         <div className="panel-body" ref={notificationsBody} {...inboxRows}>
-          {alerts.failed && <div role="alert">Could not check dismissed alerts.</div>}
+          {alerts.failed && <PanelError>Could not check dismissed alerts.</PanelError>}
           {error && <InboxRead error={error} retry={source.retry} />}
         {reminders.length > 0 && (
           <div className="panel-section">
@@ -2261,7 +2262,7 @@ export function RequestCard({ request }: { request: HubRequest }) {
         from {request.origin}
         {pending ? ` · expires ${expiry(request.expires_at)}` : ` · ${DECIDED[request.status]}${failure ? `: ${failure}` : ''}`}
       </div>
-      {error && <div className="error" role="alert">{error}</div>}
+      <FormError>{error}</FormError>
       {invite && <InviteOutcome request={request} invite={invite} />}
       {pending && (
         <div className="request-actions">
@@ -2343,9 +2344,8 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   // The last exchange and who answered move with every message in these threads: read again then.
   const lasts = useLasts()
   const activity = [channelId, ...(links ?? []).map((l) => l.id)].map((id) => (threads?.some((t) => t.id === id) && lasts[id]) || '').join()
-  useEffect(() => {
-    store.loadLinks(channelId).catch((e: Error) => setError(failureText(e)))
-  }, [channelId, activity])
+  const load = () => void store.loadLinks(channelId).then(() => setError(null), (e: Error) => setError(because('The linked sessions were not read.', e)))
+  useEffect(load, [channelId, activity])
   const own = threads?.find((t) => t.id === channelId)
   const names = (text: string) =>
     sessionLine(
@@ -2364,7 +2364,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   return (
     <Panel title="Linked sessions" icon="link" count={links?.length} onClose={onClose}>
       <div className="panel-body links-body">
-        {error && <div className="error panel-pad">{error}</div>}
+        {error && <PanelError retry={load}>{error}</PanelError>}
         {links?.length === 0 && <Empty icon="link" title="No linked sessions">Sessions that name this one show here.</Empty>}
         {LINK_GROUPS.map(({ id, title }) => {
           const group = items.filter((i) => i.status.group === id).sort(order)

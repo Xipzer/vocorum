@@ -51,6 +51,7 @@ const SORT = { newest: 'Newest', oldest: 'Oldest', relevance: 'Most Relevant' } 
 // Past searches, newest first, on this device only.
 // Unscoped entries from older versions have no verifiable owner.
 import { navigationViewer } from './navigation-viewer.ts'
+import { PanelError } from './ErrorNote.tsx'
 const recentKey = () => {
   const state = store.data.state
   return state && `recent-searches:${navigationViewer(state)}`
@@ -694,10 +695,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
         </button>}
       </div>}
       <div className="panel-body search-body" ref={body}>
-        {retry && destination(retry) && <div className="error panel-pad search-error" role="alert">
-          <span>Could not open that message.</span>
-          <button className="button" onClick={() => open(retry)}>Retry</button>
-        </div>}
+        {retry && destination(retry) && <PanelError className="search-error" retry={() => open(retry)}>Could not open that message.</PanelError>}
         {typing && suggestions.length > 0 && (
           <div className="search-suggest" role="listbox" aria-label="Search options">
             <div className="search-head">{`${typing[1]!.toLowerCase()}:`}</div>

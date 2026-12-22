@@ -13,7 +13,7 @@ import { createContext, useContext, memo, Fragment, Profiler, useCallback, useEf
 import { createPortal } from 'react-dom'
 import { ago } from './SettingsKit.tsx'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
-import { ErrorNote } from './ErrorNote.tsx'
+import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { undoDelete, useDeletes } from './deferred-delete.ts'
 import { api, ApiError, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { orNotDone, STOP_WAIT_MS, useHubRestarting, whenHubAnswers } from './hub-away.ts'
@@ -167,7 +167,7 @@ function Login({ onDone }: { onDone: () => void }) {
             >
               Sign in with passkey
             </button>
-            {error?.on === 'signin' && <p className="login-error" role="alert">{error.text}</p>}
+            {error?.on === 'signin' && <FormError className="login-error">{error.text}</FormError>}
             <div className="login-divider">
               <span>New device</span>
             </div>

@@ -39,7 +39,7 @@
 .tm-command { grid-column: 2 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 0 12px; border-radius: var(--r-control); background: var(--code-bg, var(--bg-3)); color: var(--text-muted); text-align: left; }
 .tm-command > code { min-width: 0; font: 400 14px/20px var(--mono); color: var(--text-strong); overflow-wrap: anywhere; }
 @media (hover: hover) { .tm-command:hover { color: var(--text-strong); } }
-.tm-problem { grid-column: 2 / -1; margin: 0; font: 400 13px/18px var(--font); color: var(--danger-text); }
+.tm-problem { grid-column: 2 / -1; }
 .tm-rules { display: flex; gap: 10px; margin: 16px 4px 0; font: 400 13px/18px var(--font); color: var(--text-faint); }
 .tm-rules > svg { flex: none; }
 

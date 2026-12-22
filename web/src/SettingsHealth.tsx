@@ -17,6 +17,7 @@ import { native } from './native.ts'
 import { ProjectDialogs } from './NewProject.tsx'
 import { store, useStore } from './store.ts'
 import { ago, Group, Page } from './SettingsKit.tsx'
+import { FormError } from './ErrorNote.tsx'
 
 const GROUPS: Array<{ id: SetupHealthRow['group']; title: string }> = [
   { id: 'discord', title: 'Discord' },
@@ -179,12 +180,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
         }
       />
       {failed && (
-        <div className="settings-health-error" role="alert">
-          <span>{failed.text}</span>
-          <button className="button small" onClick={failed.retry}>
-            Retry
-          </button>
-        </div>
+        <FormError className="settings-health-error" retry={failed.retry}>{failed.text}</FormError>
       )}
       {!health && checking && <LoadingRows label="Checking setup and health" rows={OUTLINE} />}
       {health &&

@@ -81,7 +81,7 @@ test.skipIf(!behaviour)('with a suggester: the dialog suggests, the owner edits,
 }, 60_000)
 
 test.skipIf(!behaviour)('no name: the note when given, else "No suggestion"; a failure says so; the field keeps its text', async () => {
-  for (const [mode, line] of [['none', 'No suggestion'], ['note:model offline', 'model offline'], ['error:the thread could not be read', 'Could not get a suggestion: the thread could not be read']] as const) {
+  for (const [mode, line] of [['none', 'No suggestion'], ['note:model offline', 'model offline'], ['error:The thread could not be read', 'No name was suggested. The thread could not be read']] as const) {
     const p = await fixture.page(SIZES.laptop, { 'fixture.suggest': mode })
     await fixture.go(p, `#/c/${fixture.demo.kimaki.id}`)
     await fromRow(fixture, p)

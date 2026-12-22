@@ -121,10 +121,8 @@
 .profile-message {
   margin-top: 16px;
 }
-.profile-message [role="alert"] {
+.profile-message .error-note {
   margin-top: 6px;
-  color: var(--danger-text);
-  overflow-wrap: anywhere;
 }
 .profile-message input {
   box-sizing: border-box;

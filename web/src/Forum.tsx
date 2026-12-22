@@ -20,6 +20,8 @@ import { topicText } from './text.ts'
 import { shownAuthor, snowflakeGt, store, useLasts, useMessageCount, useStore } from './store.ts'
 import { focusHome } from './live-rows.ts'
 import { newPostsIn } from './api.ts'
+import { FormError } from './ErrorNote.tsx'
+import { failureText } from './failure.ts'
 
 const snowflakeTime = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
 
@@ -210,7 +212,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
       })
       .catch((e: Error) => {
         if (!viewer()) return
-        setError(e.message)
+        setError(failureText(e, 'The post was not made.'))
         setBusy(false)
       })
   }
@@ -248,7 +250,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
       {canPost === null ? <div role="status">Posting permissions are not confirmed.</div>
         : !canPost ? <div role="status">You cannot post in this forum.</div>
         : missingList && <div role="status">Selected tags are unavailable.</div>}
-      {error && <div className="error" role="alert">{error}</div>}
+      <FormError>{error}</FormError>
       <div className="forum-new-actions">
         <button type="button" className="button" onClick={() => { cancel(); onClose() }}>
           Cancel

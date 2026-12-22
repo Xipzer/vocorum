@@ -6,6 +6,7 @@ import { Dialog } from './Dialog.tsx'
 import { failureText } from './failure.ts'
 import { cronFor, remindTime, whenPicker, type Repeat, type WhenSpec } from './remind.ts'
 import { store } from './store.ts'
+import { FormError } from './ErrorNote.tsx'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const dateValue = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -104,7 +105,7 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
         {valid ? (repeat === 'once' ? `${remindTime(at.getTime())}, ` : '') : ''}
         {zone.replace(/_/g, ' ')} time.{repeat !== 'once' ? ' Repeats keep to UTC, so the hour can move when the clocks change.' : ''}
       </span>
-      {error && <div className="error" role="alert">{error}</div>}
+      <FormError>{error}</FormError>
     </Dialog>
   )
 }

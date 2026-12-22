@@ -7,6 +7,8 @@ import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { store } from './store.ts'
 import { focusHome } from './live-rows.ts'
+import { FormError } from './ErrorNote.tsx'
+import { failureText } from './failure.ts'
 
 export const STATUS_TEXT: Record<PresenceStatus, string> = { online: 'Online', idle: 'Idle', dnd: 'Do Not Disturb', invisible: 'Invisible', offline: 'Offline' }
 export const STATUS_SUB: Partial<Record<ChosenStatus, string>> = { dnd: 'You will not receive desktop notifications', invisible: 'You will appear offline' }
@@ -101,7 +103,7 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
         close()
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(failureText(e, 'Your status was not saved.'))
     } finally {
       setSaving(false)
     }
@@ -136,7 +138,7 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
           ))}
         </select>
       </label>
-      {error && <div className="error" role="alert">{error}</div>}
+      <FormError>{error}</FormError>
     </Dialog>
   )
 }

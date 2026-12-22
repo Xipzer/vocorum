@@ -10,6 +10,8 @@ import { useKept } from './kept.ts'
 import { Tick } from './icons.tsx'
 import { SelectMenu, type Option } from './components.tsx'
 import { Radios } from './SettingsKit.tsx'
+import { FormError } from './ErrorNote.tsx'
+import { failureText } from './failure.ts'
 
 export type OpenModal = { channelId: string; messageId?: string; data: { custom_id: string; title: string; components: Component[] } }
 
@@ -129,7 +131,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
       onClose()
       onResult(result)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(failureText(e, 'The form was not sent.'))
     } finally {
       setBusy(false)
     }
@@ -227,7 +229,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
           </label>
         )
       })}
-      {error && <div className="error" role="alert">{error}</div>}
+      <FormError>{error}</FormError>
     </Dialog>
   )
 }

@@ -9,6 +9,7 @@ import { send, unreached } from './outbox.ts'
 import { useSendChoice } from './SendWay.tsx'
 import { below, DrawerClose, sessionActions, Sheet, type SheetAt } from './Sheet.tsx'
 import { store, useMachineName, useStore } from './store.ts'
+import { FormError } from './ErrorNote.tsx'
 
 export type Ask = {
   /** The threads that look after it, the likeliest first: the first he can write in is chosen. */
@@ -80,7 +81,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.repeat) { e.preventDefault(); go() } }} />
       {ask.read && <p className="ask-read"><Icon name="feed" size={16} />{ask.read}</p>}
       {queue && <p className="ask-read"><Icon name="clock" size={16} />It is running now, so this waits until it is done.</p>}
-      {error && <div className="error" role="alert">{error}</div>}
+      <FormError>{error}</FormError>
       <div className="ask-acts">
         <button type="button" className="button medium" onClick={() => finish(() => {})}>Cancel</button>
         <button type="submit" className="button primary medium" disabled={!text.trim()}>Send</button>
