@@ -6,6 +6,7 @@
 //   fixture.apply     "1": the edition renames, recording `window.fixtureApplied`
 //   fixture.bubble    a voice room's id: the extension owns that room and floats its call as a face,
 //                     whose level is `window.fixtureLevel` (a slow pulse while unset)
+//   fixture.needs     how many items it holds for him (its Inbox count)
 //   fixture.around    "1": that room draws round its face itself (a dashed circle) in place of the ring
 // `window.fixtureAsked` and `window.fixtureAborted` count the suggestions asked for and aborted.
 
@@ -23,6 +24,7 @@ const get = (k) => localStorage.getItem(k)
 const FACE = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#0a7f8f"/><circle cx="32" cy="26" r="11" fill="#fff"/><path d="M12 60c2-12 10-18 20-18s18 6 20 18z" fill="#fff"/></svg>')
 export const fixture = {
   id: 'fixture',
+  useInboxCount: () => Number(get('fixture.needs') || 0),
   useVoiceRoom: ({ channel }) => get('fixture.bubble') === channel.id ? {
     stage: createElement('div', { className: 'fixture-stage' }, 'Assistant room'),
     bubble: { image: FACE, label: 'Assistant', level: () => window.fixtureLevel ?? 0.5 + 0.5 * Math.sin(performance.now() / 260), ...(get('fixture.around') === '1' && { around: createElement('span', { className: 'fixture-around', style: { position: 'absolute', inset: 0, border: '2px dashed #3ad', borderRadius: '50%' } }) }) },

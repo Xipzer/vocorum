@@ -85,6 +85,8 @@ export function useNeedsYou() {
   }, [needs, hidden])
 }
 export const useWaiting = () => useNeedsYou().waiting
+/** What the extensions hold for him beside the agents: their own rows on the page, in no session here. */
+export const useExtensionNeeds = () => extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
 
 // Memoised: the Overview is drawn again for every message anywhere, and a row changes only with
 // its own session. So its props must keep their identity (see OverviewBody).
@@ -223,7 +225,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onl
   }
   const running = groups[2]!.items.length
   // Items an extension holds for the person (its Inbox count): the Overview is not empty while there are any.
-  const more = extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
+  const more = useExtensionNeeds()
   const [allDone, setAllDone] = useState(false)
   // A row that was not on the page when it was opened fades in where it lands (its room is taken
   // at once, so nothing under it moves twice). Rows there from the start just show.

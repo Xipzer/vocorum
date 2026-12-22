@@ -9,7 +9,7 @@ import { EmbeddedPanels, Empty, InboxRead, Panel, PanelTabs, ScheduledPanel, typ
 import { useKeepTab } from './tab-memory.ts'
 import { Icon } from './icons.tsx'
 import { useStable } from './stable.ts'
-import { OverviewBody, useNeedsYou, useWaiting } from './Overview.tsx'
+import { OverviewBody, useExtensionNeeds, useNeedsYou, useWaiting } from './Overview.tsx'
 import { liveRows } from './live-rows.ts'
 import { pickShell, TERMINAL_FEATURE, TERMINAL_ROUTE, useShells } from './terminal-live.ts'
 import { HubCopies } from './Replicas.tsx'
@@ -284,7 +284,7 @@ function ViewerDashboard({ onOpen: open }: { onOpen: (id: string) => void }) {
   const foot = useRef<HTMLDivElement>(null)
   const logs = useMachineLogs(true, foot)
   const needs = useNeedsYou()
-  const counts = { waiting: needs.waiting.length, failed: needs.failed.length, busy: sessionCounts(sessions).busy }
+  const counts = { waiting: needs.waiting.length + useExtensionNeeds(), failed: needs.failed.length, busy: sessionCounts(sessions).busy }
   const online = machines.filter((m) => m.online !== false).length
   const asks = counts.waiting ? `${counts.waiting} ${counts.waiting === 1 ? 'thing needs' : 'things need'} you` : 'Nothing needs you'
   const sentence = counts.failed ? `${asks}, ${counts.failed} ${counts.failed === 1 ? 'run' : 'runs'} failed.` : `${asks}.`
