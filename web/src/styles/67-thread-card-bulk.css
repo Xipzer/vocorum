@@ -74,7 +74,8 @@
 
 /* Change model for many threads. */
 .bulk-model-list {
-  max-height: min(300px, 40vh);
+  /* One height for every answer: the dialog is centred, and the search over the list would move as he types. */
+  height: min(300px, 40vh);
   overflow-y: auto;
   border: 1px solid var(--line-card);
   border-radius: var(--r-control);
