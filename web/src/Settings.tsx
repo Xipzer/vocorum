@@ -11,10 +11,11 @@ import { useKept } from './kept.ts'
 import { joiningOffered } from './busy-contract.ts'
 import { joinsSends, setJoinsSends } from './join.ts'
 import { holdsUnsent, sendHeld, setHoldsUnsent, useHeldCount } from './unsent.ts'
+import { useWaiting } from './Waits.tsx'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
-import { api, ApiError, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
+import { newChannelsIn, api, ApiError, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
 import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, useShownTheme, useThemeLabel, type Theme } from './themes.ts'
 import { APP_ICONS, iconUrl, THEME_ICON, useAppIcon, useHomeIcon } from './app-icon.ts'
 import { setShowTouches, showingTouches } from './telemetry.ts'
@@ -36,7 +37,7 @@ import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { appInfo, native } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
 import { byChannelOrder, byId, store, THREAD_TYPES, useStore } from './store.ts'
-import { whenHubAnswers } from './hub-away.ts'
+import { orNotDone } from './hub-away.ts'
 import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
@@ -1547,7 +1548,8 @@ function ServerPage({ state }: { state: HubState }) {
 function CreateChannel({ guildId, categories, category, onDone }: { guildId: string; categories: Channel[]; category: boolean; onDone: () => void }) {
   const [busy, setBusy] = useState(false)
   const allowed = can(P.MANAGE_CHANNELS, null, guildId)
-  const { value: { name, type, parent, secret }, change, send, cancel } = useKept(`settings-${category ? 'category' : 'channel'}:${guildId}`, () => ({ name: '', type: 0 as 0 | 2 | 5 | 15, parent: '', secret: false }))
+  const { value: { name, type, parent, secret }, change, send, cancel } = useKept(`settings-${category ? 'category' : 'channel'}:${guildId}`, () => ({ name: '', type: 0 as 0 | 2 | 5 | 15, parent: '', secret: false }), newChannelsIn(guildId))
+  const waiting = useWaiting(newChannelsIn(guildId))
   const feedback = useFeedback()
   const me = store.data.state?.me.id ?? ''
   // Private: @everyone can't view it, you can; add roles or members in its Permissions.
@@ -1611,7 +1613,7 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
           Cancel
         </button>
         <button type="submit" className="button medium success" disabled={busy || !allowed || !name.trim() || Boolean(parent && !categories.some(c => c.id === parent))}>
-          Create
+          {waiting ? 'Waiting for the hub…' : 'Create'}
         </button>
       </div>
     </form>
@@ -2454,7 +2456,7 @@ function ArchivePage({ channel }: { channel: Channel }) {
     <Page title="Archive">
       <Group title="This thread" note="Archived threads leave the channel list and come back when someone posts.">
         <Item label={archived ? 'Archived' : 'Active'}>
-          <button className="button medium" onClick={() => void feedback.run(() => whenHubAnswers(() => api.patchThread(channel.id, { archived: !archived }), archived ? 'The thread was not unarchived.' : 'The thread was not archived.').then((c) => store.apply('THREAD_UPDATE', c)))}>
+          <button className="button medium" onClick={() => void feedback.run(() => orNotDone(api.patchThread(channel.id, { archived: !archived }), archived ? 'The thread was not unarchived.' : 'The thread was not archived.').then((c) => store.apply('THREAD_UPDATE', c)))}>
             {archived ? 'Unarchive' : 'Archive now'}
           </button>
         </Item>

@@ -11,6 +11,8 @@ import { Switch } from './Switch.tsx'
 import { store } from './store.ts'
 import { goTo } from './layers.ts'
 import type { Channel } from './api.ts'
+import { newChannelsIn } from './api.ts'
+import { useWaiting } from './Waits.tsx'
 
 /** What a create dialog is opened for. `copy`: Discord's Duplicate Channel, a new channel with the
  *  name, type, topic and permissions of this one (never its threads, messages or project folder). */
@@ -33,6 +35,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, o
   const [error, setError] = useState<string | null>(null)
   // Cancelled while the hub was still creating it: it exists, but nobody is taken there.
   const open = useRef(true)
+  const waiting = useWaiting(newChannelsIn(guildId))
   useEffect(() => () => void (open.current = false), [])
   const what = category ? 'Category' : 'Channel'
   const ready = name.trim().length > 0 && !busy
@@ -69,7 +72,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, o
             Cancel
           </button>
           <button type="submit" className="button medium success" disabled={!ready}>
-            {busy ? 'Creating…' : `Create ${what}`}
+            {waiting ? 'Waiting for the hub…' : busy ? 'Creating…' : `Create ${what}`}
           </button>
         </>
       )}

@@ -91,7 +91,10 @@ import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { EditBox } from './EditBox.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { unsentActions, useHeldCount, type UnsentActions } from './unsent.ts'
-import { useFailed, whenHubAnswers } from './hub-away.ts'
+import { useFailed, orNotDone } from './hub-away.ts'
+import { pressControl } from './press.ts'
+import { PressesWaiting } from './Waits.tsx'
+import { isCalledOff } from './writes.ts'
 import { pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
@@ -1115,12 +1118,13 @@ const MessageItem = memo(function MessageItem({
     }
     setUnanswered(false)
     try {
-      const result = await api.interaction({ ...body, channelId, messageId: message.id })
+      const result = await pressControl({ ...body, channelId, messageId: message.id })
       if (stillCurrent && !stillCurrent()) return false
       // Not answered in time: said under its buttons, as Discord does, not in a toast.
       if (!result.acknowledged) return setUnanswered(true), false
       onResult(result, message.id)
     } catch (e) {
+      if (isCalledOff(e)) return store.failed(e), false
       if (stillCurrent && !stillCurrent()) return false
       onError(e instanceof Error ? e.message : String(e))
       return false
@@ -1133,7 +1137,7 @@ const MessageItem = memo(function MessageItem({
   // Unpin stays a direct action, including when the connection is recovering.
   const changePin = (at: SheetAt | null) => {
     const pin = !message.pinned
-    const apply = () => void whenHubAnswers(() => api.pin(channelId, message.id, pin), pin ? 'The message was not pinned.' : 'The message was not unpinned.')
+    const apply = () => void orNotDone(api.pin(channelId, message.id, pin), pin ? 'The message was not pinned.' : 'The message was not unpinned.')
       .catch((e: Error) => onError(e.message))
     // Shift held (the Shift bar), as Discord's: at once, without asking.
     if (!pin || !at) return apply()
@@ -1499,6 +1503,7 @@ const MessageItem = memo(function MessageItem({
         ))}
         {message.local && (message.local_failed !== undefined || message.local_waiting) && <SendState message={message} onSheet={onSheet} />}
         {mine && !message.local && message.inbox && <InboxState message={message} inbox={message.inbox} />}
+        {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {unanswered && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{name} didn't respond in time</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
@@ -2396,7 +2401,7 @@ export function Chat({
           store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: inChat(() => void store.setOutput(channel, false)) } : { label: 'Show as output feed', icon: 'feed', run: inChat(() => void store.setOutput(channel, true)) },
         ],
         alerts,
-        manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: inChat(() => void whenHubAnswers(() => api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(fail)) }] : [],
+        manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: inChat(() => void orNotDone(api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(fail)) }] : [],
         [
           { label: isThread ? W.editThread : W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
@@ -3512,7 +3517,7 @@ export function Chat({
             This session is archived.
             {/* The hub's rule: the thread's starter, or Manage Threads. */}
             {manageThread && (
-              <button className="button" onClick={() => void whenHubAnswers(() => api.patchThread(channel.id, { archived: false }), 'The thread was not unarchived.').then(() => store.madeGood(channel.id), fail)}>
+              <button className="button" onClick={() => void orNotDone(api.patchThread(channel.id, { archived: false }), 'The thread was not unarchived.').then(() => store.madeGood(channel.id), fail)}>
                 Unarchive
               </button>
             )}

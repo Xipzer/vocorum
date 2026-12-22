@@ -2,7 +2,7 @@
 
 import { api, type Channel } from './api.ts'
 import { registerBulk, selection } from './bulk.ts'
-import { whenHubAnswers } from './hub-away.ts'
+import { orNotDone } from './hub-away.ts'
 import { openBulkModel } from './ModelMenus.tsx'
 import { switchesDirect } from './models.ts'
 import { can, P } from './perms.ts'
@@ -36,7 +36,7 @@ async function reopen(ids: string[]) {
 async function each(ids: string[], run: (id: string) => Promise<Channel>, lost: string) {
   const done: string[] = []
   let why: string | undefined
-  await Promise.all(ids.map((id) => whenHubAnswers(() => run(id), lost).then(() => void done.push(id), (e: Error) => { why ??= e.message })))
+  await Promise.all(ids.map((id) => orNotDone(run(id), lost).then(() => void done.push(id), (e: Error) => { why ??= e.message })))
   return { done, why }
 }
 

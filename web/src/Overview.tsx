@@ -21,6 +21,8 @@ import { DashboardBody } from './Dashboard.tsx'
 import { useScrollAnchor } from './scroll-anchor.ts'
 import { plain } from './text.ts'
 import { failureLine } from './retrying.ts'
+import { pressControl } from './press.ts'
+import { PressesWaiting } from './Waits.tsx'
 
 function age(iso: string | number, now: number) {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))
@@ -88,7 +90,7 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
     setBusy(true)
     setFailed(null)
     try {
-      const result = await api.interaction({ type: 'button', customId, channelId: session.id, messageId: session.ask.messageId })
+      const result = await pressControl({ type: 'button', customId, channelId: session.id, messageId: session.ask.messageId })
       if (result.type === 9) onOpen(session.id)
       else if (!result.acknowledged) setFailed("The bot didn't answer. Try again, or type your reply.")
       else onDismiss(session)
@@ -132,6 +134,7 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
             Open to answer <Icon name="chevron" size={14} />
           </button>
         ))}
+      {session.ask && <PressesWaiting channelId={session.id} messageId={session.ask.messageId} />}
       {failed && <div className="ov-line error">{failed}</div>}
     </>
   )

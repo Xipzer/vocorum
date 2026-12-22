@@ -2,6 +2,7 @@ import { api, type SessionSummary } from './api.ts'
 import { catalogueGuard, choiceName, commonModels, inUse, levelsFor, notePick, reasoningFor, switchModel, switchesDirect, type ModelChoice } from './models.ts'
 import { ProviderMark } from './providers.tsx'
 import { accessName } from './model-order.ts'
+import { orNotDone, STOP_WAIT_MS, whenHubAnswers } from './hub-away.ts'
 import { openBulkModel } from './ModelMenus.tsx'
 import type { SheetAction } from './Sheet.tsx'
 import { store } from './store.ts'
@@ -22,7 +23,7 @@ export const supportsStop = (s: SessionSummary) => store.commandsFor(s.id).some(
 
 export const stopRun: Apply = async s => {
   if (!supportsStop(s)) throw new Error('This bot does not support /abort.')
-  const result = await api.command(current(s).id, 'abort', [])
+  const result = await orNotDone(whenHubAnswers(() => api.command(current(s).id, 'abort', []), { within: STOP_WAIT_MS }), 'The run did not stop.')
   if (!result.acknowledged) throw new Error('The bot did not answer.')
 }
 

@@ -12,6 +12,7 @@ import { keptAt } from './kept.ts'
 import { isHubOwner } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
 import { store } from './store.ts'
+import { isCalledOff } from './writes.ts'
 
 // How long a suggestion may take before the dialog says there is none.
 export const SUGGEST_MS = 50_000
@@ -39,7 +40,7 @@ export function nameHeader(id: string, header: Header) {
 // Save a typed name. Not saved: it is kept, and given back in the thread's own header, or, with that
 // thread not open, said by the thread's name with the way back to it. `shown` is a dialog still open
 // that says it itself and holds the name.
-export async function saveName(id: string, title: string, name: string, save: () => Promise<unknown> = () => api.patchThread(id, { name }), shown?: (e: Error) => boolean) {
+export async function saveName(id: string, title: string, name: string, save: () => Promise<unknown> = () => api.patchThread(id, { name }, title), shown?: (e: Error) => boolean) {
   const kept = unsaved(id), mine = Symbol()
   kept.drop()
   saving.set(kept.key, mine)
@@ -49,6 +50,7 @@ export async function saveName(id: string, title: string, name: string, save: ()
     return true
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e))
+    if (isCalledOff(err)) return false
     // A later save of this thread's name decides.
     if (saving.get(kept.key) !== mine || shown?.(err)) return false
     kept.set({ name })

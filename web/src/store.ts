@@ -24,6 +24,7 @@ import { leave as leaveCall } from './voice.ts'
 import { deliveryOf, forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './Sheet.tsx'
 import { api, reportTyping, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
+import { callOff } from './writes.ts'
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept,
 // or while the chat was closed and it opened from the page the device kept. Never left for the
@@ -808,6 +809,7 @@ class Store {
       if (handoff) {
         resetWriting()
         this.accountEpoch++
+        callOff()
         this.dismissDmError?.()
         // A call (a voice channel, a thread's talk) is the viewer's who joined it: it ends with him,
         // and the microphone with it.
@@ -1058,12 +1060,10 @@ class Store {
   }
 
   // One of his settings (a notification level, hiding muted channels, a thread joined or left, a DM
-  // closed): each click shows at once and is sent after the one before it, so the hub ends on his last
-  // click. Two refused clicks must restore the last real choice, not the first refused one: replay only
+  // closed): each click shows at once, and the hub ends on his last (writes.ts). Two refused clicks must restore the last real choice, not the first refused one: replay only
   // surviving edits for this setting. A fresh snapshot or a matching hub event replaces the whole batch.
-  // A click whose account has gone is neither sent nor reported.
+  // A click whose account has gone is not reported.
   private notificationWrites = new Map<string, { restore: () => void; edits: Array<() => void>; pending: number }>()
-  private choiceSends = new Map<string, Promise<unknown>>()
   private async notificationChoice(key: string, edit: () => void, restore: () => void, send: () => Promise<unknown>) {
     const viewer = this.viewerGuard()
     const writes = this.notificationWrites
@@ -1071,8 +1071,6 @@ class Store {
     writes.set(key, batch)
     batch.edits.push(edit)
     batch.pending++
-    const sent = (this.choiceSends.get(key) ?? Promise.resolve()).catch(() => {}).then(() => viewer() ? send() : undefined)
-    this.choiceSends.set(key, sent)
     try {
       await this.choose(edit, () => {
         if (writes.get(key) !== batch) return
@@ -1081,12 +1079,11 @@ class Store {
           batch.restore()
           for (const apply of batch.edits) apply()
         })
-      }, () => sent)
+      }, send)
     } catch (error) {
       if (viewer()) throw error
     } finally {
       if (!--batch.pending && writes.get(key) === batch) writes.delete(key)
-      if (this.choiceSends.get(key) === sent) this.choiceSends.delete(key)
     }
   }
 
@@ -3324,7 +3321,10 @@ class Store {
     return this.tell({ text, ...(action && { action }), ...more })
   }
   fail(why: unknown, { action, ...more }: NoticeMore & { action?: NoticeAction } = {}) {
-    return this.tell({ text: why instanceof Error ? why.message : String(why), bad: true, ...(action && { action }), ...more })
+    const text = why instanceof Error ? why.message : String(why)
+    // He called it off himself: there is nothing to say.
+    if (!text) return () => {}
+    return this.tell({ text, bad: true, ...(action && { action }), ...more })
   }
   /** For a .catch(), with nothing to add. */
   readonly failed = (why: unknown) => void this.fail(why)

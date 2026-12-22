@@ -53,6 +53,7 @@
   pointer-events: none;
 }
 .offline-notice { white-space: nowrap; }
+.offline-notice .link-button { pointer-events: auto; }
 
 .copy-notice {
   z-index: calc(var(--z-titlebar) - 1);

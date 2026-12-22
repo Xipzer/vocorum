@@ -1,12 +1,14 @@
 // While the hub restarts (an update takes about three seconds) it is away: requests fail and the
 // event socket closes until it is back. Two rules hold for that gap. What failed to load in it is
 // asked for again once the hub is back (`onReconnect`, `useFailed`), or he is back (`onBack`). An action he took in it waits
-// for the hub and then happens, or says plainly that it did not (`whenHubAnswers`). "Back" is the
+// for the hub and then happens, or says plainly that it did not (`whenHubAnswers`, which api.ts's own
+// writes go through). "Back" is the
 // sign the app already has: a new connection's hello, which the store passes on as 'RESYNC'.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { ApiError, RESTART_MS } from './api.ts'
+import { ApiError, onAnswered, RESTART_MS } from './api.ts'
 import { store } from './store.ts'
+import { calledOff, holdWrites, hubAway, isCalledOff, WAIT_MS, type Held } from './writes.ts'
 
 // A planned restart: before it closes the sockets the hub says HUB_RESTARTING ({update}: an update
 // is installing), which comes the same way whether the page holds its socket or the app's shell
@@ -68,59 +70,87 @@ export function useFailed(): [boolean, (failed: boolean) => void] {
   return [failed, setFailed]
 }
 
-// Connections made since the first action asked, so an action can tell whether the hub came back
-// after its own try failed: a try that failed slowly may end after the hub is already back.
+// Connections made since the page opened, so an action can tell whether the hub came back after its own
+// try failed: a try that failed slowly may end after the hub is already back.
 let hellos = 0
-let counting = false
-const count = () => {
-  if (counting) return
-  counting = true
-  onReconnect(() => void hellos++)
-}
+onReconnect(() => void hellos++)
 
-// A connection newer than the `since`th, or false when `until` passes first.
-function backSince(since: number, until: number): Promise<boolean> {
+// True once the hub is heard: a connection newer than the `since`th, or an answer to any request of this
+// page. False when `until` passes first. By the clock on the wall: a phone that slept through it wakes with its
+// timers unspent, and an hour later is no time to press an agent's button. Called off (`off`), or no longer
+// wanted (`gone`), it fails at once.
+function heard(since: number, { until, off, gone }: Pick<Held, 'until' | 'off' | 'gone'>): Promise<boolean> {
   if (hellos > since) return Promise.resolve(true)
-  return new Promise((done) => {
-    const stop = onReconnect(() => {
-      window.clearTimeout(timer)
-      stop()
-      done(true)
-    })
-    const timer = window.setTimeout(() => {
-      stop()
-      done(false)
-    }, Math.max(0, until - performance.now()))
+  return new Promise((done, fail) => {
+    const ends: Array<() => unknown> = []
+    const end = (then: () => void) => { for (const stop of ends.splice(0)) stop(); then() }
+    const back = (is: boolean) => end(() => done(is && Date.now() < until))
+    const look = () => { const why = gone?.(); if (why !== undefined) end(() => fail(calledOff(why))) }
+    const cancel = () => end(() => fail(calledOff()))
+    if (off?.aborted) return cancel()
+    const timer = window.setTimeout(() => back(false), Math.max(0, until - Date.now()))
+    ends.push(() => window.clearTimeout(timer), onReconnect(() => back(true)), onAnswered(() => back(true)))
+    off?.addEventListener('abort', cancel)
+    ends.push(() => off?.removeEventListener('abort', cancel))
+    if (!gone) return
+    window.addEventListener('hashchange', look)
+    ends.push(() => window.removeEventListener('hashchange', look), store.subscribe(look))
+    look()
   })
 }
 
-// The hub did not answer: the request never reached it (0), or a proxy in front answered for it
-// while it restarted. Any other answer is the hub's own and is passed on as it is.
-const away = (error: unknown) => error instanceof ApiError && [0, 502, 503, 504].includes(error.status)
+// Still connected after a failed try: a restart closes the connection in the same moment, so this is how
+// long that is waited for before the failure is taken as one of that request alone.
+const DROP_MS = 1000
+function dropped(since: number): Promise<boolean> {
+  const gone = () => !store.data.online || hellos > since
+  if (gone()) return Promise.resolve(true)
+  return new Promise((done) => {
+    const end = () => {
+      window.clearTimeout(timer)
+      stop()
+      done(gone())
+    }
+    const stop = store.subscribe(() => void (gone() && end()))
+    const timer = window.setTimeout(end, DROP_MS)
+  })
+}
 
-/** How long an action waits for the hub: a minute, or for Stop, a few restarts' worth. A run told
- * to stop much later than he asked has done what he wanted stopped, so he is told it did not. */
-export const WAIT_MS = 60_000
+/** For Stop, a few restarts' worth. A run told to stop much later than he asked has done what he wanted
+ * stopped, so he is told it did not. */
 export const STOP_WAIT_MS = 10_000
 
 /**
- * An action on the hub that must not fail silently. While the hub is away it waits for it, at most
- * `within` milliseconds, and then runs; `act` may run more than once, so it must be safe to repeat
- * (archive, pin, stop). When the hub stays away it rejects with `notDone` and why, for the caller's
- * usual way of saying an action failed.
+ * An action on the hub that must not be dropped because the hub is away for a moment: it waits for the hub, at
+ * most `within` milliseconds. `again`: it may run more than once, so it is tried at once and, having met the
+ * hub leaving, again when the hub is back; without it the action waits before its one try. When the hub stays
+ * away it fails as it would have at once, for the caller's usual way of saying so. The app's own writes come
+ * here by themselves (writes.ts).
  */
-export async function whenHubAnswers<T>(act: () => Promise<T>, notDone: string, within = WAIT_MS): Promise<T> {
-  count()
-  const until = performance.now() + within
-  let seen = hellos
-  if (!store.data.online && !(await backSince(seen, until))) throw new ApiError(0, `${notDone} Can't reach the hub.`)
+export async function whenHubAnswers<T>(act: () => Promise<T>, { again = true, within = WAIT_MS, ...held }: { again?: boolean; within?: number } & Partial<Held> = {}): Promise<T> {
+  const { off, gone, waits, until = Date.now() + within } = held
+  const back = async (since: number) => {
+    waits?.(true)
+    try { return await heard(since, { until, off: off!, gone }) } finally { waits?.(false) }
+  }
+  const away = () => new ApiError(0, "Can't reach the hub.")
+  if (!again) {
+    if ((!store.data.online && !(await back(hellos))) || Date.now() >= until) throw away()
+    return act()
+  }
   for (;;) {
-    seen = hellos
+    const seen = hellos
+    if (Date.now() >= until) throw away()
     try {
       return await act()
     } catch (error) {
-      if (!away(error)) throw error
-      if (!(await backSince(seen, until))) throw new ApiError(0, `${notDone} Can't reach the hub.`)
+      if (!hubAway(error) || isCalledOff(error) || !(await dropped(seen)) || !(await back(seen))) throw error
     }
   }
 }
+// An older hub does not know an attempt again: there it is sent once.
+holdWrites((send, held) => whenHubAnswers(send, { ...held, again: held.again === 'attempt' ? Boolean(store.data.state?.features?.includes('attempts')) : held.again }))
+
+/** `action` with its failure said by name when the hub was not reached: "The message was not pinned. Can't reach the hub." */
+export const orNotDone = <T>(action: Promise<T>, notDone: string): Promise<T> =>
+  action.catch((error) => { throw hubAway(error) && !isCalledOff(error) ? new ApiError(0, `${notDone} Can't reach the hub.`) : error })

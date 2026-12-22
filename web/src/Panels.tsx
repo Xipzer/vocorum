@@ -35,7 +35,7 @@ import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { authorName, type ListedChats, DM_GUILD, dmName, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, rolesHere, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
-import { whenHubAnswers } from './hub-away.ts'
+import { orNotDone } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
 import { cronLabel, isDue, remindTime, remindSheet, timesSheet } from './remind.ts'
 import { authorColor, machineBotId, messageAuthorColor, nameColor, ownerOf, peopleIn, rolesOf } from './scope.ts'
@@ -61,6 +61,8 @@ import { bellSheet, effective } from './notify.ts'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { W } from './menu-words.ts'
 import { haptic } from './haptics.ts'
+import { pressControl } from './press.ts'
+import { PressesWaiting } from './Waits.tsx'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -607,7 +609,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
         {pins?.length === 0 && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
         {pins?.map((m) => {
           const author = shownAuthor(state, channelId, m.author)
-          const unpinIt = () => void whenHubAnswers(() => api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => remove([m.id]), store.failed)
+          const unpinIt = () => void orNotDone(api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => remove([m.id]), store.failed)
           const unpin = canUnpin && <button className="icon-button" data-row-action="" aria-label="Unpin" title="Unpin" onClick={unpinIt}>
             <Icon name="close" size={16} />
           </button>
@@ -2889,7 +2891,7 @@ function ThreadAnswer({ session, onOpen }: { session: SessionSummary; onOpen: (i
     setBusy(true)
     setFailed(null)
     try {
-      const result = await api.interaction({ type: 'button', customId, channelId: session.id, messageId: ask.messageId })
+      const result = await pressControl({ type: 'button', customId, channelId: session.id, messageId: ask.messageId })
       if (result.type === 9) onOpen(session.id)
       else if (!result.acknowledged) setFailed("The bot didn't answer. Try again, or type your reply.")
       else setChose(`Chose ${label} · ${clock(new Date().toISOString())}`)
@@ -2908,6 +2910,7 @@ function ThreadAnswer({ session, onOpen }: { session: SessionSummary; onOpen: (i
           </button>
         ))}
       </div>
+      <PressesWaiting channelId={session.id} messageId={ask.messageId} />
       {failed && <span className="ov-line error">{failed}</span>}
     </>
   )

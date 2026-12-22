@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { writer } from './input-owner.ts'
 import { store } from './store.ts'
+import { callOff, isCalledOff } from './writes.ts'
 
 const kept = new Map<string, unknown>()
 
@@ -21,8 +22,8 @@ export function keptAt<T>(place: string) {
   }
 }
 
-/** The values of the form at `place`. */
-export function useKept<T extends object>(place: string, start: () => T) {
+/** The values of the form at `place`. `making`: what sending it makes, for one that waits for the hub (writes.ts). */
+export function useKept<T extends object>(place: string, start: () => T, making?: string) {
   const [at] = useState(() => keptAt<T>(place))
   const [value, setValue] = useState<T>(() => at.get() ?? start())
   const form = useRef({ open: false, sending: false })
@@ -46,13 +47,17 @@ export function useKept<T extends object>(place: string, start: () => T) {
       at.drop()
       return answer
     } catch (error) {
-      if (!form.current.open && at.mine()) store.fail(`${notDone} ${(error as Error).message}`)
+      if (isCalledOff(error)) at.drop()
+      else if (!form.current.open && at.mine()) store.fail(`${notDone} ${(error as Error).message}`)
       throw error
     } finally {
       form.current.sending = false
     }
   }
-  /** He cancelled it: what he typed goes, unless it is on its way to the hub. */
-  const cancel = () => void (form.current.sending || at.drop())
+  /** He cancelled it: what he typed goes, unless it is on its way to the hub. One that still waits for the hub is not sent. */
+  const cancel = () => {
+    if (making) callOff(making)
+    if (!form.current.sending) at.drop()
+  }
   return { value, change, send, cancel }
 }

@@ -69,7 +69,7 @@ export const asks = (content: string) => plain(lines(content).at(-1) ?? '').ends
 export const isAsk = (m: Mention) => actionable(m.message.components) || asks(m.message.content)
 
 // Every component, nested rows, sections and accessories included.
-function walk(components: Component[] | undefined, fn: (c: Component) => void) {
+export function walk(components: Component[] | undefined, fn: (c: Component) => void) {
   for (const c of components ?? []) {
     fn(c)
     walk(c['components'] as Component[] | undefined, fn)

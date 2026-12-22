@@ -4,7 +4,7 @@
 
 import { useState } from 'react'
 import { api, type Channel } from './api.ts'
-import { whenHubAnswers } from './hub-away.ts'
+import { orNotDone } from './hub-away.ts'
 import { can, P } from './perms.ts'
 import { store, THREAD_TYPES } from './store.ts'
 
@@ -13,7 +13,7 @@ export function LockedBanner({ channel }: { channel: Channel }) {
   if (!THREAD_TYPES.has(channel.type) || !channel.thread_metadata?.locked) return null
   const unlock = () => {
     setBusy(true)
-    void whenHubAnswers(() => api.patchThread(channel.id, { locked: false }), 'The thread was not unlocked.')
+    void orNotDone(api.patchThread(channel.id, { locked: false }), 'The thread was not unlocked.')
       .catch(store.failed)
       .finally(() => setBusy(false))
   }

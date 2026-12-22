@@ -3,13 +3,14 @@
 // interaction.
 
 import { useRef, useState } from 'react'
-import { api, type Component } from './api.ts'
+import { api, pressOn, type Component } from './api.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Dialog } from './Dialog.tsx'
 import { useKept } from './kept.ts'
 import { Tick } from './icons.tsx'
 import { SelectMenu, type Option } from './components.tsx'
 import { Radios } from './SettingsKit.tsx'
+import { useWaiting } from './Waits.tsx'
 
 export type OpenModal = { channelId: string; messageId?: string; data: { custom_id: string; title: string; components: Component[] } }
 
@@ -91,9 +92,10 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
     values: Object.fromEntries(list.flatMap((f) => (f.kind === 'text' ? [[f.customId, f.value]] : []))) as Record<string, string>,
     picks: Object.fromEntries(list.flatMap((f) => ('picked' in f ? [[f.customId, f.picked]] : []))) as Record<string, string[]>,
     checks: Object.fromEntries(list.flatMap((f) => (f.kind === 'checkbox' ? [[f.customId, f.checked]] : []))) as Record<string, boolean>,
-  }))
+  }), pressOn(modal))
   const [files, setFiles] = useState<Record<string, File[]>>({})
   const [busy, setBusy] = useState(false)
+  const waiting = useWaiting(pressOn(modal))
   const [error, setError] = useState<string | null>(null)
   const firstText = list.find((f) => f.kind === 'text')
   const pick = (customId: string, next: string[]) => change({ picks: { ...picks, [customId]: next } })
@@ -166,7 +168,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
             Cancel
           </button>
           <button type="submit" className="button medium success" disabled={busy || invalid}>
-            {busy ? 'Submitting…' : 'Submit'}
+            {waiting ? 'Waiting for the hub…' : busy ? 'Submitting…' : 'Submit'}
           </button>
         </>
       )}

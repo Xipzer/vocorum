@@ -1,0 +1,154 @@
+// What he does with a press, and how it meets a hub that is away (a restart, a dropped connection). Each write in
+// api.ts says once which of three it is:
+//   repeated: the same again changes nothing more (a pin, a mute, a name), so it goes again after a lost answer.
+//   attempted: it makes or presses something, under an id by which the hub knows it again (src/attempts.ts). It goes
+//     again after a lost answer, and pressing the same again then is still the same attempt.
+//   sentOnce: the hub would do it twice. It waits before it is sent, and after that is never sent again.
+// Writes on one thing go one after the other, whatever else waits, and one not sent yet gives way to a later one
+// that sets the same. A wait ends (WAIT_MS), is shown (Waits.tsx), and can be called off; none outlives the page or
+// the account it was pressed in.
+// `call` alone is for reads, signing in, deleting, what costs money, who may do what, and what has its own way
+// back: messages, edits, voice notes and uploads (outbox.ts, voice-outbox.ts), commands, deletes with Undo
+// (deferred-delete.ts), and settings that read the hub again before they trust an answer.
+
+import { ApiError, call, within } from './api.ts'
+import { writer } from './input-owner.ts'
+
+export const WAIT_MS = 60_000
+// An agent's button: his hub is back within about 20 s of a restart. The hub then waits for the bot, at most until
+// 15 s after its own start (src/hub.ts botBack), so a press reaches the bot within 45 s or not at all.
+export const PRESS_WAIT_MS = 30_000
+// Connected and silent: the connection died without a word.
+const ANSWER_MS = 40_000
+// Shorter than this it is not shown as waiting.
+const SHOWN_MS = 600
+
+/** The hub did not answer: the request never reached it (0), or a proxy in front answered for it while it restarted. */
+export const hubAway = (error: unknown) => error instanceof ApiError && [0, 502, 503, 504].includes(error.status)
+
+/** Not sent: he called it off or a later press took its place (nothing to say, no text), or `text` says why. */
+export const calledOff = (text = '') => new ApiError(0, text, 'called-off')
+export const isCalledOff = (error: unknown) => error instanceof ApiError && error.reason === 'called-off'
+
+type Init = RequestInit & { json?: unknown }
+type Again = boolean | 'attempt'
+type Asked = {
+  /** What it is about: writes on one thing keep their order. */
+  thing: string
+  /** What of it is set: one not sent yet gives way to a later one that sets the same. */
+  sets?: string
+  wait?: number
+  /** Asked while it waits, and just before it is sent: why it is not wanted any more. */
+  gone?: () => string | undefined
+  /** Sent along by one that waited: what he saw as he pressed, for the hub to compare. */
+  late?: () => object
+}
+export type Held = { again: Again; until: number; off: AbortSignal; gone?: () => string | undefined; waits: (on: boolean) => void }
+type Hold = <T>(send: () => Promise<T>, held: Held) => Promise<T>
+// hub-away.ts, which knows when the hub is back.
+let hold: Hold = (send) => send()
+export const holdWrites = (by: Hold) => { hold = by }
+
+class Press {
+  readonly off = new AbortController()
+  /** On its way to the hub: it cannot be called back. */
+  sending = false
+  by: Promise<unknown> | undefined
+  private timer = 0
+  constructor(readonly thing: string, readonly sets: string | undefined) {}
+  waits(on: boolean) {
+    window.clearTimeout(this.timer)
+    if (on && !waiting.has(this)) this.timer = window.setTimeout(() => { waiting.add(this); changed() }, SHOWN_MS)
+    else if (!on && waiting.delete(this)) changed()
+  }
+}
+
+const waiting = new Set<Press>()
+let shown: readonly Press[] = []
+const watchers = new Set<() => void>()
+const changed = () => { shown = [...waiting]; waits.changed() }
+/** What waits for the hub now, for Waits.tsx. */
+export const waits = {
+  watch: (tell: () => void) => { watchers.add(tell); return () => void watchers.delete(tell) },
+  now: () => shown,
+  changed: () => { for (const tell of [...watchers]) tell() },
+}
+/** Calls off what waits: about one thing, or all of it. What is on its way to the hub is not called back. */
+export function callOff(thing?: string) {
+  for (const [on, line] of lines) if (thing === undefined || on === thing) for (const press of line) if (!press.sending) press.off.abort()
+}
+
+const lines = new Map<string, Array<Press & { done?: Promise<void> }>>()
+function write<T>(again: Again, path: string, init: Init, { thing, sets, wait = WAIT_MS, gone, late }: Asked): Promise<T> {
+  const owner = writer(), until = Date.now() + wait
+  const press: Press & { done?: Promise<void> } = new Press(thing, sets)
+  const line = lines.get(thing) ?? []
+  const before = line.at(-1)?.done
+  const replaced = sets === undefined ? [] : line.filter((p) => p.sets === sets && !p.sending)
+  let lost = false, waited = false
+  const send = async () => {
+    if (press.off.signal.aborted) throw calledOff()
+    if (writer() !== owner) throw calledOff('This window belongs to a previous account. Reload to continue.')
+    const why = gone?.()
+    if (why !== undefined) throw calledOff(why)
+    press.sending = true
+    try {
+      return await within(ANSWER_MS, (signal) => call<T>(path, { ...init, ...(waited && late && { json: { ...(init.json as object), ...late() } }), signal }))
+    } catch (error) {
+      // Gone already, after a try whose answer was lost: that try removed it.
+      if (lost && init.method === 'DELETE' && error instanceof ApiError && error.status === 404) return undefined as T
+      lost ||= hubAway(error)
+      throw error
+    } finally {
+      press.sending = false
+    }
+  }
+  const held: Held = { again, until, off: press.off.signal, gone, waits: (on) => { waited ||= on; press.waits(on) } }
+  const run = async () => {
+    if (before) {
+      press.waits(true)
+      await before
+    }
+    return hold(send, held)
+  }
+  const sent = run().finally(() => press.waits(false))
+  press.done = sent.then(() => {}, () => {}).then(() => {
+    line.splice(line.indexOf(press), 1)
+    if (!line.length) lines.delete(thing)
+  })
+  line.push(press)
+  lines.set(thing, line)
+  // The later one's answer is the earlier one's too; its refusal is said once.
+  const mine = sent.catch((error) => { if (!press.by) throw error; return press.by.catch(() => { throw calledOff() }) }) as Promise<T>
+  for (const earlier of replaced) {
+    earlier.by = mine
+    earlier.off.abort()
+  }
+  return mine
+}
+
+// What a body sets: the names at its top. A PUT and a DELETE on one path are two answers to one question.
+const setsOf = (init: Init) => (init.method === 'POST' ? undefined : Object.keys((init.json as object | undefined) ?? {}).sort().join())
+
+export const repeated = <T>(path: string, init: Init, asked: Partial<Asked> = {}) => write<T>(true, path, init, { thing: path, sets: setsOf(init), ...asked })
+export const sentOnce = <T>(path: string, init: Init) => write<T>(false, path, init, { thing: path })
+
+// Attempts the hub has not answered, by what they ask. For ATTEMPT_MS the same asked again is the same attempt;
+// after that it is a new one, as an agent's button may be pressed again to do its work again.
+const ATTEMPT_MS = 2 * 60_000
+const unanswered = new Map<string, { id: string; until: number }>()
+export async function attempted<T>(path: string, json: object, asked: Partial<Asked> = {}): Promise<T> {
+  const what = JSON.stringify([writer(), path, json])
+  const kept = unanswered.get(what)
+  const id = kept && Date.now() < kept.until ? kept.id : crypto.randomUUID()
+  unanswered.set(what, { id, until: Infinity })
+  try {
+    const answer = await write<T>('attempt', path, { method: 'POST', json: { ...json, attempt: id } }, { thing: path, ...asked })
+    unanswered.delete(what)
+    return answer
+  } catch (error) {
+    if (hubAway(error)) unanswered.set(what, { id, until: Date.now() + ATTEMPT_MS })
+    else unanswered.delete(what)
+    throw error
+  }
+}

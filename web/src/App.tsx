@@ -16,7 +16,7 @@ import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { ErrorNote } from './ErrorNote.tsx'
 import { undoDelete, useDeletes } from './deferred-delete.ts'
 import { api, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
-import { STOP_WAIT_MS, useHubRestarting, whenHubAnswers } from './hub-away.ts'
+import { orNotDone, STOP_WAIT_MS, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, dmStatus, machineIcon } from './Avatar.tsx'
 import { Chat } from './Chat.tsx'
@@ -90,6 +90,7 @@ import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
 import { Notice } from './Notice.tsx'
 import { Notices } from './notices.tsx'
+import { callOffElsewhere, useWaitsElsewhere, waitsText } from './Waits.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from './Voice.tsx'
 import { TalkCall } from './Talk.tsx'
 import { toggleDeaf, toggleMute, useCallChannel } from './voice.ts'
@@ -848,12 +849,12 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) },
           { label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) },
           ...idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(thread.id) }),
-          ...(manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void whenHubAnswers(() => api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.failed) }] : []),
+          ...(manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void orNotDone(api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.failed) }] : []),
         ],
         membership ?? [],
         // Asks first, on the thread's own Delete page: it cannot be undone.
         can(P.MANAGE_THREADS, thread) ? [{ label: W.deleteThread, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(thread.id, 'delete') }] : [],
-        state === 'busy' && store.commandsFor(thread.id).some((c) => c.name === 'abort') ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => void whenHubAnswers(() => api.command(thread.id, 'abort', []), 'The run did not stop.', STOP_WAIT_MS).catch(store.failed) }] : [],
+        state === 'busy' && store.commandsFor(thread.id).some((c) => c.name === 'abort') ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => void orNotDone(whenHubAnswers(() => api.command(thread.id, 'abort', []), { within: STOP_WAIT_MS }), 'The run did not stop.').catch(store.failed) }] : [],
       ],
     })
   })
@@ -2678,6 +2679,7 @@ function OfflineNotice() {
   const online = useStore((d) => d.online)
   const connecting = useStore((d) => !d.eventsClosed)
   const restarting = useHubRestarting()
+  const waiting = useWaitsElsewhere()
   const [shown, setShown] = useState(false)
   useEffect(() => {
     if (online) return setShown(false)
@@ -2686,17 +2688,19 @@ function OfflineNotice() {
   }, [online])
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
-  if (!shown || online) return null
+  if (online || !(shown || waiting)) return null
+  const waits = waiting ? ` ${waitsText(waiting)}` : ''
   if (restarting || connecting) {
     return (
       <div className="offline-notice restarting" role="status">
         <Icon name="retry" size={16} />
-        {connectionText(restarting)}
+        {connectionText(restarting)}{waits}
+        {waiting > 0 && <button className="link-button" onClick={callOffElsewhere}>Cancel</button>}
       </div>
     )
   }
   // It tries again by itself; Retry tries now.
-  return <ErrorNote className="offline-notice" role="status" retry={reconnectNow}>Couldn’t connect to the hub.</ErrorNote>
+  return <ErrorNote className="offline-notice" role="status" retry={reconnectNow} actions={waiting ? [{ label: 'Cancel', run: callOffElsewhere }] : []}>Couldn’t connect to the hub.{waits}</ErrorNote>
 }
 
 const SCHEDULED_KEY = 'scheduledPanel'

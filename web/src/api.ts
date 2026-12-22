@@ -330,6 +330,7 @@ export class ApiError extends Error {
 const UPLOAD_PIECE = 1024 * 1024
 
 import { currentInput, writer } from './input-owner.ts'
+import { attempted, PRESS_WAIT_MS, repeated, sentOnce } from './writes.ts'
 
 // The hub has just answered a request of this page: who waits for the hub hears it (a file that could
 // not go up, draft.ts). The connection's own return is heard elsewhere (the `online` event, the events
@@ -460,8 +461,19 @@ export type AppDownload = { platform: string; file: string; url?: string; versio
 export type LocalMachine = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; ofMb: number; here: boolean; machine: string | null; state: AgentState; byHand: boolean; general: string | null; stage: 'install' | 'setup' | 'start' | 'ready' | 'failed' | null; failed: 'install' | 'setup' | 'start' | null }
 export type SetupHealth = { checked_at: number; servers_checked_at: string | null; rows: SetupHealthRow[] }
 
+/** An answer to a message, for what waits (writes.ts). */
+export const pressOn = (on: { channelId: string; messageId?: string }) => `press:${on.channelId}:${on.messageId ?? ''}`
+
+/** Where these are made, which is what waits for the hub. */
+export const newPostsIn = (forumId: string) => `/client/channels/${forumId}/threads`
+export const newChannelsIn = (guildId: string) => `/client/guilds/${guildId}/channels`
+export const threadsFrom = (channelId: string, messageId: string) => `/client/channels/${channelId}/messages/${messageId}/threads`
+
+// The names this page gave each thread: his own, where a rename that waited asks whether somebody gave another.
+const named = new Map<string, string[]>()
+
 export const api = {
-  poll: (channel: string, message: string, answers?: number[]) => call<Poll>(`/client/channels/${channel}/messages/${message}/poll`, answers ? { method: 'PUT', json: { answers } } : {}),
+  poll: (channel: string, message: string, answers?: number[]) => { const path = `/client/channels/${channel}/messages/${message}/poll`; return answers ? repeated<Poll>(path, { method: 'PUT', json: { answers } }) : call<Poll>(path) },
   status: () => call<{ signedIn: boolean; device: { id: string; name: string } | null; open?: boolean; local?: boolean }>('/client/auth/status'),
   // The hub's own updates (owner only): what is new, install it, and whether it installs by itself.
   hubUpdate: () => call<HubUpdate>('/client/hub/update'),
@@ -488,11 +500,11 @@ export const api = {
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}`),
   messagesAfter: (channelId: string, after: string, limit = 100, signal?: AbortSignal) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}&after=${after}`, { signal }),
-  dismissReply: (channelId: string, id: string) => call(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
+  dismissReply: (channelId: string, id: string) => repeated(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
   send: (channelId: string, body: { content: string; nonce?: string; enforce_nonce?: boolean; attachmentIds?: string[]; descriptions?: Record<string, string>; message_reference?: { message_id: string }; allowed_mentions?: { replied_user: boolean }; voice?: boolean; flags?: number; secret_ok?: boolean }, signal?: AbortSignal) =>
     call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body, signal }),
   edit: (channelId: string, messageId: string, content: string, edited_timestamp: string | null, secretOk = false) => call<Message>(`/client/channels/${channelId}/messages/${messageId}`, { method: 'PATCH', json: { content, edited_timestamp, ...(secretOk && { secret_ok: true }) } }),
-  suppressEmbeds: (channelId: string, message: Message) => call(`/client/channels/${channelId}/messages/${message.id}`, { method: 'PATCH', json: { suppress_embeds: true, edited_timestamp: message.edited_timestamp ?? null } }),
+  suppressEmbeds: (channelId: string, message: Message) => sentOnce(`/client/channels/${channelId}/messages/${message.id}`, { method: 'PATCH', json: { suppress_embeds: true, edited_timestamp: message.edited_timestamp ?? null } }),
   remove: (channelId: string, messageId: string) => call(`/client/channels/${channelId}/messages/${messageId}`, { method: 'DELETE' }),
   message: (channelId: string, messageId: string) => call<Message>(`/client/channels/${channelId}/messages/${messageId}`),
   // A separate endpoint keeps older hubs from treating a guarded write as an ordinary delete.
@@ -501,17 +513,21 @@ export const api = {
   // Discord's message forward (message_reference type 1); the hub adds the snapshot.
   forward: (channelId: string, from: { channel_id: string; message_id: string }, receipt: { nonce: string; enforce_nonce: boolean }) =>
     call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: { message_reference: { type: 1, ...from }, ...receipt } }),
-  startThread: (channelId: string, messageId: string, name: string) => call<Channel>(`/client/channels/${channelId}/messages/${messageId}/threads`, { method: 'POST', json: { name } }),
+  startThread: (channelId: string, messageId: string, name: string) => repeated<Channel>(threadsFrom(channelId, messageId), { method: 'POST', json: { name } }),
   bulkDelete: (channelId: string, ids: readonly string[]) => call<{ deleted_ids: string[] }>(`/client/channels/${channelId}/messages/bulk-delete`, { method: 'POST', json: { message_ids: ids } }),
   react: (channelId: string, messageId: string, emoji: string, on: boolean) =>
-    call(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`, { method: on ? 'PUT' : 'DELETE' }),
+    repeated(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`, { method: on ? 'PUT' : 'DELETE' }),
   reactors: (channelId: string, messageId: string, emoji: string, after?: string, limit = 100) =>
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),
   /** Each open thread's newest message that is not a bot's line about its own state. */
   threadsTouched: () => call<Record<string, string | null>>('/client/threads/touched'),
-  /** `undo`: opened again as old as it was, not as if something happened in it now. */
-  patchThread: (channelId: string, body: { name?: string; archived?: boolean; undo?: boolean; locked?: boolean; role_line?: string | null }) => call<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }),
+  /** `was`: the name he changes. One that had to wait for the hub does not take the place of a name given meanwhile.
+   *  `undo`: opened again as old as it was, not as if something happened in it now. */
+  patchThread: (channelId: string, body: { name?: string; archived?: boolean; undo?: boolean; locked?: boolean; role_line?: string | null }, was?: string) => {
+    if (body.name) named.set(channelId, [...(named.get(channelId) ?? []), body.name])
+    return repeated<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }, was === undefined ? {} : { late: () => ({ if_name: [was, ...(named.get(channelId) ?? [])] }) })
+  },
   /** `progress`: told the part sent so far, 0 to 1, as it goes. `stop`: ends it early. One that has stopped moving
    *  ends by itself, as a hub not reached: never two uploads of one file at once. */
   upload: (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, stop?: AbortController) => within(unseen(file.size), async (signal, wait) => {
@@ -558,19 +574,19 @@ export const api = {
   inbox: (scope?: { channelId: string } | { guildId: string }) => call<{ mentions: Mention[] }>(`/client/inbox${scope ? '?' + new URLSearchParams('channelId' in scope ? { channel_id:scope.channelId } : { guild_id:scope.guildId }) : ''}`),
   // Mentions he dismissed leave his list and counts for good, on every device; restore brings them
   // back (Undo). The answer has the ids touched and the unread mention counts as they are now.
-  dismissMentions: (messageIds: string[], restore = false) => call<{ message_ids: string[]; mentions: Record<string, number> }>(`/client/mentions/${restore ? 'restore' : 'dismiss'}`, { method: 'POST', json: { message_ids: messageIds } }),
+  dismissMentions: (messageIds: string[], restore = false) => repeated<{ message_ids: string[]; mentions: Record<string, number> }>(`/client/mentions/${restore ? 'restore' : 'dismiss'}`, { method: 'POST', json: { message_ids: messageIds } }, { thing: '/client/mentions' }),
   pins: (channelId: string) => call<{ messages: Message[] }>(`/client/channels/${channelId}/pins`),
   // One channel or thread by id: also one no list shows (a test fixture), opened by its link.
   channel: (channelId: string) => call<ChannelIn>(`/client/channels/${channelId}`),
   bookmarks: () => call<{ bookmarks: Bookmark[] }>('/client/bookmarks'),
-  bookmark: (channelId: string, messageId: string, on: boolean) => call<Bookmark | undefined>(`/client/bookmarks/${channelId}/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),
-  pin: (channelId: string, messageId: string, on: boolean) => call(`/client/channels/${channelId}/pins/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),
+  bookmark: (channelId: string, messageId: string, on: boolean) => repeated<Bookmark | undefined>(`/client/bookmarks/${channelId}/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),
+  pin: (channelId: string, messageId: string, on: boolean) => repeated(`/client/channels/${channelId}/pins/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),
   overview: () => call<{ machines: MachineSummary[]; sessions: SessionSummary[]; server_time_ms?: number }>('/client/overview'),
   markRead: (read: Record<string, string>, keepalive = false, viewer?: string) => call('/client/read', { method: 'PUT', json: { read, viewer }, keepalive }),
   routines: () => call<{ machines: MachineRoutines[] }>('/client/routines'),
   schedules: () => call<{ schedules: Schedule[] }>('/client/schedules'),
   schedule: (body: ScheduleRequest) => call<ScheduleReceipt>('/client/schedules', { method: 'POST', json: { kind: 'message', ...body } }, 200),
-  remind: (body: { channel_id: string; message_id?: string | null; at: number; content?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'reminder', ...body } }),
+  remind: (body: { channel_id: string; message_id?: string | null; at: number; content?: string }) => sentOnce<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'reminder', ...body } }),
   forget: (id: string, expectedStatus?: number, expect?: ScheduleOccurrence) => call('/client/schedules/' + id, { method: 'DELETE', ...(expect && { json: { expect } }) }, expectedStatus),
   // New words for a scheduled message; was: the ones he edited, so another device's change is not lost.
   editScheduled: (id: string, content: string, was: string) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { content, was } }),
@@ -581,20 +597,22 @@ export const api = {
   machineProjects: (target: ProjectMachine) => projectRequest<MachineProjects>(target),
   createProject: (target: ProjectMachine, name: string) => projectRequest<ProjectResult>(target, { name }),
   connectFolder: (target: ProjectMachine, path: string, move: boolean) => projectRequest<ProjectResult>(target, { path, move }),
-  openDm: (to: { recipient_id: string } | { machine: string }) => call<Channel>('/client/dms', { method: 'POST', json: to }),
-  markUnread: (channelId: string, messageId: string, viewer?: string) => call('/client/read', { method: 'PUT', json: { unread: { [channelId]: messageId }, viewer } }),
-  setOutput: (channelId: string, output: boolean | null) => call(`/client/channels/${channelId}/output`, output === null ? { method: 'DELETE' } : { method: 'PUT', json: { output } }),
+  openDm: (to: { recipient_id: string } | { machine: string }) => repeated<Channel>('/client/dms', { method: 'POST', json: to }),
+  markUnread: (channelId: string, messageId: string, viewer?: string) => repeated('/client/read', { method: 'PUT', json: { unread: { [channelId]: messageId }, viewer } }, { thing: `unread:${channelId}` }),
+  setOutput: (channelId: string, output: boolean | null) => repeated(`/client/channels/${channelId}/output`, output === null ? { method: 'DELETE' } : { method: 'PUT', json: { output } }),
   notifications: () => call<NotificationState>('/client/notifications'),
-  setNotification: (scopeId: string, body: { level?: NotifyLevel | null; muted_until?: number | null }) => call(`/client/notifications/${scopeId}`, { method: 'PUT', json: body }),
-  setGuildSettings: (guildId: string, body: { hide_muted_channels: boolean }) => call(`/client/guilds/${guildId}/settings`, { method: 'PATCH', json: body }),
+  setNotification: (scopeId: string, body: { level?: NotifyLevel | null; muted_until?: number | null }) => repeated(`/client/notifications/${scopeId}`, { method: 'PUT', json: body }),
+  setGuildSettings: (guildId: string, body: { hide_muted_channels: boolean }) => repeated(`/client/guilds/${guildId}/settings`, { method: 'PATCH', json: body }),
   pushSubscribe: (subscription: unknown) => call('/client/push', { method: 'PUT', json: subscription }),
   pushUnsubscribe: () => call('/client/push', { method: 'DELETE' }),
   pushTest: () => call<{ sent: number; failed: number }>('/client/push/test', { method: 'POST' }),
-  threadMember: (threadId: string, joined: boolean) => call(`/client/channels/${threadId}/thread-members/@me`, { method: joined ? 'PUT' : 'DELETE' }),
-  favourite: (channelId: string, on: boolean) => call(`/client/favourites/${channelId}`, { method: on ? 'PUT' : 'DELETE' }),
+  threadMember: (threadId: string, joined: boolean) => repeated(`/client/channels/${threadId}/thread-members/@me`, { method: joined ? 'PUT' : 'DELETE' }),
+  favourite: (channelId: string, on: boolean) => sentOnce(`/client/favourites/${channelId}`, { method: on ? 'PUT' : 'DELETE' }),
   reorderFavourites: (order: string[], previous: string[]) => call<{ favourites: string[] }>('/client/favourites', { method: 'PUT', json: { order, previous } }),
-  closeDm: (channelId: string, closed: boolean) => call(`/client/closed-dms/${channelId}`, { method: closed ? 'PUT' : 'DELETE' }),
-  interaction: (body: Record<string, unknown>) => call<InteractionResult>('/client/interactions', { method: 'POST', json: body }),
+  closeDm: (channelId: string, closed: boolean) => repeated(`/client/closed-dms/${channelId}`, { method: closed ? 'PUT' : 'DELETE' }),
+  /** For one that waits for a hub that is away (writes.ts). `gone`: why it is no longer wanted. `seen`: the control as he pressed it. */
+  interaction: (body: { channelId: string; messageId?: string } & Record<string, unknown>, { gone, seen }: { gone?: () => string | undefined; seen?: Component } = {}) =>
+    attempted<InteractionResult>('/client/interactions', body, { thing: pressOn(body), wait: PRESS_WAIT_MS, gone, ...(seen && { late: () => ({ seen }) }) }),
   // `attempt`: the saved form's identity, the same when he runs it again unchanged after a restart.
   command: (channelId: string, name: string, options: unknown[], attempt?: string) => call<InteractionResult>('/client/commands', { method: 'POST', json: { channelId, name, options, ...(attempt && { attempt }) } }),
   autocomplete: (channelId: string, name: string, options: unknown[], focused: string, signal?: AbortSignal) =>
@@ -602,7 +620,7 @@ export const api = {
   me: () => call<Me>('/client/me'),
   /** The hub owner's colour for a machine's name (null: none). */
   machineColor: (machine: string, color: number | null) => call<{ machine: string; discord_user_id: string; name: string; color: number | null }>(`/client/machines/${encodeURIComponent(machine)}/color`, { method: 'PUT', json: { color } }),
-  patchMe: (body: { global_name?: string | null; color?: number | null; show_presence?: boolean; show_activity?: boolean; status?: ChosenStatus; custom_status?: CustomStatus | null }) => call<Me>('/client/me', { method: 'PATCH', json: body }),
+  patchMe: (body: { global_name?: string | null; color?: number | null; show_presence?: boolean; show_activity?: boolean; status?: ChosenStatus; custom_status?: CustomStatus | null }) => repeated<Me>('/client/me', { method: 'PATCH', json: body }),
   setAvatar: (image: Blob | null) => call<Me>('/client/me/avatar', image ? { method: 'PUT', body: image } : { method: 'DELETE' }),
   setLinkPreviews: (on: boolean) => call<{ on: boolean }>('/client/link-previews', { method: 'PUT', json: { on } }),
   // How the owner uses the app, recorded to his hub (docs/telemetry.md): his switch, and erasing what was kept.
@@ -616,12 +634,12 @@ export const api = {
   devices: () => call<{ devices: DeviceInfo[] }>('/client/devices'),
   renameDevice: (id: string, name: string) => call<{ devices: DeviceInfo[] }>(`/client/devices/${id}`, { method: 'PATCH', json: { name } }),
   revokeDevice: (id: string) => call<{ revoked: string; signed_out: boolean }>(`/client/devices/${id}`, { method: 'DELETE' }),
-  newPost: (forumId: string, body: { name: string; content: string; applied_tags?: string[] }) => call<{ thread: Channel; message: Message }>(`/client/channels/${forumId}/threads`, { method: 'POST', json: body }),
+  newPost: (forumId: string, body: { name: string; content: string; applied_tags?: string[] }) => attempted<{ thread: Channel; message: Message }>(newPostsIn(forumId), body),
   welcome: (userId: string) => call<{ code: string; expires_at: number }>(`/client/users/${userId}/welcome`, { method: 'POST', json: {} }),
   guildEmojis: (id: string, signal?: AbortSignal) => call<CustomEmojiInfo[]>(`/client/guilds/${id}/emojis`, { signal }),
   patchGuild: (id: string, body: { name: string }) => call<Guild>(`/client/guilds/${id}`, { method: 'PATCH', json: body }),
   setGuildIcon: (id: string, image: Blob | null) => call<Guild>(`/client/guilds/${id}/icon`, image ? { method: 'PUT', body: image } : { method: 'DELETE' }),
-  createChannel: (guildId: string, body: { name: string; type?: 0 | 2 | 4 | 5 | 15; topic?: string | null; parent_id?: string | null; position?: number; permission_overwrites?: Overwrite[] }) => call<Channel>(`/client/guilds/${guildId}/channels`, { method: 'POST', json: body }),
+  createChannel: (guildId: string, body: { name: string; type?: 0 | 2 | 4 | 5 | 15; topic?: string | null; parent_id?: string | null; position?: number; permission_overwrites?: Overwrite[] }) => attempted<Channel>(newChannelsIn(guildId), body),
   patchChannel: (id: string, body: { name?: string; topic?: string | null; parent_id?: string | null; position?: number; available_tags?: Array<Partial<ForumTag> & { name: string }>; applied_tags?: string[] }) => call<Channel>(`/client/channels/${id}/settings`, { method: 'PATCH', json: body }),
   reorderChannels: (guildId: string, moves: Array<{ id: string; position?: number; parent_id?: string | null }>) => call<{ channels: Channel[] }>(`/client/guilds/${guildId}/channels`, { method: 'PATCH', json: moves }),
   deleteChannel: (id: string) => call<{ deleted: string }>(`/client/channels/${id}`, { method: 'DELETE' }),
@@ -645,7 +663,7 @@ export const api = {
   secrets: () => call<{ secrets: SecretInfo[] }>('/client/secrets'),
   addSecret: (body: { name: string; value: string; machines: string[] }) => call<SecretInfo>('/client/secrets', { method: 'POST', json: body }),
   removeSecret: (name: string) => call<{ removed: string }>(`/client/secrets/${name}`, { method: 'DELETE' }),
-  deny: (id: string) => call(`/client/requests/${id}/deny`, { method: 'POST', json: {} }),
+  deny: (id: string) => sentOnce(`/client/requests/${id}/deny`, { method: 'POST', json: {} }),
   undo: (id: string) => call<HubRequest>(`/client/requests/${id}/undo`, { method: 'POST', json: {} }),
   // Add a device: with no name the new device names itself. qr and app_link are null when no other device can reach the hub.
   pairDevice: (name = '') => call<{ code: string; expires_at: number; hub: { name: string; short: string } | null; qr: string | null; app_link: string | null; downloads?: AppDownload[] }>('/client/devices/pair', { method: 'POST', json: { name } }),
