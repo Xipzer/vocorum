@@ -134,6 +134,11 @@ try {
   const second = await address()
   check('and the address and key are the ones it had', second?.p256dh === first?.p256dh && second?.endpoint === first?.endpoint)
 
+  // Two groups in the Keychain: the extension may read the alerts' one, and nothing else of the app's is in it.
+  const groups = ssh(`sqlite3 "file:$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Library/Keychains/keychain-2-debug.db?mode=ro" "SELECT agrp, count(*) FROM genp WHERE agrp LIKE '%dev.xipz.vocorum%' GROUP BY agrp"`).trim().split('\n').map((l) => l.split('|') as [string, string])
+  const [own, shared] = [groups.filter(([g]) => g.endsWith(BUNDLE)), groups.filter(([g]) => g.endsWith(`${BUNDLE}.alerts`))]
+  check("the app's device key is not in the group the extension reads", Number(own[0]?.[1]) > 0 && Number(shared[0]?.[1]) === 2 && groups.length === 2, groups.map(([g, n]) => `${g.replace(/^[^.]*\./, '')} ${n}`).join(', '))
+
   // Behind another app: Apple brings it, in words it cannot read.
   ssh('xcrun simctl launch "$udid" com.apple.Preferences >/dev/null')
   await until(() => !hub.hub.events.inFront(device!))
