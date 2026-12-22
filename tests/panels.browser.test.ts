@@ -1986,12 +1986,13 @@ test.skipIf(!ready)('upload tiles: previews in the composer, spoiler, rename and
   const sent = p.locator('.message', { hasText: 'zz-tiles' }).last()
   await sent.waitFor()
   await expect.poll(() => tiles.count()).toBe(0)
-  const names = await p.evaluate(async (id) => {
+  // It stands in the chat from Send on, before the hub has it: the hub's copy is waited for.
+  const names = () => p.evaluate(async (id) => {
     const r = await fetch(`/client/channels/${id}/messages?limit=5`)
     const { messages } = (await r.json()) as { messages: Array<{ content: string; attachments: Array<{ filename: string; description?: string }> }> }
     return messages.find((m) => m.content === 'zz-tiles')?.attachments.map((a) => [a.filename, a.description ?? null])
   }, demo.thread.id)
-  expect(names).toEqual([['SPOILER_tide-chart.png', null], ['harbour-map.png', 'A map of the harbour']])
+  await expect.poll(names, { timeout: 10_000 }).toEqual([['SPOILER_tide-chart.png', null], ['harbour-map.png', 'A map of the harbour']])
   await expect(sent.locator('.media-cell.spoiler').count()).resolves.toBe(1)
   await context.close()
 })
