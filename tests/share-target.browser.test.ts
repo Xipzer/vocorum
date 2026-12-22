@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
-import { startTestHub } from './helpers.ts'
+import { rewriteState, startTestHub } from './helpers.ts'
 import { initHub } from '../src/config.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
@@ -130,6 +130,26 @@ test.skipIf(!ready)('Cancel drops the shared files on a phone', async () => {
   expect(uploads).toEqual([])
   await page.close()
 }, 120_000)
+
+// His own names (22 Dec): "Vocorum Onboa…" and "Vocorum coordi…", each cut for a project and a server that every row repeats.
+test.skipIf(!ready)('a chat keeps its whole name; its project and server give way', async () => {
+  const page = await context.newPage()
+  await page.setViewportSize({ width: 440, height: 956 })
+  await rewriteState(page, (state) => ({
+    ...state,
+    guilds: [{ ...state.guilds[0]!, name: 'Studio Desk Playground' }, ...state.guilds.slice(1), { ...state.guilds[0]!, id: '99', name: 'Other' }],
+    channels: state.channels.map((c) => (c.id === demo.thread.parentId ? { ...c, name: 'kimaki-studio-desk' } : c)),
+    threads: state.threads.map((c) => (c.id === demo.thread.id ? { ...c, name: 'Vocorum Onboarding Specialist' } : c)),
+  }))
+  await share(page, { text: 'Look at this' })
+  const row = page.getByRole('dialog', { name: 'Share to' }).getByRole('option', { name: /Vocorum Onboarding Specialist/ })
+  await row.waitFor()
+  expect(await row.innerText()).toMatch(/kimaki-studio-desk[\s\S]*Studio Desk Playground/)
+  expect(await row.locator('.switcher-label').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await page.screenshot({ path: path.join(shots, 'share-names.png') })
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.close()
+}, 60_000)
 
 test.skipIf(!ready)('on a touch phone focus starts in the dialog, Enter in the message is a new line, and Send sends', async () => {
   // A real touch context: the pointer is coarse, as on the phones the share sheet lives on.

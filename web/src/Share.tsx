@@ -169,9 +169,8 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
           <button key={r.channel.id} role="option" disabled={frozen} aria-selected={target === r.channel.id} className={`switcher-item${target === r.channel.id ? ' picked' : ''}${r.unread ? ' unread' : ''}`} onClick={() => setTarget(r.channel.id)} onDoubleClick={() => void send()}>
             <Icon name={r.dm ? 'at' : r.thread ? 'thread' : 'hash'} size={16} />
             <span className="switcher-label">{r.label}</span>
-            {r.parent && <span className="switcher-sub">{r.parent}</span>}
-            <span className="switcher-gap" />
-            {(r.dm || servers) && <span className="switcher-side">{r.dm ? 'Direct message' : r.server}</span>}
+            {/* As in Forward: the name whole, and where it is in the room that is left. */}
+            <span className="switcher-sub">{r.dm ? 'Direct message' : [r.parent, servers && r.server].filter(Boolean).join(' · ')}</span>
             {target === r.channel.id && <Icon name="check" size={16} />}
           </button>
         ))}
