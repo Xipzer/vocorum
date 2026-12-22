@@ -80,7 +80,8 @@ export class DockListener {
       void this.handle(req, res).catch((error: unknown) => {
         const status = error instanceof HttpError || error instanceof DockError ? error.status : 500
         if (status === 500) console.warn(`vocorum: dock request failed (${String((error as Error).message)})`)
-        sendJson(res, status, { error: status === 500 ? 'Failed' : (error as Error).message })
+        // The body may be unread: the connection closes rather than waiting for it.
+        sendJson(res, status, { error: status === 500 ? 'Failed' : (error as Error).message }, { connection: 'close' })
       })
     })
     server.maxConnections = MAX_CONNECTIONS
@@ -122,24 +123,27 @@ export class DockListener {
   // is unknown and one whose certificate does not match get the same answer.
   private async handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed')
-    const route = req.url === '/dock/v1/mail' ? 'mail' : req.url === '/dock/v1/commit' ? 'commit' : req.url === '/dock/v1/undock' ? 'undock' : null
-    if (!route) throw new HttpError(404, 'Not found')
+    // The dock in the path (Reviewer, 22 Dec): an unknown or undocked dock and a wrong certificate are answered before
+    // a byte of the body is read, so a stranger costs nothing.
+    const parts = /^\/dock\/v1\/([A-Za-z0-9_-]{1,64})\/(mail|commit|undock)$/.exec(req.url ?? '')
+    if (!parts) throw new HttpError(404, 'Not found')
+    const [, id, route] = parts as unknown as [string, string, 'mail' | 'commit' | 'undock']
     const presented = (req.socket as tls.TLSSocket).getPeerCertificate()
     if (!presented || !presented.fingerprint256) throw new HttpError(401, 'A certificate is required')
-    const body = await readJson<{ dock?: unknown; envelope?: Envelope }>(req, DOCK_PEER_LIMIT)
-    const id = route === 'undock' ? body.dock : body.envelope?.dock
-    if (typeof id !== 'string') throw new HttpError(400, 'Bad request')
     const peer = await this.dock.peer(id)
     if (!peer) {
       if (await this.dock.isUndocked(id)) throw new HttpError(410, 'Undocked')
       throw new HttpError(404, 'No such dock')
     }
     if (!same(peer.ca, presented.fingerprint256)) throw new HttpError(404, 'No such dock')
+    const body = await readJson<{ envelope?: Envelope }>(req, DOCK_PEER_LIMIT)
     if (route === 'undock') {
       await this.dock.undock(id)
       return sendJson(res, 200, { ok: true })
     }
-    const envelope = body.envelope!
+    const envelope = body.envelope
+    // The envelope names the same dock as the path; DockStore checks it again.
+    if (!envelope || typeof envelope !== 'object' || envelope.dock !== id) throw new HttpError(400, 'Bad envelope')
     const isChange = envelope.kind === 'commit' || envelope.kind === 'welcome'
     if (isChange !== (route === 'commit')) throw new HttpError(400, 'Wrong route for this kind')
     sendJson(res, 200, isChange ? await this.dock.submit(id, envelope, 'peer') : await this.dock.deliver(id, envelope))
@@ -161,7 +165,7 @@ export class DockListener {
         const peer = await this.dock.peer(item.dock)
         if (!peer) return void (await this.dock.peerFailed(item.dock, item.nonce))
         const route = item.envelope.kind === 'commit' || item.envelope.kind === 'welcome' ? 'commit' : 'mail'
-        const status = await this.post(peer, `/dock/v1/${route}`, { envelope: item.envelope }).then((s) => s, () => undefined)
+        const status = await this.post(peer, `/dock/v1/${encodeURIComponent(item.dock)}/${route}`, { envelope: item.envelope }).then((s) => s, () => undefined)
         // Cut by this hub's own stop: not the other hub's fault, and tried again at once after the start.
         if (this.closing && status === undefined) return
         if (status !== undefined && status >= 200 && status < 300) await this.dock.sentToPeer(item.dock, item.nonce)

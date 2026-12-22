@@ -208,3 +208,33 @@ test('a device signed in but outside the dock cannot use up an epoch', async () 
   await a.store.removeDevice('alice-laptop')
   await expect(a.store.submit('d1', mail({ kind: 'commit', epoch: 1, alert: false, body: framed('from outside') }), { device: 'alice-laptop' })).rejects.toMatchObject({ status: 404 })
 })
+
+test('an unknown dock or a wrong certificate is answered before the body is read', async () => {
+  const [a, b, stranger] = [await hub('a'), await hub('b'), await hub('x')]
+  await pair(a, b)
+  for (const id of ['d1', 'nope']) {
+    const status = await new Promise<number>((resolve, reject) => {
+      // Says a body of 90 KB is coming and sends none: only an answer before the body can come back.
+      const req = https.request({ host: '127.0.0.1', port: b.listener.port, method: 'POST', path: `/dock/v1/${id}/mail`, key: stranger.tls.key, cert: stranger.tls.cert, rejectUnauthorized: false, headers: { 'content-type': 'application/json', 'content-length': 90 * 1024 } }, (res) => {
+        res.resume()
+        resolve(res.statusCode ?? 0)
+      })
+      req.on('error', reject)
+      req.flushHeaders()
+      setTimeout(() => reject(new Error('no answer before the body')), 3000)
+    })
+    expect(status).toBe(404)
+  }
+})
+
+test('the envelope must name the dock of the path', async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  await pair(a, b)
+  await a.store.createDock({ id: 'd2', peerAddress: b.address, peerDockKey: 'k', peerCa: b.tls.fingerprint, role: 'sequencer', firstEpoch: 1 })
+  await b.store.createDock({ id: 'd2', peerAddress: a.address, peerDockKey: 'k', peerCa: a.tls.fingerprint, role: 'follower', firstEpoch: 1 })
+  // a's line for d2 holds an envelope that names d1: b refuses it for good, and d1 gets nothing.
+  const m = mail({ dock: 'd1' })
+  await a.store.db.execute({ sql: 'INSERT INTO dock_outbox (dock, nonce, control, size, envelope) VALUES (?, ?, 0, 256, ?)', args: ['d2', m.nonce, Buffer.from(JSON.stringify(m))] })
+  expect(await settle(async () => (await a.store.refused('d2')).length === 1, [a])).toBe(true)
+  expect(await nonces(b, 'bob-laptop')).toEqual([])
+})
