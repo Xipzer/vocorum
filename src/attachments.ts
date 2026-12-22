@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url'
 import { HttpError } from './auth.ts'
 import { previewSize } from './preview-widths.ts'
 import { soundFormat, soundWaves } from './sound-waves.ts'
+import { UploadParts } from './upload-parts.ts'
 import { COPY_TYPE, VIDEO_FORMATS, VideoCopies } from './video-copies.ts'
 import type { AttachmentRow, HubStore } from './store.ts'
 
@@ -43,6 +44,8 @@ sharp.concurrency(1)
 const out = []
 for (const file of files) out.push(await sharp(file, { limitInputPixels: 20_000_000 }).resize({ width: 16, height: 16, fit: 'inside' }).webp({ quality: 70, alphaQuality: 50, smartSubsample: true }).toBuffer().then((b) => b.toString('base64'), () => null))
 process.stdout.write(JSON.stringify(out))`
+
+type NewFile = { id: string; filename: string; contentType: string; uploadedBy: string; durationSecs?: number | null; waveform?: string | null }
 
 export function previewWidth(asked: string | null): number | null {
   const w = Number(asked)
@@ -109,9 +112,11 @@ export class AttachmentStore {
     private readonly baseUrl: () => string,
   ) {
     this.videos = new VideoCopies(dir)
+    this.parts = new UploadParts(path.join(dir, '.incoming', 'parts'), this)
   }
 
   readonly videos: VideoCopies
+  readonly parts: UploadParts
 
   private previews = new Map<string, Promise<string | null>>()
   private failedPreviews = new Set<string>()
@@ -298,10 +303,44 @@ export class AttachmentStore {
     }
   }
 
+  // A file that is on the disk already becomes an attachment: it moves to its place, then has its row.
+  async install(temp: string, input: NewFile, size: number): Promise<AttachmentRow & { url: string }> {
+    return this.enter(input, await this.keep(temp, input.id, safeFilename(input.filename), size), size)
+  }
+
+  // The same for one that is in its place and has no row, because the hub stopped between the two.
+  async adopt(input: NewFile, size: number): Promise<(AttachmentRow & { url: string }) | null> {
+    const filename = safeFilename(input.filename)
+    return await this.whole({ id: input.id, filename, size }) ? this.enter(input, path.join(this.dir, input.id, filename), size) : null
+  }
+
+  async known(id: string): Promise<(AttachmentRow & { url: string }) | null> {
+    const row = await this.store.getAttachment(id)
+    return row && { ...row, url: this.url(row.id, row.filename) }
+  }
+
+  fileOf(row: Pick<AttachmentRow, 'id' | 'filename'>) {
+    return path.join(this.dir, row.id, row.filename)
+  }
+
+  private async enter(input: NewFile, file: string, size: number) {
+    const row: AttachmentRow = {
+      id: input.id,
+      filename: path.basename(file),
+      contentType: input.contentType || 'application/octet-stream',
+      size,
+      durationSecs: input.durationSecs ?? null,
+      waveform: input.waveform ?? null,
+      ...(await mediaSizeOfFile(file, input.contentType)),
+      uploadedBy: input.uploadedBy,
+    }
+    await this.store.addAttachment(row)
+    return { ...row, url: this.url(row.id, row.filename) }
+  }
+
   // An upload of any size: the request body goes straight to disk, never into memory. Nothing is
   // kept when the request ends early.
-  async saveStream(req: NodeJS.ReadableStream, input: { id: string; filename: string; contentType: string; uploadedBy: string; durationSecs?: number | null; waveform?: string | null; expectedSize?: number; whole?: (size: number) => boolean }): Promise<AttachmentRow & { url: string }> {
-    const filename = safeFilename(input.filename)
+  async saveStream(req: NodeJS.ReadableStream, input: NewFile & { expectedSize?: number; whole?: (size: number) => boolean }): Promise<AttachmentRow & { url: string }> {
     const temp = await this.incoming(input.id)
     try {
       let size = 0
@@ -318,19 +357,7 @@ export class AttachmentStore {
       // A complete transfer can still be a fragment of the historical file.
       // Check before installing it over any previous copy.
       if (input.expectedSize != null && size !== input.expectedSize && !input.whole?.(size)) throw new HttpError(422, `Expected ${input.expectedSize} bytes, received ${size}`)
-      const file = await this.keep(temp, input.id, filename, size)
-      const row: AttachmentRow = {
-        id: input.id,
-        filename,
-        contentType: input.contentType || 'application/octet-stream',
-        size,
-        durationSecs: input.durationSecs ?? null,
-        waveform: input.waveform ?? null,
-        ...(await mediaSizeOfFile(file, input.contentType)),
-        uploadedBy: input.uploadedBy,
-      }
-      await this.store.addAttachment(row)
-      return { ...row, url: this.url(row.id, row.filename) }
+      return await this.install(temp, input, size)
     } finally {
       await fs.promises.rm(temp, { force: true })
     }

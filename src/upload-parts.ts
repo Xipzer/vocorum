@@ -1,0 +1,160 @@
+// An upload that goes on where it stopped: the file comes in parts, and what has arrived is kept on the disk until the
+// rest is there. A phone that is in front for some seconds at a time gets a file of any size over that way.
+//
+// One upload is one key of one device, for one size. Its folder holds what is known of it (`<id>.json`) and the bytes so
+// far (`<id>`); how many there are is the length of that file, so a restart of the hub loses nothing.
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import type http from 'node:http'
+import { generateSnowflake } from 'discord-digital-twin/src'
+import { HttpError } from './auth.ts'
+import type { AttachmentStore } from './attachments.ts'
+
+const KEPT_MS = 24 * 3600_000
+const SWEEP_MS = 3600_000
+const OPEN_MAX = 200
+
+type About = { device: string; key: string; size: number; filename: string; type: string; attachment: string }
+
+export class UploadParts {
+  // The last request with bytes for an upload. The next one ends it: a phone that changed networks leaves one behind that
+  // never closes by itself.
+  private readonly writing = new Map<string, http.IncomingMessage>()
+  private readonly turn = new Map<string, Promise<unknown>>()
+  private swept = 0
+
+  constructor(private readonly dir: string, private readonly attachments: AttachmentStore) {}
+
+  private file(id: string) {
+    return path.join(this.dir, id)
+  }
+
+  private async have(id: string) {
+    return (await fs.promises.stat(this.file(id)).catch(() => null))?.size ?? 0
+  }
+
+  private async about(id: string, device: string): Promise<About> {
+    const about = /^[0-9a-f]{32}$/.test(id) ? await fs.promises.readFile(`${this.file(id)}.json`, 'utf8').then((text) => JSON.parse(text) as About, () => null) : null
+    if (!about || about.device !== device) throw new HttpError(404, 'Unknown upload')
+    return about
+  }
+
+  private async note(id: string, about: About) {
+    const temp = `${this.file(id)}.json.new`
+    await fs.promises.writeFile(temp, JSON.stringify(about), { mode: 0o600 })
+    await fs.promises.rename(temp, `${this.file(id)}.json`)
+  }
+
+  // One step at a time for each upload.
+  private async alone<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const mine = (this.turn.get(id) ?? Promise.resolve()).then(work, work)
+    this.turn.set(id, mine)
+    try {
+      return await mine
+    } finally {
+      if (this.turn.get(id) === mine) this.turn.delete(id)
+    }
+  }
+
+  async begin(input: { device: string; key: string; size: number; filename: string; type: string }) {
+    if (!/^[A-Za-z0-9:_-]{8,100}$/.test(input.key)) throw new HttpError(400, 'x-upload-key must be 8 to 100 of A-Z a-z 0-9 : _ -')
+    if (!Number.isSafeInteger(input.size) || input.size < 0) throw new HttpError(400, 'x-size must be the size of the file in bytes')
+    await this.sweep()
+    const id = crypto.createHash('sha256').update(JSON.stringify([input.device, input.key, input.size])).digest('hex').slice(0, 32)
+    this.writing.get(id)?.destroy()
+    return this.alone(id, async () => {
+      const before = await this.about(id, input.device).catch(() => null)
+      if (!before) {
+        const open = (await fs.promises.readdir(this.dir).catch(() => [])).filter((name) => name.endsWith('.json')).length
+        if (open >= OPEN_MAX) throw new HttpError(429, 'Too many unfinished uploads')
+        await fs.promises.mkdir(this.dir, { recursive: true, mode: 0o700 })
+      }
+      let attachment = before?.attachment ?? generateSnowflake()
+      // The same file once more, after it was finished: a second attachment, so that a message that is deleted does not
+      // take the other one's file along. The bytes are here already.
+      const finished = before && await this.attachments.known(before.attachment)
+      if (finished) {
+        attachment = generateSnowflake()
+        await fs.promises.rm(this.file(id), { force: true })
+        await fs.promises.link(this.attachments.fileOf(finished), this.file(id)).catch(() => undefined)
+      }
+      await this.note(id, { device: input.device, key: input.key, size: input.size, filename: input.filename, type: input.type, attachment })
+      return { id, have: await this.have(id) }
+    })
+  }
+
+  // What arrived of a part that was cut short stays.
+  async part(id: string, device: string, at: number, req: http.IncomingMessage): Promise<{ ok: boolean; have: number }> {
+    await this.about(id, device)
+    this.writing.get(id)?.destroy()
+    this.writing.set(id, req)
+    return this.alone(id, async () => {
+      const { size, attachment } = await this.about(id, device)
+      if (await this.attachments.known(attachment)) return { ok: at === size, have: size }
+      const have = await this.have(id)
+      if (at !== have) return { ok: false, have }
+      if (Number(req.headers['content-length'] ?? 0) > size - have) throw new HttpError(400, `This part is longer than what is missing (${size - have} bytes)`)
+      if (req.destroyed) return { ok: false, have }
+      const whole = await this.write(id, req, size - have).then(() => true, (error: unknown) => {
+        if (error instanceof HttpError || !req.destroyed || req.complete) throw error
+        return false
+      })
+      return { ok: whole, have: await this.have(id) }
+    }).finally(() => {
+      if (this.writing.get(id) === req) this.writing.delete(id)
+    })
+  }
+
+  private async write(id: string, req: http.IncomingMessage, room: number) {
+    const file = await fs.promises.open(this.file(id), 'a', 0o600)
+    try {
+      for await (const chunk of req as AsyncIterable<Buffer>) {
+        if (chunk.length > room) throw new HttpError(400, 'This part is longer than what is missing')
+        await file.writeFile(chunk)
+        room -= chunk.length
+      }
+    } finally {
+      await file.close()
+    }
+  }
+
+  async done(id: string, device: string) {
+    await this.about(id, device)
+    return this.alone(id, async () => {
+      const about = await this.about(id, device)
+      const there = await this.attachments.known(about.attachment)
+      if (there) return { saved: there, have: about.size }
+      const input = { id: about.attachment, filename: about.filename, contentType: about.type, uploadedBy: `device:${device}` }
+      // The hub stopped between the file's last move and its row.
+      const saved = await this.attachments.adopt(input, about.size)
+      if (saved) return { saved, have: about.size }
+      const have = await this.have(id)
+      if (have !== about.size) return { saved: null, have }
+      if (!have) await fs.promises.writeFile(this.file(id), '', { mode: 0o600 })
+      return { saved: await this.attachments.install(this.file(id), input, have), have }
+    })
+  }
+
+  async drop(id: string, device: string) {
+    await this.about(id, device)
+    this.writing.get(id)?.destroy()
+    await this.alone(id, () => this.remove(id))
+  }
+
+  private async remove(id: string) {
+    await fs.promises.rm(this.file(id), { force: true })
+    await fs.promises.rm(`${this.file(id)}.json`, { force: true })
+  }
+
+  // Those without a part for a day are gone; a finished one is known as long.
+  async sweep(now = Date.now()) {
+    if (now - this.swept < SWEEP_MS) return
+    this.swept = now
+    for (const name of await fs.promises.readdir(this.dir).catch(() => [] as string[])) {
+      const id = name.split('.')[0]!
+      const times = await Promise.all([this.file(id), `${this.file(id)}.json`].map((file) => fs.promises.stat(file).then((stat) => stat.mtimeMs, () => 0)))
+      if (Math.max(...times) < now - KEPT_MS && !this.writing.has(id)) await this.alone(id, () => this.remove(id))
+    }
+  }
+}

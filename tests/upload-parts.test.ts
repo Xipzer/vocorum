@@ -1,0 +1,117 @@
+// An upload goes on where it stopped: a phone that is there for some seconds at a time gets its file over.
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import http from 'node:http'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { backup } from '../src/backup.ts'
+import { UploadParts } from '../src/upload-parts.ts'
+import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let device: TestDevice, other: TestDevice
+const file = crypto.randomBytes(3_000_000)
+const parts = () => path.join(t.paths.attachments, '.incoming', 'parts')
+const begin = (key: string, size = file.length, who = device, name = 'my photo.jpg') => who.fetch('/client/uploads/parts', { method: 'POST', headers: { 'content-type': 'image/jpeg', 'x-filename': encodeURIComponent(name), 'x-size': String(size), 'x-upload-key': key } })
+const put = (id: string, at: number, bytes: Buffer, who = device) => who.fetch(`/client/uploads/parts/${id}?at=${at}`, { method: 'PUT', body: new Uint8Array(bytes) })
+const done = (id: string, who = device) => who.fetch(`/client/uploads/parts/${id}/done`, { method: 'POST' })
+const of = async (answer: Promise<Response>) => { const res = await answer; return { status: res.status, ...(await res.json() as { id: string; have: number }) } }
+
+// A part whose line is held open after `sent` bytes, as a phone leaves it.
+async function hangs(id: string, at: number, sent: number) {
+  const address = new URL(device.origin)
+  const req = http.request({ host: address.hostname, port: address.port, method: 'PUT', path: `/client/uploads/parts/${id}?at=${at}`, headers: { 'tailscale-user-login': LOGIN, origin: device.origin, cookie: device.cookie!, 'content-length': file.length - at } })
+  let ended = false
+  req.on('error', () => undefined).on('close', () => (ended = true))
+  req.write(file.subarray(at, at + sent))
+  await waitFor(() => fs.existsSync(path.join(parts(), id)) && fs.statSync(path.join(parts(), id)).size === at + sent)
+  return { cut: () => req.destroy(), ended: () => ended }
+}
+
+beforeAll(async () => {
+  t = await startTestHub()
+  device = await pairedDevice(t.hub)
+  other = await pairedDevice(t.hub)
+})
+afterAll(async () => void (await t?.cleanup()))
+
+test('what arrived of a part that was cut stays, also over a restart of the hub, and the file is whole at the end', async () => {
+  const { id, have } = await of(begin('draft:photo-1'))
+  expect(have).toBe(0)
+  ;(await hangs(id, 0, 700_000)).cut()
+  expect(await of(begin('draft:photo-1'))).toEqual({ status: 200, id, have: 700_000 })
+  // Nothing of it is in memory only.
+  Object.assign(t.hub.attachments, { parts: new UploadParts(parts(), t.hub.attachments) })
+  expect(await of(put(id, 0, file.subarray(0, 100)))).toEqual({ status: 409, have: 700_000 })
+  expect(await of(done(id))).toEqual({ status: 409, have: 700_000 })
+  expect(await of(put(id, 700_000, file.subarray(700_000, 2_000_000)))).toEqual({ status: 200, have: 2_000_000 })
+  expect((await put(id, 2_000_000, Buffer.concat([file.subarray(2_000_000), Buffer.from('x')]))).status).toBe(400)
+  expect(await of(put(id, 2_000_000, file.subarray(2_000_000)))).toEqual({ status: 200, have: file.length })
+  const [one, two] = await Promise.all([done(id), done(id)].map(async (answer) => (await answer).json() as Promise<{ id: string; url: string; size: number; filename: string; content_type: string }>))
+  expect(two).toEqual(one)
+  expect(one).toMatchObject({ size: file.length, filename: 'my photo.jpg', content_type: 'image/jpeg' })
+  expect(Buffer.from(await (await device.fetch(one!.url)).arrayBuffer()).equals(file)).toBe(true)
+  expect(await of(put(id, 2_000_000, file.subarray(2_000_000)))).toEqual({ status: 409, have: file.length })
+})
+
+test('a line that was left open is ended by the next one, which goes on after its last byte', async () => {
+  const { id } = await of(begin('draft:photo-2'))
+  const left = await hangs(id, 0, 500_000)
+  expect(await of(begin('draft:photo-2'))).toEqual({ status: 200, id, have: 500_000 })
+  await waitFor(left.ended)
+  const again = await hangs(id, 500_000, 100_000)
+  expect(await of(put(id, 600_000, file.subarray(600_000)))).toEqual({ status: 200, have: file.length })
+  await waitFor(again.ended)
+  expect((await done(id)).status).toBe(200)
+})
+
+test('only the device that began it goes on with it, and what is asked must make sense', async () => {
+  const { id } = await of(begin('draft:photo-3'))
+  for (const answer of [put(id, 0, file, other), done(id, other), other.fetch(`/client/uploads/parts/${id}`, { method: 'DELETE' }), put('../../hub.db', 0, file), done('f'.repeat(32))]) expect((await answer).status).toBe(404)
+  expect((await of(begin('draft:photo-3', file.length, other))).id).not.toBe(id)
+  expect((await begin('short')).status).toBe(400)
+  expect((await begin('draft:photo-4', -1)).status).toBe(400)
+  expect((await put(id, 0, file.subarray(0, 10))).status).toBe(200)
+  expect((await device.fetch(`/client/uploads/parts/${id}`, { method: 'DELETE' })).status).toBe(204)
+  expect((await done(id)).status).toBe(404)
+  expect(fs.existsSync(path.join(parts(), id))).toBe(false)
+})
+
+test('the same file once more is a file of its own, there at once', async () => {
+  const first = await of(begin('photo:sha-1'))
+  await put(first.id, 0, file)
+  const one = await of(done(first.id))
+  expect(await of(begin('photo:sha-1'))).toEqual({ status: 200, id: first.id, have: file.length })
+  const two = await of(done(first.id))
+  expect(two.id).not.toBe(one.id)
+  await t.hub.attachments.forget(one.id)
+  expect(fs.readFileSync(path.join(t.paths.attachments, two.id, 'my photo.jpg')).equals(file)).toBe(true)
+})
+
+test('a stop of the hub between the file and its row is made good, and an empty file is one too', async () => {
+  const { id } = await of(begin('draft:photo-5'))
+  await put(id, 0, file)
+  const add = t.hub.store.addAttachment
+  t.hub.store.addAttachment = () => Promise.reject(new Error('stopped'))
+  expect((await done(id)).status).toBe(500)
+  t.hub.store.addAttachment = add
+  const saved = await of(done(id))
+  expect(saved.status).toBe(200)
+  expect(fs.statSync(path.join(t.paths.attachments, saved.id, 'my photo.jpg')).size).toBe(file.length)
+  const empty = await of(begin('draft:empty-1', 0, device, 'empty.txt'))
+  expect(await (await done(empty.id)).json()).toMatchObject({ size: 0, filename: 'empty.txt' })
+})
+
+test('one without a part for a day is gone, and none is in a backup', async () => {
+  const old = await of(begin('draft:photo-6')), young = await of(begin('draft:photo-7'))
+  await put(old.id, 0, file.subarray(0, 1000))
+  await put(young.id, 0, file.subarray(0, 1000))
+  const target = path.join(t.paths.root, 'backups', 'now')
+  await backup(t.paths, target)
+  expect(fs.existsSync(path.join(target, 'attachments', '.incoming'))).toBe(false)
+  const past = new Date(Date.now() - 25 * 3600_000)
+  for (const name of [old.id, `${old.id}.json`, `${young.id}.json`]) fs.utimesSync(path.join(parts(), name), past, past)
+  await t.hub.attachments.parts.sweep(Date.now() + 3600_001)
+  expect(fs.readdirSync(parts()).filter((name) => name.startsWith(old.id))).toEqual([])
+  expect((await of(begin('draft:photo-7'))).have).toBe(1000)
+})

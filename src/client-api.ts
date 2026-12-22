@@ -34,7 +34,7 @@ import { initHub, loadConfig } from './config.ts'
 import { sendDownload } from './app-releases.ts'
 import { endJson, match, readBody, readJson, sendJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
-import { BOOKMARKS_MAX, sha256, type DeviceRow, type NotificationSetting } from './store.ts'
+import { BOOKMARKS_MAX, sha256, type AttachmentRow, type DeviceRow, type NotificationSetting } from './store.ts'
 import { DEFAULT_LEVEL } from './notifications.ts'
 import { readable, P, THREAD_TYPES } from './access.ts'
 import { SharedReads } from './shared-reads.ts'
@@ -126,7 +126,21 @@ const SEARCH_SCOPE_FEATURE = 'search-scope'
 // A sound's address takes ?waves=1 for its shape (attachments.ts). An older hub would answer with the whole sound.
 const SOUND_WAVES_FEATURE = 'sound-waves'
 const VIDEO_COPIES_FEATURE = 'video-copies'
+// /client/uploads/parts: an upload goes on where it stopped (upload-parts.ts).
+const UPLOAD_PARTS_FEATURE = 'upload-parts'
 const SEARCH_TOOLS_FEATURE = 'search-tools'
+
+// What the headers of a raw upload say of its file.
+const namedFile = (req: http.IncomingMessage) => {
+  let filename = 'file'
+  try {
+    filename = decodeURIComponent(String(req.headers['x-filename'] ?? '')) || 'file'
+  } catch {
+    throw new HttpError(400, 'x-filename is not URI-encoded')
+  }
+  return { filename, type: String(req.headers['content-type'] ?? '').split(';')[0]!.trim() || 'application/octet-stream' }
+}
+const uploaded = (saved: AttachmentRow & { url: string }) => ({ id: saved.id, filename: saved.filename, size: saved.size, content_type: saved.contentType, url: saved.url, width: saved.width, height: saved.height })
 
 const badDelivery = (): never => {
   throw new HttpError(400, 'delivery must be queue, fork or add')
@@ -801,6 +815,24 @@ export class ClientApi {
     // A file of any size as the raw body (x-filename: its name, URI-encoded), or a multipart form.
     if (method === 'POST' && pathname === '/client/uploads')
       return send(200, String(req.headers['content-type'] ?? '').startsWith('multipart/form-data') ? await this.upload(req, device) : await this.uploadStream(req, device))
+    if (method === 'POST' && pathname === '/client/uploads/parts') {
+      const size = req.headers['x-size']
+      return send(200, await this.hub.attachments.parts.begin({ device: device.id, key: String(req.headers['x-upload-key'] ?? ''), size: typeof size === 'string' && /^\d{1,15}$/.test(size) ? Number(size) : -1, ...namedFile(req) }))
+    }
+    if ((params = match('/client/uploads/parts/:id', pathname)) && method === 'PUT') {
+      const at = new URL(req.url ?? '/', 'http://x').searchParams.get('at') ?? ''
+      if (!/^\d{1,15}$/.test(at)) throw new HttpError(400, 'at must be where this part begins')
+      const { ok, have } = await this.hub.attachments.parts.part(params['id']!, device.id, Number(at), req)
+      return send(ok ? 200 : 409, { have })
+    }
+    if (params && method === 'DELETE') {
+      await this.hub.attachments.parts.drop(params['id']!, device.id)
+      return send(204, undefined)
+    }
+    if ((params = match('/client/uploads/parts/:id/done', pathname)) && method === 'POST') {
+      const { saved, have } = await this.hub.attachments.parts.done(params['id']!, device.id)
+      return saved ? send(200, uploaded(saved)) : send(409, { have })
+    }
     if (method === 'POST' && pathname === '/client/interactions') return send(200, await this.interaction(v, await readJson(req)))
     if (method === 'POST' && pathname === '/client/commands') return send(200, await this.command(v, await readJson(req)))
     if (method === 'POST' && pathname === '/client/autocomplete') return send(200, await this.autocomplete(v, await readJson(req)))
@@ -982,7 +1014,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
+      features: [FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -1862,15 +1894,8 @@ export class ClientApi {
   }
 
   async uploadStream(req: http.IncomingMessage, device: DeviceRow) {
-    let filename = 'file'
-    try {
-      filename = decodeURIComponent(String(req.headers['x-filename'] ?? '')) || 'file'
-    } catch {
-      throw new HttpError(400, 'x-filename is not URI-encoded')
-    }
-    const type = String(req.headers['content-type'] ?? '').split(';')[0]!.trim() || 'application/octet-stream'
-    const saved = await this.hub.attachments.saveStream(req, { id: generateSnowflake(), filename, contentType: type, uploadedBy: `device:${device.id}` })
-    return { id: saved.id, filename: saved.filename, size: saved.size, content_type: saved.contentType, url: saved.url, width: saved.width, height: saved.height }
+    const { filename, type } = namedFile(req)
+    return uploaded(await this.hub.attachments.saveStream(req, { id: generateSnowflake(), filename, contentType: type, uploadedBy: `device:${device.id}` }))
   }
 
   // Multipart: voice notes (converted here) and older apps. A plain file comes as the raw body.
