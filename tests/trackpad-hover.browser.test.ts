@@ -43,7 +43,9 @@ test.skipIf(!behaviour)('an iPad: the trackpad lights what it is over, and a fin
     await card.waitFor({ state: 'detached' })
     await settle(p)
     expect(await fill(me), 'the tapped button is not lit').toBe(rest.me)
-    // The trackpad again: it lights again.
+    // The trackpad again: it lights again. Chromium puts a tap's own hover under the finger up to 300 ms late, on any page,
+    // and would take the row's: no hand is on the trackpad that soon.
+    await p.waitForTimeout(400)
     await p.mouse.move(900, 480)
     await row.hover()
     await expect.poll(() => fill(row)).not.toBe(rest.row)
