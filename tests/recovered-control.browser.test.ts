@@ -204,6 +204,8 @@ for (const phase of ['upload', 'reply']) for (const change of ['words', 'bytes',
       await (change === 'round trip' ? a : b).evaluate(`scene.replace('${change}')`)
       const before = await b.evaluate<State>('scene.read(true)')
       await a.evaluate('scene.resume()')
+      // An answered command takes the notes of its earlier runs with it, a moment after its own.
+      await a.waitForTimeout(200)
       const after = await a.evaluate<State>('scene.read()')
       expect.soft(after.commands).toHaveLength(phase === 'reply' ? 1 : 0)
       expect.soft(after.receipts).toEqual(phase === 'reply' ? ['sample'] : [])

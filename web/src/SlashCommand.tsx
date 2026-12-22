@@ -342,7 +342,7 @@ export function useSlashCommand({
     if (!ran.length) return
     if (ran.some((f) => f.saved.key === retry.current?.key)) { retry.current = undefined; setError(null) }
     const drafts = commandDrafts(channelId)
-    void Promise.all(ran.map((f) => drafts.ran(f))).finally(refresh)
+    void Promise.all(ran.map((f) => drafts.ran(f, f.saved))).finally(refresh)
   }, [replies, privateReplies, pending])
   // The command's name gone from the box (Backspace, a cut, a select-all and type): the command goes, the text stays.
   useEffect(() => {
@@ -588,7 +588,7 @@ export function useSlashCommand({
         const result = await api.command(channelId, name, options, attempt)
         const model = name === 'model' && options.find(o => o.name === 'model')
         if (valid() && result.acknowledged && model && 'value' in model && typeof model.value === 'string') notePick(model.value)
-        return { ...result, sources }
+        return { ...result, sources, saved }
       }, live)
     } finally {
       if (currentScope.current === scope) void refresh()
@@ -613,7 +613,7 @@ export function useSlashCommand({
     const owner = currentScope.current, input = writer()
     const moved = () => currentScope.current !== owner || writer() !== input
     try {
-      const { sources, ...result } = await submit(command, { id: command.id, name: command.name, text, picked, files }, built(), retry.current)
+      const { sources, saved, ...result } = await submit(command, { id: command.id, name: command.name, text, picked, files }, built(), retry.current)
       if (moved()) return
       // The box moved on while the bot answered (the command taken away, another typed or picked, the
       // same one picked again): the run is still said, and what is in the box now is left alone.
@@ -627,7 +627,7 @@ export function useSlashCommand({
       }
       finish(command, result)
       // Answered: no earlier unanswered run of it is left to warn about.
-      void commandDrafts(channelId).ran(command).finally(refresh)
+      void commandDrafts(channelId).ran(command, saved).finally(refresh)
       if (!still) return
       // The acknowledged attempt has been retired from the outbox. Further
       // edits are a fresh form, never a retry of its deleted key.
@@ -667,7 +667,7 @@ export function useSlashCommand({
       const moved = () => currentScope.current !== owner || writer() !== input
       void submit(c, { id: c.id, name: c.name, text: `/${c.name} `, picked: {}, files: {} }, c.sub ? [{ name: c.sub, type: 1, options: [] }] : []).then(
         // Unanswered, its kept run is the one note about it (the box's head, `recovery`); answered, no earlier one is left.
-        (result) => { if (!moved() && result.acknowledged) { finish(c, result); void commandDrafts(channelId).ran(c).finally(refresh) } },
+        (result) => { if (!moved() && result.acknowledged) { finish(c, result); void commandDrafts(channelId).ran(c, result.saved).finally(refresh) } },
         (e: unknown) => { if (!moved()) onError(e) },
       )
       return

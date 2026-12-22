@@ -31,7 +31,7 @@ import { bits, P } from './perms.ts'
 import { heldSpans } from './SecretGuard.tsx'
 import { replyIn, setReply } from './reply.ts'
 import { keepText } from './keep-text.ts'
-import { store } from './store.ts'
+import { snowflakeGt, store } from './store.ts'
 import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { sendFeedback } from './haptics.ts'
 import { keptPicture, pictureIs, uploadId } from './sent-files.ts'
@@ -545,11 +545,13 @@ export function commandDrafts(channel: string) {
     return previous ? exclusive(previous.key, run) : run()
   }
   const dismiss = (saved: CommandRevision) => exclusive(saved.key, () => forget(saved))
-  // The command is known to have run (a later run of it was answered, or a late reply to one of its
-  // runs arrived): every kept attempt of it here goes, as there is nothing left to warn about.
-  const ran = async (command: { id: string; name: string }) => {
+  // This run of the command was answered: it goes with every earlier one of it, as there is nothing left to warn
+  // about. Not one begun since, or put in its place with other words, in another window: that has no answer yet.
+  const ran = async (command: { id: string; name: string }, answered: CommandRevision) => {
+    const at = (key: string) => key.slice(key.lastIndexOf(':') + 1)
     for (const form of await read()) {
       if (form.id !== command.id || form.name !== command.name) continue
+      if (form.saved.key === answered.key ? form.saved.raw !== answered.raw : snowflakeGt(at(form.saved.key), at(answered.key))) continue
       await exclusive(form.saved.key, () => settle(form.saved)).catch(() => {})
     }
   }
