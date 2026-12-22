@@ -69,6 +69,52 @@
 .system-light.green.invisible > i {
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Cmask id='m'%3E%3Ccircle cx='.5' cy='.5' r='.5' fill='white'/%3E%3Ccircle cx='.5' cy='.5' r='.25' fill='black'/%3E%3C/mask%3E%3Crect width='1' height='1' mask='url(%23m)'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
+/* While they type (StatusDot, Avatar.tsx): Discord's widens its dot to 2.5 times about its middle, in the status's
+   colour, with three white dots breathing in it, and cuts the picture away around it all the way. */
+@property --dot-wide { syntax: '<number>'; inherits: true; initial-value: 0; }
+:is(.member-avatar, .dm-avatar, .title-avatar, .profile-avatar):has(> .presence.wide) {
+  --dot-reach: calc(var(--dot) * 0.75 * var(--dot-wide));
+  --dot-round: calc(var(--dot) / 2 + var(--dot-cut));
+  --dot-mid: calc(100% + var(--dot-inset) - var(--dot-x) - var(--dot) / 2);
+  --dot-line: calc(100% + var(--dot-inset) - var(--dot-y) - var(--dot) / 2);
+}
+:is(.member-avatar, .dm-avatar, .title-avatar, .profile-avatar):has(> .presence.typing) { --dot-wide: 1; }
+:where(html:not([data-motion='reduce'])) :is(.member-avatar, .dm-avatar, .title-avatar, .profile-avatar):has(> .presence.wide) { transition: --dot-wide var(--move) var(--popmenu-in-ease); }
+:is(.member-avatar, .dm-avatar, .title-avatar, .profile-avatar):has(> .presence.wide) > .avatar {
+  mask:
+    radial-gradient(circle var(--dot-round) at calc(var(--dot-mid) - var(--dot-reach)) var(--dot-line), transparent 98%, #000 100%),
+    radial-gradient(circle var(--dot-round) at calc(var(--dot-mid) + var(--dot-reach)) var(--dot-line), transparent 98%, #000 100%),
+    linear-gradient(to right, #000 calc(var(--dot-mid) - var(--dot-reach)), transparent 0 calc(var(--dot-mid) + var(--dot-reach)), #000 0),
+    linear-gradient(to bottom, #000 calc(var(--dot-line) - var(--dot-round)), transparent 0);
+  mask-composite: intersect, intersect, add;
+}
+.presence.wide {
+  right: calc(var(--dot-x) - var(--dot-reach));
+  width: calc(var(--dot) + var(--dot-reach) * 2);
+  border-radius: calc(var(--dot) / 2);
+  overflow: hidden;
+}
+.presence.typing { mask: none; }
+.presence > b {
+  position: absolute;
+  top: 25%;
+  left: calc(50% - var(--dot) * 0.875 + var(--dot) * 0.625 * var(--at));
+  width: calc(var(--dot) / 2);
+  height: calc(var(--dot) / 2);
+  border-radius: 50%;
+  background: #fff;
+  opacity: 0.32;
+  scale: 0.8;
+}
+.presence > b:nth-child(1) { --at: 0; }
+.presence > b:nth-child(2) { --at: 1; animation-delay: 150ms; }
+.presence > b:nth-child(3) { --at: 2; animation-delay: 300ms; }
+:where(html:not([data-motion='reduce'])) .presence > b { animation: status-dots 1.2s steps(12) infinite; animation-play-state: var(--ambient, running); }
+:where([data-motion='reduce']) .presence > b { opacity: 1; scale: 1; }
+@keyframes status-dots {
+  0%, 50%, 100% { opacity: 0.32; scale: 0.8; }
+  25% { opacity: 1; scale: 1; }
+}
 .status-icon {
   flex: none;
   width: 10px;

@@ -33,7 +33,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     try {
       const events = await pairedEvents(f, p)
       const row = p.locator(`.dm-row[data-nav="${dm}"]`)
-      const dots = row.locator('.dm-typing')
+      const dots = row.locator('.presence.typing')
       const watches = windowWatches()
       const typing = (channel_id: string, user_id: string, expires_in_ms = 10_000) =>
         events.send(JSON.stringify({ t: 'TYPING_START', d: { channel_id, user_id, expires_in_ms } }))
@@ -53,10 +53,10 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       await typing(other, peer.userId)
       await typing(dm, peer.userId, 1300)
       await dots.waitFor()
-      expect(await p.locator('.dm-list .dm-typing').count()).toBe(1)
+      expect(await p.locator('.dm-list .presence.typing').count()).toBe(1)
       expect(await shownTexts(labels)).toEqual(text)
       expect(await geometry()).toEqual(before)
-      expect(await dots.locator('i').count()).toBe(3)
+      expect(await dots.locator('b').count()).toBe(3)
       await dots.waitFor({ state: 'detached', timeout: 4000 })
       await row.locator('.presence').waitFor()
       if (size === 'phone') {

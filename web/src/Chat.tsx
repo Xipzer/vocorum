@@ -1087,11 +1087,14 @@ const MessageItem = memo(function MessageItem({
   const [pendingReactions, setPendingReactions] = useState(() => {
     try { return reactions.read() } catch { return [] }
   })
-  const changeReaction = async (action: Promise<void>) => {
-    try { await action } catch (e) { onError((e as Error).message) }
+  // The answer: whether the hub refused it.
+  const changeReaction = async (action: Promise<void>): Promise<boolean> => {
+    let refused = false
+    try { await action } catch (e) { refused = e instanceof ApiError && e.status >= 400 && e.status < 500; onError((e as Error).message) }
     try { setPendingReactions(reactions.read()) } catch { onError('Could not read reactions on this device.') }
+    return refused
   }
-  const toggle = (emoji: string) => { haptic('light'); void changeReaction(reactions.send(emoji, !mineOn(emoji))) }
+  const toggle = (emoji: string) => { haptic('light'); return changeReaction(reactions.send(emoji, !mineOn(emoji))) }
   const canManage = can(P.MANAGE_MESSAGES, channelId)
   const pinOk = can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)
   const bookmarked = useStore(() => store.isBookmarked(message.id))
@@ -1585,7 +1588,7 @@ const MessageItem = memo(function MessageItem({
             </button>
           </div>
         ) : null}
-        {picker && <EmojiPicker multiple anchor={picker} guildId={store.guildOf(channelId)} onPick={(e) => !mineOn(e) && toggle(e)} onClose={() => setPicker(null)} />}
+        {picker && <EmojiPicker multiple anchor={picker} guildId={store.guildOf(channelId)} onPick={(e) => { if (!mineOn(e)) void toggle(e) }} onClose={() => setPicker(null)} />}
         {tapPicker && <EmojiPicker anchor={tapPicker} guildId={store.guildOf(channelId)} onPick={setDoubleTap} onClose={() => setTapPicker(null)} />}
         {!feed && (message as Message & { thread?: { id: string } }).thread?.id !== channelId && message.id !== channelId && <StarterThread messageId={message.id} threadId={(message as Message & { thread?: { id: string } }).thread?.id} ctx={ctx} />}
       </div>
@@ -1643,17 +1646,19 @@ const MessageItem = memo(function MessageItem({
 })
 
 // A reaction: click to add or remove yours; hover or keyboard focus names who reacted, a long press lists them.
-function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList }: { reaction: ReactionSummary; channelId: string; messageId: string; onToggle: () => void; onList: () => void }) {
+function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList }: { reaction: ReactionSummary; channelId: string; messageId: string; /** Answers whether it was refused. */ onToggle: () => Promise<boolean>; onList: () => void }) {
   const [tip, setTip] = useState<DOMRect | null>(null)
   const timer = useRef(0)
   const touch = useRef(false)
   const press = usePress(onList)
+  const [refused, setRefused] = useState(false)
   useEffect(() => () => window.clearTimeout(timer.current), [])
   const hide = () => (window.clearTimeout(timer.current), setTip(null))
   return (
     <button
-      className={`reaction${r.me ? ' me' : ''}`}
-      onClick={onToggle}
+      className={`reaction${r.me ? ' me' : ''}${refused ? ' refused' : ''}`}
+      onClick={() => { setRefused(false); void onToggle().then((no) => { if (no) setRefused(true) }) }}
+      onAnimationEnd={() => setRefused(false)}
       aria-pressed={r.me}
       aria-label={`${customName(r.emoji) ? `:${customName(r.emoji)}:` : r.emoji}, ${r.count} reaction${r.count === 1 ? '' : 's'}${r.me ? ', including yours' : ''}`}
       {...press}

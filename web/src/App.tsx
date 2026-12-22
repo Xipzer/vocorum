@@ -20,7 +20,7 @@ import { hubAway } from './writes.ts'
 import { remindTime } from './remind.ts'
 import { orNotDone, STOP_WAIT_MS, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
-import { Avatar, DmAvatar, dmStatus, machineIcon } from './Avatar.tsx'
+import { Avatar, DmAvatar, dmStatus, machineIcon, StatusDot, useTypes } from './Avatar.tsx'
 import { Chat } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { Overview, useWaiting } from './Overview.tsx'
@@ -47,7 +47,7 @@ import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { signOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
-import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById, useTyping } from './store.ts'
+import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -2493,19 +2493,10 @@ function DmRowAvatar({ channel, peer, status }: { channel: Channel; peer?: strin
       dmVisibility.delete(el)
     }
   }, [peer])
-  const typing = useTyping(visible && peer ? channel.id : null)
-  const until = peer ? typing?.[peer] : undefined
-  const [clock, expire] = useState(0)
-  const live = until !== undefined && until > performance.now()
-  useEffect(() => {
-    if (!live) return
-    const id = window.setTimeout(() => expire(n => n + 1), Math.max(1, until - performance.now()))
-    return () => window.clearTimeout(id)
-  }, [live, until, clock])
-  return <span className={`dm-avatar${live ? ' typing' : ''}`} ref={picture}>
+  const live = useTypes(visible ? channel.id : null, peer)
+  return <span className="dm-avatar" ref={picture}>
     <DmAvatar channel={channel} size="panel" />
-    {live ? <span className="dm-typing working-dots" role="img" aria-label="Typing"><i /><i /><i /></span>
-      : <i className={`presence ${status}`} />}
+    <StatusDot status={status} typing={live} />
   </span>
 }
 

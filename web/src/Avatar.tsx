@@ -7,7 +7,7 @@
 // user changed (their picture arrived) asks again.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { dmName, dmUser, machineOf, usePresence, userById, useStore } from './store.ts'
+import { dmName, dmUser, machineOf, usePresence, userById, useStore, useTyping } from './store.ts'
 import type { Channel, HubState, Presence, User } from './api.ts'
 import { machineBotId } from './scope.ts'
 
@@ -203,12 +203,42 @@ export function dmStatus(channel: Channel, user: User | undefined, machines: Rea
   return user ? (presence?.status ?? 'offline') : 'offline'
 }
 
+/** The status on a picture. While that person or agent types it is Discord's: two and a half times as wide, in the
+ *  status's colour, with three dots that breathe (21-members-presence.css). `label`: what a reader hears at rest,
+ *  where nothing beside the picture says it. */
+export function StatusDot({ status, typing = false, label }: { status: string; typing?: boolean; label?: string }) {
+  // The picture's cut-out follows it until it is round again.
+  const [wide, setWide] = useState(typing)
+  if (typing && !wide) setWide(true)
+  useEffect(() => {
+    if (typing || !wide) return
+    const id = window.setTimeout(() => setWide(false), 250)
+    return () => window.clearTimeout(id)
+  }, [typing, wide])
+  const said = typing ? 'Typing' : label
+  return <i className={`presence ${status}${typing ? ' typing' : ''}${wide ? ' wide' : ''}`} {...(said && { role: 'img', 'aria-label': said })}>{wide && <><b /><b /><b /></>}</i>
+}
+
+/** Whether they type in this chat now; drawn again when the last word of it has run out. */
+export function useTypes(channelId: string | null | undefined, userId: string | undefined): boolean {
+  const until = useTyping(userId ? channelId : null)?.[userId ?? '']
+  const [, again] = useState(0)
+  const live = until !== undefined && until > performance.now()
+  useEffect(() => {
+    if (!live) return
+    const id = window.setTimeout(() => again(n => n + 1), Math.max(1, until - performance.now()))
+    return () => window.clearTimeout(id)
+  })
+  return live
+}
+
 export function DmPresence({ channel }: { channel: Channel }) {
   const me = useStore((d) => d.state?.me.id ?? '')
   const user = dmUser(channel, me)
   const presence = usePresence(channel.machine ? null : user?.id)
   const machines = useStore((d) => d.machines)
-  return <i className={`presence ${dmStatus(channel, user, machines, presence)}`} />
+  const typing = useTypes(channel.id, user?.id)
+  return <StatusDot status={dmStatus(channel, user, machines, presence)} typing={typing} />
 }
 
 export function DmAvatar({ channel, size }: { channel: Channel; size: 'inline' | 'panel' }) {

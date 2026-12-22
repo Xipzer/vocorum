@@ -21,7 +21,7 @@ import { profileSheet, userMenu, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { api, ApiError, call, type Bookmark, type Channel, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type Schedule, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type SessionLink, type SessionSummary } from './api.ts'
-import { AuthorAvatar, Avatar } from './Avatar.tsx'
+import { AuthorAvatar, Avatar, StatusDot } from './Avatar.tsx'
 import { useOffer } from './offer.ts'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
@@ -2876,7 +2876,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       <button key={u.id} data-key={u.id} className={`member${memberGroup(st) === 'Offline' ? ' away' : ''}${opened === u.id ? ' open' : ''}`} {...press(u.id, { user: u })}>
         <span className="member-avatar">
           <Avatar id={u.id} name={u.global_name ?? u.username} size="panel" version={u.avatar} />
-          {st && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}
+          {st && <StatusDot status={st} typing={isTyping(u.id)} label={STATUS_TEXT[st]} />}
         </span>
         <span className="member-name">
           <span className="member-line">
@@ -2916,7 +2916,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       <button key={r.key} data-key={r.key} className={`member${r.machine.online ? '' : ' away'}${opened === r.key ? ' open' : ''}`} {...press(r.key, { user: u, machine: r.machine.machine })}>
         <span className="member-avatar">
           <Avatar id={u.id} name={machineName(r.machine.machine)} size="panel" machine={r.machine.machine} />
-          {st && <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />}
+          {st && <StatusDot status={st} typing={working} label={STATUS_TEXT[st]} />}
         </span>
         <span className="member-name">
           <span className="member-line">

@@ -113,6 +113,7 @@ test('a motion takes one of the shared speeds', () => {
     'send-choices.css: hold-rise 210ms cubic-bezier(.2,.8,.25,1) both': "Xipz's ruling: the hold on Send stays as it is",
     'send-choices.css: hold-fade 160ms ease-out both': "Xipz's ruling: the hold on Send stays as it is",
     'send-way.css: queue-why 900ms var(--ease-out)': 'a flash that points at a line, not a move',
+    'styles/31-reactions.css: reaction-refused 500ms': "Discord's own shake, read from its web styles, 22 Dec",
     'styles/03-user-panel.css: you-cog 1100ms linear both': "Discord's film of the cog",
     'styles/36-loading.css: mark-draw 0.6s var(--ease-out) forwards': 'the loading mark draws itself once',
     'styles/53-offline-skeleton-gaps.css: history-edge-pull 360ms ease-out': 'one bounce that says more is coming',

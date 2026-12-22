@@ -7,7 +7,7 @@ import { CountBadge } from './CountBadge.tsx'
 import { accentChoices, useChosenAccent } from './accent.ts'
 import { useLayoutEffect, useState, type CSSProperties } from 'react'
 import type { HubState, User } from './api.ts'
-import { Avatar } from './Avatar.tsx'
+import { Avatar, StatusDot } from './Avatar.tsx'
 import { E } from './emoji.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { DrawerClose, sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
@@ -165,7 +165,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
       <div className="profile-avatar">
         <Avatar id={user.id} name={name} size="panel" version={user.avatar} machine={machine} immediate />
         {onDiscord ? <i className={`presence ${onDiscord}`} role="img" aria-label={`${STATUS_TEXT[onDiscord]} on Discord`} />
-          : !user.discord && <i className={`presence ${pending ? 'unknown' : status}`} role="img" aria-label={statusText} />}
+          : !user.discord && <StatusDot status={pending ? 'unknown' : status} typing={working} label={statusText} />}
       </div>
       {self && (
         <button className="profile-bubble" onClick={() => finish(self.onCustom)}>

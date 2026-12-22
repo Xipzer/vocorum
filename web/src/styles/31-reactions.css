@@ -18,6 +18,21 @@
   font: 600 16px/20px var(--font);
   transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast);
 }
+/* One that is refused (a right he has not, a message that is gone) shakes once, as Discord's: a pixel or two, half a second. */
+:where(html:not([data-motion='reduce'])) .reaction.refused { animation: reaction-refused 500ms; }
+@keyframes reaction-refused {
+  0% { transform: translate(1px, 1px); }
+  10% { transform: translate(-1px, -1px) rotate(-1deg); }
+  20% { transform: translate(-2px) rotate(1deg); }
+  30% { transform: translate(2px, 1px); }
+  40% { transform: translate(1px, -1px) rotate(1deg); }
+  50% { transform: translate(-1px, 1px) rotate(-1deg); }
+  60% { transform: translate(-2px, 1px); }
+  70% { transform: translate(2px, 1px) rotate(-1deg); }
+  80% { transform: translate(-1px, -1px) rotate(1deg); }
+  90% { transform: translate(1px, 1px); }
+  100% { transform: translate(1px, -1px) rotate(-1deg); }
+}
 .reaction .num {
   min-width: 12px;
   text-align: center;
