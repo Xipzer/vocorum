@@ -102,7 +102,9 @@ describe('deriveState', () => {
     const you = `<@${OWNER}>`, pressed = (label: string, minutes = 1) => bot(`-# clicked "${label}"`, {}, minutes)
     const state = (...turn: LiteMessage[]) => deriveState([owner('go', 60), ...turn], OWNER, { now: NOW })
     // Asked twice, answered once: the first one's buttons are still there, and wait for nothing.
-    expect(state(bot('All gone?', { components: buttons('All are gone', 'I saw one') }, 20), bot('Still asking.', {}, 15), pressed('All are gone')).state).not.toBe('waiting')
+    const both = { components: buttons('All are gone', 'I saw one') }
+    expect(state(bot('Seen any since?\n\nPress **All are gone** and I close them.', {}, 22), bot('', both, 20), bot('Still about those: **All are gone** closes them.', {}, 15), pressed('All are gone')).state).not.toBe('waiting')
+    expect(state(bot('Go on?', {}, 22), bot('', { components: buttons('Yes') }, 20), bot('Go on?', {}, 15), pressed('Yes')).state).not.toBe('waiting')
     // The words that named him above the buttons went with them.
     expect(state(bot(`${you} may I restart it?`, {}, 20), pressed('Restart')).state).not.toBe('waiting')
     // A different question from before, and one asked since, are still open.
@@ -110,6 +112,21 @@ describe('deriveState', () => {
     expect(state(pressed('Restart', 9), bot('Again?', { components: buttons('Restart', 'Not now') }, 2))).toMatchObject({ state: 'waiting', ask: { text: 'Again?' } })
     // Only what a press leaves is one: not the agent's words about it.
     expect(state(bot('Go on?', { components: buttons('Yes') }, 20), bot('You clicked "Yes" yesterday.', {}, 2)).state).toBe('waiting')
+  })
+
+  test('a press on a common word answers its own question only', () => {
+    const you = `<@${OWNER}>`, state = (...turn: LiteMessage[]) => deriveState([owner('go', 60), ...turn], OWNER, { now: NOW })
+    for (const names of [['Yes'], ['Yes', 'No']]) {
+      const waits = state(bot('Delete the old build?', {}, 22), bot('', { components: buttons(...names) }, 20), bot('Land it?', {}, 15), bot('-# clicked "Yes"', {}, 1))
+      expect(waits).toMatchObject({ state: 'waiting', ask: { before: 'Delete the old build?' } })
+    }
+    // Named in the words above both, and still a common word.
+    expect(state(bot('**No** keeps the old build. Delete it?', {}, 22), bot('', { components: buttons('Yes', 'No') }, 20), bot('Nothing is lost. Land it?', {}, 15), bot('-# clicked "No"', {}, 1))).toMatchObject({ state: 'waiting' })
+    // Words alone: those the buttons came under, with what he was told between; not a question before them.
+    expect(state(bot(`${you} may I restart it?`, {}, 20), bot('It takes a minute.', {}, 10), bot('-# clicked "Restart"', {}, 1)).state).not.toBe('waiting')
+    expect(state(bot(`${you} which colour?`, {}, 20), bot('Land it?', {}, 10), bot('-# clicked "Yes"', {}, 1)).state).toBe('waiting')
+    // What a press left behind is not what the next buttons stand under.
+    expect(state(bot('Two things. Land it?', {}, 20), bot('-# clicked "Yes"', {}, 9), bot('', { components: buttons('Blue') }, 5)).ask).toMatchObject({ before: 'Two things. Land it?' })
   })
 
   test('buttons sent under a message that asks nothing carry the last of what it said', () => {

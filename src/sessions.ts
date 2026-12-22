@@ -236,29 +236,41 @@ function saidIn(turn: LiteMessage[], asking: LiteMessage, ownerId: string) {
 
 // What his press on a button leaves of the message: Kimaki takes the buttons off and writes which one it was.
 const PRESSED = /^-# clicked "([\s\S]+)"$/
-/** What he answered with a press: the question asked before with the same button, and every one in words alone that stood
- *  above it. Other buttons still wait. */
-function answered(turn: LiteMessage[]): (m: LiteMessage) => boolean {
-  const presses = turn.flatMap((m, at) => { const label = !m.components.length && PRESSED.exec(m.content.trim())?.[1]; return label ? [{ at, label }] : [] })
-  if (!presses.length) return () => false
-  return (m) => {
-    const at = turn.indexOf(m), open = hasOpenComponents(m.components)
-    return presses.some((p) => {
-      if (p.at < at) return false
-      let same = !open
-      if (open) walk(m.components, (c) => { if (interactive(c) && c.label === p.label) same = true })
-      return same
-    })
-  }
-}
+const pressOf = (m: LiteMessage) => (m.components.length ? undefined : PRESSED.exec(m.content.trim())?.[1])
 
-// Buttons that came with no words of their own, under a message that puts no question: the last of what it said.
-function before(turn: LiteMessage[], asking: LiteMessage, choices: Choice[]) {
-  const said = turn.slice(0, turn.indexOf(asking)).findLast((m) => !isToolOnly(m) && !m.components.length)
+// What buttons sent as a message of their own stand under, whole: where the last thing said above them tells him about one
+// of them; else what it asks; else its last words.
+function wordsAbove(turn: LiteMessage[], at: number, labels: string[]) {
+  const said = turn.slice(0, at).findLast((m) => !isToolOnly(m) && !m.components.length && !pressOf(m) && plainText(m.content.replace(FOOTER, '')))
   // Spoilers are covered in the whole text first: one can run over several paragraphs.
   const parts = said && hideSpoilers(said.content.replace(FOOTER, '')).split(/\n\s*\n/).map(plainText).filter(Boolean) || []
-  // Where it tells him about the button; else what it asks; else its last words.
-  return clip(parts.findLast((part) => choices.some((c) => part.includes(c.label))) ?? parts.findLast((part) => part.includes('?')) ?? parts.at(-1) ?? '', 160)
+  return parts.findLast((part) => labels.some((label) => part.includes(label))) ?? parts.findLast((part) => part.includes('?')) ?? parts.at(-1) ?? ''
+}
+
+const before = (turn: LiteMessage[], asking: LiteMessage, choices: Choice[]) => clip(wordsAbove(turn, turn.indexOf(asking), choices.map((c) => c.label)), 160)
+
+/** What he answered with a press: the same question asked before, and one in words alone that stood above its buttons.
+ *  A press leaves only the button's name, and "Yes" is on many questions. So the same one is one under the same words, or a
+ *  choice whose button, of more than one word, is named in the words above both. In doubt it still waits: better seen twice than never. */
+function answered(turn: LiteMessage[], ownerId: string): (m: LiteMessage) => boolean {
+  const presses = turn.flatMap((m, at) => { const label = pressOf(m); return label ? [{ at, label, words: wordsAbove(turn, at, [label]) }] : [] })
+  if (!presses.length) return () => false
+  const closed = (m: LiteMessage, at: number) => {
+    const labels: string[] = []
+    walk(m.components, (c) => { if (interactive(c) && !c.disabled) labels.push(String(c.label ?? '')) })
+    return presses.some((p) => {
+      if (p.at < at || !labels.includes(p.label)) return false
+      const words = plainText(text(m)) || wordsAbove(turn, at, [p.label])
+      return Boolean(words) && (words === p.words || (labels.length > 1 && /\s/.test(p.label) && [words, p.words].every((w) => w.includes(p.label))))
+    })
+  }
+  return (m) => {
+    const at = turn.indexOf(m)
+    if (hasOpenComponents(m.components)) return closed(m, at)
+    const next = turn.findIndex((o, i) => i > at && (pressOf(o) || hasOpenComponents(o.components)))
+    if (next < 0 || turn.slice(at + 1, next).some((o) => !isToolOnly(o) && (asks(o, ownerId) || plainText(o.content).includes('?')))) return false
+    return Boolean(pressOf(turn[next]!)) || closed(turn[next]!, next)
+  }
 }
 
 // The rules, newest information first. `messages` is oldest first.
@@ -268,7 +280,7 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
   const at = (m: LiteMessage | undefined) => m?.timestamp ?? messages.at(-1)?.timestamp ?? new Date(now).toISOString()
 
   // Waiting: any bot message in the current turn that still asks for the owner.
-  const done = answered(turn)
+  const done = answered(turn, ownerId)
   const asking = turn.findLast((m) => asks(m, ownerId) && !done(m))
   const fresh = (iso: string, ttl: number) => now - new Date(iso).getTime() < ttl
   if (asking && fresh(asking.timestamp, ASK_TTL)) {
@@ -637,7 +649,7 @@ export class Sessions {
   async question(channelId: string, messageId: string): Promise<string | null> {
     const { ownerUserId } = this.hub.options.config
     const { turn } = currentTurn(await this.recent(channelId), ownerUserId)
-    const open = turn.find((m) => m.id === messageId && asks(m, ownerUserId) && !answered(turn)(m))
+    const open = turn.find((m) => m.id === messageId && asks(m, ownerUserId) && !answered(turn, ownerUserId)(m))
     if (!open) return null
     const choices = choicesOf(open)
     return askWords({ text: clip(plainText(asked(saidIn(turn, open, ownerUserId), ownerUserId)), 160), before: choices && before(turn, open, choices), choices }) ?? ''
