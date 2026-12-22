@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page, Route } from 'playwright-core'
 import { AttachmentBuilder, type ThreadChannel } from 'discord.js'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
 
 let f: Fold, work: ThreadChannel
@@ -98,3 +98,23 @@ test.skipIf(!behaviour)('cut while the list is read, the pictures of the chat st
   await pop.locator('img.look-image:not([data-arriving])').waitFor()
   await p.context().close()
 }, 60_000)
+
+// WebKit here dies when a chat with a sound or a video opens.
+for (const name of ['clip.webm', 'latch.wav']) {
+  test.skipIf(!behaviour || engine === 'webkit')(`${name} that cannot be read says so with Retry, in place of its player`, async () => {
+    const thread = await f.demo.kimaki.threads.create({ name })
+    await thread.send({ content: 'Here', files: [new AttachmentBuilder(Buffer.from('no film'), { name })] })
+    const p = await f.page('desktop', { theme: 'dark' })
+    // The hub's copy of a film cannot be asked for either.
+    const line = await held(p, /\/(attachments|playable)\/\d+/)
+    await line.cut()
+    await f.go(p, `#/c/${thread.id}?w=${name}`)
+    const pop = p.locator('.workspace-pop')
+    await pop.getByRole('alert').getByText(name.endsWith('webm') ? "Couldn't play this video." : "Couldn't play this file.").waitFor()
+    expect(await pop.locator('video, audio').count()).toBe(0)
+    const asked = p.waitForRequest(FILES)
+    await pop.getByRole('button', { name: 'Retry' }).click()
+    await asked
+    await p.context().close()
+  }, 60_000)
+}

@@ -8,7 +8,7 @@ import { store } from './store.ts'
 /** The message whose files are shown here: the hub gives a copy only to who may read it. */
 export const MessagePlace = createContext<{ channelId: string; messageId: string } | null>(null)
 
-type Copy = { state: 'ready'; url: string } | { state: 'making'; done: number } | { state: 'none' }
+type Copy = { state: 'ready'; url: string } | { state: 'making'; done: number } | { state: 'none' } | { state: 'away' }
 const ATTACHMENT = /^\/attachments\/(\d+)\//
 // Those that are there: a video opened again, or from its tile in the viewer, is shown by its copy at once.
 const ready = new Map<string, string>()
@@ -29,7 +29,7 @@ export function useVideoCopy(url: string, lacks: (src: string) => boolean): { sr
       setCopy(now)
     }
     // Asking again makes nothing twice: after the hub was away its word may have been missed.
-    const ask = () => void call<Copy>(`/client/channels/${channelId}/messages/${messageId}/playable/${id}`, { method: 'POST', json: {} }).then(take, (e: { status?: number }) => { if (e.status) take({ state: 'none' }) })
+    const ask = () => void call<Copy>(`/client/channels/${channelId}/messages/${messageId}/playable/${id}`, { method: 'POST', json: {} }).then(take, (e: { status?: number }) => take({ state: e.status ? 'none' : 'away' }))
     const off = store.onEvent((type, data) => {
       if (type === 'RESYNC') ask()
       else if (type === 'VIDEO_COPY' && data.attachment_id === id && data.message_id === messageId) take(data as Copy)
@@ -38,5 +38,6 @@ export function useVideoCopy(url: string, lacks: (src: string) => boolean): { sr
     ask()
     return () => { here = false; off(); again() }
   }, [wanted, id, channelId, messageId])
-  return { src, ...(wanted && { making: copy?.state === 'making' ? copy.done : 0 }) }
+  // With the hub away nothing is being made; it is asked again when the hub is back.
+  return { src, ...(wanted && copy?.state !== 'away' && { making: copy?.state === 'making' ? copy.done : 0 }) }
 }

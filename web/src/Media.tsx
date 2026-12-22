@@ -31,8 +31,8 @@ import { fromHub, PreviewInfo } from './preview-info.tsx'
 import { fingerSpeed } from './finger-speed.ts'
 import { completesSwipe } from './gesture.ts'
 import { listen } from './perf.ts'
-import { onReconnect, useFailed } from './hub-away.ts'
-import { FormError } from './ErrorNote.tsx'
+import { onBack, onReconnect, useFailed } from './hub-away.ts'
+import { FormError, PanelError } from './ErrorNote.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { useVideoCopy } from './video-copy.ts'
 import { previewSize } from '../../src/preview-widths.ts'
@@ -582,21 +582,27 @@ function useFilm(url: string, width: number | null | undefined, player: () => HT
     played.current = false
     void e.currentTarget.play().catch(() => {})
   }
-  return { src, making, lack: found.src === src ? found.lack : null, hear: { onError: () => set('file'), onLoadStart: starts, onLoadedData: look, onResize: look } }
+  return { src, making, lack: found.src === src ? found.lack : null, again: () => set(null), hear: { onError: () => set('file'), onLoadStart: starts, onLoadedData: look, onResize: look } }
 }
 // The hub's still stands where the picture would. (A poster goes when the sound starts.)
 const still = (lack: Lack | null, url: string): CSSProperties | undefined =>
   lack === 'picture' && url.startsWith('/attachments/') ? { background: `#000 url("${posterOf(url)}") center / contain no-repeat` } : undefined
 const posterOf = (url: string) => `${url}${url.includes('?') ? '&' : '?'}poster=1`
 
-/** `name`: offer the file too, where nothing beside it does. */
-function VideoFallback({ lack, url, name, making }: { lack: Lack; url: string; name?: string; making?: number }) {
+/** The machine's own player, where the app can call it. */
+function useVideoPlayer(url: string) {
   const [opening, setOpening] = useState<'yes' | 'failed' | null>(null)
   const path = native && appCan('open-video') ? attachmentPath(url) : null
   const open = () => {
     setOpening('yes')
     void invoke('open_video', { path }).then(() => setOpening(null), () => setOpening('failed'))
   }
+  return { opening, path, open }
+}
+
+/** `name`: offer the file too, where nothing beside it does. */
+function VideoFallback({ lack, url, name, making }: { lack: Lack; url: string; name?: string; making?: number }) {
+  const { opening, path, open } = useVideoPlayer(url)
   return <div className="video-fallback" role="status" onClick={stop}>
     {opening === 'failed' ? 'Unable to open it.' : making !== undefined ? <WaitLine part={making}>Getting the video ready</WaitLine> : lack === 'picture' ? 'Only the sound plays here.' : 'Unable to play video.'}
     {path && opening !== 'failed' ? <> <button type="button" onClick={open} disabled={opening === 'yes'}><Waits on={opening === 'yes'} failed={null}>Open in video player</Waits></button></>
@@ -604,9 +610,15 @@ function VideoFallback({ lack, url, name, making }: { lack: Lack; url: string; n
   </div>
 }
 
-/** A video in the Workspace, with the same words when it cannot be shown. */
+/** A video in the Workspace. One that cannot be read says so in its place: the player's own mark would turn for ever. */
 export function PlainVideo({ a, url, player }: { a: Attachment; url: string; player: React.RefObject<HTMLVideoElement> }) {
-  const { src, lack, hear, making } = useFilm(url, a.width, () => player.current)
+  const { src, lack, hear, making, again } = useFilm(url, a.width, () => player.current)
+  const { opening, path, open } = useVideoPlayer(url)
+  const lost = lack === 'file' && making === undefined
+  const retry = useRef(again)
+  retry.current = again
+  useEffect(() => (lost ? onBack(() => retry.current()) : undefined), [lost])
+  if (lost) return <PanelError retry={again} actions={path && opening !== 'failed' ? [{ label: 'Open in video player', run: open, disabled: opening === 'yes' }] : []}>Couldn't play this video.</PanelError>
   return <div className="plain-video">
     <video ref={player} className="look-media" src={src} controls preload="metadata" {...hear} style={still(lack, url)} />
     {lack && <VideoFallback lack={lack} url={url} making={making} />}

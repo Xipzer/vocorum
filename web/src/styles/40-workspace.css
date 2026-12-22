@@ -199,7 +199,7 @@ svg.flip {
   rotate: 90deg;
 }
 
-.look-audio {
+.look-audio:not(:has(.panel-pad)) {
   width: calc(100% - 32px);
   margin: 16px;
 }

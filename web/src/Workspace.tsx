@@ -420,7 +420,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
             <Picture key={url} a={attachment} url={url} name={output.name} onOpen={() => enlarge(attachment)} />
           ))}
         {output.kind === 'video' && <MessagePlace.Provider value={message ? { channelId: message.channel_id, messageId: message.id } : null}><PlainVideo a={attachment} url={url} player={media as React.RefObject<HTMLVideoElement>} /></MessagePlace.Provider>}
-        {output.kind === 'audio' && <div className="look-audio"><AudioPlayer key={url} url={url} name={attachment.filename} media={media} /></div>}
+        {output.kind === 'audio' && <div className="look-audio"><AudioPlayer key={url} url={url} name={attachment.filename} media={media} alone /></div>}
         {/* Drawn by the app itself (PdfPages, pdf.js), in the browser and the apps alike. */}
         {output.kind === 'pdf' && <PdfPages key={attachment.id} file={attachment.id} url={url} name={output.name} download={attachment.filename} positions={positions} />}
         {output.kind === 'file' && (

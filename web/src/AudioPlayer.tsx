@@ -2,13 +2,14 @@
 // drawn differently by every engine and takes no theme. The file plays in the page's own <audio>, so it goes
 // on under a locked screen as the browser's did.
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { PanelError } from './ErrorNote.tsx'
 import { useFailed } from './hub-away.ts'
 import { Icon } from './icons.tsx'
 import { handling } from './perf.ts'
 import { playingFile } from './VoiceMini.tsx'
 import { SPEEDS, voiceClock } from './waveform.ts'
 
-export function AudioPlayer({ url, name, media }: { url: string; name: string; /** The element, for who keeps its place. */ media?: RefObject<HTMLMediaElement | null> }) {
+export function AudioPlayer({ url, name, media, alone }: { url: string; name: string; /** The element, for who keeps its place. */ media?: RefObject<HTMLMediaElement | null>; /** The one thing in its panel. */ alone?: boolean }) {
   const own = useRef<HTMLAudioElement>(null)
   const audio = (media ?? own) as RefObject<HTMLAudioElement | null>
   const fill = useRef<HTMLElement>(null)
@@ -50,6 +51,7 @@ export function AudioPlayer({ url, name, media }: { url: string; name: string; /
     const r = e.currentTarget.getBoundingClientRect()
     if (r.width) seek(((e.clientX - r.left) / r.width) * total)
   }
+  if (failed && alone) return <PanelError retry={() => setFailed(false)}>Couldn't play this file.</PanelError>
   if (failed) return <span className="voice-unavailable" role="status">Could not play this file here. <a href={url} download={name}>Download</a></span>
   return (
     <div className="audio-player" role="group" aria-label={name}>
