@@ -299,7 +299,12 @@ export async function executePlan(rest: DiscordRest, paths: HubPaths, plan: Plan
   }
   // Read again at each channel: a file can be lost here between the plan and its run.
   const holds = await holdsFiles(hubDb, paths)
-  const notHeld = async (channel: string) => new Set((await twin.execute({ sql: `SELECT id, ${FILE_COLUMNS} FROM Message WHERE channelId = ?`, args: [channel] })).rows.filter((r) => !holds(r)).map((r) => String(r['id'])))
+  // A planned message that is no longer here itself is not held either.
+  const notHeld = async (channel: string, listed: string[]) => {
+    const rows = (await twin.execute({ sql: `SELECT id, ${FILE_COLUMNS} FROM Message WHERE channelId = ?`, args: [channel] })).rows
+    const here = new Set(rows.map((r) => String(r['id'])))
+    return new Set([...rows.filter((r) => !holds(r)).map((r) => String(r['id'])), ...listed.filter((id) => !here.has(id))])
+  }
   const whole = new Set(plan.threads.filter((t) => !done.has(`thread:${t}`)))
   const deleteThread = async (thread: string, planned: string[]) => {
     const result = await rest.call('DELETE', `/channels/${thread}`, undefined, reason)
@@ -325,11 +330,11 @@ export async function executePlan(rest: DiscordRest, paths: HubPaths, plan: Plan
       const next = queue.shift()
       if (!next) return
       const [channel, listed] = next
-      const unsafe = await notHeld(channel)
+      const unsafe = await notHeld(channel, listed)
       const planned = listed.filter((id) => !unsafe.has(id))
       if (unsafe.size) {
         progress.not_copied = (progress.not_copied ?? 0) + listed.length - planned.length
-        act({ op: 'kept', channel, reason: 'files the hub does not have', count: unsafe.size })
+        act({ op: 'kept', channel, reason: 'messages or files the hub does not have', count: unsafe.size })
         whole.delete(channel)
       }
       // Listing what is still there costs one request per 100 messages; deleting what is

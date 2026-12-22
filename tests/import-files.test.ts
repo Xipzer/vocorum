@@ -110,13 +110,18 @@ test('a file is gone only when its message says so: voice notes, old marks and d
   try {
     const n = (i: number) => `1234567890123450${String(i).padStart(2, '0')}`
     const origin = `http://127.0.0.1:${(cdn.address() as AddressInfo).port}`
-    const [server, room, thread, closed, deleted] = [n(0), n(1), n(2), n(3), n(4)] as const
+    const [server, room, thread, closed, deleted, forum, post, shown, copy, blind] = [n(0), n(1), n(2), n(3), n(4), n(5), n(6), n(7), n(8), n(9)] as const
     const base = { guild_id: server, position: 0 }
     const admin = async (route: string, body: unknown) => expect((await fetch(`${t.hub.localUrl}/admin/mirror/${route}`, { method: 'POST', headers: { authorization: `Bearer ${fs.readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status).toBe(200)
     const channel = { ...base, id: room, type: 0, name: 'room' }
-    const threads = [{ ...base, id: thread, type: 11, name: 'open', parent_id: room }, { ...base, id: closed, type: 11, name: 'no access', parent_id: room }, { ...base, id: deleted, type: 11, name: 'deleted', parent_id: room }]
+    const board = { ...base, id: forum, type: 15, name: 'forum' }
+    const inRoom = (id: string, name: string) => ({ ...base, id, type: 11, name, parent_id: room })
+    const active = [inRoom(thread, 'open'), inRoom(closed, 'no access'), { ...inRoom(post, 'post'), parent_id: forum }]
+    // `shown`: a thread of the hub, on Discord only as its copy.
+    const threads = [...active, inRoom(deleted, 'deleted'), inRoom(shown, 'of the hub'), inRoom(blind, 'without the intent')]
     await admin('guild', { id: server, name: 'Room' })
-    await admin('channels', [channel, ...threads])
+    await admin('channels', [channel, board, ...threads])
+    await t.hub.store.db.execute({ sql: 'INSERT INTO thread_copies (copy, thread, at) VALUES (?, ?, 0)', args: [copy, shown] })
     const picture = (file: string) => ({ id: file, filename: 'picture.png', content_type: 'image/png', size: png.length, url: `https://cdn.discordapp.com/attachments/1/${file}/picture.png`, proxy_url: '' })
     const audio = (file: string) => ({ ...picture(file), filename: 'voice-message.ogg', content_type: 'audio/ogg', duration_secs: 3, waveform: 'AAAA' })
     const message = (id: string, channel_id: string, file: Record<string, unknown>, flags = 0) => ({ id, channel_id, flags, author: { id: n(90), username: 'bot', bot: true }, content: '', timestamp: new Date(1_500_000_000_000).toISOString(), type: 0, attachments: [file] })
@@ -124,6 +129,10 @@ test('a file is gone only when its message says so: voice notes, old marks and d
       voice: message(n(10), room, audio('21'), 8192), stale: message(n(11), room, picture('22')), marked: message(n(12), room, picture('23')), gone: message(n(13), room, audio('24'), 8192), cut: message(n(14), room, picture('25')),
       // The message a thread started from: in the thread here, in the channel above on Discord.
       starter: message(thread, thread, audio('26'), 8192),
+      // In a forum it is in its own thread.
+      post: message(post, post, picture('42')), hubs: message(n(31), shown, picture('43')),
+      // Its message still names the file, and the file server refuses it. And a message that comes back with nothing in it.
+      blocked: message(n(30), room, picture('41')), blank: message(n(32), blind, picture('44')),
       shut: message(n(15), closed, audio('27'), 8192), dead: message(n(16), deleted, picture('28')), deadVoice: message(n(17), deleted, audio('29'), 8192),
     }
     await admin('messages', Object.values(all))
@@ -133,16 +142,19 @@ test('a file is gone only when its message says so: voice notes, old marks and d
     const file = async (m: { id: string }) => JSON.parse((await prisma.findUniqueOrThrow({ where: { id: m.id } })).attachments)[0]
     const paths = t.paths, config = { ...t.config, port: t.hub.port }
     const deletes: string[] = [], asked: string[] = []
-    const listed = new Set([...threads.slice(0, 2), channel].map((c) => c.id))
+    const listed = new Set([...active.map((c) => c.id), room, forum, copy, blind])
     const there = (m: { id: string; attachments: Array<Record<string, unknown>> }) => ({ ...m, attachments: m.attachments.map((a) => ({ ...a, url: `${a['url']}?now` })) })
     // A link just read from Discord works; the stored ones do not any more.
+    served['/9/blocked.png'] = { type: 'text/html', data: Buffer.from('blocked'), status: 403 }
     const real = fetch
-    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => real(String(url).startsWith('https://cdn.discordapp.com/') ? `${origin}${String(url).endsWith('?now') ? '/3/picture.png' : '/7/gone.txt'}` : url, init))
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => real(String(url).startsWith('https://cdn.discordapp.com/') ? `${origin}${String(url).endsWith('/41/picture.png?now') ? '/9/blocked.png' : String(url).endsWith('?now') ? '/3/picture.png' : '/7/gone.txt'}` : url, init))
     const answers: Record<string, unknown> = {
       [`/channels/${room}/messages/${all.voice.id}`]: there(all.voice), [`/channels/${room}/messages/${all.stale.id}`]: there(all.stale), [`/channels/${room}/messages/${all.marked.id}`]: there(all.marked),
-      [`/channels/${room}/messages/${thread}`]: there(all.starter),
+      [`/channels/${room}/messages/${thread}`]: there(all.starter), [`/channels/${room}/messages/${all.blocked.id}`]: there(all.blocked),
+      [`/channels/${post}/messages/${post}`]: there(all.post), [`/channels/${copy}/messages/${all.hubs.id}`]: there(all.hubs),
+      [`/channels/${blind}/messages/${all.blank.id}`]: { ...all.blank, attachments: [] },
     }
-    const pages: Record<string, unknown> = { '/users/@me': { id: n(90) }, [`/guilds/${server}`]: { id: server, name: 'Room' }, [`/guilds/${server}/channels`]: [channel], [`/guilds/${server}/threads/active`]: { threads: threads.slice(0, 2) } }
+    const pages: Record<string, unknown> = { '/users/@me': { id: n(90) }, [`/guilds/${server}`]: { id: server, name: 'Room' }, [`/guilds/${server}/channels`]: [channel, board], [`/guilds/${server}/threads/active`]: { threads: active } }
     const rest = {
       base: origin,
       get: async (route: string) => pages[route] ?? [],
@@ -163,27 +175,31 @@ test('a file is gone only when its message says so: voice notes, old marks and d
     expect(await planned()).toEqual(new Set())
 
     const run = async () => (await importDiscord(rest as never, config, paths, { guilds: [server], log: () => {} })).guilds[server]
-    expect(await run()).toMatchObject({ files_copied: 4, files_missing: 3, files_failed: 2 })
-    for (const m of [all.voice, all.stale, all.marked, all.starter]) expect(await file(m)).toEqual(expect.objectContaining({ size: png.length, url: expect.stringContaining('/attachments/') }))
-    for (const m of [all.voice, all.stale, all.marked, all.starter]) expect(await file(m)).not.toHaveProperty('missing')
+    expect(await run()).toMatchObject({ files_copied: 6, files_missing: 3, files_failed: 4 })
+    for (const m of [all.voice, all.stale, all.marked, all.starter, all.post, all.hubs]) {
+      expect(await file(m)).toEqual(expect.objectContaining({ size: png.length, url: expect.stringContaining('/attachments/') }))
+      expect(await file(m)).not.toHaveProperty('missing')
+    }
     for (const m of [all.gone, all.dead, all.deadVoice]) expect(await file(m)).toMatchObject({ missing: true, gone: true, url: '' })
     expect(await file(all.shut)).toMatchObject({ missing: true, url: '' })
-    expect(await file(all.shut)).not.toHaveProperty('gone')
+    for (const m of [all.shut, all.blocked, all.blank, all.cut]) expect(await file(m)).not.toHaveProperty('gone')
     // A deleted thread is asked about once, not once for each of its messages.
     expect(asked.filter((route) => route.includes(`/${deleted}/`))).toHaveLength(1)
     // Said once, it is not asked again; only what is open still is.
     asked.length = 0
-    expect(await run()).toMatchObject({ files_copied: 0, files_missing: 0, files_failed: 2 })
-    expect(asked.filter((route) => /messages\/\d/.test(route)).sort()).toEqual([`/channels/${closed}/messages/${all.shut.id}`])
+    expect(await run()).toMatchObject({ files_copied: 0, files_missing: 0, files_failed: 4 })
+    expect(asked.filter((route) => /messages\/\d/.test(route)).sort()).toEqual([`/channels/${room}/messages/${all.blocked.id}`, `/channels/${closed}/messages/${all.shut.id}`, `/channels/${blind}/messages/${all.blank.id}`].sort())
 
-    // Now a plan holds all but the two; a copy lost here before it runs keeps its message, and so its thread.
+    // Now a plan holds all but the four. A copy lost here before it runs keeps its message, and so its thread; so does a
+    // message that is no longer here itself.
     const reviewed = await plan()
-    expect(new Set(reviewed.messages.map((m) => m[1]))).toEqual(new Set(Object.values(all).filter((m) => m !== all.shut && m !== all.cut).map((m) => m.id)))
-    expect(reviewed.threads.sort()).toEqual([thread, deleted].sort())
+    expect(new Set(reviewed.messages.map((m) => m[1]))).toEqual(new Set(Object.values(all).filter((m) => ![all.shut, all.cut, all.blocked, all.blank].includes(m)).map((m) => m.id)))
+    expect(reviewed.threads.sort()).toEqual([thread, deleted, post, shown].sort())
     const lost = await file(all.starter)
     fs.truncateSync(path.join(paths.attachments, lost.id, lost.filename), 5)
-    expect(await executePlan(rest as never, paths, reviewed, { log: () => {} })).toMatchObject({ failed: 0, not_copied: 1 })
-    expect(deletes.join(' ')).not.toMatch(new RegExp(`${thread}|${all.shut.id}|${all.cut.id}`))
+    await prisma.delete({ where: { id: all.stale.id } })
+    expect(await executePlan(rest as never, paths, reviewed, { log: () => {} })).toMatchObject({ failed: 0, not_copied: 2 })
+    expect(deletes.join(' ')).not.toMatch(new RegExp([thread, all.shut, all.cut, all.blocked, all.blank, all.stale].map((m) => (typeof m === 'string' ? m : m.id)).join('|')))
     expect(deletes.join(' ')).toContain(all.voice.id)
   } finally { vi.unstubAllGlobals(); await t.cleanup() }
 }, 60_000)
@@ -195,7 +211,7 @@ test('many files that are not here are asked for by the page; an empty page alon
   const open = Array.from({ length: 300 }, (_, i) => id(i))
   const there = [...open.filter((_, i) => i % 3 === 0), ...Array.from({ length: 200 }, (_, i) => id(1000 + i))]
   const into = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-pages-'))
-  const run = async (chat: 'open' | 'no history' | 'shut' | 'empty') => {
+  const run = async (chat: 'open' | 'no history' | 'shut' | 'empty', size = 100) => {
     let asked = 0
     const gone: string[] = [], kept: string[] = []
     const url = `http://127.0.0.1:${(cdn.address() as AddressInfo).port}/3/picture.png`
@@ -204,7 +220,7 @@ test('many files that are not here are asked for by the page; an empty page alon
       asked++
       if (chat === 'shut') return { status: 403, code: 50001, data: null }
       const after = /after=(\d+)/.exec(route)?.[1], one = route.split('/').at(-1)!
-      if (after) return { status: 200, code: null, data: chat === 'open' ? there.filter((m) => BigInt(m) > BigInt(after)).slice(0, 100).reverse().map(message) : [] }
+      if (after) return { status: 200, code: null, data: chat === 'open' ? there.filter((m) => BigInt(m) > BigInt(after)).slice(0, size).reverse().map(message) : [] }
       if (chat === 'no history') return { status: 403, code: 50001, data: null }
       return chat === 'open' && there.includes(one) ? { status: 200, code: null, data: message(one) } : { status: 404, code: 10008, data: null }
     } }
@@ -220,6 +236,8 @@ test('many files that are not here are asked for by the page; an empty page alon
     expect(all).toMatchObject({ copied: 100, missing: 200, failed: 0 })
     expect(all.kept).toEqual(open.filter((_, i) => i % 3 === 0))
     expect(all.asked).toBeLessThan(5)
+    // A page shorter than asked for is not the end of the chat.
+    expect(await run('open', 40)).toMatchObject({ copied: 100, missing: 200, failed: 0 })
     expect(await run('empty')).toMatchObject({ copied: 0, missing: 300, failed: 0, asked: 2 })
     expect(await run('no history')).toMatchObject({ copied: 0, missing: 0, failed: 300, asked: 2 })
     expect(await run('shut')).toMatchObject({ copied: 0, missing: 0, failed: 300, asked: 1 })

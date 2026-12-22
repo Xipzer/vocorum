@@ -465,7 +465,9 @@ export class Mirror {
         }
       })
     }
-    return { files }
+    // The Discord threads that show this one, when it is a thread of the hub: there Discord has its messages.
+    const copies = (await this.hub.store.db.execute({ sql: 'SELECT copy FROM thread_copies WHERE thread = ?', args: [channelId] })).rows.map((r) => String(r['copy']))
+    return { files, copies }
   }
 
   // An import batch, written in a few statements: new messages in one insert,

@@ -391,7 +391,7 @@ async function downloadFile(url: string, into: string): Promise<{ file: string; 
 
 // `parent`: the channel a thread is in. The message a thread started from is there on Discord, and in the thread here.
 export async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: string, messages: Message[], into: string, parent?: string | null) {
-  const left = (await hub.call<{ files: Array<{ message_id: string; id: string; url: string; size: number | null }> }>('POST', '/admin/mirror/files-left', { channel_id: channelId })).files ?? []
+  const { files: left = [], copies = [] } = await hub.call<{ files?: Array<{ message_id: string; id: string; url: string; size: number | null }>; copies?: string[] }>('POST', '/admin/mirror/files-left', { channel_id: channelId })
   // A chat with one file that cannot be had is read whole again by every run: what the hub has of it is not fetched again.
   const wanted = new Set(left.map((f) => `${f.message_id}/${f.id}`))
   const all = messages.flatMap((m) => (m.attachments ?? []).map((a) => ({ message: m.id, a }))).filter(({ message, a }) => wanted.has(`${message}/${a.id}`) || !isDiscordCdn(a.url))
@@ -405,41 +405,53 @@ export async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: str
   // so the channel is not done and the purge keeps its message.
   let failed = all.length - todo.length
   // A file counts as gone only when its message says so: gone with its channel, gone itself, or without that file. A link
-  // that answers "not found" may just be an old one. null: Discord did not say.
-  const said = new Map<string, Message | 'gone' | null>()
+  // that answers "not found" may just be an old one. null: Discord did not say, as with a message that has nothing in it,
+  // which is what a bot without the Message Content intent gets.
+  type Said = Message | 'gone' | null
+  const said = new Map<string, Said>()
   const noChannel = new Set<string>()
-  const asked = async (message: string) => {
-    const at = message === channelId && parent ? parent : channelId
+  const words = (m: Message): Said => (m.content || m.attachments?.length || m.embeds?.length || m.components?.length ? m : null)
+  const asked = async (at: string, message: string): Promise<Said> => {
     if (noChannel.has(at)) return 'gone'
-    if (!said.has(message)) {
+    const key = `${at}/${message}`
+    if (!said.has(key)) {
       const answer = await rest.call<Message>('GET', `/channels/${at}/messages/${message}`)
       if (answer.code === 10003) noChannel.add(at)
-      said.set(message, answer.data ?? (answer.code === 10003 || answer.code === 10008 ? 'gone' : null))
+      said.set(key, answer.data ? words(answer.data) : answer.code === 10003 || answer.code === 10008 ? 'gone' : null)
     }
-    return said.get(message)!
+    return said.get(key)!
   }
   // Discord answers for one message about once a second, so many are asked for as the pages they would be on. What a page
-  // steps over is gone. An empty page says nothing (Discord also gives it to who may not read history): then one message is
+  // steps over is gone; a short page is not the end of the chat. An empty page says nothing (Discord also gives it to who may not read history): then one message is
   // asked for itself, and only its "gone" speaks for the rest.
-  const askTogether = async (messages: string[]) => {
-    let open = [...new Set(messages)].filter((m) => m !== channelId).sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1))
-    while (open.length > 2 && !noChannel.has(channelId)) {
-      const page = await rest.call<Message[]>('GET', `/channels/${channelId}/messages?limit=100&after=${BigInt(open[0]!) - 1n}`)
-      if (page.code === 10003) noChannel.add(channelId)
-      const there = new Map((page.data ?? []).map((m) => [m.id, m]))
-      const known = page.data ? there.size > 0 || (await asked(open[0]!)) === 'gone' : false
-      const end = there.size < 100 ? null : [...there.keys()].reduce((a, b) => (BigInt(a) > BigInt(b) ? a : b))
+  const askTogether = async (at: string, messages: string[]) => {
+    let open = [...new Set(messages)].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1))
+    while (open.length > 2 && !noChannel.has(at)) {
+      const page = await rest.call<Message[]>('GET', `/channels/${at}/messages?limit=100&after=${BigInt(open[0]!) - 1n}`)
+      if (page.code === 10003) noChannel.add(at)
+      const there = new Map((page.data ?? []).map((m) => [m.id, words(m)]))
+      const known = page.data ? there.size > 0 || (await asked(at, open[0]!)) === 'gone' : false
+      const end = there.size === 0 ? null : [...there.keys()].reduce((a, b) => (BigInt(a) > BigInt(b) ? a : b))
       const past = (m: string) => end !== null && BigInt(m) > BigInt(end)
-      for (const m of open) if (!past(m) && !said.has(m)) said.set(m, there.get(m) ?? (known ? 'gone' : null))
+      for (const m of open) if (!past(m) && !said.has(`${at}/${m}`)) said.set(`${at}/${m}`, there.has(m) ? there.get(m)! : known ? 'gone' : null)
       open = open.filter(past)
     }
   }
-  await askTogether(todo.flatMap(({ message, a }) => (a.url ? [] : [message])))
+  // Where Discord has a message: a thread of the hub is on Discord under its copies, and the message a thread started from
+  // is in the channel above, or, in a forum, in the thread itself. Gone only when no place has it.
+  const chats = copies.length ? copies : [channelId]
+  for (const at of chats) await askTogether(at, todo.flatMap(({ message, a }) => (a.url ? [] : [message])))
   const again = async (message: string, id: string) => {
-    const now = await asked(message)
-    if (now === null || now === 'gone') return now
-    const file = withComponentFiles(now, { isCdn }).find((f) => f.id === id)
-    return file ? downloadFile(file.url ?? '', into) : 'gone'
+    let unsaid = false
+    for (const at of message === channelId && parent && !copies.length ? [...chats, parent] : chats) {
+      const now = await asked(at, message)
+      if (now === null) unsaid = true
+      if (now === null || now === 'gone') continue
+      const file = withComponentFiles(now, { isCdn }).find((f) => f.id === id)
+      // Its message still names it: whatever the file server answers, it is not gone.
+      if (file) return downloadFile(file.url ?? '', into).then((got) => (got === 'gone' ? null : got))
+    }
+    return unsaid ? null : 'gone'
   }
   for (let i = 0; i < todo.length; i += 50) {
     const batch = todo.slice(i, i + 50)
