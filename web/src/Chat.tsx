@@ -47,6 +47,7 @@ import { editDraft, editIds, reactionDrafts, sameEdit, type EditProposal } from 
 import { currentInput } from './input-owner.ts'
 import { speaksTo } from '../../src/own-words.ts'
 import { displayText } from '../../src/secret-patterns.ts'
+import { hideSpoilers } from '../../src/spoiler-text.ts'
 import { channelIcon } from './perms.ts'
 import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
@@ -97,6 +98,7 @@ import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
+import { Failsafe } from './Failsafe.tsx'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -1729,6 +1731,21 @@ function MissingReply({ channelId, target, onJump }: { channelId: string; target
   </div>
 }
 
+// A message that cannot be drawn: who wrote it and its words, so nothing said is lost.
+function PlainMessage({ message, name }: { message: Message; name: string }) {
+  return (
+    <div id={`m-${message.id}`} className="message system">
+      <Icon name="warn" size={16} />
+      <span className="system-rename">
+        <strong>{name}</strong>{' '}
+        <span style={{ whiteSpace: 'pre-wrap' }}>{hideSpoilers(displayText(message.content ?? ''))}</span>{' '}
+        <em>Some of this message could not be shown.</em>
+      </span>
+      <SystemTime timestamp={message.timestamp} />
+    </div>
+  )
+}
+
 function SystemTime({ timestamp }: { timestamp: string }) {
   const full = fullStamp(timestamp)
   return <time className="message-time" dateTime={timestamp} title={full} aria-label={full}>{headTime(timestamp)}</time>
@@ -3103,7 +3120,8 @@ export function Chat({
   const lastRead = readRow?.kind === 'message' ? readRow.message.id : undefined
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
-    const row = <MessageItem key={m.id} facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
+    const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
+    const row = <Failsafe key={m.id} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, m.author.bot ? botName : null)} />}>{item}</Failsafe>
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
 

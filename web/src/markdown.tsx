@@ -2,6 +2,7 @@
 // headings, -# subtext, quotes (> and >>>), lists, code blocks, inline code,
 // bold/italic/underline/strike/spoiler, links, mentions, timestamps, emoji.
 
+import { Failsafe } from './Failsafe.tsx'
 import { highlight } from './highlight.tsx'
 import { isValidElement, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
@@ -307,12 +308,16 @@ function inlineCode(value: string): ReactNode {
   return start ? [...out, value.slice(start)] : value
 }
 
-export function inline(text: string, ctx: InlineContext, key = 'i'): ReactNode[] {
-  if (text.length > CHUNK) return pieces(text).flatMap((piece, i) => inlinePiece(piece, ctx, `${key}p${i}`))
-  return inlinePiece(text, ctx, key)
+// Marks inside marks are read this deep, and past it are the characters they are. A run of thousands of
+// stars is a bold in a bold in a bold: read to its end, it overflowed the stack and took the app down.
+const DEEPEST = 12
+export function inline(text: string, ctx: InlineContext, key = 'i', depth = 0): ReactNode[] {
+  if (depth > DEEPEST) return breakable([hideSpoilers(text)], key)
+  if (text.length > CHUNK) return pieces(text).flatMap((piece, i) => inlinePiece(piece, ctx, `${key}p${i}`, depth))
+  return inlinePiece(text, ctx, key, depth)
 }
-function inlinePiece(text: string, ctx: InlineContext, key: string): ReactNode[] {
-  if (TEXT_MARK.test(text)) return [<span key={`${key}-mark`} className="text-mark">⬥</span>, ' ', ...inline(text.slice(2), ctx, key)]
+function inlinePiece(text: string, ctx: InlineContext, key: string, depth: number): ReactNode[] {
+  if (TEXT_MARK.test(text)) return [<span key={`${key}-mark`} className="text-mark">⬥</span>, ' ', ...inline(text.slice(2), ctx, key, depth + 1)]
   const out: ReactNode[] = []
   let rest = text
   let n = 0
@@ -341,7 +346,7 @@ function inlinePiece(text: string, ctx: InlineContext, key: string): ReactNode[]
     else if (internal && internalName) out.push(<ChannelChip key={k} id={internal} name={ctx.openMessage && linkText ? linkText : internalName} url={url!} ctx={ctx} message={internalMatch?.[2]} />)
     else if (sessionId) out.push(sessionChannel && ctx.channelName(sessionChannel) ? <ChannelChip key={k} id={sessionChannel} name={ctx.channelName(sessionChannel)!} url={`${location.origin}/#/c/${sessionChannel}`} ctx={ctx} title={sessionId} /> : <span key={k} className="sem-id">{sessionId}</span>)
     else if (linkUrl?.startsWith('/') && !validAttachmentName(linkUrl)) out.push(m[0])
-    else if (url) out.push(<Link key={k} url={url} ctx={ctx} title={linkText ? url : undefined}>{linkText ? inline(linkText, { ...ctx, inLink: true, openUser: undefined, openRole: undefined, sessionThread: undefined }, k) : url}</Link>)
+    else if (url) out.push(<Link key={k} url={url} ctx={ctx} title={linkText ? url : undefined}>{linkText ? inline(linkText, { ...ctx, inLink: true, openUser: undefined, openRole: undefined, sessionThread: undefined }, k, depth + 1) : url}</Link>)
     else if (user) out.push(<UserMention key={k} id={user} ctx={ctx} />)
     else if (role) {
       const rgb = roleInfo?.color ? `${(roleInfo.color >> 16) & 255} ${(roleInfo.color >> 8) & 255} ${roleInfo.color & 255}` : null
@@ -361,13 +366,13 @@ function inlinePiece(text: string, ctx: InlineContext, key: string): ReactNode[]
     else if (command) out.push(<span key={k} className="mention command-mention" title={`/${command}`}>/{command}</span>)
     else if (guildNav) out.push(<span key={k} className="mention">{GUILD_NAV[guildNav]}</span>)
     else if (everyone) out.push(<span key={k} className="mention">@{everyone}</span>)
-    else if (bold !== undefined) out.push(<strong key={k}>{inline(bold, ctx, k)}</strong>)
-    else if (underline !== undefined) out.push(<u key={k}>{inline(underline, ctx, k)}</u>)
-    else if (italic !== undefined || italic2 !== undefined) out.push(<em key={k}>{inline((italic ?? italic2)!, ctx, k)}</em>)
-    else if (strike !== undefined) out.push(<s key={k}>{inline(strike, ctx, k)}</s>)
+    else if (bold !== undefined) out.push(<strong key={k}>{inline(bold, ctx, k, depth + 1)}</strong>)
+    else if (underline !== undefined) out.push(<u key={k}>{inline(underline, ctx, k, depth + 1)}</u>)
+    else if (italic !== undefined || italic2 !== undefined) out.push(<em key={k}>{inline((italic ?? italic2)!, ctx, k, depth + 1)}</em>)
+    else if (strike !== undefined) out.push(<s key={k}>{inline(strike, ctx, k, depth + 1)}</s>)
     else if (spoiler !== undefined) {
       const block = !ctx.inLink && holdsBlocks(spoiler)
-      out.push(<Spoiler key={`${k}-${spoiler}`} inLink={ctx.inLink} block={block}>{block ? <Markdown text={spoiler} ctx={ctx} /> : inline(spoiler, ctx, k)}</Spoiler>)
+      out.push(<Spoiler key={`${k}-${spoiler}`} inLink={ctx.inLink} block={block}>{block ? <Markdown text={spoiler} ctx={ctx} /> : inline(spoiler, ctx, k, depth + 1)}</Spoiler>)
     }
     else if (escaped) out.push(escaped)
     rest = rest.slice(m.index + m[0].length)
@@ -917,8 +922,17 @@ function isJumbo(text: string) {
 
 // Memoised: a chat redraws on every hub event, and parsing text again is the costly part.
 // The context from App only changes when a name it resolves does.
-export const Markdown = memo(function Markdown({ text, ctx, runFooter = false, limit }: { text: string; ctx: MarkdownContext; runFooter?: boolean; limit?: number }) {
-  if (!text) return null
+type MarkdownProps = { text: string; ctx: MarkdownContext; runFooter?: boolean; limit?: number; /** Quotes around it. */ depth?: number }
+export const Markdown = memo(function Markdown(props: MarkdownProps) {
+  if (!props.text) return null
+  // Not readable as Markdown: its words, as they were typed.
+  return (
+    <Failsafe of={props.text} instead={() => <div className="markdown"><div className="paragraph">{hideSpoilers(displayText(props.text)).slice(0, props.limit)}</div></div>}>
+      <MarkdownBody {...props} />
+    </Failsafe>
+  )
+})
+function MarkdownBody({ text, ctx, runFooter = false, limit, depth = 0 }: MarkdownProps) {
   text = displayText(text)
   if (limit !== undefined && text.length > limit) text = cutText(text, limit, '…')
   if (!ctx.jumbo && isJumbo(text.trim())) ctx = { ...ctx, jumbo: true }
@@ -932,7 +946,7 @@ export const Markdown = memo(function Markdown({ text, ctx, runFooter = false, l
           case 'quote':
             return (
               <blockquote key={key}>
-                <Markdown text={block.text} ctx={ctx} />
+                {depth < DEEPEST ? <Markdown text={block.text} ctx={ctx} depth={depth + 1} /> : <div className="paragraph">{hideSpoilers(block.text)}</div>}
               </blockquote>
             )
           case 'heading': {
@@ -1025,4 +1039,4 @@ export const Markdown = memo(function Markdown({ text, ctx, runFooter = false, l
       })}
     </div>
   )
-})
+}

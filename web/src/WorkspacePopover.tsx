@@ -14,6 +14,7 @@ import type { Attachment, Channel, Message } from './api.ts'
 import { AgentBoard } from './AgentBoard.tsx'
 import { setWorkspaceItem, workspaceDepth, workspaceItem } from './board-route.ts'
 import { drawerPull } from './gesture.ts'
+import { Failsafe } from './Failsafe.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { focusBack, focusNow, openerNow, useLayer } from './layers.ts'
@@ -553,7 +554,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       className={`workspace-pop ${phone ? `wsp-sheet at-${sheetAt}` : mode}${!phone && mode === 'panel' && panelWidth < NARROW ? ' narrow' : ''}`} style={geometry} role="complementary" aria-label="Workspace" data-mode={phone ? sheetAt : mode} data-dragging={held || pulling ? '' : undefined}>
       {!phone && mode === 'panel' && <div className="wsp-resize" role="separator" aria-orientation="vertical" aria-label="Resize the Workspace" {...resize} />}
       {item ? (
-        item.output?.name === BOARD ? (
+        <Failsafe of={`${item.id}@${v}`} instead={() => <>{head(null)}<div className="wsp-body"><div className="look-nopdf"><Icon name="file" size={28} /><p role="status">This could not be shown.</p></div></div></>}>
+        {item.output?.name === BOARD ? (
           <BoardFrame key={channelId} thread={channelId} channel={channel} ctx={ctx} onJump={onJump} onCorrect={() => { if (phone) close() }} head={head} />
         ) : item.output ? (
           <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
@@ -561,7 +563,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
           <SiteFrame key={item.id} item={item.hub!} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
         ) : (
           <PageFrame key={item.id} thread={channelId} item={item.hub!} v={v} display={phone ? (sheetAt === 'full' ? 'fullscreen' : 'inline') : mode === 'panel' ? 'inline' : 'fullscreen'} onV={(nv) => show(item, nv, false)} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
-        )
+        )}
+        </Failsafe>
       ) : (
         <>
           {head(null)}
