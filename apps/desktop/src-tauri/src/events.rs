@@ -435,7 +435,10 @@ fn notify(app: &AppHandle, d: Value) {
   let title = text("title");
   let title = if title.is_empty() { "Vocorum".to_string() } else { title };
   #[cfg(windows)]
-  let shown = toast::show(&app.config().identifier, &title, &text("body"), &text("channel_id")).is_some();
+  let shown = {
+    let (group, tag) = toast_place(&d);
+    toast::show(&app.config().identifier, &title, &text("body"), &group, &tag).is_some()
+  };
   #[cfg(not(windows))]
   let shown = false;
   if !shown {
@@ -462,16 +465,22 @@ fn notify(app: &AppHandle, d: Value) {
   }
 }
 
-// Windows toasts carry the channel as their tag: a new alert from a channel replaces
-// the one before it in Action Center, and opening the channel clears it, as Discord
-// does. Only the installed app has the app id Windows needs; the plugin covers the rest.
+// Where an alert stands in Windows' Action Center: its chat is the group, which opening the chat clears, as
+// Discord does. In it a question or mention has a place of its own, so a second never hides the first; an
+// ordinary message takes the place of the one before it.
+#[cfg(any(windows, test))]
+fn toast_place(d: &Value) -> (String, String) {
+  let text = |key: &str| d.get(key).and_then(Value::as_str).filter(|t| !t.is_empty()).map(|t| t.chars().take(64).collect::<String>());
+  let own = if text("kind").as_deref() == Some("message") { None } else { text("alert_id") };
+  (text("channel_id").unwrap_or_else(|| "vocorum".into()), own.unwrap_or_else(|| "news".into()))
+}
+
+// Only the installed app has the app id Windows needs; the plugin covers the rest.
 #[cfg(windows)]
 mod toast {
   use windows::core::HSTRING;
   use windows::Data::Xml::Dom::XmlDocument;
   use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
-
-  const GROUP: &str = "vocorum";
 
   // The identifier from tauri.conf.json, which the installer registers as the app id.
   const APP_ID: &str = "dev.xipz.vocorum";
@@ -487,7 +496,7 @@ mod toast {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
   }
 
-  pub fn show(identifier: &str, title: &str, body: &str, channel: &str) -> Option<()> {
+  pub fn show(identifier: &str, title: &str, body: &str, group: &str, tag: &str) -> Option<()> {
     let id = app_id().filter(|id| *id == HSTRING::from(identifier))?;
     let xml = XmlDocument::new().ok()?;
     xml.LoadXml(&HSTRING::from(format!(
@@ -497,17 +506,15 @@ mod toast {
     )))
     .ok()?;
     let toast = ToastNotification::CreateToastNotification(&xml).ok()?;
-    toast.SetGroup(&HSTRING::from(GROUP)).ok()?;
-    if !channel.is_empty() {
-      toast.SetTag(&HSTRING::from(channel.chars().take(64).collect::<String>())).ok()?;
-    }
+    toast.SetGroup(&HSTRING::from(group)).ok()?;
+    toast.SetTag(&HSTRING::from(tag)).ok()?;
     ToastNotificationManager::CreateToastNotifierWithId(&id).ok()?.Show(&toast).ok()
   }
 
   pub fn clear(channel: &str) {
     if let Some(id) = app_id() {
       if let Ok(history) = ToastNotificationManager::History() {
-        let _ = history.RemoveGroupedTagWithId(&HSTRING::from(channel), &HSTRING::from(GROUP), &id);
+        let _ = history.RemoveGroupWithId(&HSTRING::from(channel), &id);
       }
     }
   }
@@ -515,7 +522,7 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{alerts, pieces, retry, set_alerts, still_restarting, Events, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
+  use super::{alerts, pieces, retry, set_alerts, still_restarting, toast_place, Events, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
   use serde_json::json;
   use std::time::Duration;
 
@@ -542,6 +549,20 @@ mod tests {
     // A choice that cannot be kept is an error, not a silent "done".
     assert!(set_alerts(&dir.join("missing"), false).is_err());
     let _ = std::fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn on_windows_a_second_question_never_hides_the_first_and_news_replaces_news() {
+    let place = |kind: &str, id: &str, chat: &str| toast_place(&json!({ "kind": kind, "alert_id": id, "channel_id": chat }));
+    assert_ne!(place("needs_you", "a", "1"), place("needs_you", "b", "1"));
+    assert_ne!(place("mention", "a", "1"), place("message", "b", "1"));
+    assert_eq!(place("message", "a", "1"), place("message", "b", "1"));
+    assert_ne!(place("message", "a", "1"), place("message", "b", "2"));
+    // All of a chat's alerts are in its group, which opening the chat clears.
+    assert_eq!(place("needs_you", "a", "1").0, place("message", "b", "1").0);
+    // No chat (a security alert), and a hub from before alerts had ids.
+    assert_eq!(place("security", "a", ""), ("vocorum".into(), "a".into()));
+    assert_eq!(toast_place(&json!({ "kind": "mention", "channel_id": "1" })), ("1".into(), "news".into()));
   }
 
   #[test]

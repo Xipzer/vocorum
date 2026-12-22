@@ -165,6 +165,11 @@ try {
           const apps = hub.hub.events.connections().filter((c) => c.kind === 'app')
           throw new Error(`${(e as Error).message}; the app is ${apps.map((c) => (c.visible ? 'in front' : 'at the back') + (c.channelId === channel.id ? ', in the chat' : ', elsewhere')).join(' and ') || 'not connected'}`)
         })
+        // A second one stands beside it (the hub lets a chat buzz again after 3 s).
+        await sleep(3500)
+        await channel.send(`<@${hub.ownerId}> ${text}, the second`)
+        await until('the second notification', () => page.notified(`${text}, the second`), 20_000)
+        if (!(await page.notified(`${text}<`)) && platform === 'windows') throw new Error('the second alert took the place of the first')
       } finally {
         await page.eval(`(() => {
           delete document.visibilityState
