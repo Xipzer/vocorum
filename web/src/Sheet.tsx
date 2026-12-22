@@ -141,9 +141,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // one dropped from a control) is the phone's sheet, centred and of a fixed width, the page
   // dimmed behind it. So every long press has that shape there, a new one too.
   const pressed = Boolean(spec.at && 'x' in spec.at)
-  // On an iPad that sheet stands as Discord's there (its channel and message sheets, y 413 of 1032):
+  // That sheet stands as Discord's (its channel's: y 413 of 1032 on an iPad, 382 of 956 on an iPhone):
   // its top 40% down the glass, until it is drawn up. One no taller than that stands whole.
-  const resting = spec.half ?? (pressed && touchWide && !spec.popover && !spec.card && !spec.confirm && !picker ? { shown: 0.6 } : undefined)
+  const resting = spec.half ?? (pressed && (touchWide || narrow) && !spec.popover && !spec.card && !spec.confirm && !picker ? { shown: 0.6 } : undefined)
   // A pen or a mouse on the sheet: where the sheet's drag starts from (`y`: a
   // press on a control is the sheet's from the slop on), how far the sheet follows it, when it last
   // moved (`t`) and its speed. `control`: it came down on a control.

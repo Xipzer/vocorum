@@ -43,6 +43,30 @@ for (const kind of ['channel', 'thread'] as const) test.skipIf(!ready)(`an iPad:
   } finally { await p.context().close() }
 }, 60_000)
 
+// The same on an iPhone: Discord's stands at 382 of 956 on his own (film of 6 Dec).
+for (const kind of ['channel', 'thread'] as const) test.skipIf(!ready)(`an iPhone: a ${kind}'s sheet stands with its top 40% down the glass, and is drawn up for the rest`, async () => {
+  const p = await f.page({ width: 440, height: 956 }, { theme: 'dark' }, { touch: true, ios: true })
+  try {
+    await screenBars(p, { top: 62, bottom: 34 })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.chat-header .menu').first().tap()
+    await p.waitForTimeout(500)
+    const row = p.locator(`.sidebar [data-nav="${kind === 'channel' ? f.demo.kimaki.id : f.demo.thread.id}"]`)
+    await row.scrollIntoViewIfNeeded()
+    await p.waitForTimeout(400)
+    await holdRow(row)
+    await sheet(p).waitFor()
+    await p.waitForTimeout(500)
+    if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/${kind}-${process.env['ENGINE'] ?? ''}.png` })
+    expect((await box(sheet(p))).top, 'Discord: 382 of 956').toBe(382)
+    const last = p.locator('.sheet-item').last()
+    await last.focus()
+    await p.waitForTimeout(500)
+    expect((await box(last)).bottom, 'a key\'s focus on the last row draws it up').toBeLessThanOrEqual(956)
+    expect((await box(sheet(p))).top).toBeLessThan(382)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!ready)("an iPad: a question's words stand in the middle of its sheet", async () => {
   const p = await open(f.demo.website.id)
   try {
