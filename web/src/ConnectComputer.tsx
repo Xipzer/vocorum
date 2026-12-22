@@ -14,6 +14,7 @@ const LINE: Record<string, string> = {
   setup: 'Starting your agent.',
   start: 'Your agent is starting for the first time. This can take a few minutes.',
 }
+const ANSWERED = 'Your message is answered once an agent is connected.'
 const FAILED: Record<string, string> = {
   install: 'Kimaki could not be downloaded.',
   setup: 'Your agent could not be started.',
@@ -21,7 +22,7 @@ const FAILED: Record<string, string> = {
 }
 
 /** `mends`: this computer's own agent needs it (a try goes on or stopped, or it does not run). `under`: the line under a message of Home #general the first agent will get; null while none is promised. */
-export type Connecting = { line: string; mends: boolean; under: string | null; general: string | null; bar: ReactNode; button: ReactNode; question: ReactNode }
+export type Connecting = { line: string; mends: boolean; under: string | null; general: string | null; /** The longest line under a message before anything is started. */ longest: string; bar: ReactNode; button: ReactNode; question: ReactNode }
 
 // The hub says it (its computers.ts): nobody here takes "none is online" for it.
 const none = (d: typeof store.data) => d.state?.agent === undefined ? d.state?.hub_owner === true && d.state.machines.length === 0 : d.state.agent === 'none' || d.state.agent === 'setup'
@@ -57,7 +58,7 @@ export function useConnectComputer(): Connecting | null {
   }, [working, online, read])
   if (!offered) return null
   // Its place is kept while the hub is asked, so nothing under it moves.
-  if (!local) return { line: 'Checking the hub computer.', mends: false, under: null, general: null, bar: null, button: null, question: null }
+  if (!local) return { line: 'Checking the hub computer.', mends: false, under: null, general: null, longest: `${ANSWERED} Open Vocorum on your-computer to connect it.`, bar: null, button: null, question: null }
   const again = local.stage === 'failed'
   // It was connected before and is not running: the same press starts it.
   const stopped = !working && !again && local.state === 'away'
@@ -77,8 +78,9 @@ export function useConnectComputer(): Connecting | null {
     mends: working || again || stopped,
     line,
     // The row above it says that there is none; here it is what becomes of the message.
-    under: working ? `${line} Then it answers your message.` : again || failed || stopped ? null : `Your message is answered once an agent is connected.${there}`,
+    under: working ? `${line} Then it answers your message.` : again || failed || stopped ? null : ANSWERED + there,
     general: local.general,
+    longest: ANSWERED + there,
     // The line above it says the same in words.
     bar: working && local.stage === 'install' && <span className="connect-progress" aria-hidden="true"><i style={{ width: `${100 * (local.gotMb ?? 0) / local.ofMb}%` }} /></span>,
     // Only the download is taken back; what comes after it is quick, and is his to stop in Setup and health.
@@ -116,7 +118,11 @@ export function NobodyAnswers({ channel, message }: { channel: string; message: 
   if (!connect) return null
   return (
     <div className="nobody-answers" role="status">
-      <span>{promised === message && connect.under ? connect.under : connect.line}</span>
+      {/* It has the place of its longest line from the start, however many rows that takes here, so
+          the chat above does not move when the hub answers. */}
+      <span className="nobody-says" data-longest={connect.longest}>
+        <span>{promised === message && connect.under ? connect.under : connect.line}</span>
+      </span>
       {connect.button}
       {connect.bar}
       {connect.question}

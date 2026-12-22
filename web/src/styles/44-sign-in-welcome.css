@@ -195,6 +195,23 @@
 .nobody-answers > .connect-progress {
   flex: 0 0 100%;
 }
+.nobody-says {
+  display: grid;
+}
+.nobody-says > span,
+.nobody-says::after {
+  grid-area: 1 / 1;
+}
+.nobody-says::after {
+  content: attr(data-longest);
+  visibility: hidden;
+}
+/* At the hub's computer a button comes beside it. */
+@media (hover: hover) and (pointer: fine) {
+  .nobody-answers {
+    min-height: var(--button-h);
+  }
+}
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .welcome-connect {
     flex-wrap: wrap;

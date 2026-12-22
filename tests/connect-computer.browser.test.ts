@@ -3,13 +3,14 @@
 // starts, says how far it is, and on another device names the computer to go to.
 // FOLD_SHOTS=before|after takes stills of the three places instead.
 
+import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { Client, GatewayIntentBits } from 'discord.js'
 import { initHub } from '../src/config.ts'
 import { promised } from '../src/connect-machine.ts'
-import { memberDevice, rewriteState } from './helpers.ts'
+import { memberDevice, pairedDevice, rewriteState } from './helpers.ts'
 import { behaviour, ready, shots, signedContext, stage, startEmptyFold, stills } from './fold-kit.ts'
 
 type Local = { computer: string; needs: { downloadMb: number; diskMb: number } | null; gotMb: number | null; here: boolean; machine: string | null; state: string; byHand: boolean; general: string | null; stage: string | null; failed: string | null }
@@ -97,6 +98,32 @@ test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be t
   } catch (error) { if (shots) await p.screenshot({ path: path.join(shots, 'fault.png') }); throw error
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('the chat does not move when the hub has answered: the line under it has its place from the start', async () => {
+  const owner = await pairedDevice(f.hub, 'laptop')
+  for (const [size, width, here] of [['phone', 440, false], ['phone', 390, false], ['phone', 360, false], ['desktop', 1280, true], ['desktop', 1440, false]] as const) {
+    const p = await f.page(size)
+    try {
+      await p.setViewportSize({ width, height: 844 })
+      await machine(p, { here })
+      let answer = () => {}
+      const held = new Promise<void>((r) => (answer = r))
+      await p.route('**/client/setup/machine', async (r) => { await held; await r.fallback() })
+      const { id } = await owner.json(`/client/channels/${home}/messages`, { method: 'POST', json: { content: 'Is anybody there?' } }) as { id: string }
+      await f.go(p, `#/c/${home}`)
+      const line = p.locator('.nobody-answers'), place = async () => ({ line: (await line.boundingBox())!.height, message: (await p.locator(`#m-${id}`).boundingBox())!.y })
+      await expect.poll(async () => (await line.innerText()).trim()).toBe('Checking the hub computer.')
+      await p.waitForTimeout(300)
+      const before = await place()
+      answer()
+      await expect.poll(() => line.innerText()).toContain('Your message is answered once an agent is connected.')
+      await p.waitForTimeout(300)
+      expect({ width, ...await place() }).toEqual({ width, ...before })
+    } finally { await p.context().close() }
+  }
+  await f.hub.twin.prisma.message.deleteMany({ where: { channelId: home } })
+  fs.rmSync(path.join(f.hub.options.paths.root, 'promised.json'), { force: true })
+}, 90_000)
 
 test.skipIf(!behaviour)('away from that computer it says where to go; a first message says why nothing answers', async () => {
   const p = await f.page('phone')
