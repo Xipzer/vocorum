@@ -201,20 +201,31 @@ export function snippet(body: string | readonly SnippetPart[], query: SearchQuer
       return code === undefined ? '' : code.replace(/[\\<*_~`]/g, '\\$&')
     },
   )
-  const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-
-  const tokens = [...body.matchAll(/<(?:@[!&]?|#)\d+>|(?:[\p{L}\p{N}_]|\\_)+/gu)].map(m => ({
-    start: m.index!, end: m.index! + m[0].length, text: fold(m[0].replace(/\\_/g, '_')),
-  }))
-
-  if (!tokens.length) return body.includes(HIDDEN) ? worded(body).slice(0, 200) : null
+  const fold = (s: string) => (/^[\x00-\x7f]*$/.test(s) ? s : s.normalize('NFD').replace(/\p{M}/gu, '')).toLowerCase()
   const split = (s: string) => [...fold(s).matchAll(/[\p{L}\p{N}_]+/gu)].map((m) => m[0])
   const typed = query.text.map(split).filter((w) => w.length)
   const phrases = query.phrases.map(split).filter((p) => p.length)
+  const longest = Math.max(1, ...typed.map((p) => p.length), ...phrases.map((p) => p.length))
+
+  const tokens: Array<{ start: number; end: number; text: string }> = []
+  const hitAt = (i: number) => phrases.find((p) => p.every((w, k) => tokens[i + k]?.text === w))
+    ?? typed.find((p) => p.every((w, k) => (k < p.length - 1 ? tokens[i + k]?.text === w : tokens[i + k]?.text.startsWith(w))))
+
+  let next = 0, found = false
+  for (const m of body.matchAll(/<(?:@[!&]?|#)\d+>|(?:[\p{L}\p{N}_]|\\_)+/gu)) {
+    tokens.push({ start: m.index, end: m.index + m[0].length, text: fold(m[0].replace(/\\_/g, '_')) })
+    if (found) {
+      if (tokens.length > next + words + longest) break
+    } else if (tokens.length - next >= longest) {
+      if (hitAt(next)) found = true
+      else next++
+    }
+  }
+
+  if (!tokens.length) return body.includes(HIDDEN) ? worded(body).slice(0, 200) : null
   const hits: Array<[number, number]> = []
-  for (let i = 0; i < tokens.length; i++) {
-    const hit = phrases.find((p) => p.every((w, k) => tokens[i + k]?.text === w))
-      ?? typed.find((p) => p.every((w, k) => (k < p.length - 1 ? tokens[i + k]?.text === w : tokens[i + k]?.text.startsWith(w))))
+  for (let i = next; i < tokens.length; i++) {
+    const hit = hitAt(i)
     if (hit) {
       hits.push([i, i + hit.length - 1])
       i += hit.length - 1

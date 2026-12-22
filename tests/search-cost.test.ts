@@ -6,6 +6,7 @@
 
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { startTestHub } from './helpers.ts'
+import { parseQuery, snippet } from '../src/search.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 beforeAll(async () => { t = await startTestHub() })
@@ -115,3 +116,14 @@ test('what comes back is what reading every message gives', async () => {
   expect((await search('has:nothing-known', chats)).total).toBe(0)
   expect((await search('tram has:nothing-known', ['605'])).total).toBe((await search('tram', ['605'])).total)
 }, 60_000)
+
+// An agent's message can be 90,000 characters long, and a page has 25 of them.
+test('the words shown for a hit are cut without reading the rest of a long message', () => {
+  const long = `${'vor '.repeat(300)}Größe ${'später '.repeat(15_000)}`
+  const folded = vi.spyOn(String.prototype, 'normalize')
+  const shown = snippet(long, parseQuery('größe'))
+  const reads = folded.mock.calls.length
+  folded.mockRestore()
+  expect(shown).toBe(`…vor vor vor vor **Größe** ${'später '.repeat(11).trim()}…`)
+  expect(reads).toBeLessThan(40)
+})
