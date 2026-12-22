@@ -436,8 +436,8 @@ test.skipIf(!ready)("MENU-011: a channel row's menu has Discord's items in Disco
     await p.getByRole('menuitem', { name: 'Copy Link' }).waitFor()
     return (await p.locator('.sheet-item').allInnerTexts()).map((x) => x.split('\n')[0]!.trim())
   }
-  // Discord's order (DR/11-channel-context-menu.png); Vocorum's own two sit before Delete Channel.
-  expect(await menu()).toEqual(['Mark As Read', 'Invite to Server', 'Pin Channel to Top', 'Copy Link', 'Mute Channel', 'Notification Settings', 'Move to', 'Edit Channel', 'Duplicate Channel', 'Create Text Channel', 'Show as output feed', 'Threads', 'Delete Channel', 'Copy Channel ID'])
+  // Discord's order (DR/11-channel-context-menu.png); Vocorum's own three sit before Delete Channel.
+  expect(await menu()).toEqual(['Mark As Read', 'Invite to Server', 'Pin Channel to Top', 'Copy Link', 'Mute Channel', 'Notification Settings', 'Move to', 'Edit Channel', 'Duplicate Channel', 'Create Text Channel', 'Show as output feed', 'Open on Another Device', 'Threads', 'Delete Channel', 'Copy Channel ID'])
   expect(await p.getByRole('menuitem', { name: 'Delete Channel' }).evaluate((el) => el.className)).toMatch(/\bred\b/)
 
   // Move to: the server's other categories; the channel goes in the one picked.

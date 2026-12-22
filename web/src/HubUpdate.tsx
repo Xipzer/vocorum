@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import { api, type DeviceInfo, type HubUpdate } from './api.ts'
 import { ErrorNote } from './ErrorNote.tsx'
+import { deviceIcon } from './device-icon.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { changeDays, firstLines, type ChangeDay } from './changelog.ts'
 import { deviceStatus, deviceUiRows } from './device-ui.ts'
@@ -213,11 +214,6 @@ function DeviceDetails({ device, local, ready }: { device: DeviceInfo; local: Lo
 }
 const markers = { Current: 'check', 'On next open': 'clock', 'App update ready': 'download', Unknown: 'info' } satisfies Record<string, IconName>
 const tones = { Current: 'ok', 'On next open': 'info', 'App update ready': 'warn', Unknown: 'muted' } satisfies Record<keyof typeof markers, string>
-function deviceIcon(device: DeviceInfo): IconName {
-  const platform = device.app?.platform ?? ''
-  if (/ios|android/i.test(platform)) return /ipad|tablet/i.test(device.name) ? 'tablet' : 'handset'
-  return 'monitor'
-}
 function Devices({ status }: { status: Status }) {
   const [devices, setDevices] = useState<DeviceInfo[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -252,7 +248,7 @@ function Devices({ status }: { status: Status }) {
         const label = deviceStatus(d, latest, here, ready, Boolean(app) && !pending(hub).length && !status.installing)
         return <details key={d.id}>
           <summary>
-            <Icon name={deviceIcon(d)} />
+            <Icon name={deviceIcon(d.name, d.app?.platform)} />
             <span className="update-name">{d.name}{d.current && <small>This device</small>}</span>
             <span className="update-state" data-tone={tones[label]}><Icon name={markers[label]} size={16} />{label}</span>
             <Icon name="chevron" size={16} />

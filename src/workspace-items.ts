@@ -121,6 +121,12 @@ export class WorkspaceItems {
     return { thread_id: thread, items: out }
   }
 
+  /** An item's title and newest version, or null when the thread has none of that id. */
+  async named(thread: string, id: string): Promise<{ title: string; v: number } | null> {
+    const row = (await this.db.execute({ sql: 'SELECT title, v FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
+    return row ? { title: String(row['title']), v: Number(row['v']) } : null
+  }
+
   // The newest version this device has looked at. Never goes back.
   async seen(thread: string, id: string, device: string, value: unknown) {
     const v = Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : bad('v must be a version number')

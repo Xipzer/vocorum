@@ -1122,9 +1122,13 @@ export class HubStore {
   }
 
   currentAppSession(deviceId: string, userId: string, ownerId: string, session?: { token: string; kind: SessionKind }) {
-    if (!session) return false
-    const device = this.sessionDeviceNow(session.token, session.kind)
-    return device?.kind === 'app' && device.id === deviceId && (device.userId ?? ownerId) === userId
+    return this.currentSession(deviceId, userId, ownerId, session)?.kind === 'app'
+  }
+
+  /** The device a session still signs in, when it is this device and this person's; null once it ended. */
+  currentSession(deviceId: string, userId: string, ownerId: string, session?: { token: string; kind: SessionKind }) {
+    const device = session && this.sessionDeviceNow(session.token, session.kind)
+    return device && device.id === deviceId && (device.userId ?? ownerId) === userId ? device : null
   }
 
   // --- devices and pairing

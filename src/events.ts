@@ -418,6 +418,20 @@ export class ClientEvents {
     return notified
   }
 
+  // Counts up each time a window says something: the highest is the one used last.
+  private uses = 0
+  private used = new WeakMap<WebSocket, number>()
+  /** One frame to one window of one device: the one in front, else the one used last. False when none that
+   *  takes `form` is there. Decided and written with no wait between, so a session that ended gets nothing. */
+  toWindow(deviceId: string, userId: string, form: string, event: string, data: unknown): boolean {
+    const [found] = [...this.sockets]
+      .filter(([ws, c]) => c.deviceId === deviceId && c.userId === userId && ws.readyState === WebSocket.OPEN && c.takes.has(form) && (!c.session || this.hub.store.currentSession(c.deviceId, c.userId, this.hub.options.config.ownerUserId, c.session)))
+      .sort(([x, a], [y, b]) => Number(b.visible) - Number(a.visible) || (this.used.get(y) ?? 0) - (this.used.get(x) ?? 0))
+    if (!found) return false
+    this.write(found[0], this.hub.relativize(JSON.stringify({ t: event, d: data })))
+    return true
+  }
+
   // Whether the device has the app open in front, as far as its newest connection says.
   inFront(deviceId: string) {
     return [...this.sockets].reverse().find(([ws, c]) => c.deviceId === deviceId && ws.readyState === WebSocket.OPEN)?.[1].visible ?? false
@@ -788,6 +802,7 @@ export class ClientEvents {
       this.wss.handleUpgrade(req, socket, head, (ws) => {
         const connection: DeviceConnection & { sequence: number; since: number } = { sequence: 0, since: Date.now(), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined }
         this.sockets.set(ws, connection)
+        this.used.set(ws, ++this.uses)
         keepPulse(ws, () => {
           ws.ping()
           // A page in a browser is not shown that: it is told in words, if it listens for them.
@@ -820,6 +835,7 @@ export class ClientEvents {
           // {op: 'alerts.hello' | 'alerts.shown' | 'alerts.address', d}: what an app says about its alerts.
           if (typeof message?.op === 'string' && message.op.startsWith('alerts.') && connection.kind === 'app') return void this.hub.notifications.fromApp(connection, message.op, message.d).catch((error) => console.error('[owed]', error))
           if (message?.op !== 'focus' || !message.d) return
+          this.used.set(ws, ++this.uses)
           this.noteApp(connection, message.d.app)
           if (Array.isArray(message.d.takes)) connection.takes = new Set(message.d.takes.filter((t): t is string => typeof t === 'string' && /^[a-z0-9-]{1,32}$/.test(t)).slice(0, 16))
           const channelId = message.d.channel_id

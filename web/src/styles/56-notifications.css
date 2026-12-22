@@ -123,6 +123,23 @@
     display: none;
   }
 }
+/* A place another device of his sent here (elsewhere.tsx): it stays, so a finger has its X too. */
+.open-here .notice-body {
+  text-align: start;
+  cursor: pointer;
+}
+.open-here > svg {
+  color: var(--text-muted);
+}
+@media (hover: none) {
+  .open-here .notice-close {
+    display: grid;
+    align-self: center;
+    width: 44px;
+    height: 44px;
+    margin: -8px -8px -8px 0;
+  }
+}
 .notice-bar {
   position: absolute;
   left: 0;

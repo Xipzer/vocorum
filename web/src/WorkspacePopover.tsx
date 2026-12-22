@@ -24,6 +24,7 @@ import { can, P } from './perms.ts'
 import { isSpoiler } from './spoiler-file.ts'
 import { drawn, listen } from './perf.ts'
 import { byKey } from './last-input.ts'
+import { elsewhereRow } from './elsewhere.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { byId, machineOf, store, useStore } from './store.ts'
@@ -231,6 +232,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   }, [item, v, address, channelId, asked])
   const show = (next: Item, nv = versionsOf(next) - 1, push = true) => setWorkspaceItem(viewer ?? '', channelId, addressOf(next, nv), push && next.id !== item?.id)
   const [menuAt, setMenuAt] = useState<SheetSpec['at'] | null>(null)
+  const [other, setOther] = useState<SheetSpec | null>(null)
   // On the newest version when a newer one arrives: that one is shown. On an older one he chose, he stays.
   const latest = item ? newest(item) : 0
   const was = useRef<{ id: string; latest: number } | null>(null)
@@ -318,6 +320,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     const current = new Set(items.map(choiceKey))
     if (depth > 0) current.add(`back:${depth}`)
     if (more && !loading) current.add('earlier')
+    current.add('elsewhere')
     for (const key of choices.current.keys()) {
       if (!current.has(key)) choices.current.delete(key)
     }
@@ -344,6 +347,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     const row = (i: Item) => ({ label: called(i, i.id === item?.id ? v : undefined), sub: meta(i), icon: ICONS[kindOfItem(i)], radio: true, checked: i.id === item?.id, ...choice(choiceKey(i), () => show(i)) })
     const mine = items.filter((i) => i.hub)
     const files = items.filter((i) => !i.hub)
+    // One of his files goes by its attachment; what an agent published by its name and version.
+    const place = item && (item.hub ? addressOf(item, v) : `a:${item.output!.versions[v]!.attachment.id}`)
     const spec: SheetSpec = {
       title: 'Workspace',
       at,
@@ -351,6 +356,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
         ...(depth > 0 ? [[{ label: 'Back', icon: 'back' as const, ...choice(`back:${depth}`, () => history.back()) }]] : []),
         ...(mine.length ? [mine.map(row)] : []),
         ...(files.length ? [files.map(row)] : []),
+        place ? elsewhereRow(`#/c/${channelId}?w=${place}`, setOther, at).map((row) => ({ ...row, ...choice('elsewhere', row.run) })) : [],
         ...(more ? [[{ label: loading ? 'Reading older messages…' : 'Find earlier files', icon: 'search' as const, ...choice('earlier', loadEarlier) }]] : []),
       ],
     }
@@ -366,6 +372,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   useLayoutEffect(() => {
     choices.current.clear()
     setMenuAt(null)
+    setOther(null)
     return () => choices.current.clear()
   }, [access, channelId])
   if (menuAt && !menu?.spec.groups.length) setMenuAt(null)
@@ -572,6 +579,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
         </>
       )}
       {menu && menuAt && <Sheet opening={menuAt} spec={menu.spec} onClose={() => setMenuAt(null)} />}
+      {other && <Sheet spec={other} onClose={() => setOther(null)} />}
     </aside>
   )
 })

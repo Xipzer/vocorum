@@ -228,7 +228,7 @@ test.skipIf(!behaviour || !kit)('a page the agent wrote is shown live, with no o
 
   // The menu lists what the agent published before the thread's files; its document opens in the same viewer as a file.
   await pop(p).locator('.wsp-title').click()
-  expect(await p.locator('.sheet-item .sheet-item-text').allTextContents()).toEqual([expect.stringMatching(/^Deploy dashboard/), expect.stringMatching(/^Rollout notes/)])
+  expect(await p.locator('.sheet-item .sheet-item-text').allTextContents()).toEqual([expect.stringMatching(/^Deploy dashboard/), expect.stringMatching(/^Rollout notes/), 'Open on Another Device'])
   await p.locator('.sheet-item', { hasText: 'Rollout notes' }).click()
   await pop(p).locator('.look-doc h1', { hasText: 'Rollout notes' }).waitFor()
   await expect.poll(() => hashOf(p)).toBe(`#/c/${work.id}?w=rollout-notes@1`)

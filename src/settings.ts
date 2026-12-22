@@ -10,6 +10,7 @@ import { HttpError, isLocalDevice } from './auth.ts'
 import { match, readBody, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { P, parseBits, THREAD_TYPES } from './access.ts'
+import { OpenElsewhere } from './open-elsewhere.ts'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { parseTags } from 'discord-digital-twin/src/forum-tags'
 import { channelToAPI } from 'discord-digital-twin/src/serializers'
@@ -53,7 +54,10 @@ export function channelName(name: string, type: number) {
 }
 
 export class Settings {
-  constructor(private readonly hub: Hub) {}
+  private readonly elsewhere: OpenElsewhere
+  constructor(private readonly hub: Hub) {
+    this.elsewhere = new OpenElsewhere(hub)
+  }
 
   private get prisma() {
     return this.hub.twin.prisma
@@ -73,6 +77,7 @@ export class Settings {
     if (pathname === '/client/me/avatar' && method === 'DELETE') return this.setImage('avatar', v.userId, null, v)
     if (pathname === '/client/devices' && method === 'GET') return this.devices(v)
     if ((params = match('/client/machines/:machine/color', pathname)) && method === 'PUT') return this.machineColor(decodeURIComponent(params['machine']!), await readJson(req), v)
+    if ((params = match('/client/devices/:id/open', pathname)) && method === 'POST') return this.openOn(params['id']!, await readJson(req), v)
     if ((params = match('/client/devices/:id', pathname)) && method === 'PATCH') return this.renameDevice(params['id']!, await readJson(req), v)
     if ((params = match('/client/devices/:id', pathname)) && method === 'DELETE') return this.revokeDevice(params['id']!, v)
     if ((params = match('/client/guilds/:id', pathname)) && method === 'PATCH') return this.patchGuild(await this.guild(v, params['id']!, P.MANAGE_GUILD), await readJson(req))
@@ -270,6 +275,12 @@ export class Settings {
     const device = await this.hub.store.getDevice(id)
     if (!device || device.revokedAt || this.hub.userOf(device) !== v.userId) throw new HttpError(404, 'Unknown device')
     return device
+  }
+
+  // Shows a place in the app on another of the person's devices, as a notice there (open-elsewhere.ts).
+  private async openOn(id: string, body: Record<string, unknown>, v: Viewer) {
+    await this.ownDevice(v, id)
+    return this.elsewhere.send(v, id, body['url'])
   }
 
   private async renameDevice(id: string, body: Record<string, unknown>, v: Viewer) {

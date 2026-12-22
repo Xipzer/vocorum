@@ -38,7 +38,7 @@ import { readJson, sendError, sendJson } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
 import { serveStatic } from './static.ts'
 import { PrivateListener } from './private-listener.ts'
-import { SearchIndex } from './search.ts'
+import { SearchIndex, spoilerFile } from './search.ts'
 import { Presence } from './presence.ts'
 import type { AppleService } from './apple-push.ts'
 import { Notifications } from './notifications.ts'
@@ -104,6 +104,13 @@ function snapshotIds(snapshots: unknown): string[] {
 }
 function snapshotFiles(extra: string | null | undefined): string[] {
   return snapshotIds(parseJson<{ message_snapshots?: unknown }>(extra)?.message_snapshots)
+}
+
+// What a message's attachments column, or a forward's extra, says of one file: its name and spoiler mark there.
+function filesNamed(raw: string | null | undefined, id: string) {
+  const value = parseJson<unknown>(raw) as { message_snapshots?: Array<{ message?: { attachments?: unknown } } | null> } | unknown[] | null
+  const lists = Array.isArray(value) ? [value] : Array.isArray(value?.message_snapshots) ? value.message_snapshots.map((s) => s?.message?.attachments) : []
+  return lists.flatMap((list) => (Array.isArray(list) ? list : [])).filter((a): a is { id: string; filename?: string; flags?: number; spoiler?: boolean } => a?.id === id)
 }
 
 // Constant time, whatever the lengths.
@@ -890,6 +897,15 @@ export class Hub {
     if (uploader && this.userOf(uploader) === userId) return true
     for (const message of await this.messagesWithAttachment(attachmentId)) if (await this.access.can(userId, message.channelId, 0n)) return true
     return false
+  }
+
+  /** A file as a message of this channel carries it (its spoiler mark is the message's), or null when none does. */
+  async fileIn(channelId: string, attachmentId: string): Promise<{ filename: string; flags?: number; spoiler?: boolean } | null> {
+    const carriers = (await this.messagesWithAttachment(attachmentId)).filter((m) => m.channelId === channelId)
+    const row = carriers.length ? await this.store.getAttachment(attachmentId) : null
+    if (!row) return null
+    const marks = carriers.flatMap((m) => [m.attachments, m.extra].flatMap((raw) => filesNamed(raw, attachmentId)))
+    return { filename: row.filename, spoiler: marks.some(spoilerFile) }
   }
 
   // Every message that carries a file: in its own attachments, or in a forward's message_snapshots

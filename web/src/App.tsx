@@ -95,6 +95,7 @@ import { afterLanding, coverPane, goTo, layerOpen, linkEntry, passingEntry, useL
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
+import { elsewhereRow, OpenHereNotice } from './elsewhere.tsx'
 import { Notice } from './Notice.tsx'
 import { Notices } from './notices.tsx'
 import { callOffElsewhere, useWaitsElsewhere, waitsText } from './Waits.tsx'
@@ -848,7 +849,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
         [readAction(thread.id)],
         favouriteActions(thread, pin),
         models,
-        [store.isOutput(thread) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(thread, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(thread, true) }],
+        [store.isOutput(thread) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(thread, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(thread, true) }, ...elsewhereRow(`#/c/${thread.id}`, onSheet, at)],
         alerts ?? [],
         [
           ...(manage ? [{ label: 'Rename', icon: 'pencil' as const, run: () => renameThread(thread.id, title) }] : []),
@@ -1140,7 +1141,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
             { label: W.createTextChannel, icon: 'plus' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory }) },
           ] : []),
         ],
-        [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }],
+        [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }, ...elsewhereRow(`#/c/${channel.id}`, onSheet, at)],
         // Its threads, as Discord's sheet ends (not for a voice channel, which has none).
         channel.type === 2 ? [] : [
           { label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } },
@@ -3698,6 +3699,7 @@ function Main() {
       <LogOutHost />
       <PairLinkHost />
       <DeleteNotices />
+      <OpenHereNotice />
       <Notice state={state} current={current} onOpen={(channelId, messageId) => jump(channelId, messageId)} />
       {panel?.kind === 'links' && <LinksPanel key={`l${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onJump={jump} />}
       {panel?.kind === 'split' && channel && (() => {

@@ -106,6 +106,7 @@ import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
 import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
+import { elsewhereRow } from './elsewhere.tsx'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
@@ -2505,6 +2506,7 @@ export function Chat({
         [
           { label: isThread ? W.editThread : W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
+          ...elsewhereRow(`#/c/${channel.id}`, setSheet, at),
         ],
         membership.map((a) => ({ ...a, run: inChat(a.run) })),
       ].filter((g): g is SheetAction[] => g.length > 0) as SheetAction[][],
