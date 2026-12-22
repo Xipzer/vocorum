@@ -1041,7 +1041,7 @@ const MessageItem = memo(function MessageItem({
       const proposal = { text: content, stamp: editBase, queueItem, attempt: crypto.randomUUID() }
       try { await draft.change(savedEdit, proposal) }
       catch (err) {
-        onError(err instanceof DOMException ? 'Could not keep this edit on this device. Keep this window open.' : (err as Error).message)
+        onError(err instanceof DOMException ? 'Could not keep this edit on this device. Keep this window open.' : err)
         return
       }
       setSavedEdit(proposal)
@@ -1056,7 +1056,7 @@ const MessageItem = memo(function MessageItem({
         if (!valid() || editVersion.current !== version) return
         const spans = heldSpans(err)
         if (spans && !secretOk) setEditHeld({ version, text: content, spans })
-        else onError((err as Error).message)
+        else onError(err)
         return
       }
       // A delayed response cannot retire a correction against a removed or
@@ -1146,7 +1146,7 @@ const MessageItem = memo(function MessageItem({
   // The answer: whether the hub refused it.
   const changeReaction = async (action: Promise<void>): Promise<boolean> => {
     let refused = false
-    try { await action } catch (e) { refused = e instanceof ApiError && e.status >= 400 && e.status < 500; onError((e as Error).message) }
+    try { await action } catch (e) { refused = e instanceof ApiError && e.status >= 400 && e.status < 500; onError(e) }
     try { setPendingReactions(reactions.read()) } catch { onError('Could not read reactions on this device.') }
     return refused
   }
@@ -1634,7 +1634,7 @@ const MessageItem = memo(function MessageItem({
         {mine && !message.local && message.inbox && <InboxState message={message} inbox={message.inbox} />}
         {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {pressFailed && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
-        {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
+        {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
           <div className="reactions" {...focusHome}>
             {message.reactions_summary.map((r) => (

@@ -92,7 +92,7 @@ function nowRow(model: ThreadModel | undefined): SheetAction[] {
   return model ? [{ label: modelName(model), sub: model.effort && model.effort !== 'default' ? levelName(model.effort) : undefined, art: <ProviderMark model={model} size={18} />, radio: true, checked: true, run: () => {} }] : []
 }
 export const waiting = (label: string): SheetAction[] => [{ label, loading: true, disabled: true, run: () => {} }]
-export const unavailable = (title: string, rows: SheetAction[], e: unknown): SheetSpec => ({ title, groups: [rows, [{ label: `Could not load: ${e instanceof Error ? e.message : String(e)}`, disabled: true, run: () => {} }]] })
+export const unavailable = (title: string, rows: SheetAction[], e: unknown): SheetSpec => ({ title, groups: [rows, [{ label: because('Could not load.', e), disabled: true, run: () => {} }]] })
 
 /** A thread's Model sheet, open at once on the model the app knows; the bot's list fills it in
  *  place (his bot is on another machine: waiting for it before the sheet, he gave up). */

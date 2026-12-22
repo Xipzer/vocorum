@@ -10,6 +10,7 @@ import { useSendChoice } from './SendWay.tsx'
 import { below, DrawerClose, sessionActions, Sheet, type SheetAt } from './Sheet.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
+import { because } from './failure.ts'
 
 export type Ask = {
   /** The threads that look after it, the likeliest first: the first he can write in is chosen. */
@@ -54,7 +55,7 @@ function AskCard({ ask, finish }: { ask: Ask; finish: (run: () => void) => void 
     const content = ask.read ? `${text.trim()}\n${ask.read}` : text.trim()
     const sent = send({ channelId: id, content, ...(queue && { delivery: 'queue' as const }) })
     if (!sent.saved) return setError(sent.error)
-    sent.answer.catch((e: Error) => { if (!unreached(e)) store.fail(`Not sent to ${name}: ${e.message}`, { action: { label: 'Open', run: show(id) } }) })
+    sent.answer.catch((e: Error) => { if (!unreached(e)) store.fail(because(`Not sent to ${name}.`, e), { action: { label: 'Open', run: show(id) } }) })
     finish(() => store.notice(queue ? `${name} gets it after its current run.` : `Sent to ${name}.`, { label: 'Open', run: show(id) }))
   }
   if (picking || !id) return (

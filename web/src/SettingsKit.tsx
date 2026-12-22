@@ -16,7 +16,7 @@ export { Switch } from './Switch.tsx'
 
 const PENDING = 'Coming with the hub update'
 
-export const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+export const message = (e: unknown) => failureText(e)
 
 export function ago(value: number | string | null) {
   if (value === null) return 'never'
@@ -36,6 +36,7 @@ export function mutedText(until: number | null) {
 export const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`
 
 import { navigationViewer } from './navigation-viewer.ts'
+import { failureText } from './failure.ts'
 
 // The server the sidebar shows: the one picked last, else the primary.
 export function currentGuild(state: HubState) {

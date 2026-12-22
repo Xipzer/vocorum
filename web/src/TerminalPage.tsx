@@ -16,6 +16,7 @@ import { endShell, openShell, pickShell, pressKey, shellLeft, shellText, showShe
 import { dateTime } from './text.ts'
 import { isDesktop, PHONE, useMediaQuery } from './viewport.ts'
 import { FormError } from './ErrorNote.tsx'
+import { failureText } from './failure.ts'
 
 type Status = { hub_on: boolean; machine_on: boolean; online: boolean; level_ok: boolean; session: { opened_at: number; device: string } | null }
 type Entry = { session: string; kind: 'open' | 'command' | 'close'; text: string | null; device: string; at: number }
@@ -31,7 +32,7 @@ const REASON: Record<string, string> = {
   not_private: 'Open the app over your private network to use the terminal.',
 }
 // A passkey he put away himself is not a failure.
-const said = (e: unknown) => (e instanceof ApiError && e.reason && REASON[e.reason]) || (e instanceof Error ? (/^(NotAllowed|Abort)Error$/.test(e.name) ? null : e.message) : String(e))
+const said = (e: unknown) => (e instanceof ApiError && e.reason && REASON[e.reason]) || (e instanceof Error && /^(NotAllowed|Abort)Error$/.test(e.name) ? null : failureText(e))
 
 /** What a terminal event is about, whatever the case of the machine's name. */
 const about = (machine: string, data: unknown) => (data as { machine?: string } | undefined)?.machine?.toLowerCase() === machine.toLowerCase()

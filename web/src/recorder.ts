@@ -99,7 +99,7 @@ function trouble(e: unknown) {
   if (name === 'NotAllowedError' || name === 'SecurityError') return 'access is off. Allow it for Vocorum in this device’s settings.'
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'none was found on this device.'
   if (name === 'NotReadableError' || name === 'AbortError') return 'it did not start. Another app may be using it.'
-  return e instanceof Error ? e.message : String(e)
+  return 'it did not start.'
 }
 const INTERRUPTED = 'Recording was interrupted.'
 const FAILED = 'The recording failed.'

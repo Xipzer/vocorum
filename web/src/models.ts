@@ -6,6 +6,7 @@ import { api, ApiError, type Channel, type ThreadModel } from './api.ts'
 import { machineOf, store } from './store.ts'
 import { inputOwner } from './input-owner.ts'
 import { accessName, frequent, orderModels, type Offer } from './model-order.ts'
+import { failureText } from './failure.ts'
 
 export type ModelChoice = Offer & { value: string; maker: string; id: string; provider: string }
 export type Level = { value: string; name: string }
@@ -395,7 +396,7 @@ export async function switchMany(threadIds: string[], change: Change, progress?:
         await switchModel(id, change)
         out.push({ id, ok: true })
       } catch (e) {
-        out.push({ id, ok: false, error: e instanceof Error ? e.message : String(e) })
+        out.push({ id, ok: false, error: failureText(e) })
       }
       progress?.(out.length)
     }

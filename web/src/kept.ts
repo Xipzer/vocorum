@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { writer } from './input-owner.ts'
 import { store } from './store.ts'
+import { because } from './failure.ts'
 import { useWaiting } from './Waits.tsx'
 import { callOff, isCalledOff } from './writes.ts'
 
@@ -53,7 +54,7 @@ export function useKept<T extends object>(place: string, start: () => T, making:
       return answer
     } catch (error) {
       if (isCalledOff(error)) at.drop()
-      if (!form.current.open && at.mine()) store.fail(isCalledOff(error) ? error : `${notDone} ${(error as Error).message}`)
+      if (!form.current.open && at.mine()) store.fail(because(notDone, error))
       throw error
     } finally {
       form.current.sending = false

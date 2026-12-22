@@ -3630,7 +3630,7 @@ class Store {
         const shown = this.data.reminders?.filter(r => r.id === id) ?? []
         if (shown.length === 1) this.noteReminder(shown[0]!, reminderChanged, true)
       } else if (current()) {
-        this.noteReminder(this.data.changingReminders![id] as Reminder, error instanceof Error ? error.message : String(error), false)
+        this.noteReminder(this.data.changingReminders![id] as Reminder, failureText(error), false)
       }
     } finally {
       if (viewer()) {

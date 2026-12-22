@@ -122,6 +122,7 @@ import { SearchPanel } from './SearchPage.tsx'
 import { accentChoices, useChosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { SelfCard } from './SelfCard.tsx'
 import { W } from './menu-words.ts'
+import { failureText } from './failure.ts'
 
 
 // Themes live in themes.ts (/theme.js applies the saved one before the first paint).
@@ -3826,7 +3827,7 @@ export function App() {
       // Only while the hub is away: one that answers and refuses says so, over what was kept too. And a locked key is
       // his to unlock: the card says so, which what was kept would hide.
       if (!locked && hubAway(e) && (store.data.keptAt !== undefined || await openKept())) return
-      setError(e instanceof Error ? e.message : String(e))
+      setError(failureText(e))
       setKeyLocked(locked)
       setPhase('error')
     } finally {

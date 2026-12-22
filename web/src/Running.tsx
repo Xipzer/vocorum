@@ -19,7 +19,6 @@ type Props = {
   age: (ms: number) => string; known: Set<string> | null
 }
 type Act = (kind: RunAction, runs: SessionSummary[], anchor: Element) => void
-const message = (e: unknown) => e instanceof Error ? e.message : String(e)
 const info = (label: string): SheetAction => ({ label, disabled: true, run() {} })
 
 function StopButton({ runs, act, busy, icon = false }: { runs: SessionSummary[]; act: Act; busy: boolean; icon?: boolean }) {
@@ -143,7 +142,7 @@ export function Running({ items, known, ...row }: Props) {
       const spec: SheetSpec = { title: kind, at: below(anchor), tablet: true, groups: [[{ ...info('Loading'), loading: true }]] }
       setMenu(spec)
       const show = (list: SheetAction[]) => setMenu(open => open === spec ? { ...spec, groups: [list] } : open)
-      void choices(kind, runs, execute => void apply(runs, kind, execute)).then(show, e => show([info(message(e))]))
+      void choices(kind, runs, execute => void apply(runs, kind, execute)).then(show, e => show([info(failureText(e))]))
     },
   })
   return <>

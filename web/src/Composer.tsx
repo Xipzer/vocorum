@@ -696,7 +696,7 @@ export function Composer({
   drawing?: { url: string; name: string } | null
   onDrawn?: (done: boolean) => void
   onResult: (result: InteractionResult, name: string) => void
-  onError: (message: string) => void
+  onError: (why: unknown) => void
 }) {
   const draftKey = draftOf(channelId)
   const generation = inputGeneration()
@@ -1978,7 +1978,7 @@ export function Composer({
       setChoice(channelId, null)
       onResult(result, 'new-session')
     } catch (e) {
-      if (sameViewer()) onError(e instanceof Error ? e.message : String(e))
+      if (sameViewer()) onError(e)
     } finally {
       sending.current = false
     }
@@ -2102,7 +2102,7 @@ export function Composer({
         if (files.length) draftFiles.putBack(draftKey, files)
         setHeldTarget(held => held?.id === id ? { ...held, revision: PUT_BACK } : held)
       } catch (e) {
-        if (targetCurrent()) onError(e instanceof Error ? e.message : String(e))
+        if (targetCurrent()) onError(e)
       }
     } finally {
       sending.current = false

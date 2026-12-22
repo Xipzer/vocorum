@@ -218,7 +218,7 @@ test.skipIf(!behaviour)('the hub refusing the change is said under the row, and 
   await p.route('**/client/telemetry/setting', (r) => r.fulfill({ status: 500, json: { error: 'The hub could not save it' } }))
   const sw = layer.getByRole('switch', { name: LABEL })
   await sw.click()
-  await layer.getByRole('alert').filter({ hasText: 'The hub could not save it' }).waitFor()
+  await layer.getByRole('alert').filter({ hasText: 'That didn’t work.' }).waitFor()
   expect(await sw.getAttribute('aria-checked')).toBe('false')
   expect(f.hub.telemetry.enabled).toBe(false)
   await p.context().close()

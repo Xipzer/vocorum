@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { api, ApiError } from './api.ts'
 import { Icon } from './icons.tsx'
 import { machineOf, store, useStore } from './store.ts'
+import { failureText } from './failure.ts'
 
 export type SecretSpan = { kind: string; start: number; end: number }
 
@@ -77,7 +78,7 @@ export function SecretGuard({ text, spans, channelId, editing, onSend, onCancel 
     try {
       await job()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(failureText(e))
     } finally {
       setBusy(false)
     }

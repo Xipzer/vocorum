@@ -10,6 +10,7 @@ import { explain, resumeCause, resumeControl, resumeParts } from './resume.ts'
 import { heldSpans } from './SecretGuard.tsx'
 import { store } from './store.ts'
 import { isActiveThread } from './thread-list.ts'
+import { failureText } from './failure.ts'
 
 /** `queued`: it is there and waits for the agent's run to end. `why`: it was not taken. */
 export type Post = { id: string; state: 'sending' | 'arrived' | 'queued' | 'failed'; why?: string }
@@ -47,7 +48,7 @@ async function resume(id: string, say: Say) {
     const goes = answer.type === 6 || isActiveThread(store.data.sessions[id]) || String(answer.data?.content).includes('A newer run started')
     if (!goes) return await message(id, CONTINUE, say)
     say(id, { state: 'arrived' })
-  } catch (e) { say(id, { state: 'failed', why: e instanceof Error ? e.message : String(e) }) }
+  } catch (e) { say(id, { state: 'failed', why: failureText(e) }) }
 }
 
 const later = (ms: number) => new Promise((done) => window.setTimeout(done, ms))

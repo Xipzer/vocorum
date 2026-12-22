@@ -524,7 +524,7 @@ for (const variant of ['done after later', 'later after later', 'later after ref
     expect(await row.locator('.reminder-text').allTextContents()).toEqual([item.content])
     if (variant === 'later after dismiss') {
       expect(await row.locator('time').getAttribute('datetime')).toBe(new Date(item.last_run_at).toISOString())
-      expect(await error.innerText()).toBe('Unknown schedule')
+      expect(await error.innerText()).toBe('It is no longer there.')
       expect(await note.count()).toBe(0)
       return
     }

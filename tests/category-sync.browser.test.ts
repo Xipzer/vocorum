@@ -53,7 +53,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`review, cancel, re
     expect(writes).toEqual([])
     await review.click()
     await sync.click()
-    await p.getByText('Missing permissions', { exact: true }).waitFor()
+    await p.getByText('You don’t have permission.', { exact: true }).waitFor()
     await shot('refused')
     expect(await current()).toEqual(before)
     expect(writes).toEqual([['revision']])

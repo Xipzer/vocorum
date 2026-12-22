@@ -1,4 +1,6 @@
 // What a failure says to him (failure.ts): what was not done, and a reason only when it is one for him.
+import fs from 'node:fs'
+import path from 'node:path'
 import { expect, test } from 'vitest'
 import { because, failureText, reasonFor } from '../web/src/failure.ts'
 
@@ -25,4 +27,14 @@ test('the app\'s own words stay, and a press he called off says nothing', () => 
   expect(failureText('Not sent. Check the thread.')).toBe('Not sent. Check the thread.')
   expect(failureText(refused(0, '', 'called-off'))).toBe('')
   expect(because('Model not changed.', refused(0, '', 'called-off'))).toBe('')
+})
+
+// One place turns an error into his words. A screen that takes the message itself shows him a server's or an engine's.
+test('no screen says an error\'s own message', () => {
+  // These read the message to choose their words, or keep it as the note's title only.
+  const reads = new Set(['failure.ts', 'login.ts', 'NativeLogin.tsx', 'Share.tsx'])
+  const web = path.resolve(import.meta.dirname, '../web/src')
+  const found = fs.readdirSync(web, { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/.test(file) && !reads.has(file))
+    .flatMap((file) => fs.readFileSync(path.join(web, file), 'utf8').split('\n').flatMap((line, i) => (/\.message : String\(\w+\)|as Error\)\.message|(setError|setFailed|onError)\((e|err|error)\.message\)/.test(line) ? [`${file}:${i + 1}`] : [])))
+  expect(found).toEqual([])
 })

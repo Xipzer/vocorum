@@ -8,6 +8,7 @@ import { Icon, Tick } from './icons.tsx'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { plain } from './text.ts'
 import { FormError } from './ErrorNote.tsx'
+import { because } from './failure.ts'
 
 const LIMIT = 100
 const rows = (root: Element | null) => [...(root?.querySelectorAll<HTMLButtonElement>('button[data-pick-id]') ?? [])]
@@ -83,7 +84,7 @@ export function useMessageSelection(channelId: string, onDeleted: (ids: readonly
       onDeleted(result.deleted_ids)
       exit()
     } catch (e) {
-      setError(`Deletion not confirmed. ${e instanceof Error ? e.message : String(e)}`)
+      setError(because('Deletion not confirmed.', e))
     } finally { sending.current = false; setBusy(false) }
   }
   return { pane, picked, review, error, busy, start, toggle, ask, submit, invalidate, back: () => setReview(null), cancel: () => { if (!sending.current) exit() } }

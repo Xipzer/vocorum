@@ -656,7 +656,7 @@ test.skipIf(!behaviour)('a file still uploading when its command goes leaves not
   release()
   await p.waitForTimeout(800)
   expect(await box(p).inputValue()).not.toContain('late.txt')
-  expect(await p.getByText(/Could not upload late\.txt/).count()).toBe(0)
+  expect(await p.getByText(/late\.txt was not uploaded/).count()).toBe(0)
   await p.context().close()
 }, 60_000)
 

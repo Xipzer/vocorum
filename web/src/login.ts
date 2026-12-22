@@ -1,5 +1,7 @@
 // Errors a person can act on, in plain words; the browser's own passkey messages are long
 // and technical.
+import { failureText } from './failure.ts'
+
 export function loginError(e: unknown) {
   const name = e instanceof Error ? e.name : ''
   const message = e instanceof Error ? e.message : String(e)
@@ -16,7 +18,7 @@ export function loginError(e: unknown) {
   if (/not on an allowed tailscale account/i.test(message)) return "This device's Tailscale account is not allowed on this hub. Sign in to Tailscale with your own account, or ask the hub's owner to share the hub with you."
   if (/challenge expired/i.test(message)) return 'That took too long. Try again.'
   if (/not enrolled or its device was revoked/i.test(message)) return 'This device was signed out. Pair it again with a new code.'
-  return message
+  return failureText(e, 'Sign-in did not work. Try again.')
 }
 
 // Approving with a passkey on a device that is already signed in.
@@ -24,7 +26,7 @@ export function approvalError(e: unknown) {
   const name = e instanceof Error ? e.name : ''
   if (name === 'NotAllowedError' || name === 'AbortError') return 'No passkey was used, so nothing changed. Approve again when ready.'
   if (name === 'InvalidStateError' || name === 'SecurityError') return "This device's passkey can't approve here. Approve from a device you signed in with a passkey."
-  return e instanceof Error ? e.message : String(e)
+  return failureText(e, 'Not approved. Try again.')
 }
 
 // What this device is called when its pairing code left the name to it: the kind of device and

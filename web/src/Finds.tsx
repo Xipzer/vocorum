@@ -17,6 +17,7 @@ import { listedFiles, shownFileName } from './spoiler-file.ts'
 import { Empty, when } from './Panels.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
 import { PanelError } from './ErrorNote.tsx'
+import { failureText } from './failure.ts'
 
 export type FindKind = 'media' | 'links' | 'files'
 /** A channel's tabs, in one order on its page and in Search within it: Members, then what is in it. */
@@ -69,7 +70,7 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
       setView({ access, query, order, within, offset, page, busy: false })
     } catch (e) {
       const denied = e instanceof ApiError && [401, 403, 404].includes(e.status)
-      if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous, busy: false, error: e instanceof Error ? e.message : String(e) })
+      if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous, busy: false, error: failureText(e) })
     }
   }, [query, order, within, context, access])
   useEffect(() => {

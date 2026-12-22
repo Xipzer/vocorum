@@ -25,6 +25,7 @@ import { CommandUnreadable, commandDrafts, type CommandForm, type CommandRevisio
 import { motion } from './text.ts'
 import { hasInvite, inviteOption, reservedInvite } from './invite-input.ts'
 import { isVocorum } from './vocorum-commands.tsx'
+import { because, failureText } from './failure.ts'
 
 const VALUE_TYPES = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11])
 function watchKeyboard(change: () => void) {
@@ -261,7 +262,7 @@ export function useSlashCommand({
   desktop: boolean
   app: CommandApp
   onResult: (result: InteractionResult, name: string) => void
-  onError: (message: string) => void
+  onError: (why: unknown) => void
 }) {
   const base = command?.base ?? command
   const head = command ? `/${command.name}` : ''
@@ -536,7 +537,7 @@ export function useSlashCommand({
     } catch (e) {
       if (!latest()) return
       setFiles((f) => { const { [option.name]: _, ...rest } = f; return rest })
-      setError(`Could not upload ${file.name}: ${e instanceof Error ? e.message : String(e)}`)
+      setError(because(`${file.name} was not uploaded.`, e))
     }
   }
   const uploading = Object.values(files).find((f) => f.uploading)
@@ -648,8 +649,8 @@ export function useSlashCommand({
       replaceRange(0, (textarea.current?.value ?? text).length, '')
     } catch (e) {
       if (moved()) return
-      if (turn.current === mine) setError(e instanceof Error ? e.message : String(e))
-      else onError(e instanceof Error ? e.message : String(e))
+      if (turn.current === mine) setError(failureText(e))
+      else onError(e)
     } finally {
       submitting.current = false
       setBusy(false)
@@ -667,7 +668,7 @@ export function useSlashCommand({
       void submit(c, { id: c.id, name: c.name, text: `/${c.name} `, picked: {}, files: {} }, c.sub ? [{ name: c.sub, type: 1, options: [] }] : []).then(
         // Unanswered, its kept run is the one note about it (the box's head, `recovery`); answered, no earlier one is left.
         (result) => { if (!moved() && result.acknowledged) { finish(c, result); void commandDrafts(channelId).ran(c).finally(refresh) } },
-        (e: unknown) => { if (!moved()) onError(e instanceof Error ? e.message : String(e)) },
+        (e: unknown) => { if (!moved()) onError(e) },
       )
       return
     }
@@ -788,7 +789,7 @@ export function useSlashCommand({
     const before = revision.current, mine = turn.current
     try { await commandDrafts(channelId).check(form.saved) } catch (e) {
       // Unreadable files are not a change: the row and its warning stay.
-      if (e instanceof CommandUnreadable) return onError(e.message)
+      if (e instanceof CommandUnreadable) return onError(e)
       void refresh()
       return onError('This command changed. Check the thread first.')
     }

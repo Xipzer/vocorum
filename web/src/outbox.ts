@@ -1052,7 +1052,7 @@ async function refuse(o: Outgoing, error: Error, confirmedDenial = false) {
     const key = draftOf(o.channelId)
     const typed = readDraft(key)
     writeDraft(key, typed ? `${o.content}\n${typed}` : o.content)
-    store.fail(error.message)
+    store.fail(error)
   }
 }
 
