@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { StateReader } from '../web/src/state-reader.ts'
 import { behaviour, startFold } from './fold-kit.ts'
 
@@ -44,6 +44,55 @@ test('an overlapping read cannot lend changed lists to another response; broken 
   })
   expect(asks).toEqual(['next', 'v2'])
   expect(fresh.threads).toEqual([])
+})
+
+test('a resume while the first whole read is on its way asks only for what changed since; a dead first read does not hold it', async () => {
+  vi.useFakeTimers()
+  try {
+    const ids = { me: { id: 'owner' }, bot: { id: 'hub' }, device: { id: 'phone', name: 'Phone' } }
+    const start = () => {
+      const reader = new StateReader(), asks: string[] = []
+      let begin!: () => void, finish!: () => void, fail!: (e: Error) => void
+      const first = reader.read(false, (since, began) => {
+        asks.push(since)
+        begin = began
+        return new Promise((resolve, reject) => { finish = () => resolve({ ...ids, threads: [], checkpoint: { id: 'one' } }); fail = reject })
+      })
+      first.catch(() => {})
+      const second = reader.read(true, async (since) => {
+        asks.push(since)
+        return since === 'v2' ? { ...ids, threads: [] } : { ...ids, checkpoint: { id: 'two', base: since, reuse: ['threads'] } }
+      })
+      return { asks, first, second, begin: () => begin(), finish: () => finish(), fail: () => fail(new Error('lost')) }
+    }
+    const slow = start()
+    slow.begin()
+    await vi.advanceTimersByTimeAsync(8_000)
+    expect(slow.asks).toEqual(['v2'])
+    slow.finish()
+    await vi.advanceTimersByTimeAsync(10)
+    expect((await slow.second).threads).toEqual([])
+    expect(slow.asks).toEqual(['v2', 'one'])
+
+    // Its line is dead: no answer begins.
+    const dead = start()
+    await vi.advanceTimersByTimeAsync(2_100)
+    await dead.second
+    expect(dead.asks).toEqual(['v2', 'v2'])
+
+    // It stalls part of the way through.
+    const stalled = start()
+    stalled.begin()
+    await vi.advanceTimersByTimeAsync(10_100)
+    await stalled.second
+    expect(stalled.asks).toEqual(['v2', 'v2'])
+
+    const failed = start()
+    failed.fail()
+    await vi.advanceTimersByTimeAsync(10)
+    await failed.second
+    expect(failed.asks).toEqual(['v2', 'v2'])
+  } finally { vi.useRealTimers() }
 })
 
 test.skipIf(!behaviour)('a dropped event on an open connection repairs the missed message without duplicating its neighbour', async () => {

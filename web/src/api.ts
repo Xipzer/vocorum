@@ -370,13 +370,13 @@ export function onAnswered(listener: () => void) {
 // work that rightly takes longer; a transfer or a send ends by its own `signal`.
 const CHANGE_MS = 60_000
 
-type Asks = RequestInit & { json?: unknown; limit?: number }
+type Asks = RequestInit & { json?: unknown; limit?: number; /** The first of the answer is here. */ began?: () => void }
 export function call<T>(path: string, { limit = CHANGE_MS, ...init }: Asks = {}, expectedStatus?: number): Promise<T> {
   const changes = init.method && !['GET', 'HEAD'].includes(init.method)
   return changes && !init.signal && !init.keepalive ? within(limit, (signal) => ask<T>(path, { ...init, signal }, expectedStatus), undefined, UNSURE) : ask<T>(path, init, expectedStatus)
 }
 
-async function ask<T>(path: string, init: RequestInit & { json?: unknown }, expectedStatus?: number): Promise<T> {
+async function ask<T>(path: string, { began, ...init }: Omit<Asks, 'limit'>, expectedStatus?: number): Promise<T> {
   const owner = writer()
   const headers = new Headers(init.headers)
   let body = init.body
@@ -401,6 +401,7 @@ async function ask<T>(path: string, init: RequestInit & { json?: unknown }, expe
   const lost = () => { throw new ApiError(0, LOST) }
   const response = await fetch(path, { ...init, headers, body, credentials: 'same-origin' }).catch(lost)
   if (response.ok) for (const heard of answered) heard()
+  began?.()
   // The connection can also drop, or the request be ended, part of the way through the answer.
   const text = await response.text().catch(lost)
   // A matching body alone cannot turn an accepted or partial response into a receipt.
@@ -486,7 +487,7 @@ export const signedIn = { local: false }
 
 const states = new StateReader()
 const readState = (resume?: boolean, signal?: AbortSignal) => resume === undefined ? call<HubStateIn>('/client/state', { signal })
-  : states.read(resume, since => call('/client/state', { signal, headers: { 'x-vocorum-state': since } }))
+  : states.read(resume, (since, began) => call('/client/state', { signal, began, headers: { 'x-vocorum-state': since } }))
 
 export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string } }
 // What the app is installed from (app-releases.ts downloads): a public file (url), or one the hub
