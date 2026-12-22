@@ -43,6 +43,10 @@
   .markdown > .subtext + .subtext {
     margin-top: 2px;
   }
+  /* Steps keep one pitch: which of them share a message is only how they were sent. */
+  :is(.steps-list, .steps-live) .markdown > .subtext + .subtext {
+    margin-top: 0;
+  }
   .message-head {
     position: relative;
     align-items: baseline;

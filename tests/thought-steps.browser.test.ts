@@ -115,6 +115,9 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
         expect.stringMatching(/^\s*21s\s*The map check passes, write it up$/),
       ])
       expect(await p.locator('.steps-list .step-thought.live').count()).toBe(0)
+      // One pitch: two steps sent in one message stand as close as two sent apart.
+      const boxes = await rows.evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return [r.top, r.bottom] as const }))
+      expect(boxes.slice(1).map(([top], i) => Math.round(top - boxes[i]![1]))).toEqual([0, 0, 0, 0, 0, 0])
     }
     await running.click()
     await room.sendTyping()

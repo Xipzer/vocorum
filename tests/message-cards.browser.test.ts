@@ -103,6 +103,21 @@ test.skipIf(!ready)('on a phone the time of a line that wraps follows its words'
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!ready)('on a phone the picture viewer shows a short name whole', async () => {
+  const png = fs.readFileSync(path.resolve(import.meta.dirname, '../web/public/icon-192.png'))
+  const { id } = await f.demo.website.send({ files: [new AttachmentBuilder(png, { name: 'sign-in-new.png' })] })
+  const p = await f.page('phone', {}, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator(`#m-${id} img`).first().tap()
+    const bar = p.locator('.lightbox-bar')
+    await bar.waitFor()
+    expect(await bar.locator('.lightbox-name').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
+    const download = (await bar.getByRole('link', { name: 'Download' }).boundingBox())!
+    expect([Math.round(download.width), Math.round(download.height)]).toEqual([44, 44])
+  } finally { await p.context().close() }
+})
+
 test('a job counted in percent says its percent once', () => {
   const job = { label: 'Index rebuild', state: 'running' as const, value: 40, max: 100, unit: '%', detail: null } as unknown as Parameters<typeof amount>[0]
   expect(amount(job)).toBe('40%')

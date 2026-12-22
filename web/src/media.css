@@ -724,15 +724,15 @@ button.file-link {
   .lightbox-bar .viewer-action {
     min-height: 44px;
   }
-  /* Keep room for the current picture and page count when ALT is available. */
-  .lightbox-bar:has(.alt-badge, .viewer-jump) {
+  /* The name and page count need the room more than the word beside the icon. */
+  .lightbox-bar {
     padding-inline: 8px;
   }
-  .lightbox-bar:has(.alt-badge, .viewer-jump) a[download] {
+  .lightbox-bar a[download] {
     width: 44px;
     justify-content: center;
   }
-  .lightbox-bar:has(.alt-badge, .viewer-jump) .viewer-download-label { display: none; }
+  .viewer-download-label { display: none; }
   /* The grid shows one item. Give its filename the remaining room instead
      of letting the byte count push Close beyond the narrowest screens. */
   .lightbox-bar:has(.viewer-jump) .lightbox-meta { display: none; }
