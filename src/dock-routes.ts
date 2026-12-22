@@ -6,10 +6,11 @@ import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { DockError, type DockStore, type Envelope } from './dock.ts'
 import { match, readJson } from './http.ts'
+import { DOCK_PEER_LIMIT } from './dock-listener.ts'
 
 export const DOCK_FEATURE = 'dock-v1'
-// A request to these routes holds one envelope of at most 64 KB padded, as base64, with room for its header.
-const DOCK_JSON_LIMIT = 96 * 1024 + 64 * 1024 / 3 + 4096
+// The largest request: a change and its Welcome beside it, each an envelope of at most 64 KB padded, as base64.
+const DOCK_JSON_LIMIT = 2 * DOCK_PEER_LIMIT
 
 type Send = (status: number, value: unknown) => void
 
@@ -24,7 +25,7 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
   if (!owner) throw new HttpError(403, 'Only the hub owner docks')
   try {
     if (method === 'GET' && pathname === '/client/docks') {
-      send(200, { docks: (await dock.backupRows()).filter((d) => d['state'] !== 'undocked').map((d) => ({ id: d['id'], role: d['role'], state: d['state'] })) })
+      send(200, { docks: await dock.list() })
       return true
     }
     let p = match('/client/docks/:id/mail', pathname)
@@ -42,7 +43,7 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       await dock.noteTurn(device, turnOf(body.turn))
       // A Welcome only for a signed-in device of the same person as the sender, not just any device of this hub.
       if (body.welcome !== undefined && (typeof body.welcome?.device !== 'string' || !(await samePerson(body.welcome.device)))) throw new HttpError(400, 'A Welcome is for a signed-in device of your own')
-      if (envelope.kind === 'commit' || envelope.kind === 'welcome') send(200, await dock.submit(p['id']!, envelope, 'device', body.welcome))
+      if (envelope.kind === 'commit' || envelope.kind === 'welcome') send(200, await dock.submit(p['id']!, envelope, { device }, body.welcome))
       else send(200, await dock.fromDevice(p['id']!, device, envelope))
       return true
     }

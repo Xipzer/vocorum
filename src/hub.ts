@@ -158,6 +158,7 @@ export class Hub {
   dock: DockStore | null = null
   // Its own listener for the other hubs, loopback only (dock-listener.ts); VOCORUM_DOCK_PORT, or any free port.
   dockListener: DockListener | null = null
+  private dockSweep: NodeJS.Timeout | null = null
   readonly auth: HubAuth
   readonly attachments: AttachmentStore
   readonly boards: WorkspaceBoards
@@ -647,9 +648,10 @@ export class Hub {
     for (const file of [this.options.paths.twinDb, this.options.paths.hubDb]) await closeAside(file)
     // Closes twin.db: Windows cannot move or delete a file that is still open.
     await this.twin.prisma.$disconnect()
-    this.store.close()
+    if (this.dockSweep) clearInterval(this.dockSweep)
     await this.dockListener?.close()
     this.dock?.close()
+    this.store.close()
     releaseFolder(this.options.paths)
   }
 
@@ -657,19 +659,27 @@ export class Hub {
   private reloading = Promise.resolve()
   // A mailbox that cannot be read stops the docks, never the hub. `vocorum devices revoke` runs in a process of its
   // own, so devices signed out meanwhile are swept here and in reload().
+  // The listener apart: with it off (a port in use) the mailbox still serves this hub's own devices.
   private async openDock() {
     try {
       this.dock = await DockStore.open(path.join(this.options.paths.root, 'dock.db'))
       await this.sweepDock()
-      this.dockListener = new DockListener(this.dock, await ensureDockTls(this.options.paths.root))
-      await this.dockListener.listen('127.0.0.1', Number(process.env['VOCORUM_DOCK_PORT'] ?? 0))
     } catch (error) {
-      await this.dockListener?.close().catch(() => {})
-      this.dockListener = null
       this.dock?.close()
       this.dock = null
       console.warn(`vocorum: dock.db cannot be read (${String((error as Error).message)}). The docks are off.`)
+      return
     }
+    try {
+      const listener = new DockListener(this.dock, await ensureDockTls(this.options.paths.root))
+      await listener.listen('127.0.0.1', Number(process.env['VOCORUM_DOCK_PORT'] ?? 0))
+      this.dockListener = listener
+    } catch (error) {
+      console.warn(`vocorum: the dock listener did not start (${String((error as Error).message)}). Nothing passes to the other hubs.`)
+    }
+    // The 30 days of section 8: taken nonces go, and a device that took nothing for that long loses its place.
+    this.dockSweep = setInterval(() => void this.dock?.sweep().catch((error: unknown) => console.warn(`vocorum: dock sweep (${String((error as Error).message)})`)), 3600_000)
+    this.dockSweep.unref()
   }
 
   private async sweepDock() {
