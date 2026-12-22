@@ -2,7 +2,7 @@
 // it, one microphone open at a time, and mute stays as it was. No real microphone: two made-up ones.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 import { ChannelType } from 'discord.js'
 
 let f: Fold, room = ''
@@ -55,7 +55,8 @@ const pick = async (p: Page, label: string) => {
   await sheet.waitFor({ state: 'detached' })
 }
 
-test.skipIf(!behaviour)('a microphone chosen before a call is the one it opens, and another chosen in it takes over', async () => {
+// WebKit has no choice of the output (setSinkId), so not there.
+test.skipIf(!behaviour || engine !== 'chromium')('a microphone chosen before a call is the one it opens, and another chosen in it takes over', async () => {
   const p = await start()
   try {
     const sheet = await menu(p, 'Microphone options')
