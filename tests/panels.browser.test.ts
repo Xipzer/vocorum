@@ -14,6 +14,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { LOGIN, listedThread, rewriteState, startTestHub, visit, vocorumLook } from './helpers.ts'
 import { readSecret } from '../src/config.ts'
 import { startDemoBot } from './demo-bot.ts'
+import { snowflakeAt } from './journeys-kit.ts'
 import { Hub } from '../src/hub.ts'
 import { createClient } from '@libsql/client'
 
@@ -113,6 +114,11 @@ beforeAll(async () => {
   // An older message deep in the thread, so search has to page back to reach it.
   await demo.thread.send('The flamingo migration note lives in docs/flamingo.md')
   for (let i = 0; i < 60; i++) await demo.thread.send(`filler ${i}`)
+  // A thread left open and read a month ago waits behind its channel's "N older".
+  const month = Date.now() - 30 * 86_400_000, quiet = snowflakeAt(month)
+  await hub.twin.prisma.channel.create({ data: { id: quiet, guildId: demo.kimaki.guild.id, type: 11, name: 'Quiet for a month', parentId: demo.kimaki.id, ownerId: demo.bot.user!.id, createdAt: new Date(month), lastMessageId: quiet } })
+  await hub.store.setRead(t.config.ownerUserId, [[quiet, quiet]])
+  hub.access.invalidate()
   browser = await chromium.launch({ executablePath })
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
   await vocorumLook(context)
@@ -124,7 +130,6 @@ beforeAll(async () => {
   await page.goto(origin)
   await page.getByLabel('Pairing code').fill(await hub.store.createPairing('chromium'))
   await page.getByText('Pair this device').click()
-  // Read and idle, the demo thread waits behind its channel's "N older" (as Discord lists threads).
   await page.locator('.sidebar .channel.older[aria-label*="#kimaki"]').waitFor()
 }, 90_000)
 
@@ -2018,7 +2023,7 @@ test.skipIf(!ready)('jump to present: a floating pill centred over the chat, as 
 }, 90_000)
 
 test.skipIf(!ready)('list pills: a row below the fold shows a pill 26px tall, 6px above the user panel', async () => {
-  const ctx2 = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: await page.context().storageState(), deviceScaleFactor: 2, viewport: { width: 1280, height: 360 } })
+  const ctx2 = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: await page.context().storageState(), deviceScaleFactor: 2, viewport: { width: 1280, height: 320 } })
   const p2 = await ctx2.newPage()
   await visit(p2, `${origin}/#/c/${demo.kimaki.id}`)
   await p2.locator('.channel-list').waitFor()
@@ -2030,7 +2035,8 @@ test.skipIf(!ready)('list pills: a row below the fold shows a pill 26px tall, 6p
   // The pill follows the message's arrival, which a busy machine can hold back past any fixed wait. It
   // springs in once the list has rested and goes by itself, and the row may be read again soon after:
   // it is caught as it shows and measured where it comes to rest (its spring finished at once).
-  await p2.locator('.list-pill').waitFor({ timeout: 15_000 })
+  // One that is just leaving, as the click above brought its row into view, is not this one.
+  await p2.locator('.list-pill[data-phase="in"]').waitFor({ timeout: 15_000 })
   const at = await p2.evaluate(() => {
     const pill = document.querySelector<HTMLElement>('.list-pill')!
     for (const a of pill.getAnimations()) a.finish()
@@ -2046,7 +2052,7 @@ test.skipIf(!ready)('list pills: a row below the fold shows a pill 26px tall, 6p
   // As wide as the rows, 8 in from the list on each side, as the upper pill is (list-pill-ends).
   expect([Math.round(pill.x - list.left), Math.round(list.right - pill.x - pill.width)]).toEqual([8, 8])
   const side = await p2.locator('.sidebar').boundingBox()
-  await p2.screenshot({ path: path.join(shots, 'list-pills.png'), clip: { x: side!.x, y: 0, width: side!.width, height: 360 } })
+  await p2.screenshot({ path: path.join(shots, 'list-pills.png'), clip: { x: side!.x, y: 0, width: side!.width, height: 320 } })
   await ctx2.close()
 }, 60_000)
 

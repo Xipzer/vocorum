@@ -1987,16 +1987,21 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const [holding, setHolding] = useState(false)
   // The threads he opened while it held are kept apart from those listed for themselves: an unfolded
   // channel's "Hide older" row stands for the latter, so which thread he opens adds or removes no row.
-  const hold = useRef<{ ids: Set<string>; visible: Set<string>; opened: Set<string> } | null>(null)
+  const hold = useRef<{ ids: Set<string>; visible: Set<string>; opened: Set<string>; closed: Set<string> } | null>(null)
+  // A closed thread leaves the list, as on Discord: a search finds it, and the channel's Threads has it. It is
+  // listed while he has it open, pinned it, or something in it waits for him.
+  const waits = (t: Channel) => unread(t) || (mentionCounts[t.id] ?? 0) > 0
+  const closedListed = (t: Channel) => t.id === current || pins.rank.has(t.id) || waits(t)
   if (!holding || !sessionsRead) hold.current = null
-  else hold.current ??= { ids: new Set(state.threads.map((t) => t.id)), visible: new Set(listedNow.visible), opened: new Set() }
+  else hold.current ??= { ids: new Set(state.threads.map((t) => t.id)), visible: new Set(listedNow.visible), opened: new Set(),
+    closed: new Set(state.threads.filter((t) => t.thread_metadata?.archived && closedListed(t)).map((t) => t.id)) }
   if (hold.current && current) hold.current.opened.add(current)
   const threadList = useMemo(() => {
     const kept = hold.current
-    if (!kept) return { ...listedNow, opened: new Set<string>() }
+    if (!kept) return { ...listedNow, opened: new Set<string>(), closed: new Set<string>() }
     const byParent = new Map<string, Channel[]>()
     for (const [parent, list] of listedNow.byParent) byParent.set(parent, list.filter((t) => kept.ids.has(t.id) || t.id === current))
-    return { byParent, visible: kept.visible, opened: kept.opened, nextExpiry: listedNow.nextExpiry }
+    return { byParent, visible: kept.visible, opened: kept.opened, closed: kept.closed, nextExpiry: listedNow.nextExpiry }
   }, [listedNow, holding, sessionsRead, current])
   const holdHandlers = {
     onFocusCapture: (e: React.FocusEvent) => watchMatch(e.target),
@@ -2256,13 +2261,14 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
           const channelPin = pins.forList(hidden ? [] : ordered.filter(kept))
           const rows = ordered.flatMap((channel) => {
             const threads = threadList.byParent.get(channel.id) ?? []
-            const matching = threads.filter(t=>hit(t)&&passes(t)&&kept(t))
+            const open = (t: Channel) => !t.thread_metadata?.archived || Boolean(q) || closedListed(t) || threadList.opened.has(t.id) || threadList.closed.has(t.id)
+            const matching = threads.filter(t=>open(t)&&hit(t)&&passes(t)&&kept(t))
             anyKept ||= kept(channel) || matching.length > 0
             if (filtering && !matching.length) return []
             if (q && !hit(channel) && matching.length === 0) return []
             if (hidden && (kept(channel) || matching.length)) foldedMatch = true
-            const shown = (t: Channel) => pins.rank.has(t.id) || threadList.visible.has(t.id) || (filtering && markBit(states[t.id],unread(t)) !== 16)
-            const listed = (t: Channel) => t.id === current || threadList.opened.has(t.id) || shown(t)
+            const shown = (t: Channel) => pins.rank.has(t.id) || threadList.visible.has(t.id) || Boolean(t.thread_metadata?.archived && waits(t)) || (filtering && markBit(states[t.id],unread(t)) !== 16)
+            const listed = (t: Channel) => t.id === current || threadList.opened.has(t.id) || threadList.closed.has(t.id) || shown(t)
             const live = q ? matching : matching.filter(listed)
             const older = q ? [] : matching.filter((t) => !listed(t))
             // Unfolded, "Hide older" stays while any thread would hide without the open one counted.

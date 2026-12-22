@@ -6,6 +6,7 @@
 import type { CDPSession, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold } from './fold-kit.ts'
+import { snowflakeAt } from './journeys-kit.ts'
 import { kimakiModel, seedThreads, type ModelCall } from './kimaki-model-bot.ts'
 
 const check = test.skipIf(!behaviour)
@@ -28,9 +29,11 @@ beforeAll(async () => {
 afterAll(async () => f?.stop())
 
 const row = (p: Page, id: string) => p.locator(`.channel-list [data-nav="${id}"]`)
-// The seeded threads are read and idle, so they wait behind #kimaki's "N older": unfold it.
+// A test's seeded threads can be behind #kimaki's "N older": unfold it.
 const unfold = async (p: Page) => {
-  await p.locator('.channel-list .channel.older[aria-label*="#kimaki"]').click()
+  const older = p.locator('.channel-list .channel.older[aria-label*="#kimaki"]')
+  await row(p, ids[1]!).or(older).first().waitFor()
+  if (await older.count()) await older.click()
   // The pointer leaves the rows that took the older row's place, as the tests below start from it resting nowhere.
   await p.mouse.move(900, 400)
 }
@@ -78,9 +81,14 @@ check('the hover card wraps a long name inside itself and names the model, its m
 })
 
 check('unfolding "N older" with a still pointer opens no hover card on the row that took its place; a move into it does', async () => {
+  const quiet = snowflakeAt(Date.now() - 30 * 86_400_000)
+  await f.hub.twin.prisma.channel.create({ data: { id: quiet, guildId: f.demo.kimaki.guild.id, type: 11, name: 'Quiet for a month', parentId: f.demo.kimaki.id, ownerId: f.demo.bot.user!.id, createdAt: new Date(Date.now() - 30 * 86_400_000), lastMessageId: quiet } })
+  await f.hub.store.setRead(f.owner, [[quiet, quiet]])
+  f.hub.access.invalidate()
   const p = await f.page('desktop')
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   const older = p.locator('.channel-list .channel.older[aria-label*="#kimaki"]')
+  await older.waitFor()
   const box = (await older.boundingBox())!
   await p.mouse.move(box.x + 40, box.y + box.height / 2)
   await p.mouse.down()

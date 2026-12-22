@@ -62,7 +62,6 @@ async function timed(p: Page, target: Locator, title: string, ticked: RegExp, fi
 async function openList(p: Page, id: string) {
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.chat-header .menu').tap()
-  await p.locator('.channel-list .channel.older[aria-label*="#kimaki"]').tap()
   await row(p, id).waitFor()
 }
 

@@ -40,7 +40,7 @@ test.skipIf(!behaviour)('thirty threads: the last row works before focus, follow
     // Read and idle threads wait behind their channel's "N older": unfold every channel, so each
     // of the thirty rows is drawn whatever its activity.
     const unfold = async () => {
-      await page.locator('.sidebar .channel.older[aria-label]').first().waitFor()
+      await page.locator('.sidebar [data-thread-row]').first().waitFor()
       while (await page.locator('.sidebar .channel.older[aria-label]').count()) await page.locator('.sidebar .channel.older[aria-label]').first().click()
     }
     await unfold()
