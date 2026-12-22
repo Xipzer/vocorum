@@ -39,7 +39,7 @@ async function sheetOpen(p: Page) {
 }
 
 // Still sliding away: there, and moving.
-const onItsWay = (p: Page) => p.locator('.agents-panel').evaluate((el) => el.getAnimations().some((a) => a.id === 'panel-move' && a.playState === 'running'))
+const onItsWay = (p: Page) => p.locator('.agents-panel').evaluate((el) => el.getAnimations().some((a) => ['panel-move', 'sheet-go'].includes(a.id) && a.playState === 'running'))
 
 for (const way of ['a tap on the dim', 'a pull that flings it down'] as const)
   test.skipIf(!behaviour || engine !== 'chromium')(`a phone's sheet on its way out by ${way} has let the app go, and a shortcut is the app's`, async () => {

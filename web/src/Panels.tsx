@@ -8,12 +8,13 @@ import { usePins, usePinNews } from './pin-news.ts'
 import { isMac } from './columns.ts'
 import { extensions } from './extensions.tsx'
 import { acknowledge, useInboxAlerts } from './inbox-alerts.ts'
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { cancellingSchedule, useScheduledCancellation, useScheduledEdits, type ScheduledWords } from './scheduled-cancel.ts'
 import { EditBox } from './EditBox.tsx'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
 import { below, measured, nameMenu, sessionActions, Sheet, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { drawerPull, goes } from './gesture.ts'
+import { goes } from './gesture.ts'
+import { pullsAway } from './sheet-move.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { focusHome, liveRows, placeOnly, rowControl } from './live-rows.ts'
 import { openSiteInWorkspace } from './board-route.ts'
@@ -237,7 +238,7 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
 // Phones, and an iPad's whole pages: a panel with Back pushes in from the right, and what it was opened
 // from goes with it (nav-slide.ts); a phone's sheet (Threads, Agents, Machines) rises from the bottom.
 // Back plays it the other way. None of it with reduced motion.
-function panelMotion(el: HTMLElement, modal: boolean, out: boolean, child: boolean): Promise<void> | null {
+function panelMotion(el: HTMLElement, shield: HTMLElement | null, modal: boolean, out: boolean, child: boolean): Promise<void> | null {
   if (!modal) return pageSlide(el, out, child)
   const style = getComputedStyle(document.documentElement)
   const token = style.getPropertyValue('--nav').trim()
@@ -247,12 +248,14 @@ function panelMotion(el: HTMLElement, modal: boolean, out: boolean, child: boole
   const away = { transform: 'translateY(100%)' }
   const here = { transform: 'none' }
   const move = el.animate(out ? [here, away] : [away, here], { ...timing, id: 'panel-move' })
+  const dark = shield?.animate({ opacity: out ? [1, 0] : [0, 1] }, timing)
   return move.finished.then(
     () => {
-      // A close may take another frame to unmount. Cancelling the filled animation
-      // used to put the entire panel back on screen in that gap.
-      if (out) el.style.transform = away.transform
+      // A close may take another frame to unmount. Cancelling the filled animations
+      // would put the panel and its dark back on screen in that gap.
+      if (out) return
       move.cancel()
+      dark?.cancel()
     },
     () => {},
   )
@@ -355,8 +358,8 @@ const InDrawer = createContext<(() => void) | null>(null)
 
 // The panel moves, its hit surface stays put. A tablet popout dismisses
 // on the outside tap's click, never on the press that starts it.
-function PanelShield({ dashboard, close }: { dashboard?: boolean; close?: () => void }) {
-  return <div className={`panel-shield${dashboard ? ' dashboard-scrim' : ''}`} data-swipe="off" aria-hidden="true" onClick={e => { e.stopPropagation(); close?.() }} />
+function PanelShield({ dashboard, close, at }: { dashboard?: boolean; close?: () => void; at?: Ref<HTMLDivElement> }) {
+  return <div ref={at} className={`panel-shield${dashboard ? ' dashboard-scrim' : ''}`} data-swipe="off" aria-hidden="true" onClick={e => { e.stopPropagation(); close?.() }} />
 }
 export function PanelDrawer({ title, place, onClose, children }: { title: string; /** See SheetSpec.place. */ place: string; onClose: () => void; children: ReactNode }) {
   const spec: SheetSpec = { title, place, groups: [], cardClass: 'panel-sheet whole', card: (finish) => <InDrawer.Provider value={() => finish(() => {})}>{children}</InDrawer.Provider> }
@@ -405,7 +408,8 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   // phone's page fills the screen and has its Back arrow; a computer's column or popout lies beside.
   const dialog = !desktop && (form === 'sheet' || form === 'form' || form === 'popover')
   const label = typeof title === 'string' ? title : kind ? kind[0]!.toUpperCase() + kind.slice(1) : 'Panel'
-  const moving = (out: boolean) => (box.current && !popout && (isPhone() || form === 'page') && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, modal, out, Boolean(pushed)) : null)
+  const shield = useRef<HTMLDivElement>(null)
+  const moving = (out: boolean) => (box.current && !popout && (isPhone() || form === 'page') && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, shield.current, modal, out, Boolean(pushed)) : null)
   const leaving = useRef(false)
   // Remember the actual trigger before a field can autofocus. Switching
   // dashboard tabs can reuse this frame with a different trigger.
@@ -526,44 +530,22 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   useEffect(() => {
     const el = box.current
     if (!pulls || !el) return
-    return drawerPull(el, () => {
-      if (!isPhone() || leaving.current) return null
-      let from = 0
-      return {
-        // Catch a spring-back on contact. An entrance can finish under a resting finger.
-        returning: el.getAnimations().find(a => a.id === 'panel-return'),
-        move(dy, _, first) {
-          if (first) {
-            pageRest(el)
-            for (const animation of el.getAnimations()) if (animation.id === 'panel-move') {
-              from = new DOMMatrix(getComputedStyle(el).transform).m42
-              animation.cancel()
-            }
-          }
-          el.style.transform = `translateY(${from + dy}px)`
-        },
-        end(dy, velocity, cancelled) {
-          const done = !cancelled && dy > 0 && velocity > -0.5 && (dy > el.offsetHeight / 4 || velocity > 0.5)
-          const style = getComputedStyle(document.documentElement)
-          const token = style.getPropertyValue('--nav').trim()
-          const ms = (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000) * (done ? Math.max(0.5, 1 - dy / el.offsetHeight) : 0.5)
-          leaving.current = done
-          if (done) going.current()
-          el.style.transform = ''
-          if (!(ms > 0) || !el.isConnected || !(from + dy)) return void (done && dismiss.current())
-          const move = el.animate([{ transform: `translateY(${from + dy}px)` }, { transform: done ? 'translateY(100%)' : 'none' }], { id: done ? 'panel-move' : 'panel-return', duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'forwards' })
-          void move.finished.then(() => {
-            if (done) return box.current === el && dismiss.current()
-            move.cancel()
-          }, () => {})
-        },
-      }
+    return pullsAway(el, {
+      may: () => isPhone() && !leaving.current,
+      takes: () => pageRest(el),
+      dim: () => shield.current && { el: shield.current },
+      goes() {
+        leaving.current = true
+        panelShut.delete(el)
+        going.current()
+      },
+      gone: () => { if (box.current === el) dismiss.current() },
     })
   }, [pulls])
   // Keep the backdrop until the drawer has finished leaving. Dismiss on
   // click, so the lift cannot activate the page underneath.
   return <>
-    {!desktop && (form !== 'column') && <PanelShield dashboard={form === 'form' || (dashboard && form === 'sheet')} close={close} />}
+    {!desktop && (form !== 'column') && <PanelShield at={shield} dashboard={form === 'form' || (dashboard && form === 'sheet')} close={close} />}
     <aside ref={box} onPointerDownCapture={press} onFocusCapture={kept} {...(dialog ? { role: 'dialog', 'aria-modal': true, 'aria-label': label, tabIndex: -1 } : { role: 'complementary', ...(covers && { 'aria-label': label, tabIndex: -1 }) })} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${form === 'form' ? ' form-sheet' : ''}${tablet && form === 'page' ? ' whole-page' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}${pushed ? ' pushed' : ''}`} style={popout ?? undefined}>
       <header className="panel-head">
         {!modal && <PanelBack onClick={close} />}

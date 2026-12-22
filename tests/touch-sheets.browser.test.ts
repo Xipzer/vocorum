@@ -91,8 +91,6 @@ const film = (p: Page) => p.evaluate((CARD) => {
   }
   step()
 }, CARD)
-// The dark behind a panel is still there until it is gone (Panels.tsx PanelShield): to go with it, as a dialog's.
-const DARK_STAYS = new Set(['Agents'])
 const last = (p: Page) => p.evaluate(() => (window as unknown as { last: { card: number; dark: number; frames: number } }).last)
 // The top one: its box, its visible X if it has one, and a row in it a finger can take.
 const top = (p: Page) => p.evaluate((CARD) => {
@@ -135,7 +133,7 @@ for (const [name, open] of Object.entries(SHEETS))
         } else await p.evaluate(() => history.back())
         await expect.poll(() => cards(p), { message: `${name}, ${way}: gone` }).toBe(n - 1)
         const end = await last(p)
-        expect.soft(Math.max(end.card, DARK_STAYS.has(name) ? 0 : end.dark), `${name}, ${way}: in its last frame ${JSON.stringify(end)}`).toBeLessThan(0.35)
+        expect.soft(Math.max(end.card, end.dark), `${name}, ${way}: in its last frame ${JSON.stringify(end)}`).toBeLessThan(0.35)
         await rest(p)
         expect(await p.evaluate(() => (window as unknown as { behind: string[] }).behind), `${name}, ${way}: nothing pressed behind it`).toEqual([])
         expect.soft(await switched(p), `${name}, ${way}: switched off as it went`).toEqual([])
