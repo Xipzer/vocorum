@@ -24,7 +24,7 @@ async function open() {
     const sent: string[] = ((window as unknown as { sent: string[] }).sent = []), send = XMLHttpRequest.prototype.send
     XMLHttpRequest.prototype.send = function (body) { if (body instanceof Blob) void body.text().then((t) => sent.push(t), () => {}); send.call(this, body) }
   })
-  await p.route('**/client/uploads', (r) => { hub.asked++; return hub.away ? r.abort() : r.fallback() })
+  await p.route('**/client/uploads**', (r) => { hub.asked++; return hub.away ? r.abort() : r.fallback() })
   await f.go(p, `#/c/${f.demo.website.id}`)
   return { p, hub, box: p.locator('.composer textarea'), pick: p.locator('.composer input[type=file]').last(), tile: (name: string) => p.locator('.upload-tile', { hasText: name }) }
 }
