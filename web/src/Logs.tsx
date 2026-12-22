@@ -10,6 +10,7 @@ import { foldLines, mergeLogs, type LogRow, type SourcedLine } from './log-lines
 import { selectLogs, type MachineLog } from './machine-log.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { clockSeconds } from './text.ts'
+import { handling } from './perf.ts'
 
 const COLOURS = ['var(--step-read)', 'var(--step-agent)', 'var(--step-write)', 'var(--step-web)']
 // Opened, a row shows this many of its newest lines.
@@ -204,7 +205,7 @@ export function Logs({ logs }: { logs: MachineLog[] }) {
       </div>}
       {quiet.map((why) => <p key={why} className="db-quiet log-quiet">{several ? `${logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: ${why}` : why}</p>)}
       {!none && <div className="log-frame">
-        <div ref={body} className="db-log-body" role="log" aria-live="off" aria-label="Lines" tabIndex={0} data-several={several || undefined} onScroll={scrolled} onClick={clicked} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onKeyDown={keyed}>
+        <div ref={body} className="db-log-body" role="log" aria-live="off" aria-label="Lines" tabIndex={0} data-several={several || undefined} onScroll={handling('scroll', scrolled)} onClick={clicked} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onKeyDown={keyed}>
           {waiting && <div className="db-quiet">Reading…</div>}
           {!waiting && !rows.length && <div className="db-quiet">{problems ? 'No problems in these lines.' : 'No lines.'}</div>}
           {rows.map((r) => (
