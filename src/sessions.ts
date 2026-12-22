@@ -648,6 +648,8 @@ export class Sessions {
     })
     this.summaries.set(channelId, summary)
     this.publish(summary, quiet)
+    // Lists show its model beside it. After a start of the hub a long run's recent steps name none.
+    if (!model?.provider && (derived.state === 'busy' || derived.state === 'waiting')) void this.lookOlder(channelId).catch(() => this.older.delete(channelId))
   }
 
   // The recent chat's model, filled in from what was read before (the last result, or an older line
@@ -661,21 +663,25 @@ export class Sessions {
     return model
   }
 
-  // Once per thread, when someone opens it and its recent chat named no model with its provider:
-  // the newest line of the last 30 days that does. Bounded, and never for every thread at a start.
+  // Once per thread, when someone opens it, or while its agent works or asks, and its recent chat named
+  // no model with its provider: the newest lines of the last 30 days that do. A run's footer names the
+  // model it ran on, also after a switch no line told of. Never for every thread at a start.
   private async lookOlder(channelId: string) {
     if (this.older.has(channelId) || this.models.get(channelId)?.provider) return
     this.older.set(channelId, null)
     const authors = [this.hub.options.config.botUserId, ...this.byDiscordBot.keys()]
-    const rows = await this.prisma.message.findMany({
-      where: { channelId, authorId: { in: authors }, timestamp: { gte: new Date(Date.now() - OLDER_DAYS * 86_400_000) }, OR: [
+    const where = { channelId, authorId: { in: authors }, timestamp: { gte: new Date(Date.now() - OLDER_DAYS * 86_400_000) } }
+    const footer = await this.prisma.message.findFirst({ where: { ...where, content: { startsWith: '-# *', contains: '% ⋅ ' } }, orderBy: { id: 'desc' }, select: { id: true, content: true } })
+    const named = await this.prisma.message.findMany({
+      where: { ...where, OR: [
         { content: { startsWith: '-# *using ' } }, { content: { startsWith: 'Model set for this session:' } }, { content: { startsWith: '-# Switched model to ' } },
         { content: { startsWith: '-# retrying ', contains: '\n-# Switched to ' } }, { content: { startsWith: '-# ✗ ', contains: '\n-# Resumed on ' } },
       ] },
       orderBy: { id: 'desc' }, take: 2,
-      select: { content: true },
+      select: { id: true, content: true },
     })
-    const line = threadModel(rows.reverse().map(row => row.content))
+    const rows = [...named, ...(footer ? [footer] : [])].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
+    const line = threadModel(rows.map(row => row.content))
     if (!line) return
     const { next: _, ...older } = line
     this.older.set(channelId, older)
