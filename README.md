@@ -46,7 +46,11 @@ or any other company.
 </p>
 <p>
   <img src="docs/images/workspace.gif" width="49%" alt="A page the agent published, open beside its session">
+  <img src="docs/images/briefing.gif" width="49%" alt="A Briefing: what an agent needs decided, on one page beside its session, answered in place and sent once">
+</p>
+<p>
   <img src="docs/images/agents-machines.gif" width="49%" alt="The Agents and Machines panels: what works, what waits, and each machine's load">
+  <img src="docs/images/voice.gif" width="49%" alt="A voice message to an agent: spoken into the desktop app, written out in the session, and work starts">
 </p>
 <p>
   <img src="docs/images/overview.png" width="49%" alt="Overview: what needs you">
