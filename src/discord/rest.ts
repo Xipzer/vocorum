@@ -81,6 +81,8 @@ export class DiscordRest {
 
 // Discord snowflake to milliseconds since the epoch.
 export const snowflakeTime = (id: string) => Number(BigInt(id) >> 22n) + 1420070400000
+// The first id of that moment.
+export const snowflakeAt = (time: number) => String(BigInt(time - 1420070400000) << 22n)
 
 export { THREAD_TYPES } from '../access.ts'
 // Text, announcement, forum and media channels hold messages or threads.

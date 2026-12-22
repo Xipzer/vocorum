@@ -14,17 +14,38 @@
 // history, and with MESSAGE_DELIVERY as it changes. Failed only when the bot refuses it; waiting
 // stays waiting. Machines whose bots never said delivery-v1 owe nothing: their messages carry no
 // obligation and no inbox, as before. Wire shapes: docs/delivery.md.
+//
+// The same holds for what one of the owner's machines sends to an agent of another (Kimaki's
+// remote sends): it waits here while that machine is off, a day at most. The machine that sent it
+// asks where it stands (GET /hub/relays/<message>). Its bot starts one only after its answer was
+// taken here, so one that is over or taken back is never started too.
 
 import type http from 'node:http'
 import type { Obligation } from 'discord-digital-twin/src'
 import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
+import { snowflakeAt } from './discord/rest.ts'
 import { JSON_LIMIT, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
+import { machineTrust } from './machine-trust.ts'
 import { maskSecrets } from './mask-secrets.ts'
 
 // Said by a bot in its hello.
 export const DELIVERY_FEATURE = 'delivery-v1'
+// Said by a bot that answers for a message from another machine's Kimaki too.
+export const RELAY_FEATURE = 'relay-v1'
+// What such a message has in the footer of its first embed (Kimaki src/remote-send.ts).
+const RELAY_FOOTER = 'kimaki-send-v2:'
+// An order that old may do harm: it goes back to the machine that sent it.
+export const RELAY_WAITS_MS = 24 * 60 * 60_000
+const isRelay = (embeds: string) => {
+  if (!embeds.includes(RELAY_FOOTER)) return false
+  try {
+    return String((JSON.parse(embeds) as Array<{ footer?: { text?: unknown } }>)[0]?.footer?.text).startsWith(RELAY_FOOTER)
+  } catch {
+    return false
+  }
+}
 // Told to the app in /client/state.
 export const DELIVERY_STATE_FEATURE = 'delivery-state'
 export const OUTCOMES = ['accepted', 'undelivered'] as const
@@ -43,6 +64,8 @@ export class Inbox {
   // Machines (lower case) whose bot said delivery-v1 in its last hello. Kept across restarts: a
   // message sent while the bot is away is owed to it as much as one sent while it is connected.
   private machines = new Set<string>()
+  // Those that said relay-v1 beside it.
+  private relayed = new Set<string>()
 
   constructor(private readonly hub: Hub) {}
 
@@ -52,20 +75,26 @@ export class Inbox {
 
   async init() {
     await this.db.execute('CREATE TABLE IF NOT EXISTS delivery_machines(machine TEXT PRIMARY KEY, said_at INTEGER NOT NULL)')
+    await this.db.execute('CREATE TABLE IF NOT EXISTS relay_machines(machine TEXT PRIMARY KEY)')
     this.machines = new Set((await this.db.execute('SELECT machine FROM delivery_machines')).rows.map((r) => String(r['machine'])))
+    this.relayed = new Set((await this.db.execute('SELECT machine FROM relay_machines')).rows.map((r) => String(r['machine'])))
   }
 
   // --- the twin's part (obligations.ts)
 
-  /** The machine that owes this message an answer: a person's message, in a channel or thread of a machine whose bot speaks delivery-v1. */
-  async owner(message: { channelId: string; authorId: string; type: number }): Promise<string | null> {
+  /** The machine that owes this message an answer: a person's message, in a channel or thread of a machine whose bot speaks delivery-v1; or another machine's, for one that takes those too. */
+  async owner(message: { channelId: string; authorId: string; type: number; embeds: string }): Promise<string | null> {
     // A prompt is a person's ordinary message or reply; system messages are never prompts.
     if (!this.machines.size || (message.type !== 0 && message.type !== 19)) return null
     const prisma = this.hub.twin.prisma
     const author = await prisma.user.findUnique({ where: { id: message.authorId }, select: { bot: true } })
-    if (!author || author.bot) return null
+    if (!author) return null
+    // The machines of the owner share the hub's bot; one with an identity of its own sends and gets none.
+    const relay = author.bot && message.authorId === this.hub.options.config.botUserId && isRelay(message.embeds)
+    if (author.bot && !relay) return null
     const { machine, guildId } = await this.machineIn(message.channelId)
-    return machine && guildId && this.machines.has(machine.toLowerCase()) && (await this.hub.machineInGuild(machine, guildId)) ? machine : null
+    if (!machine || !guildId || !this.machines.has(machine.toLowerCase()) || !(await this.hub.machineInGuild(machine, guildId))) return null
+    return !relay || (this.relayed.has(machine.toLowerCase()) && this.full(machine)) ? machine : null
   }
 
   /** The machine whose agent works in this thread, or whose category the channel is in. */
@@ -80,6 +109,14 @@ export class Inbox {
     }
     const category = channel.parentId ? await prisma.channel.findUnique({ where: { id: channel.parentId }, select: { name: true, type: true } }) : null
     return { machine: category?.type === 4 ? this.hub.sessions.machineOf(category.name ?? '', guildId) : null, guildId }
+  }
+
+  private full(machine: string) {
+    return machineTrust(this.hub.options.config, machine) === 'full'
+  }
+
+  private online(machine: string) {
+    return [...this.hub.twin.connectedGatewayTokens()].some((key) => this.machineOf(key)?.toLowerCase() === machine.toLowerCase())
   }
 
   // A machine whose Kimaki said it speaks delivery-v1 (kept across restarts).
@@ -101,9 +138,15 @@ export class Inbox {
   /** A hello on a live connection: remember whether the machine speaks delivery-v1, and give its bot what it still owes. */
   async hello(machine: string, clientKey: string, features: readonly string[]) {
     const m = machine.toLowerCase()
+    const relays = features.includes(DELIVERY_FEATURE) && features.includes(RELAY_FEATURE)
+    if (relays !== this.relayed.has(m)) {
+      await this.db.execute({ sql: relays ? 'INSERT OR IGNORE INTO relay_machines(machine) VALUES (?)' : 'DELETE FROM relay_machines WHERE machine = ?', args: [m] })
+      relays ? this.relayed.add(m) : this.relayed.delete(m)
+    }
     if (features.includes(DELIVERY_FEATURE)) {
       if (!this.machines.has(m)) await this.db.execute({ sql: 'INSERT OR REPLACE INTO delivery_machines(machine, said_at) VALUES (?, ?)', args: [m, Date.now()] })
       this.machines.add(m)
+      await this.expireRelays()
       // The whole backlog, a batch at a time, while the hello is answered: not waited for.
       void this.hub.twin.giveOwedObligations(m, clientKey).catch((error) => console.error('[inbox] unanswered messages not given again:', error))
     } else if (this.machines.has(m)) {
@@ -114,6 +157,8 @@ export class Inbox {
   }
 
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
+    const relay = /^\/hub\/relays\/([1-9]\d{0,19})(\/withdraw)?$/.exec(pathname)
+    if (relay && req.method === (relay[2] ? 'POST' : 'GET')) return this.relay(relay[1]!, machine, !!relay[2])
     const id = /^\/hub\/delivery\/([^/]{1,128})\/ack$/.exec(pathname)?.[1]
     if (!id || req.method !== 'POST') throw new HttpError(404, 'Not found')
     return this.ack(decodeURIComponent(id), machine, await readJson(req, JSON_LIMIT))
@@ -123,6 +168,7 @@ export class Inbox {
   // another answer, or one to a revision that is not the current one, is refused and changes nothing.
   private async ack(id: string, machine: string, body: Record<string, unknown>) {
     const obligations = this.hub.twin.obligations
+    await this.expireRelays()
     const found = await obligations.byId(id)
     // Another machine's obligation is not this bot's to answer, nor to know of.
     if (!found || found.machine.toLowerCase() !== machine.toLowerCase()) throw new HttpError(404, 'Unknown obligation')
@@ -147,6 +193,22 @@ export class Inbox {
     if (!now || now.revision !== revision) throw new HttpError(409, 'This revision is not the current one')
     if (now.state !== state) throw new HttpError(409, `This obligation was answered ${now.state === 'accepted' ? 'accepted' : 'undelivered'} already`)
     return { id, revision: now.revision, state: now.state }
+  }
+
+  private async expireRelays() {
+    const { botUserId } = this.hub.options.config
+    if (botUserId) await this.hub.twin.obligations.expire(botUserId, snowflakeAt(Date.now() - RELAY_WAITS_MS), 'expired')
+  }
+
+  // Where a message from one of the owner's machines to another stands, for those machines.
+  private async relay(messageId: string, machine: string, withdraw: boolean) {
+    const obligations = this.hub.twin.obligations
+    await this.expireRelays()
+    const found = (await obligations.ofMessages([messageId])).get(messageId)
+    if (!found || found.authorId !== this.hub.options.config.botUserId || !this.full(machine)) throw new HttpError(404, 'Unknown message')
+    if (withdraw) await obligations.settle(found.id, found.revision, 'failed', 'withdrawn', null)
+    const now = (await obligations.byId(found.id)) ?? found
+    return { state: now.state, machine: now.machine, online: this.online(now.machine), sessionId: now.sessionId, ...(now.state === 'failed' && now.reason && { reason: now.reason }) }
   }
 
   /** The message given out anew to another machine (or under another delivery): the next revision, waiting again. */

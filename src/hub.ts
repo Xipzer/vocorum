@@ -1017,7 +1017,7 @@ export class Hub {
         if (pathname === '/hub/talk/messages') return sendJson(res, 200, await postSpoken(this, req, machine))
         if (pathname.startsWith('/hub/services/') && machineTrust(this.options.config, machine) === 'semi') throw new HttpError(403, 'A semi-trusted machine starts no services for the hub')
         if (pathname.startsWith('/hub/services/')) return sendJson(res, 200, await this.sessions.services.handleBot(req, pathname, machine))
-        if (pathname.startsWith('/hub/delivery/')) return sendJson(res, 200, await this.inbox.handleBot(req, pathname, machine))
+        if (pathname.startsWith('/hub/delivery/') || pathname.startsWith('/hub/relays/')) return sendJson(res, 200, await this.inbox.handleBot(req, pathname, machine))
         if (pathname === '/hub/hello' || pathname === '/hub/activity' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))
         return sendJson(res, 200, await this.machineIcons.handleBot(req, pathname, machine))
       }

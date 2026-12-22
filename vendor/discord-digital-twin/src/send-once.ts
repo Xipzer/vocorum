@@ -88,7 +88,7 @@ export class SendOnce {
     // Who owes it an answer is decided before it is written, and written with it. A decision that
     // fails leaves the message as it was before obligations: given, with no answer awaited.
     const machine = this.hooks
-      ? await this.hooks.owner({ id: data.id, channelId: data.channelId, authorId: data.authorId, type: data.type ?? 0 }).catch((error) => {
+      ? await this.hooks.owner({ id: data.id, channelId: data.channelId, authorId: data.authorId, type: data.type ?? 0, embeds: data.embeds ?? '[]' }).catch((error) => {
           console.error('[twin] who owes this message an answer was not decided:', error)
           return null
         })

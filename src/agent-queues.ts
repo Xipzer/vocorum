@@ -29,7 +29,7 @@ import { PLAN_ACCOUNT_FEATURE } from './plan-usage.ts'
 import { TERMINAL_FEATURE } from './terminal.ts'
 import { LIVE_FEATURE } from './live-runs.ts'
 import { ACTIVITY_FEATURE } from './thread-activity.ts'
-import { DELIVERY_FEATURE } from './inbox.ts'
+import { DELIVERY_FEATURE, RELAY_FEATURE } from './inbox.ts'
 
 export const FEATURE = 'delivery'
 // A bot that can hand its agent a message without stopping it; a hub that can join messages (client-api.ts joined).
@@ -384,7 +384,7 @@ export class AgentQueues {
 
   private async hello(machine: string, req: http.IncomingMessage) {
     const body = await json(req, JSON_LIMIT)
-    const features = Array.isArray(body['features']) ? body['features'].filter((f): f is string => typeof f === 'string').slice(0, 20) : bad('features must be a list')
+    const features = Array.isArray(body['features']) ? body['features'].filter((f): f is string => typeof f === 'string').slice(0, 40) : bad('features must be a list')
     const key = botTokenKey((req.headers.authorization ?? '').replace(/^Bot\s+/i, ''))
     // Said on a connection: a bot with none has nothing to hold it to. 503 is "ask again": after a restart of this hub a
     // bot often says hello before its connection is back. Bots of before 23 December 2026 read any other no as "this hub
@@ -413,7 +413,7 @@ export class AgentQueues {
     const activityEpoch = features.includes(ACTIVITY_FEATURE) ? this.hub.sessions.activity.hello(machine) : undefined
     if (!activityEpoch) this.hub.sessions.activity.forget(machine, true)
     const mentionLinks = features.includes(MENTION_LINKS_FEATURE) ? await this.mentionLinks() : undefined
-    return { features: [FEATURE, ADD_FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
+    return { features: [FEATURE, ADD_FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, RELAY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
   }
 
   // The owner's Discord ids, each with the hub user it stands for and that user's name now.

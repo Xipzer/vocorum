@@ -496,3 +496,97 @@ test('the hub restarts between the commit and the ack: the obligation survives a
   expect((await history(V1)).find((m) => m.id === message.id)?.inbox).toMatchObject({ state: 'accepted', revision: before.revision })
   bot.ws.terminate()
 })
+
+// What Kimaki's `send` posts for an agent of another machine (its src/remote-send.ts), by any of the owner's machines.
+const relay = async (to: string, content: string, from = OTHER) => {
+  const res = await fetch(`${t.hub.localUrl}/api/v10/channels/${channels[to]}/messages`, {
+    method: 'POST',
+    headers: { authorization: `Bot ${credentials[from]}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ content, embeds: [{ footer: { text: `kimaki-send-v2:${JSON.stringify({ requestId: '0123456789abcdef', options: {} })}` } }] }),
+  })
+  expect(res.status).toBe(200)
+  return (await res.json()) as { id: string; channel_id: string }
+}
+const stands = async (id: string, from = OTHER) => {
+  const res = await fetch(`${t.hub.localUrl}/hub/relays/${id}`, { headers: { authorization: `Bot ${credentials[from]}` } })
+  return res.status === 200 ? ((await res.json()) as Record<string, unknown>) : res.status
+}
+const withdraw = async (id: string, from = OTHER) => (await hub(`/hub/relays/${id}/withdraw`, 'POST', {}, from)).json() as Promise<Record<string, unknown>>
+const RELAYS = ['delivery-v1', 'relay-v1']
+const off = async (bot: { ws: WebSocket }) => {
+  bot.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+}
+
+test('a message from another machine waits for one that is off, is given in order when it is back, and the sender can ask where it stands', async () => {
+  await off(await connect(V1, RELAYS))
+  const [first, second] = [await relay(V1, 'while you were off'), await relay(V1, 'and one more')]
+  expect(await stands(first.id)).toEqual({ state: 'committed', machine: V1, online: false, sessionId: null })
+  const back = await connect(V1, RELAYS)
+  await waitFor(() => back.owed(second.id)[0])
+  expect(back.frames.filter((f) => f.d?.['obligation'] && f.d['author'].bot).map((f) => f.d!['id'])).toEqual([first.id, second.id])
+  expect(await stands(first.id)).toMatchObject({ state: 'committed', online: true })
+  expect((await ack(obligationOf(back.owed(first.id)[0])!.id, accepted(first, { revision: 1 }))).status).toBe(200)
+  expect(await stands(first.id)).toMatchObject({ state: 'accepted', sessionId: 'ses-1' })
+  // Taken back: its bot, which has it already and asks before it starts it, is told no.
+  expect(await withdraw(second.id)).toMatchObject({ state: 'failed', reason: 'withdrawn' })
+  expect((await ack(obligationOf(back.owed(second.id)[0])!.id, accepted(second, { revision: 1 }))).status).toBe(409)
+  expect(await withdraw(first.id)).toMatchObject({ state: 'accepted' })
+  await off(back)
+  const again = await connect(V1, RELAYS)
+  const marker = await send(V1, 'after both')
+  await waitFor(() => again.owed(marker.id)[0])
+  expect(again.owed(second.id)).toHaveLength(0)
+  expect(again.owed(first.id)).toHaveLength(0)
+  await ack(obligationOf(again.owed(marker.id)[0])!.id, accepted(marker, { revision: 1 }))
+  await off(again)
+})
+
+test('nothing waits for a machine that does not take such messages, for a semi-trusted one, or from a bot of its own', async () => {
+  const machine = async (features: string[]) => off(await connect(V1, features))
+  // An older Kimaki.
+  await machine(['delivery-v1'])
+  expect(await stands((await relay(V1, 'older')).id)).toBe(404)
+  await machine(RELAYS)
+  // An ordinary message of a bot is no message to an agent.
+  const plain = await fetch(`${t.hub.localUrl}/api/v10/channels/${channels[V1]}/messages`, { method: 'POST', headers: { authorization: `Bot ${credentials[OTHER]}`, 'content-type': 'application/json' }, body: JSON.stringify({ content: 'kimaki-send-v2: only a word' }) })
+  expect(await stands(((await plain.json()) as { id: string }).id)).toBe(404)
+  const kept = await relay(V1, 'kept')
+  expect(await stands(kept.id)).toMatchObject({ state: 'committed' })
+  t.hub.options.config.semiTrusted = [OTHER]
+  try {
+    expect(await stands(kept.id)).toBe(404)
+    t.hub.options.config.semiTrusted = [V1]
+    expect(await stands((await relay(V1, 'to a semi-trusted one')).id, OLD)).toBe(404)
+  } finally {
+    t.hub.options.config.semiTrusted = []
+  }
+  expect(await withdraw(kept.id)).toMatchObject({ state: 'failed' })
+})
+
+test('a message from another machine is over after a day: no bot is let start it, and its sender is told', async () => {
+  const day = 24 * 60 * 60_000
+  const before = await connect(V1, RELAYS)
+  const held = await relay(V1, 'given, and never answered')
+  await waitFor(() => before.owed(held.id)[0])
+  await off(before)
+  const old = await relay(V1, 'an order of yesterday')
+  const person = await send(V1, 'a person wrote this')
+  const now = Date.now
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + day + 60_000)
+  try {
+    const back = await connect(V1, RELAYS)
+    await waitFor(() => back.owed(person.id)[0])
+    // A connection is also given what it missed a moment ago (the gateway's own buffer): it asks before it starts it.
+    for (const [bot, message] of [[before, held], [back, old]] as const) {
+      const given = bot.owed(message.id)[0]
+      if (given) expect((await ack(obligationOf(given)!.id, accepted(message, { revision: 1 }))).status).toBe(409)
+    }
+    expect(await stands(old.id)).toMatchObject({ state: 'failed', reason: 'expired' })
+    expect(await stands(held.id)).toMatchObject({ state: 'failed', reason: 'expired' })
+    expect((await ack(obligationOf(back.owed(person.id)[0])!.id, accepted(person, { revision: 1 }))).status).toBe(200)
+    await off(back)
+  } finally {
+    clock.mockRestore()
+  }
+})

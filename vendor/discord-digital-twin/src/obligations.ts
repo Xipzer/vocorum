@@ -27,7 +27,7 @@ export type Obligation = {
 // The host's part. `owner`: the machine that owes a message an answer, decided before it is
 // written; null for none. `machineOf`: the machine a gateway client key belongs to.
 export type ObligationHooks = {
-  owner: (message: { id: string; channelId: string; authorId: string; type: number }) => Promise<string | null>
+  owner: (message: { id: string; channelId: string; authorId: string; type: number; embeds: string }) => Promise<string | null>
   machineOf: (clientKey: string) => string | null
   // A message was given out with its obligation (its broadcast, or a broadcast owed from before a stop).
   given?: (obligation: Obligation) => void
@@ -107,6 +107,19 @@ export class Obligations {
       revision,
     )
     return changed > 0
+  }
+
+  // Every message of one author from before this id that nobody answered yet is failed, for this reason.
+  async expire(authorId: string, before: string, reason: string, at = Date.now()): Promise<void> {
+    await this.prisma.$executeRawUnsafe(
+      'UPDATE "MessageObligation" SET "state" = \'failed\', "reason" = ?, "at" = ? WHERE "authorId" = ? AND "state" = \'committed\' AND (length("messageId") < ? OR (length("messageId") = ? AND "messageId" < ?))',
+      reason,
+      at,
+      authorId,
+      before.length,
+      before.length,
+      before,
+    )
   }
 
   // Given out anew: the next revision, owed by `machine`, waiting again. Answers to earlier revisions are refused from now.

@@ -75,3 +75,19 @@ in the same transaction as the message: a stop of the hub never leaves one witho
 - `failed` only on an `undelivered` answer: a message nobody answered stays `committed`. Higher
   revision wins; within one, `accepted` or `failed` wins over `committed`.
 - No other member is ever told an inbox. A message to a bot without `delivery-v1` has none.
+
+## From one of the owner's machines to another
+
+An agent's message to an agent of another machine (Kimaki's `kimaki send` to a channel that is not its own: a message of the
+hub's bot whose first embed's footer starts with `kimaki-send-v2:`) waits in the same way when that machine is off.
+
+- The machine's bot says `relay-v1` beside `delivery-v1` in its hello (kept across hub restarts). Without it nothing waits, as
+  before. `relay-v1` is among the answer's `features` when the hub has this.
+- The message is an obligation as above: given again at each hello until answered, oldest first.
+- **Its bot answers first and starts it only on 200.** 409: it was taken back, or it is over; it is not started.
+- It waits a day at most (`failed`, reason `expired`): an old order can do harm, so its sender decides again.
+- `GET /hub/relays/{messageId}` (any fully trusted machine's credential): `{state: committed | accepted | failed, machine,
+  online, sessionId, reason?}`. 404: no such message, or nobody owes an answer for it.
+- `POST /hub/relays/{messageId}/withdraw`: takes it back if nobody answered for it yet (`failed`, reason `withdrawn`). It
+  answers with the state as above, so a sender knows by that whether it was taken back.
+- Never for a semi-trusted machine, in either direction, nor for a bot with an identity of its own.
