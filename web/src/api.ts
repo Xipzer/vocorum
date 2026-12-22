@@ -542,7 +542,7 @@ export const api = {
   // `attempt`: the saved form's identity, the same when he runs it again unchanged after a restart.
   command: (channelId: string, name: string, options: unknown[], attempt?: string) => call<InteractionResult>('/client/commands', { method: 'POST', json: { channelId, name, options, ...(attempt && { attempt }) } }),
   autocomplete: (channelId: string, name: string, options: unknown[], focused: string, signal?: AbortSignal) =>
-    call<{ choices: Array<{ name: string; value: string | number }> }>('/client/autocomplete', { method: 'POST', json: { channelId, name, options, focused }, signal }),
+    call<{ choices: Array<{ name: string; value: string | number }>; /** The bot gave no answer in time: not the same as none to choose from. */ unanswered?: boolean }>('/client/autocomplete', { method: 'POST', json: { channelId, name, options, focused }, signal }),
   me: () => call<Me>('/client/me'),
   /** The hub owner's colour for a machine's name (null: none). */
   machineColor: (machine: string, color: number | null) => call<{ machine: string; discord_user_id: string; name: string; color: number | null }>(`/client/machines/${encodeURIComponent(machine)}/color`, { method: 'PUT', json: { color } }),

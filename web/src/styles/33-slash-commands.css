@@ -156,6 +156,28 @@
   }
 }
 
+/* The bot is still finding its choices (said once it takes a moment), or did not answer. */
+.slash-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--suggest-row-h);
+  padding: 0 8px;
+}
+.slash-choices[data-asking='waiting'] {
+  animation: slash-asking 1ms 500ms both;
+}
+@keyframes slash-asking {
+  from { visibility: hidden; }
+}
+.slash-choices[data-asking='failed'] {
+  padding: 0;
+}
+.slash-choices > .error-note {
+  max-width: none;
+  border-radius: inherit;
+}
+
 /* The header over the box: the app's picture, "/name", a rule, the options as pills ("optional"
    before the optional ones; the one the caret is in filled with the accent), and under them the
    focused option's description (or the command's) or what is missing. No x: as Discord's, Backspace

@@ -336,13 +336,15 @@ test('slash commands and autocomplete', async () => {
     t.config.guildId,
   )
   bot.on('interactionCreate', async (interaction) => {
-    if (interaction.isAutocomplete()) await interaction.respond([{ name: `${interaction.options.getFocused()}!`, value: 'x' }])
+    if (interaction.isAutocomplete() && interaction.options.getFocused() !== 'quiet') await interaction.respond([{ name: `${interaction.options.getFocused()}!`, value: 'x' }])
     if (interaction.isChatInputCommand()) await interaction.reply(`echo: ${interaction.options.getString('text')}`)
   })
   const state = await phone.json('/client/state')
   expect(state.commands.map((c: { name: string }) => c.name)).toEqual(['echo'])
   const auto = await phone.json('/client/autocomplete', { method: 'POST', json: { channelId: general, name: 'echo', focused: 'text', options: [{ name: 'text', type: 3, value: 'hi' }] } })
-  expect(auto.choices).toEqual([{ name: 'hi!', value: 'x' }])
+  expect(auto).toEqual({ choices: [{ name: 'hi!', value: 'x' }] })
+  const quiet = await phone.json('/client/autocomplete', { method: 'POST', json: { channelId: general, name: 'echo', focused: 'text', options: [{ name: 'text', type: 3, value: 'quiet' }] } })
+  expect(quiet).toEqual({ choices: [], unanswered: true })
   const run = await phone.json('/client/commands', { method: 'POST', json: { channelId: general, name: 'echo', options: [{ name: 'text', type: 3, value: 'yo' }] } })
   expect(run.data.content).toBe('echo: yo')
 })

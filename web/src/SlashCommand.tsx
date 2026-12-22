@@ -9,13 +9,14 @@
 // option with choices lists them over the header. The box's own round Send runs it.
 
 import { handling, listen } from './perf.ts'
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { api, type Command, type CommandOption, type InteractionResult } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { useBoxRoom } from './box-room.ts'
 import { Icon, VocorumGlyph } from './icons.tsx'
 import { highlight } from './highlight.tsx'
 import { KEYBOARD_EVENT, softwareReturn } from './keyboard.ts'
+import { LoadingMark } from './components.tsx'
 import { store, useStore } from './store.ts'
 import { catalogueKey, modelSuggestions, notePick } from './models.ts'
 import { writer } from './input-owner.ts'
@@ -276,6 +277,9 @@ export function useSlashCommand({
   // Generated option names alone are empty. Keep even unfinished values and uploads.
   const populated = segments.some(s => s.value) || Object.keys(files).length > 0
   const [found, setFound] = useState<Choice[]>([])
+  // The bot's choices, while asked for and when it did not answer; Retry asks again.
+  const [asking, setAsking] = useState<'waiting' | 'failed' | null>(null)
+  const [asked, askAgain] = useReducer((n: number) => n + 1, 0)
   const [choicePick, setChoicePick] = useState<number | null>(null)
   const [closed, setClosed] = useState<string | null>(null)
   const [miss, setMiss] = useState<{ name: string; words: string } | null>(null)
@@ -370,6 +374,7 @@ export function useSlashCommand({
   const catalogue = useStore(() => base?.name === 'model' && focused?.autocomplete ? catalogueKey(channelId) : null)
   useEffect(() => {
     window.clearTimeout(timer.current)
+    setAsking(null)
     if (catalogue) setFound([])
     if (!focused?.autocomplete || !base) return
     if (catalogue && store.data.pendingAccess) return
@@ -377,8 +382,10 @@ export function useSlashCommand({
     // Only the answer for what is typed now is shown: one that comes back after a newer keystroke, or after
     // the caret left the option, is dropped (on a slow phone the answers can come back out of order).
     let current = true
+    setAsking('waiting')
     timer.current = window.setTimeout(async () => {
-      const result = await api.autocomplete(channelId, base.name, built(option, value), option.name).catch(() => ({ choices: [] }))
+      const result = await api.autocomplete(channelId, base.name, built(option, value), option.name).catch(() => ({ choices: [], unanswered: true }))
+      if (current) setAsking(result.unanswered ? 'failed' : null)
       if (current && (!catalogue || catalogueKey(channelId) === catalogue)) setFound(base.name === 'model' && option.name === 'model' ? modelSuggestions(result.choices, value) : result.choices)
     }, 200)
     return () => {
@@ -386,7 +393,7 @@ export function useSlashCommand({
       window.clearTimeout(timer.current)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channelId, focused?.name, focusedValue, base?.name, catalogue])
+  }, [channelId, focused?.name, focusedValue, base?.name, catalogue, asked])
 
   // Choices for the focused option: static choices, true/false, channels, people, roles or the bot's autocomplete.
   const typedText = focusedValue.toLowerCase()
@@ -752,6 +759,12 @@ export function useSlashCommand({
                 {choice.hint && <span className="muted">{choice.hint}</span>}
               </button>
             ))}
+          </div>
+        ) : focused && asking && closed !== focused.name ? (
+          <div className="palette slash-choices" data-asking={asking} onMouseDown={(e) => e.preventDefault()}>
+            {asking === 'waiting'
+              ? <div className="slash-note"><LoadingMark size={20} label="Loading options" /></div>
+              : <ErrorNote retry={askAgain}>Couldn’t load the options.</ErrorNote>}
           </div>
         ) : null
       }

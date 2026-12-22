@@ -2021,13 +2021,14 @@ export class ClientApi {
     const name = str(body['name'], 'name')
     const guildId = await this.checkCommand(v, channelId, name)
     const options = commandOptions(body['options'])
+    let unanswered = false as boolean
     const choices = await this.hub.twin
       .simulateAutocomplete({ channelId, userId: v.userId, name: str(body['name'], 'name'), options: await this.visibleOptions(v, guildId, options), focused: str(body['focused'], 'focused'), timeout: INTERACTION_WAIT_MS })
-      .catch(() => [])
+      .catch(() => { unanswered = true; return [] })
     // A bot can answer after access to its thread or command was withdrawn.
     if (choices.length && (await this.checkCommand(v, channelId, name)) !== guildId) return { choices: [] }
     await this.hub.modelCatalogues.record(v.userId, channelId, name, str(body['focused'], 'focused'), options, choices as never).catch(() => {})
-    return { choices }
+    return { choices, ...(unanswered && { unanswered }) }
   }
 }
 
