@@ -2248,10 +2248,12 @@ test.skipIf(!after)('the working line: steady through typing gaps, timed from th
     expect(await line().count()).toBe(0)
     await ((await bot.channels.fetch(ids.calm2)) as ThreadChannel).sendTyping()
     await line().waitFor()
-    await page.clock.setFixedTime(NOW + 60 * SEC + 14 * SEC)
+    // Its window is counted on performance.now(), which setFixedTime leaves alone.
+    const later = (ms: number) => page.evaluate((ms) => { const now = performance.now.bind(performance); performance.now = () => now() + ms }, ms)
+    await later(14 * SEC)
     await page.waitForTimeout(1200)
     expect(await line().isVisible()).toBe(true)
-    await page.clock.setFixedTime(NOW + 60 * SEC + 20 * SEC)
+    await later(6 * SEC)
     await line().waitFor({ state: 'detached', timeout: 15_000 })
     // The run ends: the line goes, and the ways are Send and Fork again.
     await page.clock.setFixedTime(NOW)

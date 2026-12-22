@@ -2,7 +2,7 @@
 
 import { api, type Channel } from './api.ts'
 import { registerBulk, selection } from './bulk.ts'
-import { orNotDone } from './hub-away.ts'
+import { because } from './failure.ts'
 import { openBulkModel } from './ModelMenus.tsx'
 import { switchesDirect } from './models.ts'
 import { can, P } from './perms.ts'
@@ -21,22 +21,22 @@ export const threadsOf = (n: number) => `${n} ${n === 1 ? 'thread' : 'threads'}`
  *  waits for the hub as the row's own Close does (hub-away.ts). */
 export async function closeThreads(ids: string[]) {
   ids = ids.filter((id) => !thread(id)?.thread_metadata?.archived)
-  const { done, why } = await each(ids, (id) => api.patchThread(id, { archived: true }), 'The thread was not closed.')
+  const { done, why } = await each(ids, (id) => api.patchThread(id, { archived: true }))
   const action = { label: 'Undo', run: () => void reopen(done) }
   if (why === undefined) store.notice(`${threadsOf(done.length)} closed`, action)
-  else store.fail(`${threadsOf(ids.length - done.length)} not closed. ${why}`, done.length ? { action } : {})
+  else store.fail(because(`${threadsOf(ids.length - done.length)} not closed.`, why), done.length ? { action } : {})
 }
 
 async function reopen(ids: string[]) {
-  const { done, why } = await each(ids, (id) => api.patchThread(id, { archived: false, undo: true }), 'The thread was not opened.')
+  const { done, why } = await each(ids, (id) => api.patchThread(id, { archived: false, undo: true }))
   if (why === undefined) store.notice(`${threadsOf(done.length)} opened again`)
-  else store.fail(`${threadsOf(ids.length - done.length)} not opened. ${why}`, { action: { label: 'Try again', run: () => void reopen(ids.filter((id) => !done.includes(id))) } })
+  else store.fail(because(`${threadsOf(ids.length - done.length)} not opened.`, why), { action: { label: 'Try again', run: () => void reopen(ids.filter((id) => !done.includes(id))) } })
 }
 
-async function each(ids: string[], run: (id: string) => Promise<Channel>, lost: string) {
+async function each(ids: string[], run: (id: string) => Promise<Channel>) {
   const done: string[] = []
-  let why: string | undefined
-  await Promise.all(ids.map((id) => orNotDone(run(id), lost).then(() => void done.push(id), (e: Error) => { why ??= e.message })))
+  let why: Error | undefined
+  await Promise.all(ids.map((id) => run(id).then(() => void done.push(id), (e: Error) => { why ??= e })))
   return { done, why }
 }
 

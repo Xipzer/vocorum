@@ -89,17 +89,17 @@ async function fixture(theme: string, phone: boolean) {
     expect(unexpected).toEqual([])
   }
   // A phone's Inbox is Discord's Notifications page (19 Dec): each session a row (no head count, no
-  // buttons on it); a hold opens its sheet, Remove Notification first, and More has Mark All as Read.
+  // buttons on it, a question's named after its message); a hold opens its sheet, Remove Notification first, and More has Mark All as Read.
   const row = (title: string) => panel.locator(`.notif-open[aria-label*=" in ${title},"]`)
   const count = async (n: number) => {
-    await expect.poll(() => panel.locator(phone ? '.notif[data-mention^="session:"]' : '.result.thread-row').count(), { timeout: 3200 }).toBe(n)
+    await expect.poll(() => panel.locator(phone ? '.notif[data-mention]' : '.result.thread-row').count(), { timeout: 3200 }).toBe(n)
     // The bell counts each thing once, where it belongs (lesser point 2, 19 Dec): a session waiting on
     // him is on the Agents icon, so the bell counts the listed sessions that are not waiting (the failed one).
     const listed = phone
-      ? await panel.locator('.notif[data-mention^="session:"]').evaluateAll(all => all.map(el => el.getAttribute('data-mention')!.slice('session:'.length)))
+      ? await panel.locator('.notif[data-mention]').evaluateAll(all => all.map(el => el.getAttribute('data-mention')!))
       : null
     const waiting = phone
-      ? listed!.filter(id => sessions.find(s => s.id === id)?.state === 'waiting').length
+      ? listed!.filter(id => sessions.some(s => s.state === 'waiting' && 'ask' in s && s.ask?.messageId === id)).length
       : await panel.locator('.result.thread-row .st.waiting').count()
     const bellCount = n - waiting
     await expect.poll(() => bell.getAttribute('aria-label'), { timeout: 3200 }).toBe(bellCount ? `Inbox: ${bellCount} waiting for you` : 'Inbox')
