@@ -12,12 +12,14 @@ import { ready, startFold, type Fold } from './fold-kit.ts'
 let f: Fold
 let chat: string
 let id: string
+let one: string
 
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
   const ch = await f.demo.kimaki.threads.create({ name: 'Code tools' })
   id = (await ch.send(['```sh', 'pnpm build', 'git status --short', '```'].join('\n'))).id
+  one = (await ch.send(['```sh', 'pnpm test', '```'].join('\n'))).id
   await ch.send('Built.')
   chat = ch.id
   await f.hub.events.flush()
@@ -142,3 +144,19 @@ test.skipIf(!ready)('every copy button rule uses the theme control tokens, the f
     expect(found.tokens.map((t) => t.split(':')[0]).sort()).toEqual(['--code-tool-bg', '--code-tool-hover', '--code-tool-press'])
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const name of ['a computer', 'a phone'] as const) {
+  test.skipIf(!ready)(`${name}: the copy button stands as far from the card's top as from its right, on one line also from its foot`, async () => {
+    const p = name === 'a phone' ? await f.page('phone', { theme: 'dark' }, { touch: true, ios: true }) : await f.page({ width: 1280, height: 800 }, { theme: 'dark' })
+    try {
+      await open(p)
+      const gaps = (m: string) => p.locator(`[id="m-${m}"] .codeblock`).first().evaluate((el) => {
+        const card = el.querySelector('pre')!.getBoundingClientRect(), b = el.querySelector('.codeblock-copy')!.getBoundingClientRect()
+        return { top: b.top - card.top, right: card.right - b.right, foot: card.bottom - b.bottom, card: card.height }
+      })
+      const line = await gaps(one), more = await gaps(id)
+      expect(line).toEqual({ top: 5, right: 5, foot: 5, card: 34 })
+      expect({ top: more.top, right: more.right }).toEqual({ top: 5, right: 5 })
+    } finally { await p.context().close() }
+  }, 30_000)
+}

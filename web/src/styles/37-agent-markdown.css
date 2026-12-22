@@ -304,10 +304,10 @@ img.emoji.jumbo {
 }
 /* A right float in the card's corner: the code wraps around it, so it never covers a line,
    and its space stays reserved while it is hidden so hovering doesn't reflow the block. It
-   reaches 5px into the card's 7px top and bottom, so a one-line card keeps Discord's 34. */
+   stands 4px from the card's top, right and, on one line, foot: 24 in Discord's 34. */
 .codeblock-tools {
   float: right;
-  margin: -5px -3px -5px 4px;
+  margin: calc(4px - var(--code-pad)) calc(4px - var(--code-pad)) calc(4px - var(--code-pad)) 4px;
   user-select: none;
   display: flex;
   align-items: center;
@@ -341,15 +341,16 @@ img.emoji.jumbo {
   text-transform: lowercase;
 }
 .codeblock .codeblock-copy {
-  position: static;
+  position: relative;
+  inset: auto;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   /* The block's rule around the theme's own control fill, and the icon in its icon colours. */
   border: 1px solid var(--code-line, var(--line-raised));
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--code-tool-bg);
   color: var(--text-muted);
   opacity: 1;
@@ -362,6 +363,12 @@ img.emoji.jumbo {
     background: var(--code-tool-hover);
     color: var(--text-strong);
   }
+}
+/* Pressed anywhere up to the card's edge. */
+.codeblock .codeblock-copy::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
 }
 .codeblock .codeblock-copy:active {
   background: var(--code-tool-press);
