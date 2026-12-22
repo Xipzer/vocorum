@@ -110,3 +110,27 @@ test.skipIf(!behaviour)('a right click on a name is that person\'s menu: in a me
     expect(await items(p)).toContain('Profile')
   } finally { await p.context().close() }
 }, 60_000)
+
+// Last in this file: the demo's thread is gone after it.
+test.skipIf(!behaviour)('deleting the open thread leads to its channel, and deleting the open channel to the first of its server', async () => {
+  const p = await f.page('desktop')
+  try {
+    const gone = async (id: string, item: string, kind: string) => {
+      await f.go(p, `#/c/${id}`)
+      const name = await p.evaluate(async (at) => {
+        const s = await fetch('/client/state').then((r) => r.json())
+        return [...s.threads, ...s.channels].find((c: { id: string }) => c.id === at).name as string
+      }, id)
+      await p.locator(`.sidebar [data-nav="${id}"]`).click({ button: 'right' })
+      await pick(p, item)
+      await p.getByRole('textbox', { name: `Type the ${kind} name to confirm` }).fill(name)
+      await p.getByRole('button', { name: `Delete ${kind}` }).last().click()
+    }
+    await gone(f.demo.thread.id, 'Delete Thread', 'thread')
+    await expect.poll(() => p.evaluate(() => location.hash)).toMatch(new RegExp(`^#/c/${f.demo.kimaki.id}\\b`))
+    await gone(f.demo.website.id, 'Delete Channel', 'channel')
+    await expect.poll(() => p.evaluate(() => location.hash)).toMatch(/^#\/c\/\d+/)
+    await expect.poll(() => p.evaluate(() => location.hash)).not.toContain(f.demo.website.id)
+    await p.locator('.app > .chat .chat-history').waitFor()
+  } finally { await p.context().close() }
+}, 60_000)
