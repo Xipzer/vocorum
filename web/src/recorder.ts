@@ -30,7 +30,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
 import { appRecords, appTake, type AppTake, type Ended } from './app-mic.ts'
 import { layerOpen } from './layers.ts'
-import { mark, timed } from './perf.ts'
+import { listen, mark, timed } from './perf.ts'
 import { chosenInput, holdsMicrophone } from './voice.ts'
 import type { Going } from './busy-contract.ts'
 import type { recordVoice } from './voiceDraft.ts'
@@ -61,6 +61,8 @@ export type RecorderEvents = {
    *  `nonce`: the take's, when it had one, whose sending row then goes. */
   onEmpty: (nonce?: string) => void
   onError: (message: string) => void
+  /** The holding finger moved: how far from where it began, and the button it began on. */
+  onSlide?: (dx: number, dy: number, el: Element) => void
   /** The bin's box, for a finger sliding onto it. */
   bin: () => DOMRect | undefined
   /** How it goes, asked at the moment of the send. `e`: the Enter that sent a locked one, for its modifiers. */
@@ -68,10 +70,11 @@ export type RecorderEvents = {
 }
 
 type Point = { x: number; y: number }
-type Press = { pointerId: number; pointerType: string; clientX: number; clientY: number; currentTarget: Element }
+type Press = { pointerId: number; pointerType: string; clientX: number; clientY: number; currentTarget: Element; target: EventTarget }
+type Finger = { pointerId: number; clientX: number; clientY: number }
 /** `line`: how far left of where the finger began a slide cancels (zone), set once from the bin as it is
- *  first drawn under this hold. */
-type Hold = { id: number; el: Element; at: number; from: Point; last: Point; line?: number }
+ *  first drawn under this hold. `off`: the finger is not listened for any more. */
+type Hold = { id: number; el: Element; at: number; from: Point; last: Point; line?: number; off?: () => void }
 // An open microphone, its level meter with it. The app's is open for one take, whose journal it has from the start.
 type Mic = { stream?: MediaStream; audio: AudioContext | null; source: MediaStreamAudioSourceNode | null; level: (() => number) | null; dead: boolean; app?: { rec: AppTake; journal: ReturnType<typeof recordVoice>; take?: Take } }
 type Take = {
@@ -104,6 +107,8 @@ function trouble(e: unknown) {
 const INTERRUPTED = 'Recording was interrupted.'
 const FAILED = 'The recording failed.'
 const endedBy = (why: Ended) => (why === 'call' || why === 'background' ? INTERRUPTED : why === 'failed' ? FAILED : STOPPED)
+/** How far behind the app's word that the finger left the page's own may be. */
+const LATE_MS = 250
 /** How long the microphone stays open after a take, for the next press to record at once. */
 export const WARM_MS = 2500
 
@@ -206,7 +211,50 @@ export class Recorder {
     e.currentTarget.setPointerCapture(e.pointerId)
     if (e.pointerType === 'mouse') return void this.open(null)
     const at = { x: e.clientX, y: e.clientY }
-    void this.open({ id: e.pointerId, el: e.currentTarget, at: clock(), from: at, last: at })
+    const hold: Hold = { id: e.pointerId, el: e.currentTarget, at: clock(), from: at, last: at }
+    hold.off = this.follow(hold, e)
+    void this.open(hold)
+  }
+
+  // The finger is followed at the window, not at the button it holds: on his iPhone (22 Dec) the page heard a
+  // finger leave and the button did not, and the padlock stood over a recording nobody held. An end that nobody
+  // heard leaves the take going on hands-free: it is neither sent nor dropped by itself.
+  private follow(hold: Hold, e: Press) {
+    const off = new AbortController(), heard = { capture: true, passive: true, signal: off.signal }
+    const mine = (run: (e: PointerEvent) => void) => (e: PointerEvent) => { if (e.pointerId === hold.id) run(e) }
+    listen(window, 'pointermove', mine((e) => this.move(e)), heard)
+    window.addEventListener('pointerup', mine((e) => {
+      // Told in the device's log: how long into the hold, when the lift did not come to the button.
+      if (!hold.el.contains(e.target as Node)) timed('mic-lift-astray', clock() - hold.at, 0)
+      this.lift(e)
+    }), heard)
+    window.addEventListener('pointercancel', mine((e) => this.drop(e)), heard)
+    // The touch's own end, which comes to the node it began on even once that is out of the page (the glyph is).
+    const ended = (e: TouchEvent) => {
+      const { targetTouches, changedTouches: [t] } = e
+      if (targetTouches.length || !t) return
+      const at = { pointerId: hold.id, clientX: t.clientX, clientY: t.clientY }
+      if (e.type === 'touchend') this.lift(at)
+      else this.drop(at)
+    }
+    for (const type of ['touchend', 'touchcancel'] as const) listen(e.target, type, ended, heard)
+    const gone = () => { if (this.hold === hold) this.handsFree() }
+    // A new first finger: the one that held has left.
+    window.addEventListener('pointerdown', (n) => { if (n.isPrimary && n.pointerType === e.pointerType && n.pointerId !== hold.id) gone() }, heard)
+    // The app saw the last finger leave (Moves.swift). The page's own word of it may be a moment behind; one that
+    // comes in the first moment of a hold is of the touch before.
+    window.addEventListener('vocorum:native-move', (e) => {
+      if ((e as CustomEvent).detail?.kind === 'touch' && clock() - hold.at > 50) window.setTimeout(gone, LATE_MS)
+    }, heard)
+    return () => off.abort()
+  }
+
+  // The finger is gone and the take goes on by itself, or will once the microphone has opened.
+  private handsFree() {
+    this.hold?.off?.()
+    this.hold = null
+    mark('mic-lock')
+    this.show({ ...(this.view.phase === 'holding' && { phase: 'locked' }), zone: 'hold', held: false })
   }
 
   /** The keyboard, the + menu or a screen reader: recording starts locked. */
@@ -214,16 +262,17 @@ export class Recorder {
     if (this.view.phase === 'idle') void this.open(null)
   }
 
-  move(e: Press) {
+  private move(e: Finger) {
     const hold = this.hold
     if (hold?.id !== e.pointerId) return
     hold.last = { x: e.clientX, y: e.clientY }
     if (!this.view.held) return
     const zone = this.zone(hold)
     if (zone !== this.view.zone) this.show({ zone })
+    this.events().onSlide?.(e.clientX - hold.from.x, e.clientY - hold.from.y, hold.el)
   }
 
-  lift(e: Press) {
+  private lift(e: Finger) {
     const hold = this.hold
     if (hold?.id !== e.pointerId) return
     // Where the finger let go, when the browser gives it: a page held up while the microphone
@@ -247,22 +296,17 @@ export class Recorder {
         if (zone !== 'trash') this.events().onEmpty()
         return
       }
-      this.hold = null
-      return this.show({ zone: 'hold', held: false })
+      return this.handsFree()
     }
     if (this.view.phase !== 'holding') return this.stop('cancel')
-    if (zone === 'lock') {
-      this.hold = null
-      mark('mic-lock')
-      return this.show({ phase: 'locked', zone: 'hold', held: false })
-    }
+    if (zone === 'lock') return this.handsFree()
     if (zone === 'trash') mark('mic-cancel')
     if (zone === 'trash') this.cancel()
     else this.send()
   }
 
   /** The browser took the holding pointer away. */
-  drop(e: Press) {
+  private drop(e: Finger) {
     if (this.hold?.id !== e.pointerId) return
     // System interruptions are not a deliberate slide to the bin.
     if (this.take && clock() - this.hold.at >= HOLD_MS) this.stop('lost', INTERRUPTED)
@@ -367,6 +411,7 @@ export class Recorder {
       if (app && take.end === 'cancel') app.cancel()
       else if (app) void app.stop().then((whole) => { take.whole = whole; void this.settle(take) })
     }
+    hold?.off?.()
     if (hold?.el.hasPointerCapture(hold.id)) hold.el.releasePointerCapture(hold.id)
     if (warm) this.keepWarm()
     else this.close()

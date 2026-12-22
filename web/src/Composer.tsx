@@ -59,7 +59,7 @@ import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { textHeight } from './text-height.ts'
 import { haptic } from './haptics.ts'
 import { useFittedLine } from './fit-line.ts'
-import { handling, listen, mark } from './perf.ts'
+import { listen, mark } from './perf.ts'
 import { liveRows } from './live-rows.ts'
 import { WaitLine } from './WaitRing.tsx'
 
@@ -1024,6 +1024,7 @@ export function Composer({
       onError(message)
     },
     bin: () => binAt(),
+    onSlide: (dx, dy, button) => follow(dx, dy, button),
     going: (e) => goingNow(e && wayOf(e)),
   })
   // A finger holding counts from the hold itself, before the microphone has opened (recorder.ts).
@@ -2153,7 +2154,6 @@ export function Composer({
   // The lock follows the holding finger. Send stays in its slot, ready for a
   // fresh press as soon as the finger lifts. Keyboard travel can move the bin
   // mid-gesture: use its current centre without counting its emphasis scale.
-  const pressAt = useRef<{ x: number; y: number; id: number } | null>(null)
   const binAt = () => {
     const el = trash.current
     if (!el) return
@@ -2161,14 +2161,10 @@ export function Composer({
     return new DOMRect(box.x + (box.width - width) / 2, box.y + (box.height - height) / 2, width, height)
   }
   const lockPart = useRef<HTMLSpanElement>(null)
-  const follow = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const from = pressAt.current
-    if (!from || from.id !== e.pointerId || !recorder.read().held) return
-    const dx = Math.min(0, e.clientX - from.x), dy = Math.min(0, e.clientY - from.y)
-    const bin = binAt()
+  const risen = useRef<Element | null>(null)
+  const follow = (dx: number, dy: number, button: Element) => {
     // The bin grows as the finger nears the line the recorder cancels at (recorder.ts zone), full there.
-    const reach = recorder.cancelLine() ?? (bin ? Math.max(1, from.x - (bin.right + 16)) : 200)
-    const near = Math.min(1, -dx / reach), up = Math.min(1, -dy / 72)
+    const near = Math.min(1, Math.max(0, -dx) / (recorder.cancelLine() ?? 200)), up = Math.min(1, Math.max(0, -dy) / 72)
     if (lockPart.current) {
       lockPart.current.style.translate = `0 ${Math.round(-LOCK_RISE * up)}px`
       lockPart.current.style.opacity = String(Math.max(0, 1 - 1.4 * near))
@@ -2176,13 +2172,13 @@ export function Composer({
     }
     if (trash.current) trash.current.style.scale = String(1 + 0.35 * near)
     // Off Send's square, rising to the lock: Discord's Send is its arrow alone, in one step.
-    e.currentTarget.toggleAttribute('data-rising', -dy >= RISE_PX)
+    button.toggleAttribute('data-rising', -dy >= RISE_PX)
+    risen.current = button
   }
   const pressMic = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (!e.isPrimary || e.button !== 0) return
     e.preventDefault()
     if (!mayRecord() || recorder.read().phase !== 'idle') return
-    pressAt.current = { x: e.clientX, y: e.clientY, id: e.pointerId }
     recorder.press(e)
     if (e.pointerType !== 'mouse') haptic('medium')
   }
@@ -2210,16 +2206,9 @@ export function Composer({
   useLayoutEffect(() => {
     if (holding) mark('mic-hold', { shown: true })
     if (holding) return
-    pressAt.current = null
+    risen.current?.removeAttribute('data-rising')
     if (trash.current) trash.current.style.scale = ''
   }, [holding])
-  // The holding pointer's handlers, on the mic and on Send: the same element under the finger.
-  const held = {
-    onPointerMove: handling('pointermove', (e: React.PointerEvent<HTMLButtonElement>) => { recorder.move(e); follow(e) }),
-    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => (e.currentTarget.removeAttribute('data-rising'), recorder.lift(e)),
-    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => (e.currentTarget.removeAttribute('data-rising'), recorder.drop(e)),
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-  }
   const discardVoice = (at: SheetAt) =>
     setSheet({
       at,
@@ -2627,11 +2616,11 @@ export function Composer({
               // The same element as the mic under the finger, so the press carries on.
               // Locked, where the thread takes them: a hold offers the ways, as for text. A hold let go
               // anywhere but a way sends nothing, and the recording goes on.
-              <button className="icon-button mic send" {...held} onPointerDown={(e) => {
+              <button className="icon-button mic send" onPointerDown={(e) => {
               if (!e.isPrimary || e.button !== 0) return
               recorder.pressSend(rec.phase)
               if (rec.phase === 'locked') sendHold.props?.onPointerDown(e)
-              }} onContextMenu={sendHold.props?.onContextMenu} onClick={(e) => (sendHold.swallow() ? recorder.heldSend() : recorder.click(e.detail))} data-holding={sendHold.open || undefined} aria-label="Send voice message" title={rec.phase === 'locked' && sendHold.props ? 'Send (hold for more ways)' : 'Send (Enter)'}>
+              }} onContextMenu={(e) => e.preventDefault()} onClick={(e) => (sendHold.swallow() ? recorder.heldSend() : recorder.click(e.detail))} data-holding={sendHold.open || undefined} aria-label="Send voice message" title={rec.phase === 'locked' && sendHold.props ? 'Send (hold for more ways)' : 'Send (Enter)'}>
                 <SendGlyph />
               </button>
             ) : desk && choice && (text.trim() || uploads.length) ? null : !desktop && (text.trim() || uploads.length) ? (
@@ -2662,7 +2651,7 @@ export function Composer({
               // No voice notes here: a phone keeps its Send square, waiting for words.
               desktop ? null : <button className="icon-button send" disabled aria-label="Send"><SendGlyph /></button>
             ) : (
-              <button className="icon-button mic" {...held} onPointerDown={pressMic} onClick={(e) => e.detail === 0 && startRecording()} aria-label="Record a voice message" title="Voice message: hold to record, or click">
+              <button className="icon-button mic" onContextMenu={(e) => e.preventDefault()} onPointerDown={pressMic} onClick={(e) => e.detail === 0 && startRecording()} aria-label="Record a voice message" title="Voice message: hold to record, or click">
                 <Icon name="mic" />
               </button>
             )}

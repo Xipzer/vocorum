@@ -185,6 +185,29 @@ test.skipIf(!runs)('the bin, and a finger lifted before any sound: nothing is se
   } finally { await s.p.context().close() }
 }, 60_000)
 
+// 22 Dec, his iPhone: the padlock stood over a recording nobody held (lost-finger.browser.test.ts has the rest).
+test.skipIf(!runs)('the button loses a real finger in the middle of a slide: let go on the lock, it goes on hands-free', async () => {
+  const s = await scene()
+  try {
+    await s.p.evaluate(() => window.addEventListener('pointerdown', (e) => { document.documentElement.dataset['finger'] = String(e.pointerId) }, true))
+    await s.hold()
+    await live(s.p)
+    await s.to(380, 700)
+    await s.p.evaluate(() => document.querySelector('.composer .mic')!.releasePointerCapture(Number(document.documentElement.dataset['finger'])))
+    await s.to(380, 640)
+    expect(await s.p.locator('.rec-tip').textContent()).toBe('Release to Lock')
+    await s.let()
+    await s.p.locator('.rec-lock').waitFor({ state: 'detached', timeout: 2000 })
+    expect(await s.p.locator('.recording-label').count()).toBe(1)
+    // The device's log says that the lift did not come to the button.
+    expect(await s.p.evaluate(() => (window as unknown as { perfLog: () => { totals: Record<string, { n: number }> } }).perfLog().totals['mic-lift-astray']?.n)).toBe(1)
+    await s.p.waitForTimeout(800)
+    // A mouse's press: right after a slide this fast Chromium now and then takes a tap for the end of a fling.
+    await s.p.getByRole('button', { name: 'Send voice message' }).click()
+    await expect.poll(() => s.posts.length, { timeout: 10_000 }).toBe(1)
+  } finally { await s.p.context().close() }
+}, 60_000)
+
 test.skipIf(!runs)('how long each step of the opening took in the app is in the device log', async () => {
   const s = await scene({ took: { session: 210, voice: 140, engine: 60 } })
   try {
