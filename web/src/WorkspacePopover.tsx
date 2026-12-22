@@ -83,6 +83,8 @@ function lookOf(i: Item, covered: (a: Attachment) => boolean): ListRow['look'] {
   switch (i.output.kind) {
     case 'image': return { kind: 'picture', url: previewUrl(a.url, a.width, 80) }
     case 'video': return { kind: 'picture', url: `${a.url}${a.url.includes('?') ? '&' : '?'}poster=1` }
+    // An older hub would answer with the sound itself.
+    case 'audio': return store.data.state?.features?.includes('sound-waves') ? { kind: 'waves', url: `${a.url}${a.url.includes('?') ? '&' : '?'}waves=1` } : undefined
     case 'pdf': return a.size <= LOOK_PDF ? { kind: 'pdf', url: a.url } : undefined
     case 'markdown': case 'table': case 'code': return a.size <= LOOK_TEXT ? { kind: 'words', url: a.url } : undefined
   }

@@ -7,6 +7,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { openPdf } from './pdf.ts'
 import { DrawerClose, type SheetAction } from './Sheet.tsx'
 import { clock, headDay } from './text.ts'
+import { BAR, barCount, barHeight, PITCH, waveBars } from './waveform.ts'
 
 export type ListKind = 'form' | 'page' | 'site' | 'document' | 'picture' | 'video' | 'sound' | 'table' | 'code'
 /** How a form stands: `picked` of `asks` are answered here and not sent. */
@@ -15,8 +16,8 @@ export type ListRow = {
   itemKey: string; title: string; kind: ListKind; icon: IconName; who: string; at: number; age: string; v: number; fresh: boolean; checked: boolean
   /** A live site's state, instead of its age. */
   live?: string
-  /** What its small copy is made of: a picture (or a video's first frame), a page, a PDF or a text. */
-  look?: { kind: 'picture' | 'page' | 'pdf' | 'words'; url: string }
+  /** What its small copy is made of: a picture (or a video's first frame), a page, a PDF, a text or a sound's shape. */
+  look?: { kind: 'picture' | 'page' | 'pdf' | 'words' | 'waves'; url: string }
   form?: ListForm
   run: () => void
 }
@@ -69,9 +70,29 @@ const firstPage = (url: string) => {
   return page
 }
 
+// The shape of a sound: bars as a voice note's (waveform.ts), as many as fit, a little taller.
+const WAVES = 60, TALLER = 1.5
+const drawnWaves = new Map<string, Promise<string>>()
+const wavesOf = (url: string) => {
+  const file = url.split('?')[0]!
+  let bars = drawnWaves.get(file)
+  if (!bars) {
+    bars = fetch(url, { credentials: 'same-origin' }).then(async (r) => {
+      if (!r.ok) throw new Error(String(r.status))
+      return waveBars(new Uint8Array(await r.arrayBuffer()), barCount(WAVES)).map((v) => Math.round(barHeight(v) * TALLER)).join(' ')
+    })
+    bars.catch(() => drawnWaves.delete(file))
+    drawnWaves.set(file, bars)
+  }
+  return bars
+}
+
 const LOOK = 80
 // A page is laid out this wide and shown small.
 const PAGE = 560
+
+/** What is made here, from what the hub hands out. */
+const MADE: Partial<Record<NonNullable<ListRow['look']>['kind'], (url: string) => Promise<string>>> = { pdf: firstPage, words: wordsOf, waves: wavesOf }
 
 /** A small copy of what a row opens, made only while the row is in view: a long list costs what is seen of it. */
 function Look({ row }: { row: ListRow }) {
@@ -98,9 +119,9 @@ function Look({ row }: { row: ListRow }) {
     return () => (window.clearTimeout(wait), seen.disconnect())
   }, [kind])
   useEffect(() => {
-    if (!near || made !== null || (kind !== 'words' && kind !== 'pdf')) return
+    if (!near || made !== null || !kind || !MADE[kind]) return
     let live = true
-    void (kind === 'pdf' ? firstPage : wordsOf)(url).then((what) => live && setMade(what), () => live && setFailed(true))
+    void MADE[kind]!(url).then((what) => live && setMade(what), () => live && setFailed(true))
     return () => { live = false }
   }, [near, made, kind, url])
   const picture = kind === 'picture' ? url : kind === 'pdf' ? made : null
@@ -108,6 +129,7 @@ function Look({ row }: { row: ListRow }) {
     <span ref={box} className={`wsl-look${kind && !failed ? ` ${kind}` : ''}`} aria-hidden="true">
       {!failed && picture ? <img src={picture} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
         : !failed && kind === 'words' && made ? <span>{made}</span>
+        : !failed && kind === 'waves' && made ? <span style={{ gap: PITCH - BAR }}>{made.split(' ').map((height, i) => <i key={i} style={{ width: BAR, height: `${height}px` }} />)}</span>
         : <Icon name={row.icon} size={20} />}
       {/* The page itself, as its viewer frames it, out of reach of a finger, the keyboard and the reader. */}
       {near && kind === 'page' && <iframe src={url} sandbox="allow-scripts" referrerPolicy="no-referrer" title="" tabIndex={-1} inert style={{ width: PAGE, transform: `scale(${LOOK / PAGE})` }} />}

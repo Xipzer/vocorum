@@ -860,6 +860,14 @@ html:not([data-desktop]) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.wsl-look.waves > span {
+  display: flex;
+  align-items: center;
+}
+.wsl-look.waves > span > i {
+  border-radius: 1px;
+  background: currentColor;
+}
 .wsl-look iframe {
   position: absolute;
   top: 0;
