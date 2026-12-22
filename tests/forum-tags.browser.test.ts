@@ -58,10 +58,12 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('forum t
     expect(await card('A question without tags').count()).toBe(0)
     // The Tags dropdown lists every tag and clears the filter.
     await filter.getByRole('button', { name: /^Tags/ }).click()
-    expect(await p.locator('.forum-tag-menu label').allTextContents()).toEqual(['bug', 'feature', 'docs', 'staff pick'])
+    expect(await p.getByRole('menuitemcheckbox').locator('.sheet-item-text').allTextContents()).toEqual(['bug', 'feature', 'docs', 'staff pick'])
     if (shots) await p.screenshot({ path: path.join(shots, 'forum-tags-filtered.png') })
-    await p.getByRole('button', { name: 'Clear' }).click()
+    await p.getByRole('menuitem', { name: 'Clear' }).click()
     await expect.poll(() => p.locator('.forum-post').count()).toBe(3)
+    await p.keyboard.press('Escape')
+    await p.getByRole('menu').waitFor({ state: 'detached' })
 
     // A new post with tags, from the picker; the owner (Manage Threads) is offered the moderated one.
     await p.getByRole('button', { name: 'New post' }).click()

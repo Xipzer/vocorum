@@ -30,7 +30,7 @@ check('sidebar search reports an empty list even when a thread you left matches 
     expect(await status.count()).toBe(0)
     await field.fill('Departure chart')
     await p.getByRole('button', { name: 'Filter threads by status' }).click()
-    await p.getByLabel('Failed', { exact: true }).uncheck()
+    await p.getByRole('menuitemcheckbox', { name: 'Failed', exact: true }).click()
     await p.keyboard.press('Escape')
     expect(await list.locator('[data-nav]').count()).toBe(0)
     await status.getByRole('button', { name: 'Show all statuses' }).click()

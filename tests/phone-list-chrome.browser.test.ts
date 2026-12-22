@@ -146,7 +146,7 @@ inBoth("the list's head: the name with a chevron that leads on; Search, Invite a
   expect(tools.every((t) => t.top === field.top)).toBe(true)
   // The filter opens from its square, and Invite opens Settings at its members.
   await p.getByRole('button', { name: 'Filter threads by status' }).tap()
-  await p.locator('.mark-options').waitFor()
+  await p.getByRole('menu').waitFor()
   await p.keyboard.press('Escape')
   await p.getByRole('button', { name: 'Invite people' }).tap()
   await p.locator('.settings-layer').waitFor()

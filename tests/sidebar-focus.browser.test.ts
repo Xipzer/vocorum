@@ -36,8 +36,9 @@ for (const action of ['delete', 'refresh', 'press delete', 'press refresh', 'cha
       if (status) {
         const filter = p.getByRole('button', { name: 'Filter threads by status' })
         await filter.click()
-        await p.getByRole('checkbox', { name: 'Unread', exact: true }).uncheck()
-        await filter.click()
+        await p.getByRole('menuitemcheckbox', { name: 'Unread', exact: true }).click()
+        await p.keyboard.press('Escape')
+        await p.getByRole('menu').waitFor({ state: 'detached' })
       }
       await field.fill(query)
       await target.waitFor()

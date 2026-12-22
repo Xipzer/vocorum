@@ -10,6 +10,7 @@ import { ChannelTopic } from './ChannelTopic.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { CustomEmoji, E, Emoji } from './emoji.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
+import { FilterMenu } from './FilterMenu.tsx'
 import { Icon } from './icons.tsx'
 import { useKept } from './kept.ts'
 import { Switch } from './Switch.tsx'
@@ -29,10 +30,12 @@ export const FORUM_TYPES = new Set([15, 16])
 // A post's tags, in the forum's order; ids of deleted tags are left out.
 export const postTags = (forum: Channel | undefined, post: Channel) => (forum?.available_tags ?? []).filter((t) => post.applied_tags?.includes(t.id))
 
+const tagArt = (tag: ForumTag) => (tag.emoji_id ? <CustomEmoji id={tag.emoji_id} name={tag.emoji_name ?? 'emoji'} /> : tag.emoji_name ? <Emoji emoji={tag.emoji_name} /> : null)
+
 export function TagChip({ tag, pressed, disabled, onClick }: { tag: ForumTag; pressed?: boolean; disabled?: boolean; onClick?: () => void }) {
   const inner = (
     <>
-      {tag.emoji_id ? <CustomEmoji id={tag.emoji_id} name={tag.emoji_name ?? 'emoji'} /> : tag.emoji_name ? <Emoji emoji={tag.emoji_name} /> : null}
+      {tagArt(tag)}
       <span className="forum-tag-name">{tag.name}</span>
     </>
   )
@@ -46,43 +49,13 @@ export function TagChip({ tag, pressed, disabled, onClick }: { tag: ForumTag; pr
 
 // Discord's Tags dropdown: every tag to tick, and Clear.
 function TagMenu({ tags, picked, onChange }: { tags: ForumTag[]; picked: string[]; onChange: (ids: string[]) => void }) {
-  const [open, setOpen] = useState(false)
-  const wrap = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const down = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false)
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopPropagation(), setOpen(false))
-    document.addEventListener('pointerdown', down)
-    document.addEventListener('keydown', key, true)
-    return () => {
-      document.removeEventListener('pointerdown', down)
-      document.removeEventListener('keydown', key, true)
-    }
-  }, [open])
+  const rows = tags.map((t) => ({ itemKey: t.id, label: t.name, art: tagArt(t), check: true, stays: true, checked: picked.includes(t.id), run: () => onChange(picked.includes(t.id) ? picked.filter((id) => id !== t.id) : [...picked, t.id]) }))
   return (
-    <div ref={wrap} className="mark-filter forum-tag-menu">
-      <button type="button" className="forum-tag forum-tag-trigger" aria-expanded={open} aria-pressed={picked.length > 0} onClick={() => setOpen((v) => !v)}>
-        <Icon name="tag" size={14} />
-        <span className="forum-tag-name">{picked.length ? `Tags · ${picked.length}` : 'Tags'}</span>
-        <Icon name="down" size={12} />
-      </button>
-      {open && (
-        <fieldset className="mark-options">
-          <legend>Filter by tags</legend>
-          {tags.map((t) => (
-            <label key={t.id}>
-              <input type="checkbox" checked={picked.includes(t.id)} onChange={() => onChange(picked.includes(t.id) ? picked.filter((id) => id !== t.id) : [...picked, t.id])} />
-              <TagChip tag={t} />
-            </label>
-          ))}
-          {picked.length > 0 && (
-            <button type="button" className="mark-clear" onClick={() => onChange([])}>
-              Clear
-            </button>
-          )}
-        </fieldset>
-      )}
-    </div>
+    <FilterMenu menu="Filter by tags" align="start" className="forum-tag forum-tag-trigger" aria-pressed={picked.length > 0} rows={[rows, [{ label: 'Clear', disabled: !picked.length, stays: true, run: () => onChange([]) }]]}>
+      <Icon name="tag" size={14} />
+      <span className="forum-tag-name">{picked.length ? `Tags · ${picked.length}` : 'Tags'}</span>
+      <Icon name="down" size={12} />
+    </FilterMenu>
   )
 }
 

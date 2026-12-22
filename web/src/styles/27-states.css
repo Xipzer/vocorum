@@ -270,6 +270,13 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
   background: var(--accent);
   box-shadow: none;
 }
+/* Some of what it stands for is on. */
+.sheet-check-some {
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
 /* Server rail: a 20px pip and a lighter icon on hover; pressed nudges; focus ring on the icon. */
 @media (hover: hover) {
   .rail-item:hover:not(.active) .rail-pip {
