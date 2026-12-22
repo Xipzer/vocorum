@@ -239,6 +239,15 @@ const pageScript = (bigVideoName: string, probeUrl: string, fixture: { id: strin
       await inv('photos_upload_cancel', { token: 't-cancel' })
       out.cancel = { ...(await upload), events: events.length, last: events[events.length - 1] }
     }
+    // In parts, the line cut in the middle for some seconds (the test ends every connection): the upload ends as a hub
+    // not reached, and the next try goes on where it stopped (parts.rs).
+    const film = out.recent.find((i) => i.name === 'vocorum-test-video.mp4')
+    if (film) {
+      const go = (token, parts) => { const events = []; return inv('photos_upload', { id: film.id, token, parts, progress: channel(events) }).then((att) => ({ att }), (e) => ({ status: e?.status, error: reason(e) })).then((r) => ({ ...r, sent: events.map((e) => e.sent) })) }
+      out.parts = [await go('t-parts-1', 'sim-film-1')]
+      for (let n = 2; n < 12 && !out.parts.at(-1).att; n++) { await new Promise((r) => setTimeout(r, 2000)); out.parts.push(await go('t-parts-' + n, 'sim-film-1')) }
+      out.partsOther = await go('t-parts-other', 'sim-film-2')
+    }
     out.goneUpload = await inv('photos_upload', { id: 'bm90LWFuLWlk', token: 't-gone', progress: channel([]) }).then(() => 'uploaded', reason)
     // Last: an agent's Workspace page in a frame tries to unpair the phone (workspace-probe.ts).
     out.workspace = { features: out.info.features, ...(await ${frameProbe(probeUrl)}), paired: (await fetch('/app/info').then((r) => r.json())).paired }
@@ -274,6 +283,22 @@ const hub = await throwawayHub()
 const listener = hub.hub.privateListener!
 const forward = spawn('ssh', ['-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-N', '-R', `${listener.port}:127.0.0.1:${listener.port}`, '-R', `${listener.httpPort}:127.0.0.1:${listener.httpPort}`, mac], { stdio: 'ignore' })
 const device = `Vocorum test ${process.pid}`
+// The upload in parts: once its third part has come, every connection is ended and none is taken for twelve seconds.
+const parts = hub.hub.attachments.parts, take = parts.part.bind(parts)
+const came: number[] = []
+let cutAfter = 0
+parts.part = async (id, by, at, req) => {
+  if (came.length === 2) {
+    const line = listener as unknown as { open: Set<{ destroy(): void }>; allowed?: () => boolean }
+    line.allowed = () => false
+    for (const socket of line.open) socket.destroy()
+    setTimeout(() => { delete line.allowed }, 12_000)
+  }
+  came.push(at)
+  const took = await take(id, by, at, req)
+  if (came.length === 3) cutAfter = took.have
+  return took
+}
 try {
   // Three files whose bytes are known: a PNG and a video are sent as they are, a HEIC as JPEG.
   const png = await sharp({ create: { width: 640, height: 480, channels: 3, background: { r: 0, g: 210, b: 255 } } }).png().toBuffer()
@@ -351,6 +376,11 @@ try {
   if (!report) throw new Error('the app never reported (five minutes)')
   fs.writeFileSync(arg('report', path.join(os.tmpdir(), 'vocorum-ios-sim-report.json')), JSON.stringify(report, null, 2))
 
+  const tries = report.parts ?? [], last = tries.at(-1)
+  check('an upload in parts that is cut says the hub is not reached', tries.length > 1 && tries[0].status === 0, JSON.stringify(tries[0]))
+  check('the next try goes on where it stopped', cutAfter > 0 && last?.sent.find((n: number) => n > 0) >= cutAfter && came.filter((at) => at === 0).length === 2, JSON.stringify({ tries: tries.length, cutAfter, came }))
+  check('all of it arrives, byte for byte', last?.att?.size === video.length && video.equals(fs.readFileSync(hub.hub.attachments.fileOf((await hub.hub.attachments.known(last.att.id))!))), JSON.stringify(last))
+  check('the same video in another message is a file of its own', report.partsOther?.att?.size === video.length && report.partsOther.att.id !== last?.att?.id, JSON.stringify(report.partsOther))
   const names = (report.recent ?? []).map((i: any) => i.name)
   const item = (name: string) => (report.recent ?? []).find((i: any) => i.name === name)
   const upload = (name: string) => (report.uploads ?? []).find((u: any) => u.name === name)
