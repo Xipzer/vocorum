@@ -786,6 +786,7 @@ fn a_store_back_from_a_copy_is_told_by_its_hubs_seen_turn() {
     let seen;
     {
         let me = file_device(&dir, &key);
+        assert!(!me.store().restored(0).unwrap());
         let mut trust = Trust::default();
         trust.pin("alice", me.signature_key());
         trust.pin("bob", b1.me.signature_key());
@@ -812,4 +813,15 @@ fn a_store_back_from_a_copy_is_told_by_its_hubs_seen_turn() {
     assert!(!me.store().restored(0).unwrap());
     drop(me);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_device_that_starts_anew_is_not_taken_for_a_copy() {
+    // Its hub still knows the number of the store that was given up.
+    let me = Identity::new();
+    assert!(!me.store().restored(500).unwrap());
+    // From then on its own numbers are above it.
+    assert_eq!(me.store().turn_for_ack().unwrap(), 501);
+    assert!(!me.store().restored(501).unwrap());
+    assert!(me.store().restored(502).unwrap());
 }

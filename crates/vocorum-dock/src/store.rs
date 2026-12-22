@@ -106,13 +106,13 @@ impl DockProvider {
         Ok(Self { crypto: RustCrypto::default(), storage: SqliteStorageProvider::new(db.clone()), db })
     }
 
-    /// Runs `f` as one transaction: openmls's writes and ours land together or not at all. After an error the
-    /// caller loads the group again from the store, because the copy in memory may be ahead of it.
     #[cfg(test)]
     pub(crate) fn db(&self) -> &Connection {
         &self.db
     }
 
+    /// Runs `f` as one transaction: openmls's writes and ours land together or not at all. After an error the
+    /// caller loads the group again from the store, because the copy in memory may be ahead of it.
     pub(crate) fn atomic<T, E: From<rusqlite::Error>>(&self, f: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
         self.db.execute_batch("BEGIN IMMEDIATE")?;
         match f() {
@@ -146,9 +146,19 @@ impl DockProvider {
     }
 
     /// The hub's `seen` from a mail answer. True: this store is a restored copy; the device stops and joins again as
-    /// a new device with a new key. Only the device judges, never the hub.
+    /// a new device with a new key, in a new store. Only the device judges, never the hub. The first answer a store
+    /// ever gets is no judgement: nothing was sent from it yet, and the hub may still name the number of the store
+    /// this device gave up. It goes on from there.
     pub fn restored(&self, seen: u64) -> Result<bool, StoreError> {
-        Ok(seen > self.turn()?)
+        self.atomic(|| {
+            let turn = self.turn()?;
+            if self.meta("met_hub")?.is_none() {
+                self.set_meta("met_hub", &[1])?;
+                self.set_meta("turn", &turn.max(seen).to_be_bytes())?;
+                return Ok(false);
+            }
+            Ok(seen > turn)
+        })
     }
 
     pub(crate) fn meta(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
