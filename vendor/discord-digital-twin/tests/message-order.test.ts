@@ -170,3 +170,40 @@ test('a waiting message given again to its machine has the words of an edit made
   await expect.poll(() => frames.map((f) => f.event).sort()).toEqual(['MESSAGE_CREATE', 'MESSAGE_UPDATE'])
   expect(frames.at(-1)).toEqual({ event: 'MESSAGE_UPDATE', id, content: 'Second' })
 })
+
+// Messages written before a stop and never told of, as the hub finds them at its start.
+async function owed(...contents: string[]) {
+  const ids: string[] = []
+  for (const content of contents) {
+    const id = generateSnowflake()
+    await discord.prisma.message.create({ data: { id, channelId: CHANNEL, authorId: USER, content, embeds: '[]', attachments: '[]', mentions: '[]', mentionRoles: '[]' } })
+    await discord.prisma.$executeRawUnsafe('INSERT INTO "MessageDispatch" ("messageId") VALUES (?)', id)
+    ids.push(id)
+  }
+  return ids
+}
+
+test('a message edited or deleted while the start tells the ones before it is told as it is', async () => {
+  const [, edited, deleted] = await owed('One', 'Two', 'Three')
+  const hold = holdFirst(discord.obligations, 'ofMessages')
+  const all = discord.announceOwed()
+  await hold.there
+  await edit(edited!, 'New words')
+  await remove(deleted!)
+  hold.release()
+  expect(await all).toBe(2)
+  expect(told.filter((t) => t.id === edited).at(-1)?.content).toBe('New words')
+  expect(told.filter((t) => t.id === deleted).map((t) => t.event)).toEqual(['MESSAGE_DELETE'])
+})
+
+test('a message sent while the start tells what is owed is told once', async () => {
+  const hold = holdFirst(discord.obligations, 'ofMessages')
+  const sent = say('Sent just now')
+  await hold.there
+  const all = discord.announceOwed()
+  await settle()
+  hold.release()
+  await Promise.all([sent, all])
+  await settle()
+  expect(frames.map((f) => f.event)).toEqual(['MESSAGE_CREATE'])
+})

@@ -112,16 +112,30 @@ export class SendOnce {
   // answer gets its obligation beside it; nobody else does.
   announce(gateway: DiscordGateway, row: Message): Promise<APIMessage> {
     // The turn is taken in the moment the message is written: no change of it is told before it.
-    return this.news.turn(row.id, async () => {
-      // Nobody hears of a message that a power cut could still take back.
-      await settled()
-      const { message, guildId } = await this.news.read(row)
-      const obligation = this.hooks ? ((await this.obligations.ofMessages([row.id])).get(row.id) ?? null) : null
-      gateway.broadcastMessageCreate(message, guildId ?? '', obligation ? this.owed(obligation) : undefined)
-      await this.prisma.$executeRawUnsafe('DELETE FROM "MessageDispatch" WHERE "messageId" = ?', row.id)
-      if (obligation) this.hooks?.given?.(obligation)
-      return message
+    return this.news.turn(row.id, () => this.give(gateway, row))
+  }
+
+  // A message written before whose broadcast is still owed (it failed, or never happened) is
+  // broadcast now, as it is stored now. Null for one that was given out since, or is gone.
+  announceLate(gateway: DiscordGateway, messageId: string): Promise<APIMessage | null> {
+    return this.news.turn(messageId, async () => {
+      if (!(await this.owes(messageId))) return null
+      const row = await this.prisma.message.findUnique({ where: { id: messageId } })
+      if (row) return this.give(gateway, row)
+      await this.prisma.$executeRawUnsafe('DELETE FROM "MessageDispatch" WHERE "messageId" = ?', messageId)
+      return null
     })
+  }
+
+  private async give(gateway: DiscordGateway, row: Message): Promise<APIMessage> {
+    // Nobody hears of a message that a power cut could still take back.
+    await settled()
+    const { message, guildId } = await this.news.read(row)
+    const obligation = this.hooks ? ((await this.obligations.ofMessages([row.id])).get(row.id) ?? null) : null
+    gateway.broadcastMessageCreate(message, guildId ?? '', obligation ? this.owed(obligation) : undefined)
+    await this.prisma.$executeRawUnsafe('DELETE FROM "MessageDispatch" WHERE "messageId" = ?', row.id)
+    if (obligation) this.hooks?.given?.(obligation)
+    return message
   }
 
   private owed(obligation: Obligation) {
@@ -184,22 +198,18 @@ export class SendOnce {
     return obligation
   }
 
-  // Whether the broadcast of this message is still owed (it was written, and the broadcast failed
-  // or never happened).
-  async owes(messageId: string): Promise<boolean> {
+  private async owes(messageId: string): Promise<boolean> {
     const rows = await this.prisma.$queryRawUnsafe<Array<{ messageId: string }>>('SELECT "messageId" FROM "MessageDispatch" WHERE "messageId" = ?', messageId)
     return rows.length > 0
   }
 
-  // At start: every message written before the stop and never broadcast, oldest first.
+  // At start: every message written before the stop and never broadcast, oldest first. People write,
+  // edit and delete meanwhile.
   async announceOwed(gateway: DiscordGateway): Promise<number> {
     const owed = await this.prisma.$queryRawUnsafe<Array<{ messageId: string }>>('SELECT "messageId" FROM "MessageDispatch"')
-    if (!owed.length) return 0
-    const rows = await this.prisma.message.findMany({ where: { id: { in: owed.map((o) => o.messageId) } } })
-    for (const row of rows.sort((a, b) => compareSnowflakes(a.id, b.id))) await this.announce(gateway, row)
-    // Deleted since: nothing to say.
-    await this.prisma.$executeRawUnsafe('DELETE FROM "MessageDispatch"')
-    return rows.length
+    let given = 0
+    for (const { messageId } of owed.sort((a, b) => compareSnowflakes(a.messageId, b.messageId))) if (await this.announceLate(gateway, messageId)) given++
+    return given
   }
 
   // Receipts kept elsewhere before (a store beside this database): known here from now on.

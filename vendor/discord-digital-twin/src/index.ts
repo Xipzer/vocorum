@@ -1116,9 +1116,7 @@ export class DigitalDiscord {
   // A written message whose broadcast failed or never happened is broadcast now. For the same
   // send arriving again: it makes nothing new, and what was owed for the first is given.
   async announceIfOwed(messageId: string): Promise<void> {
-    if (!this.server || !(await this.once.owes(messageId))) return
-    const row = await this.prisma.message.findUnique({ where: { id: messageId } })
-    if (row) await this.once.announce(this.server.gateway, row)
+    if (this.server) await this.once.announceLate(this.server.gateway, messageId)
   }
 
   // Every message written before a stop and never broadcast. Called by the owner once its

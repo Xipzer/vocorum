@@ -1055,7 +1055,8 @@ export function createServer({
           // Sent, and deleted since: it is not sent again.
           if (!row) throw new Response(JSON.stringify({ code: 10008, message: 'This message was sent and has been deleted since', errors: {} }), { status: 410, headers: { 'Content-Type': 'application/json' } })
           // Written, and the broadcast failed then: it is given now.
-          if (await once.owes(row.id)) return once.announce(gateway, row)
+          const given = await once.announceLate(gateway, row.id)
+          if (given) return given
           const author = await prisma.user.findUniqueOrThrow({ where: { id: row.authorId } })
           const member = channel.guildId ? await prisma.guildMember.findUnique({ where: { guildId_userId: { guildId: channel.guildId, userId: row.authorId } }, include: { user: true } }) : null
           return messageToAPI(row, author, channel.guildId ?? undefined, member ?? undefined)
