@@ -17,11 +17,14 @@ import { HubCopies } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
 import { useMachineName, useStore } from './store.ts'
-import { Accounts, UsageLink } from './Accounts.tsx'
+import { Accounts, AccountsUnread, UsageLink } from './Accounts.tsx'
+import { useFleet } from './fleet.ts'
+import { Unread } from './LoadingRows.tsx'
+import { dateTime } from './text.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { Logs } from './Logs.tsx'
 import { selectLogs, useLogAccess, useMachineLogs } from './machine-log.ts'
-import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, usePlans, usePlansAsked, usePlansFailed, readPlansAgain, type Machine } from './dashboard-reports.ts'
+import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, useMachinesEarlier, usePlans, usePlansAsked, usePlansEarlier, usePlansFailed, readPlansAgain, type Machine } from './dashboard-reports.ts'
 export { MACHINE_LOG_FEATURE, type LogLine } from './machine-log.ts'
 export { MACHINE_LIVE_FEATURE, type MachineLive } from './dashboard-reports.ts'
 
@@ -47,14 +50,18 @@ function Spark({ values }: { values: number[] }) {
   )
 }
 
-// `value` null: not known yet. The row stands as it will, so nothing moves when the number comes.
+// What the hub said within this time is as good as now.
+const NOW_MS = 30_000
+const from = (earlier: number | undefined) => (earlier !== undefined && Date.now() - earlier > NOW_MS ? earlier : undefined)
+
+// `value` null: not known yet, `detail` is then as long as what comes. The row stands as it will, so nothing moves when the number comes.
 function Meter({ label, value, detail, children }: { label: string; value: number | null; detail: string; children?: React.ReactNode }) {
   if (value === null) return (
     <div className="db-meter" aria-hidden="true">
       <span className="db-meter-label">{label}</span>
-      <span className="db-meter-value num">–</span>
+      <span className="db-meter-value num"><Unread of="62%" /></span>
       {children ?? <span className="db-meter-track" />}
-      <span className="db-meter-detail num">{'\u00a0'}</span>
+      <span className="db-meter-detail num"><Unread of={detail} /></span>
     </div>
   )
   return (
@@ -72,8 +79,7 @@ function Meter({ label, value, detail, children }: { label: string; value: numbe
 }
 
 // ---- machines ----
-function Machines({ live, onLog, onOpen }: { live: Record<string, Machine>; onLog: Open; onOpen: Open }) {
-  const machines = useStore((d) => d.machines)
+function Machines({ machines, unread, earlier, live, onLog, onOpen }: { machines: ReturnType<typeof useFleet>['machines']; /** What they do is not known yet. */ unread: boolean; earlier: boolean; live: Record<string, Machine>; onLog: Open; onOpen: Open }) {
   const liveOn = useFeature(MACHINE_LIVE_FEATURE)
   const logOn = useLogAccess()
   const terminalOn = useFeature(TERMINAL_FEATURE)
@@ -114,7 +120,7 @@ function Machines({ live, onLog, onOpen }: { live: Record<string, Machine>; onLo
                     {name}
                   </b>
                   <span className="db-machine-state">
-                    {words.map((w, i) => <Fragment key={i}>{i > 0 && ' · '}<span>{w}</span></Fragment>)}
+                    {unread ? <Unread of="2 running" /> : words.map((w, i) => <Fragment key={i}>{i > 0 && ' · '}<span>{w}</span></Fragment>)}
                     {failed > 0 && !off && <> · <span className="db-failed">{failed} failed</span></>}
                   </span>
                 </span>
@@ -126,7 +132,7 @@ function Machines({ live, onLog, onOpen }: { live: Record<string, Machine>; onLo
                 )}
               </div>
               {s && !off ? (
-                <div className="db-meters">
+                <div className={`db-meters now-or-earlier${earlier ? ' earlier' : ''}`}>
                   <Meter label="CPU" value={cpu!} detail={`${s.cpu.length} ${s.cpu.length === 1 ? 'core' : 'cores'}`}>
                     <Spark values={s.load} />
                   </Meter>
@@ -137,10 +143,12 @@ function Machines({ live, onLog, onOpen }: { live: Record<string, Machine>; onLo
                 <p className="db-quiet">No numbers while it is offline.</p>
               ) : asking ? (
                 <div className="db-meters">
-                  <Meter label="CPU" value={null} detail=""><Spark values={[]} /></Meter>
-                  <Meter label="Memory" value={null} detail="" />
-                  <Meter label="Disk" value={null} detail="" />
+                  <Meter label="CPU" value={null} detail="16 cores"><i className="db-spark unread" /></Meter>
+                  <Meter label="Memory" value={null} detail="18 of 64 GB" />
+                  <Meter label="Disk" value={null} detail="420 GB free" />
                 </div>
+              ) : liveOn ? (
+                <p className="db-quiet">Not measured.</p>
               ) : null}
               <HubCopies machine={m.name} />
             </div>
@@ -176,26 +184,27 @@ export const MACHINE_TABS: readonly MachineTab[] = ['stats', 'services', 'logs',
 type Open = (id: string) => void
 
 function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
-  const machines = useStore(d => d.machines)
-  const live = useMachineLive()
-  if (!machines.length) return <Empty icon="monitor" title="No machines connected" />
+  const { machines, read } = useFleet()
+  const live = useMachineLive(), earlier = from(useMachinesEarlier())
+  if (!machines.length && read !== 'not yet') return <Empty icon="monitor" title="No machines connected" />
   const online = machines.filter(m => m.online !== false).length
   return <>
-    <h3 className="db-h">{online} of {machines.length} online</h3>
-    <Machines live={live} onLog={onLog} onOpen={onOpen} />
+    <h3 className="db-h">{read === 'not yet' ? <Unread of={`${machines.length} of ${machines.length} online`} /> : `${online} of ${machines.length} online`}{earlier && <span className="db-list-says db-from num">from {dateTime(new Date(earlier).toISOString())}</span>}</h3>
+    <Machines machines={machines} unread={read === 'not yet'} earlier={earlier !== undefined} live={live} onLog={onLog} onOpen={onOpen} />
   </>
 }
 
 function Usage({ onOpen }: { onOpen: Open }) {
-  const accounts = usePlans(), asking = usePlansAsked(), failed = usePlansFailed()
+  const accounts = usePlans(), asking = usePlansAsked(), failed = usePlansFailed(), earlier = from(usePlansEarlier())
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(timer)
   }, [])
-  if (!accounts && asking) return <InboxRead label="Loading accounts" error={failed ? 'Could not load the accounts.' : null} retry={readPlansAgain} />
+  if (!accounts && failed) return <InboxRead error="Could not load the accounts." retry={readPlansAgain} />
+  if (!accounts && asking) return <AccountsUnread />
   if (!accounts?.length) return <Empty icon="key" title="No account usage reported"><UsageLink onOpen={onOpen} /></Empty>
-  return <Accounts accounts={accounts} now={now} onOpen={onOpen} />
+  return <div className={`now-or-earlier${earlier ? ' earlier' : ''}`}><Accounts accounts={accounts} now={now} onOpen={onOpen} /></div>
 }
 
 function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: MachineTab; setTab: (tab: MachineTab) => void; onOpen: Open; services: ReactNode }) {

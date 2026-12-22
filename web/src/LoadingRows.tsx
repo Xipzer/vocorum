@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 // Discord's placeholder for messages on their way (f-09): an avatar, a name, lines of text and now and
 // then a picture. A width is in px, or a share of the row where the panel is narrow.
 type Line = number | `${number}%` | 'block'
@@ -53,6 +55,14 @@ export function Outlines({ of, label, rows = LINES[of].length }: { of: OutlineSh
     </div>
   )
 }
+
+/** The outline of a part on its way, drawn with Unread; `label` is only heard. */
+export const Outline = ({ label, className, children }: { label: string; className?: string; children: ReactNode }) => (
+  <div className={className} role="status" aria-label={label}><span className="visually-hidden">{label}</span>{children}</div>
+)
+
+/** The place of a number or a word on its way: as large as `of`, which stands for it and is never said. */
+export const Unread = ({ of }: { of: string }) => <i className="unread" data-of={of} aria-hidden="true" />
 
 // The loading mark: Vocorum's V draws itself, then flips left and right. The one sign that something small
 // is on its way (tests/loading-words.test.ts): `label` is only heard, as LoadingRows' is. At its full

@@ -16,6 +16,8 @@ import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore } from 
 import { failureText } from './failure.ts'
 import { useNeeds } from './inbox-alerts.ts'
 import { formAsks, useOpenForms } from './open-forms.ts'
+import { useSessionsRead } from './fleet.ts'
+import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { dismissForm } from './workspace-items.ts'
 import type { OpenForm } from '../../src/form-types.ts'
 import { useMessageAge } from './message-age.ts'
@@ -198,6 +200,8 @@ const FormsRow = memo(function FormsRow({ wait, ...row }: { wait: Wait } & Omit<
   return <Row {...row} session={session} forms={wait.forms} formsOnly />
 })
 
+const AGENT_ROWS: OutlineRow[] = [{ name: 148, lines: ['62%'] }, { name: 112, lines: ['48%'] }, { name: 172, lines: ['70%'] }]
+
 type List = Exclude<SessionSummary['state'], 'idle'>
 const LISTS: Record<List, { title: string; icon: IconName; none: string }> = {
   waiting: { title: 'Needs you', icon: 'bell', none: 'Nothing waiting for you' },
@@ -211,7 +215,7 @@ const DONE_SHOWN = 4
 // One list of Agents. Memoised: the panel around it is drawn again for its tabs and counts, and none of that is in these rows.
 export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onForm: formLatest, only }: { onOpen: (id: string) => void; onForm: (form: OpenForm) => void; only: List }) {
   drawn('overview')
-  const sessions = useStore((d) => d.sessions)
+  const { sessions, read: how } = useSessionsRead()
   const seen = useStore((d) => d.seen)
   const users = useStore((d) => d.state?.users)
   // Mentions in a session's text as names. The same function until a name can have changed (the
@@ -243,7 +247,9 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
       store.fail(e)
     })
   } })
-  const { rows: waits } = useWaits()
+  const { rows: waitsNow } = useWaits()
+  // Before the hub's answer the forms are known and his agents' questions are those of earlier.
+  const waits = useMemo(() => how === 'now' ? waitsNow : [...waitsNow, ...Object.values(sessions).filter((s) => s.state === 'waiting' && visible(s) && !waitsNow.some((w) => w.id === s.id)).map((s): Wait => ({ id: s.id, at: s.since, session: s, forms: NO_FORMS }))], [waitsNow, sessions, how])
   const now = only === 'waiting' ? [] : Object.values(sessions)
     .filter((s) => s.state === only && visible(s) && (only !== 'done' || snowflakeGt(s.lastMessageId, seen[s.id])))
     .sort((a, b) => b.since.localeCompare(a.since))
@@ -269,7 +275,7 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
   const [allDone, setAllDone] = useState(false)
   // A row that was not in the list when it was opened fades in where it lands (its room is taken
   // at once, so nothing under it moves twice). Rows there from the start just show.
-  const read = useStore((d) => d.sessionsRead)
+  const read = how === 'now'
   const known = useRef<Set<string> | null>(null)
   const shown = only === 'waiting' ? waits.map((w) => w.id) : items.map((s) => s.id)
   if (read) known.current ??= new Set(shown)
@@ -284,8 +290,9 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
         {undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`}
         <button className="link-button" onClick={() => { for (const back of [...undo].reverse()) back(); setUndo([]) }}>Undo</button>
       </div>}
-      {!shown.length ? <Empty done icon="check" title={none} /> : (
-        <div className={`ov-section ${only}`}>
+      {!shown.length && how === 'not yet' ? <LoadingRows label="Loading agents" rows={AGENT_ROWS} className="ov-unread" /> : !shown.length ? <Empty done icon="check" title={none} /> : (
+        // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
+        <div className={`ov-section ${only}${read ? '' : ' earlier'}`} inert={!read}>
           {only === 'busy' ? (
             <Running items={items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={age} known={known.current} />
           ) : <>

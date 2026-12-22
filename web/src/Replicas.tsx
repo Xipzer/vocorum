@@ -3,6 +3,8 @@
 
 import { useEffect, useReducer } from 'react'
 import { AskAgent, type Ask } from './AskAgent.tsx'
+import { lastRead } from './last-read.ts'
+import { Unread } from './LoadingRows.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { dateTime } from './time-format.ts'
 import { whileSeen } from './while-seen.ts'
@@ -90,6 +92,7 @@ function CopyLine({ name, copy, online, away, named }: { name: string; copy: Cop
   )
 }
 
+const holders = lastRead<string[]>('copies', () => (store.data.replicas ? Object.keys(store.data.replicas) : undefined))
 /** The copy a machine holds, on its card; without `machine`, those on machines the list does not have. */
 export function HubCopies({ machine }: { machine?: string }) {
   const replicas = useStore((d) => d.replicas)
@@ -99,6 +102,8 @@ export function HubCopies({ machine }: { machine?: string }) {
   const names = machine ? Object.keys(replicas ?? {}).filter((name) => same(name, machine)) : elsewhere(replicas, machines)
   const active = names.length > 0
   useEffect(() => active ? watch(redraw) : undefined, [active])
+  // A machine that held one keeps the room of its line until the hub says how old it is.
+  if (!replicas && machine && holders.get()?.value.some((name) => same(name, machine))) return <div className="db-copy" aria-hidden="true"><i className="st idle" /><span><Unread of="Hub backup 4 minutes old, test restore passed today" /></span></div>
   if (!replicas || !active) return null
   return <>{names.map((name) => <CopyLine key={name} name={name} copy={replicas[name]!} online={machineOf(machines, name)?.online !== false} away={away} named={!machine} />)}</>
 }

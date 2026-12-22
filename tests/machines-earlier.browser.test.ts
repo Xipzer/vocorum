@@ -1,0 +1,147 @@
+// Machines and Agents begin with what this device read last, quietly marked, and with the outline of what comes where it
+// read nothing yet. Nothing moves when the hub's answer takes the place, and "none" is said only of an answer.
+// FOLD_SHOTS=after takes stills, on a slow line.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import { openDashboardTab } from './dashboard-tab.ts'
+import { ready, startFold, still, type Fold } from './fold-kit.ts'
+
+let f: Fold
+beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
+afterAll(async () => { await f?.stop() })
+
+type Size = 'desktop' | 'phone'
+const pair = (used: number) => ({ used, total: 64e9 })
+const service = (unit: string, memory: number) => ({ unit: `${unit}.service`, kind: 'service', description: `What ${unit} does`, status: 'running', sub: 'running', pid: 41, since: new Date(Date.now() - 5 * 3_600_000).toISOString(), restarts: 0, enabled: true, transient: false, version: null, next: null, threads: [], timer: null, runs: null, memory })
+const account = { id: 'claude:casey', provider: 'Claude', kind: 'plan', name: 'Ultra', account: 'casey@example.test', status: 'ok', active: true, machines: ['studio'], active_on: ['studio'], limits: [{ id: 'week', label: '168 hour', used: 41, window: 604_800_000, resets_at: Date.now() + 86_400_000 }], threads: [], read_at: Date.now() }
+
+async function app(size: Size) {
+  const p = await f.page(size)
+  const holds = new Set<string>()
+  let cpu = 20, open: Array<() => void> = []
+  const answer = (name: string, url: string, json: () => unknown) => p.route(url, async (r) => {
+    if (holds.has(name)) await new Promise<void>((done) => open.push(done))
+    await r.fulfill({ json: json() }).catch(() => {})
+  })
+  const running = { id: '8009001', title: 'Sort the pictures', state: 'busy', since: new Date(Date.now() - 300_000).toISOString(), machine: 'studio', project: 'library', projectId: null, lastMessageId: null }
+  await answer('fleet', '**/client/overview', () => ({ machines: ['studio', 'laptop'].map((name) => ({ name, online: true, waiting: 0, running: 1, failed: 0 })), sessions: [running] }))
+  await answer('live', '**/client/machines/live', () => ({ machines: ['studio', 'laptop'].map((name) => ({ name, cpu: [cpu, cpu], mem: pair(18e9), disk: pair(40e9), at: Date.now() })) }))
+  await answer('services', '**/client/services', () => ({ available: true, services: [service('shop-web', 230e6), service('speech', 710e6)], host: { machine: 'studio', memory: 62e9 } }))
+  await answer('plans', '**/client/usage/plans', () => ({ accounts: [account] }))
+  const start = async () => {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (size === 'phone') await p.locator('.chat-header .menu').first().tap()
+  }
+  const show = async (tab: Parameters<typeof openDashboardTab>[1]) => {
+    // On a phone one sheet lies over the button of the other.
+    const other = p.locator(tab === 'Running' ? '.machines-panel' : '.agents-panel')
+    if (size === 'phone' && await other.count()) { await p.goBack(); await other.waitFor({ state: 'detached' }) }
+    return openDashboardTab(p, tab, size === 'phone')
+  }
+  const release = () => { holds.clear(); for (const go of open) go(); open = [] }
+  return { p, holds, start, show, release, load: (n: number) => { cpu = n } }
+}
+const panel = (p: Page) => p.locator('.machines-panel, .agents-panel').last()
+/** Where every part of it stands, by its own box: the same before and after. */
+const boxes = (p: Page, what: string) => panel(p).locator(what).evaluateAll((all) => all.map((el) => { const b = el.getBoundingClientRect(); return [b.top, b.height].map(Math.round).join('+') }))
+/** What was kept, as if from a while ago. */
+const older = (p: Page) => p.evaluate(() => {
+  for (const key of Object.keys(localStorage)) if (key.startsWith('lastRead:')) { const v = JSON.parse(localStorage.getItem(key)!); v.at -= 600_000; localStorage.setItem(key, JSON.stringify(v)) }
+})
+const again = async (it: Awaited<ReturnType<typeof app>>) => {
+  // Written as the app is put away; the page that comes then finds it older.
+  await it.p.reload()
+  await older(it.p)
+}
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: read for the first time, every tab has the room of what comes and says nothing it does not know`, async () => {
+  const it = await app(size)
+  const { p } = it
+  try {
+    for (const name of ['fleet', 'live', 'services', 'plans']) it.holds.add(name)
+    await it.start()
+    await it.show('Stats')
+    await panel(p).locator('.db-meters .unread').first().waitFor()
+    expect(await panel(p).innerText()).not.toMatch(/–|No machines|Idle|Offline|undefined/)
+    // Of the first machine: how many there are is part of what is not read yet.
+    const heights = async () => (await boxes(p, '.db-machine')).slice(0, 1).concat((await boxes(p, '.db-machine:first-of-type :is(.db-meters, .db-meter-value, .db-meter-detail)')).slice(0, 7)).map((b) => b.split('+')[1])
+    const before = await heights()
+    await still(p, `earlier-none-stats-${size}`)
+    await it.show('Services')
+    await panel(p).getByRole('status', { name: 'Loading services' }).waitFor()
+    await still(p, `earlier-none-services-${size}`)
+    await it.show('Usage')
+    await panel(p).getByRole('status', { name: 'Loading accounts' }).waitFor()
+    await still(p, `earlier-none-usage-${size}`)
+    await it.show('Running')
+    await panel(p).getByRole('status', { name: 'Loading agents' }).waitFor()
+    expect(await panel(p).innerText()).not.toMatch(/No agents/)
+    await still(p, `earlier-none-running-${size}`)
+    it.release()
+    await panel(p).getByText('Sort the pictures').waitFor()
+    await it.show('Stats')
+    await panel(p).getByRole('meter', { name: 'CPU' }).first().waitFor()
+    expect(await panel(p).locator('.unread').count()).toBe(0)
+    expect(await heights()).toEqual(before)
+    // The three names stand on one line, and so do the words under them.
+    for (const part of ['label', 'detail']) expect(new Set(await boxes(p, `.db-machine:first-of-type .db-meter-${part}`)).size).toBe(1)
+  } finally { it.release(); await p.context().close() }
+}, 90_000)
+
+for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: opened again, it begins with what was read last, marked, and the hub's answer changes it in place`, async () => {
+  const it = await app(size)
+  const { p } = it
+  try {
+    await it.start()
+    for (const tab of ['Stats', 'Usage', 'Services'] as const) { await it.show(tab); await panel(p).locator('.db-meter-value, .db-account, .service-row, .service-project').first().waitFor() }
+    await again(it)
+    for (const name of ['fleet', 'live', 'services', 'plans']) it.holds.add(name)
+    it.load(80)
+    await p.reload()
+    await it.start()
+    await it.show('Stats')
+    const cpu = panel(p).getByRole('meter', { name: 'CPU' }).first()
+    await cpu.waitFor()
+    expect(await cpu.getAttribute('aria-valuenow')).toBe('20')
+    expect(await panel(p).locator('.db-meters.earlier').count()).toBe(2)
+    expect(await panel(p).locator('.db-h').innerText()).toMatch(/2 of 2 online\s*from /)
+    const before = await boxes(p, '.db-machine, .db-meters')
+    await still(p, `earlier-kept-stats-${size}`)
+    // What is done to a service is done to what runs now.
+    await it.show('Services')
+    expect(await panel(p).locator('.services-read.earlier[inert]').innerText()).toContain('On Studio')
+    await still(p, `earlier-kept-services-${size}`)
+    await it.show('Usage')
+    await panel(p).locator('.earlier .db-account').first().waitFor()
+    await it.show('Running')
+    expect(await panel(p).locator('.earlier[inert]').innerText()).toContain('Sort the pictures')
+    await it.show('Stats')
+    it.release()
+    await expect.poll(() => cpu.getAttribute('aria-valuenow'), { timeout: 15_000 }).toBe('80')
+    expect(await panel(p).locator('.earlier, .db-from').count()).toBe(0)
+    expect(await boxes(p, '.db-machine, .db-meters')).toEqual(before)
+    await still(p, `earlier-now-stats-${size}`)
+    // Closed and opened again within the moment: the numbers of just now, unmarked.
+    it.holds.add('live')
+    await it.show('Usage')
+    await it.show('Stats')
+    expect(await cpu.getAttribute('aria-valuenow')).toBe('80')
+    expect(await panel(p).locator('.earlier, .unread').count()).toBe(0)
+  } finally { it.release(); await p.context().close() }
+}, 90_000)
+
+test.skipIf(!ready)('a device the hub signed out keeps none of it', async () => {
+  const it = await app('desktop')
+  const { p } = it
+  const kept = () => p.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('lastRead:')).length)
+  try {
+    await it.start()
+    await it.show('Stats')
+    await panel(p).getByRole('meter', { name: 'CPU' }).first().waitFor()
+    await p.reload()
+    expect(await kept()).toBeGreaterThan(0)
+    await p.route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, open: false, setup: false } }))
+    await p.reload()
+    await expect.poll(kept).toBe(0)
+  } finally { it.release(); await p.context().close() }
+}, 60_000)

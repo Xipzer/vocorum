@@ -5,7 +5,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { askAbout, firstOf, StartedRows, useStartedPrograms, useStopStarted, type Started } from './StartedPrograms.tsx'
-import { api, type Service, type ServiceEvent, type ServiceOutcome, type ServiceVerb } from './api.ts'
+import { api, type Service, type ServicesHost, type ServiceEvent, type ServiceOutcome, type ServiceVerb } from './api.ts'
 import { AskButton, useAskAgent, type Ask } from './AskAgent.tsx'
 import { openSiteInWorkspace } from './board-route.ts'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
@@ -17,6 +17,8 @@ import { SERVICE_LOG_FEATURE, useServiceLog } from './service-log.ts'
 import { Empty } from './Empty.tsx'
 import { Panel, PanelTabs, since } from './Panels.tsx'
 import { lasted, room, SERVICE_DOT, SERVICE_LABEL, serviceBroken, short } from './service-words.ts'
+import { lastRead } from './last-read.ts'
+import { Outline, Unread } from './LoadingRows.tsx'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { store, useMachineName, useStore } from './store.ts'
 import { clock, clockSeconds, dateTime, plain } from './text.ts'
@@ -240,11 +242,29 @@ const REST = 'Other'
 const FILTERS = ['failed', 'scheduled', 'stopped', 'by agents'] as const
 type Filter = (typeof FILTERS)[number]
 
+const servicesRead = lastRead<{ services: Service[]; host?: ServicesHost }>('services', () => (store.data.services ? { services: store.data.services, host: store.data.servicesHost } : undefined))
+// Two groups of lines on their way, as long as these.
+const UNREAD = [['shop-api', 'Orders and stock'], ['nightly-backup', 'Copies the notes'], ['web', 'The shop'], ['speech', 'Voice notes to text'], ['price-feed', 'Prices from three exchanges'], ['disk-watch', 'Says when a disk is nearly full']] as const
+function ServicesUnread() {
+  return (
+    <Outline label="Loading services">
+      <div className="db-card" aria-hidden="true">
+        {UNREAD.map(([name, about]) => (
+          <div key={name} className="service-row"><span className="service-line"><i className="st idle" /><b><Unread of={name} /></b><span className="service-about"><Unread of={about} /></span><span className="service-memory num"><Unread of="412 MB" /></span></span></div>
+        ))}
+      </div>
+    </Outline>
+  )
+}
+
 export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void; onOpen: (id: string) => void; scope?: ServicesScope }) {
   const [tab, setTab] = useState(servicesTab)
   const pick = (next: ServicesTab) => { chooseServicesTab(next); setTab(next) }
-  const all = useStore((d) => d.services)
-  const host = useStore((d) => d.servicesHost)
+  const now = useStore((d) => d.services)
+  const hostNow = useStore((d) => d.servicesHost)
+  // Until the hub says them, those this device read last: to be read only, for what is done here is done to what runs now.
+  const before = now ? undefined : servicesRead.get()?.value
+  const all = now ?? before?.services ?? null, host = now ? hostNow : before?.host
   const threadNames = useStore((d) => d.state?.threads)
   const machineName = useMachineName()
   // An agent's page offers its own only when that agent owns one; a thread always does.
@@ -262,7 +282,8 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
   const open = (next: string) => { left.current = listBox.current?.scrollTop ?? 0; setUnit(next) }
   const [target, setTarget] = useState(() => new AbortController())
   useLayoutEffect(() => {
-    const before = serviceTarget(all, unit, narrowed)
+    // What was read before is nothing to act on, and to the store there is none yet.
+    const before = serviceTarget(now, unit, narrowed)
     const check = () => {
       const next = store.data.services
       if (before === serviceTarget(next, unit, narrowed) || target.signal.aborted) return
@@ -273,7 +294,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
     const off = store.onServices(check)
     check()
     return off
-  }, [all, unit, narrowed, target])
+  }, [now, unit, narrowed, target])
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter | null>(null)
   const [opened, setOpened] = useState(kept)
@@ -349,6 +370,8 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
       )}
       <div ref={listBox} className="panel-body services-list" {...liveRows}>
         {error && <PanelError retry={load}>{error}</PanelError>}
+        {!all && !error && <ServicesUnread />}
+        <div className={`services-read now-or-earlier${before ? ' earlier' : ''}`} inert={Boolean(before)}>
         {list.length + started.length + away.length > 0 && (
           <div className="service-find">
             <label className="service-search"><Icon name="search" size={18} /><input value={query} placeholder="Find a service" aria-label="Find a service" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery('') } }} /></label>
@@ -396,6 +419,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
             {elsewhere}
           </>
         )}
+        </div>
       </div>
       {question.sheet}
       {stopping.sheet}

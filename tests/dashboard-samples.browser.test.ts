@@ -437,7 +437,8 @@ for (const tab of ['Stats', 'Usage'] as const) check(`closing ${tab} stops its r
   await s.open(tab)
   await s.shown(44); await s.release()
   await s.shown(44)
-  if (tab === 'Stats') expect(await s.history()).toEqual([])
+  // Opened again within the moment, the line goes on from the last sample; the unfinished one is not in it.
+  if (tab === 'Stats') expect(await s.history()).toEqual([2])
 })
 
 check('withdrawing one feature leaves the other report intact', async () => {

@@ -15,6 +15,7 @@ import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
 import { machineName, useMachineName, useStore } from './store.ts'
 import { explain } from './Tooltip.tsx'
 import { UsageBar } from './UsageBar.tsx'
+import { Outline, Unread } from './LoadingRows.tsx'
 
 type Spend = { spend?: { today?: number; month?: number; unit?: string }; spend_limit?: { month: number; unit?: string } }
 type Account = PlanAccount & Spend
@@ -121,6 +122,26 @@ export function UsageLink({ onOpen }: { onOpen: (id: string) => void }) {
 
 export function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; now: number; onOpen: (id: string) => void }) {
   return accounts?.length ? <AccountList accounts={accounts} now={now} onOpen={onOpen} /> : null
+}
+
+/** The accounts on their way, each line where it will be. */
+export function AccountsUnread() {
+  return (
+    <Outline label="Loading accounts" className="db-accounts">
+      <h3 className="db-list-head" aria-hidden="true"><Unread of="Accounts 12" /></h3>
+      <div className="db-card" aria-hidden="true">
+        {['Claude Max', 'ChatGPT Pro', 'Claude Max 20x', 'API key'].map((name) => (
+          <div key={name} className="db-account-row"><div className="db-account">
+            <span className="db-account-mark"><Unread of="M" /></span>
+            <span className="db-account-name"><Unread of={name} /></span>
+            <UsageBar value={null} tone="ok" className="db-account-track" />
+            <span className="db-account-num num"><Unread of="62%" /></span>
+            <span className="db-account-when num"><Unread of="in 4 h" /></span>
+          </div></div>
+        ))}
+      </div>
+    </Outline>
+  )
 }
 
 function AccountList({ accounts, now, onOpen }: { accounts: Account[]; now: number; onOpen: (id: string) => void }) {

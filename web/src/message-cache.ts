@@ -20,6 +20,7 @@ const STORE = 'pages'
 export const KEEP_MESSAGES = 50
 export const KEEP_CHATS = 40
 export const KEEP_DAYS = 14
+export const LAST_READ = 'lastRead:'
 const MAX_BYTES = 4_000_000
 const SAVE_AFTER_MS = 1500
 
@@ -280,7 +281,11 @@ export async function forgetMessages() {
   const start = Promise.all([forgetStart(), forgetFaces()])
   generation++
   owner = null
-  try { localStorage.removeItem(OWNER) } catch {}
+  try {
+    localStorage.removeItem(OWNER)
+    // What each panel read last (last-read.ts).
+    for (const key of Object.keys(localStorage)) if (key.startsWith(LAST_READ)) localStorage.removeItem(key)
+  } catch {}
   pages.clear()
   due.clear()
   window.clearTimeout(timer)

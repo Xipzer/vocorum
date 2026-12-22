@@ -22,6 +22,8 @@ let choice: string[] | undefined
 const reading = new Map<string, { log: MachineLog; stop: () => void }>()
 // In the order of the machines, the same array until one of them changed.
 let logs: MachineLog[] | null = null
+// The lines each machine sent last, for the next time its log is opened. In this page's memory only.
+const sent = new Map<string, LogLine[]>()
 
 const notify = () => { for (const tell of listeners) tell() }
 function publish() {
@@ -40,6 +42,8 @@ function read(machine: string) {
     // The same lines again: nothing to draw.
     if (reading.get(machine) !== mine || (log.lines === mine.log.lines && log.quiet === mine.log.quiet)) return
     mine.log = { machine, ...log }
+    if (log.lines) sent.set(machine, log.lines)
+    else sent.delete(machine)
     publish()
   }
   const look = async () => {
@@ -60,7 +64,7 @@ function read(machine: string) {
       say({ lines: mine.log.lines, quiet: status === 409 ? 'No log: offline, or its Kimaki does not send one yet.' : 'No answer. Trying again.' })
     }
   }
-  const mine = { log: { machine, lines: null, quiet: null } as MachineLog, stop: () => { unwatch(); request?.abort() } }
+  const mine = { log: { machine, lines: sent.get(machine) ?? null, quiet: null } as MachineLog, stop: () => { unwatch(); request?.abort() } }
   reading.set(machine, mine)
   const unwatch = whileSeen(look, EVERY)
 }
@@ -89,12 +93,15 @@ function sync() {
 // register their own readers when they mount.
 store.onViewerChange(() => {
   readers.clear()
+  sent.clear()
   choice = undefined
   sync()
   notify()
 })
 
 store.onMachineSnapshot(removed => {
+  if (allowed()) for (const name of removed) sent.delete(name)
+  else sent.clear()
   choice = allowed() ? choice?.filter(name => !removed.has(name)) : undefined
   const out = [...reading].filter(([name]) => !allowed() || removed.has(name))
   if (!out.length) return

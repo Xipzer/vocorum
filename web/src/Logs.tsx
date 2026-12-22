@@ -11,11 +11,13 @@ import { selectLogs, type MachineLog } from './machine-log.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { clockSeconds } from './text.ts'
 import { handling } from './perf.ts'
-import { WaitLine } from './WaitRing.tsx'
+import { Outline, Unread } from './LoadingRows.tsx'
 
 const COLOURS = ['var(--step-read)', 'var(--step-agent)', 'var(--step-write)', 'var(--step-web)']
 // Opened, a row shows this many of its newest lines.
 const OPEN_LINES = 100
+// Lines on their way: as long as these.
+const UNREAD = ['Connected to the hub', 'Listening for messages in 12 channels', 'Run finished in 48 seconds', 'Next look in 5 minutes', 'A new thread was made for this routine', 'Run started']
 
 const times = (row: LogRow) => (row.lines.length < 2 ? '' : `${row.range && `${row.range}, `}since ${clockSeconds(row.lines[0]!.at)}`)
 const has = (text: string, words: string) => text.toLowerCase().includes(words)
@@ -208,7 +210,7 @@ export function Logs({ logs, of }: { logs: MachineLog[]; of?: { threads: string[
       {quiet.map((why) => <p key={why} className="db-quiet log-quiet">{several ? `${logs.filter((l) => l.quiet === why).map((l) => machineName(l.machine)).join(', ')}: ${why}` : why}</p>)}
       {!none && <div className="log-frame">
         <div ref={body} className="db-log-body" role="log" aria-live="off" aria-label="Lines" tabIndex={0} data-several={several || undefined} onScroll={handling('scroll', scrolled)} onClick={clicked} onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }} onKeyDown={keyed}>
-          {waiting && <div className="db-quiet"><WaitLine>Reading</WaitLine></div>}
+          {waiting && <Outline label="Loading the log" className="log-unread">{UNREAD.map((of, i) => <span key={i}><Unread of={of} /></span>)}</Outline>}
           {!waiting && !rows.length && <div className="db-quiet">{problems ? 'No problems in these lines.' : 'No lines.'}</div>}
           {rows.map((r) => (
             <Row key={r.key} row={r} name={several ? machineName(r.source) : null} colour={several ? colourOf(r.source) : null} words={words} hit={r.key === hit} picked={picked.has(r.key)} cursor={r.key === cursor}

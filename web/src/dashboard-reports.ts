@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { ApiError, call } from './api.ts'
+import { lastRead } from './last-read.ts'
 import { asOf, changesAt, type PlanAccount } from './plans.ts'
 import { store } from './store.ts'
 import { whileSeen } from './while-seen.ts'
@@ -7,13 +8,16 @@ import { whileSeen } from './while-seen.ts'
 // A Machines tab, the Usage page and a menu may be open together. Share one report and its
 // refreshes until the last reader leaves. Both routes are owner-only even on
 // hubs which advertise their features to everyone.
-function ownerReport<Reply, Value>(feature: string, path: string, trigger: number | 'USAGE_PLANS',
+function ownerReport<Reply, Value>(name: string, feature: string, path: string, trigger: number | 'USAGE_PLANS',
   empty: Value, merge: (previous: Value, reply: Reply) => Value,
   without: (value: Value, removed: ReadonlySet<string>) => Value,
   canAct?: () => boolean) {
   const readers = new Set<() => void>()
   const guards = new Set<() => void>()
   let value = empty
+  // What it last said, also to an earlier start of the app: shown, as from earlier, until it says something now.
+  const kept = lastRead<Value>(name)
+  const shown = () => (value === empty ? kept.get()?.value ?? empty : value)
   let actionable = false
   // Asked, and neither answered nor refused yet; the first drawing comes just before it asks. `failed` with it: no
   // answer came, and there is nothing to show.
@@ -59,18 +63,23 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
         if (!signal.aborted && access() !== undefined) {
           actionable = !!canAct?.()
           asking = failed = false
-          publish(merge(value, reply))
+          const next = merge(shown(), reply)
+          kept.set(next)
+          publish(next)
         }
       } catch (error) {
         // A transient failure leaves this viewer's last sample intact. A
         // refusal clears it and waits for a new authorised state snapshot.
-        if (!signal.aborted && error instanceof ApiError && [401, 403, 404].includes(error.status)) stop()
+        if (!signal.aborted && error instanceof ApiError && [401, 403, 404].includes(error.status)) { kept.drop(); stop() }
         else if (!signal.aborted && value === empty) { failed = true; notify() }
       }
     }
     again = () => void read()
+    // The hub no longer offers it: what it said goes too. While his access is only checked again, it stays.
+    const withdrawn = () => { if (access() === undefined && store.data.state && !store.data.pendingAccess && kept.get()) kept.drop() }
     const sync = () => {
       const next = access()
+      withdrawn()
       if (next === allowedBy) return
       allowedBy = next
       if (allowedBy === undefined) return stop()
@@ -81,11 +90,14 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
     const off = store.subscribe(sync)
     const snapshots = store.onMachineSnapshot(removed => {
       const allowed = access() !== undefined
+      withdrawn()
       const previous = grant
       grant = canAct?.()
       // Losing actions alone leaves the report readable. A reply from the
       // previous grant must not supply the choices for a new one.
       if (grant !== previous) actionable = false
+      const before = removed.size ? kept.get() : undefined
+      if (before) kept.set(without(before.value, removed))
       if ((value === empty && !request) || (allowed && !removed.size && grant === previous)) return
       // A bulk reply can contain the previous registration. Retire the read
       // now and keep the other machines' samples until the next report.
@@ -120,7 +132,9 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
     }
   }
   return {
-    useReport() { return useSyncExternalStore(subscribe, () => access() !== undefined ? value : empty) },
+    useReport() { return useSyncExternalStore(subscribe, () => access() !== undefined ? shown() : empty) },
+    /** When what is shown was said, while it is from earlier; undefined once the hub answered. */
+    useEarlier() { return useSyncExternalStore(subscribe, () => (value === empty && access() !== undefined ? kept.get()?.at : undefined)) },
     useFailed() { return useSyncExternalStore(subscribe, () => failed && access() !== undefined) },
     again: () => again?.(),
     useAsking() { return useSyncExternalStore(subscribe, () => (asking || !disconnect) && access() !== undefined) },
@@ -133,11 +147,11 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
 }
 
 export const PLAN_ACCOUNT_FEATURE = 'plan-account'
-const { useReport: usePlanReport, useAsking: usePlansAsked, useFailed: usePlansFailed, again: readPlansAgain, current: actionAccounts, guard: guardAccountAction } = ownerReport<{ accounts: PlanAccount[] }, PlanAccount[] | null>(
-  'plan-usage', '/client/usage/plans', 'USAGE_PLANS', null, (_, reply) => reply.accounts,
+const { useReport: usePlanReport, useEarlier: usePlansEarlier, useAsking: usePlansAsked, useFailed: usePlansFailed, again: readPlansAgain, current: actionAccounts, guard: guardAccountAction } = ownerReport<{ accounts: PlanAccount[] }, PlanAccount[] | null>(
+  'plans', 'plan-usage', '/client/usage/plans', 'USAGE_PLANS', null, (_, reply) => reply.accounts,
   (accounts, removed) => accounts?.filter(a => !a.machines.some(name => removed.has(name))) ?? null,
   () => store.data.state?.hub_owner === true && !!store.data.state.features?.includes(PLAN_ACCOUNT_FEATURE))
-export { actionAccounts, guardAccountAction, usePlansAsked, usePlansFailed, readPlansAgain }
+export { usePlansEarlier, actionAccounts, guardAccountAction, usePlansAsked, usePlansFailed, readPlansAgain }
 
 /** The accounts as they stand now: a report is older than the moment one of its limits resets. */
 export function usePlans() {
@@ -158,13 +172,14 @@ export const MACHINE_LIVE_FEATURE = 'machine-stats'
 export type MachineLive = { name: string; cpu: number[]; mem: { used: number; total: number }; disk: { used: number; total: number }; at: number }
 export type Machine = MachineLive & { load: number[] }
 
-// Keep the last two minutes of distinct samples, in hub timestamp order.
-export const { useReport: useMachineLive, useAsking: useMachinesAsked } = ownerReport<{ machines: MachineLive[] }, Record<string, Machine>>(
-  MACHINE_LIVE_FEATURE, '/client/machines/live', 10_000, {}, (previous, { machines }) =>
+// Keep the last two minutes of distinct samples, in hub timestamp order. After a longer pause the line begins anew.
+const PAUSE_MS = 30_000
+export const { useReport: useMachineLive, useEarlier: useMachinesEarlier, useAsking: useMachinesAsked } = ownerReport<{ machines: MachineLive[] }, Record<string, Machine>>(
+  'machines-live', MACHINE_LIVE_FEATURE, '/client/machines/live', 10_000, {}, (previous, { machines }) =>
     Object.fromEntries(machines.map(m => {
       const before = previous[m.name]
       if (before && before.at >= m.at) return [m.name, before]
       const mean = m.cpu.length ? m.cpu.reduce((a, b) => a + b, 0) / m.cpu.length : 0
-      return [m.name, { ...m, load: [...(before?.load ?? []), mean].slice(-12) }]
+      return [m.name, { ...m, load: [...(before && m.at - before.at <= PAUSE_MS ? before.load : []), mean].slice(-12) }]
     })),
   (samples, removed) => Object.fromEntries(Object.entries(samples).filter(([name]) => !removed.has(name))))

@@ -8,6 +8,7 @@ import type { Ask } from './AskAgent.tsx'
 import { because } from './failure.ts'
 import { HoldRow } from './HoldRow.tsx'
 import { room, lasted } from './service-words.ts'
+import { lastRead } from './last-read.ts'
 import { below, Sheet, type SheetAt } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
 import { plain } from './text.ts'
@@ -21,17 +22,18 @@ const FIRST = 5
 /** The first few, or all where only one would be left out. */
 export const firstOf = (rows: Started[]) => rows.length > FIRST + 1 ? rows.slice(0, FIRST) : rows
 
+const programsRead = lastRead<StartedProgram[]>('programs')
 /** Null until the hub has said, and for a hub that does not know. `told`: the list as it is after a stop. */
 export function useStartedPrograms(): { rows: Started[] | null; told: (programs: StartedProgram[]) => void } {
   const known = useStore((d) => d.state?.hub_owner !== false && d.state?.features?.includes('started-programs') === true)
   const threads = useStore((d) => d.state?.threads)
-  const [programs, setPrograms] = useState<StartedProgram[] | null>(null)
+  const [programs, setPrograms] = useState<StartedProgram[] | null>(() => programsRead.get()?.value ?? null)
   useEffect(() => {
     if (!known) return setPrograms(null)
     const viewer = store.viewerGuard()
     let live = true
     // Beside the services: when it is not read, what was there stands, and the next look tries again.
-    const off = whileSeen(() => void api.startedPrograms().then((r) => { if (live && viewer()) setPrograms(r.programs) }, () => {}), LOOK_MS)
+    const off = whileSeen(() => void api.startedPrograms().then((r) => { if (live && viewer()) { programsRead.set(r.programs); setPrograms(r.programs) } }, () => {}), LOOK_MS)
     return () => { live = false; off() }
   }, [known])
   const rows = useMemo(() => {
@@ -47,7 +49,7 @@ export function useStartedPrograms(): { rows: Started[] | null; told: (programs:
     }
     return [...rows.values()].sort((a, b) => Number(b.closed) - Number(a.closed) || b.age - a.age)
   }, [programs, threads])
-  return { rows, told: setPrograms }
+  return { rows, told: (next) => { programsRead.set(next); setPrograms(next) } }
 }
 
 export function askAbout(p: Started): Ask {

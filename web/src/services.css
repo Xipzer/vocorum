@@ -1,6 +1,7 @@
 /* Services (Services.tsx): find and filters, what is broken, then the projects; and one service's page. */
-.services-list { display: flex; flex-direction: column; gap: 8px; }
-.services-list > * { flex: none; }
+.services-list, .services-read { display: flex; flex-direction: column; gap: 8px; }
+.services-list > *, .services-read > * { flex: none; }
+.services-read:empty { display: none; }
 .service-find { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; }
 .service-search { flex: 1 1 200px; min-width: 0; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--r-control); background: var(--fill-hover); color: var(--text-muted); }
 .service-search > svg { flex: none; }
