@@ -229,6 +229,24 @@ test('a server that is removed takes its drafts and their files with it', async 
   expect(await left()).toEqual([0, 0, 0, 0, 0])
 })
 
+test('a machine that never comes back does not keep a draft, or its thread, for ever', async () => {
+  const thread = await session('gone for good')
+  const sent = async () => (await mailOf(thread.id, 'ann'))!.mail!.state
+  await publish(thread.id, 'ann', 1)
+  await press(thread.id, 'ann', 1, 1, 'send')
+  await claim(thread.id, 'ann', 1, 1, 'claim-one')
+  answers = false
+  // It may still be at it.
+  expect([(await press(thread.id, 'ann', 1, 1, 'was-sent'))[0], await sent()]).toEqual([409, 'sending'])
+  await t.hub.store.db.execute({ sql: 'UPDATE workspace_mail SET pressed=? WHERE thread=?', args: [Date.now() - 121_000, thread.id] })
+  await thread.setArchived(true)
+  expect([(await press(thread.id, 'ann', 1, 1, 'was-sent'))[0], await sent()]).toEqual([200, 'sent'])
+  // What it says when it is back changes nothing, and it reads how the draft stands.
+  expect(await report(thread.id, 'ann', 1, 1, 'unsure', { claim: 'claim-one' })).toBe(409)
+  expect(await (await bots('GET', thread.id, 'ann/email')).json()).toMatchObject({ state: 'sent' })
+  expect((await owner.fetch(`/client/channels/${thread.id}`, { method: 'DELETE' })).status).toBe(200)
+}, 60_000)
+
 test('nobody but the owner decides, no page can ask for it, and a draft in a closed thread waits for nobody', async () => {
   const thread = await session('others')
   await publish(thread.id, 'ann', 1)

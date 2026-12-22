@@ -3,7 +3,7 @@
 // on screen: its version and its sum go with it.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { ItemMail, MailDraft, MailPerson } from '../../src/form-types.ts'
+import { MAIL_LATE_MS as LATE, type ItemMail, type MailDraft, type MailPerson } from '../../src/form-types.ts'
 import { ApiError, type Attachment } from './api.ts'
 import { FileCard } from './components.tsx'
 import { Icon } from './icons.tsx'
@@ -17,8 +17,6 @@ import type { ListForm } from './WorkspaceList.tsx'
 import { answerTargetReady, decideMail, type MailDecision, type WorkspaceItem } from './workspace-items.ts'
 
 const nameOf = (mailbox: string) => mailbox.charAt(0).toUpperCase() + mailbox.slice(1)
-// Longer than its machine may take to claim a press and send: something is wrong, and he is told so.
-const LATE = 120_000
 
 /** How a draft stands, for the Workspace's list. */
 export function mailRow(item: WorkspaceItem): ListForm | undefined {
@@ -65,11 +63,14 @@ function People({ people, wrote }: { people: MailPerson[]; /** Marks those who a
   )
 }
 
+// Its machine should have said by now what became of it: something is wrong, and he is told so.
+const late = (m: ItemMail, now: number) => m.state === 'sending' && Boolean(m.pressed_at) && now - Date.parse(m.pressed_at!) > LATE
+
 // What the line over the draft says of one that is not simply waiting.
 function standing(m: ItemMail, mailbox: string, now: number): { words: string; tone?: 'warn' | 'good' } | null {
   switch (m.state) {
     case 'waiting': return m.note ? { words: m.note, tone: 'warn' } : null
-    case 'sending': return m.pressed_at && now - Date.parse(m.pressed_at) > LATE ? { words: `Not confirmed yet. Look in Sent in ${mailbox} before you do anything else.`, tone: 'warn' } : { words: 'Being sent…' }
+    case 'sending': return m.pressed_at && late(m, now) ? { words: `Not confirmed yet. Look in Sent in ${mailbox}. If it is there, say so here.`, tone: 'warn' } : { words: 'Being sent…' }
     case 'changing': return { words: `You asked for a change: ${m.words ?? ''}` }
     case 'unsure': return { words: `This may have been sent. Look in Sent in ${mailbox}, then say here what you found.${m.note ? ` ${m.note}` : ''}`, tone: 'warn' }
     case 'sent': return { words: `Handed to ${mailbox}. If it comes back, it says so here.`, tone: 'good' }
@@ -183,7 +184,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
             )}
           </div>
         )}
-        {draft && mail && (mail.state === 'waiting' || mail.state === 'changing' || mail.state === 'unsure') && (
+        {draft && mail && (mail.state === 'waiting' || mail.state === 'changing' || mail.state === 'unsure' || late(mail, now)) && (
           <footer className="wsm-foot">
             {problem && <p className="wsm-problem" role="alert">{problem}</p>}
             {!owner ? <p className="wsm-aside">Only the owner of this hub can decide on this email.</p>
@@ -200,7 +201,7 @@ export function MailFrame({ thread, item, v, onV, head }: { thread: string; item
                 </form>
               ) : (
                 <div className="wsm-buttons">
-                  {mail.state === 'unsure' ? <>{button('was-sent', 'It was sent')}{button('not-sent', 'It was not sent')}</> : <>
+                  {mail.state === 'sending' ? button('was-sent', 'It was sent') : mail.state === 'unsure' ? <>{button('was-sent', 'It was sent')}{button('not-sent', 'It was not sent')}</> : <>
                     {mail.state === 'waiting' && button('send', 'Send email', 'primary')}
                     {mail.state === 'waiting' && <button key={`${seen}:change`} type="button" className="button medium" disabled={off} onPointerDownCapture={press} onClick={() => setAsking(true)}>Ask for a change</button>}
                     {button('refuse', 'Do not send')}

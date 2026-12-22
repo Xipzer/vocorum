@@ -165,3 +165,23 @@ test.skipIf(!behaviour)('one that may have gone asks what he found, and offers n
     await expect.poll(() => pane(p).innerText()).toContain('Handed to Outlook')
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('one nobody confirmed for two minutes says so, and he can say it was sent with its machine away', async () => {
+  const work = await session('Late')
+  await publish(work.id, 1)
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  try {
+    if (engine === 'webkit') await pairedEvents(f, p)
+    await f.go(p, `#/c/${work.id}?w=order`)
+    await button(p, 'Send email').click()
+    await expect.poll(() => pane(p).innerText()).toContain('Being sent')
+    expect(await button(p, 'It was sent').count()).toBe(0)
+    await bots('POST', work.id, 'order/email/claim', { v: 1, hash: hash(1), claim: 'claim-one' })
+    await f.hub.store.db.execute({ sql: 'UPDATE workspace_mail SET pressed=? WHERE thread=?', args: [Date.now() - 121_000, work.id] })
+    f.demo.workspaceAnswer.silent = true
+    await p.reload()
+    await expect.poll(() => pane(p).innerText()).toContain('Not confirmed yet')
+    await button(p, 'It was sent').click()
+    await expect.poll(() => pane(p).innerText(), { timeout: 15_000 }).toContain('Handed to Outlook')
+  } finally { f.demo.workspaceAnswer.silent = false; await p.context().close() }
+}, 60_000)

@@ -6,6 +6,8 @@ export type OpenForm = { thread_id: string; id: string; title: string; machine: 
 
 // An email that waits for the owner's press (workspace-mail.ts).
 export const MAIL_KIND = 'email'
+// This long after his press its machine should have said what became of it: from then on he may say it himself.
+export const MAIL_LATE_MS = 120_000
 export type MailState = 'waiting' | 'sending' | 'changing' | 'unsure' | 'sent' | 'bounced' | 'refused' | 'replaced'
 export type MailPerson = { address: string; name?: string; /** No mail with this address was found in the mailbox. */ new?: true }
 export type MailFile = { name: string; size: number; content_type: string; url: string }

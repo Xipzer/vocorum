@@ -1,7 +1,7 @@
 // An email an agent is unsure of, put beside its thread for the hub's owner to check: it goes out only on his press
 // (docs/workspace-mail.md). The hub never sends a mail and holds no mail password. It keeps the draft and one press, and
 // lets the machine that made the draft claim that press once; the machine then has the mailbox's program send its own copy.
-import { MAIL_KIND, type ItemMail, type MailDraft, type MailFile, type MailState, type OpenForm } from './form-types.ts'
+import { MAIL_KIND, MAIL_LATE_MS, type ItemMail, type MailDraft, type MailFile, type MailState, type OpenForm } from './form-types.ts'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
 import type { InStatement, ResultSet } from './sqlite.ts'
@@ -25,11 +25,14 @@ const PRESS: Record<Exclude<Do, 'open'>, { from: MailState[]; to: MailState }> =
   send: { from: ['waiting'], to: 'sending' },
   change: { from: ['waiting'], to: 'changing' },
   refuse: { from: ['waiting', 'changing'], to: 'refused' },
-  'was-sent': { from: ['unsure'], to: 'sent' },
+  'was-sent': { from: ['unsure', 'sending'], to: 'sent' },
   'not-sent': { from: ['unsure'], to: 'replaced' },
 }
 // What the machine may report, and from where. A mail on its way ends in one of these and in no other way.
 const REPORT: Partial<Record<MailState, MailState[]>> = { sent: ['sending', 'unsure'], waiting: ['sending'], unsure: ['sending'], bounced: ['sent'] }
+// What needs nothing from the machine stands whether or not it hears of it now: it asks for the state when it is back.
+// Otherwise a machine that never comes back would keep the draft, and its thread, for ever.
+const STANDS: Do[] = ['refuse', 'was-sent']
 const ON_ITS_WAY: MailState[] = ['sending', 'unsure']
 
 const bad = (message: string): never => { throw new HttpError(400, message) }
@@ -183,10 +186,11 @@ export class WorkspaceMail {
     if (body['v'] !== row.v || body['hash'] !== row.hash) throw new HttpError(409, 'This draft has changed. Look at the newest one.')
     const words = what === 'change' ? text(body['words'], 'words', 16_000).trim() || bad('Say what to change') : null
     const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread }, select: { archived: true } })
-    if (channel?.archived && row.state !== 'unsure') throw new HttpError(409, 'This thread is archived')
+    if (channel?.archived && what !== 'was-sent' && row.state !== 'unsure') throw new HttpError(409, 'This thread is archived')
     const data = { do: what, hash: row.hash, ...(words && { words }) }
     if (what === 'open') return { data, back: async () => {} }
     const { from, to } = PRESS[what]
+    if (what === 'was-sent' && row.state === 'sending' && Date.now() - (row.pressed ?? 0) < MAIL_LATE_MS) throw new HttpError(409, 'This draft is on its way')
     if (!from.includes(row.state)) throw new HttpError(409, row.state === 'sending' ? 'This draft is on its way' : 'This draft was already decided')
     // What the draft says of itself (a newer reply came) was on his screen too: a device can be behind.
     if (what === 'send' && (maybe(body['note'], 'note') ?? null) !== row.note) throw new HttpError(409, 'There is something new about this draft. Read it here, then press again.')
@@ -195,8 +199,7 @@ export class WorkspaceMail {
     if (what === 'send') this.expire(thread, id, pressed)
     return {
       data,
-      // His no stands, whether or not the machine hears it now: it asks for the state when it is back.
-      back: async () => { if (what !== 'refuse') await this.move({ ...row, state: to, pressed }, row.state, { note: what === 'send' ? await this.unanswered(thread, id) : row.note }, true) },
+      back: async () => { if (!STANDS.includes(what)) await this.move({ ...row, state: to, pressed }, row.state, { note: what === 'send' ? await this.unanswered(thread, id) : row.note }, true) },
     }
   }
 
