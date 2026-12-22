@@ -24,6 +24,9 @@ use crate::store::{DockProvider, StoreError};
 
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
 const MAX_PAST_EPOCHS: usize = 5;
+/// How far a repair may skip ahead: nobody can use up the numbers.
+const REPAIR_AHEAD: u64 = 1000;
+const STOPPED: DockError = DockError::Refused("stopped: compare the safety code again");
 const CONFIRM_LABEL: &str = "vocorum-dock-confirm-v1";
 const CONTEST_LABEL: &str = "vocorum-dock-contest-v1";
 const BODY_MIN: usize = 256;
@@ -627,7 +630,7 @@ impl DockGroup {
     /// repair.
     fn join_inner(me: &Identity, trust: &mut Trust, dock: &str, welcome_bytes: &[u8], how: JoinAs<'_>) -> Result<Self, DockError> {
         if trust.stopped.contains(dock) {
-            return Err(DockError::Refused("stopped: compare the safety code again"));
+            return Err(STOPPED);
         }
         // Checked before openmls opens the Welcome: opening it uses up this device's key package.
         let was_in = trust.highest_repair.contains_key(dock);
@@ -636,8 +639,12 @@ impl DockGroup {
             JoinAs::Repair { previous, confirmation } => {
                 let hash = hash_b64url(welcome_bytes);
                 let signed = trust.hub_keys.values().any(|key| confirmation.signed_by(key));
-                if trust.highest_repair.get(dock).is_some_and(|h| confirmation.repair <= *h) {
+                let highest = trust.highest_repair.get(dock).copied().unwrap_or(previous.repair);
+                if confirmation.repair <= highest {
                     return Err(DockError::Refused("repair number not higher"));
+                }
+                if confirmation.repair - highest > REPAIR_AHEAD {
+                    return Err(DockError::Refused("repair number too far ahead"));
                 }
                 if previous.dock != dock || confirmation.dock != dock || confirmation.action != "repair" || confirmation.commit_hash != hash || !signed {
                     return Err(DockError::Refused("confirmation does not match"));
@@ -714,10 +721,10 @@ impl DockGroup {
     /// hub (section 11, rule 2) and into my hub's confirmation; the group counts only once the hub took it.
     fn make_repair_inner(me: &Identity, trust: &Trust, previous: &DockGroup, key_packages: &[Vec<u8>]) -> Result<(Self, Outgoing), DockError> {
         if trust.stopped.contains(&previous.dock) {
-            return Err(DockError::Refused("stopped: compare the safety code again"));
+            return Err(STOPPED);
         }
         let me_person = trust.pins.get(me.id()).map(|p| p.person.clone()).ok_or(DockError::Refused("this device is not pinned"))?;
-        let number = trust.highest_repair.get(&previous.dock).copied().unwrap_or(previous.repair).max(previous.repair) + 1;
+        let number = trust.highest_repair.get(&previous.dock).copied().unwrap_or(previous.repair).max(previous.repair).checked_add(1).ok_or(DockError::Refused("no repair number left"))?;
         let mut kps = vec![];
         let mut members: BTreeSet<DeviceId> = [me.id().to_string()].into();
         for bytes in key_packages {
@@ -817,17 +824,17 @@ impl DockGroup {
                     return Ok(Event::OutOfStep { sender: Some(claimed), reason: "unknown sender" });
                 }
                 let payload: Payload = serde_json::from_slice(&app.into_bytes()).map_err(|_| DockError::Malformed)?;
+                // A lower number is a message that was missing and comes after all. The same one twice openmls refuses
+                // by its key, and one sealed anew is known by its id (`receive`).
                 let last = self.received.get(&claimed).copied().unwrap_or(0);
-                if payload.n <= last {
-                    return Ok(Event::Duplicate);
-                }
-                self.received.insert(claimed.clone(), payload.n);
+                let missing_before = payload.n.saturating_sub(last.saturating_add(1));
+                self.received.insert(claimed.clone(), last.max(payload.n));
                 if !payload.r.is_empty() {
                     let mine = trust.pins.get(me.id()).map(|p| &p.person);
                     let from_other_person = trust.pins.get(&claimed).map(|p| &p.person) != mine;
-                    return Ok(Event::Receipt { from: claimed, n: payload.n, ids: payload.r, from_other_person, missing_before: payload.n - last - 1 });
+                    return Ok(Event::Receipt { from: claimed, n: payload.n, ids: payload.r, from_other_person, missing_before });
                 }
-                Ok(Event::Message { from: claimed, n: payload.n, id: payload.id, text: payload.t, missing_before: payload.n - last - 1 })
+                Ok(Event::Message { from: claimed, n: payload.n, id: payload.id, text: payload.t, missing_before })
             }
             ProcessedMessageContent::StagedCommitMessage(staged) => {
                 let epoch = self.epoch();
@@ -929,6 +936,11 @@ impl DockGroup {
 
 /// Each change is one transaction in the store: openmls's state, ours and what this device trusts land together.
 impl DockGroup {
+    /// After a contest that held, nothing goes out either until the safety code was compared again (6.3).
+    fn not_stopped(&self, me: &Identity) -> Result<(), DockError> {
+        if Trust::load(me)?.stopped.contains(&self.dock) { Err(STOPPED) } else { Ok(()) }
+    }
+
     /// A new group with this device alone in it.
     pub fn create(me: &Identity, dock: &str, repair: u64) -> Result<Self, DockError> {
         me.provider.atomic(|| {
@@ -942,6 +954,7 @@ impl DockGroup {
     /// was pinned by the safety code. Everyone else is added by their own person.
     pub fn add_first_peer(&mut self, me: &Identity, trust: &Trust, key_package: &[u8]) -> Result<Outgoing, DockError> {
         me.provider.atomic(|| {
+            self.not_stopped(me)?;
             let out = self.add_first_peer_inner(me, trust, key_package)?;
             self.save(me)?;
             Ok(out)
@@ -951,6 +964,7 @@ impl DockGroup {
     /// Add devices of my own person (3.3). Their hub must sign the statement after the passkey before others accept it.
     pub fn add_own_devices(&mut self, me: &Identity, trust: &Trust, key_packages: &[Vec<u8>]) -> Result<Outgoing, DockError> {
         me.provider.atomic(|| {
+            self.not_stopped(me)?;
             let out = self.add_own_devices_inner(me, trust, key_packages)?;
             self.save(me)?;
             Ok(out)
@@ -960,6 +974,7 @@ impl DockGroup {
     /// Remove devices of my own person.
     pub fn remove_own_devices(&mut self, me: &Identity, trust: &Trust, devices: &[DeviceId]) -> Result<Outgoing, DockError> {
         me.provider.atomic(|| {
+            self.not_stopped(me)?;
             let out = self.remove_own_devices_inner(me, trust, devices)?;
             self.save(me)?;
             Ok(out)
@@ -969,6 +984,7 @@ impl DockGroup {
     /// A refresh: new encryption keys, nothing else.
     pub fn refresh(&mut self, me: &Identity) -> Result<Outgoing, DockError> {
         me.provider.atomic(|| {
+            self.not_stopped(me)?;
             let out = self.refresh_inner(me)?;
             self.save(me)?;
             Ok(out)
@@ -1018,6 +1034,7 @@ impl DockGroup {
             return Err(DockError::Refused("this id was sent already: send it again from the outbox"));
         }
         me.provider.atomic(|| {
+            self.not_stopped(me)?;
             let body = self.send_inner(me, id, text)?;
             me.provider.save_message(&self.dock, id, me.id(), self.sent, text, now_ms())?;
             me.provider.queue(&self.dock, id, self.repair, self.epoch(), &body)?;
@@ -1032,6 +1049,7 @@ impl DockGroup {
             return Err(DockError::Refused("nothing to confirm, or a change of mine waits"));
         }
         me.provider.atomic(|| {
+            self.not_stopped(me)?;
             self.sent += 1;
             let payload = seal_payload(self.sent, "", "", ids)?;
             let message = self.group.create_message(&me.provider, &me.signer, &payload).map_err(mls)?;

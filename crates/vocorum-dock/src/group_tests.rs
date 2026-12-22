@@ -441,8 +441,9 @@ fn a_contested_removal_stops_the_dock_for_both_people() {
     assert!(b1.trust.stopped.is_empty());
 
     assert!(contest.apply(&b1.me, &mut b1.trust).unwrap());
-    assert!(contest.apply(&a2.me, &mut a2.trust).unwrap());
+    // A thief's app would not stop by itself.
     let m = a2.send("the thief writes");
+    assert!(contest.apply(&a2.me, &mut a2.trust).unwrap());
     assert_eq!(out_of_step(&b1.receive(&m, None)), "stopped: compare the safety code again");
     let refused = DockGroup::make_repair(&b1.me, &b1.trust, b1.group.as_ref().unwrap(), &[]);
     assert_eq!(refused.err(), Some(DockError::Refused("stopped: compare the safety code again")));
@@ -634,4 +635,70 @@ fn every_device_keeps_the_same_list_of_taken_changes() {
     let taken = Taken { repair: 1, epoch: -1, hash: out.commit_hash.clone() };
     assert_eq!(group.history().last(), Some(&taken));
     assert_eq!(joined.history().last(), Some(&taken));
+}
+
+#[test]
+fn rule_6_a_missing_message_that_comes_later_is_shown_once() {
+    let (_, _, mut a1, mut b1) = docked();
+    let (one, two, three) = (a1.send("one"), a1.send("two"), a1.send("three"));
+    text(b1.receive(&one, None));
+    assert_eq!(text(b1.receive(&three, None)), ("three".into(), 1));
+    assert_eq!(text(b1.receive(&two, None)), ("two".into(), 0));
+    assert_eq!(b1.receive(&two, None), Event::Duplicate);
+    let four = a1.send("four");
+    assert_eq!(text(b1.receive(&four, None)), ("four".into(), 0));
+}
+
+/// Why the hub hands mail out in the order it came, commits among the messages: with the commits first, a device back
+/// after a few days could not read what was written before them.
+#[test]
+fn a_device_that_was_away_reads_everything_in_the_order_it_came() {
+    let away = || {
+        let (_, _, mut a1, b1) = docked();
+        let mut mail = vec![];
+        for day in 0..12 {
+            mail.push((false, a1.send(&format!("day {day}"))));
+            let out = a1.group.as_mut().unwrap().refresh(&a1.me).unwrap();
+            mail.push((true, frame(&out.commit).unwrap()));
+            a1.merge();
+        }
+        (b1, mail)
+    };
+    let shown = |b1: &mut Device, mail: &[(bool, Vec<u8>)]| mail.iter().filter(|(_, m)| matches!(b1.receive(m, None), Event::Message { .. })).count();
+    let (mut b1, mail) = away();
+    assert_eq!(shown(&mut b1, &mail), 12);
+    let (mut b1, mut mail) = away();
+    mail.sort_by_key(|(commit, _)| !commit);
+    assert_eq!(shown(&mut b1, &mail), MAX_PAST_EPOCHS);
+}
+
+#[test]
+fn a_stopped_dock_sends_nothing_and_changes_nothing() {
+    let (_, _, mut a1, _b1) = docked();
+    a1.trust.stopped.insert(DOCK.into());
+    a1.trust.save(&a1.me).unwrap();
+    let (me, trust, group) = (&a1.me, &a1.trust, a1.group.as_mut().unwrap());
+    assert_eq!(group.send(me, "id-x", "to a stopped dock").err(), Some(STOPPED));
+    assert_eq!(group.send_receipt(me, &["id-y".into()]).err(), Some(STOPPED));
+    assert_eq!(group.refresh(me).err(), Some(STOPPED));
+    assert_eq!(group.remove_own_devices(me, trust, &[]).err(), Some(STOPPED));
+    assert!(me.store().outbox(DOCK).unwrap().is_empty());
+}
+
+#[test]
+fn a_repair_number_far_ahead_is_refused_so_one_is_always_left() {
+    let (alice, _, a1, mut b1) = docked();
+    let previous = b1.group.take().unwrap();
+    for (number, reason) in [(u64::MAX, "repair number too far ahead"), (REPAIR_AHEAD + 1, "repair number too far ahead"), (0, "repair number not higher")] {
+        let mut far = DockGroup::create_inner(&a1.me, &format!("{DOCK}-{number}"), number).unwrap();
+        let kp = DockGroup::parse_key_package(&a1.me, &b1.me.key_package()).unwrap();
+        let (_, welcome, _) = far.group.add_members(&a1.me.provider, &a1.me.signer, &[kp]).unwrap();
+        let welcome = MlsMessageOut::from(welcome).to_bytes().unwrap();
+        let (hash, devices) = (hash_b64url(&welcome), vec![a1.me.id().to_string(), b1.me.id().to_string()]);
+        let statement = Confirmation::statement(DOCK, number, 0, &hash, "repair", &devices);
+        let confirmation = Confirmation { dock: DOCK.into(), repair: number, epoch: 0, commit_hash: hash, action: "repair".into(), devices, signature: alice.hub.sign(statement.as_bytes()).to_base64() };
+        let joined = DockGroup::join(&b1.me, &mut b1.trust, DOCK, &welcome, JoinAs::Repair { previous: &previous, confirmation: &confirmation });
+        assert_eq!(joined.err(), Some(DockError::Refused(reason)));
+        assert_eq!(b1.trust.highest_repair.get(DOCK), Some(&0));
+    }
 }
