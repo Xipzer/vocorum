@@ -12,18 +12,28 @@ beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const HUB = '**/client/**'
-const start = (p: Page) => p.evaluate(async () => {
+type Kept = { owner: string; at: number; write: string }
+/** The head of what the device kept; `put`: kept in its place first. */
+const start = (p: Page, put?: Kept) => p.evaluate(async (put) => {
   if (!(await indexedDB.databases()).some((d) => d.name === 'vocorum-start')) return null
-  return new Promise<{ owner: string; at: number } | null>((done) => {
+  return new Promise<Kept | null>((done) => {
     const open = indexedDB.open('vocorum-start')
     open.onerror = () => done(null)
     open.onsuccess = () => {
       const db = open.result
       if (!db.objectStoreNames.contains('start')) { db.close(); return done(null) }
-      const row = db.transaction('start').objectStore('start').get('last')
+      const store = db.transaction('start', put ? 'readwrite' : 'readonly').objectStore('start')
+      if (put) store.put(put, 'last')
+      const row = store.get('last')
       row.onsuccess = () => { db.close(); done(row.result ?? null) }
     }
   })
+}, put)
+/** Put away, over a minute after it was last kept: more often it is not. */
+const putAway = (p: Page) => p.evaluate(() => {
+  const now = performance.now.bind(performance)
+  performance.now = () => now() + 120_000
+  window.dispatchEvent(new Event('pagehide'))
 })
 const note = (p: Page) => p.locator('.offline-notice')
 const card = (p: Page) => p.getByRole('heading', { name: "Can't reach the hub" })
@@ -103,21 +113,15 @@ test.skipIf(!behaviour)('a device signed out meanwhile shows it no longer than u
 
 test.skipIf(!behaviour)('a window left open after a sign-out in another writes nothing back', async () => {
   const { p } = await kept()
-  // Put away two minutes later, it is written anew; signed out, it is not.
-  const { at } = (await start(p))!
-  await p.evaluate(() => {
-    const now = performance.now.bind(performance)
-    let later = 120_000
-    performance.now = () => now() + later
-    window.addEventListener('pagehide', () => { later += 120_000 }, { capture: true })
-  })
-  await p.evaluate(() => window.dispatchEvent(new Event('pagehide')))
-  await expect.poll(async () => (await start(p))!.at).toBeGreaterThan(at)
+  // Put away later it is written anew; signed out, it is not.
+  const { write } = (await start(p))!
+  await putAway(p)
+  await expect.poll(async () => (await start(p))!.write).not.toBe(write)
   await p.evaluate(() => {
     localStorage.removeItem('messagesOwner')
     return new Promise((done) => { const r = indexedDB.deleteDatabase('vocorum-start'); r.onsuccess = r.onerror = r.onblocked = done })
   })
-  await p.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await putAway(p)
   await p.waitForTimeout(800)
   expect(await start(p)).toBe(null)
   await p.context().close()
@@ -152,5 +156,68 @@ test.skipIf(!behaviour)('another person, one from over two weeks ago, or half of
   await p.reload()
   await card(p).waitFor()
   expect(await chat(p).count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a hub that is back and refuses him says so', async () => {
+  const { p, lose, back } = await kept('phone')
+  await lose(); await p.reload()
+  await note(p).filter({ hasText: 'Last updated' }).waitFor({ timeout: 9000 })
+  await back()
+  await p.route('**/client/auth/status', (r) => r.fulfill({ status: 403, json: { error: 'This Tailscale account may not use this hub' } }))
+  await p.route('**/client/state', (r) => r.fulfill({ status: 403, json: { error: 'This Tailscale account may not use this hub' } }))
+  await p.getByText('may not use this hub').waitFor({ timeout: 15_000 })
+  expect(await chat(p).count()).toBe(0)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('what he read after the last save is still read, and is still told', async () => {
+  const { p, lose, back } = await kept('desktop')
+  const id = f.demo.thread.id
+  const before = (await start(p))!
+  // Read since, and told to the hub.
+  const one = await f.demo.thread.send('Read and told')
+  await expect.poll(async () => (await f.hub.store.readState(f.owner))[id], { timeout: 10_000 }).toBe(one.id)
+  // Read, and never told: the hub went just then.
+  await p.route('**/client/**', (r) => r.request().method() === 'GET' ? r.fallback() : r.abort())
+  const two = await f.demo.thread.send('Read and not told')
+  await p.getByText('Read and not told').waitFor()
+  const journal = () => p.evaluate((id) => Object.entries(localStorage).filter(([k]) => k.startsWith('pendingReads:') && k.includes(id)).map(([, v]) => JSON.parse(v)), id)
+  await expect.poll(async () => (await journal()).some((r) => r.at === two.id), { timeout: 8000 }).toBe(true)
+  expect((await f.hub.store.readState(f.owner))[id]).toBe(one.id)
+  // The computer went off: what the app writes as it is closed is never written.
+  await p.unroute('**/client/**'); await lose()
+  await start(p, before)
+  await p.evaluate(() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...a) { if (this.name === 'start') throw new Error('off'); return put.apply(this, a as [any, any]) } })
+  await p.goto('about:blank'); await p.goto(`${f.origin}/#/overview`)
+  await note(p).filter({ hasText: 'Last updated' }).waitFor({ timeout: 9000 })
+  await back()
+  await expect.poll(async () => (await f.hub.store.readState(f.owner))[id], { timeout: 15_000 }).toBe(two.id)
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour)('what it was last told is as old as the hub\'s last word, not as the moment the app was put away', async () => {
+  const { p, lose } = await kept()
+  await lose()
+  const { write } = (await start(p))!
+  await p.evaluate(() => { const now = Date.now; Date.now = () => now() + 3 * 3_600_000 })
+  await putAway(p)
+  await expect.poll(async () => (await start(p))!.write).not.toBe(write)
+  expect((await start(p))!.at - Date.now()).toBeLessThan(60_000)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('signed out in another window just as this one keeps it: nothing is left', async () => {
+  const { p } = await kept()
+  await p.evaluate(() => {
+    const open = IDBFactory.prototype.open
+    IDBFactory.prototype.open = function (name, v) {
+      if (name === 'vocorum-start') { IDBFactory.prototype.open = open; localStorage.removeItem('messagesOwner'); this.deleteDatabase(name) }
+      return open.call(this, name, v)
+    }
+  })
+  await putAway(p)
+  await p.waitForTimeout(1000)
+  expect(await start(p)).toBe(null)
   await p.context().close()
 }, 60_000)

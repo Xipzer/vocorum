@@ -35,23 +35,26 @@ async function database() {
   return db
 }
 
-/** `now`: the app is being put away, so nothing is left between the pieces. */
-export async function keepStart(owner: string, { rest, count, rows }: StartParts, now: () => boolean) {
+/** `at`: when the hub last said something. `now`: the app is being put away, so no room is left between the pieces.
+ *  `still`: he is signed in here yet, asked as each piece is written: another window can sign him out, and delete
+ *  this, meanwhile. */
+export async function keepStart(owner: string, { rest, count, rows }: StartParts, at: number, now: () => boolean, still: () => boolean) {
   if (!available()) return
-  const mine = ++generation, write = crypto.randomUUID(), at = Date.now()
+  const mine = ++generation, write = crypto.randomUUID()
+  // A later write, or a sign-out.
+  const over = () => mine !== generation || !still()
   let db: IDBDatabase | undefined
   try {
     db = await database()
     let pieces = 0
     for (const list of LISTS) for (let from = 0; from < count[list]; from += ROWS) {
       if (!now()) await moment()
-      // A later write, or a sign-out.
-      if (mine !== generation) return
+      if (over()) return
       const tx = db.transaction(STORE, 'readwrite')
       tx.objectStore(STORE).put({ list, rows: rows(list, from, from + ROWS) }, [write, pieces++])
       await written(tx)
     }
-    if (mine !== generation) return
+    if (over()) return
     const tx = db.transaction(STORE, 'readwrite'), store = tx.objectStore(STORE)
     store.put({ owner, at, write, pieces, rest } satisfies Head, 'last')
     // What was kept before, and what a write that was cut off left.

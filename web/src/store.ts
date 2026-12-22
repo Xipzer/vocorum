@@ -720,6 +720,8 @@ class Store {
 
   private startTimer: ReturnType<typeof setTimeout> | undefined
   private startSaved = -Infinity
+  // When the hub last told this window something: what is kept is as old as that, not as the moment it is kept.
+  private heardAt = 0
   /** What the app shows now, as the hub would tell it, for a start without the hub (kept-start.ts). */
   saveStart() {
     clearTimeout(this.startTimer)
@@ -747,9 +749,9 @@ class Store {
         // Direct messages stand among the channels already (loadState). Who is in a call is not kept: it is over by then.
         private_channels: undefined, voice_states: [], talk: null,
         // Only what the hub confirmed: a read it has not had yet is still to be told.
-        read: this.remote, mentions, links, output, favourites, closed_dms: closedDms,
+        read: { ...this.remote }, mentions, links, output, favourites, closed_dms: closedDms,
       },
-    }, () => document.hidden)
+    }, this.heardAt, () => document.hidden, () => lastOwner() === owner)
   }
 
   async loadState(resume = false, signal?: AbortSignal, kept?: KeptStart) {
@@ -821,6 +823,9 @@ class Store {
     if (switched) this.counts.clear()
     state.threads = state.threads.map((c) => this.counted(c, true))
     this.remote = { ...state.read }
+    // Kept earlier than what the hub confirmed since (a computer that went off): a read made on top of that is not
+    // one the hub took back, and is still to be told.
+    if (kept) for (const [id, read] of Object.entries(this.pending)) if (read.base && snowflakeGt(read.base, this.remote[id])) this.remote[id] = read.base
     const visible = new Set([...state.channels, ...state.threads].map(c => c.id))
     for (const [id, read] of Object.entries(this.pending)) {
       const at = this.remote[id]
@@ -837,7 +842,7 @@ class Store {
         this.reads.drop(id)
       } else if (switched || !this.reads.has(id, this.readChanges.get(read) ?? {})) this.trackRead(id, read)
     }
-    let seen = this.reads.land(asked, { ...local, ...this.remote })
+    let seen = this.reads.land(asked, kept ? { ...this.remote, ...local } : { ...local, ...this.remote })
     // First sight is read: an owner who has never read anything starts with nothing unread.
     const firstSight = !kept && Object.keys(state.read ?? {}).length === 0 && Object.keys(seen).length === 0
     if (firstSight) {
@@ -917,7 +922,10 @@ class Store {
       if (current?.me.id === state.me.id && current.bot.id === state.bot.id && current.inbox_alerts && state.inbox_alerts && current.inbox_alerts.revision > state.inbox_alerts.revision) {
         state.inbox_alerts = current.inbox_alerts
       }
-      if (!kept) this.acceptedStateRead = asked
+      if (!kept) {
+        this.acceptedStateRead = asked
+        this.heardAt = Date.now()
+      }
       // A hub that has just started leaves the links out and sends them when it knows them.
       this.set({ state, keptAt: kept?.at, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? (switched ? {} : this.data.links), output: state.output ?? {} })
       if (handoff) for (const reset of this.viewerCaches) reset()
@@ -2777,6 +2785,7 @@ class Store {
 
   // Applies one gateway dispatch from the event socket.
   apply(t: string, d: any) {
+    this.heardAt = Date.now()
     this.batch(() => this.applyEvent(t, d))
   }
   // Several changes, told to the listeners once.

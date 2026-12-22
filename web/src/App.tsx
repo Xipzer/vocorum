@@ -3828,8 +3828,9 @@ export function App() {
       setPhase('ready')
     } catch (e) {
       const locked = e instanceof ApiError && e.reason === 'key-locked'
-      // A locked key is his to unlock, and the card says so: what the device kept would hide that.
-      if (!locked && (store.data.keptAt !== undefined || (hubAway(e) && await openKept()))) return
+      // Only while the hub is away: one that answers and refuses says so, over what was kept too. And a locked key is
+      // his to unlock: the card says so, which what was kept would hide.
+      if (!locked && hubAway(e) && (store.data.keptAt !== undefined || await openKept())) return
       setError(e instanceof Error ? e.message : String(e))
       setKeyLocked(locked)
       setPhase('error')
