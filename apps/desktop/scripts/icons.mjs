@@ -57,9 +57,9 @@ function icns(chunks) {
   return Buffer.concat([head, ...parts])
 }
 if (!process.argv.includes('--tray')) {
-  const at = Object.fromEntries(await Promise.all([16, 24, 32, 48, 64, 128, 256, 512, 1024].map(async (n) => [n, await png(n)])))
+  const at = Object.fromEntries(await Promise.all([16, 20, 24, 32, 40, 48, 64, 128, 256, 512, 1024].map(async (n) => [n, await png(n)])))
   for (const [file, n] of [['icon.png', 512], ['32x32.png', 32], ['128x128.png', 128], ['128x128@2x.png', 256]]) await fs.writeFile(path.join(dest, file), at[n])
-  await fs.writeFile(path.join(dest, 'icon.ico'), ico([16, 24, 32, 48, 64, 256].map((n) => [n, at[n]])))
+  await fs.writeFile(path.join(dest, 'icon.ico'), ico([16, 20, 24, 32, 40, 48, 64, 256].map((n) => [n, at[n]])))
   // A Mac's icon is the default choice's tile with the margin Dock icons keep (macOS puts a bare mark
   // on a grey tile of its own). Up to 32 pixels it is the flat cut: a sheen there only blurs the mark.
   // icp4/icp5 16 and 32, ic11-ic14 the 2x sizes, ic07-ic10 128 to 1024.

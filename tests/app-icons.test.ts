@@ -151,3 +151,8 @@ test('app icons: the mark is the same on both sides, sits where INK_BOX says ins
     }
   }
 })
+
+test('app icons: the Windows program’s icon holds each size asked for at 100, 125, 150 and 200 percent', () => {
+  const ico = fs.readFileSync(path.resolve(import.meta.dirname, '../apps/desktop/src-tauri/icons/icon.ico'))
+  expect(Array.from({ length: ico.readUInt16LE(4) }, (_, i) => ico[6 + 16 * i] || 256)).toEqual([16, 20, 24, 32, 40, 48, 64, 256])
+})
