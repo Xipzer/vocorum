@@ -117,7 +117,8 @@ try {
     await page.eval(`location.hash = '#/c/${channel.id}'`)
     await check('sends a message', async () => {
       const text = `e2e sent ${tag}`
-      await until('the message box', () => page.eval<boolean>(`Boolean(document.querySelector('.chat .composer textarea'))`))
+      // Until the new chat is drawn, the box on screen is the last chat's, and what is sent from it goes there.
+      await until('the message box', () => page.eval<boolean>(`document.querySelector('.chat .composer textarea')?.placeholder === ${JSON.stringify(`Message #${channel.name}`)}`))
       await page.eval(`(() => {
         const box = document.querySelector('.chat .composer textarea')
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, ${JSON.stringify(text)})
