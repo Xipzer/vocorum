@@ -89,6 +89,29 @@ test.skipIf(!classic)('a screen holds as many rows as on Discord', async () => {
   } finally { await p.context().close() }
 }, 60_000)
 
+// The same for the iPhone app (tree of 2130/001, 010, 024, 040) and for a menu on a computer (10-message-context-menu.png, 36).
+test.skipIf(!classic)('a phone and a menu hold as many rows as on Discord', async () => {
+  const height = (p: Page, selector: string) => p.locator(selector).evaluateAll((rows) => Math.min(...rows.map((r) => r.getBoundingClientRect().height).filter((h) => h > 20)))
+  const desk = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  try {
+    await f.go(desk, `#/c/${f.demo.website.id}`)
+    await desk.locator('.channel.active').click({ button: 'right' })
+    await desk.locator('.sheet-item').first().waitFor()
+    expect(await height(desk, '.sheet-item')).toBeLessThanOrEqual(36)
+  } finally { await desk.context().close() }
+  const p = await f.page('phone', { theme: 'dark' }, { touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await p.locator('.sidebar.open').waitFor()
+    expect(await height(p, '.channel-list button.channel')).toBeLessThanOrEqual(39)
+    await p.locator('.user-panel-me').tap()
+    await p.locator('.profile-dock button').tap()
+    await p.locator('.settings-phone-row').first().waitFor()
+    expect(await height(p, '.settings-phone-row')).toBeLessThanOrEqual(56)
+  } finally { await p.context().close() }
+}, 60_000)
+
 // A ring drawn round a control is cut by a list or a fold that hides what runs over its edge. There it is
 // drawn inside the control instead (52-accessibility.css).
 test.skipIf(!classic)('the keyboard’s ring is whole wherever Tab goes', async () => {
