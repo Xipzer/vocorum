@@ -106,6 +106,9 @@ function byAuthor(rows: MemberRow[]): MemberRow[] {
 // What Search was showing when a result was opened, for Back to reopen it so (list-place.ts).
 type SearchReturn = { from: string; scope: SearchScope; q: string; tab: Tab; sort: SearchOrder; inChannel: string | null; at: ResultPlace }
 
+// What takes the in: chip off, on its × and where nothing in the channel matched.
+const WIDEN = 'Search the whole server'
+
 export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} }: { onClose: () => void; onJump: Jump; onOpen?: (id: string) => void; initial?: string; scope?: SearchScope }) {
   const [resume] = useState(() => {
     const r = takePlace<SearchReturn>('search')?.extra
@@ -580,7 +583,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const clear = q
     ? { label: 'Clear search', run: () => (setQ(''), setTab(null), setSort('newest'), input.current?.focus()) }
     : chip
-      ? { label: 'Search the whole server', run: () => (setInChannel(null), input.current?.focus()) }
+      ? { label: WIDEN, run: () => (setInChannel(null), input.current?.focus()) }
       : null
   const options = (
     <button className="icon-button search-options" onClick={(e) => filters(below(e.currentTarget, 'end'))} aria-label="Search options" title="Search options">
@@ -857,7 +860,12 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
               results.map(result)
             )}
             {!numbered && <SearchPaging found={pager} />}
-            {total === 0 && !busy && !error && <Empty icon="search" title="No results">Try fewer words or another tab.</Empty>}
+            {total === 0 && !busy && !error && (
+              <Empty icon="search" title="No results">
+                Try fewer words or another tab.
+                {chip && <button className="link-button" onClick={() => setInChannel(null)}>{WIDEN}</button>}
+              </Empty>
+            )}
           </>
         )}
       </div>

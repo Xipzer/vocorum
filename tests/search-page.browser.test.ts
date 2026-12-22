@@ -119,7 +119,7 @@ inBoth('Members and Channels narrow as he types; a person searches from: them, a
   await p.context().close()
 }, 90_000)
 
-inBoth('from a channel: an in: chip, the channel tabs, and the field’s × clears the words, then widens it to the server', async (app) => {
+inBoth('from a channel: an in: chip, the channel tabs, and the whole server where the channel has nothing', async (app) => {
   const p = await open('channel', { app })
   await p.locator('.search-chip', { hasText: '#kimaki' }).waitFor()
   expect(await tabs(p)).toEqual(['Recent', 'Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
@@ -130,6 +130,18 @@ inBoth('from a channel: an in: chip, the channel tabs, and the field’s × clea
   await p.getByRole('tab', { name: /^Messages/ }).click()
   await p.locator('.result', { hasText: 'migration finished' }).waitFor()
   expect(await p.locator('.result', { hasText: 'flamingo docs' }).count()).toBe(0)
+  // Nothing in the channel: one press looks in the whole server, for the same words.
+  await field(p).fill('flamingo docs')
+  await p.locator('.empty', { hasText: 'No results' }).getByRole('button', { name: 'Search the whole server' }).tap()
+  await p.locator('.result', { hasText: 'flamingo docs' }).waitFor()
+  expect([await p.locator('.search-chip').count(), await field(p).inputValue()]).toEqual([0, 'flamingo docs'])
+  await p.context().close()
+}, 90_000)
+
+inBoth('from a channel: the field’s × clears the words, then the channel', async (app) => {
+  const p = await open('channel', { app })
+  await field(p).fill('flamingo')
+  await p.locator('.result', { hasText: 'migration finished' }).waitFor()
   // One × for the field: the words first, then the channel.
   await p.getByRole('button', { name: 'Clear search' }).click()
   await p.getByRole('button', { name: 'Search the whole server' }).click()
