@@ -1630,7 +1630,7 @@ export class DigitalDiscord {
     customId: string
     guildId?: string
     beforeDispatch?: (interactionId: string) => Promise<void>
-  }): Promise<{ id: string; token: string }> {
+  }): Promise<{ id: string; token: string; delivered: number }> {
     return this.simulateInteraction({
       type: InteractionType.MessageComponent,
       beforeDispatch,
@@ -1663,7 +1663,7 @@ export class DigitalDiscord {
     // User, role, mentionable and channel selects carry `resolved` objects for
     // the picked ids, like Discord.
     componentType?: ComponentType
-  }): Promise<{ id: string; token: string }> {
+  }): Promise<{ id: string; token: string; delivered: number }> {
     const resolved = componentType === ComponentType.StringSelect ? undefined : await this.resolveSelectValues(componentType, values, guildId ?? (await this.prisma.channel.findUnique({ where: { id: channelId } }))?.guildId ?? this.guildId)
     return this.simulateInteraction({
       type: InteractionType.MessageComponent,
@@ -1721,7 +1721,7 @@ export class DigitalDiscord {
     messageId?: string
     files?: Array<{ customId: string; attachments: APIAttachment[] }>
     components?: DigitalDiscordModalComponent[]
-  }): Promise<{ id: string; token: string }> {
+  }): Promise<{ id: string; token: string; delivered: number }> {
     const components: unknown[] = fields.map((field) => {
       return {
         type: 1,

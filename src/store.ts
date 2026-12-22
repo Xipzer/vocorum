@@ -152,8 +152,8 @@ const SCHEMA = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (channel_id, author_id, nonce)
   )`,
-  // Slash commands sent with the app's attempt id, per person: what was asked (a hash) and the
-  // interaction it started, null while it is being sent. Kept for COMMAND_ATTEMPT_MS.
+  // What the app did under an attempt id (attempts.ts), per person: what was asked (a hash) and the
+  // interaction it started, null while it is being sent, or the id of what it makes. Kept for COMMAND_ATTEMPT_MS.
   `CREATE TABLE IF NOT EXISTS command_attempts (
     user_id TEXT NOT NULL,
     attempt TEXT NOT NULL,
@@ -1024,11 +1024,12 @@ export class HubStore {
     await this.db.execute({ sql: 'INSERT OR IGNORE INTO message_nonces (channel_id, author_id, nonce, message_id, created_at) VALUES (?, ?, ?, ?, ?)', args: [channelId, authorId, nonce, messageId, Date.now()] })
   }
 
-  // Takes a person's attempt at a command: null when it is theirs now, else the earlier one under it.
-  async claimCommandAttempt(userId: string, attempt: string, fingerprint: string, now = Date.now()): Promise<{ fingerprint: string; interactionId: string | null } | null> {
+  // Takes a person's attempt (attempts.ts): null when it is theirs now, else the earlier one under it.
+  // `id`: what will be made, when that is known before it is.
+  async claimCommandAttempt(userId: string, attempt: string, fingerprint: string, id: string | null = null, now = Date.now()): Promise<{ fingerprint: string; interactionId: string | null } | null> {
     const [, added, earlier] = await this.db.batch([
       { sql: 'DELETE FROM command_attempts WHERE created_at < ?', args: [now - COMMAND_ATTEMPT_MS] },
-      { sql: 'INSERT OR IGNORE INTO command_attempts (user_id, attempt, fingerprint, interaction_id, created_at) VALUES (?, ?, ?, NULL, ?)', args: [userId, attempt, fingerprint, now] },
+      { sql: 'INSERT OR IGNORE INTO command_attempts (user_id, attempt, fingerprint, interaction_id, created_at) VALUES (?, ?, ?, ?, ?)', args: [userId, attempt, fingerprint, id, now] },
       { sql: 'SELECT fingerprint, interaction_id FROM command_attempts WHERE user_id = ? AND attempt = ?', args: [userId, attempt] },
     ], 'write')
     if (added!.rowsAffected > 0) return null

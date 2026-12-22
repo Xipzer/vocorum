@@ -16,6 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { readReplicaStatus } from './replica-status.ts'
 import type http from 'node:http'
+import { isDeepStrictEqual } from 'node:util'
 import { ChannelType, MessageFlags, MessageType } from 'discord-api-types/v10'
 import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import { generateSnowflake, knownSender, SentBefore, withThreads, type DigitalDiscordModalComponent } from 'discord-digital-twin/src'
@@ -23,6 +24,7 @@ import { compareSnowflakes, snowflakeDate } from 'discord-digital-twin/src/snowf
 import { channelToAPI, deleteRevision, isoTimestamp, messageToAPI, roleToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
 import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/server'
 import { toOggOpus } from './attachments.ts'
+import { ATTEMPTS_FEATURE, attemptOf } from './attempts.ts'
 import { HttpError } from './auth.ts'
 import { initHub, loadConfig } from './config.ts'
 import { sendDownload } from './app-releases.ts'
@@ -79,12 +81,6 @@ const nonceOf = (value: unknown): string | null => {
   if (!text || text.length > 25) throw new HttpError(400, 'nonce must be a string or whole number of at most 25 characters')
   return text
 }
-// The app's id for one filled-in command form (web/src/outbox.ts), the same when it is run again unchanged.
-const attemptOf = (value: unknown): string | null => {
-  if (value === undefined || value === null) return null
-  if (typeof value !== 'string' || !value || value.length > 100) throw new HttpError(400, 'attempt must be a string of at most 100 characters')
-  return value
-}
 type InteractionAnswer = { interactionId: string; acknowledged: boolean; type: number | null; data: unknown }
 
 // A message was asked to carry a file the hub does not hold whole: it has no row for it (the upload
@@ -140,8 +136,6 @@ function requireMessageDelete(userId: string, authorId: string, permissions: big
 
 export class ClientApi {
   private readonly checkpoints = new StateCheckpoints()
-  // Commands being sent now, by person and attempt: the same attempt again joins the run.
-  private readonly commandAttempts = new Map<string, { fingerprint: string; answer: Promise<InteractionAnswer> }>()
   private setupHealth: SetupHealth | null = null
   get health() {
     return (this.setupHealth ??= new SetupHealth(this.hub.options.paths, () => this.hub.discordServers.inventory(), {
@@ -890,7 +884,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, 'suppress-embeds', 'threads-touched', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
+      features: [FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, 'suppress-embeds', 'threads-touched', 'delete-if-unchanged', SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -1678,7 +1672,9 @@ export class ClientApi {
     const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 100) : ''
     if (!name) throw new HttpError(400, 'A thread needs a name')
     if (!THREAD_STARTERS.includes(message.type) || message.flags & MessageFlags.Loading) throw new HttpError(400, 'A thread cannot start from this message')
-    if (await this.prisma.channel.findFirst({ where: { OR: [{ id: messageId }, { starterMessageId: messageId }] } })) throw new HttpError(400, 'A thread has already been created for this message')
+    const existing = await this.prisma.channel.findFirst({ where: { OR: [{ id: messageId }, { starterMessageId: messageId }] } })
+    // A message has one thread: asked for again (a lost answer, somebody else first), it is that one.
+    if (existing) return channelToAPI(existing)
     const thread = await this.hub.twin.simulateUserThreadFromMessage({ channelId, messageId, userId: v.userId, name, type: channel.type === ChannelType.GuildAnnouncement ? ChannelType.AnnouncementThread : ChannelType.PublicThread })
     this.hub.access.invalidate()
     return thread
@@ -1699,6 +1695,9 @@ export class ClientApi {
     if (channel.ownerId !== v.userId && !moderator) throw new HttpError(403, 'You cannot manage this thread')
     if (typeof body['locked'] === 'boolean' && !moderator) throw new HttpError(403, 'Only moderators can lock or unlock a thread')
     if (typeof body['name'] === 'string' && body['name'].trim()) {
+      // The app says the names it knew when the change had to wait: one given meanwhile is not written over.
+      const seen = Array.isArray(body['if_name']) ? body['if_name'] : null
+      if (seen && !seen.includes(channel.name) && channel.name !== body['name'].trim().slice(0, 100)) throw new HttpError(409, `It was renamed to “${channel.name}” meanwhile.`)
       await this.hub.twin.simulateThreadRename({ channelId, userId: v.userId, name: body['name'].trim().slice(0, 100) })
     }
     if (typeof body['archived'] === 'boolean') await this.hub.twin.simulateThreadArchive({ channelId, archived: body['archived'], undo: !body['archived'] && body['undo'] === true })
@@ -1878,11 +1877,22 @@ export class ClientApi {
     }
   }
 
+  // With the app's attempt id a press or a form reaches the bot once, as a command does below: asked for
+  // again it is given the same interaction, also when the bot has since taken the buttons off the message.
   async interaction(v: Viewer, body: Body) {
     const channelId = str(body['channelId'], 'channelId')
     if (this.hub.dms.get(channelId)) throw new HttpError(400, 'Agents do not take direct messages')
-    const { guildId } = await this.channel(v, channelId)
     const customId = str(body['customId'], 'customId')
+    const { guildId } = await this.channel(v, channelId)
+    const attempt = attemptOf(body['attempt'])
+    const trace = { channel: channelId, kind: String(body['type']) }
+    const start = () => this.startInteraction(v, guildId, channelId, customId, body)
+    if (attempt === null) return this.waitForAck((await start()).id, trace, v.userId)
+    const asked = sha256(JSON.stringify([channelId, customId, body['type'], body['messageId'], body['values'], body['components']]))
+    return this.hub.attempts.interaction(v.userId, attempt, asked, 'action', start, this.answerOf(v, trace))
+  }
+
+  private async startInteraction(v: Viewer, guildId: string | null, channelId: string, customId: string, body: Body): Promise<{ id: string; delivered: number }> {
     const messageId = typeof body['messageId'] === 'string' ? body['messageId'] : undefined
     const privateSource = messageId && this.hub.twin.privateReplies?.forUser(v.userId, channelId, messageId)
     const source = privateSource || !messageId ? null : await this.messageIn(v, channelId, messageId)
@@ -1894,9 +1904,11 @@ export class ClientApi {
       const control = findComponent(components, customId)
       if (!control) throw new NoSuchComponent(400, 'No such component on this message')
       if (control['disabled'] === true) throw new NoSuchComponent(400, 'This component is disabled')
+      // A press that had to wait says what he saw: a bot may since have given that id another meaning.
+      if (body['seen'] !== undefined && !isDeepStrictEqual(control, body['seen'])) throw new NoSuchComponent(409, 'Your answer was not sent. The message changed first.')
     }
     const base = { channelId, userId: v.userId, customId }
-    let started: { id: string }
+    let started: { id: string; delivered: number }
     switch (body['type']) {
       case 'button':
         started = await this.hub.twin.simulateButtonClick({ ...base, messageId: str(messageId, 'messageId') })
@@ -1924,7 +1936,7 @@ export class ClientApi {
       default:
         throw new HttpError(400, 'type must be button, select or modal')
     }
-    return this.waitForAck(started.id, { channel: channelId, kind: String(body['type']) }, v.userId)
+    return started
   }
 
   // What a person may hand a bot by id in a server: its members (people and bots), its roles,
@@ -1988,9 +2000,8 @@ export class ClientApi {
 
   // With the app's attempt id a command runs once for this person: the same attempt again (a lost
   // answer, a reload, a restart of the hub) is given the interaction it started, the same attempt
-  // twice at once is one run, and another command under it is refused. Rights are checked on every
-  // request, so someone who lost the channel or the command is refused as for any command, and
-  // attempts are kept per person, so no one else is ever given one. Kept for COMMAND_ATTEMPT_MS.
+  // twice at once is one run, and another command under it is refused (attempts.ts). Rights are checked
+  // on every request, so someone who lost the channel or the command is refused as for any command.
   async command(v: Viewer, body: Body): Promise<InteractionAnswer> {
     const channelId = str(body['channelId'], 'channelId')
     const name = str(body['name'], 'name')
@@ -2005,41 +2016,14 @@ export class ClientApi {
     const start = () => this.hub.twin.simulateSlashCommand({ channelId, userId: v.userId, name, options, attachments })
     if (attempt === null) return this.waitForAck((await start()).id, trace, v.userId)
     const fingerprint = await this.commandFingerprint(channelId, name, asked, attachments)
-    const key = `${v.userId}:${attempt}`
-    const running = this.commandAttempts.get(key)
-    if (running) {
-      if (running.fingerprint !== fingerprint) throw changedAttempt()
-      return running.answer
-    }
-    const answer = this.attemptCommand(v.userId, attempt, fingerprint, start, trace)
-    this.commandAttempts.set(key, { fingerprint, answer })
-    try {
-      return await answer
-    } finally {
-      if (this.commandAttempts.get(key)?.answer === answer) this.commandAttempts.delete(key)
-    }
+    return this.hub.attempts.interaction(v.userId, attempt, fingerprint, 'command', start, this.answerOf(v, trace))
   }
 
-  private async attemptCommand(userId: string, attempt: string, fingerprint: string, start: () => Promise<{ id: string; delivered: number }>, trace: { channel: string; kind: string; command: string }) {
-    const earlier = await this.hub.store.claimCommandAttempt(userId, attempt, fingerprint)
-    if (earlier) {
-      if (earlier.fingerprint !== fingerprint) throw changedAttempt()
-      // Taken, and the hub stopped before it knew which interaction it started.
-      if (earlier.interactionId === null) throw new HttpError(409, 'This command may have run. Check the thread before running it again.')
-      return (await this.answered(earlier.interactionId, trace.channel, userId)) ?? { interactionId: earlier.interactionId, acknowledged: false, type: null, data: null }
-    }
-    let started: { id: string; delivered: number }
-    try {
-      started = await start()
-    } catch (error) {
-      // The twin gives the bot an interaction last: one that failed was not given.
-      await this.hub.store.releaseCommandAttempt(userId, attempt).catch((e) => console.error('[hub] command attempt not released:', e))
-      throw error
-    }
-    // No bot was connected to be given it: it cannot have run, so the same attempt may run again.
-    if (started.delivered === 0) await this.hub.store.releaseCommandAttempt(userId, attempt)
-    else await this.hub.store.commandAttemptStarted(userId, attempt, started.id)
-    return this.waitForAck(started.id, trace, userId)
+  // The bot's answer to an interaction of an attempt: waited for when it was just handed over, else as it is now.
+  private answerOf(v: Viewer, trace: { channel: string; kind: string; command?: string }) {
+    return async (id: string, before: boolean) => before
+      ? (await this.answered(id, trace.channel, v.userId)) ?? { interactionId: id, acknowledged: false, type: null, data: null }
+      : this.waitForAck(id, trace, v.userId)
   }
 
   // What a command asks, to tell the same attempt from another: a file by its name, type and bytes,
@@ -2114,8 +2098,6 @@ function commandOptions(value: unknown, level = 1): CommandOption[] {
     return [{ name: option.name, type: option.type, ...((typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') && { value: v }), ...(Array.isArray(option.options) && { options: commandOptions(option.options, level + 1) }) }]
   })
 }
-
-const changedAttempt = () => new HttpError(409, 'This attempt was a different command. Run it again as a new one.')
 
 // Sending in a locked thread without Manage Threads (Discord answers 50083 there); the app reads the reason.
 class ThreadLocked extends HttpError {

@@ -18,6 +18,7 @@ import { Inbox } from './inbox.ts'
 import { AttachmentStore } from './attachments.ts'
 import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
 import { HttpError, HubAuth } from './auth.ts'
+import { Attempts } from './attempts.ts'
 import { ClientApi } from './client-api.ts'
 import { reopenOnMessage } from './thread-touched.ts'
 import { ThreadCounts } from './thread-counts.ts'
@@ -193,6 +194,7 @@ export class Hub {
   readonly workspace: WorkspaceItems
   readonly planUsage: PlanUsage
   readonly api: ClientApi
+  readonly attempts = new Attempts(() => this.store)
   private readonly adminToken: string
   // Registered token key -> machine.
   private activeBotTokens = new Map<string, string>()

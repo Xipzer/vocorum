@@ -12,6 +12,8 @@ import type { Hub } from './hub.ts'
 import { P, parseBits, THREAD_TYPES } from './access.ts'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { parseTags } from 'discord-digital-twin/src/forum-tags'
+import { channelToAPI } from 'discord-digital-twin/src/serializers'
+import { attemptOf } from './attempts.ts'
 import type { ChosenStatus, Overwrite } from './store.ts'
 import type { Viewer } from './client-api.ts'
 import { writeWhole } from './whole-file.ts'
@@ -311,14 +313,18 @@ export class Settings {
     const parentId = type === 4 ? null : await this.parent(v, guildId, body['parent_id'])
     const topic = body['topic'] == null ? null : text(body['topic'], 'topic', 1024)
     const position = body['position'] === undefined ? undefined : this.position(body['position'])
-    const id = generateSnowflake()
+    const name = channelName(text(body['name'], 'name', 100), type)
     const overwrites = await this.overwritesFor(v, guildId, body['permission_overwrites'])
-    for (const overwrite of overwrites) await this.hub.store.setOverwrite(id, overwrite)
-    if (overwrites.length) this.hub.access.invalidate()
-    const created = await this.hub.twin.simulateChannelCreate({ id, guildId, name: channelName(text(body['name'], 'name', 100), type), type, topic, parentId, position })
-    // The hub's proof that it made this one (fixtures.ts marks nothing else).
-    await this.hub.store.db.execute({ sql: 'INSERT OR IGNORE INTO hub_made (channel_id, at) VALUES (?, ?)', args: [id, Date.now()] })
-    return { ...created, permission_overwrites: overwrites }
+    // With the app's attempt id it is made once: asked for again, it is the same channel.
+    return this.hub.attempts.make(v.userId, attemptOf(body['attempt']), [guildId, name, type, topic, parentId, position, overwrites], generateSnowflake(), async (id) => {
+      const made = await this.prisma.channel.findUnique({ where: { id } })
+      if (!made) for (const overwrite of overwrites) await this.hub.store.setOverwrite(id, overwrite)
+      if (!made && overwrites.length) this.hub.access.invalidate()
+      const created = made ? channelToAPI(made) : await this.hub.twin.simulateChannelCreate({ id, guildId, name, type, topic, parentId, position })
+      // The hub's proof that it made this one (fixtures.ts marks nothing else).
+      await this.hub.store.db.execute({ sql: 'INSERT OR IGNORE INTO hub_made (channel_id, at) VALUES (?, ?)', args: [id, Date.now()] })
+      return { ...created, permission_overwrites: overwrites }
+    })
   }
 
   private async overwritesFor(v: Viewer, guildId: string, value: unknown): Promise<Overwrite[]> {

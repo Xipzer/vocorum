@@ -11,7 +11,9 @@ import type http from 'node:http'
 import path from 'node:path'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { parseTags, readAppliedTags, readAvailableTags, type ForumTag } from 'discord-digital-twin/src/forum-tags'
+import { channelToAPI, messageToAPI } from 'discord-digital-twin/src/serializers'
 import { P } from './access.ts'
+import { attemptOf } from './attempts.ts'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { hubUserOfDiscord } from './config.ts'
@@ -184,6 +186,8 @@ export class Community {
   }
 
   // A new post in a forum: a thread whose opening message has the thread's id, as on Discord.
+  // With the app's attempt id it is made once: asked for again, it is the same post, and one the hub stopped
+  // in the middle of gets its first message.
   async forumPost(v: Viewer, forumId: string, body: Record<string, unknown>) {
     const forum = await this.prisma.channel.findUnique({ where: { id: forumId } })
     if (!forum || !FORUMS.has(forum.type) || !(await this.hub.access.can(v.userId, forumId, P.VIEW_CHANNEL))) throw new HttpError(404, 'Unknown forum')
@@ -192,13 +196,16 @@ export class Community {
     const content = typeof body['content'] === 'string' ? body['content'] : ''
     if (!name) throw new HttpError(400, 'A post needs a title (name)')
     if (!content.trim()) throw new HttpError(400, 'A post needs a first message (content)')
-    const appliedTags = await this.postTags(v, forumId, body['applied_tags'] ?? [], [])
-    const id = generateSnowflake()
-    const thread = await this.hub.twin.mirrorChannel({ id, guildId: forum.guildId!, type: 11, name, parentId: forumId, ownerId: v.userId, appliedTags })
-    await this.hub.twin.simulateThreadMember({ channelId: id, userId: v.userId, joined: true })
-    const message = await this.hub.twin.simulateUserMessage({ id, channelId: id, userId: v.userId, content })
-    this.hub.access.invalidate()
-    return { thread: { ...thread, owner_id: v.userId, member_count: 1 }, message }
+    return this.hub.attempts.make(v.userId, attemptOf(body['attempt']), [forumId, name, content, body['applied_tags']], generateSnowflake(), async (id) => {
+      const made = await this.prisma.channel.findUnique({ where: { id } })
+      const thread = made ? channelToAPI(made) : await this.hub.twin.mirrorChannel({ id, guildId: forum.guildId!, type: 11, name, parentId: forumId, ownerId: v.userId, appliedTags: await this.postTags(v, forumId, body['applied_tags'] ?? [], []) })
+      const first = made && (await this.prisma.message.findUnique({ where: { id } }))
+      if (first) return { thread: { ...thread, owner_id: v.userId }, message: messageToAPI(first, await this.prisma.user.findUniqueOrThrow({ where: { id: first.authorId } }), forum.guildId ?? undefined) }
+      await this.hub.twin.simulateThreadMember({ channelId: id, userId: v.userId, joined: true })
+      const message = await this.hub.twin.simulateUserMessage({ id, channelId: id, userId: v.userId, content })
+      this.hub.access.invalidate()
+      return { thread: { ...thread, owner_id: v.userId, member_count: 1 }, message }
+    })
   }
 
   // A forum's new tags, as Discord's available_tags: up to 20, each { id?, name, emoji_id?, emoji_name?, moderated? }.
