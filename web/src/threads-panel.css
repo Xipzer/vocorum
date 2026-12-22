@@ -114,9 +114,10 @@
     white-space: nowrap;
     min-width: 0;
   }
+  /* The count and time stand under the title in every row, and what it is about under them. */
   .side-panel .thread-group .panel-thread .ov-line {
-    flex: 1 1 0;
-    max-width: max-content;
+    order: 1;
+    flex: 1 0 100%;
     min-width: 0;
     display: block;
     font: 400 14px/18px var(--font);
@@ -126,12 +127,12 @@
     white-space: nowrap;
   }
   .side-panel .thread-group .panel-thread .result-where {
-    flex: none;
+    flex: 1 0 100%;
     gap: 6px;
     font: 400 14px/18px var(--font);
     color: var(--text-muted);
   }
-  .side-panel .thread-group .panel-thread .action-row { order: 1; flex-basis: 100%; }
+  .side-panel .thread-group .panel-thread .action-row { order: 2; flex-basis: 100%; }
   .side-panel .thread-group .panel-thread .thread-chevron {
     display: block;
     position: absolute;

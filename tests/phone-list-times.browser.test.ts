@@ -14,6 +14,9 @@ beforeAll(async () => {
   const second = await f.demo.kimaki.send('The archive import finished without a fault.')
   const t = await f.demo.kimaki.threads.create({ name: 'Check the archive reports' })
   await t.send('The first report is in.')
+  // One with a line of text, and the one above without.
+  const starter = await f.demo.kimaki.send('Read the harbour notes before the meeting.')
+  await (await starter.startThread({ name: 'Harbour notes' })).send('Read.')
   await f.hub.search.flush()
   const owner = await pairedDevice(f.hub, 'phone-times')
   const ok = async (path: string, init: Parameters<typeof owner.json>[1]) => owner.json(path, init)
@@ -75,5 +78,10 @@ for (const [name, open] of lists)
       const found = await times(rows)
       expect(found.length).toBeGreaterThan(0)
       expect(found.filter((t) => t.after > 12)).toEqual([])
+      if (name === 'Threads') expect(await rows.evaluateAll((all) => all.map((row) => {
+        const box = (at: string) => row.querySelector(at)?.getBoundingClientRect()
+        const title = box('.link-title b')!, when = box('.result-where')!, line = box('.ov-line')
+        return { under: Math.round(when.top - title.bottom) <= 4 && when.top >= title.bottom - 1, left: Math.round(when.left - title.left), text: line ? line.top >= when.bottom - 1 : null }
+      }))).toEqual(expect.arrayContaining([{ under: true, left: 0, text: null }, { under: true, left: 0, text: true }]))
     } finally { await p.context().close() }
   }, 60_000)
