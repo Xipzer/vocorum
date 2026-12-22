@@ -654,12 +654,12 @@ test.skipIf(!ready)('settings: the app icon row is the set drawn from the logo (
     for (const [where, p] of [['desktop', page], ['phone', q]] as const) {
       const themes = dialog(p).getByRole('radiogroup', { name: 'Theme', exact: true })
       for (const theme of ['Vocorum', 'Dark']) {
-        await themes.locator('label', { has: page.getByRole('radio', { name: theme, exact: true }) }).click()
+        await themes.locator('label', { has: p.getByRole('radio', { name: theme, exact: true }) }).click()
         await row(p).scrollIntoViewIfNeeded()
         await p.waitForTimeout(200)
         await p.screenshot({ path: path.join(shots, `app-icon-${where}-${theme.toLowerCase()}.png`) })
       }
-      await themes.locator('label', { has: page.getByRole('radio', { name: 'Vocorum', exact: true }) }).click()
+      await themes.locator('label', { has: p.getByRole('radio', { name: 'Vocorum', exact: true }) }).click()
     }
   }
   await page.keyboard.press('Escape')
