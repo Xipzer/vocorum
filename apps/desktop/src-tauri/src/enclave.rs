@@ -58,6 +58,7 @@ pub fn sign(piece: &[u8], message: &[u8], reason: &str) -> Result<Vec<u8>, No> {
   bytes(|out, room, count| unsafe { vocorum_enclave_sign(piece.as_ptr(), piece.len(), message.as_ptr(), message.len(), reason.as_ptr(), QUIET, out, room, count) })
 }
 
+#[cfg_attr(not(feature = "dock"), allow(dead_code))] // vault.rs uses it
 pub fn seal(point: &[u8; 65], secret: &[u8; 32]) -> Result<Vec<u8>, No> {
   bytes(|out, room, count| unsafe { vocorum_enclave_seal(point.as_ptr(), secret.as_ptr(), out, room, count) })
 }

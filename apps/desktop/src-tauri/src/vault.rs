@@ -134,10 +134,13 @@ mod imp {
   use core_foundation::string::{CFString, CFStringRef};
   use security_framework::access_control::{ProtectionMode, SecAccessControl};
   use security_framework_sys::access_control::kSecAccessControlUserPresence;
-  use security_framework_sys::base::{errSecInteractionNotAllowed, errSecItemNotFound, errSecSuccess};
+  use security_framework_sys::base::{errSecItemNotFound, errSecSuccess};
   use security_framework_sys::item::*;
   use security_framework_sys::keychain_item::{SecItemAdd, SecItemCopyMatching, SecItemDelete};
   use std::path::Path;
+
+  /// errSecInteractionNotAllowed: it is there, and would ask him first (the crate names it for a Mac only).
+  const ASKS_FIRST: i32 = -25308;
 
   extern "C" {
     static kSecUseAuthenticationContext: CFStringRef;
@@ -177,7 +180,7 @@ mod imp {
 
   pub fn has(_: &Path) -> bool {
     let (status, _) = look(None);
-    status == errSecSuccess || status == errSecInteractionNotAllowed
+    status == errSecSuccess || status == ASKS_FIRST
   }
 
   pub fn keep(_: &Path, key: &Key) -> Result<(), String> {
