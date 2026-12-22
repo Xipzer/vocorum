@@ -4,6 +4,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { shownTexts } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -29,7 +30,7 @@ test.skipIf(!behaviour)('every name on a settings page finds that page', async (
     const nav = p.locator('.settings-nav-item').filter({ hasNotText: 'Log Out' })
     const search = p.getByRole('searchbox', { name: 'Search settings' })
     await nav.first().waitFor()
-    const pages = await nav.allInnerTexts()
+    const pages = await shownTexts(nav)
     const lost: string[] = []
     let asked = 0
     for (const page of pages) {
@@ -39,7 +40,7 @@ test.skipIf(!behaviour)('every name on a settings page finds that page', async (
       for (const name of await names(p, DATA)) {
         asked++
         await search.fill(name)
-        if (!(await nav.allInnerTexts()).includes(page)) lost.push(`${page}: ${name}`)
+        if (!(await shownTexts(nav)).includes(page)) lost.push(`${page}: ${name}`)
       }
       await search.fill('')
     }
@@ -48,7 +49,7 @@ test.skipIf(!behaviour)('every name on a settings page finds that page', async (
     // Words he would use, and only the page that has it.
     for (const [words, page] of [['motion', 'Accessibility'], ['sound', 'Voice & Video'], ['record', 'Privacy'], ['wallpaper', 'Appearance']] as const) {
       await search.fill(words)
-      await expect.poll(() => nav.allInnerTexts(), { message: words }).toEqual([page])
+      await expect.poll(() => shownTexts(nav), { message: words }).toEqual([page])
     }
   } finally { await p.context().close() }
 }, 120_000)
