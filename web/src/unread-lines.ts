@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Message } from './api.ts'
 import { snowflakeGt, store, useLast } from './store.ts'
+import { known } from './known.ts'
 
 const PAGE = 100
 export type UnreadLines = {
@@ -17,8 +18,19 @@ export type UnreadLines = {
 }
 const NONE: UnreadLines = { lines: [], count: 0, capped: false }
 
+const cards = known<UnreadLines>()
+/** What the card showed last, while nothing was said or read there since. */
+const cardOf = (channelId: string, seen: string | undefined) => {
+  const kept = cards.get(`${channelId}:${seen}`)
+  return kept?.lines[0]?.id === store.lasts[channelId] ? kept : undefined
+}
+store.onEvent((type, d) => {
+  if (type === 'MESSAGE_UPDATE' || type === 'MESSAGE_DELETE' || type === 'MESSAGE_DELETE_BULK') cards.revise((kept, key) => key.startsWith(`${d.channel_id}:`) ? undefined : kept)
+})
+
+/** null: not read yet. */
 export function useUnreadLines(channelId: string, seen: string | undefined, show: number, off: boolean): UnreadLines | null {
-  const [shown, setShown] = useState<UnreadLines | null>(null)
+  const [shown, setShown] = useState<UnreadLines | null>(() => off ? null : cardOf(channelId, seen) ?? null)
   const last = useLast(channelId)
   const check = useRef<() => void>(undefined)
   useEffect(() => {
@@ -32,7 +44,12 @@ export function useUnreadLines(channelId: string, seen: string | undefined, show
     // Changes heard while a read is on its way: its page can be older than they are.
     let heard: Map<string, { m: Message; made: boolean } | null> | null = null
     const fresh = (id: string) => !seen || snowflakeGt(id, seen)
-    const publish = () => { if (live) setShown({ lines, count: ids!.size, capped, first }) }
+    const publish = () => {
+      if (!live) return
+      const card = { lines, count: ids!.size, capped, first }
+      cards.set(`${channelId}:${seen}`, card)
+      setShown(card)
+    }
     const add = (m: Message) => {
       if (ids!.has(m.id)) return
       if (ids!.size < PAGE) ids!.add(m.id)

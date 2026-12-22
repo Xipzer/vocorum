@@ -18,7 +18,9 @@ import { when } from './Panels.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
 import { PanelError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
-import { WaitLine, Waits } from './WaitRing.tsx'
+import { Outlines } from './LoadingRows.tsx'
+import { known } from './known.ts'
+import { Waits } from './WaitRing.tsx'
 
 export type FindKind = 'media' | 'links' | 'files'
 /** A channel's tabs, in one order on its page and in Search within it: Members, then what is in it. */
@@ -57,23 +59,32 @@ const PAGE_SIZE = 25
 
 // Search and a channel's Media, Links and Files share one paging rule. Even
 // during the typing delay only rows for the current query and order are usable.
-export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0, within?: SearchWithin, context = false) {
+const firstPages = known<Page>()
+store.onEvent((type, data) => {
+  const gone: string[] = type === 'MESSAGE_DELETE' ? [data.id] : type === 'MESSAGE_DELETE_BULK' ? data.ids : []
+  if (gone.length) firstPages.revise(page => page.results.some(r => gone.includes(r.message.id)) ? undefined : page)
+})
+
+/** `keep`: a list opened again starts from what it held last, while it is read anew. */
+export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0, within?: SearchWithin, context = false, keep = false) {
   const access = useStore(d => d.accessVersion)
-  const [view, setView] = useState<{ access?: number; query: string; order: SearchOrder; within?: SearchWithin; page?: Page; offset: number; busy: boolean; error?: string }>()
+  const [view, setView] = useState<{ access?: number; query: string; order: SearchOrder; within?: SearchWithin; page?: Page; offset: number; busy: boolean; error?: string; before?: boolean }>()
   const seq = useRef(0)
   const load = useCallback(async (previous?: Page, offset = 0) => {
     const id = ++seq.current
-    setView({ access, query, order, within, offset, page: previous, busy: true })
+    const last = keep && !previous && !offset ? firstPages.get(query) : undefined
+    setView({ access, query, order, within, offset, page: previous ?? last, before: Boolean(last), busy: true })
     try {
       const next = await api.search(query, offset + (previous?.results.length ?? 0), order, within, context)
       if (id !== seq.current) return
       const page = previous ? { ...next, results: [...previous.results, ...next.results] } : next
       setView({ access, query, order, within, offset, page, busy: false })
+      if (keep && !previous && !offset) firstPages.set(query, next)
     } catch (e) {
       const denied = e instanceof ApiError && [401, 403, 404].includes(e.status)
-      if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous, busy: false, error: failureText(e) })
+      if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous ?? last, before: Boolean(last), busy: false, error: failureText(e) })
     }
-  }, [query, order, within, context, access])
+  }, [query, order, within, context, access, keep])
   useEffect(() => {
     setView(undefined)
     if (!query) return
@@ -84,10 +95,11 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
     }
   }, [query, delay, load])
   const current = view?.query === query && view.access === access && view.order === order && view.within === within ? view : undefined
+  const page = current ? current.page : keep ? firstPages.get(query) : undefined
   return {
-    results: current?.page?.results ?? [],
-    total: current?.page?.total ?? null,
-    capped: Boolean(current?.page?.total_capped),
+    results: page?.results ?? [],
+    total: page?.total ?? null,
+    capped: Boolean(page?.total_capped),
     offset: current?.offset ?? 0,
     numbered: Boolean(current?.page && current.page.total > PAGE_SIZE && (current.offset || current.page.results.length === PAGE_SIZE)),
     page: Math.floor((current?.offset ?? 0) / PAGE_SIZE),
@@ -95,7 +107,7 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
     go: (page: number) => load(undefined, page * PAGE_SIZE),
     busy: Boolean(query) && (!current || current.busy),
     error: current?.error,
-    more: () => load(current?.page, current?.offset),
+    more: () => (current?.before ? load() : load(current?.page, current?.offset)),
   }
 }
 
@@ -269,7 +281,7 @@ const EMPTY: Record<FindKind, { icon: 'image' | 'link' | 'file'; title: string; 
 export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: string; onOpen: Open }) {
   const author = useResultAuthor()
   const media = useMediaSearch()
-  const found = useFinds(`${hasOf(kind, media)} in:${channelId}`)
+  const found = useFinds(`${hasOf(kind, media)} in:${channelId}`, 'newest', 0, undefined, false, true)
   const { results, total, busy, error } = found
   const empty = EMPTY[kind]
   // Nothing to list once every result is in: also when what the hub counted holds none (an
@@ -278,10 +290,10 @@ export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: 
   const none = total !== null && results.length >= total && shown === 0
   return (
     <div className="panel-body finds">
-      {busy && total === null && <div className="panel-meta" role="status"><WaitLine>Searching</WaitLine></div>}
+      {busy && total === null && <Outlines of={kind === 'media' ? 'tile' : 'find'} rows={kind === 'media' ? 12 : 8} label={`Loading ${EMPTY[kind].title.slice(3)}`} />}
       {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={onOpen} author={author} complete={total !== null && results.length >= total && !busy && !error} /> : kind === 'links' ? <LinkRows results={results} onOpen={onOpen} /> : <FileRows results={results} onOpen={onOpen} />}
       <SearchPaging found={found} />
-      {none && !busy && !error && (
+      {none && !error && (
         <Empty icon={empty.icon} title={empty.title}>
           {empty.line}
         </Empty>

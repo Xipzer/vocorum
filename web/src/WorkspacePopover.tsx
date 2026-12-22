@@ -15,6 +15,8 @@ import { setWorkspaceItem, workspaceDepth, workspaceItem } from './board-route.t
 import { drawerPull } from './gesture.ts'
 import { Failsafe } from './Failsafe.tsx'
 import { LitIcon } from './Empty.tsx'
+import { PanelError } from './ErrorNote.tsx'
+import { Outlines } from './LoadingRows.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { focusBack, focusNow, openerNow, useLayer } from './layers.ts'
@@ -37,7 +39,7 @@ import { WorkspaceList, type ListForm, type ListKind, type ListRow } from './Wor
 import { pickedHere, usePage } from './WorkspacePage.tsx'
 import { MailFrame, mailRow } from './WorkspaceMail.tsx'
 import { siteState, useSite } from './WorkspaceSite.tsx'
-import { dismissForm, pageSrc, seen, setShowing, unseen, useWorkspaceItems, type WorkspaceItem } from './workspace-items.ts'
+import { dismissForm, pageSrc, seen, setShowing, unseen, useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
 import { WaitLine } from './WaitRing.tsx'
 
 type Mode = 'panel' | 'cover' | 'full'
@@ -209,6 +211,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const machine = useStore((d) => machineOf(d.state, channel))
   const bots = useStore((d) => d.state?.machine_bots)
   const published = useWorkspaceItems(channelId, true)
+  const itemsRead = useWorkspaceRead(channelId)
   // Keep places, not documents, for trips between files and for the Workspace opened again.
   const viewer = useStore(d => d.state?.me.id)
   const positions = useMemo(() => workspacePlaces(viewer, channelId), [channelId, viewer])
@@ -618,11 +621,11 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       ) : (
         <>
           {head(null)}
-          <div className="wsp-empty">
+          {itemsRead.retry ? <PanelError retry={itemsRead.retry}>Couldn't load the Workspace.</PanelError> : !itemsRead.known ? <Outlines of="page" label="Loading the Workspace" /> : <div className="wsp-empty">
             <LitIcon icon="file" />
             <p>{v < 0 ? 'That version is no longer available.' : missing ? (searchHistory && (more || loading) ? <WaitLine>Looking for that file in older messages</WaitLine> : 'That file is no longer in this thread.') : 'Nothing to show yet.'}</p>
             <p className="ws-meta">Pages, documents and live sites the agent publishes open here, and so do Markdown, PDF, pictures and tables posted in this thread: use “Open in Workspace” on a file.</p>
-          </div>
+          </div>}
         </>
       )}
       {menu && menuAt && <Sheet opening={menuAt} onClose={() => setMenuAt(null)} spec={{ title: 'Workspace', at: menuAt, tablet: false, groups: [], cardClass: 'wsl-sheet', rows: menu, card: (finish) => <WorkspaceList rows={menu.rows} before={menu.before} after={menu.after} finish={finish} /> }} />}

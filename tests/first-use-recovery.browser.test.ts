@@ -74,7 +74,7 @@ for(const theme of ['vocorum','dark']) {
       await p.locator('.chat-header [aria-label="Pinned messages"]').click()
       const panel=p.locator('.pins-panel');await panel.waitFor()
       await p.screenshot({path:path.join(shots,`pins-${theme}.png`)})
-      expect.soft(await panel.getByRole('status',{name:'Loading pinned messages'}).count()).toBe(1)
+      await expect.poll(() => panel.getByRole('status',{name:'Loading pinned messages'}).count()).toBe(1)
       expect(await panel.getByText('No pinned messages').count()).toBe(0)
       gate.resolve();await panel.locator('.error-note').waitFor()
       fail=false

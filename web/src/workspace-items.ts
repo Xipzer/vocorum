@@ -34,6 +34,8 @@ const FEATURE = 'workspace-items'
 const NONE: WorkspaceItem[] = []
 const lists = new Map<string, WorkspaceItem[]>()
 const asked = new Set<string>()
+/** Whose list could not be read, and was not there before. */
+const unread = new Set<string>()
 const listeners = new Set<() => void>()
 const tell = () => {
   for (const fn of listeners) fn()
@@ -48,7 +50,7 @@ const has = () => store.data.state?.features?.includes(FEATURE) === true
 // A publish, close or access change supersedes a read already on the wire.
 // Each thread and the Services list have independent snapshots.
 const pending = new Map<string, AbortController>()
-async function readList<T>(path: string, accept: (items: T[]) => void) {
+async function readList<T>(path: string, accept: (items: T[]) => void, failed?: () => void) {
   pending.get(path)?.abort()
   const request = new AbortController()
   pending.set(path, request)
@@ -57,7 +59,9 @@ async function readList<T>(path: string, accept: (items: T[]) => void) {
     if (!request.signal.aborted) accept(items)
   } catch (e) {
     // A disconnect keeps the last view. A refusal must take it away.
-    if (!request.signal.aborted && e instanceof ApiError && [401, 403, 404].includes(e.status)) accept([])
+    if (request.signal.aborted) return
+    if (e instanceof ApiError && [401, 403, 404].includes(e.status)) accept([])
+    else failed?.()
   } finally {
     if (pending.get(path) === request) pending.delete(path)
   }
@@ -77,8 +81,13 @@ export function answerTargetReady(thread: string, item: WorkspaceItem) {
 function read(thread: string) {
   if (!has()) return
   asked.add(thread)
+  if (unread.delete(thread)) tell()
   void readList<WorkspaceItem>(listPath(thread), (items) => {
     lists.set(thread, items)
+    tell()
+  }, () => {
+    if (lists.has(thread)) return
+    unread.add(thread)
     tell()
   })
 }
@@ -88,6 +97,7 @@ if (typeof window !== 'undefined') store.onViewerChange(() => {
   pending.clear()
   lists.clear()
   asked.clear()
+  unread.clear()
   launched = null
   showing = null
   tell()
@@ -138,6 +148,12 @@ export function useWorkspaceItems(thread: string, opening = false): WorkspaceIte
     if (opening && asked.has(thread) && !pending.has(listPath(thread))) read(thread)
   }, [opening, thread])
   return useItemsWhen(thread, true)
+}
+
+/** Whether a thread's items are known: a list without them says nothing of what is there. */
+export function useWorkspaceRead(thread: string): { known: boolean; retry?: () => void } {
+  const state = useSyncExternalStore(subscribe, () => !has() || lists.has(thread) ? 'known' : unread.has(thread) ? 'failed' : 'reading')
+  return { known: state === 'known', ...(state === 'failed' && { retry: () => read(thread) }) }
 }
 
 /** A thread's items, read only when `wanted` (a chat with none of the agent's cards never asks). */

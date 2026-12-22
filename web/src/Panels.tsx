@@ -61,7 +61,8 @@ import { queuedOf, sleepOf } from './busy-contract.ts'
 import { failureLine, waitsToRetry } from './retrying.ts'
 import { bellSheet, effective } from './notify.ts'
 import { Empty } from './Empty.tsx'
-import { LoadingMark, LoadingRows, type OutlineRow } from './LoadingRows.tsx'
+import { Outlines } from './LoadingRows.tsx'
+import { known } from './known.ts'
 import { W } from './menu-words.ts'
 import { haptic } from './haptics.ts'
 import { pressControl } from './press.ts'
@@ -578,7 +579,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
     <Panel title="Pinned messages" icon="pin" kind="pins" count={pins?.length} onClose={onClose} anchor=".chat-header [aria-label='Pinned messages']">
       <div ref={body} className="panel-body" {...liveRows}>
         {error && <PanelError retry={retry}>{error}</PanelError>}
-        {!error && !pins && <LoadingRows label="Loading pinned messages" rows={INBOX_ROWS} />}
+        {!error && !pins && <Outlines of="card" label="Loading pinned messages" />}
         {pins?.length === 0 && <Empty icon="pin" title="No pinned messages">Pin a message to keep it here.</Empty>}
         {pins?.map((m) => {
           const author = shownAuthor(state, channelId, m.author)
@@ -630,10 +631,18 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
 const DISMISS_FEATURE = 'mentions-dismiss'
 // Dismiss all asks before it takes more than this many.
 const DISMISS_ASKS = 20
+// Each place's list as it was last, for the next opening. What happened to a row since is taken from it.
+const mentionLists = known<Mention[]>()
+store.onEvent((type, data) => {
+  const gone: string[] = type === 'MENTIONS_DISMISSED' ? data.message_ids ?? [] : type === 'MESSAGE_DELETE_BULK' ? data.ids : type === 'MESSAGE_DELETE' || type === 'MESSAGE_UPDATE' ? [data.id] : []
+  if (gone.length) mentionLists.revise(list => list.some(m => gone.includes(m.message.id)) ? list.filter(m => !gone.includes(m.message.id)) : list)
+})
 
 function useMentions(guildId?: string, channelId?: string) {
   const access = useStore(d => d.accessVersion)
-  const [mentions, setMentions] = useState<Mention[] | null>(null)
+  const place = `${channelId ?? ''}/${guildId ?? ''}`
+  const [mentions, setMentions] = useState<Mention[] | null>(() => mentionLists.get(place) ?? null)
+  useEffect(() => { if (mentions) mentionLists.set(place, mentions) }, [mentions, place])
   const [error, setError] = useState<string | null>(null)
   const seen = useStore((d) => d.seen)
   const canDismiss = useStore((d) => d.state?.features?.includes(DISMISS_FEATURE) === true)
@@ -658,9 +667,9 @@ function useMentions(guildId?: string, channelId?: string) {
   // so a list being read again is never blanked to Loading nor drawn anew under his finger.
   const viewer = useStore(d => d.viewerVersion)
   useLayoutEffect(() => {
-    setMentions(null)
+    setMentions(mentionLists.get(place) ?? null)
     setError(null)
-  }, [viewer, guildId, channelId])
+  }, [viewer, place])
   // Its retry and any outstanding Undo belong to this grant.
   // Clear them before painting, even after a previous retry or restore.
   useLayoutEffect(() => {
@@ -895,7 +904,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
 export function ChatMentions({ channelId, onClose, onJump }: { channelId: string; onClose: () => void; onJump: Jump }) {
   const { list, error, unread, retry } = useMentions(undefined, channelId)
   return <Panel title="Mentions here" icon="at" count={list?.length} onClose={onClose}>
-    <div className="panel-body">{error ? <PanelError retry={retry}>{error}</PanelError> : !list ? <LoadingRows label="Loading mentions" rows={INBOX_ROWS} /> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
+    <div className="panel-body">{error ? <PanelError retry={retry}>{error}</PanelError> : !list ? <Outlines of="card" label="Loading mentions" /> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
   </Panel>
 }
 
@@ -1321,6 +1330,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
           </div>
         </div>
       ))}
+      {!collapsed && !mentions && !lines && <Outlines of="card" label="Loading unread messages" rows={UNREAD_LINES} />}
       {!collapsed && more > 0 && (
         <button className="link-button unread-more" onClick={() => onJump(channel.id, first)}>
           {`${more}${capped ? '+' : ''} more ${mentions ? 'mention' : 'unread message'}${more === 1 && !capped ? '' : 's'}`}
@@ -1386,12 +1396,10 @@ function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
   )
 }
 
-const INBOX_ROWS: OutlineRow[] = [{ name: 104, lines: ['72%'] }, { name: 104, lines: ['58%'] }, { name: 104, lines: ['81%'] }]
-
 /** A list in a panel that is still read, or could not be. */
 export function InboxRead({ error, retry, label = 'Loading inbox' }: { error: string | null; retry: () => void; label?: string }) {
   if (error) return <PanelError retry={retry}>{error}</PanelError>
-  return <LoadingRows label={label} rows={INBOX_ROWS} />
+  return <Outlines of="card" label={label} />
 }
 
 /** A tab the Inbox was opened for (a link): it wins over the tab the Inbox was left on (tab-memory.ts). */
@@ -1716,6 +1724,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
       {activity.length > 0 && <div className="panel-section notif-section">Recent Activity</div>}
       {activity}
+      {!list && !error && (due.length > 0 || requests.length > 0 || activity.length > 0) && <Outlines of="card" label="Loading mentions" />}
       {!!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
       {failed && listStatus(failed)}
       {!failed && !error && due.length === 0 && requests.length === 0 && activity.length === 0 && !list?.length && (
@@ -1838,6 +1847,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         </Fragment>)}
           {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
           {notifications && !!list?.length && !visible?.length && <p className="panel-note">No mentions match your filters.</p>}
+          {!list && !error && (reminders.length > 0 || requests.length > 0 || needs.length > 0 || more > 0 || bookmarks.length > 0) && <><div className="panel-section">Mentions</div><Outlines of="card" label="Loading mentions" /></>}
           {(visible?.length ?? 0) > 0 && (
             <div className="panel-section">
               Mentions <span className="num">{visible!.length}</span>
@@ -2045,7 +2055,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
           retry={() => { if (store.data.inboxReads?.reminders === 'failed') refresh() }}
         /> : status !== 'ready' && (cached
           ? <div role="status" className="panel-note"><WaitLine>Updating scheduled messages and reminders</WaitLine></div>
-          : <LoadingRows label="Loading scheduled messages and reminders" rows={INBOX_ROWS} />)}
+          : <Outlines of="card" label="Loading scheduled messages and reminders" />)}
         {list.length > 0 && (
           <div className="panel-section">
             Messages <span className="num">{list.length}</span>
@@ -2417,6 +2427,7 @@ function sinceMs(ms: number): string {
 // A thread's first prompt, when the channel isn't loaded that far back: one small request,
 // a few at a time, asked for only once its card is near the screen.
 const starters = new Map<string, Promise<Message | null>>()
+if (typeof window !== 'undefined') store.onViewerChange(() => starters.clear())
 const starterQueue: Array<() => void> = []
 let starterSlots = 4
 function fetchStarter(threadId: string, channelId: string) {
@@ -2438,7 +2449,7 @@ function fetchStarter(threadId: string, channelId: string) {
   return job
 }
 function useStarter(card: React.RefObject<HTMLElement | null>, threadId: string, loaded: Message | undefined, from: string | null) {
-  const [fetched, setFetched] = useState<Message | null>(null)
+  const [fetched, setFetched] = useState<Message | null>()
   const wanted = !loaded && from
   useEffect(() => {
     const el = card.current
@@ -2453,7 +2464,8 @@ function useStarter(card: React.RefObject<HTMLElement | null>, threadId: string,
       near.disconnect()
     }
   }, [card, threadId, wanted])
-  return loaded ?? fetched ?? undefined
+  // Still undefined: its words are to come.
+  return loaded ?? (wanted ? fetched : null)
 }
 
 // The buttons of a mirrored question, as in Agents: the answer goes without opening.
@@ -2521,7 +2533,7 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
         {thread.lifecycle && <span className={`life ${thread.lifecycle}`} title={LIFECYCLE_NOTE[thread.lifecycle]}>{LIFECYCLE_TEXT[thread.lifecycle]}</span>}
       </button>
       {thread.role_line && <span className="ov-line thread-role">{thread.role_line}</span>}
-      {line && <span className="ov-line">{line}</span>}
+      {line ? <span className="ov-line">{line}</span> : !raw && first === undefined && <Outlines of="line" label="Loading its first message" />}
       {session?.state === 'waiting' && <ThreadAnswer key={session.ask?.messageId} session={session} onOpen={onOpen} />}
       <span className="result-where">
         <span className="thread-count num">
@@ -2749,35 +2761,45 @@ export function withMachines(state: HubState, people: HubState['users'], presenc
 }
 
 /** Where a thread's members would be listed, while they are read or cannot be. */
-export function RosterNote({ read }: { read: boolean }) {
-  return <p className="member-empty">{read ? 'Member list unavailable' : <LoadingMark size={20} label="Loading members" />}</p>
+export function RosterNote({ read, retry }: { read: boolean; retry?: () => void }) {
+  if (retry) return <PanelError retry={retry}>Couldn't load the members.</PanelError>
+  return read ? <p className="member-empty">Member list unavailable</p> : <Outlines of="person" label="Loading members" />
 }
+const rosters = known<Set<string>>()
 
 // Keep identities only for the currently open, authorised roster. Never
 // substitute the server list while loading or if an older hub lacks the read.
 export function useThreadRoster(id: string | undefined, left: boolean) {
   const viewer = useStore(d => d.viewerVersion)
-  const [result, setResult] = useState<{ id: string; viewer: typeof viewer; ids: Set<string> } | null>(null)
+  const [result, setResult] = useState<{ id: string; viewer: typeof viewer; ids: Set<string>; retry?: () => void } | null>(null)
   useEffect(() => {
     setResult(null)
     if (!id || left) return
     let revision = 0
-    const read = () => {
+    const read = (changed = false) => {
       const request = ++revision
-      setResult(null)
+      // Someone came or went: the rows stay until the new list is there.
+      if (!changed) setResult(null)
       void call<{ user_ids: string[] }>(`/client/channels/${id}/thread-members`).then(({ user_ids }) => {
-        if (request === revision && viewer === store.data.viewerVersion) setResult({ id, viewer, ids: new Set(user_ids) })
-      }, () => {
-        if (request === revision) setResult({ id, viewer, ids: new Set() })
+        if (request !== revision || viewer !== store.data.viewerVersion) return
+        const ids = new Set(user_ids)
+        rosters.set(id, ids)
+        setResult({ id, viewer, ids })
+      }, (e: unknown) => {
+        if (request !== revision) return
+        rosters.drop(id)
+        setResult({ id, viewer, ids: new Set(), ...(!(e instanceof ApiError && [401, 403, 404].includes(e.status)) && { retry: () => read() }) })
       })
     }
     read()
     const off = store.onEvent((type, data) => {
-      if (type === 'RESYNC' || (type === 'THREAD_ROSTER_CHANGED' && data.id === id) || (type === 'THREAD_MEMBER_UPDATE' && data.id === id && data.joined)) read()
+      if (type === 'RESYNC') read()
+      else if ((type === 'THREAD_ROSTER_CHANGED' && data.id === id) || (type === 'THREAD_MEMBER_UPDATE' && data.id === id && data.joined)) read(true)
     })
     return () => { revision++; off() }
   }, [id, left, viewer])
-  return !left && result && result.id === id && result.viewer === viewer ? result.ids : null
+  const now = !left && result && result.id === id && result.viewer === viewer ? result : null
+  return { ids: now?.ids ?? (!left && id ? rosters.get(id) : undefined) ?? null, retry: now?.retry }
 }
 
 export function MembersPanel({ channelId, onClose }: { channelId: string; onClose: () => void }) {
@@ -2785,7 +2807,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   const thread = state?.threads.find(t => t.id === channelId)
   const here = thread ?? state?.channels.find(c => c.id === channelId)
   const left = !!state?.left_threads?.includes(channelId)
-  const participants = useThreadRoster(thread?.id, left)
+  const { ids: participants, retry } = useThreadRoster(thread?.id, left)
   const typing = useTyping(channelId)
   const machineName = useMachineName()
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
@@ -2818,10 +2840,10 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
         {/* Most threads: one he has not joined shows no roster. The line stands where the rows would, in their card. */}
         {cards ? (
           <div className="member-card">
-            <RosterNote read={left || Boolean(participants)} />
+            <RosterNote read={left || Boolean(participants)} retry={retry} />
           </div>
         ) : (
-          <RosterNote read={left || Boolean(participants)} />
+          <RosterNote read={left || Boolean(participants)} retry={retry} />
         )}
       </div>
     </Panel>

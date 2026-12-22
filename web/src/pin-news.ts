@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { onIncoming, store, useStore } from './store.ts'
 import { api, type Message } from './api.ts'
 import { because } from './failure.ts'
+import { known } from './known.ts'
 
 const pending = new Map<string, readonly string[]>()
 const listeners = new Set<() => void>()
@@ -42,6 +43,13 @@ export function usePinNews(channelId: string) {
   return useSyncExternalStore(subscribe, () => pending.get(channelId))
 }
 
+const lists = known<Message[]>()
+store.onEvent((type, data) => {
+  const gone: string[] = type === 'MESSAGE_DELETE' || (type === 'MESSAGE_UPDATE' && !data.pinned) ? [data.id] : type === 'MESSAGE_DELETE_BULK' ? data.ids : []
+  if (gone.length) lists.revise((pins, id) => id === data.channel_id ? pins.filter(m => !gone.includes(m.id)) : pins)
+  else if (type === 'MESSAGE_UPDATE') lists.revise((pins, id) => id === data.channel_id ? pins.map(m => m.id === data.id ? { ...m, ...data } : m) : pins)
+})
+
 // Panels, command cards and pinned output must all discard the old response
 // before a new connection or a permissions change can show private content.
 export function usePins(channelId: string, key = '', acknowledge = false) {
@@ -65,13 +73,18 @@ export function usePins(channelId: string, key = '', acknowledge = false) {
     setView(previous => previous?.pins?.length ? previous : undefined)
     api.pins(channelId).then(({ messages }) => {
       if (!live || store.data.accessVersion !== access) return
-      setView({ channelId, access, pins: messages.flatMap(follow) })
+      const pins = messages.flatMap(follow)
+      lists.set(channelId, pins)
+      setView({ channelId, access, pins })
       if (acknowledge) clearPinNews(channelId, messages.map(m => m.id))
     }, (e: unknown) => { if (live) setView({ channelId, access, error: because('Couldn’t load the pinned messages.', e) }) })
     return () => { live = false; off() }
   }, [channelId, access, key, acknowledge, attempt])
   const current = view?.channelId === channelId && view.access === access ? view : undefined
-  const remove = (ids: readonly string[]) => setView(prev => prev?.pins && prev.channelId === channelId && prev.access === access
-    ? { ...prev, pins: prev.pins.filter(m => !ids.includes(m.id)) } : prev)
-  return { pins: current?.pins, error: current?.error, remove, retry: () => setAttempt(n => n + 1) }
+  const remove = (ids: readonly string[]) => {
+    lists.revise((pins, id) => id === channelId ? pins.filter(m => !ids.includes(m.id)) : pins)
+    setView(prev => prev?.pins && prev.channelId === channelId && prev.access === access
+      ? { ...prev, pins: prev.pins.filter(m => !ids.includes(m.id)) } : prev)
+  }
+  return { pins: current ? current.pins : lists.get(channelId), error: current?.error, remove, retry: () => setAttempt(n => n + 1) }
 }

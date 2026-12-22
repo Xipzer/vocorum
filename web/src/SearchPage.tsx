@@ -53,6 +53,7 @@ const SORT = { newest: 'Newest', oldest: 'Oldest', relevance: 'Most Relevant' } 
 // Unscoped entries from older versions have no verifiable owner.
 import { navigationViewer } from './navigation-viewer.ts'
 import { PanelError } from './ErrorNote.tsx'
+import { Outlines } from './LoadingRows.tsx'
 import { WaitLine } from './WaitRing.tsx'
 const recentKey = () => {
   const state = store.data.state
@@ -204,7 +205,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   // A thread's members are who is in it, as its own page lists them; from: still offers everyone,
   // since who wrote here may have left.
   const left = Boolean(channel && state?.left_threads?.includes(channel.id))
-  const roster = useThreadRoster(inThread && tab === 'members' ? channel!.id : undefined, left)
+  const { ids: roster, retry: readRoster } = useThreadRoster(inThread && tab === 'members' ? channel!.id : undefined, left)
   const matchedPeople = (state ? byAuthor(withMachines(state, inThread ? people.filter(u => roster?.has(u.id)) : people, presence, inThread && channel ? channel : undefined)) : []).filter((r) => like(`${memberName(r, machineName)} ${r.user.global_name ?? ''} ${r.user.username}`))
   const memberCards = state && tab === 'members' && !desktop
     ? matchedPeople.slice(0, 100).map(r => ({ r, st: memberStatus(state, r, presence) }))
@@ -809,7 +810,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             )
           })
         ))}
-        {inThread && tab === 'members' && !roster?.size && <RosterNote read={left || Boolean(roster)} />}
+        {inThread && tab === 'members' && !roster?.size && <RosterNote read={left || Boolean(roster)} retry={readRoster} />}
         {(tab === 'members' ? !inThread || roster?.size : tab === 'channels') && text && !typing && (tab === 'members' ? matchedPeople.length : guildChannels.filter((c) => like(c.name ?? '')).length) === 0 && (
           <Empty icon="search" title="No results">{`No ${tab} match these words.`}</Empty>
         )}
@@ -864,6 +865,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             ) : (
               results.map(result)
             )}
+            {busy && total === null && !error && <Outlines of={tab === 'media' ? 'tile' : tab === 'links' || tab === 'files' ? 'find' : 'card'} rows={tab === 'media' ? 12 : 8} label="Loading results" />}
             {!numbered && <SearchPaging found={pager} />}
             {total === 0 && !busy && !error && (
               <Empty icon="search" title="No results">

@@ -218,7 +218,7 @@ for (const phone of [false, true]) {
     const f = await fixture(phone, failure)
     await f.open()
     expect(await f.empty.count()).toBe(0)
-    expect(await f.status.innerText()).toMatch(/Loading scheduled/)
+    await expect.poll(() => f.status.innerText()).toMatch(/Loading scheduled/)
     await f.verify(1)
     await f.answer(1, failure)
     await f.retry.waitFor()
