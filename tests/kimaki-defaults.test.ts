@@ -67,6 +67,7 @@ test('on a Mac the launchd agent gets the same, and is loaded again', async () =
   expect(fs.readFileSync(file, 'utf8')).toContain('<string>--data-dir</string><string>/srv/hub/kimaki-data</string><string>--coordinator</string><string>false</string></array>')
   expect(calls.map((c) => c.slice(0, 2))).toEqual([
     ['launchctl', 'print'],
+    ['plutil', '-lint'],
     ['launchctl', 'bootout'],
     ['launchctl', 'bootstrap'],
   ])

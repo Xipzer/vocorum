@@ -4,9 +4,14 @@
 import { expect, test } from 'vitest'
 import { loadLaunchd } from '../src/platform.ts'
 
-function launchd({ loaded = false, running = false, never = false } = {}) {
+function launchd({ loaded = false, running = false, never = false, broken = false } = {}) {
   const s = { loaded, running, leaving: 0, calls: [] as string[] }
-  const exec = async (_: string, [verb, ...rest]: string[]) => {
+  const exec = async (cmd: string, [verb, ...rest]: string[]) => {
+    if (cmd === 'plutil') {
+      s.calls.push('lint')
+      if (broken) throw Object.assign(new Error('Command failed'), { stdout: 'dev.vocorum.plist: Encountered unexpected element at line 4\n', stderr: '' })
+      return ''
+    }
     s.calls.push([verb, ...rest.filter((a) => a === '-k')].join(' '))
     const fail = (stderr: string) => Promise.reject(Object.assign(new Error('launchctl failed'), { stderr }))
     if (verb === 'print') return s.loaded ? '' : fail('Could not find service')
@@ -27,7 +32,14 @@ test('a changed agent is loaded again once the old one is gone', async () => {
   const { s, exec } = launchd({ loaded: true, running: true })
   await loadLaunchd('vocorum', { changed: true, exec })
   expect(s.running).toBe(true)
-  expect(s.calls).toEqual(['print', 'bootout', 'bootstrap', 'bootstrap', 'bootstrap'])
+  expect(s.calls).toEqual(['print', 'lint', 'bootout', 'bootstrap', 'bootstrap', 'bootstrap'])
+})
+
+test('a file launchd could not read leaves the old agent running', async () => {
+  const { s, exec } = launchd({ loaded: true, running: true, broken: true })
+  await expect(loadLaunchd('vocorum', { changed: true, exec })).rejects.toThrow(/still runs as it did.*unexpected element at line 4/)
+  expect(s.running).toBe(true)
+  expect(s.calls).toEqual(['print', 'lint'])
 })
 
 test('an agent that is as it was is started when it is stopped or was never loaded', async () => {

@@ -170,7 +170,7 @@ type Exec = (cmd: string, args: string[]) => Promise<unknown>
 
 // Loads a launchd agent, or makes sure the one that is loaded runs. changed: its file is new or was
 // written again. bootout returns before the old agent is gone, and until then launchd refuses to load
-// it again, so that is asked for until it is taken. What launchd refuses for good is an error.
+// it again, so that is asked for until it is taken (9 s on a real Mac, with a hub that closes its databases). What launchd refuses for good is an error.
 export async function loadLaunchd(service: string, { changed = false, restart = false, waitMs = 15_000, exec = (cmd, args) => run(cmd, args, { timeout: 15_000 }) }: { changed?: boolean; restart?: boolean; waitMs?: number; exec?: Exec } = {}): Promise<void> {
   const domain = `gui/${process.getuid?.()}`
   const target = `${domain}/${launchdLabel(service)}`
@@ -179,7 +179,13 @@ export async function loadLaunchd(service: string, { changed = false, restart = 
   let error: string | null
   if (loaded && !changed) error = await refused('kickstart', ...(restart ? ['-k'] : []), target)
   else {
-    if (loaded) await refused('bootout', target)
+    if (loaded) {
+      // A file launchd cannot read would leave nothing running: the old agent stays until it can.
+      const file = launchdFile(service)
+      const broken = await exec('plutil', ['-lint', '-s', file]).then(() => null, (e: { stdout?: string; stderr?: string; message: string }) => e.stdout?.trim() || e.stderr?.trim() || e.message)
+      if (broken !== null) throw new Error(`${launchdLabel(service)} still runs as it did: its new file is not valid (${broken})`)
+      await refused('bootout', target)
+    }
     const until = performance.now() + waitMs
     while ((error = await refused('bootstrap', domain, launchdFile(service))) !== null && performance.now() < until) await new Promise((r) => setTimeout(r, 500))
   }
