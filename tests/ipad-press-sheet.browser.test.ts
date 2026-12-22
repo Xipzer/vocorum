@@ -28,10 +28,11 @@ async function hold(p: Page, cdp: CDPSession, selector: string) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await p.waitForTimeout(500)
 }
-// The open sheet: whether it is the centred card, and where it stands.
+// The open sheet: whether it is the centred card, and where it stands. A long one reaches under the foot of the glass until
+// it is drawn up (tests/ipad-parts), so its foot is the glass's.
 const card = (p: Page) => p.locator('.sheet-layer .sheet').evaluate((el) => {
   const r = el.getBoundingClientRect(), layer = el.closest('.sheet-layer')!
-  return { card: layer.matches('.phone.tablet'), width: Math.round(r.width), centre: Math.round(r.left + r.width / 2), bottom: Math.round(r.bottom), dim: getComputedStyle(layer, '::before').backgroundColor !== 'rgba(0, 0, 0, 0)' }
+  return { card: layer.matches('.phone.tablet'), width: Math.round(r.width), centre: Math.round(r.left + r.width / 2), bottom: Math.min(innerHeight, Math.round(r.bottom)), dim: getComputedStyle(layer, '::before').backgroundColor !== 'rgba(0, 0, 0, 0)' }
 })
 
 for (const size of [{ width: 1376, height: 1032 }, { width: 1032, height: 1376 }, { width: 834, height: 1210 }]) {

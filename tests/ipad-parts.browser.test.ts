@@ -1,0 +1,56 @@
+// What an iPad shares with Discord's iPad app (Xipz, 22 Dec: "iPAD UI IS FUCKED IN MANY WAYS"), and had from the
+// computer: the part was asked for by the window's width where the question is whether a finger holds it.
+// Numbers are Discord's captures of 12 Dec (1376 x 1032, the bar 32). Synthetic data, both engines.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Locator, Page } from 'playwright-core'
+import { ready, screenBars, startFold, type Fold } from './fold-kit.ts'
+import { holdRow } from './hold-kit.ts'
+
+let f: Fold
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+}, 90_000)
+afterAll(async () => { if (f) await f.stop() })
+
+const open = async (at: string) => {
+  const p = await f.page({ width: 1376, height: 1032 }, { theme: 'dark' }, { touch: true, ios: true })
+  await screenBars(p, { top: 32, bottom: 20 })
+  await f.go(p, `#/c/${at}`)
+  await p.locator('.chat-header').filter({ visible: true }).first().waitFor()
+  await p.waitForTimeout(400)
+  return p
+}
+const box = (at: Locator) => at.first().evaluate((el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), x: Math.round(r.left + r.width / 2) } })
+const sheet = (p: Page) => p.locator('.sheet-layer.phone .sheet')
+
+for (const kind of ['channel', 'thread'] as const) test.skipIf(!ready)(`an iPad: a ${kind}'s sheet stands with its top 40% down the glass, and is drawn up for the rest`, async () => {
+  const p = await open(f.demo.website.id)
+  try {
+    await holdRow(p.locator(`.sidebar [data-nav="${kind === 'channel' ? f.demo.kimaki.id : f.demo.thread.id}"]`))
+    await sheet(p).waitFor()
+    await p.waitForTimeout(500)
+    expect((await box(sheet(p))).top, 'Discord: 413 of 1032').toBe(413)
+    const last = p.locator('.sheet-item').last()
+    expect((await box(last)).top, 'the rest is under the foot').toBeGreaterThan(1032 - 20)
+    // A key's focus on a row down there draws it up.
+    await last.focus()
+    await p.waitForTimeout(500)
+    expect((await box(last)).bottom).toBeLessThanOrEqual(1032)
+    expect((await box(sheet(p))).top).toBeLessThan(413)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)("an iPad: a question's words stand in the middle of its sheet", async () => {
+  const p = await open(f.demo.website.id)
+  try {
+    await holdRow(p.locator('.app > .chat .message').last())
+    await sheet(p).waitFor()
+    await p.locator('.sheet-item', { hasText: /^Pin Message$/ }).first().evaluate((el) => (el as HTMLElement).click())
+    const title = p.locator('.sheet.confirm .sheet-title')
+    await title.waitFor()
+    await p.waitForTimeout(500)
+    expect((await box(title)).x).toBe((await box(p.locator('.sheet.confirm'))).x)
+    expect(await p.locator('.sheet.confirm').evaluate((el) => getComputedStyle(el).animationName), 'it slides, as a sheet').not.toBe('card-in')
+  } finally { await p.context().close() }
+}, 60_000)

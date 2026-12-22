@@ -135,6 +135,15 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // A finger come down on the dim, until it lifts.
   const outside = useRef<AbortController | null>(null)
   useEffect(() => () => outside.current?.abort(), [])
+  const narrow = useMediaQuery(PHONE)
+  const touchWide = !useMediaQuery(DESKTOP) && !narrow
+  // A touch tablet (an iPad), as Discord's there: what a long press opens (a sheet at a point, not
+  // one dropped from a control) is the phone's sheet, centred and of a fixed width, the page
+  // dimmed behind it. So every long press has that shape there, a new one too.
+  const pressed = Boolean(spec.at && 'x' in spec.at)
+  // On an iPad that sheet stands as Discord's there (its channel and message sheets, y 413 of 1032):
+  // its top 40% down the glass, until it is drawn up. One no taller than that stands whole.
+  const resting = spec.half ?? (pressed && touchWide && !spec.popover && !spec.card && !spec.confirm && !picker ? { shown: 0.6 } : undefined)
   // A pen or a mouse on the sheet: where the sheet's drag starts from (`y`: a
   // press on a control is the sheet's from the slop on), how far the sheet follows it, when it last
   // moved (`t`) and its speed. `control`: it came down on a control.
@@ -162,7 +171,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     if (!el) return
     // A light tap as it settles at its other height (a detent), as iOS's sheets.
     if (atHalf && (d.dy < -60 || speed < -0.55)) { follow(null); haptic('light'); setHalf(false); return 'full' }
-    if (spec.half && !atHalf && d.dy > 0 && d.dy < 260 && speed < 1 && (!picker || room.current > 0)) {
+    if (resting && !atHalf && d.dy > 0 && d.dy < 260 && speed < 1 && (!picker || room.current > 0)) {
       follow(null)
       haptic('light')
       el.scrollTop = 0
@@ -183,11 +192,11 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     el.toggleAttribute('data-dragging', dy !== null)
     el.style.transition = dy === null ? '' : 'none'
     el.style.transform = dy ? `translateY(${dy}px)` : ''
-    if (spec.half) passDown(el, '--sheet-dy', `${dy ?? 0}px`)
+    if (resting) passDown(el, '--sheet-dy', `${dy ?? 0}px`)
   }
-  // A sheet with a half height (spec.half) opens at it and stands there until it is drawn up; one
+  // A sheet with a half height (resting) opens at it and stands there until it is drawn up; one
   // no taller than that half has nothing to draw up. `room`: how far below its whole height it stands.
-  const [half, setHalf] = useState(Boolean(spec.half))
+  const [half, setHalf] = useState(Boolean(resting))
   const room = useRef(0)
   // How it felt (perf.ts): from the touch that opened it to its first frame.
   useLayoutEffect(() => mark('sheet-open', { shown: true }), [])
@@ -209,12 +218,6 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     signal.addEventListener('abort', retire)
     return () => signal.removeEventListener('abort', retire)
   }, [spec.signal])
-  const narrow = useMediaQuery(PHONE)
-  const touchWide = !useMediaQuery(DESKTOP) && !narrow
-  // A touch tablet (an iPad), as Discord's there: what a long press opens (a sheet at a point, not
-  // one dropped from a control) is the phone's sheet, centred and of a fixed width, the page
-  // dimmed behind it. So every long press has that shape there, a new one too.
-  const pressed = Boolean(spec.at && 'x' in spec.at)
   // On an iPad a menu opened from a control inside a chat's page fills the screen as the page does
   // (his ruling, 20 Dec), whoever opens it; what a long press opens there is still the sheet card.
   const paged = useContext(PageMenus) && !pressed && !spec.form && !spec.card && !spec.confirm && !picker
@@ -328,7 +331,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     if (!isPhone || whole || formCard || !el) return
     return drawerPull(el, target => {
       if (closing.current || target.closest('.sheet-layer') !== layer.current) return null
-      const canRise = atHalf && (!spec.half?.from || target.closest(`.grab, ${spec.half.from}`))
+      const canRise = atHalf && (!resting?.from || target.closest(`.grab, ${resting.from}`))
       return {
         rise: canRise ? room.current : 0,
         returning: el.getAnimations().find(a => 'transitionProperty' in a && a.transitionProperty === 'transform'),
@@ -347,11 +350,13 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       }
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPhone, atHalf, spec.half?.from, whole, formCard])
+  }, [isPhone, atHalf, resting?.from, whole, formCard])
 
   // At half height the sheet is laid out whole, once, and stands lower by what does not fit
   // (--half-down), its foot below the screen: drawn up it is slid, not laid out again at each frame.
-  const shown = spec.half?.shown
+  const shown = resting?.shown
+  // A row a key's focus is on, below the glass while the sheet stands at half: a sheet that fits whole has no scroll to bring it up.
+  const underFoot = (row: Element) => Boolean(shown && panel.current) && row.getBoundingClientRect().bottom - panel.current!.getBoundingClientRect().top > window.innerHeight * shown!
   useLayoutEffect(() => {
     const el = panel.current
     if (!atHalf || !el || !shown) return
@@ -615,14 +620,14 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         ref={panel}
         // At half height, what would be hidden draws it up: a field taking the focus (the keyboard
         // comes over the lower half), or anything that scrolls it (a key's focus on a row below).
-        onFocus={atHalf ? (e) => (e.target as Element).matches('input, textarea') && setHalf(false) : undefined}
+        onFocus={atHalf ? (e) => ((e.target as Element).matches('input, textarea') || underFoot(e.target as Element)) && setHalf(false) : undefined}
         onScrollCapture={handling('scroll', atHalf ? (e) => {
           // A selector scrolls its inner list, not the sheet itself. Keep the finger
           // on that list as it rises so the swipe can continue with its own momentum.
           const from = e.target
           if (from instanceof Element && from.scrollTop > 0 && (from === e.currentTarget || (picker && from.matches('.choice-options')))) setHalf(false)
         } : undefined)}
-        className={`sheet${atHalf ? ` half${spec.half?.from ? '' : ' grip'}` : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}${spec.foot ? ' footed' : ''}`}
+        className={`sheet${atHalf ? ` half${resting?.from ? '' : ' grip'}` : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}${spec.foot ? ' footed' : ''}`}
         role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={picker || spec.card ? spec.title : undefined} tabIndex={picker || spec.card || spec.groups.some((g) => g.some((a) => a.costly)) ? -1 : undefined}
         onPointerDownCapture={press}
         style={isPhone ? (shown ? { '--half-rise': `${shown * 100}dvh` } as React.CSSProperties : undefined) : (pos ?? { visibility: 'hidden' })}
@@ -637,7 +642,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           // a finger held on a row and drawn down stood still on the row, lit up as pressed, while
           // the sheet stayed (his film of 12 Dec, 17:22:06 and 17:22:07, item 108).
           const control = at.closest('button, a, input, textarea, select, [role=slider]')
-          if (spec.half?.from && !at.closest(`.grab, ${spec.half.from}`)) return
+          if (resting?.from && !at.closest(`.grab, ${resting.from}`)) return
           // Where what is under the finger has been scrolled (the sheet, or a list in it), a drag
           // scrolls it back first; at its top a drag down draws the sheet.
           if (!at.closest('.grab, .sheet-head') && scrolled(at, e.currentTarget)) return
