@@ -230,6 +230,10 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   await laterOn()
   t.hub.notifications.hubEvent('SESSION_STATE', { id: thread.id, title: 'Pick a database', machine: 'desktop', state: 'waiting', ask: { text: 'Postgres or SQLite?', messageId: '1' } })
   expect((await expectPush('needs_you')).payload).toMatchObject({ title: 'Needs you: Pick a database (desktop)', body: 'Postgres or SQLite?', channel_id: thread.id })
+  // One that only sent its buttons: the answers it offers.
+  const buttons = await general.threads.create({ name: 'Restart' })
+  t.hub.notifications.hubEvent('SESSION_STATE', { id: buttons.id, title: 'Restart', machine: 'desktop', state: 'waiting', ask: { text: '', messageId: '4', choices: ['Restart both', 'Not now'].map((label) => ({ customId: label, label, style: 1 })) } })
+  expect((await expectPush('needs_you')).payload.body).toBe('Restart both or Not now')
   // Still waiting: no repeat.
   t.hub.notifications.hubEvent('SESSION_STATE', { id: thread.id, title: 'Pick a database', machine: 'desktop', state: 'waiting' })
   await settle()

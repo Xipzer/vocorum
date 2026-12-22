@@ -14,6 +14,7 @@ import { ALERT_LIFE_MS, OwedAlerts, RANK, type Owed } from './owed-alerts.ts'
 import { isPushEndpoint, loadVapidKeys, sendPush, subscriptionKeys, type VapidKeys } from './push.ts'
 import { rehearsal } from './rehearsal.ts'
 import type { SessionSummary } from './sessions.ts'
+import { askWords } from './ask-words.ts'
 import { runWords } from './run-words.ts'
 import { coverBoxes, hideSpoilers } from './spoiler-text.ts'
 import type { NotificationLevel, NotificationSetting, PushSubscription } from './store.ts'
@@ -348,7 +349,7 @@ export class Notifications {
   }
 
   private question(summary: Pick<SessionSummary, 'title' | 'machine' | 'ask' | 'lastMessageId'>): News {
-    const body = clip(hideSpoilers(summary.ask?.text ?? 'Waiting for you').replace(/\s+/g, ' ').trim(), 180)
+    const body = clip(hideSpoilers(askWords(summary.ask) || 'Waiting for you').replace(/\s+/g, ' ').trim(), 180)
     return { kind: 'needs_you', title: `Needs you: ${summary.title}${summary.machine ? ` (${summary.machine})` : ''}`, body, message_id: summary.ask?.messageId ?? summary.lastMessageId }
   }
 

@@ -3,6 +3,7 @@
 // messages agent bots already send. Deterministic and event-driven: it runs
 // only when a message, edit, typing event or thread change arrives.
 
+import { askWords } from './ask-words.ts'
 import { PROJECTS_FEATURE, projectRegistrationId } from './machine-projects.ts'
 import { aliasKey, machineTrust } from './machine-trust.ts'
 import { ADMIN_MACHINE } from './admin.ts'
@@ -595,7 +596,7 @@ export class Sessions {
   async question(channelId: string, messageId: string): Promise<string | null> {
     const { ownerUserId } = this.hub.options.config
     const open = currentTurn(await this.recent(channelId), ownerUserId).turn.find((m) => m.id === messageId && asks(m, ownerUserId))
-    return open ? clip(plainText(asked(open, ownerUserId)), 160) : null
+    return open ? askWords({ text: clip(plainText(asked(open, ownerUserId)), 160), choices: choicesOf(open) }) ?? '' : null
   }
 
   private async compute(channelId: string, quiet: boolean) {
