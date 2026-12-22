@@ -128,6 +128,37 @@ check('group actions preserve each model or level; Stop addresses only selected 
 // row's full set, one hold menu per row): a hold opens its menu, which has what its tray had (Dismiss)
 // and Select, which starts a selection with that run. A hold by itself selects nothing. The other way
 // in stays in view at the section's head: Select, then a tap on each run.
+// Xipz, 20 Dec: an error stands on the thing that failed, in the app's one style, with Retry.
+for (const phone of [false, true]) check(`a Stop the bot refuses is said under that run, and goes again from there${phone ? ', on a phone' : ''}`, async () => {
+  const { p, list, sessions } = await dashboard(phone)
+  try {
+    const asked: string[] = []
+    let refuse = true
+    await p.route('**/client/commands', r => {
+      const { channelId } = r.request().postDataJSON()
+      asked.push(channelId)
+      return channelId === ids[1] && refuse ? r.fulfill({ status: 400, json: { error: 'You cannot stop this run.' } }) : r.fulfill({ json: { acknowledged: true } })
+    })
+    await list.getByRole('button', { name: 'Select', exact: true }).click()
+    for (const i of [0, 1]) await list.locator('.run-row', { hasText: sessions[i]!.title }).getByRole('checkbox').click()
+    await list.locator('.run-bar').getByRole('button', { name: 'Stop' }).click()
+    const note = list.locator('.error-note')
+    await note.waitFor()
+    expect(await list.locator('.error-note-text').allInnerTexts()).toEqual(['The run did not stop. You cannot stop this run.'])
+    // Under its own run, inside the list, and nothing else says it.
+    const at = (await note.boundingBox())!, row = (await list.locator('.run-row', { hasText: sessions[1]!.title }).boundingBox())!
+    expect(at.y).toBeGreaterThanOrEqual(row.y + row.height - 1)
+    expect(at.y - row.y - row.height).toBeLessThan(8)
+    expect(at.x + at.width).toBeLessThanOrEqual(row.x + row.width)
+    expect(await p.locator('.snackbar').count()).toBe(0)
+    if (stage) await p.screenshot({ path: `${shots}/run-refused-${phone ? 'phone' : 'desktop'}.png` })
+    refuse = false
+    await note.getByRole('button', { name: 'Retry' }).click()
+    await note.waitFor({ state: 'detached' })
+    expect(asked).toEqual([ids[0], ids[1], ids[1]])
+  } finally { await p.context().close() }
+}, 60_000)
+
 check('in the phone app a hold opens a run\'s menu, Select starts a selection with it, and Stop only aborts the selected runs', async () => {
   const { p, list, calls } = await dashboard(true)
   try {

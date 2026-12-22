@@ -1,7 +1,9 @@
 // The Dashboard's running threads. A selection belongs to this list, never the sidebar.
 import { Fragment, memo, useEffect, useRef, useState } from 'react'
 import type { SessionSummary } from './api.ts'
+import { FormError } from './ErrorNote.tsx'
 import { extensions } from './extensions.tsx'
+import { failureText } from './failure.ts'
 import { Icon } from './icons.tsx'
 import { modelName, ProviderMark } from './providers.tsx'
 import { choices, stopRun, levelName, runKey, supportsStop, type Apply, type RunAction } from './run-actions.tsx'
@@ -77,6 +79,7 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, sele
 export function Running({ items, known, ...row }: Props) {
   const machine = useMachineName()
   const [picked, setPicked] = useState(new Set<string>())
+  const [failed, setFailed] = useState<Array<{ key: string; why: string; retry: () => void }>>([])
   const [mode, setMode] = useState(false)
   const [busy, setBusy] = useState(false)
   const [menu, setMenu] = useState<SheetSpec | null>(null)
@@ -101,16 +104,22 @@ export function Running({ items, known, ...row }: Props) {
     if (lock.current) return
     lock.current = true
     setBusy(true)
-    const failures = new Map<string, string>()
+    const failures = new Set<string>()
+    const keys = new Set(runs.map(runKey))
+    setFailed(all => all.filter(f => !keys.has(f.key)))
     try {
       // Bound concurrent bot commands. On partial success only the failed runs stay selected.
       for (let i = 0; i < runs.length; i += 4) {
         await Promise.all(runs.slice(i, i + 4).map(async s => {
-          try { await execute(s) } catch (e) { failures.set(runKey(s), `${row.names(s.title)}: ${message(e)}`) }
+          try { await execute(s) } catch (e) {
+            const key = runKey(s)
+            failures.add(key)
+            // Said on the run it is about, however many were asked at once.
+            setFailed(all => [...all, { key, why: failureText(e, kind === 'Stop' ? 'The run did not stop.' : `${kind} was not changed.`), retry: () => void apply([s], kind, execute) }])
+          }
         }))
       }
-      if (failures.size) store.fail(`${kind} failed for ${failures.size} of ${runs.length}. ${failures.values().next().value}`)
-      else store.notice(kind === 'Stop' ? 'Stop requested.' : `${kind} set for the next step.`)
+      if (!failures.size) store.notice(kind === 'Stop' ? 'Stop requested.' : `${kind} set for the next step.`)
       if (selecting) {
         setMode(false)
         setPicked(prev => {
@@ -156,7 +165,10 @@ export function Running({ items, known, ...row }: Props) {
           {selecting ? <span className="run-box">{count > 0 && (count === runs.length ? <Icon name="tick" size={14} /> : '−')}</span> : <Icon name="hash" size={16} />}
           <b>{project}</b><span>{runs.length}</span>{first.machine && <span>{machine(first.machine)}</span>}
         </button>
-        {runs.map(s => <Run {...row} key={runKey(s)} s={s} selected={picked.has(runKey(s))} selecting={selecting} busy={busy} toggle={toggle} act={act} arriving={known !== null && !known.has(`busy:${s.id}`)} />)}
+        {runs.map(s => <Fragment key={runKey(s)}>
+          <Run {...row} s={s} selected={picked.has(runKey(s))} selecting={selecting} busy={busy} toggle={toggle} act={act} arriving={known !== null && !known.has(`busy:${s.id}`)} />
+          {failed.filter(f => f.key === runKey(s)).map(f => <FormError key={f.key} className="run-failed" retry={f.retry} busy={busy} onDismiss={() => setFailed(all => all.filter(x => x !== f))}>{f.why}</FormError>)}
+        </Fragment>)}
       </Fragment>
     })}
     {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}

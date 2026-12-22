@@ -22,6 +22,8 @@
 .overview .run-row[data-selected=true] + .run-row { box-shadow: none; }
 .overview .run-row[data-selected=true] + .run-row[data-selected=true] { border-top-left-radius: 0; border-top-right-radius: 0; }
 .overview .run-row[data-selected=true]:has(+ .run-row[data-selected=true]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+/* What was not done, under the run it is about, from its title's edge. */
+.run-failed { margin: 2px 8px 8px 28px; }
 .run-row .ov-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .run-row .ov-line { margin: 0; overflow-wrap: anywhere; }
 .run-row > :not(.run-pick,.ov-main,.run-model,.ov-age,.run-tools) { grid-column: 2 / -1; }
