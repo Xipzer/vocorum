@@ -184,19 +184,7 @@
 }
 .connect-progress {
   flex: none;
-  display: block;
-  height: 4px;
   margin-top: 6px;
-  border-radius: 2px;
-  background: var(--line-raised);
-  overflow: hidden;
-}
-.connect-progress > i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-  transition: width calc(var(--fast) * 3) var(--ease-out);
 }
 /* Under a first message nobody can answer yet. */
 .nobody-answers {

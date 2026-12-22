@@ -2,8 +2,7 @@
 .user-panel > .hub-update-badge { color: var(--accent-mark); }
 
 /* An update in progress: how far the updater's steps have got. */
-.update-progress { height: 4px; margin: 0 0 12px; border-radius: 2px; background: var(--bg-4); overflow: hidden; }
-.update-progress > i { display: block; height: 100%; border-radius: inherit; background: var(--accent-mark); transition: width calc(var(--fast) * 3) var(--ease-out); }
+.update-progress { margin: 0 0 12px; }
 
 /* What's new: one card, a date (or version) heading per entry and plain lines under it,
    the same gap between every line and between every entry whatever their length. */
