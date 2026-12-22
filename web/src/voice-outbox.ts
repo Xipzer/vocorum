@@ -312,7 +312,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
     look()
   })
   const run = async (): Promise<'sent' | 'waiting' | 'unsent'> => {
-    let durable = false
+    let durable = false, unwritten: unknown
     d = { ...d, blob: (await readable(given)).blob }
     // Claim the reviewed revision inside the lock. Each later write, including
     // a repair or a late refusal, must still own our last successful write.
@@ -321,7 +321,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       // Its bytes may have gone while it was going up (onBytesLost).
       d = await readable(d)
       const guard = saved && { draft: saved, current: durable ? undefined : current }
-      if (await saveVoice(key, d, durable ? undefined : from, fragments, guard) === false) return false
+      if (await saveVoice(key, d, durable ? undefined : from, fragments, guard).catch((e) => { throw unwritten = e }) === false) return false
       if (!how.via) saved = d
       return true
     }
@@ -489,8 +489,9 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         sendFeedback(nonce, 'cancel')
         return done()
       }
-      // Not reached: it goes again by itself, waiting. Refused: it is not sent again until he says so.
-      const waiting = bySelf && !blocked && unreached(e)
+      // Not reached, or a step of it this device could not write: it goes again by itself, waiting. Refused: it is
+      // not sent again until he says so.
+      const waiting = bySelf && !blocked && (unreached(e) || (unwritten !== undefined && e === unwritten))
       pressed.delete(key)
       const final = e instanceof UnreadableFile
       d = { ...d, wanted: waiting, ...(!waiting && !how.via && { failed: (e instanceof Error && e.message) || 'Message failed to send' }), ...(final && { final, ...(how.via && { reason: e.message }) }) }

@@ -32,7 +32,7 @@ beforeAll(async () => {
       const box = voiceKey(inputHub(state), me.id, '71'), text = (b) => b.text()
       store.data.messages = { '71': { list: [], loading: false, hasMore: false } }
       // The hub: away, or it takes what comes and says how much that was.
-      let away = true, took = [], slow
+      let away = true, took = [], posts = [], slow
       const upload = api.upload
       api.upload = async (file, name, ...more) => {
         if (away) return upload(file, name, ...more) // The real one: nothing answers here.
@@ -40,7 +40,7 @@ beforeAll(async () => {
         await slow // The hub has it, and its answer comes later.
         return { id: String(1000000000000000000n + BigInt(took.length)), filename: name, size: file.size, url: '/x' }
       }
-      api.send = async (id, body) => ({ id: '91', author: me, channel_id: '71', nonce: body.nonce, content: '', flags: 8192, attachments: [{ id: body.attachmentIds[0] }], embeds: [], mentions: [] })
+      api.send = async (id, body) => (posts.push(body.nonce), { id: '91', author: me, channel_id: '71', nonce: body.nonce, content: '', flags: 8192, attachments: [{ id: body.attachmentIds[0] }], embeds: [], mentions: [] })
       const row = () => store.data.messages['71'].list.find((m) => m.local_voice), box71 = draftOf('71')
       let round = 0
       window.phone = {
@@ -102,6 +102,7 @@ beforeAll(async () => {
           return (async () => { while (!took.length) await new Promise((done) => setTimeout(done, 20)); return 'begun' })()
         },
         finish: () => window.finish(),
+        posts: async () => posts,
         out: () => Promise.all([forgetVoice(), forgetMessages()]).then(() => 'gone'),
       }
     ` },
@@ -111,7 +112,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { phone: { blind: () => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean) => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { phone: { blind: () => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; posts: () => Promise<string[]>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean) => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -222,5 +223,17 @@ test.skipIf(!ready)('a note that is going up when the storage process is ended g
     await end()
     expect(await run('finish')).toEqual({ end: 'sent', failed: null })
     expect((await run('read')).notes).toEqual([])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a note whose step could not be written on its way waits and goes again: the hub refused nothing', async () => {
+  const { context, p, run } = await start()
+  try {
+    expect(await run('begin')).toBe('begun')
+    await p.evaluate(() => (window as unknown as Phone).phone.full(true))
+    expect(await run('finish')).toEqual({ end: 'waiting', failed: null })
+    await p.evaluate(() => (window as unknown as Phone).phone.full(false))
+    await expect.poll(async () => (await run('read')).notes, { timeout: 10_000 }).toEqual([])
+    expect(await run('posts')).toEqual(['901'])
   } finally { await context.close() }
 }, 60_000)
