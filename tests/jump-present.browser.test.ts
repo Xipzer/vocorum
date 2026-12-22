@@ -5,7 +5,8 @@
 // newest, and every tap flashed blank and the old place before the list moved. Discord: one tap goes
 // straight to the newest messages, a little before the last of them, and glides there (jump-arrive): no
 // blank frame, and no frame of the old place once the new one is drawn. Opening a chat with new messages, its
-// "N new messages since" bar is there from the first frame, not seconds later.
+// "N new messages since" bar is there from the first frame, not seconds later; on touch it is not
+// drawn at all while the New messages line it leads to is in view.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -237,7 +238,7 @@ async function unreadThread(mode: Mode) {
 }
 
 for (const mode of MODES) {
-  test.skipIf(!behaviour)(`${mode}: opening a thread with new messages, the "new messages since" bar is there from the first frame its messages are drawn`, async () => {
+  test.skipIf(!behaviour)(`${mode}: opening a thread with new messages in view, the "new messages since" bar is ${mode === 'desktop' ? 'there from the first frame its messages are drawn' : 'in none: the line in view says it'}`, async () => {
     const { p, th, sent } = await unreadThread(mode)
     try {
       // Each frame: how many of this thread's messages are drawn (the chat it was opened from is
@@ -262,8 +263,8 @@ for (const mode of MODES) {
       const opened = await p.evaluate(() => (window as unknown as { opened: Array<{ rows: number; line: number; bar: number }> }).opened)
       const drawn = opened.findIndex((fr) => fr.rows > 0)
       expect(drawn).toBeGreaterThanOrEqual(0)
-      expect(opened.slice(drawn).map((fr, i) => ({ ...fr, frame: drawn + i })).filter((fr) => fr.bar !== 1)).toEqual([])
-      expect(await shownText(p.locator('.new-bar-jump'))).toMatch(/^3 new messages since/)
+      expect(opened.slice(drawn).map((fr, i) => ({ ...fr, frame: drawn + i })).filter((fr) => fr.bar !== (mode === 'desktop' ? 1 : 0))).toEqual([])
+      if (mode === 'desktop') expect(await shownText(p.locator('.new-bar-jump'))).toMatch(/^3 new messages since/)
     } finally { await p.context().close() }
   }, 120_000)
 }
