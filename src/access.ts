@@ -57,7 +57,7 @@ export function applyOverwrites(base: bigint, overwrites: Overwrite[], { guildId
 
 const DM_PERMS = P.VIEW_CHANNEL | P.SEND_MESSAGES | P.READ_MESSAGE_HISTORY | P.ATTACH_FILES | P.ADD_REACTIONS | P.USE_APPLICATION_COMMANDS
 
-type View = {
+export type View = {
   version: number
   guilds: Map<string, { perms: bigint; roles: string[]; topRole: number; owner: boolean }>
 

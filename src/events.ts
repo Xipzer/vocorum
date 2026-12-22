@@ -827,7 +827,7 @@ export class ClientEvents {
             // A channel it starts to show: who is typing there now, told before it looked.
             for (const channel of connection.typing) if (!before?.has(channel)) void this.sendTyping(ws, connection, channel).catch(() => {})
           }
-          this.writing.focus(ws, connection, message.d.writing)
+          this.writing.focus(connection, message.d.writing)
           if (connection.channelId && previous !== connection.channelId) void this.hub.sessions.focused(connection.userId, connection.channelId).catch(() => {})
           this.hub.presence.changed()
           if (back) this.tellOwed(ws, connection)
