@@ -54,7 +54,11 @@ const lists: Array<[string, (p: Page) => Promise<Locator>]> = [
   ['Threads', async (p) => {
     await p.getByRole('button', { name: 'Channels' }).first().tap()
     await p.locator(`.sidebar [data-nav="${f.demo.kimaki.id}"]`).first().dispatchEvent('contextmenu')
-    await p.locator('.sheet-layer').getByRole('menuitem', { name: 'Threads' }).tap()
+    const threads = p.locator('.sheet-layer').getByRole('menuitem', { name: 'Threads', exact: true })
+    // Drawn up first: the sheet opens part way.
+    await threads.focus()
+    await p.waitForTimeout(700)
+    await threads.tap()
     return p.locator('.threads-panel .panel-thread')
   }],
   ['Search', async (p) => { await p.getByRole('button', { name: /^Search/ }).first().tap(); await p.locator('.search-page-field input').fill('archive import'); await p.getByRole('tab', { name: /^Messages/ }).tap(); return p.locator('.result') }],

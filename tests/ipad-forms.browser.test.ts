@@ -27,7 +27,12 @@ const rowMenu = async (p: Page, name: string, item: string) => {
   const row = p.locator('.sidebar .channel', { hasText: name }).filter({ visible: true }).first()
   const at = (await row.boundingBox())!
   await row.dispatchEvent('contextmenu', { clientX: at.x + 60, clientY: at.y + at.height / 2, button: 2 })
-  await p.getByRole('menuitem', { name: item, exact: true }).filter({ visible: true }).first().tap()
+  const pick = p.getByRole('menuitem', { name: item, exact: true }).filter({ visible: true }).first()
+  // The sheet opens part way, as Discord's: what lies under the foot is drawn up first.
+  await p.waitForTimeout(400)
+  await pick.focus()
+  await p.waitForTimeout(500)
+  await pick.tap()
 }
 type Surface = { name: string; form: 'popover' | 'form' | 'page' | 'whole'; host: string; open: (p: Page) => Promise<void>; from?: string; at?: () => string }
 const SURFACES: Surface[] = [

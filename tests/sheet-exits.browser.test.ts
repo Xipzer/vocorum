@@ -61,7 +61,11 @@ test.skipIf(!ready)("a phone: Threads from a channel's menu, closed by Back, giv
     expect(opener).not.toBe('body')
     const at = (await row.boundingBox())!
     await row.dispatchEvent('contextmenu', { clientX: at.x + 60, clientY: at.y + at.height / 2, button: 2 })
-    await p.locator('.sheet-layer').getByRole('menuitem', { name: 'Threads' }).tap()
+    const threads = p.locator('.sheet-layer').getByRole('menuitem', { name: 'Threads', exact: true })
+    // Drawn up first: the sheet opens part way.
+    await threads.focus()
+    await p.waitForTimeout(700)
+    await threads.tap()
     await p.locator('.threads-panel').filter({ visible: true }).first().waitFor()
     await p.waitForTimeout(500)
     await p.goBack()

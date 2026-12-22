@@ -75,7 +75,7 @@ for (const size of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }])
     // what the page has no place for is here.
     for (const name of ['Members', 'Pins']) expect(await p.locator('.channel-panel').getByRole('tab', { name }).count()).toBe(1)
     for (const name of ['Notifications', 'Search']) expect(await p.locator('.channel-panel .panel-head').getByRole('button', { name }).count()).toBe(1)
-    expect(await sheet.getByRole('menuitem', { name: 'Threads' }).count()).toBe(1)
+    expect(await sheet.getByRole('menuitem', { name: 'Threads', exact: true }).count()).toBe(1)
     await p.context().close()
   }, 60_000)
 }

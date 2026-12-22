@@ -47,7 +47,11 @@ const threadsOf = (name: string) => async (p: Page) => {
   const row = p.locator('.sidebar .channel', { hasText: name }).filter({ visible: true }).first()
   const at = (await row.boundingBox())!
   await row.dispatchEvent('contextmenu', { clientX: at.x + 60, clientY: at.y + at.height / 2, button: 2 })
-  await p.locator('.sheet-layer').getByRole('menuitem', { name: 'Threads' }).tap()
+  const threads = p.locator('.sheet-layer').getByRole('menuitem', { name: 'Threads', exact: true })
+  await p.waitForTimeout(400)
+  await threads.focus()
+  await p.waitForTimeout(500)
+  await threads.tap()
 }
 const SURFACES: Surface[] = [
   { name: "a channel's page", mode: 'pushed', host: '.panel-sheet .side-panel', open: p => tap(p, '.chat-header .chat-title') },
