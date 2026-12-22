@@ -160,7 +160,7 @@ test.skipIf(!ready)('hidden waiting and running on a shared machine never move t
     const live = await read(p)
     records.push({ step: 'visible waiting', member: live, owner: await ownerMachine.allInnerTexts() })
     await prompt('Hidden running beside a visible ask')
-    await expect.poll(() => ownerMachine.allInnerTexts()).toEqual(['1 running'])
+    await expect.poll(() => ownerMachine.allInnerTexts()).toEqual(['1 running · 1 waiting'])
     await check('hidden running beside visible ask', live)
     await answer()
     await check('hidden done beside visible ask', live)
@@ -171,7 +171,7 @@ test.skipIf(!ready)('hidden waiting and running on a shared machine never move t
       await open(second.p)
       await expect.poll(async () => (await read(second.p)).machines).toEqual(live.machines)
       expect(await read(second.p)).toEqual(live)
-      for (const [step, change, shown] of [['fresh hidden waiting', question, '2 waiting'], ['fresh hidden running', () => prompt('Fresh window run'), '1 running'], ['fresh hidden done', answer, '1 waiting']] as const) {
+      for (const [step, change, shown] of [['fresh hidden waiting', question, '2 waiting'], ['fresh hidden running', () => prompt('Fresh window run'), '1 running · 1 waiting'], ['fresh hidden done', answer, '1 waiting']] as const) {
         await change()
         await expect.poll(() => ownerMachine.allInnerTexts()).toEqual([shown])
         await check(step, live)

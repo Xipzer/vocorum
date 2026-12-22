@@ -87,7 +87,8 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
           const left = (state: 'waiting' | 'failed') => Math.max(0, m[state] - dismissed.filter((d) => d.state === state && d.machine?.toLowerCase() === m.name.toLowerCase()).length)
           const waiting = left('waiting'), failed = left('failed')
           const cls = off ? 'idle' : failed ? 'bad' : waiting ? 'warn' : 'ok'
-          const words = off ? 'Offline' : m.running ? `${m.running} running` : waiting ? `${waiting} waiting` : 'Idle'
+          const words = off ? ['Offline'] : [m.running && `${m.running} running`, waiting && `${waiting} waiting`].filter((w) => w !== 0)
+          if (!words.length) words.push('Idle')
           const cpu = s ? Math.round(s.load.at(-1) ?? 0) : null
           return (
             <div key={m.name} className={`db-machine ${cls}`} aria-selected={log === m.name}>
@@ -104,8 +105,8 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
                     {name}
                   </b>
                   <span className="db-machine-state">
-                    {words}
-                    {failed > 0 && !off && <span className="db-failed"> · {failed} failed</span>}
+                    {words.map((w, i) => <Fragment key={i}>{i > 0 && ' · '}<span>{w}</span></Fragment>)}
+                    {failed > 0 && !off && <> · <span className="db-failed">{failed} failed</span></>}
                   </span>
                 </span>
               </div>

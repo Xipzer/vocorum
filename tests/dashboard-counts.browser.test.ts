@@ -2,7 +2,7 @@
 // everything that goes on there.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -25,7 +25,7 @@ async function dashboard(size: 'desktop' | 'phone' = 'desktop', theme = 'vocorum
 const read = async (p: Page) => ({
   sentence: (await p.locator('.db-sentence').innerText()).split(/\.\s/)[0],
   tiles: (await p.locator('.db-tile').allInnerTexts()).slice(0, 3).map(t => t.replace(/\s+/g, ' ')),
-  studio: (await p.locator('.db-machine-state').first().innerText()).replace(/\u00a0/g, ' '),
+  studio: (await p.locator('.db-machine-state').first().innerText()),
 })
 
 test.skipIf(!behaviour)('a dismissed question or failure leaves the numbers with its row, and Undo brings both back', async () => {
@@ -44,4 +44,18 @@ test.skipIf(!behaviour)('a dismissed question or failure leaves the numbers with
     await p.getByRole('button', { name: 'Undo' }).click()
     await expect.poll(() => read(p)).toMatchObject(all)
   } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a machine with something running still says what waits on it', async () => {
+  const p = await dashboard()
+  try {
+    await expect.poll(async () => (await read(p)).studio).toBe('1 running · 1 waiting · 1 failed')
+    expect(await p.locator('.db-machine-state').nth(1).innerText()).toBe('Idle')
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum', 'dark'] as const) test.skipIf(!stills)(`stills: the numbers, ${size}, ${theme}`, async () => {
+  const p = await dashboard(size, theme)
+  await still(p, `dashboard-counts-${size}-${theme}`)
+  await p.context().close()
 }, 60_000)
