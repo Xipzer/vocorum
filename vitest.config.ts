@@ -7,9 +7,14 @@ import { defineConfig } from 'vitest/config'
 // VITEST_MAX_WORKERS says otherwise; the same variable bounds every suite of this project.
 export const workers = Number(process.env['VITEST_MAX_WORKERS']) || Math.max(2, Math.floor(os.availableParallelism() / 4))
 
+// A page's stand-in for a hub's answer that was still reading when its test closed the page. Every test had
+// passed; a step that is awaited in a test still fails there.
+export const onUnhandledError = (error: { message?: string }) =>
+  /(Response has been disposed|Target page, context or browser has been closed)/.test(error.message ?? '') ? false : undefined
+
 export default defineConfig({
   // A poll waits for something to become so and returns the moment it is: its limit is when to
   // give up, not a measure of speed. Vitest's default second is past on a loaded machine before
   // a page has drawn what was asked for.
-  test: { maxWorkers: workers, testTimeout: 30_000, hookTimeout: 30_000, expect: { poll: { timeout: 15_000 } }, include: ['tests/**/*.test.ts'], globalSetup: ['tests/global-setup.ts'], setupFiles: ['tests/offline-setup.ts'] },
+  test: { onUnhandledError, maxWorkers: workers, testTimeout: 30_000, hookTimeout: 30_000, expect: { poll: { timeout: 15_000 } }, include: ['tests/**/*.test.ts'], globalSetup: ['tests/global-setup.ts'], setupFiles: ['tests/offline-setup.ts'] },
 })
