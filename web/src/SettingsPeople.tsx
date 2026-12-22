@@ -22,6 +22,7 @@ import { useBackEntry, useLayer } from './layers.ts'
 import { idItems } from './developer.ts'
 import { W } from './menu-words.ts'
 import { focusHome } from './live-rows.ts'
+import { downloadLabel, MAC_ORDER } from '../../src/app-download-label.ts'
 
 const fmtTime = (ms: number) => dayTime(new Date(ms))
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
@@ -1358,31 +1359,24 @@ function AdvancedPairing({ qr, name, setName, copied, onCopy, onRename }: { qr: 
 // sign-in to the Vocorum app here.
 // inline: the /add-device card in a conversation. It makes its code at once (with the name given),
 // says while it waits and when the device is in; Cancel or Done closes it.
-// The app for the computer this page is open on, before Open in app (Native app first). A Mac's browser
-// does not say which chip it has, so both, Apple's own first. Not signed yet: the one step each
+// The app for the computer this page is open on, before Open in app (Native app first); a Mac file
+// for one chip only beside another, the one for every Mac first. Not signed yet: the one step each
 // system asks for to open it.
-const CHIPS: Record<string, string> = { universal: 'Apple Silicon or Intel', aarch64: 'Apple Silicon', x86_64: 'Intel' }
-const KINDS: Record<string, string> = { appimage: 'AppImage', deb: '.deb', rpm: '.rpm' }
 export function thisSystem(userAgent = navigator.userAgent): 'windows' | 'darwin' | 'linux' | null {
   if (/iPhone|iPad|iPod|Android/.test(userAgent) || (/Macintosh/.test(userAgent) && navigator.maxTouchPoints > 1)) return null
   return /Windows/.test(userAgent) ? 'windows' : /Macintosh/.test(userAgent) ? 'darwin' : /Linux|X11|CrOS/.test(userAgent) ? 'linux' : null
 }
 function ThisComputerApp({ downloads }: { downloads: AppDownload[] }) {
   const system = thisSystem()
-  const order = ['universal', 'aarch64', 'x86_64']
-  const mine = downloads.filter((i) => i.platform.split('-')[0] === system).sort((a, b) => order.indexOf(a.platform.split('-')[1]!) - order.indexOf(b.platform.split('-')[1]!))
+  const mine = downloads.filter((i) => i.platform.split('-')[0] === system).sort((a, b) => MAC_ORDER.indexOf(a.platform.split('-')[1]!) - MAC_ORDER.indexOf(b.platform.split('-')[1]!))
   if (!mine.length) return null
-  const label = (i: AppDownload) => {
-    const [, arch = '', kind] = i.platform.split('-')
-    return system === 'darwin' ? `Mac, ${CHIPS[arch] ?? arch}` : system === 'windows' ? 'Windows' : `Linux, ${KINDS[kind ?? ''] ?? kind ?? arch}`
-  }
   return (
     <div className="settings-add-app">
       <p>To use the app on this computer, download it, open it, then press Open in app.{system === 'darwin' ? `${mine.length > 1 ? ' Not sure which Mac? About This Mac says Chip for Apple Silicon, Processor for Intel.' : ''} If macOS says it cannot check the app: System Settings, Privacy and Security, Open Anyway.` : system === 'windows' ? ' If Windows says it protected your PC: More info, then Run anyway.' : ''}</p>
       <div className="settings-add-actions">
         {mine.map((i) => (
           <a key={i.file} className="button small" href={i.url ?? `/client/app/files/${encodeURIComponent(i.version ?? '')}/${encodeURIComponent(i.file)}`} download={i.url ? undefined : i.file} target={i.url ? '_blank' : undefined} rel={i.url ? 'noopener' : undefined}>
-            {label(i)}
+            {downloadLabel(i.platform)}
           </a>
         ))}
       </div>

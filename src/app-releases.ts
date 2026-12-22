@@ -33,7 +33,8 @@ const FILE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}$/
 // installers). The Mac file is for Apple Silicon until a universal build replaces it.
 export const PUBLIC_RELEASE = 'https://github.com/Xipzer/vocorum/releases/latest/download/'
 export const PUBLIC_INSTALLERS = [
-  { platform: 'darwin-aarch64', file: 'Vocorum-mac.dmg' },
+  // Universal from 0.2.92: Apple Silicon and Intel.
+  { platform: 'darwin-universal', file: 'Vocorum-mac.dmg' },
   { platform: 'windows-x86_64', file: 'Vocorum-windows-setup.exe' },
   { platform: 'linux-x86_64-appimage', file: 'Vocorum-linux.AppImage' },
   { platform: 'linux-x86_64-deb', file: 'Vocorum-linux.deb' },
@@ -199,8 +200,12 @@ export class AppReleases {
   // version-free files, which are always its newest and need nothing asked of GitHub first, then the
   // hub's own installers for a system and chip the public release has none for (served by the hub).
   downloads(): Download[] {
-    const machine = (platform: string) => platform.split('-').slice(0, 2).join('-')
-    const own = this.installers().filter((i) => !PUBLIC_INSTALLERS.some((p) => machine(p.platform) === machine(i.platform)))
+    // A public file covers its system and chip; a universal one every chip of its system.
+    const covers = (pub: string, own: string) => {
+      const [system, arch] = pub.split('-')
+      return own.split('-')[0] === system && (arch === 'universal' || own.split('-')[1] === arch)
+    }
+    const own = this.installers().filter((i) => !PUBLIC_INSTALLERS.some((p) => covers(p.platform, i.platform)))
     return [...PUBLIC_INSTALLERS.map((p) => ({ platform: p.platform, file: p.file, url: `${PUBLIC_RELEASE}${p.file}` })), ...own.map(({ platform, version, file, size, sha256 }) => ({ platform, version, file, size, sha256 }))]
   }
 

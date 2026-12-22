@@ -145,15 +145,17 @@ test('what a person downloads to install: the public release first, the hub\'s o
   const got = store.downloads()
   // The public release's version-free files: always its newest, with nothing to ask GitHub first.
   expect(got.filter((d) => d.url).map((d) => [d.platform, d.url])).toEqual(PUBLIC_INSTALLERS.map((p) => [p.platform, `${PUBLIC_RELEASE}${p.file}`]))
-  expect(PUBLIC_INSTALLERS.map((p) => p.platform)).toEqual(['darwin-aarch64', 'windows-x86_64', 'linux-x86_64-appimage', 'linux-x86_64-deb'])
+  // From 0.2.92 the Mac file is universal: one download for Apple Silicon and Intel.
+  expect(PUBLIC_INSTALLERS.map((p) => p.platform)).toEqual(['darwin-universal', 'windows-x86_64', 'linux-x86_64-appimage', 'linux-x86_64-deb'])
   // The hub's own files only for a system the public release has none for; an .app.tar.gz is an
   // update for an installed app, never offered as the app.
   expect(got.filter((d) => !d.url)).toEqual([])
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-'))
-  for (const name of ['Vocorum_0.5.0_aarch64.app.tar.gz', 'Vocorum_0.5.0_aarch64.app.tar.gz.sig', 'Vocorum_0.5.0_armv7.AppImage']) fs.writeFileSync(path.join(dir, name), name)
-  fs.writeFileSync(path.join(dir, 'release.json'), JSON.stringify({ version: '0.5.0', files: { 'darwin-aarch64': { update: 'Vocorum_0.5.0_aarch64.app.tar.gz', install: 'Vocorum_0.5.0_aarch64.app.tar.gz' }, 'linux-armv7-appimage': { install: 'Vocorum_0.5.0_armv7.AppImage' } } }))
+  for (const name of ['Vocorum_0.5.0_aarch64.app.tar.gz', 'Vocorum_0.5.0_aarch64.app.tar.gz.sig', 'Vocorum_0.5.0_armv7.AppImage', 'Vocorum_0.5.0_x64.dmg']) fs.writeFileSync(path.join(dir, name), name)
+  fs.writeFileSync(path.join(dir, 'release.json'), JSON.stringify({ version: '0.5.0', files: { 'darwin-aarch64': { update: 'Vocorum_0.5.0_aarch64.app.tar.gz', install: 'Vocorum_0.5.0_aarch64.app.tar.gz' }, 'darwin-x86_64': { install: 'Vocorum_0.5.0_x64.dmg' }, 'linux-armv7-appimage': { install: 'Vocorum_0.5.0_armv7.AppImage' } } }))
   const other = new AppReleases(fs.mkdtempSync(path.join(os.tmpdir(), 'apps-')))
   other.publish(dir)
-  expect(other.installers().map((i) => i.file)).toEqual(['Vocorum_0.5.0_armv7.AppImage'])
+  expect(other.installers().map((i) => i.file).sort()).toEqual(['Vocorum_0.5.0_armv7.AppImage', 'Vocorum_0.5.0_x64.dmg'])
+  // The public Mac file is for every Mac: the hub's own Intel one is not offered beside it.
   expect(other.downloads().filter((d) => !d.url).map((d) => d.file)).toEqual(['Vocorum_0.5.0_armv7.AppImage'])
 })

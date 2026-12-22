@@ -21,6 +21,7 @@ import { promisify } from 'node:util'
 import { HttpError } from './auth.ts'
 import { caFiles, certDer, ensureCa, ensureServerCert, fingerprint, hasLegacy, signableIps, type CaFiles } from './ca.ts'
 import type { PrivateListenerConfig } from './config.ts'
+import { downloadLabel, MAC_ORDER } from './app-download-label.ts'
 
 const WILDCARD = new Set(['0.0.0.0', '::', '', '*'])
 const RETRY_MS = 5000
@@ -242,10 +243,8 @@ function installersSection(code: string, installers: Installer[]) {
 }
 
 // The app for the visitor's own computer, first on the page (Native app first): its system's files,
-// then Open in the app. A Mac's browser does not say which chip it has, so both, Apple's own first.
+// then Open in the app; a Mac file for one chip only beside another, the one for every Mac first.
 // Not signed yet: each system's one step to open an app from outside its store is said here.
-const CHIPS: Record<string, string> = { aarch64: 'Apple Silicon', x86_64: 'Intel', universal: 'Apple Silicon or Intel' }
-const MAC_ORDER = ['universal', 'aarch64', 'x86_64']
 function systemOf(userAgent: string): 'windows' | 'darwin' | 'linux' | null {
   if (/iPhone|iPad|iPod|Android/.test(userAgent)) return null
   if (/Windows/.test(userAgent)) return 'windows'
@@ -258,12 +257,7 @@ function appFirst(code: string, installers: Download[], userAgent: string, appLi
   const mine = installers.filter((i) => i.platform.split('-')[0] === system)
   if (!mine.length) return ''
   const order = (i: Download) => (system === 'darwin' ? MAC_ORDER.indexOf(i.platform.split('-')[1] ?? '') : 0)
-  const label = (i: Download) => {
-    const [, arch = '', bundle] = i.platform.split('-')
-    if (system === 'darwin') return `Download for Mac, ${CHIPS[arch] ?? arch}`
-    if (system === 'windows') return 'Download for Windows'
-    return `Download for Linux (${BUNDLES[bundle ?? ''] ?? bundle ?? arch})`
-  }
+  const label = (i: Download) => `Download for ${downloadLabel(i.platform)}`
   const buttons = [...mine].sort((a, b) => order(a) - order(b)).map((i, n) => `<li><a class="button${n ? ' second' : ''}" href="${xml(i.url ?? `/app/${code}/${encodeURIComponent(i.file)}`)}">${xml(label(i))}</a>${i.version && i.size ? `<span class="sub">Version ${xml(i.version)}, ${(i.size / 1_048_576).toFixed(0)} MB</span>` : ''}</li>`).join('')
   const which = system === 'darwin' && mine.length > 1 ? '<li>Not sure which? Apple menu, <b>About This Mac</b>: a line called Chip means Apple Silicon, Processor means Intel.</li>' : ''
   const unsigned = system === 'darwin' ? '<li>Open it. If macOS says it cannot check the app, open System Settings, Privacy and Security, and choose <b>Open Anyway</b>.</li>'

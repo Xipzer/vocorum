@@ -2344,7 +2344,7 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     await p.route('**/client/setup/health*', route => route.fulfill({ json: { checked_at: Date.now(), servers_checked_at: null, rows: [] } }))
     const file = (platform: string, name: string) => ({ platform, file: name, url: `https://example.invalid/latest/${name}` })
     await p.route('**/client/devices/pair', route => route.fulfill({ json: { code: 'ABC123', expires_at: Date.now() + 600_000, hub: { name: 'hub.example.ts.net', short: 'hub' }, qr: 'https://fixture.invalid/?code=ABC123', app_link: 'vocorum://pair?c=ABC123',
-      downloads: [file('darwin-aarch64', 'Vocorum-mac.dmg'), file('windows-x86_64', 'Vocorum-windows-setup.exe'), file('linux-x86_64-appimage', 'Vocorum-linux.AppImage'), file('linux-x86_64-deb', 'Vocorum-linux.deb')] } }))
+      downloads: [file('darwin-universal', 'Vocorum-mac.dmg'), file('windows-x86_64', 'Vocorum-windows-setup.exe'), file('linux-x86_64-appimage', 'Vocorum-linux.AppImage'), file('linux-x86_64-deb', 'Vocorum-linux.deb')] } }))
     const writes: boolean[] = []
     await p.route('**/client/discord-copy', route => {
       if (route.request().method() !== 'GET') writes.push(route.request().postDataJSON().copy)
