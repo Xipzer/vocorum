@@ -448,6 +448,14 @@ export function AttachSheet({
     // Straight to the drawer, not through a render: one property, each move.
     show(at.current)
   }
+  // To rest at `end`, from where it rested before.
+  const rest = (end: number, from: number) => {
+    if (end === 0) panel.current?.querySelector<HTMLInputElement>('.emoji-drawer input:focus')?.blur()
+    // A light tap as it settles at its other height (a detent), as iOS's sheets.
+    if (Math.abs(end - from) > 2) haptic('light')
+    at.current = end
+    setPos(end)
+  }
   const letGo = (e: { type?: string; timeStamp: number }) => {
     const d = drag.current
     drag.current = null
@@ -477,11 +485,7 @@ export function AttachSheet({
     else to = now < -70 ? 'close' : heights.reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a))
     // Written here too: a render does not write a place it believes the drawer already has.
     const end = to === 'close' ? 0 : to
-    if (end === 0) panel.current?.querySelector<HTMLInputElement>('.emoji-drawer input:focus')?.blur()
-    // A light tap as it settles at its other height (a detent), as iOS's sheets.
-    if (to !== 'close' && Math.abs(to - d.p) > 2) haptic('light')
-    at.current = end
-    setPos(end)
+    rest(end, to === 'close' ? end : d.p)
     // Closing measures the footer to start its descent. Do that before resetting the drawer's
     // transform, or that measurement paints the old half height between the pull and the exit.
     if (to === 'close') onClose()
@@ -552,15 +556,28 @@ export function AttachSheet({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tall])
+  // A tap on the handle (a finger's, a screen reader's, a key's) takes it to its other height, as
+  // iOS's own. The click a mouse makes at the end of a drag of it does not.
+  const other = () => {
+    const to = full ? 0 : fullAt()
+    rest(to, at.current)
+    show(to)
+  }
   // A mouse (a tablet's pointer) drags the handle itself.
+  const pulled = useRef(false)
   const grab = {
-    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+    onPointerDown: (e: React.PointerEvent) => {
+      pulled.current = false
       if (e.pointerType !== 'mouse') return
       begin(e.clientY, e.clientX, e.timeStamp)
       take(displayed())
       e.currentTarget.setPointerCapture(e.pointerId)
     },
-    onPointerMove: (e: React.PointerEvent) => { if (e.pointerType === 'mouse' && drag.current?.on) follow(e.clientY, e.timeStamp) },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (e.pointerType !== 'mouse' || !drag.current?.on) return
+      if (Math.abs(e.clientY - drag.current.y) > 6) pulled.current = true
+      follow(e.clientY, e.timeStamp)
+    },
     onPointerUp: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') letGo(e) },
   }
 
@@ -577,7 +594,9 @@ export function AttachSheet({
 
   return (
     <div ref={panel} id={id} data-swipe="off" className={`attach-sheet ${phase}${over ? ' over' : ''}${over || !placed || phase === 'leaving' ? ' below' : ''}${tall ? ' grid' : ''}${content ? ' content' : ''}`} data-height={full ? 'full' : 'half'} role="region" aria-label={content ? 'Emoji' : 'Add to message'} aria-hidden={phase === 'leaving' || phase === 'yielding' || undefined} inert={phase === 'leaving' || phase === 'yielding' || undefined} style={place}>
-      <div className="attach-grab" {...grab} />
+      {tall
+        ? <button type="button" className="attach-grab" aria-label={full ? 'Collapse' : 'Expand'} {...grab} onClick={() => { if (!pulled.current) other() }} />
+        : <div className="attach-grab" {...grab} />}
       {content ?? <>
       <input ref={camera} type="file" accept="image/*,video/*" capture hidden onChange={takeFiles} />
       <input ref={system} type="file" accept="image/*,video/*" multiple hidden onChange={takeFiles} />

@@ -1486,8 +1486,9 @@ test.skipIf(!ready)('every control in the sheet, the thumbnails\' remove marks a
     await plus(page).tap()
     await expect.poll(() => photos.count()).toBe(60)
     for (const n of [0, 1, 2]) await photos.nth(n).tap()
-    // Every button in the sheet, and the + itself, is at least 44pt each way.
-    const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.attach-sheet button, .composer .attach')].map((b) => [b.getAttribute('aria-label') ?? b.textContent, b.getBoundingClientRect()] as const).filter(([, r]) => r.width < 44 || r.height < 44).map(([n]) => n))
+    // Every button in the sheet, and the + itself, is at least 44pt each way. (Not the handle: the
+    // sheet's whole width, 32pt down to the photos.)
+    const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.attach-sheet button:not(.attach-grab), .composer .attach')].map((b) => [b.getAttribute('aria-label') ?? b.textContent, b.getBoundingClientRect()] as const).filter(([, r]) => r.width < 44 || r.height < 44).map(([n]) => n))
     expect(small).toEqual([])
     // A remove mark is a 20pt disc that answers over 44pt each way, reaching up (the scroller does
     // not cut it) rather than down over the picture, and inward over its own thumbnail's corner
