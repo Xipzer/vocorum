@@ -463,6 +463,8 @@ mark {
     border: 0;
     --page-r: clamp(0px, (env(safe-area-inset-top) - 20px) * 9, 24px);
     border-radius: var(--page-r) 0 0 var(--page-r);
+    --backdrop: var(--sheet);
+    background: var(--sheet);
     box-shadow: none;
     &::before { content: none; }
   }
@@ -471,6 +473,7 @@ mark {
     height: calc(var(--header) + env(safe-area-inset-top));
     padding-top: env(safe-area-inset-top);
     padding-left: 4px;
+    background: none;
   }
   .side-panel.whole-page > .panel-head > .panel-back {
     display: inline-grid;

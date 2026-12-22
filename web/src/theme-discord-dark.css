@@ -197,51 +197,51 @@
   --step-agent: #ff7ab8;
 }
 
-/* Discord's iPad keeps the iPhone list beside the chat, including the field and its two tools.
-   Other search fields in the wide layout still use their own surfaces. */
+/* Discord's iPad app is its iPhone app on a larger screen, and so are its colours (measured from both:
+   vocorum-parity og-colours.md, and its iPad stills of 12 and 22 Dec): the list, full-screen pages,
+   sheets with their grouped cards (lighter than the sheet, not darker), the box and its words, and the
+   grey text one step brighter (names and times #96979e, categories and section heads #abacb2, message
+   text #fbfbfb). A phone alone once had them, by its width: an iPad's sheets and pages wore a
+   computer's, with cards darker than the sheet and a grip nobody could see. Tokens only
+   (themes.test.ts): the parts read them (24-metrics-phone.css, 22-desktop-frame.css). Other search
+   fields in the wide layout still use their own surfaces. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) and (min-height: 600px) {
-  :root[data-theme='dark'] {
-    --list-panel: #1a1a1e;
-    --list-search-bg: #29292e;
-    --list-search-line: #2d2d32;
-  }
-}
-/* His panel and the message box on an iPad, both (Discord's iPad app, 22 Dec). */
-@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
-  :root[data-theme='dark'] {
-    --composer-bg: #242429;
-    --composer-line: #28282d;
-    --composer-placeholder: #96979e;
-  }
-}
-/* A phone, as Discord's iPhone app (measured from its screens: vocorum-parity og-colours.md). Its
-   phone is lighter than its desktop in a few places: the list's panel, full-screen pages, sheets
-   with their grouped cards (lighter than the sheet, not darker), the box and its words, and the
-   grey text one step brighter (names and times #96979e, categories and section heads #abacb2,
-   message text #fbfbfb). Tokens only (themes.test.ts): the parts read them (24-metrics-phone.css). */
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root[data-theme='dark'] {
     --sheet: #242429;
     --group: #2d2d32;
     --group-line: #3a3a3f;
     --menu-bg: #2c2d32;
+    --menu-rule: #393a3f;
     --panel-bg: #242429;
     --panel-line: #29292d;
-    --search-bg: var(--list-search-bg);
-    --search-line: var(--list-search-line);
-    --search-text: #fbfbfb;
     --composer-bg: #242429;
-    --composer-line: #29292e;
     --composer-placeholder: #96979e;
     --time-text: #96979e;
     --members-head: #abacb2;
     --channel-link: #8190e3;
+    --message-text: #fbfbfb;
+    --list-panel: #1a1a1e;
+    --list-search-bg: #29292e;
+    --list-search-line: #2d2d32;
+  }
+}
+/* An iPad's own: the line of his panel and the message box (Discord's iPad app, 22 Dec). */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  :root[data-theme='dark'] {
+    --composer-line: #28282d;
+  }
+}
+/* A phone's own: its list without a card, its search fields and its panels' pages. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  :root[data-theme='dark'] {
+    --search-bg: var(--list-search-bg);
+    --search-line: var(--list-search-line);
+    --search-text: #fbfbfb;
+    --composer-line: #29292e;
     --list-panel-line: #222225;
     --list-selected: rgb(151 151 159 / 0.2);
     --list-text: #96979e;
     --category-text: var(--text-muted);
     --page-bg: #202024;
-    --menu-rule: #393a3f;
-    --message-text: #fbfbfb;
   }
 }

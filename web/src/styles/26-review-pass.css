@@ -26,8 +26,9 @@
     flex: 1 1 0;
     min-width: 0;
   }
-  /* Menus: Discord's single shape, the lightest surface, no title block. */
-  .sheet,
+  /* Menus: Discord's single shape, the lightest surface, no title block. An iPad's sheet is no menu:
+     it is the iPhone app's sheet, on its own ground (13-sheets-menus.css). */
+  .sheet:not(.sheet-layer.phone .sheet),
   .menu-pop,
   .system-pop {
     background: var(--menu-bg, var(--bg-4));

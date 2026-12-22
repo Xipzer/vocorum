@@ -251,7 +251,7 @@
   max-height: none;
   border-radius: 0;
   padding: 0 16px max(24px, env(safe-area-inset-bottom));
-  background: var(--bg-2);
+  background: var(--sheet);
 }
 .sheet-layer.phone.tablet.whole-page .sheet-head {
   display: flex;
