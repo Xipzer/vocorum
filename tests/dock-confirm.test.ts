@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { DockStore } from '../src/dock.ts'
 import { markConfirmer } from '../src/dock-confirm.ts'
+import { makeLink } from '../src/dock-listener.ts'
 import { openSqlite } from '../src/sqlite.ts'
 import { outsideWriters } from '../src/switch-fence.ts'
 import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
@@ -244,7 +245,7 @@ test('adding and repairing: the page names each device as the hub knows it, and 
   await markConfirmer(t.hub.dock!, freshId, null)
   const add = await asked(linux, { for: 'act', docks: [own], action: 'add', devices: [f] })
   const { asks } = await phone.json('/client/docks/asks')
-  expect(asks[0].page).toMatchObject({ act: 'add', docks: 1, unknown: 0, devices: [{ id: freshId, name: 'fresh', kind: 'browser', in_dock: false }] })
+  expect(asks[0].page).toMatchObject({ act: 'add', docks: [{ own: true }], unknown: 0, devices: [{ id: freshId, name: 'fresh', kind: 'browser', in_dock: false }] })
   expect(Date.now() - asks[0].page.devices[0].signed_in).toBeLessThan(60_000)
   // The new device does not confirm its own adding, mark or not.
   expect((await fresh.json('/client/docks/asks')).asks).toEqual([])
@@ -292,7 +293,29 @@ test('opening a restored group names the devices that have not told, and only a 
   await t.hub.dock!.db.execute({ sql: 'UPDATE dock_devices SET reported = (device = ?)', args: [linux.id] })
   expect((await post(other, '/client/docks/ask', { for: 'open', dock: own })).status).toBe(404)
   await asked(linux, { for: 'open', dock: own })
-  expect((await phone.json('/client/docks/asks')).asks[0].page).toMatchObject({ act: 'open', docks: 1, devices: [{ id: awayId, name: 'away', in_dock: true }] })
+  expect((await phone.json('/client/docks/asks')).asks[0].page).toMatchObject({ act: 'open', docks: [{ own: true }], devices: [{ id: awayId, name: 'away', in_dock: true }] })
+})
+
+test('the page says which docks an act is for, and when a link also makes the group of my own devices', async () => {
+  const linux = await app('linux')
+  const [own, friend] = [`self-${random()}`, `d-${random()}`]
+  await t.hub.dock!.createOwn(own, linux.id, async () => true)
+  await t.hub.dock!.createDock({ id: friend, peerAddress: 'friend.example:4711', peerDockKey: 'k', peerCa: 'ca', role: 'sequencer', firstEpoch: 1 })
+  await t.hub.dock!.addDevice(friend, linux.id)
+  const page = async (what: Record<string, unknown>) => {
+    await asked(linux, what)
+    return (await phone.json('/client/docks/asks')).asks[0].page
+  }
+  // A device this hub does not know is counted beside them.
+  const removed = await page({ for: 'act', docks: [own, friend], action: 'remove', devices: [crateId()] })
+  expect(removed).toMatchObject({ act: 'remove', unknown: 1, devices: [] })
+  expect(removed.docks).toHaveLength(2)
+  expect(removed.docks).toEqual(expect.arrayContaining([{ own: true }, { hub: 'friend.example:4711' }]))
+  const link = makeLink('new.example:4712', random(), Array(32).fill('AB').join(':'), crypto.randomBytes(32).toString('base64url'))
+  expect(await page({ for: 'accept', link })).toEqual({ act: 'accept', hub: 'new.example:4712' })
+  expect(await page({ for: 'accept', link, own })).toEqual({ act: 'accept', hub: 'new.example:4712', makes_own: true })
+  expect(await page({ for: 'invite' })).toEqual({ act: 'invite' })
+  expect(await page({ for: 'invite', own })).toEqual({ act: 'invite', makes_own: true })
 })
 
 test('a device in one of two docks is not shown as in them', async () => {

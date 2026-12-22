@@ -121,8 +121,10 @@ function confirmerPurpose(device: unknown) {
 }
 
 // What another device is asked to confirm, read from the same body the purpose comes from.
-function aboutOf(body: Record<string, unknown>): { act: string; hub?: string; docks?: string[]; devices?: string[] } {
-  if (body['for'] === 'accept') return { act: 'accept', hub: readLink(body['link'])!.address }
+function aboutOf(body: Record<string, unknown>): { act: string; hub?: string; makes_own?: true; docks?: string[]; devices?: string[] } {
+  const along = ownAlong(body) ? { makes_own: true as const } : {}
+  if (body['for'] === 'invite') return { act: 'invite', ...along }
+  if (body['for'] === 'accept') return { act: 'accept', hub: readLink(body['link'])!.address, ...along }
   if (body['for'] === 'act') return { act: actionOf(body['action']), docks: docksOf(body['docks']), devices: devicesOf(body['devices']) }
   if (body['for'] === 'confirm') return { act: actionOf(body['action']), docks: docksOf([body['dock']]), devices: devicesOf(body['devices']) }
   if (body['for'] === 'open') return { act: 'open', docks: docksOf([body['dock']]) }

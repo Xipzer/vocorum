@@ -69,7 +69,10 @@ export type Page = {
   act: string
   // The other hub's address, for a link that is accepted.
   hub?: string
-  docks?: number
+  // Accepting or inviting makes the group of my own devices with the same press.
+  makes_own?: true
+  // Which docks: the group of my own devices, or the one with the hub at this address.
+  docks?: Array<{ own: true } | { hub: string | null }>
   // in_dock: in every one of these docks. To open a restored group: the devices that have not told their changes.
   devices?: Array<DeviceFacts & { in_dock: boolean }>
   // Devices named or left out that this hub does not know: the friend's, or one that is signed out.
@@ -89,8 +92,8 @@ function open(dock: DockStore) {
   return map
 }
 
-export async function pageOf(dock: DockStore, people: People, asker: string, act: string, about: { hub?: string; docks?: string[]; devices?: string[] }): Promise<{ page: Page; adds: Set<string> }> {
-  const page: Page = { act, ...(about.hub && { hub: about.hub }) }
+export async function pageOf(dock: DockStore, people: People, asker: string, act: string, about: { hub?: string; makes_own?: true; docks?: string[]; devices?: string[] }): Promise<{ page: Page; adds: Set<string> }> {
+  const page: Page = { act, ...(about.hub && { hub: about.hub }), ...(about.makes_own && { makes_own: true }) }
   const adds = new Set<string>()
   if (!about.docks) return { page, adds }
   const ids = await crateIds(dock)
@@ -99,7 +102,8 @@ export async function pageOf(dock: DockStore, people: People, asker: string, act
   const inside = new Set(members.flatMap((m) => [...m]))
   const named = about.devices?.map((id) => ids.get(id)) ?? (await dock.untold(about.docks[0]!))
   const known = named.filter((d) => d !== undefined)
-  page.docks = about.docks.length
+  page.docks = []
+  for (const d of about.docks) page.docks.push((await dock.isOwn(d)) ? { own: true } : { hub: (await dock.peer(d))?.address ?? null })
   page.devices = []
   for (const device of known) {
     const facts = await people.facts(device)
