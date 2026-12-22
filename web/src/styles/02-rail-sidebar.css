@@ -208,6 +208,12 @@ button img,
     border-radius: 12px;
   }
 }
+@media (hover: hover) {
+  .rail-item:hover .rail-add {
+    background: var(--accent);
+    color: var(--rail-active-ink, #000);
+  }
+}
 /* The pip on the left edge: short for unread, tall for the open server */
 .rail-pip {
   position: absolute;

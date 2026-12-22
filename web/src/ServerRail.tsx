@@ -9,6 +9,7 @@ import { guildPicture } from './Avatar.tsx'
 import { useColumns } from './columns.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { orNotDone } from './hub-away.ts'
+import { ADD_SERVER } from './AddServer.tsx'
 import { Icon } from './icons.tsx'
 import { motionAt } from './motion.ts'
 import { effective } from './notify.ts'
@@ -105,8 +106,8 @@ function Ghost({ id, into, self, spot, landing, rail, onLanded, children }: { id
 
 type Pressed = (el: HTMLElement, at: { x: number; y: number }) => void
 /** `open`: the server that shows as the open one, if any does. `onLift`: something is being moved, and its menu goes. */
-export function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, children }: {
-  current: string; open: string | null; onGuild: (id: string) => void; onPress: (id: string, ...at: Parameters<Pressed>) => void; onFolder: (folder: ServerFolder, ...at: Parameters<Pressed>) => void; onLift: () => void; children: ReactNode
+export function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, onAdd, children }: {
+  current: string; open: string | null; onGuild: (id: string) => void; onPress: (id: string, ...at: Parameters<Pressed>) => void; onFolder: (folder: ServerFolder, ...at: Parameters<Pressed>) => void; onLift: () => void; /** None: he may not make a server here. */ onAdd?: () => void; children: ReactNode
 }) {
   const columns = useColumns()
   const narrow = useMediaQuery(PHONE)
@@ -209,6 +210,11 @@ export function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, 
         <Glide order={JSON.stringify([items, openFolders])} rail={rail} but={lift?.id}>{items.map((item) => (isFolder(item) ? folder(item) : server(guilds.get(item)!)))}</Glide>
         {admin && <i className="rail-line" aria-hidden />}
         {admin && server(admin)}
+        {onAdd && (
+          <button className="rail-item" onClick={onAdd} title={ADD_SERVER} aria-label={ADD_SERVER} aria-haspopup="dialog">
+            <span className="rail-guild rail-add"><Icon name="plus" size={20} /></span>
+          </button>
+        )}
       </div>
       <p className="visually-hidden rail-said" aria-live="assertive">{said}</p>
       {moving && lift && (

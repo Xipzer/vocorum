@@ -580,6 +580,8 @@ export function Confirm({ text, action, onConfirm, onCancel }: { text: string; a
   )
 }
 
+export const IMAGE_LIMIT = 4 * 1024 * 1024
+export const IMAGE_TYPES = 'image/png,image/jpeg,image/gif,image/webp'
 export function ImagePicker({ label, onPick, disabled, size = 'medium' }: { label: string; onPick: (file: File) => void; disabled?: boolean; size?: 'small' | 'medium' }) {
   const input = useRef<HTMLInputElement>(null)
   return (
@@ -590,7 +592,7 @@ export function ImagePicker({ label, onPick, disabled, size = 'medium' }: { labe
       <input
         ref={input}
         type="file"
-        accept="image/png,image/jpeg,image/gif,image/webp"
+        accept={IMAGE_TYPES}
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0]

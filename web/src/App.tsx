@@ -15,7 +15,7 @@ import { ago } from './SettingsKit.tsx'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { undoDelete, useDeletes } from './deferred-delete.ts'
-import { api, ApiError, connectEvents, reconnectNow, signedIn, type Channel, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
+import { api, ApiError, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { hubAway } from './writes.ts'
 import { remindTime } from './remind.ts'
 import { orNotDone, STOP_WAIT_MS, useAwaySaid, useHubRestarting, whenHubAnswers } from './hub-away.ts'
@@ -24,6 +24,7 @@ import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } fr
 import { Avatar, DmAvatar, dmStatus, guildPicture, machineIcon, StatusDot, useTypes } from './Avatar.tsx'
 import { GuildMark, initials, ServerRail } from './ServerRail.tsx'
 import { FolderSettings } from './FolderSettings.tsx'
+import { AddServer, LeaveServer } from './AddServer.tsx'
 import { closeFolders, openFolders } from './open-folders.ts'
 import { isFolder, type ServerFolder } from '../../src/server-order.ts'
 import { Chat } from './Chat.tsx'
@@ -2131,15 +2132,17 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     const many: SheetAction[] = canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads', run: () => setMany({ guildId: gid }) }] : []
     const collapse: SheetAction = { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) }
     const copyId = idItems({ label: W.copyServerId, icon: 'copyId' as const, run: () => void copyText(gid) })
+    const it = guilds.find((x) => x.id === gid)
+    const leave: SheetAction[] = it?.owner_id && it.owner_id !== state.me.id ? [{ label: W.leaveServer, icon: 'signout', red: true, run: () => setLeaving(it) }] : []
     const hide: SheetAction = { label: W.hideMutedChannels, icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.failed) }
     return {
       at,
       plain: true,
-      title: guilds.find((x) => x.id === gid)?.name ?? state.guild.name,
+      title: it?.name ?? state.guild.name,
       // Discord has the two in orders of their own: its icon's begins with what one does to a server from outside.
       groups: fromIcon
-        ? [[read], invite, [serverMuteAction(state, gid, at, show), alerts, hide], [...settings, privacy], [...create, ...many, collapse], copyId]
-        : [[...invite, ...settings, ...create], [alerts, privacy, read, ...many], [collapse, ...copyId], [hide]],
+        ? [[read], invite, [serverMuteAction(state, gid, at, show), alerts, hide], [...settings, privacy], [...create, ...many, collapse], leave, copyId]
+        : [[...invite, ...settings, ...create], [alerts, privacy, read, ...many], [collapse, ...copyId], [hide], leave],
     }
   }
   // A long press on a server's icon (phone or tablet): its name over Mark As Read,
@@ -2163,6 +2166,8 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   }
   // A server folder's menu, as Discord's.
   const [folderSettings, setFolderSettings] = useState<ServerFolder | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [leaving, setLeaving] = useState<Guild | null>(null)
   const folderPress = (folder: ServerFolder, el: HTMLElement, at: { x: number; y: number }) => {
     const ids = [...state.channels, ...state.threads].filter((c) => folder.servers.includes(c.guild_id ?? state.guild.id)).map((c) => c.id)
     openMenu(folder.id, 'rail', () => ({
@@ -2181,7 +2186,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     <nav ref={sidebar} className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`} aria-label="Channels">
       {guilds.length > 0 && (
         // A rail entry above the line is open: no server shows as the open one.
-        <ServerRail current={guild} open={current === 'overview' || current === 'inbox' || railPick ? null : guild} onGuild={onGuild} onPress={serverPress} onFolder={folderPress} onLift={() => setSheet(null)}>
+        <ServerRail current={guild} open={current === 'overview' || current === 'inbox' || railPick ? null : guild} onGuild={onGuild} onPress={serverPress} onFolder={folderPress} onLift={() => setSheet(null)} onAdd={state.features?.includes('make-server') ? () => setAdding(true) : undefined}>
           {state.private_channels && <DmRail current={current === 'overview' || current === 'inbox' || railPick ? null : guild} onGuild={onGuild} />}
           <GlobalRail railPick={railPick} onOpen={onOpen} />
         </ServerRail>
@@ -2405,6 +2410,8 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       {sheet && createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)}
       {project && <ProjectDialogs machine={project} onClose={() => setProject(null)} />}
       {folderSettings && <FolderSettings folder={folderSettings} onClose={() => setFolderSettings(null)} />}
+      {adding && <AddServer onMade={onGuild} onClose={() => setAdding(false)} />}
+      {leaving && <LeaveServer guild={leaving} onClose={() => setLeaving(null)} />}
       {many && <ManageThreads scope={many} name={many.channelId ? `#${state.channels.find((c) => c.id === many.channelId)?.name ?? ''}` : guilds.find((g) => g.id === many.guildId)?.name ?? state.guild.name} title={title} current={current} onClose={() => setMany(null)} />}
       {creating && <CreateChannelDialog guildId={creating.guildId} category={creating.category} parent={creating.parent} copy={creating.copy} onClose={() => setCreating(null)} />}
     </nav>

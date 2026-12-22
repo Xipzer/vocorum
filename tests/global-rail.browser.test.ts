@@ -56,7 +56,7 @@ test.skipIf(!behaviour)('the rail keeps the servers; Agents, Machines and Inbox 
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.agents-button').waitFor()
   const names = await order(p)
-  expect(names).toEqual(['Direct messages', '|', f.hub.options.config.guildName, 'Friends'])
+  expect(names).toEqual(['Direct messages', '|', f.hub.options.config.guildName, 'Friends', 'Add a Server'])
   // The counts stay on the icons, each thing once, where it belongs (lesser point 2, 19 Dec): the
   // three agents that need him (the demo's own question and two more) on the robot, and on the bell
   // the mention in each server only (it counted the three agents again, 5).
@@ -130,7 +130,7 @@ test.skipIf(!behaviour)('phone: the same entries, in the same order, on the draw
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.chat-header .icon-button.menu').click()
   await p.locator('.agents-button').waitFor()
-  expect(await order(p)).toEqual(['Direct messages', '|', f.hub.options.config.guildName, 'Friends'])
+  expect(await order(p)).toEqual(['Direct messages', '|', f.hub.options.config.guildName, 'Friends', 'Add a Server'])
   await p.locator('.user-panel .machines-button').tap()
   await p.locator('.machines-panel').getByRole('tab', {name: 'Logs'}).tap()
   // A phone's drawer has no X (SheetDismiss): Back puts it away.

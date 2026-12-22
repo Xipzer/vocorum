@@ -501,6 +501,7 @@ export const pressOn = (on: { channelId: string; messageId?: string }) => `press
 
 /** Where these are made, which is what waits for the hub. */
 export const newPostsIn = (forumId: string) => `/client/channels/${forumId}/threads`
+export const newServers = '/client/guilds'
 export const newChannelsIn = (guildId: string) => `/client/guilds/${guildId}/channels`
 export const threadsFrom = (channelId: string, messageId: string) => `/client/channels/${channelId}/messages/${messageId}/threads`
 
@@ -682,6 +683,7 @@ export const api = {
   guildEmojis: (id: string, signal?: AbortSignal) => call<CustomEmojiInfo[]>(`/client/guilds/${id}/emojis`, { signal }),
   patchGuild: (id: string, body: { name: string }) => call<Guild>(`/client/guilds/${id}`, { method: 'PATCH', json: body }),
   setGuildIcon: (id: string, image: Blob | null) => call<Guild>(`/client/guilds/${id}/icon`, image ? { method: 'PUT', body: image, limit: 180_000 } : { method: 'DELETE' }),
+  createServer: (name: string) => attempted<Guild>(newServers, { name }),
   createChannel: (guildId: string, body: { name: string; type?: 0 | 2 | 4 | 5 | 15; topic?: string | null; parent_id?: string | null; position?: number; permission_overwrites?: Overwrite[] }) => attempted<Channel>(newChannelsIn(guildId), body),
   patchChannel: (id: string, body: { name?: string; topic?: string | null; parent_id?: string | null; position?: number; available_tags?: Array<Partial<ForumTag> & { name: string }>; applied_tags?: string[] }) => call<Channel>(`/client/channels/${id}/settings`, { method: 'PATCH', json: body }),
   reorderChannels: (guildId: string, moves: Array<{ id: string; position?: number; parent_id?: string | null }>) => call<{ channels: Channel[] }>(`/client/guilds/${guildId}/channels`, { method: 'PATCH', json: moves }),

@@ -277,7 +277,6 @@
   background: var(--accent-mark);
 }
 
-/* Create Channel: the settings switch and its row, with the sizes the settings layer gives them. */
 /* Its colours in the narrow arrangement of the shared choice (settings.css), and no colour chosen: the accent. */
 .folder-colour {
   display: grid;
@@ -288,12 +287,49 @@
   background: var(--accent);
   color: var(--accent-ink) !important;
 }
+/* Create Channel: the settings switch and its row, with the sizes the settings layer gives them. */
 .modal.create-channel {
   --set-row: 48px;
   --set-row-pad: 0px;
   --set-note-gap: 4px;
   --set-switch: 48px;
   --set-knob: 16px;
+}
+
+.add-server-icon {
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  width: 80px;
+  height: 80px;
+  margin: 0 auto 16px;
+  border: 2px dashed var(--text-muted);
+  border-radius: 50%;
+  color: var(--text);
+  font: 600 12px/16px var(--font);
+}
+.add-server-icon[data-picked] {
+  border: 0;
+}
+.add-server-icon > img {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.add-server-icon > i {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 
 /* New project and Add existing folders (NewProject.tsx): where the folder goes, and one row per folder. */
