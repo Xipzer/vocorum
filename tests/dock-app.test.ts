@@ -37,6 +37,8 @@ class App {
   asked: string[] = []
   away = false
   refuses = false
+  // The hub's answer to this request is this one instead.
+  instead: null | ((m: any) => number | undefined) = null
   hold: null | { what: (m: any) => boolean; until: Promise<void>; reached: () => void } = null
   constructor(readonly device: TestDevice, readonly dir: string, name: string) {
     this.proc = spawn(run, [built, '--exact', 'dock::drive::drive', '--ignored', '--nocapture'], { env: { ...process.env, DOCK_DRIVE: dir, DOCK_DRIVE_NAME: name }, stdio: 'pipe' })
@@ -68,6 +70,8 @@ class App {
       await this.hold.until
     }
     if (this.away) return this.tell({ answer: m.call })
+    const status = this.instead?.(m)
+    if (status !== undefined) return this.tell({ answer: m.call, ...(status > 0 && { status, body: { error: 'not now' } }) })
     if (m.part !== undefined) {
       const r = await this.device.fetch(m.path, { method: m.method, ...(m.method === 'PUT' && { body: new Uint8Array(Buffer.from(m.part, 'base64')) }) })
       return this.tell({ answer: m.call, status: r.status, part: Buffer.from(await r.arrayBuffer()).toString('base64') })
@@ -407,4 +411,98 @@ describe.skipIf(!built)('the app between two hubs', () => {
     expect((await a.do('messages', { dock })).lines.at(-1)).toMatchObject({ line: 'undocked', by: null })
     expect((await b.do('messages', { dock })).lines.at(-1)).toMatchObject({ line: 'undocked', mine: true })
   }, 180_000)
+
+  it('words the friend never got stay in the chat as not delivered when he undocks', async () => {
+    const dock = await docked()
+    a.away = true
+    await a.do('send', { dock, text: 'in the outbox' })
+    a.away = false
+    // A change of this device that its hub does not answer: words wait for it.
+    a.instead = (m) => (m.method === 'POST' && m.path === `/client/docks/${dock}/mail` ? 0 : undefined)
+    await a.do('aDayLater', { dock })
+    await a.do('sync').catch(() => {})
+    await a.do('send', { dock, text: 'behind a change' })
+    await a.do('draft', { dock, text: 'half a' })
+    await b.do('undock', { dock })
+    a.instead = null
+    await waitFor(async () => (await a.do('sync').catch(() => {}), (await a.dock(dock)).state === 'undocked'), { timeout: 30_000 })
+    expect(await a.texts(dock)).toEqual(['in the outbox', 'behind a change'])
+    expect((await a.dock(dock)).undelivered).toHaveLength(2)
+    expect((await a.dock(dock) as any).draft).toBe('half a')
+    await a.do('forget', { dock })
+    expect(await a.dock(dock)).toBeUndefined()
+    expect(await a.texts(dock)).toEqual([])
+  }, 120_000)
+
+  it('a device in my group that shuts right after his press compares again with the new one', async () => {
+    const dock = await docked()
+    const c = app(await pairedDevice(home.hub, 'Home desktop'), 'Home desktop')
+    await c.do('unlock')
+    await c.do('sync')
+    const device = ((await a.do('sync'), await a.list()) as any).own.devices.find((d: any) => !d.me).device
+    const codes = async () => {
+      await a.do('approve', { device })
+      await all([a, c], async () => (await a.list()).own.compare?.step === 'compare' && (await c.list()).own.compare?.step === 'compare')
+    }
+    await codes()
+    await a.do('ownMatched', { yes: true })
+    await a.do('shut')
+    await c.do('ownMatched', { yes: true })
+    await a.do('unlock')
+    await codes()
+    for (const x of [a, c]) await x.do('ownMatched', { yes: true })
+    await all([a, c], async () => (await a.list()).own.job?.waits === true)
+    await a.do('goOn')
+    await all([a, b, c], async () => (await c.dock(dock))?.devices.length === 3)
+  }, 180_000)
+
+  it('a new device gets into every dock also when the hub was away just as it was told of them', async () => {
+    const dock = await docked()
+    const { c } = await second('Home desktop')
+    let lost = 0
+    a.instead = (m) => {
+      const e = m.body?.envelope
+      return e?.kind === 'app' && e.dock.startsWith('self-') && lost++ === 0 ? 0 : undefined
+    }
+    await a.do('goOn').catch(() => {})
+    expect(lost).toBeGreaterThan(0)
+    await all([a, b, c], async () => (await a.do('sync').catch(() => {}), (await c.dock(dock))?.devices.length === 3))
+    expect((await a.list()).own.job).toBeNull()
+  }, 180_000)
+
+  it('a first Welcome the hub does not take right now goes again', async () => {
+    const dock = await linked()
+    await compared(dock)
+    let no = 2
+    a.instead = (m) => (m.body?.envelope?.kind === 'welcome' && no-- > 0 ? 409 : undefined)
+    for (const x of [b, a]) await x.do('matched', { dock, yes: true }).catch(() => {})
+    await waitFor(async () => {
+      for (const x of [a, b]) await x.do('sync').catch(() => {})
+      return (await a.dock(dock)).devices.length === 2 && (await b.dock(dock)).devices.length === 2
+    }, { timeout: 30_000 })
+    expect(no).toBeLessThan(0)
+  }, 120_000)
+
+  it('a new device shut in the middle of its code does not take the old run up again', async () => {
+    await docked()
+    const c = app(await pairedDevice(home.hub, 'Home desktop'), 'Home desktop')
+    await c.do('unlock')
+    await c.do('sync')
+    await a.do('sync')
+    const device = ((await a.list()) as any).own.devices.find((d: any) => !d.me).device
+    await a.do('approve', { device })
+    await all([a, c], async () => (await c.list()).own.compare?.step === 'compare')
+    for (let i = 0; i < 4; i++) {
+      await c.do('shut')
+      await c.do('unlock')
+      await c.do('sync')
+    }
+    const w = (await c.list()).warnings
+    expect(Object.values(w ?? {}).every((x) => !x.dead)).toBe(true)
+    // The other device hears of it at once, not after ten minutes.
+    await a.do('sync')
+    expect((await a.list()).own.compare).toBeNull()
+  }, 180_000)
+
+  it.todo('a dock made after my second device came reaches that one too')
 })

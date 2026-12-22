@@ -38,6 +38,8 @@ pub struct Desk<L: Line> {
   pub(super) one: tokio::sync::Mutex<()>,
   /// Something is going on that no news of the hub's will tell of: look again soon.
   pub(super) soon: std::sync::atomic::AtomicBool,
+  /// A part of a history went or came: there is more to do at once.
+  pub(super) moved: std::sync::atomic::AtomicBool,
   /// He no longer wants to confirm on his other device.
   pub stop: tokio::sync::Notify,
 }
@@ -271,6 +273,14 @@ impl Shelf {
     Ok(kept)
   }
 
+  // A dock whose first Welcome never went out, or was refused: the code can be compared again.
+  fn unbegun(&mut self, dock: &str) -> Result<(), String> {
+    if is_own(dock) || DockGroup::load(&self.me, dock).map_err(say)?.is_none_or(|g| (g.repair(), g.epoch()) != (0, 0)) {
+      return Ok(());
+    }
+    undock(&self.me, &mut self.trust, dock).map_err(say)
+  }
+
   // The codes matched: no failed run counts any more.
   pub(super) fn passed(&self, key: &str) -> Result<(), String> {
     set::<u64>(&self.me, &format!("runs:{key}"), None)?;
@@ -473,7 +483,7 @@ impl Shelf {
 
 impl<L: Line + 'static> Desk<L> {
   pub fn new(shelves: Arc<Shelves>, line: Arc<L>, name: String, news: Arc<dyn Fn(Value) + Send + Sync>) -> Self {
-    Self { shelves, line, name, news, one: Default::default(), soon: Default::default(), stop: Default::default() }
+    Self { shelves, line, name, news, one: Default::default(), soon: Default::default(), moved: Default::default(), stop: Default::default() }
   }
 
   pub(super) async fn ask(&self, method: &'static str, path: String, body: Value) -> Result<Value, String> {
@@ -645,7 +655,11 @@ impl<L: Line + 'static> Desk<L> {
         warning["dead"] = true.into();
         set(&s.me, "warnings", Some(&warnings))?;
       }
-      for key in ["change", "ahead", "owed", "posted", "at", "fault", "runs", "fresh", "removal", "unsent", "draft", "who", "hidden"] {
+      // What the friend never got stays in the chat, and says so.
+      let mut lost: Vec<String> = note(&s.me, &format!("lost:{dock}"))?.unwrap_or_default();
+      lost.extend(s.me.store().outbox(&dock).map_err(say)?.into_iter().map(|q| q.id));
+      set(&s.me, &format!("lost:{dock}"), Some(&lost).filter(|l| !l.is_empty()))?;
+      for key in ["change", "ahead", "owed", "posted", "at", "fault", "runs", "fresh", "removal", "who", "hidden"] {
         s.me.set_note(&format!("{key}:{dock}"), None).map_err(say)?;
       }
       set(&s.me, &format!("state:{dock}"), Some(&"undocked"))?;
@@ -665,16 +679,20 @@ impl<L: Line + 'static> Desk<L> {
         if let Some(mut group) = DockGroup::load(&s.me, &id).map_err(say)?.filter(|g| g.has_pending()) {
           group.drop_pending(&s.me).map_err(say)?;
         }
+        s.unbegun(&id)?;
       }
       Ok(change.map(|c| s.turn().map(|t| (c, t))).transpose()?)
     }).await?;
     let Some((change, turn)) = waits else { return Ok(()) };
+    let first = change.envelope["kind"] == "welcome" && change.envelope["repair"] == 0;
     let (status, answer) = self.post(dock, change.envelope, turn, change.welcome).await?;
     let taken = match (status, answer["accepted"].as_bool()) {
       (200, Some(taken)) => taken,
       // The other hub orders: it comes back by mail, or another one in its place.
       (200, None) => return Ok(()),
       (410, _) => return Ok(()),
+      // The first Welcome is made only once: a hub that cannot take it right now gets it again.
+      (400..=499, _) if first && status != 422 => return Err(said(status, &answer)),
       (400..=499, _) => false,
       _ => return Err("hub-answer: a change".into()),
     };
@@ -702,6 +720,9 @@ impl<L: Line + 'static> Desk<L> {
         set(me, &format!("fresh:{id}"), Some(&now()))?;
       }
       me.set_note(&format!("change:{id}"), None).map_err(say)?;
+      if !taken {
+        s.unbegun(&id)?;
+      }
       let (Some(before), true) = (before, taken) else { return Ok(()) };
       let (was, is, names, by) = (before.members(), here(&s.me, &id)?.members(), names(&before), s.me.id().to_owned());
       if was.len() == 1 && !is_own(&id) {
@@ -1058,7 +1079,6 @@ impl<L: Line + 'static> Desk<L> {
   }
 
   pub async fn send(&self, dock: String, text: String) -> Result<String, String> {
-    let _one = self.one.lock().await;
     let (id, message) = (dock.clone(), random());
     let sent = message.clone();
     self.shelves.run(move |s| {
@@ -1069,17 +1089,20 @@ impl<L: Line + 'static> Desk<L> {
       if text.is_empty() || serde_json::to_string(&text).map_err(say)?.len() > LONGEST {
         return Err("bad-text".into());
       }
-      set::<String>(&s.me, &format!("draft:{id}"), None)?;
       let mut unsent: Vec<Unsent> = note(&s.me, &format!("unsent:{id}"))?.unwrap_or_default();
-      if unsent.is_empty() && group.send(&s.me, &message, &text).is_ok() {
-        return Ok(());
+      if !unsent.is_empty() || group.send(&s.me, &message, &text).is_err() {
+        // A change of the group is under way: his words wait for it, in their order.
+        unsent.push(Unsent { id: message, text, at: now() });
+        set(&s.me, &format!("unsent:{id}"), Some(&unsent))?;
       }
-      // A change of the group is under way: his words wait for it, in their order.
-      unsent.push(Unsent { id: message, text, at: now() });
-      set(&s.me, &format!("unsent:{id}"), Some(&unsent))
+      set::<String>(&s.me, &format!("draft:{id}"), None)
     }).await?;
-    // It is his from here on: a hub that is away gets it later.
-    let _ = self.flush(&dock).await;
+    // It is his from here on: a hub that is away gets it later, and a long look (a history on its way) does not hold
+    // him up. Said before the lock is tried, so that the look going on now sees it at its end.
+    self.soon.store(true, std::sync::atomic::Ordering::SeqCst);
+    if let Ok(_one) = self.one.try_lock() {
+      let _ = self.flush(&dock).await;
+    }
     (self.news)(json!({ "kind": "changed" }));
     Ok(sent)
   }
@@ -1095,7 +1118,13 @@ impl<L: Line + 'static> Desk<L> {
 
   /// He deletes one message on this device, for good.
   async fn delete(&self, dock: String, message: String) -> Result<(), String> {
-    self.shelves.run(move |s| s.me.store().delete_message(&dock, &message).map_err(say)).await
+    self.shelves.run(move |s| {
+      let key = format!("unsent:{dock}");
+      if let Some(unsent) = note::<Vec<Unsent>>(&s.me, &key)? {
+        set(&s.me, &key, Some(&unsent.into_iter().filter(|u| u.id != message).collect::<Vec<_>>()))?;
+      }
+      s.me.store().delete_message(&dock, &message).map_err(say)
+    }).await
   }
 
   /// A dock that ended leaves his list, with what was said in it on this device.
@@ -1107,7 +1136,7 @@ impl<L: Line + 'static> Desk<L> {
       }
       delete_history(&s.me, &dock).map_err(say)?;
       s.passed(&dock)?;
-      for key in ["state", "out", "label", "read", "lines"] {
+      for key in ["state", "out", "label", "read", "lines", "unsent", "lost", "draft"] {
         s.me.set_note(&format!("{key}:{dock}"), None).map_err(say)?;
       }
       Ok(())
@@ -1239,7 +1268,7 @@ impl<L: Line + 'static> Desk<L> {
           "compare": s.runs.get(&dock).map(Run::shown),
           "compared": group.is_some() || s.me.kept_verified(&dock).map_err(say)?.is_some(),
           "devices": devices,
-          "undelivered": s.me.store().outbox(&dock).map_err(say)?.into_iter().map(|q| q.id).chain(note::<Vec<Unsent>>(&s.me, &format!("unsent:{dock}"))?.unwrap_or_default().into_iter().map(|u| u.id)).collect::<Vec<_>>(),
+          "undelivered": s.me.store().outbox(&dock).map_err(say)?.into_iter().map(|q| q.id).chain(note::<Vec<Unsent>>(&s.me, &format!("unsent:{dock}"))?.unwrap_or_default().into_iter().map(|u| u.id)).chain(note::<Vec<String>>(&s.me, &format!("lost:{dock}"))?.unwrap_or_default()).collect::<Vec<_>>(),
           "stopped": s.trust.stopped.contains(&dock),
           "behind": note::<Vec<Ahead>>(&s.me, &format!("ahead:{dock}"))?.is_some_and(|a| !a.is_empty()),
           "changing": group.as_ref().is_some_and(|g| g.has_pending()),

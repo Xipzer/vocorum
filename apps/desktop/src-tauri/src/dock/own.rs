@@ -67,6 +67,8 @@ enum Next {
   /// This dock is done, or not mine to change any more: the next.
   Done,
   Post(Vec<(String, Value, u64)>),
+  /// What the new device has to know of a dock: told once it is out, and not before.
+  Tell(String, Value, u64, (String, u64, u64)),
   Confirm(Box<(Outgoing, String, u64, u64)>),
 }
 
@@ -128,12 +130,20 @@ impl Shelf {
       r.seen = Some(n);
       r.run.take(said).map(|reply| reply.into_iter().collect())
     } else {
-      // Only a device in my group starts, and one that waits for the group's Welcome begins no other code.
-      if said.get("start").is_none() || self.over.contains(run) || self.own().is_ok() || self.me.kept_verified(own).map_err(say)?.is_some() {
+      // Only a device in my group starts.
+      if said.get("start").is_none() || self.own().is_ok() {
         return Ok(vec![]);
       }
+      // Each run is answered once, also after the app was shut in the middle. The hub gives its steps again: the other
+      // device hears how it ended here, should that word have been lost.
+      if note::<String>(&self.me, "own-begun")?.as_deref() == Some(run) {
+        let kept = self.me.kept_verified(own).map_err(say)?.is_some();
+        return Ok(vec![if kept { json!({ "kept": true }) } else { json!({ "stop": true }) }]);
+      }
       self.own_failed("begun-again")?;
-      self.over.insert(run.into());
+      set(&self.me, "own-begun", Some(&run))?;
+      // The other device begins anew when it lost the run before: its code counts, not the last one's.
+      self.me.drop_verified(own).map_err(say)?;
       if self.count(&key)? > FAILS {
         self.failed(&key, "too-many-codes")?;
         return Ok(vec![json!({ "stop": true })]);
@@ -266,8 +276,7 @@ impl Shelf {
             Err(_) => return Ok(Next::Rest), // My own group has a change to come first.
           };
           let sent = envelope(&own, "app", mine.repair(), mine.epoch() as i64, &body);
-          job.entry = Some(entry);
-          return Ok(Next::Post(vec![(own, sent, self.turn()?)]));
+          return Ok(Next::Tell(own, sent, self.turn()?, entry));
         }
         let key = format!("keys:{}", job.devices[0]);
         let mut keys: Vec<String> = note(&self.me, &key)?.unwrap_or_default();
@@ -560,6 +569,14 @@ impl<L: Line + 'static> Desk<L> {
             self.posted(&dock, envelope, turn).await?;
           }
         }
+        Next::Tell(own, envelope, turn, entry) => {
+          self.posted(&own, envelope, turn).await?;
+          self.shelves.run(move |s| {
+            let Some(mut job) = s.job()? else { return Ok(()) };
+            job.entry = Some(entry);
+            set(&s.me, "job", Some(&job))
+          }).await?;
+        }
         Next::Confirm(made) => {
           let (out, dock, repair, epoch) = *made;
           let said = json!({ "dock": dock, "repair": repair, "epoch": epoch, "commit_hash": out.commit_hash, "action": out.action, "devices": out.devices });
@@ -660,6 +677,7 @@ impl<L: Line + 'static> Desk<L> {
       if self.line.part("PUT", format!("/client/docks/own/copy/{hub}/{}/{n}", g.id), part).await?.0 != 200 {
         break;
       }
+      self.moved.store(true, Ordering::SeqCst);
     }
     Ok(())
   }
@@ -676,6 +694,7 @@ impl<L: Line + 'static> Desk<L> {
             self.soon.store(true, Ordering::SeqCst);
             break;
           }
+          self.moved.store(true, Ordering::SeqCst);
           part
         } else {
           vec![]

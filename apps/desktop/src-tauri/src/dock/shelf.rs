@@ -27,8 +27,6 @@ pub struct Shelf {
   pub devices: serde_json::Value,
   /// Mail that could not be taken yet, and how often it was tried: (dock, number).
   pub tries: HashMap<(String, u64), u32>,
-  /// Runs of my own devices this one has begun to answer: each once.
-  pub over: std::collections::HashSet<String>,
   /// The last change the hub was told of, since the chats were opened.
   pub told: HashMap<String, Taken>,
   /// When a device was last asked for what did not come: (dock, device).
@@ -44,7 +42,7 @@ impl Shelf {
     let failed = |e: vocorum_dock::group::DockError| OpenError::Failed(e.to_string());
     let me = Identity::open(store).map_err(failed)?;
     let trust = Trust::load(&me).map_err(failed)?;
-    Ok(Self { me, trust, runs: HashMap::new(), own_run: None, tries: HashMap::new(), invites: Default::default(), devices: Default::default(), over: Default::default(), told: HashMap::new(), asked: HashMap::new() })
+    Ok(Self { me, trust, runs: HashMap::new(), own_run: None, tries: HashMap::new(), invites: Default::default(), devices: Default::default(), told: HashMap::new(), asked: HashMap::new() })
   }
 }
 

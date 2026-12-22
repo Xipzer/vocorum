@@ -142,6 +142,8 @@ fn attend(app: &AppHandle) {
     let docks = app.state::<Docks>();
     let opened = docks.shelves.ticket();
     docks.used();
+    // Looks in a row for something that did not move: a device of his that is away is not asked for every second.
+    let mut still = 0;
     while docks.shelves.is_open() && docks.shelves.ticket() == opened {
       let mut wait = QUIET;
       if docks.idle().await {
@@ -152,7 +154,8 @@ fn attend(app: &AppHandle) {
           desk.soon.store(false, std::sync::atomic::Ordering::SeqCst);
           let trouble = desk.sync().await.err();
           if desk.soon.load(std::sync::atomic::Ordering::SeqCst) {
-            wait = std::time::Duration::from_secs(1);
+            still = if desk.moved.swap(false, std::sync::atomic::Ordering::SeqCst) { 0 } else { still + 1 };
+            wait = QUIET.min(std::time::Duration::from_secs(1 << still.min(6)));
           } else if trouble.is_some() {
             wait = std::time::Duration::from_secs(10);
           }
@@ -160,7 +163,9 @@ fn attend(app: &AppHandle) {
         }
         Err(_) => return,
       }
-      let _ = tokio::time::timeout(wait, docks.mail.notified()).await;
+      if tokio::time::timeout(wait, docks.mail.notified()).await.is_ok() {
+        still = 0;
+      }
     }
   });
 }
@@ -251,7 +256,7 @@ async fn ask(app: &AppHandle, state: &State, docks: &Docks) -> Result<Unlocked, 
   #[cfg(not(any(target_os = "macos", target_os = "ios")))]
   let answer = {
     let hub = state.hub().ok_or("hub-away")?;
-let show = |digits: press::Digits| docks.tell(press::digits_shown(&digits));
+    let show = |digits: press::Digits| docks.tell(press::digits_shown(&digits));
     let desk = desk(app)?;
     let keys = keys::AtHub { line: hub.as_ref(), show: &show };
     tokio::select! {
