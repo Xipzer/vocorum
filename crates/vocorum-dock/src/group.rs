@@ -1,0 +1,608 @@
+//! One dock's MLS group on one device (`dock-protocol.md` sections 3, 6 and 11).
+//!
+//! openmls does the cryptography. This file decides only what a device accepts: the allow-list of 3.1, the hub's
+//! confirmation of 3.2, the pinned devices and tombstones, the four answers to a message that will not decrypt,
+//! and message numbers inside the encryption. It makes no cryptographic construction of its own.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use base64::engine::general_purpose::{STANDARD_NO_PAD as B64, URL_SAFE_NO_PAD as B64URL};
+use base64::Engine;
+use openmls::prelude::tls_codec::Deserialize as _;
+use openmls::prelude::*;
+use openmls_basic_credential::SignatureKeyPair;
+use openmls_rust_crypto::OpenMlsRustCrypto;
+use openmls_traits::OpenMlsProvider;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use vodozemac::{Ed25519PublicKey, Ed25519Signature};
+
+use crate::sas::fields;
+
+pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+const MAX_PAST_EPOCHS: usize = 5;
+const CONFIRM_LABEL: &str = "vocorum-dock-confirm-v1";
+const BODY_MIN: usize = 256;
+pub const BODY_MAX: usize = 64 * 1024;
+
+pub type DeviceId = String;
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum DockError {
+    #[error("not allowed: {0}")]
+    Refused(&'static str),
+    #[error("malformed")]
+    Malformed,
+    #[error("too long")]
+    TooLong,
+    #[error("openmls: {0}")]
+    Mls(String),
+}
+
+fn mls<E: std::fmt::Debug>(e: E) -> DockError {
+    DockError::Mls(format!("{e:?}"))
+}
+
+/// A device id is the hash of its signature key: nothing a hub gives out, nothing a credential claims (rule 8).
+pub fn device_id(signature_key: &[u8]) -> DeviceId {
+    B64URL.encode(Sha256::digest(signature_key))
+}
+
+pub fn hash_b64url(bytes: &[u8]) -> String {
+    B64URL.encode(Sha256::digest(bytes))
+}
+
+/// This device: its signature key, and a credential that holds only its id (rule 9: no name in a key package).
+pub struct Identity {
+    pub(crate) provider: OpenMlsRustCrypto,
+    pub(crate) signer: SignatureKeyPair,
+    credential: CredentialWithKey,
+    id: DeviceId,
+}
+
+impl Identity {
+    pub fn new() -> Self {
+        let provider = OpenMlsRustCrypto::default();
+        let signer = SignatureKeyPair::new(CIPHERSUITE.signature_algorithm()).expect("key generation");
+        signer.store(provider.storage()).expect("in-memory store");
+        let id = device_id(signer.public());
+        let credential = CredentialWithKey { credential: BasicCredential::new(id.clone().into_bytes()).into(), signature_key: signer.public().into() };
+        Self { provider, signer, credential, id }
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn signature_key(&self) -> &[u8] {
+        self.signer.public()
+    }
+
+    /// An ordinary, single-use key package, never a last-resort one (6.4).
+    pub fn key_package(&self) -> Vec<u8> {
+        let bundle = KeyPackage::builder().build(CIPHERSUITE, &self.provider, &self.signer, self.credential.clone()).expect("key package");
+        MlsMessageOut::from(bundle.key_package().clone()).to_bytes().expect("serialise")
+    }
+}
+
+impl Default for Identity {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// What this device trusts: devices pinned by the safety code or added by their own person, the devices that were
+/// removed, each person's hub dock key, and the highest repair number seen.
+#[derive(Debug, Clone, Default)]
+pub struct Trust {
+    pub pins: BTreeMap<DeviceId, Pin>,
+    pub tombstones: BTreeSet<DeviceId>,
+    pub hub_keys: BTreeMap<String, String>,
+    pub highest_repair: BTreeMap<String, u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pin {
+    pub person: String,
+    pub signature_key: Vec<u8>,
+}
+
+impl Trust {
+    pub fn pin(&mut self, person: &str, signature_key: &[u8]) -> DeviceId {
+        let id = device_id(signature_key);
+        self.pins.insert(id.clone(), Pin { person: person.to_owned(), signature_key: signature_key.to_vec() });
+        id
+    }
+
+    fn live(&self, id: &str, signature_key: &[u8]) -> Option<&Pin> {
+        if self.tombstones.contains(id) || device_id(signature_key) != id {
+            return None;
+        }
+        self.pins.get(id).filter(|p| p.signature_key == signature_key)
+    }
+}
+
+/// The hub's signed statement that its person confirmed this change with a passkey (3.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Confirmation {
+    pub dock: String,
+    pub repair: u64,
+    pub epoch: u64,
+    pub commit_hash: String,
+    pub action: String,
+    pub devices: Vec<DeviceId>,
+    pub signature: String,
+}
+
+impl Confirmation {
+    pub fn statement(dock: &str, repair: u64, epoch: u64, commit_hash: &str, action: &str, devices: &[DeviceId]) -> String {
+        let mut sorted: Vec<&str> = devices.iter().map(String::as_str).collect();
+        sorted.sort_unstable();
+        let (repair, epoch) = (repair.to_string(), epoch.to_string());
+        let mut parts = vec![dock, repair.as_str(), epoch.as_str(), commit_hash, action];
+        parts.extend(sorted);
+        fields(CONFIRM_LABEL, &parts)
+    }
+
+    fn check(&self, hub_key: &str, dock: &str, repair: u64, epoch: u64, commit_hash: &str, action: &str, devices: &BTreeSet<DeviceId>) -> bool {
+        let listed: BTreeSet<DeviceId> = self.devices.iter().cloned().collect();
+        if self.dock != dock || self.repair != repair || self.epoch != epoch || self.commit_hash != commit_hash || self.action != action || &listed != devices || listed.len() != self.devices.len() {
+            return false;
+        }
+        let (Ok(key), Ok(signature)) = (Ed25519PublicKey::from_base64(hub_key), Ed25519Signature::from_base64(&self.signature)) else { return false };
+        key.verify(Self::statement(dock, repair, epoch, commit_hash, action, &self.devices).as_bytes(), &signature).is_ok()
+    }
+}
+
+/// What a device makes for the hub: the commit, the statement its own hub signs after the passkey, and a Welcome
+/// when devices were added.
+#[derive(Debug, Clone)]
+pub struct Outgoing {
+    pub commit: Vec<u8>,
+    pub commit_hash: String,
+    pub statement: String,
+    pub action: &'static str,
+    pub devices: Vec<DeviceId>,
+    pub welcome: Option<Vec<u8>>,
+}
+
+/// What came in, after the rules.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    Message { from: DeviceId, n: u64, id: String, text: String, missing_before: u64 },
+    Commit { by: DeviceId, added: Vec<DeviceId>, removed: Vec<DeviceId> },
+    /// The same message twice: dropped, nothing shown.
+    Duplicate,
+    /// From an epoch that is not here yet: keep it until its commit is (rule 5).
+    Ahead,
+    /// Too old to read: ask the sender for it again (rule 5).
+    TooOld,
+    /// From a removed device, after its removal: not shown, only counted.
+    FromRemoved,
+    /// Right epoch, wrong key, or a commit the rules refuse: the dock is out of step. Names the sender if known.
+    OutOfStep { sender: Option<DeviceId>, reason: &'static str },
+}
+
+#[derive(Serialize, Deserialize)]
+struct Payload {
+    n: u64,
+    id: String,
+    t: String,
+    p: String,
+}
+
+/// Plain text inside the encryption, padded to a size bucket so the ciphertext tells only the bucket.
+fn seal_payload(n: u64, id: &str, text: &str) -> Result<Vec<u8>, DockError> {
+    let bare = serde_json::to_vec(&Payload { n, id: id.into(), t: text.into(), p: String::new() }).map_err(|_| DockError::Malformed)?;
+    let bucket = (bare.len().max(BODY_MIN / 2)).next_power_of_two();
+    if bucket > BODY_MAX / 2 {
+        return Err(DockError::TooLong);
+    }
+    let pad = "0".repeat(bucket - bare.len());
+    serde_json::to_vec(&Payload { n, id: id.into(), t: text.into(), p: pad }).map_err(|_| DockError::Malformed)
+}
+
+/// The envelope body: the MLS message's length, the message, zeros up to the next power of two (at least 256).
+pub fn frame(mls: &[u8]) -> Result<Vec<u8>, DockError> {
+    let size = (mls.len() + 4).max(BODY_MIN).next_power_of_two();
+    if size > BODY_MAX {
+        return Err(DockError::TooLong);
+    }
+    let mut out = Vec::with_capacity(size);
+    out.extend((mls.len() as u32).to_be_bytes());
+    out.extend(mls);
+    out.resize(size, 0);
+    Ok(out)
+}
+
+pub fn unframe(body: &[u8]) -> Result<&[u8], DockError> {
+    if body.len() < 4 {
+        return Err(DockError::Malformed);
+    }
+    let len = u32::from_be_bytes(body[..4].try_into().unwrap()) as usize;
+    body.get(4..4 + len).ok_or(DockError::Malformed)
+}
+
+/// The group id: the dock id, then the repair number (rule 1).
+pub fn group_id(dock: &str, repair: u64) -> GroupId {
+    let mut id = dock.as_bytes().to_vec();
+    id.push(b'/');
+    id.extend(repair.to_be_bytes());
+    GroupId::from_slice(&id)
+}
+
+fn parse_group_id(id: &GroupId) -> Option<(String, u64)> {
+    let bytes = id.as_slice();
+    let split = bytes.len().checked_sub(9)?;
+    if bytes.get(split) != Some(&b'/') {
+        return None;
+    }
+    let dock = String::from_utf8(bytes[..split].to_vec()).ok()?;
+    Some((dock, u64::from_be_bytes(bytes[split + 1..].try_into().ok()?)))
+}
+
+fn create_config() -> MlsGroupCreateConfig {
+    MlsGroupCreateConfig::builder()
+        .ciphersuite(CIPHERSUITE)
+        .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
+        .max_past_epochs(MAX_PAST_EPOCHS)
+        .use_ratchet_tree_extension(true)
+        .build()
+}
+
+fn join_config() -> MlsGroupJoinConfig {
+    MlsGroupJoinConfig::builder()
+        .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
+        .max_past_epochs(MAX_PAST_EPOCHS)
+        .use_ratchet_tree_extension(true)
+        .build()
+}
+
+fn member_id(credential: &Credential, signature_key: &[u8]) -> Option<DeviceId> {
+    let claimed = String::from_utf8(credential.serialized_content().to_vec()).ok()?;
+    (claimed == device_id(signature_key)).then_some(claimed)
+}
+
+pub struct DockGroup {
+    group: MlsGroup,
+    dock: String,
+    repair: u64,
+    sent: u64,
+    received: BTreeMap<DeviceId, u64>,
+    pending: Option<(&'static str, Vec<DeviceId>)>,
+}
+
+impl DockGroup {
+    /// A new group with this device alone in it.
+    pub fn create(me: &Identity, dock: &str, repair: u64) -> Result<Self, DockError> {
+        let group = MlsGroup::new_with_group_id(&me.provider, &me.signer, &create_config(), group_id(dock, repair), me.credential.clone()).map_err(mls)?;
+        Ok(Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), pending: None })
+    }
+
+    pub fn dock(&self) -> &str {
+        &self.dock
+    }
+
+    pub fn repair(&self) -> u64 {
+        self.repair
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.group.epoch().as_u64()
+    }
+
+    pub fn members(&self) -> Vec<DeviceId> {
+        self.group.members().filter_map(|m| member_id(&m.credential, &m.signature_key)).collect()
+    }
+
+    fn parse_key_package(me: &Identity, bytes: &[u8]) -> Result<KeyPackage, DockError> {
+        let MlsMessageBodyIn::KeyPackage(kp) = MlsMessageIn::tls_deserialize_exact(bytes).map_err(|_| DockError::Malformed)?.extract() else {
+            return Err(DockError::Malformed);
+        };
+        let kp = kp.validate(me.provider.crypto(), ProtocolVersion::Mls10).map_err(mls)?;
+        if kp.last_resort() {
+            return Err(DockError::Refused("last-resort key package"));
+        }
+        Ok(kp)
+    }
+
+    fn outgoing(&self, commit: MlsMessageOut, welcome: Option<MlsMessageOut>, action: &'static str, devices: Vec<DeviceId>, epoch: u64) -> Result<Outgoing, DockError> {
+        let commit = commit.to_bytes().map_err(mls)?;
+        let commit_hash = hash_b64url(&commit);
+        let statement = Confirmation::statement(&self.dock, self.repair, epoch, &commit_hash, action, &devices);
+        let welcome = welcome.map(|w| w.to_bytes()).transpose().map_err(mls)?;
+        Ok(Outgoing { commit, commit_hash, statement, action, devices, welcome })
+    }
+
+    /// Rule 7: in a group this device has just made, alone, it adds the other person's first device, whose key
+    /// was pinned by the safety code. Everyone else is added by their own person.
+    pub fn add_first_peer(&mut self, me: &Identity, trust: &Trust, key_package: &[u8]) -> Result<Outgoing, DockError> {
+        if self.group.members().count() != 1 || self.epoch() != 0 {
+            return Err(DockError::Refused("only the first step of a new group"));
+        }
+        let kp = Self::parse_key_package(me, key_package)?;
+        let leaf = kp.leaf_node();
+        let id = member_id(leaf.credential(), leaf.signature_key().as_slice()).ok_or(DockError::Refused("credential does not name its key"))?;
+        trust.live(&id, leaf.signature_key().as_slice()).ok_or(DockError::Refused("not pinned by the safety code"))?;
+        let epoch = self.epoch();
+        let (commit, welcome, _) = self.group.add_members(&me.provider, &me.signer, &[kp]).map_err(mls)?;
+        self.pending = Some(("add", vec![id.clone()]));
+        self.outgoing(commit, Some(welcome), "add", vec![id], epoch)
+    }
+
+    /// Add devices of my own person (3.3). The hub must sign the statement after the passkey before others accept it.
+    pub fn add_own_devices(&mut self, me: &Identity, trust: &Trust, key_packages: &[Vec<u8>]) -> Result<Outgoing, DockError> {
+        let me_person = &trust.pins.get(me.id()).ok_or(DockError::Refused("this device is not pinned"))?.person;
+        let mut kps = vec![];
+        let mut ids = vec![];
+        for bytes in key_packages {
+            let kp = Self::parse_key_package(me, bytes)?;
+            let leaf = kp.leaf_node();
+            let id = member_id(leaf.credential(), leaf.signature_key().as_slice()).ok_or(DockError::Refused("credential does not name its key"))?;
+            let pin = trust.live(&id, leaf.signature_key().as_slice()).ok_or(DockError::Refused("not approved on one of my devices"))?;
+            if &pin.person != me_person {
+                return Err(DockError::Refused("a device of another person"));
+            }
+            ids.push(id);
+            kps.push(kp);
+        }
+        let epoch = self.epoch();
+        let (commit, welcome, _) = self.group.add_members(&me.provider, &me.signer, &kps).map_err(mls)?;
+        self.pending = Some(("add", ids.clone()));
+        self.outgoing(commit, Some(welcome), "add", ids, epoch)
+    }
+
+    /// Remove devices of my own person.
+    pub fn remove_own_devices(&mut self, me: &Identity, trust: &Trust, devices: &[DeviceId]) -> Result<Outgoing, DockError> {
+        let me_person = &trust.pins.get(me.id()).ok_or(DockError::Refused("this device is not pinned"))?.person;
+        let mut leaves = vec![];
+        for member in self.group.members() {
+            let Some(id) = member_id(&member.credential, &member.signature_key) else { continue };
+            if devices.contains(&id) {
+                if trust.pins.get(&id).map(|p| &p.person) != Some(me_person) {
+                    return Err(DockError::Refused("a device of another person"));
+                }
+                leaves.push(member.index);
+            }
+        }
+        if leaves.len() != devices.len() {
+            return Err(DockError::Refused("not a member"));
+        }
+        let epoch = self.epoch();
+        let (commit, welcome, _) = self.group.remove_members(&me.provider, &me.signer, &leaves).map_err(mls)?;
+        self.pending = Some(("remove", devices.to_vec()));
+        self.outgoing(commit, welcome, "remove", devices.to_vec(), epoch)
+    }
+
+    /// A refresh: new encryption keys, nothing else.
+    pub fn refresh(&mut self, me: &Identity) -> Result<Outgoing, DockError> {
+        let epoch = self.epoch();
+        let bundle = self.group.self_update(&me.provider, &me.signer, LeafNodeParameters::default()).map_err(mls)?;
+        self.pending = Some(("refresh", vec![]));
+        let (commit, welcome, _) = bundle.into_messages();
+        self.outgoing(commit, welcome, "refresh", vec![], epoch)
+    }
+
+    /// The ordering hub took my commit by its hash: merge it, and apply it to what this device trusts.
+    pub fn merge_pending(&mut self, me: &Identity, trust: &mut Trust) -> Result<(), DockError> {
+        self.group.merge_pending_commit(&me.provider).map_err(mls)?;
+        if let Some((action, devices)) = self.pending.take() {
+            if action == "remove" {
+                trust.tombstones.extend(devices);
+            }
+        }
+        Ok(())
+    }
+
+    /// The ordering hub took another commit for this epoch: drop mine, take theirs, and try again after.
+    pub fn drop_pending(&mut self, me: &Identity) -> Result<(), DockError> {
+        self.pending = None;
+        self.group.clear_pending_commit(me.provider.storage()).map_err(mls)
+    }
+
+    /// Join from a Welcome. Its members must all be pinned and none tombstoned; the group id names this dock and a
+    /// repair number above any seen before (6.4, rule 1).
+    pub fn join(me: &Identity, trust: &mut Trust, dock: &str, welcome: &[u8]) -> Result<Self, DockError> {
+        let MlsMessageBodyIn::Welcome(welcome) = MlsMessageIn::tls_deserialize_exact(welcome).map_err(|_| DockError::Malformed)?.extract() else {
+            return Err(DockError::Malformed);
+        };
+        let staged = StagedWelcome::new_from_welcome(&me.provider, &join_config(), welcome, None).map_err(mls)?;
+        let (gid_dock, repair) = parse_group_id(staged.group_context().group_id()).ok_or(DockError::Refused("not a dock group"))?;
+        if gid_dock != dock {
+            return Err(DockError::Refused("another dock"));
+        }
+        if let Some(highest) = trust.highest_repair.get(dock) {
+            if repair <= *highest {
+                return Err(DockError::Refused("repair number not higher"));
+            }
+        }
+        for member in staged.members() {
+            let id = member_id(&member.credential, &member.signature_key).ok_or(DockError::Refused("credential does not name its key"))?;
+            if id != me.id() && trust.live(&id, &member.signature_key).is_none() {
+                return Err(DockError::Refused("a device that is not pinned, or was removed"));
+            }
+        }
+        let group = staged.into_group(&me.provider).map_err(mls)?;
+        trust.highest_repair.insert(dock.into(), repair);
+        Ok(Self { group, dock: dock.into(), repair, sent: 0, received: BTreeMap::new(), pending: None })
+    }
+
+    /// A text message, numbered inside the encryption, framed for the envelope.
+    pub fn send(&mut self, me: &Identity, id: &str, text: &str) -> Result<Vec<u8>, DockError> {
+        if self.pending.is_some() {
+            return Err(DockError::Refused("a change of mine waits for the ordering hub"));
+        }
+        self.sent += 1;
+        let payload = seal_payload(self.sent, id, text)?;
+        let message = self.group.create_message(&me.provider, &me.signer, &payload).map_err(mls)?;
+        frame(&message.to_bytes().map_err(mls)?)
+    }
+
+    /// Anything that came for this group: a message or a commit, with the hub's confirmation if it changes devices.
+    pub fn receive(&mut self, me: &Identity, trust: &mut Trust, body: &[u8], confirmation: Option<&Confirmation>) -> Result<Event, DockError> {
+        let bytes = unframe(body)?;
+        let message = MlsMessageIn::tls_deserialize_exact(bytes).map_err(|_| DockError::Malformed)?;
+        let protocol = message.try_into_protocol_message().map_err(|_| DockError::Malformed)?;
+        if protocol.group_id() != self.group.group_id() {
+            return Err(DockError::Refused("another group"));
+        }
+        // Rule 1 of 3.1: a commit from outside the group is refused by its sender type, before openmls sees it.
+        if !matches!(protocol, ProtocolMessage::PrivateMessage(_)) {
+            return Ok(Event::OutOfStep { sender: None, reason: "not sealed" });
+        }
+        let their_epoch = protocol.epoch().as_u64();
+        let processed = match self.group.process_message(&me.provider, protocol) {
+            Ok(p) => p,
+            Err(e) => return Ok(classify(e, their_epoch, self.epoch())),
+        };
+        let Sender::Member(leaf) = *processed.sender() else {
+            return Ok(Event::OutOfStep { sender: None, reason: "sender is not a member" });
+        };
+        // A message from a past epoch was signed by a leaf of that epoch's tree: the same leaf index may now hold
+        // another device, or none. Every credential was bound to its key when its leaf came in (join, adds and
+        // refreshes are checked), so the credential names the sender; in the current epoch it is checked again.
+        let Ok(claimed) = String::from_utf8(processed.credential().serialized_content().to_vec()) else {
+            return Ok(Event::OutOfStep { sender: None, reason: "credential does not name its key" });
+        };
+        let signature_key = if processed.epoch() == self.group.epoch() {
+            let key = self.group.member_at(leaf).map(|m| m.signature_key);
+            if key.as_deref().and_then(|k| member_id(processed.credential(), k)).as_deref() != Some(claimed.as_str()) {
+                return Ok(Event::OutOfStep { sender: None, reason: "credential does not name its key" });
+            }
+            key
+        } else {
+            trust.pins.get(&claimed).map(|p| p.signature_key.clone())
+        };
+        if trust.tombstones.contains(&claimed) {
+            if let ProcessedMessageContent::StagedCommitMessage(_) = processed.content() {
+                self.group.clear_pending_commit(me.provider.storage()).ok();
+            }
+            return Ok(Event::FromRemoved);
+        }
+        match processed.into_content() {
+            ProcessedMessageContent::ApplicationMessage(app) => {
+                if trust.live(&claimed, signature_key.as_deref().unwrap_or_default()).is_none() {
+                    return Ok(Event::OutOfStep { sender: Some(claimed), reason: "unknown sender" });
+                }
+                let payload: Payload = serde_json::from_slice(&app.into_bytes()).map_err(|_| DockError::Malformed)?;
+                let last = self.received.get(&claimed).copied().unwrap_or(0);
+                if payload.n <= last {
+                    return Ok(Event::Duplicate);
+                }
+                self.received.insert(claimed.clone(), payload.n);
+                Ok(Event::Message { from: claimed, n: payload.n, id: payload.id, text: payload.t, missing_before: payload.n - last - 1 })
+            }
+            ProcessedMessageContent::StagedCommitMessage(staged) => {
+                let epoch = self.epoch();
+                match self.check_commit(trust, &staged, &claimed, signature_key.as_deref(), bytes, epoch, confirmation) {
+                    Ok((added, removed)) => {
+                        let person = trust.pins[&claimed].person.clone();
+                        let new_leaves: Vec<(DeviceId, Vec<u8>)> = staged
+                            .add_proposals()
+                            .filter_map(|a| {
+                                let leaf = a.add_proposal().key_package().leaf_node();
+                                member_id(leaf.credential(), leaf.signature_key().as_slice()).map(|id| (id, leaf.signature_key().as_slice().to_vec()))
+                            })
+                            .collect();
+                        self.group.merge_staged_commit(&me.provider, *staged).map_err(mls)?;
+                        for (_, key) in &new_leaves {
+                            trust.pin(&person, key);
+                        }
+                        trust.tombstones.extend(removed.iter().cloned());
+                        Ok(Event::Commit { by: claimed, added, removed })
+                    }
+                    Err(reason) => Ok(Event::OutOfStep { sender: Some(claimed), reason }),
+                }
+            }
+            // This device's own message or commit, sent back to it by its hub: already known here.
+            ProcessedMessageContent::OwnPrivateMessage | ProcessedMessageContent::OwnPendingCommit => Ok(Event::Duplicate),
+            ProcessedMessageContent::ProposalMessage(_) | ProcessedMessageContent::ExternalJoinProposalMessage(_) => {
+                Ok(Event::OutOfStep { sender: Some(claimed), reason: "proposals on their own are not allowed" })
+            }
+        }
+    }
+
+    /// The allow-list of 3.1 and the confirmation of 3.2. Returns the devices added and removed.
+    #[allow(clippy::too_many_arguments)]
+    fn check_commit(&self, trust: &Trust, staged: &StagedCommit, committer: &str, committer_key: Option<&[u8]>, wire: &[u8], epoch: u64, confirmation: Option<&Confirmation>) -> Result<(Vec<DeviceId>, Vec<DeviceId>), &'static str> {
+        let committer_key = committer_key.ok_or("committer not in the group")?;
+        let pin = trust.live(committer, committer_key).ok_or("committer not pinned")?;
+        let mut added = vec![];
+        let mut removed = vec![];
+        for queued in staged.queued_proposals() {
+            if queued.proposal_or_ref_type() != ProposalOrRefType::Proposal {
+                return Err("proposal by reference");
+            }
+            match queued.sender() {
+                Sender::Member(_) => {}
+                _ => return Err("proposal from outside"),
+            }
+            match queued.proposal() {
+                Proposal::Add(add) => {
+                    let leaf = add.key_package().leaf_node();
+                    let id = member_id(leaf.credential(), leaf.signature_key().as_slice()).ok_or("credential does not name its key")?;
+                    if trust.tombstones.contains(&id) {
+                        return Err("adds a removed device");
+                    }
+                    if add.key_package().last_resort() {
+                        return Err("last-resort key package");
+                    }
+                    added.push(id);
+                }
+                Proposal::Remove(remove) => {
+                    let member = self.group.member_at(remove.removed()).ok_or("removes nobody")?;
+                    let id = member_id(&member.credential, &member.signature_key).ok_or("credential does not name its key")?;
+                    if trust.pins.get(&id).map(|p| &p.person) != Some(&pin.person) {
+                        return Err("removes a device of another person");
+                    }
+                    removed.push(id);
+                }
+                _ => return Err("only adds and removes"),
+            }
+        }
+        // Every proposal must be the committer's own, written into the commit: compare with the commit's sender.
+        if staged.queued_proposals().any(|q| matches!(q.sender(), Sender::Member(l) if self.group.member_at(*l).map(|m| m.signature_key != committer_key).unwrap_or(true))) {
+            return Err("a proposal by another device");
+        }
+        if let Some(leaf) = staged.update_path_leaf_node() {
+            if leaf.signature_key().as_slice() != committer_key || member_id(leaf.credential(), leaf.signature_key().as_slice()).as_deref() != Some(committer) {
+                return Err("changes a signature key or credential");
+            }
+        }
+        if added.is_empty() && removed.is_empty() {
+            return Ok((added, removed));
+        }
+        if !added.is_empty() && !removed.is_empty() {
+            return Err("adds and removes in one commit");
+        }
+        let (action, devices) = if added.is_empty() { ("remove", &removed) } else { ("add", &added) };
+        let hub_key = trust.hub_keys.get(&pin.person).ok_or("no hub key for that person")?;
+        let confirmation = confirmation.ok_or("no confirmation from the committer's hub")?;
+        let set: BTreeSet<DeviceId> = devices.iter().cloned().collect();
+        if !confirmation.check(hub_key, &self.dock, self.repair, epoch, &hash_b64url(wire), action, &set) {
+            return Err("confirmation does not match");
+        }
+        Ok((added, removed))
+    }
+}
+
+/// Rule 5: the four answers to a message that will not decrypt.
+fn classify<E>(error: ProcessMessageError<E>, theirs: u64, ours: u64) -> Event {
+    use openmls::framing::errors::{MessageDecryptionError as D, SecretTreeError as S};
+    match error {
+        ProcessMessageError::ValidationError(ValidationError::WrongEpoch) if theirs > ours => Event::Ahead,
+        ProcessMessageError::ValidationError(ValidationError::WrongEpoch) => Event::TooOld,
+        ProcessMessageError::ValidationError(ValidationError::UnableToDecrypt(D::SecretTreeError(S::SecretReuseError))) => Event::Duplicate,
+        ProcessMessageError::ValidationError(ValidationError::UnableToDecrypt(D::SecretTreeError(S::TooDistantInThePast))) => Event::TooOld,
+        ProcessMessageError::ValidationError(ValidationError::UnableToDecrypt(D::AeadError)) => Event::OutOfStep { sender: None, reason: "right epoch, wrong key" },
+        _ => Event::OutOfStep { sender: None, reason: "refused by openmls" },
+    }
+}
+
+pub fn b64(bytes: &[u8]) -> String {
+    B64.encode(bytes)
+}
+
+#[cfg(test)]
+#[path = "group_tests.rs"]
+mod tests;

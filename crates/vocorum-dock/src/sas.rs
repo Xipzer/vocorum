@@ -110,7 +110,7 @@ fn canonical_of<T: Serialize>(value: &T) -> String {
 }
 
 /// Each field as `<length>:<value>`, so no choice of names can make two different inputs read the same.
-fn fields(label: &str, parts: &[&str]) -> String {
+pub(crate) fn fields(label: &str, parts: &[&str]) -> String {
     let mut out = String::from(label);
     for part in parts {
         out.push('|');
