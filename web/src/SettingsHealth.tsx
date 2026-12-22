@@ -189,7 +189,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
           const rows = checks.filter((r) => r.group === g.id && (showHidden || !r.ignored)).sort((a, b) => Number(b.id === 'discord-servers') - Number(a.id === 'discord-servers') || ORDER[a.state] - ORDER[b.state])
           if (!rows.length) return null
           return (
-            <Group key={g.id} title={g.title}>
+            <Group key={g.id} title={rows.length === 1 && rows[0]!.title === g.title ? undefined : g.title}>
               <div className="settings-list">
                 {rows.map((r) => (
                   <div key={r.id} className={`settings-list-row settings-health-row ${r.state}`} data-check={r.id}>

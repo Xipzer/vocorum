@@ -219,7 +219,7 @@ test.skipIf(!behaviour)('Server settings: the hub’s switch; on asks first, Can
   const { p, dialog } = await serverSettings()
   const sw = dialog.getByRole('switch', { name: 'Copy conversations to Discord' })
   await sw.waitFor()
-  expect(await dialog.getByText('Off: messages stay on your own machines. On: every message here, pasted passwords included, is also stored by Discord.').count()).toBe(1)
+  expect(await dialog.getByText('On, Discord also stores every message here, pasted passwords included.').count()).toBe(1)
   await sw.click()
   const ask = dialog.getByRole('alertdialog', { name: 'Copy to Discord' })
   await ask.getByRole('button', { name: 'Cancel' }).click()

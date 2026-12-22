@@ -53,3 +53,49 @@ test.skipIf(!behaviour)('every name on a settings page finds that page', async (
     }
   } finally { await p.context().close() }
 }, 120_000)
+
+// A heading over a row that says the same, and paragraphs about what a control's own name tells
+// (Xipz, 22 Dec: one heading or one row, one short line). What is recorded and why something cannot be
+// done here may take two.
+const LONGER = /^(?:Taps, clicks, scrolls, screens|This browser can’t receive push)/
+const said = (p: Page) => p.locator('.settings-content').first().evaluate((page) => {
+  const words = (el: Element | null | undefined) => (el?.textContent ?? '').trim()
+  const twice = [...page.querySelectorAll('.settings-group')].flatMap((group) => {
+    const heading = words(group.querySelector('.settings-heading')).toLowerCase()
+    const labels = [...group.querySelectorAll('.settings-item-text > .settings-label')].map(words)
+    // A row by itself needs no heading made of its own words; among others it only must not be the heading again.
+    const again = (label: string) => label === heading || (labels.length === 1 && !group.querySelector('.settings-list') && heading.split(' ').every((w) => label.split(' ').includes(w)))
+    return heading ? labels.filter((label) => again(label.toLowerCase())).map((label) => `${heading} / ${label}`) : []
+  })
+  const long = [...page.querySelectorAll<HTMLElement>('.settings-note, .settings-item-note')].filter((el) => !el.closest('.settings-list, .settings-form, [role="status"]') && el.getClientRects().length && el.offsetHeight > 1.6 * parseFloat(getComputedStyle(el).lineHeight)).map((el) => el.innerText.trim())
+  return { twice, long }
+})
+
+test.skipIf(!behaviour)('no Settings page says a thing twice, and every explaining line is one line', async () => {
+  const p = await f.page({ width: 1440, height: 1000 })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const found: string[] = []
+    let read = 0
+    const walk = async (skip: string) => {
+      const nav = p.locator('.settings-nav-item').filter({ hasNotText: skip })
+      await nav.first().waitFor()
+      for (const page of await shownTexts(nav)) {
+        await nav.filter({ hasText: new RegExp(`^${page.replace(/[&]/g, '\\$&')}$`) }).click()
+        await p.locator('.settings-nav-item[aria-current]', { hasText: page }).waitFor()
+        await p.waitForTimeout(300)
+        const { twice, long } = await said(p)
+        read++
+        found.push(...twice.map((t) => `${page}, twice: ${t}`), ...long.filter((t) => !LONGER.test(t)).map((t) => `${page}, long: ${t}`))
+      }
+    }
+    await p.getByRole('button', { name: 'Open settings' }).first().click()
+    await walk('Log Out')
+    await p.keyboard.press('Escape')
+    await p.locator('.side-title').click()
+    await p.getByRole('menuitem', { name: /^Server settings$/i }).click()
+    await walk('Log Out')
+    expect(read).toBeGreaterThan(14)
+    expect(found).toEqual([])
+  } finally { await p.context().close() }
+}, 120_000)

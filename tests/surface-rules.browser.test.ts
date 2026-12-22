@@ -36,7 +36,19 @@ for (const [name, size] of [['a wide window', { width: 1440, height: 900 }], ['a
   test.skipIf(!classic)(`no needless scrollbar: ${name}`, async () => {
     const p = await f.page(size, { theme: 'dark' })
     const found: Record<string, string[]> = {}
-    const look = async (where: string) => { const bars = await needless(p); if (bars.length) found[where] = bars }
+    const look = async (where: string) => {
+      let bars = await needless(p)
+      // A page that happens to be a pixel taller than this window is content: in a window a little taller it
+      // fits. A rounding is still there.
+      if (bars.length && typeof size === 'object') {
+        await p.setViewportSize({ ...size, height: size.height + 8 })
+        await p.waitForTimeout(150)
+        const still = await needless(p)
+        bars = bars.filter((bar) => still.includes(bar))
+        await p.setViewportSize(size)
+      }
+      if (bars.length) found[where] = bars
+    }
     try {
       for (const id of [f.demo.website.id, f.demo.kimaki.id, f.demo.thread.id]) {
         await f.go(p, `#/c/${id}`)

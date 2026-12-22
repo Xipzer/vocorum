@@ -731,7 +731,7 @@ function AccountPage({ state }: { state: HubState }) {
           </div>
         </Item>
         <Feedback text={avatar.text} />
-        <Item label="Name colour" note="Your name is shown in this colour in messages and the member list.">
+        <Item label="Name colour">
           <div className="settings-actions">
             <input className="settings-color" type="color" value={color ?? current ?? '#e3e3e9'} aria-label="Name colour" onChange={(e) => setColor(e.target.value)} />
             {color !== null && color !== current && (
@@ -797,7 +797,7 @@ function MachineColours() {
     store.apply('MACHINE_BOTS_UPDATE', { machine, ...live, color })
   }
   return (
-    <Group title="Machines" note="Each machine's name colour in messages and the member list. A role's colour, where it has one, comes first, as on Discord.">
+    <Group title="Machines" note="A role's colour comes first.">
       {machines.map(([machine, bot]) => {
         const current = bot.color != null ? hex(bot.color) : null
         return (
@@ -920,7 +920,7 @@ function DevicesPage() {
   )
   return (
     <Page title="Devices">
-      <Group note="Every device paired with this hub. Signing one out ends its session and stops its notifications; it needs a new pairing code to come back.">
+      <Group note="A device you sign out needs a new pairing code to come back.">
         {!devices && !feedback.text && (
           <div className="loading-inline">
             <LoadingMark size={28} />
@@ -986,7 +986,7 @@ function Overrides({ state, guildId }: { state: HubState; guildId?: string }) {
   const shownAbove = currentGuild(state).id
   const entries = Object.entries(n?.settings ?? {}).filter(([id, s]) => (s.level || (s.muted_until ?? 0) > now) && id !== shownAbove && (!guildId || store.guildOf(id) === guildId))
   return (
-    <Group title="Custom settings" note="Channels and threads with their own level or mute. Reset one to follow its parent again.">
+    <Group title="Custom settings" note="Channels and threads with their own level or mute.">
       {entries.length === 0 ? (
         <p className="settings-empty">Nothing has its own setting yet. Open a channel's Notification Settings to give it one.</p>
       ) : (
@@ -1029,11 +1029,11 @@ function PushGroup({ state }: { state: HubState }) {
   }
   return (
     <Group title="This device">
-      <Item label="Push notifications" note={supported ? 'Notifications reach this device even when Vocorum is closed.' : 'This browser can’t receive push notifications. On iPhone, add Vocorum to the Home Screen first.'}>
+      <Item label="Push notifications" note={supported ? undefined : 'This browser can’t receive push notifications. On iPhone, add Vocorum to the Home Screen first.'}>
         <Switch label="Push notifications on this device" checked={on} disabled={busy || (!supported && !on)} onChange={(v) => void toggle(v)} />
       </Item>
       {on && (
-        <Item label="Test" note="Sends a notification to this device now.">
+        <Item label="Test">
           <button className="button medium" onClick={() => void feedback.run(async () => {
             const r = await api.pushTest()
             if (!r.sent) throw new Error('The test could not be delivered.')
@@ -1134,7 +1134,7 @@ function Wallpaper() {
   const file = useRef<HTMLInputElement>(null)
   return (
     <>
-      <Item label="Wallpaper" note="A picture from this device behind the messages, dimmed so the text stays readable. It stays on this device and goes when you log out.">
+      <Item label="Wallpaper" note="Stays on this device and goes when you log out.">
         <input ref={file} type="file" accept="image/*" hidden aria-label="Wallpaper picture" onChange={(e) => {
           const picked = e.target.files?.[0]
           e.target.value = ''
@@ -1154,7 +1154,7 @@ function Wallpaper() {
       {picture && (
         <>
           <div className="wallpaper-preview" role="img" aria-label="Wallpaper preview" />
-          <Item stack label="Dim the picture" note="How much of the chat's own colour covers it.">
+          <Item stack label="Dim the picture">
             <Slider label="Dim the picture" value={dim} stops={WALLPAPER_DIMS} unit="%" onChange={(d) => { setDim(d); setWallpaperDim(d) }} />
           </Item>
         </>
@@ -1217,9 +1217,9 @@ function AppearancePage() {
   const side = columns.side
   return (
     <Page title="Appearance">
-      <Group title="Themes" note="Vocorum’s own look, then Discord’s themes under their names.">
+      <Group title="Themes">
         {offered.some((t) => t.light) && (
-          <Item label="Same as device theme" note="Light while your device is in its light mode; the theme picked below otherwise.">
+          <Item label="Same as device theme" note="Light in its light mode, otherwise the theme picked below.">
             <Switch label="Same as device theme" checked={auto} onChange={(on) => { setAuto(on); setSameAsDevice(on); setGradient(savedGradient()) }} />
           </Item>
         )}
@@ -1229,7 +1229,7 @@ function AppearancePage() {
             items={[{ id: '', label: 'None', fill: 'var(--bg-2)' }, ...colourThemes.map((g) => ({ id: g.id, label: g.label, fill: g.base === 'light' ? `linear-gradient(rgb(255 255 255 / 0.49) 0 0), ${g.swatch}` : g.swatch }))]} />
         )}
       </Group>
-      <Group title="Accent colour" note={accent === null ? 'Used for the selection, focus and highlights. It follows the theme until you pick one; a pick holds in every theme.' : 'Used for the selection, focus and highlights, in every theme.'} action={accent !== null ? <button className="button small" onClick={() => (pick(null), setCustomOpen(false))}>Use the theme’s colour</button> : undefined}>
+      <Group title="Accent colour" note={accent === null ? 'Follows the theme.' : 'The same in every theme.'} action={accent !== null ? <button className="button small" onClick={() => (pick(null), setCustomOpen(false))}>Use the theme’s colour</button> : undefined}>
         <div className="accent-swatches" role="radiogroup" aria-label="Accent colour">
           {ACCENT_SWATCHES.map(({ id, name, hex }) => (
             <button key={id} type="button" role="radio" aria-checked={ringed === id} aria-label={name} title={name} className={`accent-swatch${ringed === id ? ' on' : ''}`} style={{ '--swatch': hex } as CSSProperties} onClick={() => (pick(id), setCustomOpen(false))} />
@@ -1261,17 +1261,17 @@ function AppearancePage() {
           ))}
         </div>
       </Group>
-      <Group title="Chat background" note="Behind the messages, in every theme. When both are on, the gradient sits over the dots.">
-        <Item label="Dot pattern" note="A faint grid of dots across the chat.">
+      <Group title="Chat background">
+        <Item label="Dot pattern">
           <Switch label="Dot pattern" checked={backdrop.dots} onChange={(dots) => setChatBackground({ dots })} />
         </Item>
-        <Item label="Background gradient" note="A soft glow in the top corner, coloured for each channel.">
+        <Item label="Background gradient" note="Coloured for each channel.">
           <Switch label="Background gradient" checked={backdrop.gradient} onChange={(gradient) => setChatBackground({ gradient })} />
         </Item>
         <Wallpaper />
       </Group>
       <AppIcons />
-      <Group title="Time format" note="Every time the app shows: messages, the new messages bar, schedules. Auto follows your device’s language.">
+      <Group title="Time format" note="Auto follows your device’s language.">
         <Radios
           name="time-format"
           label="Time format"
@@ -1286,12 +1286,12 @@ function AppearancePage() {
       </Group>
       <Group title="Layout">
         {/* A phone has no columns to widen or fold. */}
-        {!phone && <Item label="Column widths" note={`Channel list ${side.collapsed ? 'folded' : `${side.width} px`}, server list ${columns.rail.collapsed ? 'folded' : 'open'}. Reset puts both back open at their default widths.`}>
+        {!phone && <Item label="Column widths" note={`Channel list ${side.collapsed ? 'folded' : `${side.width} px`}, server list ${columns.rail.collapsed ? 'folded' : 'open'}.`}>
           <button className="button medium" onClick={resetColumns}>
             Reset
           </button>
         </Item>}
-        <Item stack label="Linked sessions in the channel list" note="Folded keeps them behind a count on the open thread’s row until you click it. Always shown lists them under the thread as it opens.">
+        <Item stack label="Linked sessions in the channel list" note="Folded shows a count until you click it.">
           <Radios
             name="linked-list"
             label="Linked sessions in the channel list"
@@ -1360,7 +1360,7 @@ function AccessibilityPage({ state }: { state: HubState }) {
       <div className="settings-preview-label">Preview</div>
       <Preview state={state} />
       <Group title="Text readability">
-        <Item stack label="Text size in chat" note="Adjust the size of the chat font.">
+        <Item stack label="Text size in chat">
           <Slider label="Text size in chat" value={display.chatFont} stops={CHAT_FONTS} onChange={(chatFont) => set({ chatFont })} />
         </Item>
         <Item label="Always underline links">
@@ -1370,7 +1370,7 @@ function AccessibilityPage({ state }: { state: HubState }) {
       <ReduceMotion />
       <Haptics />
       <Group title="Visual density">
-        <Item stack label="Chat message display" note="Change the appearance of chat messages. Compact puts the time and name on the line of the text and hides avatars.">
+        <Item stack label="Chat message display" note="Compact hides avatars and puts the name on the line of the text.">
           <Radios
             name="message-display"
             label="Chat message display"
@@ -1382,7 +1382,7 @@ function AccessibilityPage({ state }: { state: HubState }) {
             ]}
           />
         </Item>
-        <Item stack label="Space between message groups" note="Adjust the spacing between message groups.">
+        <Item stack label="Space between message groups">
           <Slider label="Space between message groups" value={display.groupSpace} stops={GROUP_SPACES} onChange={(groupSpace) => set({ groupSpace })} />
         </Item>
       </Group>
@@ -1396,11 +1396,11 @@ function PrivacyPage({ state, server }: { state: HubState; server?: string }) {
   const feedback = useFeedback()
   return (
     <Page title={server ? 'Privacy settings' : 'Privacy'}>
-      <Group note={server ? `These apply on every server on this hub, ${server} included.` : 'What other people on this hub see about you. Bots and the hub owner’s services are not affected.'}>
-        <Item label="Show my status" note="Others see you as online or away. Off, you always look offline.">
+      <Group note={server ? `These apply on every server on this hub, ${server} included.` : 'For other people on this hub. Bots and the hub owner’s services are not affected.'}>
+        <Item label="Show my status" note="Off, you always look offline.">
           <Switch label="Show my status" checked={privacy.show_presence} disabled={!state.privacy || draft?.show_presence !== undefined} onChange={(v) => void feedback.run(() => store.setPrivacy('show_presence', v))} />
         </Item>
-        <Item label="Show where I am" note="Others see which channel you have open, and only channels they can see themselves.">
+        <Item label="Show where I am" note="Others see it only for channels they can see themselves.">
           <Switch label="Show where I am" checked={privacy.show_activity} disabled={!state.privacy || !privacy.show_presence || draft?.show_activity !== undefined} onChange={(v) => void feedback.run(() => store.setPrivacy('show_activity', v))} />
         </Item>
         <Feedback text={feedback.text} />
@@ -1422,7 +1422,7 @@ const recordsUse = (state: HubState) => state.hub_owner === true && state.featur
 function TouchDisplay() {
   const [shown, setShown] = useState(showingTouches)
   return (
-    <Item label="Show touches" note="Shows dots and a timing strip for screen recordings on this device. Turns off when you reload or stop recording.">
+    <Item label="Show touches" note="For screen recordings. Turns off when you reload or stop recording.">
       <Switch label="Show touches" checked={shown} onChange={(on) => { setShowTouches(on); setShown(showingTouches()) }} />
     </Item>
   )
@@ -1434,7 +1434,7 @@ function UseRecording({ state }: { state: HubState }) {
   if (!recordsUse(state)) return null
   return (
     <Group title="How you use the app">
-      <Item label="Record how I use the app" note="Records your taps, clicks, scrolls and which screens you open, on your own devices only, until you turn it off. It also keeps when your devices connect and for how long. It is kept on your hub only and sent nowhere else. It never records typed text, message content or which thread.">
+      <Item label="Record how I use the app" note="Taps, clicks, scrolls, screens and when your devices connect. Kept on your hub only; never typed text, messages or which thread.">
         <Switch label="Record how I use the app" checked={state.telemetry === true} onChange={(on) => void feedback.run(() => api.setTelemetry(on).then((answer) => store.apply('TELEMETRY', answer)))} />
       </Item>
       {state.telemetry === true && <TouchDisplay />}
@@ -1444,7 +1444,7 @@ function UseRecording({ state }: { state: HubState }) {
           setErasing(false)
         }, 'What was recorded is erased.')} />
       ) : (
-        <Item label="Erase what was recorded" note="Removes everything recorded so far from your hub.">
+        <Item label="Erase what was recorded">
           <button className="button small soft-danger" onClick={() => setErasing(true)}>
             Erase
           </button>
@@ -1481,7 +1481,7 @@ function FeltWrong() {
   if (error !== null) return <Group title="Felt wrong"><ErrorNote retry={read} detail={error}>Couldn't read the marks.</ErrorNote></Group>
   if (!marks?.length) return null
   return (
-    <Group title="Felt wrong" note="Each time you shake your phone to say something felt wrong: the gestures of the ten seconds before.">
+    <Group title="Felt wrong" note="The ten seconds before each shake of your phone.">
       {marks.map((mark) => (
         <Item key={`${mark.device}-${mark.at}`} stack label={`${clock(new Date(mark.at).toISOString())} · ${mark.name ?? 'a device'} · ${mark.app}${mark.ui ? ` · screens ${mark.ui.slice(0, 7)}` : ''}`} note={mark.events.length ? mark.events.map((e, i) => <div key={i}>{feltLine(e)}</div>) : 'No gesture in the ten seconds before.'} />
       ))}
@@ -1500,14 +1500,14 @@ function LinkPreviews({ state }: { state: HubState }) {
   const hubSide = setsPreviews(state)
   if (!hubSide && !notesHidden) return null
   return (
-    <Group title="Link previews" note="A preview shows a link's title, text and picture. To make one, your hub visits the page itself, so the site sees a visit from your hub; your devices never contact it.">
+    <Group>
       {hubSide && (
-        <Item label="Link previews" note="For links sent in Vocorum, on every server on this hub. Off, new messages get no preview; ones already made stay.">
+        <Item label="Link previews" note="For every server on this hub. Your hub visits the page, never your devices.">
           <Switch label="Link previews" checked={state.link_previews !== false} onChange={(v) => void feedback.run(() => api.setLinkPreviews(v).then(() => store.loadState()))} />
         </Item>
       )}
       {notesHidden && (
-        <Item label="Notes on previews" note="The small i on previews and pictures from other sites is hidden on this device.">
+        <Item label="Notes on previews" note="The small i on previews is hidden on this device.">
           <button className="button small" onClick={() => (showPreviewInfoAgain(), setNotesHidden(false))}>
             Show again
           </button>
@@ -1724,7 +1724,7 @@ function ChannelsPage({ state }: { state: HubState }) {
   return (
     <Page title="Channels">
       <Group
-        note={`Channels and categories in ${guild.name}. Bots see every change through the gateway, as on Discord.`}
+        note={`Channels and categories in ${guild.name}.`}
         action={!creating && (
           <>
             <button className="button small" onClick={() => setCreating('category')}>
@@ -1759,7 +1759,7 @@ function ServerNotificationsPage({ state }: { state: HubState }) {
   return (
     <Page title="Notification settings">
       <ServerDefault state={state} guildId={guild.id} guildName={guild.name} />
-      <Group title="Mute server" note="A muted server sends no notifications, whatever its channels say.">
+      <Group title="Mute server" note="Whatever its channels say.">
         <MuteControl scopeId={guild.id} muted={muted} label="Mute server" />
       </Group>
       <Overrides state={state} guildId={guild.id} />
@@ -1798,8 +1798,8 @@ function ReduceMotion() {
   const [on, setOn] = useState(reduceMotionChosen)
   const system = useReducedMotion() && !on
   return (
-    <Group title="Motion">
-      <Item label="Reduce motion" note={on ? 'Animations and glides are off.' : system ? 'Off here, but your system asks for reduced motion, so animations are off anyway.' : 'Follows your system setting, which allows animations.'}>
+    <Group>
+      <Item label="Reduce motion" note={on ? 'Animations and glides are off.' : system ? 'Your system asks for reduced motion, so animations are off anyway.' : 'Follows your system setting, which allows animations.'}>
         <Switch label="Reduce motion" checked={on} onChange={(v) => { setReduceMotion(v); setOn(v) }} />
       </Item>
     </Group>
@@ -1861,7 +1861,7 @@ function VoiceSettingsPage() {
         {devices.length > 1 && <Radios name="output" label="Audio output" value={devices.some(d => d.id === voice.output) ? voice.output : 'default'} options={devices} onChange={id => void feedback.run(() => setOutput(id))} />}
       </Group>
       <Group title="Video">
-        <Item label="Play videos when opened" note="Start playback when you open a video in the viewer.">
+        <Item label="Play videos when opened">
           <Switch label="Play videos when opened" checked={play} onChange={v => { setPlayOnOpen(v); setPlay(v) }} />
         </Item>
       </Group>
@@ -1897,10 +1897,10 @@ function AdvancedPage() {
         {held > 0 && <Item label={held === 1 ? '1 message is waiting to send' : `${held} messages are waiting to send`}>
           <button className="button" onClick={sendHeld}>{held === 1 ? 'Send' : 'Send all'}</button>
         </Item>}
-        {joining && <Item label="Join messages sent within seconds" note="Messages within 15 seconds of each other are read together, after the agent’s current step. A quick “stop, not that” then no longer stops it; the Stop button always does.">
+        {joining && <Item label="Join messages sent within seconds" note="Read together after the agent’s current step. Only the Stop button stops it at once.">
           <Switch label="Join messages sent within seconds" checked={joins} onChange={(v) => { setJoinsSends(v); setJoins(v) }} />
         </Item>}
-        <Item label="Developer Mode" note="Shows menu items for people writing bots, such as Copy Message ID.">
+        <Item label="Developer Mode" note="Adds Copy Message ID and the like to menus.">
           <Switch label="Developer Mode" checked={on} onChange={(v) => { setDeveloperMode(v); setOn(v) }} />
         </Item>
       </Group>
@@ -2438,7 +2438,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
         <Feedback text={error ? { ok: false, text: error } : null} />
       </Group>
       {FORUM_TYPES.has(channel.type) && (
-        <Group title="Tags" note={can(P.MANAGE_CHANNELS, channel) ? `Up to ${MAX_FORUM_TAGS} tags people add to their posts, to sort and filter them. Moderators only: just people with Manage threads can apply that tag.` : 'You need Manage channels to change the tags.'}>
+        <Group title="Tags" note={can(P.MANAGE_CHANNELS, channel) ? `Up to ${MAX_FORUM_TAGS}. A Moderators only tag needs Manage threads.` : 'You need Manage channels to change the tags.'}>
           <ForumTagsEditor forum={channel} disabled={!can(P.MANAGE_CHANNELS, channel)} run={(save) => tagsFeedback.run(save)} />
           <Feedback text={tagsFeedback.text} />
         </Group>
@@ -2474,7 +2474,7 @@ function ChannelNotifications({ state, channel }: { state: HubState; channel: Ch
         <Radios<Choice> name="channel-level" label="Notify me about" value={own?.level ?? 'inherit'} options={options} disabled={!n} onChange={(id) => void feedback.run(() => store.setNotification(channel.id, { level: id === 'inherit' ? null : id }))} />
         <Feedback text={feedback.text} />
       </Group>
-      <Group title="Mute" note={now.mutedUntil && !(own?.muted_until && own.muted_until > Date.now()) ? 'Muted through its parent or the server.' : 'A muted channel sends no notifications.'}>
+      <Group title="Mute" note={now.mutedUntil && !(own?.muted_until && own.muted_until > Date.now()) ? 'Muted through its parent or the server.' : undefined}>
         <MuteControl scopeId={channel.id} muted={mutedText(own?.muted_until ?? null)} label={`Mute ${channel.name}`} />
       </Group>
     </Page>
@@ -2485,7 +2485,7 @@ function ChannelOutput({ channel }: { channel: Channel }) {
   const output = useStore(() => store.isOutput(channel))
   return (
     <Page title="Output view">
-      <Group note={`How this ${THREAD_TYPES.has(channel.type) ? 'thread' : 'channel'} reads on every device. Output feed suits bots that only report: no composer, compact rows.`}>
+      <Group note={'On every device. Output feed has no message box and compact rows.'}>
         <Radios
           name="output"
           label="Output view"
@@ -2506,7 +2506,7 @@ function ArchivePage({ channel }: { channel: Channel }) {
   const feedback = useFeedback()
   return (
     <Page title="Archive">
-      <Group title="This thread" note="Archived threads leave the channel list and come back when someone posts.">
+      <Group title="This thread" note="An archived thread comes back when someone posts.">
         <Item label={archived ? 'Archived' : 'Active'}>
           <button className="button medium" onClick={() => void feedback.run(() => orNotDone(api.patchThread(channel.id, { archived: !archived }), archived ? 'The thread was not unarchived.' : 'The thread was not archived.').then((c) => store.apply('THREAD_UPDATE', c)))}>
             {archived ? 'Unarchive' : 'Archive now'}

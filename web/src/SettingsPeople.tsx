@@ -337,10 +337,10 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
         {!everyone && (
           <Group title="Display">
             <TextSetting target={`role:${ctx.guild.id}:${role.id}`} grantGuild={ctx.guild.id} saveMode="recover" label="Role name" value={role.name} max={100} disabled={!editable} onSave={(v) => ctx.editRole(role, { name: v })} />
-            <Item stack label="Role colour" note="Members use the colour of the highest role they have on the roles list.">
+            <Item stack label="Role colour" note="Members use the colour of their highest role.">
               <ColourChoice target={`role:${ctx.guild.id}:${role.id}`} grantGuild={ctx.guild.id} label="Role colour" value={current} disabled={!editable} onSave={color => ctx.editRole(role, { color: color ?? 0 })} />
             </Item>
-            <Item label="Show members separately" note="List people with this role in their own group in the member list.">
+            <Item label="Show members separately" note="In their own group in the member list.">
               <Switch label="Show members separately" checked={role.hoist} disabled={!editable} onChange={(v) => patch({ hoist: v })} />
             </Item>
             <Item label="Allow anyone to @mention this role" note="Everyone with the role is notified.">
@@ -543,7 +543,7 @@ export function RolesPage({ state }: { state: HubState }) {
   return (
     <Page title="Roles">
       <Group
-        note="Roles group people and bots and decide what they can do. Higher roles come first; you can manage the ones below your own highest role."
+        note="You can manage the roles below your own highest role."
         action={
           <button className="button small success" disabled={!writable} onClick={() => create()}>
             Create role
@@ -752,7 +752,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
   return (
     <Group
       title="Invite a person"
-      note={`A new account on this hub, with a pairing code for their first device. They join ${ctx.guild.name}; give them roles below.`}
+      note={`A new account on this hub, with a pairing code for their first device.`}
       action={!open && (
         <button className="button small success" disabled={busy || ctx.checking} onClick={() => {
           if (current()) openForm()
@@ -988,7 +988,7 @@ export function ServerPermissionsPage({ state }: { state: HubState }) {
   const extra = ctx.roles.filter((r) => r.id !== ctx.guild.id && bits(r.permissions) !== 0n)
   return (
     <Page title="Permissions">
-      <Group note={`What everyone in ${ctx.guild.name} can do. Roles add to this, and channels can override both.`}>
+      <Group note="Roles add to this, and channels can override both.">
         <Feedback text={feedback.text} />
       </Group>
       {everyone && (
@@ -1278,7 +1278,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
         {!scope.editable && <p className="settings-note">You need Manage roles in this channel to change its permissions.</p>}
         <Feedback text={feedback.text} />
       </Group>
-      <Group title="Advanced permissions" note="Override what a role or member can do here. Inherit follows the server’s roles.">
+      <Group title="Advanced permissions" note="Inherit follows the server’s roles.">
         <div className="settings-overwrites" ref={panel}>
           <div className="settings-targets" role="listbox" aria-label="Roles and members">
             <div className="settings-targets-head">Roles and members</div>
@@ -1358,7 +1358,7 @@ function AdvancedPairing({ qr, name, setName, copied, onCopy, onRename }: { qr: 
       {facts.map(([label, value]) => (
         <Item key={label} label={label} note={<code>{value}</code>} />
       ))}
-      <Item label="Pairing link" note="Everything above and the code in one link, for Advanced setup on the new device.">
+      <Item label="Pairing link" note="For Advanced setup on the new device.">
         <button className="button small" onClick={onCopy}>
           <Icon name="copy" size={16} />
           {copied ? 'Copied' : 'Copy'}
@@ -1551,7 +1551,7 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
   return (
     <Group
       title="Add a device"
-      note={code ? undefined : 'Your phone, tablet or another computer. It scans a code or types it, and is signed in as you.'}
+      note={code ? undefined : 'It is signed in as you.'}
       action={!code && (
         <button className="button small success" disabled={making} onClick={() => start()}>
           Add a device

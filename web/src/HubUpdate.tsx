@@ -184,7 +184,7 @@ function Automatic({ hub, disabled }: { hub: HubUpdate | null; disabled: boolean
         <Switch label="Wait until no agent is working before updating" checked={!hub.whileBusy} disabled={saving || disabled} onChange={wait => void save(() => changeHub(() => api.hubUpdateWhileBusy(!wait)))} />
       </Item>}
     </>}
-    {desktopUpdates && <Item label="Update this app automatically" note="When closed or idle for five minutes. Never during a call, recording or upload.">
+    {desktopUpdates && <Item label="Update this app automatically" note="When closed or idle for five minutes, never during a call, recording or upload.">
       {automatic === null && error ? <button className="link-button" onClick={() => void desktop()}>Retry</button> : <Switch label="Update this app automatically" checked={automatic === true} disabled={saving || disabled || automatic === null} onChange={on => void desktop(on)} />}
     </Item>}
     {error && <ErrorNote className="settings-feedback bad">{error}</ErrorNote>}

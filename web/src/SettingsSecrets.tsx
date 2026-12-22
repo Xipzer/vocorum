@@ -121,7 +121,7 @@ function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => v
       onAdded()
     }, `${clean} is in the vault.`)
   return (
-    <Group title="Add a secret" note="Agents see only its name. Use the name your tools expect, like GITHUB_TOKEN.">
+    <Group title="Add a secret" note="Use the name your tools expect, like GITHUB_TOKEN.">
       <div className="settings-secret-edit">
         <input className="settings-input" autoComplete="off" spellCheck={false} placeholder="NAME" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
         <input className="settings-input" type="password" autoComplete="off" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
@@ -146,7 +146,7 @@ export function SecretsPage() {
   useEffect(load, [])
   return (
     <Page title="Secrets">
-      <Group note="Passwords and keys your agents use without ever seeing them. They are stored encrypted on your hub; showing or changing one asks for your passkey. They never appear in chats, transcripts or Discord.">
+      <Group note="Your agents use these without seeing them. Stored encrypted on your hub.">
         {secrets?.length === 0 && <div className="settings-item-note">No secrets yet.</div>}
         <div className="settings-list">
           {secrets?.map((s) => (

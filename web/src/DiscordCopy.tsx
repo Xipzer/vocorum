@@ -11,7 +11,7 @@ import { store, THREAD_TYPES, useStore } from './store.ts'
 import { Icon } from './icons.tsx'
 
 type Copy = { hub: boolean; channels: Record<string, boolean> }
-const NOTE = 'Off: messages stay on your own machines. On: every message here, pasted passwords included, is also stored by Discord.'
+const NOTE = 'On, Discord also stores every message here, pasted passwords included.'
 
 // Welcome can stay mounted behind Settings. Both show the last confirmed
 // value, and a read started before a write cannot replace its result.
@@ -110,7 +110,7 @@ export function HubDiscordCopy({ state, welcome = false }: { state: HubState; we
     {result}
   </>
   return (
-    <Group title="Discord copy">
+    <Group>
       <Item label={label} note={NOTE}>{toggle}</Item>
       {result}
     </Group>
@@ -135,8 +135,8 @@ export function ChannelDiscordCopy({ state, channel }: { state: HubState; channe
     choose(c === 'follow' ? null : c === 'on')
   }
   return (
-    <Group title="Discord copy" note={NOTE}>
-      <Item stack label="Copy conversations to Discord" note={own === undefined ? `Now ${inherited ? 'on' : 'off'}, as it follows.` : `Now ${own ? 'on' : 'off'} here, whatever it follows.`}>
+    <Group>
+      <Item stack label="Copy conversations to Discord" note={NOTE}>
         <Radios
           name={`discord-copy-${channel.id}`}
           label="Copy conversations to Discord"
