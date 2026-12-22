@@ -460,9 +460,10 @@ export class SearchIndex {
         ids = await list(from, 'f.rank, f.rowid DESC', limit, offset, all)
       } else {
 
-        const matches = await list(from, `f.rowid ${direction}`, Math.max(TOTAL_CAP, offset + limit), 0, all)
-        total = Math.min(matches.length, TOTAL_CAP)
-        ids = matches.slice(offset, offset + limit)
+        const matches = await list(from, `f.rowid ${direction}`, TOTAL_CAP, 0, all)
+        total = matches.length
+
+        ids = offset + limit <= TOTAL_CAP ? matches.slice(offset, offset + limit) : await list(from, `f.rowid ${direction}`, limit, offset, all)
       }
     } else {
       const from = `message_index i${byChat && held.length ? ' INDEXED BY message_index_channel' : ''} WHERE ${clause}`

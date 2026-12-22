@@ -72,6 +72,17 @@ test('words in one thread are looked for between its first and last message', as
   for (const plan of await plans('tram', ['605'])) expect(plan).toMatch(/SCAN f VIRTUAL TABLE INDEX \d+:[^|]*></)
 })
 
+test('a page far past the count reads that page, not every match before it', async () => {
+  const db = t.hub.store.db, asked = vi.spyOn(db, 'executeAside')
+  const found = await search('tram', chats, { offset: 1_000_000 })
+  const rows = await Promise.all(asked.mock.results.map(async (r) => ((await r.value) as { rows: unknown[] }).rows.length))
+  const limits = asked.mock.calls.map(([s]) => s as { sql: string; args: unknown[] }).filter((s) => /AS message_id/.test(s.sql)).map((s) => s.args.at(-2))
+  asked.mockRestore()
+  expect(found.results).toEqual([])
+  expect(Math.max(...rows)).toBeLessThanOrEqual(5000)
+  expect(limits).toEqual([5000, 25])
+})
+
 test('what comes back is what reading every message gives', async () => {
   const day = (n: number) => new Date(START + n * DAY).toISOString().slice(0, 10)
   const has = (m: Made, ...k: string[]) => k.some((x) => m.kinds.has(x))
