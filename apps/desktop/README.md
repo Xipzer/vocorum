@@ -89,6 +89,11 @@ What each system needs:
 - **Windows:** the Visual Studio C++ Build Tools. Builds a per-user installer
   (no admin needed). WebView2 ships with Windows 10 and 11.
 - **macOS and iPhone:** Xcode. Builds a `.app` and a `.dmg`, and the iPhone app.
+  For alerts that arrive while the iPhone app is closed, run
+  `python3 alerts/ios/project.py <version> <build number>` between
+  `cargo tauri ios init` and `cargo tauri ios build`. It needs `xcodegen` and an Apple
+  developer account with push notifications on for the app, and the hub needs that
+  account's key (`vocorum apple-key`).
 
 The Windows installer can also be built on Linux with
 [cargo-xwin](https://github.com/rust-cross/cargo-xwin) (it fetches Microsoft's
