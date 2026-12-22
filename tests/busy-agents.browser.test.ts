@@ -110,10 +110,12 @@ class HubFields {
 
   async install(context: BrowserContext, { flag = true } = {}) {
     const json = async (route: Route, edit: (body: any) => unknown) => {
-      const response = await route.fetch()
-      await route.fulfill({ response, json: edit(await response.json()) })
+      try {
+        const response = await route.fetch()
+        await route.fulfill({ response, json: edit(await response.json()) })
+      } catch (e) { if (!/disposed|closed/i.test(String(e))) throw e /* The page has gone meanwhile. */ }
     }
-    if (flag) await rewriteState(context, state => ({ ...state, features: ['delivery', ...(this.adding.size ? ['delivery-add', 'delivery-state'] : [])] }))
+    if (flag) await rewriteState(context, state => ({ ...state, features: ['delivery', 'message-nonce', ...(this.adding.size ? ['delivery-add', 'delivery-state'] : [])] }))
     if (!flag) {
       // A hub without the feature keeps nothing of it on its messages.
       const bare = (m: Record<string, unknown>) => { const { delivery: _, delivery_outcome: __, fork_thread: ___, ...rest } = m; return rest }

@@ -71,7 +71,8 @@ test.skipIf(!ready)('a forum draft survives loss of posting access and drops a r
     expect(await text.inputValue()).toBe('Keep the notes')
     await form.getByRole('button', { name: 'Post', exact: true }).click()
     await form.getByText('Try later').waitFor()
-    expect(sent).toEqual([{ name: 'First idea', content: 'Keep the notes' }])
+    // `attempt`: the press's own mark, so a repeat of it makes no second post.
+    expect(sent).toEqual([{ name: 'First idea', content: 'Keep the notes', attempt: expect.any(String) }])
     expect(await text.inputValue()).toBe('Keep the notes')
   } finally { await p.context().close() }
 })
