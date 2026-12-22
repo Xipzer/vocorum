@@ -20,6 +20,36 @@ export type DockStepUp = { options: (purpose: string) => Promise<unknown>; confi
 
 const ACTIONS = new Set(['add', 'remove', 'repair'])
 const sha = (text: string) => crypto.createHash('sha256').update(text).digest('base64url')
+const WINDOW_MS = 5 * 60_000
+
+// One press for a whole action (Reviewer, 22 Dec): adding a device opens a window for this device and these docks, in
+// which the hub signs each statement by itself; accepting one link opens one for retrying it while the other hub
+// does not answer. Five minutes, in memory: a restart closes them all.
+type Window = { device: string; purpose: string; docks: Set<string> | null; until: number }
+const windows = new WeakMap<DockStore, Window[]>()
+function openWindow(dock: DockStore, w: Window) {
+  const now = Date.now()
+  const list = (windows.get(dock) ?? []).filter((x) => x.until > now)
+  list.push(w)
+  windows.set(dock, list)
+}
+function inWindow(dock: DockStore, device: string, test: (w: Window) => boolean) {
+  const now = Date.now()
+  return (windows.get(dock) ?? []).some((w) => w.device === device && w.until > now && test(w))
+}
+// A press, or an open window for the same purpose: the press opens one.
+async function pressed(dock: DockStore, device: string, stepUp: DockStepUp, purpose: string, body: Record<string, unknown>, docks: Set<string> | null = null) {
+  if (body['challengeId'] === undefined && inWindow(dock, device, (w) => w.purpose === purpose)) return
+  await stepUp.confirmed(purpose, body)
+  openWindow(dock, { device, purpose, docks, until: Date.now() + WINDOW_MS })
+}
+// Accepting names the whole link, not only its dock id: two links may carry one id with another hub behind it.
+const acceptPurpose = (link: { dock: string; address: string; fingerprint: string }) => `dock-accept:${sha(`${link.dock}|${link.address}|${link.fingerprint}`)}`
+const docksOf = (value: unknown) => {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 64 || value.some((d) => typeof d !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(d))) throw new HttpError(400, 'docks are required')
+  return [...new Set(value as string[])].sort()
+}
+const actPurpose = (docks: string[]) => `dock-act:${sha(docks.join('|'))}`
 
 // What a passkey is asked for. Inviting and accepting let another person's hub in, so they take one, as adding a device
 // does (Reviewer, 22 Dec); undocking and withdrawing never do. A change's purpose names the hash of its statement.
@@ -28,10 +58,11 @@ function purposeOf(body: Record<string, unknown>, dock: DockStore, device: strin
   if (body['for'] === 'accept') {
     const link = readLink(body['link'])
     if (!link) throw new HttpError(400, 'Not a dock link')
-    return `dock-accept:${link.dock}`
+    return acceptPurpose(link)
   }
+  if (body['for'] === 'act') return actPurpose(docksOf(body['docks']))
   if (body['for'] === 'confirm') return statementOf(body, dock, device).then((s) => `dock-confirm:${sha(s)}`)
-  throw new HttpError(400, 'for is invite, accept or confirm')
+  throw new HttpError(400, 'for is invite, accept, act or confirm')
 }
 
 async function statementOf(body: Record<string, unknown>, dock: DockStore, device: string) {
@@ -69,8 +100,20 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       if (!listener) throw new HttpError(503, 'The dock listener is off')
       const body = await readJson<Record<string, unknown>>(req)
       const statement = await statementOf(body, dock, device)
-      await stepUp.confirmed(`dock-confirm:${sha(statement)}`, body)
+      // Inside an action's window for this dock the hub signs by itself; otherwise this statement takes its own press.
+      const covered = body['challengeId'] === undefined && inWindow(dock, device, (w) => w.docks?.has(String(body['dock'])) === true)
+      if (!covered) await stepUp.confirmed(`dock-confirm:${sha(statement)}`, body)
       send(200, { signature: listener.signConfirmation(statement) })
+      return true
+    }
+    // One press for a whole action on these docks (adding a device): the window, then each statement inside it.
+    if (method === 'POST' && pathname === '/client/docks/act') {
+      const body = await readJson<Record<string, unknown>>(req)
+      const docks = docksOf(body['docks'])
+      for (const id of docks) if (!(await dock.has(id, device))) throw new HttpError(404, 'Not in this dock')
+      await stepUp.confirmed(actPurpose(docks), body)
+      openWindow(dock, { device, purpose: actPurpose(docks), docks: new Set(docks), until: Date.now() + WINDOW_MS })
+      send(200, { until: Date.now() + WINDOW_MS })
       return true
     }
     // An invite: the link holds where this hub's listener is, its certificate's fingerprint, the dock and a one-time
@@ -89,7 +132,7 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       const body = await readJson<{ link?: unknown }>(req)
       const link = readLink(body.link)
       if (!link) throw new HttpError(400, 'Not a dock link')
-      await stepUp.confirmed(`dock-accept:${link.dock}`, body)
+      await pressed(dock, device, stepUp, acceptPurpose(link), body as Record<string, unknown>)
       // The row first (joining), then hello: a crash between them is finished by the same link again.
       await dock.join(link.dock, device, { ca: link.fingerprint, address: link.address })
       const { dockKey } = await listener.knock(link).catch(async (error: unknown) => {

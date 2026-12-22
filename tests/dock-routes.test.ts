@@ -99,10 +99,12 @@ test('inviting and accepting take a fresh passkey, each for its own act only', a
   expect((await post(laptop, '/client/docks', { attempt: 'no-key' })).status).toBe(400)
   const forConfirm = await passkey(laptop, { for: 'accept', link: 'vocorum-dock://127.0.0.1:20001/1/AAAAAAAAAAAAAAAAAAAAAA#' + 'A'.repeat(43) + '.' + 'B'.repeat(43) })
   expect((await post(laptop, '/client/docks', { attempt: 'wrong-key', ...forConfirm })).status).toBe(400)
-  const made = await post(laptop, '/client/docks', { attempt: 'with-key', ...(await passkey(laptop, { for: 'invite' })) })
+  const press = await passkey(laptop, { for: 'invite' })
+  const made = await post(laptop, '/client/docks', { attempt: 'with-key', ...press })
   expect(made.status).toBe(200)
   const dock = ((await made.json()) as { dock: string }).dock
-  // Used once: the same answer again is refused.
+  // Used once: the same press again is refused.
+  expect((await post(laptop, '/client/docks', { attempt: 'again', ...press })).status).toBe(400)
   expect((await laptop.fetch(`/client/docks/${dock}`, { method: 'DELETE' })).status).toBe(200)
   expect((await laptop.json('/client/docks')).invites).toEqual([])
 })
@@ -138,6 +140,35 @@ test('an invite gives a link to this hub, is listed without its token, and can b
   expect((await laptop.fetch(`/client/docks/invites/${made.dock}`, { method: 'DELETE' })).status).toBe(200)
   expect((await laptop.json('/client/docks')).invites).toEqual([])
   expect((await sam.fetch('/client/docks', { method: 'POST', json: { attempt: 'x' } })).status).toBe(403)
+})
+
+test('one press for a whole action: the hub signs each statement for those docks for five minutes, none for others', async () => {
+  const statement = (epoch: number, dock = 'd1') => ({ dock, repair: 0, epoch, commit_hash: 'D'.repeat(43), action: 'add', devices: ['dev-x'] })
+  expect((await post(laptop, '/client/docks/act', { docks: ['d1'] })).status).toBe(400)
+  expect((await post(laptop, '/client/docks/act', { docks: ['nope'], ...(await passkey(laptop, { for: 'act', docks: ['nope'] })) })).status).toBe(404)
+  expect((await post(laptop, '/client/docks/act', { docks: ['d1'], ...(await passkey(laptop, { for: 'act', docks: ['d1'] })) })).status).toBe(200)
+  for (const epoch of [5, 6]) expect((await post(laptop, '/client/docks/confirm', statement(epoch))).status).toBe(200)
+  // Not for another device of the same person, nor another dock.
+  const tablet = await pairedDevice(t.hub, 'tablet')
+  const tabletId = (await t.hub.store.listDevices()).find((d) => d.name === 'tablet')!.id
+  await t.hub.dock!.addDevice('d1', tabletId)
+  expect((await post(tablet, '/client/docks/confirm', statement(7))).status).toBe(400)
+  await t.hub.dock!.createDock({ id: 'd2', peerAddress: 'peer.example:1', peerDockKey: 'k', peerCa: 'ca', role: 'sequencer', firstEpoch: 1 })
+  await t.hub.dock!.addDevice('d2', ids['laptop']!)
+  expect((await post(laptop, '/client/docks/confirm', statement(1, 'd2'))).status).toBe(400)
+})
+
+test('accepting names the whole link: a press for one link is not one for another with the same dock id', async () => {
+  const fp = 'A'.repeat(43)
+  const one = `vocorum-dock://127.0.0.1:20001/1/AAAAAAAAAAAAAAAAAAAAAA#${fp}.${'B'.repeat(43)}`
+  const two = `vocorum-dock://127.0.0.1:20002/1/AAAAAAAAAAAAAAAAAAAAAA#${fp}.${'B'.repeat(43)}`
+  const press = await passkey(laptop, { for: 'accept', link: one })
+  expect((await post(laptop, '/client/docks/accept', { link: two, ...press })).status).toBe(400)
+  // The press for the first link opens its window: a retry while the other hub does not answer takes no new one.
+  const first = await post(laptop, '/client/docks/accept', { link: one, ...(await passkey(laptop, { for: 'accept', link: one })) })
+  expect(first.status).toBe(502)
+  const again = await post(laptop, '/client/docks/accept', { link: one })
+  expect(again.status).toBe(502)
 })
 
 test('a mailbox that fails holds up no signing out, and no reload', async () => {

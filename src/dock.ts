@@ -318,7 +318,9 @@ export class DockStore {
       if (row?.['state'] === 'undocked') throw new DockError(410, 'This dock was undocked here')
       if (row && row['peer_ca'] !== peer.ca) throw new DockError(409, 'Another hub holds this dock')
       // The same link on a second device of his would put it in the dock with no key: it joins as an added device.
-      if (row && !run({ sql: 'SELECT 1 FROM dock_devices WHERE dock = ? AND device = ?', args: [dock, device] }).rows[0]) throw new DockError(409, 'This link was taken on another of your devices')
+      // A joining row whose device was signed out meanwhile has nobody left: the new device takes it over (Reviewer).
+      const orphan = row?.['state'] === 'joining' && !run({ sql: 'SELECT 1 FROM dock_devices WHERE dock = ?', args: [dock] }).rows[0]
+      if (row && !orphan && !run({ sql: 'SELECT 1 FROM dock_devices WHERE dock = ? AND device = ?', args: [dock, device] }).rows[0]) throw new DockError(409, 'This link was taken on another of your devices')
       if (!row) run({ sql: "INSERT INTO docks (id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created, waiting) VALUES (?, ?, NULL, ?, 'follower', 'joining', 1, ?, 1)", args: [dock, peer.address, peer.ca, this.now()] })
       run({ sql: 'INSERT INTO dock_devices (dock, device, route) VALUES (?, ?, ?) ON CONFLICT (dock, device) DO NOTHING', args: [dock, device, crypto.randomBytes(16).toString('base64url')] })
       return !row || row['state'] === 'joining'

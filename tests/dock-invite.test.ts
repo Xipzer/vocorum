@@ -307,3 +307,15 @@ test('an address is a name, an IPv4 or an IPv6 in brackets, with a port, nothing
   for (const good of ['127.0.0.1:1', 'dock.example.ts.net:443', '[fd7a:115c::1]:4100']) expect(parseAddress(good)).not.toBeNull()
   for (const bad of ['a\u0000b:1', 'a b:1', 'a\nb:1', '[zz::1]:1', 'host:0', 'host:65536', 'host', ':1', '-a:1', 'a/b:1', 'x'.repeat(256) + ':1']) expect(parseAddress(bad)).toBeNull()
 })
+
+test('a joining row whose device was signed out is taken over by another of his devices; otherwise 409 stays', async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  const made = await a.store.invite('alice-laptop', 'o')
+  const read = readLink(makeLink(a.listener.address(), made.dock, a.listener.fingerprint(), made.token))!
+  await b.store.join(read.dock, 'bob-phone', { ca: read.fingerprint, address: read.address })
+  await expect(b.store.join(read.dock, 'bob-laptop', { ca: read.fingerprint, address: read.address })).rejects.toMatchObject({ status: 409 })
+  await b.store.removeDevice('bob-phone')
+  expect(await b.store.join(read.dock, 'bob-laptop', { ca: read.fingerprint, address: read.address })).toBe(true)
+  await b.store.joined(read.dock, (await b.listener.knock(read)).dockKey)
+  expect(await b.store.has(read.dock, 'bob-laptop')).toBe(true)
+})
