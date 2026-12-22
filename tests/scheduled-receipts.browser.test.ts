@@ -133,7 +133,7 @@ for (const theme of ['vocorum', 'dark']) {
       await f.rows.first().waitFor()
       await expect.poll(() => f.rows.count()).toBe(1)
       await f.reply(503, { error: 'Old response' })
-      expect(await f.p.getByText(/already (been )?posted/i).count()).toBe(1)
+      expect(await f.p.getByRole('alert').getByText(/already (been )?posted/i).count()).toBe(1)
       expect(await f.p.getByText('Old response').count()).toBe(0)
       await f.check()
     } finally { await f.close() }
@@ -147,7 +147,7 @@ for (const theme of ['vocorum', 'dark']) {
       await expect.poll(() => f.rows.first().locator('time').count()).toBe(1)
       await f.reply()
       expect(await f.rows.count()).toBe(2)
-      expect(await f.p.getByText(/already (been )?posted/i).count()).toBe(1)
+      expect(await f.p.getByRole('alert').getByText(/already (been )?posted/i).count()).toBe(1)
       await f.check()
     } finally { await f.close() }
   }, 15_000)
@@ -172,7 +172,7 @@ for (const theme of ['vocorum', 'dark']) {
       f.update(f.done, false)
       await f.reply(404, { error: posted })
       await expect.poll(() => f.rows.count(), { timeout: 1000 }).toBe(1)
-      expect(await f.p.getByText(/already (been )?posted/i).count()).toBe(1)
+      expect(await f.p.getByRole('alert').getByText(/already (been )?posted/i).count()).toBe(1)
       await f.check(1, 1)
     } finally { await f.close() }
   }, 15_000)

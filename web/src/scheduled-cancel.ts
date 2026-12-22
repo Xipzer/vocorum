@@ -138,8 +138,8 @@ async function cancel(row: Schedule, target: Target) {
     changed()
     const latest = store.data.scheduled.find(s => s.id === row.id) ?? receipt
     if (viewer() && latest?.kind === 'message' && latest.channel_id === row.channel_id && latest.created_at === row.created_at) {
-      if (latest.status === 'done') store.notice('This message has already been posted.')
-      else if (latest.last_run_at !== row.last_run_at && /^posted\b/.test(latest.last_result ?? '')) store.notice('This occurrence has already been posted.')
+      if (latest.status === 'done') store.fail('This message has already been posted.')
+      else if (latest.last_run_at !== row.last_run_at && /^posted\b/.test(latest.last_result ?? '')) store.fail('This occurrence has already been posted.')
     }
   }
 }

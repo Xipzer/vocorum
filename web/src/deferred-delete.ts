@@ -116,7 +116,7 @@ export function deleteAfterUndo(channel: string, message: Message) {
   const expected = message.delete_revision
   if (!store.data.state?.features?.includes('delete-if-unchanged') || channel !== message.channel_id ||
       typeof expected !== 'string' || !expected.trim()) {
-    return store.notice('Shift Delete isn’t available for this message.')
+    return store.fail('Shift Delete isn’t available for this message.')
   }
   const viewer = store.viewerGuard(), owner = store.settingsViewer()
   const e: Entry = {
@@ -124,7 +124,7 @@ export function deleteAfterUndo(channel: string, message: Message) {
     viewer: () => viewer() && owner === store.settingsViewer() && currentInput(),
     access: store.data.accessVersion,
   }
-  if (!valid(e)) return store.notice('Could not delete this message. Check the chat and try again.')
+  if (!valid(e)) return store.fail('Could not delete this message. Check the chat and try again.')
   e.timer = window.setTimeout(() => void expire(e), UNDO_MS)
   entries.set(id, e)
   changed()

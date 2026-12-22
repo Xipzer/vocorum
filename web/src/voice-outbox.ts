@@ -59,7 +59,7 @@ export function useVoiceNote(key: string): VoiceNote {
     void loadVoice(key).then((draft) => { if (current() && draft && !notes.has(key)) set(key, { ...NONE, draft }) }, () => {})
     void recoverVoice(key).then((drafts) => {
       if (current()) for (const draft of drafts) if (!notes.has(draft.key)) set(draft.key, { ...NONE, draft })
-    }, () => { if (current()) store.notice('Could not check this device for interrupted recordings.') })
+    }, () => { if (current()) store.fail('Could not check this device for interrupted recordings.') })
   }, [key])
   // Concurrent windows can leave more than one take. Show each in turn.
   return useSyncExternalStore(watch, () => {
@@ -139,18 +139,18 @@ async function recheck(shown: VoiceDraft) {
   const key = shown.key, owner = voiceOwner(key)
   // As at start: a take an older writer left gets its identity before it is offered again.
   const kept = (await listVoice(d => d.key === key && isSent(d) && owner())).find(d => d.key === key)
-  if (!owner()) return store.notice('This voice note belongs to another account. Switch back to it to send or delete it.')
-  if (notes.get(key)?.sending) return store.notice('This voice note is being sent now.')
+  if (!owner()) return store.fail('This voice note belongs to another account. Switch back to it to send or delete it.')
+  if (notes.get(key)?.sending) return store.fail('This voice note is being sent now.')
   if (!kept) {
     letGo(notes.get(key)?.draft ?? shown)
     set(key, NONE)
-    return store.notice('This voice note was already sent or deleted in another window. Check the chat.')
+    return store.fail('This voice note was already sent or deleted in another window. Check the chat.')
   }
-  if (!isSent(kept)) return store.notice('This voice note changed in another window and cannot be shown here. Reload to check it.')
+  if (!isSent(kept)) return store.fail('This voice note changed in another window and cannot be shown here. Reload to check it.')
   // What this window posted of a take another has replaced: the hub's answer to that still reports it sent.
   if (shown.posted?.length && kept.revision?.id !== shown.revision?.id) replaced.set(key, shown)
   offer(kept)
-  store.notice('This voice note changed since it was shown. Check it, then Retry or Delete again.')
+  store.fail('This voice note changed since it was shown. Check it, then Retry or Delete again.')
 }
 // Its row is drawn again in its place from the kept take: its recording, the way it goes, its
 // reply, and its Retry and Delete, which act on this take.
@@ -576,7 +576,7 @@ if (typeof window !== 'undefined') {
       discard: () => {
         if (!reviewed()) return void recheck(d)
         const locks = navigator.locks
-        void (locks ? locks.request(`vocorum-voice:${d.key}`, { ifAvailable: true }, lock => lock ? discard() : store.notice('This voice note is being sent from another window.')) : discard()).catch(() => {})
+        void (locks ? locks.request(`vocorum-voice:${d.key}`, { ifAvailable: true }, lock => lock ? discard() : store.fail('This voice note is being sent from another window.')) : discard()).catch(() => {})
       },
       more: [{ label: 'Save audio', icon: 'download', run: () => { if (owner()) saveAudio(d) } }],
     }
@@ -591,7 +591,7 @@ if (typeof window !== 'undefined') {
     const current = voiceOwner(mine)
     if (!current()) return
     const upgrade = state.input_guild_id ? upgradeVoice(state.input_guild_id, state.me.id, inputHub(state)).catch(() => {
-      if (current()) store.notice('Could not recover earlier recordings. Check device storage.')
+      if (current()) store.fail('Could not recover earlier recordings. Check device storage.')
     }) : Promise.resolve()
     void upgrade.then(keptVoice).then((kept) => {
       if (!current()) return

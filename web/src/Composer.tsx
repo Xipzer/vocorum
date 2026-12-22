@@ -1670,7 +1670,7 @@ export function Composer({
         ...('cron' in when ? { cron: when.cron, zone: Intl.DateTimeFormat().resolvedOptions().timeZone } : { at: when.at }),
         ...deliveryFields(when),
       }
-      const uncertain = () => { store.notice('Could not confirm the schedule. Check Scheduled before trying again.') }
+      const uncertain = () => { store.fail('Could not confirm the schedule. Check Scheduled before trying again.') }
       let s
       try {
         s = await api.schedule(request)
