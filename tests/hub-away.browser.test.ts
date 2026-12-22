@@ -219,6 +219,8 @@ async function working(name: string) {
   f.demo.bot.on('interactionCreate', (i) => void (i.isChatInputCommand() && i.commandName === 'abort' && i.channelId === th.id && stops++))
   return { th, stops: () => stops }
 }
+// The page has to know of the run before the hub goes: its row stands there first.
+const atWork = (p: Page, id: string) => p.locator(`[data-nav="${id}"][data-thread-activity="busy"]`).waitFor()
 const stop = async (p: Page, id: string) => {
   await row(p, id).click({ button: 'right' })
   await p.getByRole('menuitem', { name: 'Stop the run', exact: true }).click()
@@ -227,7 +229,7 @@ const stop = async (p: Page, id: string) => {
 test.skipIf(!behaviour)('Stop the run chosen while the hub is away stops the run once it is back (desktop)', async () => {
   const { th, stops } = await working('Stop in the gap')
   const { p, away, back } = await open(`#/c/${f.demo.website.id}`)
-  await row(p, th.id).waitFor()
+  await atWork(p, th.id)
   await away()
   await stop(p, th.id)
   await p.waitForTimeout(2000)
@@ -241,7 +243,7 @@ test.skipIf(!behaviour)('Stop the run chosen while the hub is away stops the run
 test.skipIf(!behaviour)('Stop the run chosen while the hub stays away longer says plainly the run did not stop (desktop)', async () => {
   const { th, stops } = await working('Stop in a long gap')
   const { p, away, back } = await open(`#/c/${f.demo.website.id}`)
-  await row(p, th.id).waitFor()
+  await atWork(p, th.id)
   await away()
   await stop(p, th.id)
   await p.getByText("The run did not stop. Can't reach the hub.").waitFor({ timeout: 15_000 })
