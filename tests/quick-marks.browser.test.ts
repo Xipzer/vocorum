@@ -246,6 +246,8 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       const key = await p.evaluate(async () => { const s = await (await fetch('/client/state')).json(); return `recent-searches:${s.bot.id}:${s.device.id}:${s.me.id}` })
       await p.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify(['flamingo feathers', 'heron'])), { key })
       await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
+      // An iPad opens a chat's Search on its people; the whole server's has Recent.
+      if (!phone) await p.getByRole('button', { name: 'Search the whole server', exact: true }).filter({ visible: true }).first().tap()
       const recent = p.locator('.search-recent', { hasText: 'flamingo feathers' })
       await recent.waitFor()
       await expect.poll(() => quick(recent)).toEqual([button('remove', 'Remove flamingo feathers', 28)])
