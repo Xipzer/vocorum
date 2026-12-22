@@ -2033,6 +2033,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   const reminders = (useStore((d) => d.reminders) ?? []).filter((r) => !r.due && (!channelId || r.channel_id === channelId))
   const list = channelId ? all.filter((s) => s.channel_id === channelId) : all
   const cancellation = useScheduledCancellation()
+  const desktop = useDesktop()
   const edits = useScheduledEdits(), editable = useStore(d => d.state?.features?.includes('schedule-edit') === true)
   const [times, setTimes] = useState<SheetSpec | null>(null)
   const routines = useStore((d) => d.routines)
@@ -2047,7 +2048,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
   }
   return (
     <Panel title="Scheduled" icon="clock" count={list.length + reminders.length + routineCount} onClose={onClose}>
-      <div className="panel-body scheduled-list" {...liveRows}>
+      <div className={`panel-body scheduled-list${desktop && editable && list.length > 0 ? ' edits' : ''}`} {...liveRows}>
         {channelId && <div className="panel-section schedule-scope">{where(channelId)}<button className="link-button" onClick={() => sessionActions.scheduled?.()}>All scheduled</button></div>}
         {status === 'failed' ? <InboxRead
           error={`Could not load scheduled messages and reminders.${cached ? ' Showing previously loaded items.' : ''}`}

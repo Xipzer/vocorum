@@ -203,4 +203,8 @@ button.member {
 .scheduled-list .reminder-main > .reminder-when { order: -1; }
 /* A routine has no cancel cross (it is changed in Kimaki), but keeps its column: every row's text
    ends on the same edge. */
-.scheduled-list .reminder-row.routine { padding-right: calc(8px + var(--hit) + 8px); }
+.scheduled-list { --row-ends: var(--hit); }
+/* A message has a pencil beside its cross: the rows with one button, or none, keep that place free too. */
+.scheduled-list.edits { --row-ends: calc(var(--hit) * 2 + 8px); }
+.scheduled-list.edits .reminder-row:not(.scheduled) > .reminder-cancel { margin-left: calc(var(--hit) + 8px); }
+.scheduled-list .reminder-row.routine { padding-right: calc(8px + var(--row-ends) + 8px); }
