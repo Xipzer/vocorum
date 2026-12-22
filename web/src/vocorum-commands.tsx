@@ -364,7 +364,7 @@ function ThreadsCard({ channelId, close }: Ctx) {
 }
 
 // The thread's Workspace: what its agent published (pages, documents, sites), newest change first.
-const KIND_WORDS: Record<WorkspaceItem['kind'], string> = { html: 'Page', doc: 'Document', site: 'Site' }
+const KIND_WORDS: Record<WorkspaceItem['kind'], string> = { html: 'Page', doc: 'Document', site: 'Site', email: 'Email' }
 const workspaceOn = () => store.data.state?.features?.includes('workspace-items') === true
 function WorkspaceCard({ channelId, close }: Ctx) {
   const items = useWorkspaceItems(channelId)

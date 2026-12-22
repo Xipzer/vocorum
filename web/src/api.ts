@@ -88,7 +88,7 @@ export type Message = {
   pinned?: boolean
   board_carrier?: true // carries the thread's Workspace Board: shown there, not in the chat
   // The agent asked him to look at something it published in the Workspace: the chat draws a card for it.
-  workspace?: { item: string; v: number; kind: 'html' | 'doc'; title: string }
+  workspace?: { item: string; v: number; kind: 'html' | 'doc' | 'site' | 'email'; title: string }
   clicked_style?: number // the style of the button a click answer was for, as this client saw it (chosen.ts)
 }
 // A channel as the hub sends it: with the id of its newest message, which the store keeps apart

@@ -1039,7 +1039,7 @@ export function FileGlyph({ kind }: { kind: string }) {
 
 // Where the agent asked him to look at something it published: a file's row, with Open in its place.
 // Nothing opens by itself; Open shows the version the card names in the thread's Workspace.
-export function WorkspaceCard({ threadId, item, v, kind, title }: { threadId: string; item: string; v: number; kind: 'html' | 'doc'; title: string }) {
+export function WorkspaceCard({ threadId, item, v, kind, title }: { threadId: string; item: string; v: number; kind: 'html' | 'doc' | 'site' | 'email'; title: string }) {
   const open = () => openItemInWorkspace(threadId, item, v)
   return (
     <div className="file-box ws-card">
@@ -1050,7 +1050,7 @@ export function WorkspaceCard({ threadId, item, v, kind, title }: { threadId: st
             {title}
           </button>
           <span className="file-bytes num">
-            {kind === 'html' ? 'Page' : 'Document'} in the Workspace{v > 1 ? ` · version ${v}` : ''}
+            {kind === 'email' ? 'Email' : kind === 'html' ? 'Page' : 'Document'} in the Workspace{v > 1 ? ` · version ${v}` : ''}
           </span>
         </div>
         <button className="button ws-card-open" data-opens-workspace="" onClick={open}>

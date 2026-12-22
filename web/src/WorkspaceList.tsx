@@ -9,9 +9,9 @@ import { DrawerClose, type SheetAction } from './Sheet.tsx'
 import { clock, headDay } from './text.ts'
 import { BAR, barCount, barHeight, PITCH, waveBars } from './waveform.ts'
 
-export type ListKind = 'form' | 'page' | 'site' | 'document' | 'picture' | 'video' | 'sound' | 'table' | 'code'
+export type ListKind = 'form' | 'email' | 'page' | 'site' | 'document' | 'picture' | 'video' | 'sound' | 'table' | 'code'
 /** How a form stands: `picked` of `asks` are answered here and not sent. */
-export type ListForm = { asks: number; owed: number; state: 'waiting' | 'dismissed' | 'sent' | 'closed' | 'quiet'; picked: number; at?: string; skipped?: number; left?: number; why?: string; onDismiss?: () => void; onRestore?: () => void }
+export type ListForm = { asks: number; owed: number; state: 'waiting' | 'dismissed' | 'sent' | 'closed' | 'quiet'; picked: number; at?: string; skipped?: number; left?: number; why?: string; /** Its own words, where it is no form (an email). */ words?: string; onDismiss?: () => void; onRestore?: () => void }
 export type ListRow = {
   itemKey: string; title: string; kind: ListKind; icon: IconName; who: string; at: number; age: string; v: number; fresh: boolean; checked: boolean
   /** A live site's state, instead of its age. */
@@ -23,7 +23,7 @@ export type ListRow = {
 }
 
 const KINDS: Record<ListKind, [one: string, many: string]> = {
-  form: ['Form', 'Forms'], page: ['Page', 'Pages'], site: ['Site', 'Sites'], document: ['Document', 'Documents'], picture: ['Picture', 'Pictures'],
+  form: ['Form', 'Forms'], email: ['Email', 'Emails'], page: ['Page', 'Pages'], site: ['Site', 'Sites'], document: ['Document', 'Documents'], picture: ['Picture', 'Pictures'],
   video: ['Video', 'Videos'], sound: ['Sound', 'Sounds'], table: ['Table', 'Tables'], code: ['Code', 'Code'],
 }
 // From here on a list is long enough to search in.
@@ -31,6 +31,7 @@ const LONG = 9
 const questions = (n: number) => `${n} ${n === 1 ? 'question' : 'questions'}`
 
 function formWords(f: ListForm): string {
+  if (f.words) return f.words
   if (f.state === 'dismissed') return 'Dismissed'
   if (f.state === 'waiting' || f.state === 'quiet') {
     if (f.picked) return `${f.picked} of ${f.asks} picked, not sent`

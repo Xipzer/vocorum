@@ -1,0 +1,206 @@
+// An email an agent is unsure of (src/workspace-mail.ts on the hub): what goes out, word for word, with every address it
+// goes to, and the owner's decision under it. Nothing is sent without his press here, and a press is for the very draft
+// on screen: its version and its sum go with it.
+
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { ItemMail, MailDraft, MailPerson } from '../../src/form-types.ts'
+import { ApiError, type Attachment } from './api.ts'
+import { FileCard } from './components.tsx'
+import { Icon } from './icons.tsx'
+import { Attachments } from './Media.tsx'
+import { useLayerPress } from './Sheet.tsx'
+import { useStore } from './store.ts'
+import { headDay } from './text.ts'
+import { TextWait, useText } from './Workspace.tsx'
+import { VersionStep } from './WorkspaceAction.tsx'
+import type { ListForm } from './WorkspaceList.tsx'
+import { answerTargetReady, decideMail, type MailDecision, type WorkspaceItem } from './workspace-items.ts'
+
+const nameOf = (mailbox: string) => mailbox.charAt(0).toUpperCase() + mailbox.slice(1)
+// Longer than its machine may take to claim a press and send: something is wrong, and he is told so.
+const LATE = 120_000
+
+/** How a draft stands, for the Workspace's list. */
+export function mailRow(item: WorkspaceItem): ListForm | undefined {
+  const m = item.mail
+  if (!m) return
+  const row = (state: ListForm['state'], words: string): ListForm => ({ asks: 1, owed: 1, picked: 0, state, words })
+  switch (m.state) {
+    case 'waiting': return row('waiting', 'Send it?')
+    case 'unsure': return row('waiting', 'May have been sent')
+    case 'sending': return row('quiet', 'Being sent')
+    case 'changing': return row('quiet', 'You asked for a change')
+    case 'sent': return row('sent', 'Sent')
+    case 'bounced': return row('closed', 'Came back')
+    case 'refused': return row('closed', 'Not sent')
+    case 'replaced': return row('closed', 'Not sent, being written again')
+  }
+}
+
+function read(text: string | null): MailDraft | null {
+  if (text === null) return null
+  try {
+    const d = JSON.parse(text) as MailDraft
+    return Array.isArray(d.to) && typeof d.text === 'string' ? d : null
+  } catch { return null }
+}
+
+function People({ people }: { people: MailPerson[] }) {
+  return (
+    <ul className="wsm-people">
+      {people.map((p, i) => (
+        <li key={i}>
+          <span className="wsm-address">{p.address}</span>
+          {p.name && p.name !== p.address && <span className="wsm-name">{p.name}</span>}
+          {p.new && <span className="wsm-mark">New address</span>}
+          {/[^\x21-\x7e]/.test(p.address) && <span className="wsm-mark">Unusual letters</span>}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// What the line over the draft says of one that is not simply waiting.
+function standing(m: ItemMail, mailbox: string, now: number): { words: string; tone?: 'warn' | 'good' } | null {
+  switch (m.state) {
+    case 'waiting': return m.note ? { words: m.note, tone: 'warn' } : null
+    case 'sending': return m.pressed_at && now - Date.parse(m.pressed_at) > LATE ? { words: `Not confirmed yet. Look in Sent in ${mailbox} before you do anything else.`, tone: 'warn' } : { words: 'Being sent…' }
+    case 'changing': return { words: `You asked for a change: ${m.words ?? ''}` }
+    case 'unsure': return { words: `This may have been sent. Look in Sent in ${mailbox}, then say here what you found.${m.note ? ` ${m.note}` : ''}`, tone: 'warn' }
+    case 'sent': return { words: `Handed to ${mailbox}. If it comes back, it says so here.`, tone: 'good' }
+    case 'bounced': return { words: `It came back and did not arrive.${m.note ? ` ${m.note}` : ''}`, tone: 'warn' }
+    case 'refused': return { words: 'Not sent, as you decided.' }
+    case 'replaced': return { words: 'Not sent. Its agent is writing it again.' }
+  }
+}
+
+export function MailFrame({ thread, item, v, onV, head }: { thread: string; item: WorkspaceItem; v: number; onV: (v: number) => void; head: (tools: ReactNode) => ReactNode }) {
+  const n = item.versions.length, version = item.versions[v]!, newest = version.v === item.v
+  const owner = useStore((d) => d.state?.hub_owner !== false)
+  const reading = useText(version.url)
+  const draft = useMemo(() => read(reading.text), [reading.text])
+  const mail = newest && item.mail?.v === version.v ? item.mail : null
+  const [asking, setAsking] = useState(false)
+  const [words, setWords] = useState('')
+  const [busy, setBusy] = useState<MailDecision | null>(null)
+  const [problem, setProblem] = useState('')
+  const key = `${version.v}:${mail?.hash ?? ''}`
+  // A new version came while he looked: a press meant for the one before must not land on it.
+  const first = useRef(key)
+  const [settling, setSettling] = useState(false)
+  useEffect(() => {
+    setAsking(false)
+    setProblem('')
+    if (first.current === key) return
+    first.current = key
+    setSettling(true)
+    const timer = window.setTimeout(() => setSettling(false), 1200)
+    return () => window.clearTimeout(timer)
+  }, [key])
+  const [now, setNow] = useState(Date.now)
+  const pressedAt = mail?.state === 'sending' ? mail.pressed_at : undefined
+  useEffect(() => {
+    setNow(Date.now())
+    if (!pressedAt) return
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, Date.parse(pressedAt) + LATE + 500 - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [pressedAt])
+  const shown = Boolean(owner && draft && mail?.state === 'waiting')
+  // Its machine looks for a newer reply while he reads, not first when he presses.
+  useEffect(() => { if (shown) void decideMail(thread, item, 'open').catch(() => {}) }, [shown, thread, key]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const press = useLayerPress(key)
+  const mailbox = draft ? nameOf(draft.mailbox) : ''
+  const decide = async (what: MailDecision, said?: string) => {
+    if (busy || !mail || settling) return
+    if (!answerTargetReady(thread, item)) return setProblem('This draft is being read again. Try once more.')
+    setBusy(what)
+    setProblem('')
+    try {
+      const taken = await decideMail(thread, item, what, said)
+      if (taken) (setAsking(false), setWords(''))
+      else if (what !== 'send') setProblem(`${item.machine} did not answer. Try again later.`)
+    } catch (error) {
+      setProblem(error instanceof ApiError ? error.message : 'The hub did not answer. What became of this draft shows here once it does.')
+    } finally { setBusy(null) }
+  }
+  const off = busy !== null || settling
+  const button = (what: MailDecision, label: string, kind = '') => <button key={`${key}:${what}`} type="button" className={`button medium ${kind}${busy === what ? ' busy' : ''}`} disabled={off} onPointerDownCapture={press} onClick={() => void decide(what)}>{label}</button>
+  const says = mail && standing(mail, mailbox || 'the mailbox', now)
+  const files = mail?.files.map((x) => ({ id: /\/attachments\/(\d+)\//.exec(x.url)?.[1] ?? x.url, filename: x.name, url: x.url, size: x.size, content_type: x.content_type }) as Attachment) ?? []
+  const pictures = files.filter((a) => a.content_type?.startsWith('image/'))
+  const target = (index: number) => item.versions[index] && `${item.id}@${item.versions[index].v}`
+
+  return (
+    <>
+      {head(n > 1 && (
+        <span className="look-versions" role="group" aria-label="Versions" data-key-repeat="">
+          <VersionStep from={target(v)!} to={target(v - 1)} className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version"><Icon name="chevron" size={16} className="flip" /></VersionStep>
+          <span className="num">v{version.v}/{item.v}</span>
+          <VersionStep from={target(v)!} to={target(v + 1)} className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version"><Icon name="chevron" size={16} /></VersionStep>
+        </span>
+      ))}
+      <div className="wsp-body wsm">
+        {!newest && (
+          <div className="wsp-older" role="status">
+            <Icon name="clock" size={16} />
+            <span>An earlier draft (v{version.v} of {item.v}). Only the newest can be sent.</span>
+            <VersionStep from={target(v)!} to={target(n - 1)} className="button small" onClick={() => onV(n - 1)}>Open the newest</VersionStep>
+          </div>
+        )}
+        {says && <p className={`wsm-says${says.tone ? ` is-${says.tone}` : ''}`} role="status">{says.words}</p>}
+        {!draft && reading.text === null ? <TextWait {...reading} /> : !draft ? <div className="look-nopdf"><Icon name="file" size={28} /><p role="status">This draft could not be read, so it cannot be sent.</p></div> : (
+          <div className="wsm-scroll" tabIndex={0} role="region" aria-label="The email">
+            {draft.why && mail?.state === 'waiting' && <p className="wsm-why"><b>Why it asks:</b> {draft.why}</p>}
+            <dl className="wsm-head">
+              <dt>To</dt><dd><People people={draft.to} /></dd>
+              {draft.cc.length > 0 && <><dt>Cc</dt><dd><People people={draft.cc} /></dd></>}
+              <dt>From</dt><dd className="wsm-address">{draft.from}</dd>
+              {draft.reply_to && draft.reply_to.toLowerCase() !== draft.from.toLowerCase() && <><dt>Replies go to</dt><dd><span className="wsm-address">{draft.reply_to}</span> <span className="wsm-mark">Not the sender</span></dd></>}
+              <dt>Subject</dt><dd className="wsm-subject">{draft.subject || 'No subject'}</dd>
+              {draft.answers && <><dt>Answers</dt><dd>{draft.answers.from}{Number.isNaN(Date.parse(draft.answers.at)) ? '' : `, ${headDay(draft.answers.at).trim()}`}</dd></>}
+            </dl>
+            <div className="wsm-text">{draft.text}</div>
+            {draft.quote && <p className="wsm-aside">{mailbox} adds the earlier email below this.</p>}
+            {draft.files.length > 0 && (
+              <section className="wsm-files" aria-label="Attachments">
+                <h3>{draft.files.length === 1 ? '1 attachment' : `${draft.files.length} attachments`}</h3>
+                {mail ? <>
+                  <Attachments attachments={pictures} />
+                  {files.filter((a) => !pictures.includes(a)).map((a) => <FileCard key={a.id} url={a.url} name={a.filename} size={a.size} />)}
+                  {files.length !== draft.files.length && <p className="wsm-says is-warn">Not every attachment could be shown.</p>}
+                </> : draft.files.map((x, i) => <p key={i} className="wsm-aside">{x.name}</p>)}
+              </section>
+            )}
+          </div>
+        )}
+        {draft && mail && (mail.state === 'waiting' || mail.state === 'changing' || mail.state === 'unsure') && (
+          <footer className="wsm-foot">
+            {problem && <p className="wsm-problem" role="alert">{problem}</p>}
+            {!owner ? <p className="wsm-aside">Only the owner of this hub can decide on this email.</p>
+              : asking && mail.state === 'waiting' ? (
+                <form className="field" onSubmit={(e) => (e.preventDefault(), words.trim() && void decide('change', words.trim()))}>
+                  <textarea rows={3} autoFocus value={words} maxLength={16_000} aria-label="What to change" placeholder="What should be different?" onChange={(e) => setWords(e.target.value)} onKeyDown={(e) => {
+                    if (e.key === 'Escape') (e.stopPropagation(), setAsking(false))
+                    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && words.trim()) void decide('change', words.trim())
+                  }} />
+                  <div className="wsm-buttons">
+                    <button type="submit" className="button medium primary" disabled={off || !words.trim()}>Ask the agent</button>
+                    <button type="button" className="button medium" onClick={() => setAsking(false)}>Back</button>
+                  </div>
+                </form>
+              ) : (
+                <div className="wsm-buttons">
+                  {mail.state === 'unsure' ? <>{button('was-sent', 'It was sent')}{button('not-sent', 'It was not sent')}</> : <>
+                    {mail.state === 'waiting' && button('send', 'Send email', 'primary')}
+                    {mail.state === 'waiting' && <button key={`${key}:change`} type="button" className="button medium" disabled={off} onPointerDownCapture={press} onClick={() => setAsking(true)}>Ask for a change</button>}
+                    {button('refuse', 'Do not send')}
+                  </>}
+                </div>
+              )}
+          </footer>
+        )}
+      </div>
+    </>
+  )
+}

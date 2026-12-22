@@ -1,7 +1,7 @@
 // One external store for hub state, message caches and typing, fed by the
 // REST API and the event socket.
 
-import type { ItemForm, OpenForm } from '../../src/form-types.ts'
+import type { ItemForm, ItemMail, OpenForm } from '../../src/form-types.ts'
 import { keepSame } from './keep-same.ts'
 import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
@@ -3455,10 +3455,11 @@ class Store {
   private async readForms(thread: string) {
     if (!this.data.state?.features?.includes('workspace-forms')) return
     const same = this.viewerGuard()
-    const { items } = await call<{ items: Array<{ id: string; title: string; machine: string; updated_at: string; form?: ItemForm }> }>(`/client/threads/${thread}/workspace`).catch(() => ({ items: [] }))
+    const { items } = await call<{ items: Array<{ id: string; title: string; machine: string; updated_at: string; form?: ItemForm; mail?: ItemMail }> }>(`/client/threads/${thread}/workspace`).catch(() => ({ items: [] }))
     const channel = this.channel(thread)
     if (!same() || !channel || !canSend(channel)) return
-    for (const { id, title, machine, updated_at: at, form } of items) if (form?.state === 'open' && form.owed && !form.dismissed) this.receiveForm(thread, id, { thread_id: thread, id, title, machine, v: form.v, asks: form.asks, owed: form.owed, at })
+    for (const { id, title, machine, updated_at: at, form, mail } of items) if (mail && this.data.state?.hub_owner && (mail.state === 'waiting' || mail.state === 'unsure')) this.receiveForm(thread, id, { thread_id: thread, id, title, machine, v: mail.v, asks: 1, owed: 1, at, kind: 'email', ...(mail.state === 'unsure' && { unsure: true }) })
+    else if (form?.state === 'open' && form.owed && !form.dismissed) this.receiveForm(thread, id, { thread_id: thread, id, title, machine, v: form.v, asks: form.asks, owed: form.owed, at })
   }
   /** Whether this item's form waits for him: its row, or null. */
   receiveForm(thread: string, id: string, form: OpenForm | null) {

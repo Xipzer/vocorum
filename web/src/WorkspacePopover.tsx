@@ -35,6 +35,7 @@ import { PHONE, useMediaQuery } from './viewport.ts'
 import { agoAt, forgetScrolls, kindOf, stem, useLook, useOutputs, Versions, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
 import { WorkspaceList, type ListForm, type ListKind, type ListRow } from './WorkspaceList.tsx'
 import { pickedHere, usePage } from './WorkspacePage.tsx'
+import { MailFrame, mailRow } from './WorkspaceMail.tsx'
 import { siteState, useSite } from './WorkspaceSite.tsx'
 import { dismissForm, pageSrc, seen, setShowing, unseen, useWorkspaceItems, type WorkspaceItem } from './workspace-items.ts'
 
@@ -42,15 +43,15 @@ type Mode = 'panel' | 'cover' | 'full'
 // A file from the thread has its `output`; an agent's document too, read from the hub (`hub`);
 // an agent's page or live site has `hub` alone.
 type Item = { id: string; title: string; output?: Output; hub?: WorkspaceItem }
-type Shown = Kind | 'page' | 'site'
+type Shown = Kind | 'page' | 'site' | 'email'
 
 const INSET = 8
 const MIN = 420
 // Under this width a Panel's header has no room for the size and age beside the tools.
 const NARROW = 640
-const ICONS: Record<Shown, IconName> = { image: 'image', video: 'play', audio: 'speaker', markdown: 'file', table: 'menu', code: 'code', pdf: 'file', file: 'file', page: 'bolt', site: 'link' }
+const ICONS: Record<Shown, IconName> = { image: 'image', video: 'play', audio: 'speaker', markdown: 'file', table: 'menu', code: 'code', pdf: 'file', file: 'file', page: 'bolt', site: 'link', email: 'mail' }
 
-const LISTED: Record<Shown, ListKind> = { image: 'picture', video: 'video', audio: 'sound', markdown: 'document', table: 'table', code: 'code', pdf: 'document', file: 'document', page: 'page', site: 'site' }
+const LISTED: Record<Shown, ListKind> = { image: 'picture', video: 'video', audio: 'sound', markdown: 'document', table: 'table', code: 'code', pdf: 'document', file: 'document', page: 'page', site: 'site', email: 'email' }
 // What he never opened is not new for ever: after a week it stands under its day.
 const NEW_FOR = 7 * 86_400_000
 // A larger text or PDF is not read for the sake of its small copy.
@@ -104,7 +105,7 @@ function hubOutput(item: WorkspaceItem): Output {
   const versions = item.versions.map((x) => ({ v: x.v, attachment: { id: /\/attachments\/(\d+)\//.exec(x.url)?.[1] ?? x.url, filename: x.filename, url: x.url, size: x.size, content_type: x.content_type } as Attachment, at: Date.parse(x.at) }))
   return { key: `hub:${item.id}`, name: item.title, label: item.title, kind: kindOf(versions.at(-1)!.attachment), versions }
 }
-const kindOfItem = (i: Item): Shown => i.output?.kind ?? (i.hub?.kind === 'site' ? 'site' : 'page')
+const kindOfItem = (i: Item): Shown => i.output?.kind ?? (i.hub?.kind === 'site' || i.hub?.kind === 'email' ? i.hub.kind : 'page')
 // A site is one thing however often it was pointed again: it has no versions to step through.
 const versionsOf = (i: Item) => i.output?.versions.length ?? (i.hub!.site ? 1 : i.hub!.versions.length)
 // Published versions keep their numbers even when an earlier file is gone.
@@ -386,9 +387,9 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     }
     const row = (i: Item): ListRow => {
       const hub = i.hub, at = hub ? Date.parse(hub.updated_at) : i.output!.versions.at(-1)!.at
-      const form = hub && formOf(channelId, hub)
+      const form = hub && (mailRow(hub) ?? formOf(channelId, hub)), asks = form && !hub.mail
       return {
-        ...choice(choiceKey(i), () => show(i)), title: called(i, i.id === item?.id ? v : undefined), kind: form ? 'form' : LISTED[kindOfItem(i)], icon: form ? 'poll' : ICONS[kindOfItem(i)],
+        ...choice(choiceKey(i), () => show(i)), title: called(i, i.id === item?.id ? v : undefined), kind: asks ? 'form' : LISTED[kindOfItem(i)], icon: asks ? 'poll' : ICONS[kindOfItem(i)],
         who: who(i), at, age: agoAt(at), v: hub?.site ? 1 : newest(i), fresh: Boolean(hub && unseen(hub) && (!form || form.state === 'quiet') && Date.now() - at < NEW_FOR), checked: i.id === item?.id,
         ...(hub?.site && { live: siteState(hub.site) }), look: lookOf(i, covered), ...(form && { form }),
       }
@@ -502,6 +503,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   // Only a live pull is measured in pixels. A settled stop scales with
   // the viewport, including when the open sheet rotates or changes layout.
   const [stop, setStop] = useState(0)
+  // An email opens high enough to be read: at the peek its Send stood there without its words.
+  useLayoutEffect(() => { if (kind === 'email') setStop((s) => Math.max(s, 1)) }, [kind, item?.id])
   const [pull, setPull] = useState<number | null>(null)
   const from = useRef<number | null>(null)
   const returning = useRef<Animation | undefined>(undefined)
@@ -572,7 +575,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
         <button className="wsp-title" onClick={(e) => openMenu(e.currentTarget)} aria-haspopup="dialog" aria-label={`${item ? called(item, v) : 'Workspace'}: the thread's files`} disabled={!items.length && !more}>
           <span className="look-name">{item ? called(item, v) : 'Workspace'}</span>
           <Icon name="down" size={16} />
-          {item && !item.hub?.site && <span className="ws-meta num wsp-meta">{bytes(item.output ? item.output.versions[v]!.attachment.size : item.hub!.versions[v]!.size)} · {agoAt(item.output ? item.output.versions[v]!.at : Date.parse(item.hub!.versions[v]!.at))}</span>}
+          {item && !item.hub?.site && !item.hub?.mail && <span className="ws-meta num wsp-meta">{bytes(item.output ? item.output.versions[v]!.attachment.size : item.hub!.versions[v]!.size)} · {agoAt(item.output ? item.output.versions[v]!.at : Date.parse(item.hub!.versions[v]!.at))}</span>}
         </button>
         <span className="wsp-tools">{tools}</span>
         {phone ? (
@@ -605,6 +608,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
           <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
         ) : item.hub!.site ? (
           <SiteFrame key={item.id} item={item.hub!} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
+        ) : item.hub!.kind === 'email' ? (
+          <MailFrame key={item.id} thread={channelId} item={item.hub!} v={v} onV={(nv) => show(item, nv, false)} head={head} />
         ) : (
           <PageFrame key={item.id} thread={channelId} item={item.hub!} v={v} display={phone ? (sheetAt === 'full' ? 'fullscreen' : 'inline') : mode === 'panel' ? 'inline' : 'fullscreen'} onV={(nv) => show(item, nv, false)} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
         )}

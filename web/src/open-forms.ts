@@ -1,5 +1,5 @@
 // The forms that wait for him (src/workspace-forms.ts on the hub): the ones agents put beside their threads that nobody
-// has sent, closed or dismissed. Every place that counts or marks them asks here, so they agree.
+// has sent, closed or dismissed, and the emails he is to check (`kind: 'email'`). Every place that counts or marks them asks here, so they agree.
 import type { OpenForm } from '../../src/form-types.ts'
 import type { HubState } from './api.ts'
 import { openItemInWorkspace } from './board-route.ts'
@@ -7,12 +7,12 @@ import { byId, useStore } from './store.ts'
 
 const NONE: OpenForm[] = []
 const read = new WeakMap<OpenForm[], { threads: HubState['threads']; forms: OpenForm[] }>()
-// One in a thread closed meanwhile waits for nobody: it takes no answers there.
+// One in a thread closed meanwhile waits for nobody: it takes no answers there. An email that may have gone still does.
 function openForms(state: HubState | null | undefined): OpenForm[] {
   if (!state?.forms?.length) return NONE
   let kept = read.get(state.forms)
   if (!kept || kept.threads !== state.threads) {
-    const forms = state.forms.filter((f) => !byId(state.threads, f.thread_id)?.thread_metadata?.archived)
+    const forms = state.forms.filter((f) => f.unsure || !byId(state.threads, f.thread_id)?.thread_metadata?.archived)
     const same = kept?.forms.length === forms.length && kept.forms.every((f, i) => f === forms[i])
     read.set(state.forms, kept = { threads: state.threads, forms: same ? kept!.forms : forms })
   }

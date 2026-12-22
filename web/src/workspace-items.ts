@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { ApiError, call, type Message } from './api.ts'
 import type { Answer, Picks } from '../../src/briefing.ts'
-import type { ItemForm, OpenForm } from '../../src/form-types.ts'
+import type { ItemForm, ItemMail, OpenForm } from '../../src/form-types.ts'
 import { markAsked } from './board-asks.ts'
 import { appReady, setWorkspaceOrigin, shareOrigin, workspaceUrl } from './native.ts'
 import { store } from './store.ts'
@@ -13,7 +13,7 @@ import { store } from './store.ts'
 export type ItemVersion = { v: number; at: string; size: number; content_type: string; filename: string; url: string; page_url?: string }
 export type WorkspaceItem = {
   id: string
-  kind: 'html' | 'doc' | 'site'
+  kind: 'html' | 'doc' | 'site' | 'email'
   title: string
   v: number
   machine: string
@@ -25,6 +25,8 @@ export type WorkspaceItem = {
   /** What was sent from Briefings on this page (docs/briefing.md), oldest first: one per version and Briefing. */
   /** The questions its newest version asks (src/workspace-forms.ts); none on a page without a form and on an older hub. */
   form?: ItemForm
+  /** An email to check, and how it stands (src/workspace-mail.ts). */
+  mail?: ItemMail
   answers?: Array<{ v: number; briefing: string; picks: Picks; answers: Answer[]; text: string; user_id: string; at: string }>
 }
 
@@ -198,6 +200,19 @@ export async function dismissForm(thread: string, item: { id: string; v: number 
   } catch (error) {
     mark(!dismissed)
     throw error
+  }
+}
+
+export type MailDecision = 'open' | 'send' | 'change' | 'refuse' | 'was-sent' | 'not-sent'
+/** His decision on the email on screen, for that very draft. Whether its machine took it; his no stands either way. */
+export async function decideMail(thread: string, item: WorkspaceItem, what: MailDecision, words?: string): Promise<boolean> {
+  const { v, hash } = item.mail!
+  try {
+    const { result } = await call<{ result: string }>(`/client/threads/${thread}/workspace/${item.id}/email`, { method: 'POST', json: { v, hash, do: what, ...(words && { words }) } })
+    return result === 'done' || what === 'refuse'
+  } finally {
+    // How it stands is the hub's to say, whatever became of this call.
+    if (what !== 'open') read(thread)
   }
 }
 

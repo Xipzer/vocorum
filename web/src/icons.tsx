@@ -8,6 +8,7 @@ const PATHS = {
   // Solid, as Discord's; the off pair is cut clear of its slash, which rises to the right.
   mic: 'M12 1.9a3.7 3.7 0 0 0-3.7 3.7v5.6a3.7 3.7 0 0 0 7.4 0V5.6A3.7 3.7 0 0 0 12 1.9ZM4.4 11.2a.9.9 0 0 1 1.8 0a5.8 5.8 0 0 0 11.6 0a.9.9 0 0 1 1.8 0a7.6 7.6 0 0 1-6.7 7.55V20.3h2.6a.9.9 0 0 1 0 1.8H8.5a.9.9 0 0 1 0-1.8h2.6v-1.55A7.6 7.6 0 0 1 4.4 11.2Z',
   send: 'M4 12 20 4.5 15.5 20 11.5 13 4 12ZM11.5 13 20 4.5',
+  mail: 'M4 6h16v12.5H4zM4.5 6.5 12 13l7.5-6.5',
   plus: 'M12 5v14M5 12h14',
   // The composer's plus, as long as Discord's attach glyph; other pluses stay small.
   attach: 'M12 3.7v16.6M3.7 12h16.6',
