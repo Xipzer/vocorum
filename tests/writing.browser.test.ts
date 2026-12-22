@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { behaviour, engine, signedContext, startEmptyFold, watchSockets } from './fold-kit.ts'
+import { behaviour, engine, signedContext, startEmptyFold, startFold, watchSockets } from './fold-kit.ts'
 import { memberDevice, pairedDevice, waitFor } from './helpers.ts'
 
 // The default app fixture forwards incoming events only. Carry the actual
@@ -149,5 +149,64 @@ for (const mode of ['browser', 'windows', 'ios']) test.skipIf(!behaviour)(`only 
       await status.waitFor({ state: 'detached' })
       expect([starts, stops, pulses.size, requests, leaked]).toEqual([4, 4, before + 1, 0, false])
     }
+  } finally { await f.stop() }
+}, 60_000)
+
+// R100. In a channel and in an agent's thread: two people at once, each told of the other, and the agent's work beside it.
+test.skipIf(!behaviour)(`two people and an agent: each sees who else types, and the agent hears nothing of it, ${engine}`, async () => {
+  const f = await startFold()
+  const { hub, demo } = f
+  try {
+    const peer = await memberDevice(hub, 'robin')
+    const login = peer.device.tailscaleLogin
+    const context = await f.browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': login } })
+    await signedContext(context, peer.device.cookie!, peer.device.origin, login)
+    const his = await f.page('desktop', {}), theirs = await context.newPage()
+    theirs.setDefaultTimeout(10_000)
+    const pulses: string[] = []
+    watchSockets(his, { sent(frame, url) {
+      if (!url.endsWith('/client/events')) return
+      const d = JSON.parse(frame).d
+      if (d?.writing?.pulse > 0) pulses.push(d.channel_id)
+    } })
+    // The agent's own connection: what a bot is told.
+    const told: string[] = []
+    demo.bot.on('raw', (p: { t: string; d?: { user_id?: string } }) => { if (p.t === 'TYPING_START' && p.d?.user_id !== demo.bot.user!.id) told.push(p.d?.user_id ?? '') })
+    const line = (p: typeof his) => p.locator('.footer .footer-line:not([inert])').allInnerTexts().then(all => all.join(' ').replace(/\s+/g, ' ').trim())
+    const box = (p: typeof his) => p.locator('.composer textarea')
+
+    // Nobody else looks at the thread: he types and nothing leaves his window.
+    const thread = demo.thread.id
+    await f.go(his, `#/c/${thread}`)
+    await box(his).pressSequentially('Only the agent reads this')
+    await his.waitForTimeout(400)
+    expect(pulses).toEqual([])
+    await box(his).fill('')
+
+    const channel = (await peer.device.json('/client/state')).channels.find((c: { id: string; type: number }) => c.type === 0 && c.id !== demo.kimaki.id).id
+    for (const id of [channel, thread]) {
+      await Promise.all([f.go(his, `#/c/${id}`), f.go(theirs, `#/c/${id}`)])
+      const busy = hub.sessions.summaryOf(id)?.state
+      await box(his).pressSequentially('Ship it')
+      await expect.poll(() => line(theirs)).toContain('owner is typing')
+      await box(theirs).pressSequentially('Wait')
+      await expect.poll(() => line(his)).toContain('robin is typing')
+      expect(await line(theirs)).toContain('owner is typing')
+      // Neither is told of himself, and no thread is called busy by it.
+      expect([await line(his), await line(theirs)].filter(text => /owner.*robin|robin.*owner/.test(text))).toEqual([])
+      expect(hub.sessions.summaryOf(id)?.state).toBe(busy)
+      if (id === thread) {
+        await demo.thread.sendTyping()
+        await expect.poll(() => line(his)).toMatch(/ is working.* · robin is typing$/)
+        await expect.poll(() => line(theirs)).toMatch(/ is working.* · owner is typing$/)
+      }
+      // Sent, it is over at once; the other goes on.
+      await box(his).press('Enter')
+      await expect.poll(() => line(theirs)).not.toContain('is typing')
+      expect(await line(his)).toContain('robin is typing')
+      await box(theirs).fill('')
+      await expect.poll(() => line(his)).not.toContain('is typing')
+    }
+    expect(told).toEqual([])
   } finally { await f.stop() }
 }, 60_000)
