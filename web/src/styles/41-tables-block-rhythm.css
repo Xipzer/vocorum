@@ -371,9 +371,6 @@
 .meta-line {
   font-style: italic;
 }
-.meta-line > span + span::before {
-  content: none;
-}
 .meta-sep {
   font-style: normal;
   white-space: pre;

@@ -19,6 +19,14 @@ test('a rule for :hover follows the pointer in use', async () => {
   expect(await built('@media (min-width: 768px) and (hover: hover), (min-width: 768px) and (pointer: fine) and (hover: hover) { .a:hover { top: 0 } }')).toBe(`@media (min-width: 768px), (min-width: 768px) and (pointer: fine) { .a:hover${ON} { top: 0 } }`)
 })
 
+// In the :has() the mark's * would be any element, asked again for every row a chat adds.
+test('a :has() is marked after its bracket, never inside it', async () => {
+  expect(await built('@media (hover: hover) { .a:has(> .b:not(:disabled):hover) .c:hover { top: 0 } }')).toBe(`@media all { .a:has(> .b:not(:disabled):hover)${ON} .c:hover${ON} { top: 0 } }`)
+  const dir = path.resolve(import.meta.dirname, '../web/src')
+  for (const file of fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.css')))
+    expect((await built(fs.readFileSync(path.join(dir, file), 'utf8'))).match(/:has\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\[data-(?:keys|hover)\] \*[^{]*/g), file).toBeNull()
+})
+
 test('what is about the device stays as written, in its place', async () => {
   for (const css of [
     '@media (hover: hover) { .row:not(:hover, :focus-within) .act { opacity: 0 } }',
@@ -45,7 +53,7 @@ test("no rule the app ships for :hover is left to the device's first pointer", a
 const RING = ':focus:where([data-keys] *, :read-write)'
 test('a focus ring is drawn while he moves with the keyboard, and in a field he can type in', async () => {
   expect(await built('.a:focus-visible { top: 0 }')).toBe(`.a${RING} { top: 0 }`)
-  expect(await built('.a:not(:hover, :focus-visible) > i, .b:has(input:focus-visible) { top: 0 }')).toBe(`.a:not(:hover, ${RING}) > i, .b:has(input${RING}) { top: 0 }`)
+  expect(await built('.a:not(:hover, :focus-visible) > i, .b:has(input:focus-visible) { top: 0 }')).toBe(`.a:not(:hover, ${RING}) > i, .b:is(:has(input:focus):where([data-keys] *), :has(input:focus:where(:read-write))) { top: 0 }`)
   expect(await built('.a:focus-within { top: 0 }')).toBe('.a:focus-within { top: 0 }')
 })
 

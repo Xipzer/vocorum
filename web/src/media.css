@@ -820,8 +820,9 @@ html[data-desktop] .embeds:is(:hover, :focus-within) > .remove-previews {
   min-width: 0;
 }
 /* Space the rows, not the card perimeter. The note floats over the grid
-   and the thumbnail starts beside the first row. */
-.embed-card > :not(.preview-info) + :not(.embed-thumb) {
+   and the thumbnail starts beside the first row. Not `:not(…) + :not(…)`: that is asked of every
+   element beside every other, so a page of history restyled the whole chat (row-restyle test). */
+.embed-card > :not(.embed-thumb):not(:first-child):where(:not(.preview-info + *)) {
   margin-top: 8px;
 }
 .embed-provider {
@@ -910,7 +911,7 @@ html[data-desktop] .embeds:is(:hover, :focus-within) > .remove-previews {
 .embed-card > .embed-media {
   grid-column: 1 / 3;
 }
-.embed-card > :not(.preview-info) + .embed-media {
+.embed-card > .embed-media:not(:first-child):where(:not(.preview-info + *)) {
   margin-top: 16px;
 }
 .embed-media .media-cell {
@@ -1114,12 +1115,12 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 .message-body:has(> .edited-tail) > .markdown > .paragraph:last-child::after {
   content: ' (edited)';
 }
-.message-body > .markdown:has(> .paragraph:last-child) + .edited-tail {
-  display: none;
-}
 .edited-tail {
   display: block;
   margin-top: 2px;
+}
+.edited-tail[data-inline] {
+  display: none;
 }
 
 /* Forwards: a label, then the original behind a bar, with where it came from. */

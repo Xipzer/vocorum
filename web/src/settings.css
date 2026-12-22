@@ -1393,7 +1393,7 @@ select.settings-input {
 }
 /* A row with its glyph, as Discord's iOS settings and action sheets: a 26px glyph centred 28pt in,
    the label 56pt in, and the rule between rows starting under the label. */
-.settings-phone-row:has(> svg:first-child) {
+.settings-phone-row[data-icon] {
   gap: 15px;
   padding-left: 15px;
   position: relative;
@@ -1423,10 +1423,10 @@ select.settings-input {
 .settings-phone-row.red > svg:first-child {
   color: inherit;
 }
-.settings-phone-row:has(> svg:first-child) + .settings-phone-row:has(> svg:first-child) {
+.settings-phone-row[data-icon] + .settings-phone-row[data-icon] {
   border-top: 0;
 }
-.settings-phone-row:has(> svg:first-child) + .settings-phone-row:has(> svg:first-child)::before {
+.settings-phone-row[data-icon] + .settings-phone-row[data-icon]::before {
   content: '';
   position: absolute;
   left: 56px;

@@ -9,6 +9,10 @@
 // hidden until its row is hovered) is about the device, and stays as written.
 //
 // `:focus-visible`: what has the focus, while html[data-keys] is on; a field he can type in, always.
+//
+// Inside a :has() the mark stands after its bracket. In it, the `*` would mean any element, and the browser
+// asks the :has() again for every element that comes or goes: an older page of a long chat took WebKit a
+// quarter of a second more (tests/row-restyle.browser.test.ts).
 
 import type { CSSOptions } from 'vite'
 
@@ -17,6 +21,21 @@ type Plugin = Extract<NonNullable<Exclude<NonNullable<CSSOptions['postcss']>, st
 const QUERY = /\(hover: hover\)/
 const ON = ':where([data-hover] *)'
 const RING = ':focus:where([data-keys] *, :read-write)'
+/** The selector with `one` changed outside every :has(), and each :has() that holds it by `within`. */
+const each = (selector: string, find: RegExp, one: string, within: (has: string) => string) => {
+  let out = '', from = 0
+  for (let at = selector.indexOf(':has('); at >= 0; at = selector.indexOf(':has(', from)) {
+    let end = at + 5
+    for (let deep = 1; deep && end < selector.length; end++) deep += selector[end] === '(' ? 1 : selector[end] === ')' ? -1 : 0
+    const has = selector.slice(at, end)
+    out += selector.slice(from, at).replace(find, one) + (has.search(find) >= 0 ? within(has) : has)
+    from = end
+  }
+  return out + selector.slice(from).replace(find, one)
+}
+const ringed = (selector: string) => each(selector, /:focus-visible/g, RING, (has) =>
+  `:is(${has.replaceAll(':focus-visible', ':focus')}:where([data-keys] *), ${has.replaceAll(':focus-visible', ':focus:where(:read-write)')})`)
+const lit = (selector: string) => each(selector, /:hover\b/g, `:hover${ON}`, (has) => has + ON)
 /** A selector the pointer lights: its :hover is not in a :not(), and not on a drawn part (a scrollbar's thumb). */
 const lights = (selector: string) => /:hover\b/.test(selector.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '')) && !/::[\w-]+:hover/.test(selector)
 /** The query without its pointer: `(hover: hover)`, and the `(pointer: fine)` said right after it. */
@@ -26,22 +45,22 @@ const others = (params: string) => params.split(',').map((part) =>
 export const lastInput = (): Plugin => ({
   postcssPlugin: 'last-input',
   OnceExit(root) {
-    root.walkRules(/:focus-visible/, (rule) => { rule.selector = rule.selector.replaceAll(':focus-visible', RING) })
+    root.walkRules(/:focus-visible/, (rule) => { rule.selector = ringed(rule.selector) })
     root.walkAtRules('media', (at) => {
       if (!QUERY.test(at.params)) return
       // In the order written: what is lit and what stays, each in its own query.
       for (const node of [...(at.nodes ?? [])]) {
         if (node.type === 'comment') continue
-        const lit = node.type === 'rule' ? node.selectors.filter(lights) : []
+        const shown = node.type === 'rule' ? node.selectors.filter(lights) : []
         const rest = node.type === 'rule' ? node.selectors.filter((s) => !lights(s)) : []
         if (node.type !== 'rule' || rest.length) {
           const own = at.clone({ nodes: [] })
           own.append(node.type === 'rule' ? node.clone({ selectors: rest }) : node.clone())
           at.before(own)
         }
-        if (node.type === 'rule' && lit.length) {
+        if (node.type === 'rule' && shown.length) {
           const own = at.clone({ params: others(at.params), nodes: [] })
-          own.append(node.clone({ selectors: lit.map((s) => s.replace(/:hover\b/g, `:hover${ON}`)) }))
+          own.append(node.clone({ selectors: shown.map(lit) }))
           at.before(own)
         }
       }

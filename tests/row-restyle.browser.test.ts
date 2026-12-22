@@ -3,7 +3,7 @@
 // added row: at phone width WebKit took about 40 ms a message in a chat of 50. Measured against a full restyle of
 // the same page, so the machine's speed does not matter.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { engine, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let thread = ''
@@ -31,12 +31,17 @@ for (const [name, size, opts] of [['phone app', { width: 440, height: 956 }, { i
         let n = 0
         const page = () => timed(() => { sheet.textContent = `*, *::before, *::after { --restyle: ${n++}; }` })
         const middle = (one: () => number) => { one(); return Array.from({ length: 11 }, one).sort((a, b) => a - b)[5]! }
-        const out = { row: middle(row), page: middle(page) }
+        // An older page: forty rows put in above.
+        const first = document.querySelector<HTMLElement>('.chat-history .message')!, some = [...document.querySelectorAll<HTMLElement>('.chat-history .message')].slice(-40)
+        const older = () => { const add = some.map((r) => r.cloneNode(true) as HTMLElement), took = timed(() => first.before(...add)); add.forEach((r) => r.remove()); void box.scrollHeight; return took }
+        const out = { row: middle(row), older: middle(older), page: middle(page) }
         sheet.remove()
         return out
       })
       if (process.env['RESTYLE_TO']) (await import('node:fs')).appendFileSync(process.env['RESTYLE_TO'], `${name} ${JSON.stringify(cost)}\n`)
       expect(cost.row / cost.page, JSON.stringify(cost)).toBeLessThan(0.25)
+      // WebKit asks each :has() again for every row of an older page: main took 0.34 to 0.7 of the page's time.
+      if (engine === 'webkit') expect(cost.older / cost.page, JSON.stringify(cost)).toBeLessThan(0.3)
     } finally { await p.context().close() }
   }, 60_000)
 }

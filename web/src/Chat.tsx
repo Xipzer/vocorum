@@ -765,6 +765,18 @@ function InlineUndo({ id }: { id: string }) {
   return <button className="link-button" onClick={() => undoDelete(id)}>Undo</button>
 }
 
+// "(edited)" stands at the end of the text's last line (media.css), and under a message that ends in anything
+// else: a code block, a table. Read from what was drawn. Asked in the stylesheet, with a :has(), every page
+// of history had WebKit look at every message again.
+function EditedMark({ at }: { at: string }) {
+  const mark = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const text = mark.current!.previousElementSibling
+    mark.current!.toggleAttribute('data-inline', Boolean(text?.matches('.markdown') && text.lastElementChild?.matches('.paragraph')))
+  })
+  return <span ref={mark} className="edited-tail" title={`Edited ${stamp(at)}`}>(edited)</span>
+}
+
 const MessageItem = memo(function MessageItem({
   message,
   compact,
@@ -784,12 +796,15 @@ const MessageItem = memo(function MessageItem({
   switched,
   replying = false,
   lit = false,
+  lastRead = false,
   facts,
 }: {
   facts: RowFacts
   feed?: boolean
   /** A jump has just landed on this message: it is lit for a moment (class highlight). */
   lit?: boolean
+  /** The last message he had read, just above the New messages line (last-read.css). */
+  lastRead?: boolean
   /** The owner is replying to this message: it stays highlighted while the reply bar is up. */
   replying?: boolean
   /** Kimaki's "Switched model to" line, folded into this /model receipt. */
@@ -1388,7 +1403,7 @@ const MessageItem = memo(function MessageItem({
     <ScopeChannel.Provider value={channelId}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}`} data-reply={!message.local && !privateReply && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-reply={!message.local && !privateReply && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" onClick={() => onJump(reference.id)}>
@@ -1459,9 +1474,7 @@ const MessageItem = memo(function MessageItem({
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
         {editing === null && !receipt && message.edited_timestamp && clicked === null && (!message.author.bot || used) && (
-          <span className="edited-tail" title={`Edited ${stamp(message.edited_timestamp)}`}>
-            (edited)
-          </span>
+          <EditedMark at={message.edited_timestamp} />
         )}
         {forward && <Forwarded snapshot={forward} ctx={ctx} source={forwardSource} onSource={message.message_reference?.channel_id && ctx.openChannel ? () => ctx.openChannel!(message.message_reference!.channel_id!) : undefined} attachments={forward.components?.length ? ((forward.flags ?? 0) & IS_COMPONENTS_V2 ? [] : unshown(forward.attachments ?? [], forward.components)) : forward.attachments ?? []} components={forward.components?.length ? <Components components={forward.components} ctx={ctx} interact={NO_INTERACT} disabled channelId={message.channel_id} files={forward.attachments ?? []} /> : null} />}
         <Embeds embeds={embeds} ctx={ctx} onRemove={removePreviews} />
@@ -3121,9 +3134,14 @@ export function Chat({
   const rowPins = useCallback(() => latest.current.onPins(), [])
   const rowResult = useCallback((result: InteractionResult, messageId: string) => latest.current.onResult(result, messageId), [])
   const rowSelect = useCallback((id: string) => latest.current.start(id), [])
+  // The row the New messages line stands above, and the message right above that line (or above the day it begins).
+  const newAt = firstNew ? rows.findIndex((item) => (item.kind === 'message' ? item.message.id === firstNew : item.kind !== 'day' && item.messages.some((m) => m.id === firstNew))) : -1
+  const readAt = rows[newAt - 1]?.kind === 'day' && !gapBars.has(newAt - 1) ? newAt - 2 : newAt - 1
+  const readRow = newAt > 0 && !gapBars.has(readAt) && !selection.picked ? rows[readAt] : undefined
+  const lastRead = readRow?.kind === 'message' ? readRow.message.id : undefined
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
-    const row = <MessageItem key={m.id} facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={setToast} switched={switched} />
+    const row = <MessageItem key={m.id} facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={setToast} switched={switched} />
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
 
@@ -3418,9 +3436,8 @@ export function Chat({
               if (item.kind === 'run') return <Run key={item.id} messages={item.messages} render={message} picked={selection.picked} reveal={reveal && item.messages.some(m => m.id === reveal.id) ? reveal : undefined} />
               return message(item.message, item.compact && item.message.id !== firstNew, false, item.kind === 'message' ? item.switched : undefined)
             }
-            const holds = firstNew && (item.kind === 'message' ? item.message.id === firstNew : item.kind !== 'day' && item.messages.some((m) => m.id === firstNew))
             const bars = gapBars.get(at)?.map(gapBar)
-            if (!holds) return bars ? [render(), ...bars] : render()
+            if (at !== newAt) return bars ? [render(), ...bars] : render()
             return [
               <div key={`new-${firstNew}`} className="new-divider" role="separator" aria-label="New messages">
                 <span aria-hidden="true">New<i> messages</i></span>
