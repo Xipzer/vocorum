@@ -87,25 +87,31 @@ pub struct State {
 }
 
 impl State {
-  /// Drops every kept connection to the hub and reconnects the event stream: after a network change
-  /// (iOS path monitor, the page's online and return-to-front signals) or a launch request that did
-  /// not answer in time. A request already on its way finishes on the old connections.
-  pub async fn refresh(&self, app: &AppHandle) -> Result<(), String> {
+  /// After a network change (iOS path monitor, the page's online and return-to-front signals), a launch request
+  /// that did not answer in time, or a press of Retry: a line to the hub that still answers stays as it is. Any other
+  /// is dropped, with every kept connection, and the event stream starts again at once; a request already on its way
+  /// finishes on the old ones. True: what is asked from now on goes over new connections.
+  pub async fn refresh(&self, app: &AppHandle) -> Result<bool, String> {
+    // Over Tailscale most connections outlive a change of Wi-Fi and mobile data. On a phone that moves, each change
+    // used to end them all, and what was loading began again (his iPhone, 22 Dec: seven streams in 34 s).
+    if self.events.answers(std::time::Duration::from_secs(3)).await {
+      return Ok(false);
+    }
     {
       let mut last = self.refreshed.lock().map_err(|e| e.to_string())?;
       if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2)) {
-        return Ok(());
+        return Ok(true);
       }
       *last = Some(std::time::Instant::now());
     }
-    let Some(old) = self.hub() else { return Ok(()) };
+    let Some(old) = self.hub() else { return Ok(false) };
     if old.config.signed_out {
-      return Ok(());
+      return Ok(false);
     }
     let hub = Arc::new(old.fresh().await?);
     *self.hub.write().map_err(|e| e.to_string())? = Some(hub.clone());
     self.events.start(app.clone(), hub).await;
-    Ok(())
+    Ok(true)
   }
 
   pub fn hub(&self) -> Option<Arc<Hub>> {
@@ -656,7 +662,7 @@ async fn approve_request(state: tauri::State<'_, State>, id: String) -> Result<V
 /// The page saw the network change or the app come back to the front: fresh connections to the hub.
 #[tauri::command]
 async fn hub_fresh(app: AppHandle, state: tauri::State<'_, State>) -> Result<(), String> {
-  state.refresh(&app).await
+  state.refresh(&app).await.map(|_| ())
 }
 
 /// Any step-up the hub asks for, answered with this device's approval key: `route` is the hub's

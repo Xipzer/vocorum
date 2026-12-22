@@ -405,21 +405,26 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
     }
   }
   // The launch's own asks (status, then the state) have an overall limit: one that does not answer in
-  // 5 s is most likely on a connection that died with a network change, so the connections are
-  // renewed and it is asked once more at once, instead of waiting ~25 s for TCP to give up.
+  // 5 s may be on a connection that died with a network change. If the line is dead the connections are
+  // renewed and it is asked once more at once, instead of waiting ~25 s for TCP to give up; if the hub
+  // still answers, the hub is only slow and the first ask goes on.
   let launch = method == reqwest::Method::GET && (path == "/client/auth/status" || path == "/client/state");
   let body = request.into_body();
   let sent = if launch {
-    match tokio::time::timeout(Duration::from_secs(5), hub.send(method.clone(), &path_and_query, headers.clone(), body.clone())).await {
+    let first = hub.send(method.clone(), &path_and_query, headers.clone(), body.clone());
+    tokio::pin!(first);
+    let late = || HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into());
+    match tokio::time::timeout(Duration::from_secs(5), &mut first).await {
       Ok(Ok(response)) => Ok(response),
       // New connections change nothing about these two.
       Ok(Err(error @ (HubError::Removed(_) | HubError::KeyLocked(_)))) => Err(error),
-      _ => {
-        let _ = state.refresh(app).await;
-        let hub = state.hub().unwrap_or(hub);
-        tokio::time::timeout(Duration::from_secs(10), hub.send(method, &path_and_query, headers, body))
-          .await
-          .unwrap_or_else(|_| Err(HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into())))
+      Err(_) if matches!(state.refresh(app).await, Ok(false)) => tokio::time::timeout(Duration::from_secs(20), first).await.unwrap_or_else(|_| Err(late())),
+      waited => {
+        if waited.is_ok() {
+          let _ = state.refresh(app).await;
+        }
+        let hub = state.hub().unwrap_or(hub.clone());
+        tokio::time::timeout(Duration::from_secs(10), hub.send(method, &path_and_query, headers, body)).await.unwrap_or_else(|_| Err(late()))
       }
     }
   } else {

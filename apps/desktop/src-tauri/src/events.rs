@@ -17,9 +17,11 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{mpsc, oneshot, Mutex};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::Message;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
+use tokio_tungstenite::WebSocketStream;
 
 use crate::hub::{Hub, HubError};
 
@@ -29,6 +31,7 @@ struct Inner {
   focus: Option<Value>,
   hidden: bool,
   outbox: Option<mpsc::UnboundedSender<String>>,
+  asks: Option<mpsc::UnboundedSender<oneshot::Sender<()>>>,
   connected: bool,
   // The hub said it is about to restart (HUB_RESTARTING, a planned stop such as an update): when it was
   // said, until the next HELLO.
@@ -37,6 +40,7 @@ struct Inner {
   pieces: bool,
   piece_id: u64,
   shown: Shown,
+  outage: Outage,
 }
 
 /// The alerts this app has shown since it started, by the hub's id, newest last. The hub hears of them
@@ -71,6 +75,88 @@ impl Shown {
   }
 }
 
+/// Carries the open stream until it ends.
+async fn carry<S: AsyncRead + AsyncWrite + Unpin, F: std::future::Future<Output = ()>>(
+  socket: WebSocketStream<S>,
+  mut rx: mpsc::UnboundedReceiver<String>,
+  mut asks: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
+  mut heard: impl FnMut(Utf8Bytes) -> F,
+) -> Result<(), String> {
+  let (mut write, mut read) = socket.split();
+  // The hub's own pings keep it alive; this catches a silently dead link (sleep, Wi-Fi change):
+  // after two quiet 15 s rounds the socket is dropped and opened again, over whatever path the
+  // phone has now (it was 90 s).
+  let mut idle = tokio::time::interval(Duration::from_secs(15));
+  idle.tick().await;
+  let mut quiet = 0u8;
+  // Who asked whether the line answers, by the number their ping carries.
+  let mut asked: Vec<(u32, oneshot::Sender<()>)> = Vec::new();
+  let mut number = 0u32;
+  loop {
+    tokio::select! {
+      frame = read.next() => {
+        quiet = 0;
+        match frame {
+          Some(Ok(Message::Text(text))) => heard(text).await,
+          Some(Ok(Message::Ping(data))) => { let _ = write.send(Message::Pong(data)).await; }
+          Some(Ok(Message::Pong(data))) => {
+            if let Ok(n) = <[u8; 4]>::try_from(data.as_ref()).map(u32::from_be_bytes) {
+              // An answer to one is an answer to those before it.
+              let later = asked.partition_point(|(asked, _)| *asked <= n);
+              asked.drain(..later).for_each(|(_, tell)| _ = tell.send(()));
+            }
+          }
+          Some(Ok(Message::Close(_))) | None => return Ok(()),
+          Some(Ok(_)) => {}
+          Some(Err(error)) => return Err(error.to_string()),
+        }
+      }
+      out = rx.recv() => match out {
+        Some(text) => write.send(Message::Text(text.into())).await.map_err(|e| e.to_string())?,
+        None => return Ok(()),
+      },
+      Some(tell) = asks.recv() => {
+        number += 1;
+        asked.push((number, tell));
+        write.send(Message::Ping(number.to_be_bytes().to_vec().into())).await.map_err(|e| e.to_string())?;
+      }
+      _ = idle.tick() => {
+        quiet += 1;
+        if quiet > 2 { return Err("no traffic for 45 seconds".into()); }
+        write.send(Message::Ping(Vec::new().into())).await.map_err(|e| e.to_string())?;
+      }
+    }
+  }
+}
+
+/// The tries since the hub was last there, for one line to the hub afterwards: only the phone knows how far each came.
+#[derive(Default)]
+struct Outage {
+  since: Option<std::time::Instant>,
+  tries: u32,
+  unreached: u32,
+  ungreeted: u32,
+}
+
+impl Outage {
+  /// `why`: how a connection or a try ended, None for a close by the hub.
+  fn add(&mut self, why: Option<&str>) {
+    self.since.get_or_insert_with(std::time::Instant::now);
+    self.tries += 1;
+    match why {
+      Some("connect timed out") => self.unreached += 1,
+      Some("greeting timed out") => self.ungreeted += 1,
+      _ => {}
+    }
+  }
+
+  /// The hub was there again: the line for an outage worth telling, and a new count.
+  fn over(&mut self) -> Option<String> {
+    let was = std::mem::take(self);
+    (was.tries > 3).then(|| format!("{} tries in {} s; {} not reached, {} reached but not greeted", was.tries, was.since.map_or(0, |at| at.elapsed().as_secs()), was.unreached, was.ungreeted))
+  }
+}
+
 #[derive(Clone, Default)]
 pub struct Events(Arc<Mutex<Inner>>);
 
@@ -87,6 +173,18 @@ impl Events {
   /// Whether the hub's stream is up now.
   pub async fn connected(&self) -> bool {
     self.0.lock().await.connected
+  }
+
+  /// Whether the hub's stream answers now: asked with a ping, and only an answer to that ping counts.
+  pub async fn answers(&self, limit: Duration) -> bool {
+    let (tell, told) = oneshot::channel();
+    {
+      let inner = self.0.lock().await;
+      if !inner.connected || inner.asks.as_ref().is_none_or(|asks| asks.send(tell).is_err()) {
+        return false;
+      }
+    }
+    matches!(tokio::time::timeout(limit, told).await, Ok(Ok(())))
   }
 
   pub async fn unsubscribe(&self) {
@@ -138,8 +236,9 @@ impl Events {
     let mut inner = self.0.lock().await;
     if let Some(task) = inner.task.take() {
       task.abort();
+      inner.outage.add(None);
     }
-    inner.outbox = None;
+    (inner.outbox, inner.asks) = (None, None);
     inner.connected = false;
   }
 
@@ -175,7 +274,8 @@ impl Events {
           inner.restarting = None;
         }
         inner.connected = false;
-        inner.outbox = None;
+        inner.outage.add(ended.as_ref().err().map(String::as_str));
+        (inner.outbox, inner.asks) = (None, None);
         if let Some(page) = &inner.page {
           let _ = page.send(json!({ "t": "CLOSED", "d": {} }));
         }
@@ -201,7 +301,9 @@ impl Events {
       .map_err(|e| e.to_string())?;
     let _ = tcp.set_nodelay(true);
     let connector = tokio_tungstenite::Connector::Rustls(hub.tls.clone());
-    let (socket, _) = match tokio_tungstenite::client_async_tls_with_config(request, tcp, None, Some(connector)).await {
+    // On a line that lets only small packets through the hub is reached and then nothing more comes.
+    let greeting = tokio_tungstenite::client_async_tls_with_config(request, tcp, None, Some(connector));
+    let (socket, _) = match tokio::time::timeout(Duration::from_secs(10), greeting).await.map_err(|_| "greeting timed out")? {
       Ok(pair) => pair,
       Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status() == 401 => {
         hub.invalidate(&token).await;
@@ -209,8 +311,8 @@ impl Events {
       }
       Err(error) => return Err(error.to_string()),
     };
-    let (mut write, mut read) = socket.split();
-    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let (tx, rx) = mpsc::unbounded_channel::<String>();
+    let (ask, asks) = mpsc::unbounded_channel();
     // First of all what this device has shown: the first focus is what makes the hub tell what it still owes.
     #[cfg(target_os = "ios")]
     let kept = crate::photos::alerts_shown(app).await;
@@ -219,42 +321,14 @@ impl Events {
     {
       let mut inner = self.0.lock().await;
       let _ = tx.send(json!({ "op": "alerts.hello", "d": { "v": 1, "shown": inner.shown.with(kept) } }).to_string());
-      inner.outbox = Some(tx);
+      (inner.outbox, inner.asks) = (Some(tx), Some(ask));
     }
     #[cfg(target_os = "ios")]
     {
       let (events, app) = (self.clone(), app.clone());
       tauri::async_runtime::spawn(async move { events.tell_address(&app).await });
     }
-    // The hub's own pings keep it alive; this catches a silently dead link (sleep, Wi-Fi change):
-    // after two quiet 15 s rounds the socket is dropped and opened again, over whatever path the
-    // phone has now (it was 90 s).
-    let mut idle = tokio::time::interval(Duration::from_secs(15));
-    idle.tick().await;
-    let mut quiet = 0u8;
-    loop {
-      tokio::select! {
-        frame = read.next() => {
-          quiet = 0;
-          match frame {
-            Some(Ok(Message::Text(text))) => self.dispatch(app, text.as_str()).await,
-            Some(Ok(Message::Ping(data))) => { let _ = write.send(Message::Pong(data)).await; }
-            Some(Ok(Message::Close(_))) | None => return Ok(()),
-            Some(Ok(_)) => {}
-            Some(Err(error)) => return Err(error.to_string()),
-          }
-        }
-        out = rx.recv() => match out {
-          Some(text) => write.send(Message::Text(text.into())).await.map_err(|e| e.to_string())?,
-          None => return Ok(()),
-        },
-        _ = idle.tick() => {
-          quiet += 1;
-          if quiet > 2 { return Err("no traffic for 45 seconds".into()); }
-          write.send(Message::Ping(Vec::new().into())).await.map_err(|e| e.to_string())?;
-        }
-      }
-    }
+    carry(socket, rx, asks, |text| async move { self.dispatch(app, text.as_str()).await }).await
   }
 
   async fn dispatch(&self, app: &AppHandle, text: &str) {
@@ -264,6 +338,10 @@ impl Events {
     if kind == "HELLO" {
       inner.connected = true;
       inner.restarting = None;
+      if let Some(line) = inner.outage.over() {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { crate::reports::event(&app, "reconnected", line).await });
+      }
       send_focus(&inner);
     }
     if kind == "HUB_RESTARTING" {
@@ -526,7 +604,8 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{alerts, pieces, retry, set_alerts, still_restarting, toast_place, Events, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
+  use super::{alerts, carry, oneshot, pieces, retry, set_alerts, still_restarting, toast_place, Events, Message, Outage, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
+  use futures_util::{SinkExt, StreamExt};
   use serde_json::json;
   use std::time::Duration;
 
@@ -553,6 +632,59 @@ mod tests {
     // A choice that cannot be kept is an error, not a silent "done".
     assert!(set_alerts(&dir.join("missing"), false).is_err());
     let _ = std::fs::remove_dir_all(&dir);
+  }
+
+  // A hub at the other end of a pipe, and what the app's side of it said when it ended.
+  type Line = tokio_tungstenite::WebSocketStream<tokio::io::DuplexStream>;
+  async fn line() -> (Line, tokio::sync::mpsc::UnboundedSender<oneshot::Sender<()>>, tokio::sync::mpsc::UnboundedSender<String>, tokio::task::JoinHandle<Result<(), String>>) {
+    use tokio_tungstenite::{tungstenite::protocol::Role, WebSocketStream};
+    let (here, there) = tokio::io::duplex(4096);
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let (ask, asks) = tokio::sync::mpsc::unbounded_channel();
+    let ours = WebSocketStream::from_raw_socket(here, Role::Client, None).await;
+    let carried = tokio::spawn(async move { carry(ours, rx, asks, |_| async {}).await });
+    (WebSocketStream::from_raw_socket(there, Role::Server, None).await, ask, tx, carried)
+  }
+
+  #[tokio::test]
+  async fn only_an_answer_to_the_ping_says_that_the_line_is_alive() {
+    let (mut hub, ask, _tx, _carried) = line().await;
+    let asked = |ask: &tokio::sync::mpsc::UnboundedSender<oneshot::Sender<()>>| {
+      let (tell, told) = oneshot::channel();
+      ask.send(tell).unwrap();
+      tokio::time::timeout(Duration::from_millis(300), told)
+    };
+    // Words that were on their way already prove nothing.
+    let told = asked(&ask);
+    hub.send(Message::Text("{}".into())).await.unwrap();
+    hub.send(Message::Pong(Vec::new().into())).await.unwrap();
+    assert!(told.await.is_err());
+    // The hub reads again (the socket answers a ping by itself): the one waiting and the one before it hear it.
+    let told = asked(&ask);
+    let reads = tokio::spawn(async move { while hub.next().await.is_some() {} });
+    assert!(matches!(told.await, Ok(Ok(()))));
+    reads.abort();
+  }
+
+  #[tokio::test]
+  async fn a_stream_that_is_not_there_answers_at_once_that_it_is_not() {
+    let started = std::time::Instant::now();
+    assert!(!Events::default().answers(Duration::from_secs(5)).await);
+    assert!(started.elapsed() < Duration::from_secs(1));
+  }
+
+  #[test]
+  fn an_outage_is_told_once_and_only_when_it_took_more_than_three_tries() {
+    let mut outage = Outage::default();
+    for _ in 0..3 {
+      outage.add(Some("connect timed out"));
+    }
+    assert_eq!(outage.over(), None);
+    for why in [None, Some("connect timed out"), Some("greeting timed out"), Some("greeting timed out"), Some("reset")] {
+      outage.add(why);
+    }
+    assert_eq!(outage.over().unwrap(), "5 tries in 0 s; 1 not reached, 2 reached but not greeted");
+    assert_eq!(outage.over(), None);
   }
 
   #[test]

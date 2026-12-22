@@ -559,7 +559,8 @@ impl Hub {
   }
 
   async fn post_json<T: serde::de::DeserializeOwned>(&self, path: &str, body: &serde_json::Value) -> Result<T, HubError> {
-    let response = self.http.post(self.url(path)).json(body).send().await.map_err(unreachable)?;
+    // Signing in stands before everything else, so it never waits without an end.
+    let response = self.http.post(self.url(path)).timeout(Duration::from_secs(20)).json(body).send().await.map_err(unreachable)?;
     let status = response.status();
     let bytes = response.bytes().await.map_err(unreachable)?;
     if status.is_success() {
