@@ -34,7 +34,7 @@ type Take = { box: string; bytes: number }
 type App = {
   calls: string[]; asked: number
   /** What the next take does: goes as it should; gives no answer; is refused; or loses pieces on the way. */
-  way: { silent?: true; asking?: number; ended?: string; live?: number; lost?: number[]; deaf?: true }
+  way: { silent?: true; asking?: number; ended?: string; live?: number; lost?: number[]; deaf?: true; full?: number; slow?: number; broken?: string }
   end: (why: string) => void
   takes: () => Record<string, Take>
 }
@@ -54,7 +54,8 @@ const APP = (sound: string, pieces: number[]) => `(() => {
     const t = take
     if (!t || t.next >= pieces.length) return
     const at = t.next ? pieces[t.next - 1] : 0, to = pieces[t.next]
-    keep(t.nonce, { box: t.box, bytes: to })
+    keep(t.nonce, { box: t.box, bytes: Math.min(to, pieces[app.way.full] ?? to) })
+    t.bytes = to
     if (!(app.way.lost ?? []).includes(t.next)) t.say({ t: 'data', seq: t.next, at, bytes: btoa(all.slice(at, to)) })
     t.next++
   }
@@ -82,14 +83,13 @@ const APP = (sound: string, pieces: number[]) => `(() => {
       if (app.way.deaf) return new Promise(() => {})
       if (take?.nonce !== args.nonce) throw 'No such recording.'
       piece()
-      close()
-      return { bytes: files()[args.nonce].bytes }
+      return { bytes: close().bytes }
     }
     if (cmd === 'mic_cancel') { if (take?.nonce === args.nonce) close(); return keep(args.nonce) }
     if (cmd === 'mic_have') { if (take?.nonce !== args.nonce) keep(args.nonce); return }
     if (cmd === 'mic_forget') { close(); return localStorage.removeItem('app-takes') }
     if (cmd === 'mic_left') return { takes: Object.entries(files()).map(([nonce, t]) => ({ nonce, at: 1, ...t })) }
-    if (cmd === 'mic_read') { if (app.way.deaf) throw 'Not now.'; return { bytes: btoa(all.slice(args.from ?? 0, files()[args.nonce].bytes)) } }
+    if (cmd === 'mic_read') { if (app.way.deaf || app.way.broken === args.nonce) throw 'Not now.'; if (app.way.slow) await new Promise((done) => setTimeout(done, app.way.slow)); return { bytes: btoa(all.slice(args.from ?? 0, files()[args.nonce].bytes)) } }
   }
   const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
   navigator.mediaDevices.getUserMedia = (c) => { app.asked++; return open(c) }
@@ -284,5 +284,76 @@ test.skipIf(!runs)('a take of another account stays with the app', async () => {
     await s.p.waitForTimeout(400)
     expect(await s.app((a) => [a.takes(), a.calls])).toEqual([other, ['mic_left']])
     expect(await unsent(s.p).count()).toBe(0)
+  } finally { await s.p.context().close() }
+}, 60_000)
+
+test.skipIf(!runs)('sent by hand without its end: the whole of it comes back, and can be sent as well', async () => {
+  const s = await scene({ lost: [4, 5, 6, 7, 8, 9], deaf: true })
+  try {
+    await s.hold()
+    await live(s.p)
+    await s.p.waitForTimeout(1700)
+    await s.let()
+    await unsent(s.p).click({ timeout: 10_000 })
+    await expect.poll(() => s.ups.length, { timeout: 10_000 }).toBe(1)
+    await expect.poll(() => unsent(s.p).count()).toBe(0)
+    await s.p.waitForTimeout(500)
+    const had = await s.app((a) => Object.values(a.takes())[0]!.bytes)
+    await s.p.addInitScript(() => { window.app.way = {} })
+    await s.p.reload()
+    await unsent(s.p).click({ timeout: 10_000 })
+    await expect.poll(() => s.ups.length, { timeout: 10_000 }).toBe(2)
+    expect(s.ups[1]!.includes(sound.subarray(0, had))).toBe(true)
+    // Under a name of its own: the hub takes a second message with the first one's nonce for that one again.
+    await expect.poll(() => s.posts.length).toBe(2)
+    expect(s.posts[1]).not.toBe(s.posts[0])
+  } finally { await s.p.context().close() }
+}, 60_000)
+
+test.skipIf(!runs)('a disk that was full and a piece that did not come: the note is not sent short', async () => {
+  const s = await scene({ lost: [4], full: 2 })
+  try {
+    await s.hold()
+    await live(s.p)
+    await s.p.waitForTimeout(1700)
+    await s.let()
+    await unsent(s.p).waitFor({ timeout: 10_000 })
+    expect(s.posts).toEqual([])
+  } finally { await s.p.context().close() }
+}, 60_000)
+
+test.skipIf(!runs)('the app answers late at the next start: what is offered meanwhile is not lost for its end, nor the end for it', async () => {
+  const s = await scene({ lost: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12], deaf: true })
+  try {
+    await s.hold()
+    await live(s.p)
+    await s.p.waitForTimeout(1700)
+    const had = await s.app((a) => Object.values(a.takes())[0]!.bytes)
+    await s.p.addInitScript(() => { window.app.way = sessionStorage['later'] ? {} : { slow: 6500 }; sessionStorage['later'] = '1' })
+    await s.p.reload()
+    await unsent(s.p).waitFor({ timeout: 10_000 })
+    await s.p.waitForTimeout(3000)
+    await s.p.reload()
+    await unsent(s.p).click({ timeout: 10_000 })
+    await expect.poll(() => s.ups.length, { timeout: 10_000 }).toBe(1)
+    expect(s.ups[0]!.includes(sound.subarray(0, had))).toBe(true)
+  } finally { await s.p.context().close() }
+}, 60_000)
+
+test.skipIf(!runs)('one take the app cannot read does not keep the others from him', async () => {
+  const box = await (async () => {
+    const s = await scene()
+    try {
+      await s.hold()
+      await live(s.p)
+      const box = await s.app((a) => Object.values(a.takes())[0]!.box)
+      await s.let()
+      return box
+    } finally { await s.p.context().close() }
+  })()
+  const s = await scene({ broken: '123456789012345678' }, { '123456789012345678': { box, bytes: pieces[3]! }, '234567890123456789': { box, bytes: pieces[5]! } })
+  try {
+    await unsent(s.p).waitFor({ timeout: 10_000 })
+    await expect.poll(() => s.app((a) => Object.keys(a.takes()))).toEqual(['123456789012345678'])
   } finally { await s.p.context().close() }
 }, 60_000)

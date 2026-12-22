@@ -27,8 +27,8 @@ const bytesOf = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charC
 /** What the app has of a take from byte `from` on. */
 const read = (nonce: string, from: number) => invoke<{ bytes: string }>('mic_read', { nonce, from }).then((r) => bytesOf(r.bytes))
 
-// Takes the page has not whole: the app keeps its copy of those, for the next start if need be.
-const unfinished = new Set<string>()
+// Takes this page has whole. Of every other the app keeps its copy, for the next start if need be.
+const whole = new Set<string>()
 
 /** Records under `nonce`. `box`: the message box it is for, kept with it by the app. */
 export function appTake(nonce: string, box: string, on: { live: () => void; piece: (sound: Blob) => void; ended: (why: Ended) => void }): AppTake {
@@ -59,7 +59,6 @@ export function appTake(nonce: string, box: string, on: { live: () => void; piec
     cancel()
     on.ended('silent')
   }, ANSWER_MS)
-  unfinished.add(nonce)
   const started = invokeNews<News>('mic_start', { nonce, box }, (n) => {
     if (n.t === 'data') return put(n.at, bytesOf(n.bytes))
     if (n.t === 'ended') return end(n.why)
@@ -82,12 +81,13 @@ export function appTake(nonce: string, box: string, on: { live: () => void; piec
         const all = over ? undefined : await then<{ bytes: number }>('mic_stop').then((r) => r.bytes, () => undefined)
         over = true
         await filling
-        return (all !== undefined && have >= all) || fill()
+        // The app's own copy can be short too (a full disk): what it says it sent counts.
+        return (all !== undefined && have >= all) || (await fill() && (all === undefined || have >= all))
       }
-      const whole = await Promise.race([last(), new Promise<boolean>((done) => window.setTimeout(done, ANSWER_MS, false))])
+      const ok = await Promise.race([last(), new Promise<boolean>((done) => window.setTimeout(done, ANSWER_MS, false))])
       closed = true
-      if (whole) unfinished.delete(nonce)
-      return whole
+      if (ok) whole.add(nonce)
+      return ok
     },
     cancel,
   }
@@ -95,8 +95,7 @@ export function appTake(nonce: string, box: string, on: { live: () => void; piec
 
 /** This device keeps the note itself now, or he let it go (`gone`): the app's copy goes. */
 export function appLetGo(nonce: string, gone: boolean) {
-  if (!appCan('mic') || (!gone && unfinished.has(nonce))) return
-  unfinished.delete(nonce)
+  if (!appCan('mic') || !(whole.delete(nonce) || gone)) return
   void invoke('mic_have', { nonce }).catch(() => {})
 }
 /** Signed out: everything it recorded goes. */

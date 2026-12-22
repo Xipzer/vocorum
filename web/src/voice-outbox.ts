@@ -14,6 +14,7 @@
 // he records while the hub is away. Only a recording that was never sent (the microphone cut it
 // short) or one for an agent's page waits in the message box, one a chat.
 import { useEffect, useSyncExternalStore } from 'react'
+import { appLetGo } from './app-mic.ts'
 import { inputHub, writer } from './input-owner.ts'
 import { ApiError, api, within, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Delivery } from './busy-contract.ts'
@@ -286,6 +287,8 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
     const retire = () => saveVoice(key, undefined, undefined, undefined, saved && { draft: saved }).catch(() => {})
     const done = async () => {
       await retire()
+      // Kept in memory only (a full disk), it is out now all the same: the app need not bring it back.
+      appLetGo(nonce, false)
       failures = 0
       letGo(d)
       set(key, NONE)
