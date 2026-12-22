@@ -7,7 +7,7 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: color-mix(in srgb, var(--needs-bar, var(--accent-mark)) 24%, transparent);
+  background: color-mix(in srgb, var(--needs-bar, var(--waiting)) 24%, transparent);
   pointer-events: none;
   animation: needs-light var(--light) ease-out both;
 }

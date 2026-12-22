@@ -67,3 +67,23 @@ test.skipIf(!behaviour)('a pair is picked in Appearance, and the default again',
     expect(await p.evaluate(() => localStorage.getItem('activityColours'))).toBeNull()
   } finally { await p.context().close() }
 }, 90_000)
+
+test.skipIf(!behaviour)('in our own look a message that waits, its light and the list of what needs him take the pair too', async () => {
+  const p = await f.page('desktop', { theme: 'vocorum', activityColours: 'blurple-pink' })
+  try {
+    await f.go(p, '#/overview')
+    const marks = await p.evaluate(() => {
+      const box = document.createElement('div')
+      box.innerHTML = '<div class="message needs"><i class="needs-light"></i></div><div class="cm-section needs"><div class="cm-section-head"></div><div class="cm-group"></div></div>'
+      document.body.append(box)
+      const probe = document.createElement('i'); probe.style.color = 'var(--waiting)'; box.append(probe)
+      const at = (s: string, pseudo?: string) => getComputedStyle(box.querySelector(s)!, pseudo)
+      const waiting = getComputedStyle(probe).color
+      probe.style.color = 'color-mix(in srgb, var(--waiting) 24%, transparent)'
+      const got = { bar: at('.message').boxShadow.startsWith(waiting), light: at('.needs-light').backgroundColor === getComputedStyle(probe).color, head: at('.cm-section-head').color === waiting, edge: at('.cm-group', '::before').backgroundColor === waiting }
+      box.remove()
+      return got
+    })
+    expect(marks).toEqual({ bar: true, light: true, head: true, edge: true })
+  } finally { await p.context().close() }
+}, 60_000)

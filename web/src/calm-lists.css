@@ -29,7 +29,7 @@
   color: var(--text-faint);
 }
 .cm-section.needs > .cm-section-head {
-  color: var(--accent-mark);
+  color: var(--waiting);
 }
 .cm-group {
   margin-top: 16px;
@@ -49,7 +49,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 3px;
-  background: var(--accent-mark);
+  background: var(--waiting);
 }
 .cm-group-head {
   display: flex;
