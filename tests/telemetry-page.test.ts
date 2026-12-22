@@ -4,7 +4,7 @@
 import { expect, test } from 'vitest'
 import { cleanEvent, cleanName, GESTURES, LANDING as HUB_LANDING, LANDING_STATES, NATIVE, RELEASE, RELEASE_STATES } from '../src/telemetry.ts'
 import { GESTURE_KINDS, landed, LANDING, LANDING_OUTCOMES, NATIVE_KINDS, onFeel, perfLog, RELEASE_KINDS, RELEASE_OUTCOMES, released, type FeltRecord } from '../web/src/perf.ts'
-import { Gestures, nameOf, viewOf, type Named } from '../web/src/telemetry.ts'
+import { faultOf, faultText, Gestures, nameOf, viewOf, type Named } from '../web/src/telemetry.ts'
 
 const el = (tagName: string, attrs: Record<string, string> = {}, parentElement: Named | null = null): Named => ({ tagName, className: attrs['class'] ?? '', getAttribute: (name) => attrs[name] ?? null, parentElement })
 
@@ -114,4 +114,18 @@ test('a sheet let go of is kept as it was measured, rounded, told as it is done,
   if (!first || first.kind !== 'sheet-release') throw new Error('no record')
   const sent = { k: first.kind, t: first.at, m: first.m, v: 'thread', s: first.out, dy: first.dy, sp: first.v, gap: first.gap, moves: first.moves }
   expect(cleanEvent(sent)).toEqual(sent)
+})
+
+test('a fault is told by its name and its places in the app, and nothing of its message', () => {
+  const said = 'Unexpected "https://hub/assets/our-plan.js:7:7" in the words of Sam'
+  const chrome = Object.assign(new TypeError(said), { stack: `TypeError: ${said}\n    at new <anonymous> (chrome-extension://x/y.js:1:1)\n    at ut (https://hub/assets/index-ab12cd34.js:9:120)\n    at https://hub/assets/pdf-ab12cd34.js:2:40` })
+  const f = faultOf('app', chrome, '\n    at Row (https://hub/assets/index-ab12cd34.js:9:5)\n    at div')
+  expect(f).toEqual({ s: 'app', e: 'TypeError', at: [{ f: 'index-ab12cd34.js', l: 9, c: 120 }, { f: 'pdf-ab12cd34.js', l: 2, c: 40 }], in: [{ f: 'index-ab12cd34.js', l: 9, c: 5 }] })
+  expect(faultText(f, 'thread')).toBe('TypeError\nthread\nindex-ab12cd34.js:9:120\npdf-ab12cd34.js:2:40\nindex-ab12cd34.js:9:5')
+  // Safari's stack has no message in it.
+  expect(faultOf('part', Object.assign(new RangeError(said), { stack: 'ut@https://hub/assets/index-ab12cd34.js:9:120\n@https://hub/assets/index-ab12cd34.js:9:300' })).at).toHaveLength(2)
+  expect(faultOf('app', Object.assign(new Error('Minified React error #31; visit the page'), { stack: '' }))).toEqual({ s: 'app', e: 'Error', at: [], in: [], c: 31 })
+  // Anything can be thrown.
+  for (const odd of ['the words of Sam', null, undefined, { name: 'Sam' }]) expect(faultOf('app', odd)).toEqual({ s: 'app', e: 'other', at: [], in: [] })
+  expect(cleanEvent({ k: 'fault', t: Date.now(), m: 1, ...f }, new Set(), new Set(), () => true)).toMatchObject(f)
 })

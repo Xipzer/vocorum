@@ -120,6 +120,20 @@ test('a sheet let go of keeps what it did and what that was decided on (distance
   expect(cleanEvent({ k: 'native-touch', t, m: 5, ms: 210, frames: 25, late: 0, longestMs: 9, hz: 120, sp: 1.1, gap: 8, moves: 5 })).toEqual({ k: 'native-touch', t, m: 5, ms: 210, frames: 25, late: 0, longestMs: 9, hz: 120 })
 })
 
+test('a fault keeps the name of its error and where in the app it was, never its message', () => {
+  const t = Date.now()
+  const ours = (f: string) => f === 'index-ab12CD_4.js'
+  const spot = { f: 'index-ab12CD_4.js', l: 12, c: 3456 }
+  expect(KINDS).toContain('fault')
+  expect(cleanEvent({ k: 'fault', t, m: 5, v: 'thread', s: 'app', e: 'TypeError', c: 31, at: [spot], in: [spot, { l: 1, c: 2 }], message: "Cannot read 'our secret plan'", stack: 'x', n: 'div.composer', x: 1, ms: 3, text: 'hello' }, new Set(['composer']), new Set(), ours))
+    .toEqual({ k: 'fault', t, m: 5, v: 'thread', s: 'app', e: 'TypeError', c: 31, at: [spot], in: [spot, { l: 1, c: 2 }] })
+  // A name or a script that is not known is not kept, and no more than three places; what is not a place is nothing.
+  expect(cleanEvent({ k: 'fault', t, m: 5, s: 'thread of Sam', e: 'Save draft', at: [{ f: 'our-secret-plan.js', l: 1, c: 2 }, 'hello', { f: 'index-ab12CD_4.js', l: 'x', c: 1 }, spot], in: 'hello' }, new Set(), new Set(), ours))
+    .toEqual({ k: 'fault', t, m: 5, e: 'other', at: [{ l: 1, c: 2 }] })
+  // Its fields belong to it only.
+  expect(cleanEvent({ k: 'tap', t, m: 5, e: 'TypeError', at: [spot], in: [spot], s: 'app' }, new Set(), new Set(), ours)).toEqual({ k: 'tap', t, m: 5 })
+})
+
 describe('on a hub', () => {
   let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, member: TestDevice
   const event = (extra: Record<string, unknown> = {}) => ({ k: 'tap', t: Date.now(), m: 100, v: 'thread', n: 'div.composer > button.mic', x: 0.9, y: 0.9, ms: 80, ...extra })

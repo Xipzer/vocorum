@@ -72,13 +72,22 @@ export const LANDING_STATES = new Set(['end', 'his'])
 // LINE_FAULTS): what it did (s), for how long or by how much (ms), and the seconds it had said (c).
 export const LINE = ['run-line'] as const
 export const LINE_STATES = new Set(['back', 'again', 'next'])
-export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE, ...LANDING, ...LINE] as const
+// What could not be drawn (web/src/telemetry.ts faultOf): the whole app or one part of it (s, one of
+// FAULT_STATES), the error's name (e, one of ERRORS, else "other"), where in the app's scripts it was thrown
+// (at) and what it was in (in), at most FAULT_SPOTS each, and React's number for its own errors (c). A script
+// is named only if it is one this hub serves; the lines stay. Never the error's message: it can quote text.
+export const FAULT = ['fault'] as const
+export const FAULT_STATES = new Set(['app', 'part'])
+export const ERRORS = new Set(['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'DOMException', 'AbortError', 'DataCloneError', 'HierarchyRequestError', 'IndexSizeError', 'InvalidCharacterError', 'InvalidStateError', 'NetworkError', 'NotAllowedError', 'NotFoundError', 'NotSupportedError', 'OperationError', 'QuotaExceededError', 'SecurityError', 'TimeoutError', 'ChunkLoadError'])
+const FAULT_SPOTS = 3
+export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE, ...LANDING, ...LINE, ...FAULT] as const
 export type Kind = (typeof KINDS)[number]
 const GESTURE_KINDS = new Set<string>(GESTURES)
 const NATIVE_KINDS = new Set<string>(NATIVE)
 const RELEASE_KINDS = new Set<string>(RELEASE)
 const LANDING_KINDS = new Set<string>(LANDING)
 const LINE_KINDS = new Set<string>(LINE)
+const FAULT_KINDS = new Set<string>(FAULT)
 // What a batch may be flagged as: "wrong", the gestures of the seconds before he marked that something felt wrong.
 export const FELT = new Set(['wrong'])
 
@@ -86,8 +95,9 @@ export const FELT = new Set(['wrong'])
 // (steady). v: the kind of view he is on. n: the control or list, as the code names it. s: a state
 // word of the kind (a direction, "front", "up" ...). x, y: where, as a share of the window. dx, dy:
 // how far, in px. ms: how long. c: how many. frames, late, longestMs, hz: an app's move (NATIVE).
-// sp, gap, moves: a sheet let go of (RELEASE).
-export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number }
+// sp, gap, moves: a sheet let go of (RELEASE). e, at, in: what could not be drawn (FAULT).
+export type Spot = { f?: string; l: number; c: number }
+export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[] }
 // ui: the commit of the screens the device ran, as its app told the hub (events.ts), never as the batch says.
 // felt: the batch is a "felt wrong" mark (FELT).
 export type TelemetryBatch = { at: number; sent: number; session: string; size: [number, number]; app: string; ui?: string; dropped: number; felt?: 'wrong'; events: TelemetryEvent[] }
@@ -147,6 +157,17 @@ const GESTURE_FIELDS = new Set<Field>(['ms', 'c'])
 const NATIVE_FIELDS = new Set<Field>(['ms', 'frames', 'late', 'longestMs', 'hz'])
 const RELEASE_FIELDS = new Set<Field>(['dy', 'sp', 'gap', 'moves'])
 const LANDING_FIELDS = new Set<Field>(['dy'])
+const FAULT_FIELDS = new Set<Field>(['c'])
+/** Places in the app's scripts as they are kept: numbers, and a name only when `ours` knows it. */
+const cleanSpots = (value: unknown, ours: (script: string) => boolean): Spot[] =>
+  (Array.isArray(value) ? value.slice(0, FAULT_SPOTS) : []).flatMap((raw) => {
+    const p = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const l = num(p['l'], 1, 1e7), c = num(p['c'], 0, 1e8), f = p['f']
+    return l === undefined || c === undefined ? [] : [{ ...(typeof f === 'string' && ours(f) && { f }), l, c }]
+  })
+const SCRIPT = /^[\w-]{1,80}\.js$/
+/** Whether a script is one the web app in `webDir` is made of. */
+export const servedScript = (webDir: string) => (name: string) => SCRIPT.test(name) && fs.existsSync(path.join(webDir, 'assets', name))
 
 export const PLATFORMS = new Set(['ios', 'macos', 'windows', 'linux', 'android'])
 const BROWSERS = new Set(['Firefox', 'Edg', 'Chrome', 'Safari'])
@@ -179,25 +200,32 @@ export function cleanSession(sent: unknown, device: string): string {
 }
 
 /** The event as it is kept: only known fields, each checked against its vocabulary; null when it is not one. */
-export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages: Set<string> = new Set()): TelemetryEvent | null {
+export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages: Set<string> = new Set(), ours: (script: string) => boolean = () => false): TelemetryEvent | null {
   if (!raw || typeof raw !== 'object') return null
   const e = raw as Record<string, unknown>
   const k = KINDS.find((kind) => kind === e['k'])
   const t = num(e['t'], 1.6e12, 1e13), m = num(e['m'], 0, 1e11)
   if (!k || t === undefined || m === undefined) return null
   const out: TelemetryEvent = { k, t, m }
-  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k), landing = LANDING_KINDS.has(k), line = LINE_KINDS.has(k)
-  // A layer event names the layers that are open, one part each, joined by spaces. A gesture, a move, a sheet let go of, a jump's landing or the working line names nothing.
-  const v = cleanView(e['v'], pages), n = gesture || native || release || landing || line ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
+  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k), landing = LANDING_KINDS.has(k), line = LINE_KINDS.has(k), fault = FAULT_KINDS.has(k)
+  // A layer event names the layers that are open, one part each, joined by spaces. A gesture, a move, a sheet let go of, a jump's landing, the working line or a fault names nothing.
+  const v = cleanView(e['v'], pages), n = gesture || native || release || landing || line || fault ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
   if (v) out.v = v
   if (n) out.n = n
   // A state word of the kind's own vocabulary: what a sheet did is not a word of the other events, nor theirs of it.
-  if (!gesture && !native && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : STATES).has(e['s'])) out.s = e['s']
-  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : native ? NATIVE_FIELDS : gesture || line ? GESTURE_FIELDS : EVENT_FIELDS
+  if (!gesture && !native && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : fault ? FAULT_STATES : STATES).has(e['s'])) out.s = e['s']
+  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : fault ? FAULT_FIELDS : native ? NATIVE_FIELDS : gesture || line ? GESTURE_FIELDS : EVENT_FIELDS
   for (const [field, min, max] of FIELDS) {
     if (!fields.has(field)) continue
     const value = num(e[field], min, max)
     if (value !== undefined) out[field] = value
+  }
+  if (fault) {
+    out.e = typeof e['e'] === 'string' && ERRORS.has(e['e']) ? e['e'] : 'other'
+    for (const side of ['at', 'in'] as const) {
+      const spots = cleanSpots(e[side], ours)
+      if (spots.length) out[side] = spots
+    }
   }
   return out
 }
@@ -213,6 +241,7 @@ export class Telemetry {
   // The words a control's name may carry (classVocabulary) and the pages this hub has.
   classes = new Set<string>()
   private pages = new Set<string>()
+  private ours: (script: string) => boolean = () => false
   // A stand-in for tests.
   now: () => number = Date.now
   /** On or off before the owner has chosen (RECORDING_DEFAULT); a test sets it to try the other. */
@@ -238,7 +267,9 @@ export class Telemetry {
     this.on = row ? Number(row['value']) === 1 : this.byDefault
     const [gen] = (await this.hub.store.db.execute({ sql: 'SELECT value FROM hub_flags WHERE name = ?', args: [GENERATION] })).rows
     this.gen = gen ? Number(gen['value']) : 1
-    this.classes = classVocabulary(this.hub.options.webDir ?? path.resolve(import.meta.dirname, '../web/dist'))
+    const webDir = this.hub.options.webDir ?? path.resolve(import.meta.dirname, '../web/dist')
+    this.classes = classVocabulary(webDir)
+    this.ours = servedScript(webDir)
     this.pages = new Set(this.hub.extensions.map((x) => x.id))
     this.prune()
   }
@@ -324,7 +355,7 @@ export class Telemetry {
   }
 
   private add(v: Viewer, body: Record<string, unknown>, agent: string, ui: string | undefined) {
-    const events = (Array.isArray(body['events']) ? body['events'].slice(0, BATCH_EVENTS) : []).map((e) => cleanEvent(e, this.classes, this.pages)).filter((e): e is TelemetryEvent => e !== null)
+    const events = (Array.isArray(body['events']) ? body['events'].slice(0, BATCH_EVENTS) : []).map((e) => cleanEvent(e, this.classes, this.pages, this.ours)).filter((e): e is TelemetryEvent => e !== null)
     const felt = typeof body['felt'] === 'string' && FELT.has(body['felt']) ? (body['felt'] as 'wrong') : undefined
     // A mark with no gesture before it is kept too: that he felt something is the news.
     if (events.length === 0 && !felt) return

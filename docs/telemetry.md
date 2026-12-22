@@ -64,6 +64,13 @@ and is never sent anywhere else.
   (`back` it was away, `again` its time fell within the run, `next` it went straight into another run whose time began
   anew), `ms` for how long it was away or by how much it fell, and `c`, the seconds it had said. Never which thread or
   agent. Nothing is recorded while the line does as it should.
+- **What could not be drawn:** when the app, or one message or document in it, fails to draw, one event
+  `fault`: `s` (`app` or `part`), `e` the error's name from a fixed list (else `other`), `at` where it was
+  thrown and `in` the parts it was in (three places at most each: script `f`, line `l`, column `c`), and `c`
+  the number React gives for its own errors. **Never the error's message**, which can quote what was written.
+  The hub keeps a script's name only when it serves that script. The same place is told once in the life of a
+  page and sent at once. The page that says "Something went wrong" shows the same under Details, whether
+  recording is on or not. To read a place: build the commit in `ui` and look it up in that script.
 - **Felt wrong:** the app calls `feltWrong()` (`web/src/telemetry.ts`; window event `vocorum:felt-wrong`,
   sent when he shakes his phone) and the gestures of the last 10 s go at once as one batch flagged
   `felt: "wrong"`. Settings, Privacy, Felt wrong lists the latest marks.
@@ -90,7 +97,7 @@ that hears the new number throws away what it had waiting. Recording that is on 
 erase and starts from nothing.
 
 An event: `{k, t, m, v?, n?, s?, x?, y?, dx?, dy?, ms?, c?}`. `k` is the kind (`view`, `tap`,
-`hold`, `swipe`, `scroll`, `focus`, `keys`, `layer`, `app`, `keyboard`, `network`, `resize`, a
+`hold`, `swipe`, `scroll`, `focus`, `keys`, `layer`, `app`, `keyboard`, `network`, `resize`, `fault`, a
 gesture's kind above, or an app's move), `t`
 the device's clock in ms, `m` ms since the page loaded, `v` the kind of view, `n` the control or
 list, `s` a state word (a direction, `front`, `up` ...), `x`, `y` a share of the window, `dx`, `dy`

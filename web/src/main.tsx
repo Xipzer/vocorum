@@ -1,4 +1,4 @@
-import { Component, Profiler, StrictMode, useEffect, type ReactNode } from 'react'
+import { Component, Profiler, StrictMode, useEffect, type ErrorInfo, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './motion.ts'
 import './last-input.ts'
@@ -17,7 +17,7 @@ import { markDesktop } from './viewport.ts'
 import { installRegionFocus } from './region-focus.ts'
 import { rendered } from './perf.ts'
 import { store } from './store.ts'
-import { installTelemetry } from './telemetry.ts'
+import { fault, faultText, installTelemetry } from './telemetry.ts'
 import './outbox.ts'
 import { TitleBar } from './TitleBar.tsx'
 import { UpdateCheck } from './UpdateCheck.tsx'
@@ -47,8 +47,15 @@ function Mounted() {
 // A rendering failure must not leave a blank window or promote a failed
 // interface. Reload is deliberate; never start an automatic reload loop.
 class AppBoundary extends Component<{ children: ReactNode }> {
-  state = { failed: false }
+  state = { failed: false, why: '' }
   static getDerivedStateFromError() { return { failed: true } }
+  private caught = false
+  // Several parts can fail in one go: the first is the cause to tell.
+  componentDidCatch(error: unknown, info: ErrorInfo) {
+    if (this.caught) return
+    this.caught = true
+    this.setState({ why: faultText(fault('app', error, info.componentStack)) })
+  }
   render() {
     if (!this.state.failed) return this.props.children
     return (
@@ -59,6 +66,12 @@ class AppBoundary extends Component<{ children: ReactNode }> {
             <p>Reload Vocorum to try opening this view again.</p>
           </div>
           <button type="button" className="button primary wide" onClick={() => location.reload()}>Reload</button>
+          {this.state.why && (
+            <details className="login-why">
+              <summary>Details</summary>
+              <pre>{this.state.why}</pre>
+            </details>
+          )}
         </div>
       </div>
     )

@@ -94,3 +94,28 @@ for (const phone of [true, false]) {
     } finally { await p.context().close() }
   }, 60_000)
 }
+
+test.skipIf(!ready)('when the whole window fails, it says where under Details, and his own record keeps the same', async () => {
+  const p = await f.page('phone', {}, { ios: true })
+  try {
+    const kept: Array<Record<string, unknown>> = []
+    p.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/client/telemetry')) kept.push(...(r.postDataJSON() as { events: Array<Record<string, unknown>> }).events) })
+    await f.go(p, `#/c/${threads['Parts']}`)
+    await p.getByText('the one after').first().waitFor()
+    await p.waitForFunction(() => document.documentElement.dataset['recording'] === 'on')
+    await p.evaluate(() => { window.ResizeObserver = class { constructor() { throw new RangeError('The words of Sam') } } as unknown as typeof ResizeObserver })
+    await p.evaluate((id) => { location.hash = `#/c/${id}` }, threads['Marks']!)
+    await whole(p).waitFor()
+    await still(p, 'failsafe-whole')
+    const why = p.locator('.login-why')
+    await why.locator('summary').click()
+    const told = await why.locator('pre').innerText()
+    expect(told).toMatch(/^RangeError\nthread\n[\w-]+\.js:\d+:\d+/)
+    expect(told).not.toContain('Sam')
+    await still(p, 'failsafe-whole-details')
+    await expect.poll(() => kept.filter((e) => e['k'] === 'fault' && e['s'] === 'app').length).toBe(1)
+    const one = kept.find((e) => e['k'] === 'fault')!
+    expect(one).toMatchObject({ e: 'RangeError', v: 'thread' })
+    expect(JSON.stringify(one)).not.toContain('Sam')
+  } finally { await p.context().close() }
+}, 60_000)

@@ -5,7 +5,7 @@
 // What is recorded: the kind of view he is on (a channel, a thread, Overview ... never which), and
 // taps, long presses, swipes, scrolls, focus, key presses as counts, layers opening (menus, sheets,
 // dialogs), the app going to the back and coming to the front, the keyboard, the network and the
-// window's size. A control is named by what the source calls it: tags, class names and roles of
+// window's size, and what could not be drawn (its error's name and where in the app's code). A control is named by what the source calls it: tags, class names and roles of
 // itself and of what it sits in (`div.composer > button.icon-button.mic`). Never text, labels,
 // titles or ids: a label can hold a thread's or a person's name. Where: as a share of the window.
 //
@@ -23,8 +23,8 @@ import { feltSince, onFeel, type FeltRecord, type GestureKind, type LandingRecor
 // A sheet let go of (RELEASE_KINDS) keeps what the page decided on: `s` what the sheet did, `dy` how
 // far it had come, `sp` the last move's speed (px/ms), `gap` the ms from that move to the end of the
 // touch, `moves` the moves it saw.
-export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind']
-export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number }
+export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind'] | 'fault'
+export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[] }
 
 /** What the namer reads of an element: nothing that holds content. */
 export type Named = { tagName: string; className?: unknown; getAttribute(name: string): string | null; parentElement: Named | null }
@@ -123,6 +123,29 @@ const felt = (r: FeltRecord): Omit<Ev, 'v'> =>
   'left' in r ? { k: r.kind, t: r.at, m: r.m, s: r.out, dy: r.left } :
   'out' in r ? { k: r.kind, t: r.at, m: r.m, s: r.out, dy: r.dy, sp: r.v, gap: r.gap, moves: r.moves } :
   'lost' in r ? { k: r.kind, t: r.at, m: r.m, ...(r.ms !== undefined && { ms: r.ms }), c: r.lost } : { k: r.kind, t: r.at, m: r.m, ms: r.ms, frames: r.frames, late: r.late, longestMs: r.longestMs, hz: r.hz }
+
+/** A place in the app's own code: the script's name as built, its line and column. */
+export type Spot = { f: string; l: number; c: number }
+/** What is kept of something that could not be drawn. Never its message: that can quote what he wrote. */
+export type Fault = { s: 'app' | 'part'; e: string; at: Spot[]; in: Spot[]; c?: number }
+
+const FAULT_SPOTS = 3
+// The app's own scripts, as Chromium ("at f (https://host/assets/x.js:1:2)") and WebKit ("f@https://host/assets/x.js:1:2") write them.
+const spots = (stack: unknown): Spot[] =>
+  typeof stack === 'string' ? [...stack.matchAll(/\/assets\/([\w-]+\.js)(?:\?[^:\s]*)?:(\d+):(\d+)/g)].slice(0, FAULT_SPOTS).map((m) => ({ f: m[1]!, l: Number(m[2]), c: Number(m[3]) })) : []
+
+/** `s`: the whole app or one part of it. `at`: where it was thrown. `in`: the parts of the app it was in, the innermost first. `c`: the number React gives instead of its own words. */
+export function faultOf(s: Fault['s'], error: unknown, parts?: string | null): Fault {
+  const own = error instanceof Error ? error : null
+  // A stack begins with the error's message, which could hold anything: only what follows it is read.
+  const stack = own?.stack ?? '', said = own?.message ?? ''
+  const react = /^Minified React error #(\d{1,4})\b/.exec(said)?.[1]
+  return { s, e: token(own?.name) ?? 'other', at: spots(said && stack.includes(said) ? stack.slice(stack.indexOf(said) + said.length) : stack), in: spots(parts), ...(react && { c: Number(react) }) }
+}
+
+/** The same for him to read or pass on: "TypeError, thread, index-ab12cd34.js:1:2345". */
+export const faultText = (f: Fault, view = viewOf(location.hash, placeKind)) =>
+  [f.e + (f.c === undefined ? '' : ` ${f.c}`), view, ...[...f.at, ...f.in].map((p) => `${p.f}:${p.l}:${p.c}`)].join('\n')
 
 type SendBatch = (batch: unknown, keepalive?: boolean) => Promise<{ on: boolean; gen?: number }>
 
@@ -223,6 +246,17 @@ export class Recorder {
     } catch {
       // Offline or the hub is away: the gestures themselves still go with the next batch.
     }
+  }
+
+  // One part that fails is drawn again with each change of it: each place is told once in the life of the page.
+  private readonly told = new Set<string>()
+  /** Something could not be drawn. Sent at once: his next step may be Reload. */
+  fault(f: Fault) {
+    const key = JSON.stringify(f)
+    if (!this.running || this.told.has(key)) return
+    this.told.add(key)
+    this.add({ k: 'fault', ...f })
+    void this.flush()
   }
 
   start() {
@@ -398,6 +432,14 @@ type HubWord = { telemetry?: boolean; telemetry_gen?: number; hub_owner?: boolea
  * event); `subscribe` tells when it may have changed; `send` posts a batch to the hub.
  */
 let current: Recorder | null = null
+let placeKind: (id: string) => string | undefined = () => undefined
+
+/** Keeps what is known of something that could not be drawn, while recording is on, and hands it back to show. */
+export function fault(s: Fault['s'], error: unknown, parts?: string | null): Fault {
+  const f = faultOf(s, error, parts)
+  current?.fault(f)
+  return f
+}
 
 // This device and this page only. Turning off recording also clears the opt-in.
 let hideTouches: (() => void) | undefined
@@ -427,6 +469,7 @@ export function installTelemetry({ state, subscribe, send }: { state: () => HubW
     const channel = now?.channels.find((c) => c.id === id) ?? now?.threads.find((c) => c.id === id)
     return channel ? CHANNEL_KINDS[channel.type] : undefined
   }
+  placeKind = kindOf
   const recorder = (current = new Recorder(send, () => viewOf(location.hash, kindOf)))
   const follow = () => {
     recorder.generation(state()?.telemetry_gen)

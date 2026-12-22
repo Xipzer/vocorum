@@ -35,6 +35,25 @@
     font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--font);
   }
 }
+/* Something went wrong: what the app knows of it, to read or copy. */
+.login-why {
+  margin-top: 12px;
+  color: var(--text-muted);
+  font: 400 14px/20px var(--font);
+}
+.login-why summary {
+  padding: 12px 0;
+  text-align: center;
+  cursor: pointer;
+}
+.login-why pre {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+  font: 400 12px/18px var(--mono);
+}
 .login-label {
   display: block;
   margin-bottom: 8px;
