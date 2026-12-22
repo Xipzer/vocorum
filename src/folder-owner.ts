@@ -64,6 +64,19 @@ export const thisProcess = () => ({ pid: process.pid, started: myStart() })
 export const stillRuns = (named: { pid: unknown; started?: unknown }) =>
   Number.isInteger(named.pid) && (named.pid as number) > 0 && (named.started === null || typeof named.started === 'string') && living(named as Owner)
 
+// The file of a process started in the background: its pid, and when it started, so that after a
+// reboot another process given the same pid is not taken for it. One written before that has the pid only.
+export function writePid(file: string, pid: number) {
+  const started = startOf(pid)
+  fs.writeFileSync(file, started && started !== 'gone' ? `${pid}\n${started}\n` : String(pid), { mode: 0o600 })
+}
+
+export function runningPid(file: string): number | null {
+  const [first, started] = (read(file) ?? '').split('\n')
+  const pid = Number(first)
+  return stillRuns({ pid, started: started || null }) ? pid : null
+}
+
 function parse(text: string): Owner | null {
   try {
     const owner = JSON.parse(text) as Owner

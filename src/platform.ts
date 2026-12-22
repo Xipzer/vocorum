@@ -8,6 +8,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { HUB_NODE_FLAGS, type HubPaths } from './config.ts'
+import { runningPid, writePid } from './folder-owner.ts'
+
+export { runningPid }
 
 const run = promisify(execFile)
 export const WINDOWS = process.platform === 'win32'
@@ -219,17 +222,6 @@ export function readEnv(file: string): Record<string, string> {
   return env
 }
 
-export function runningPid(file: string): number | null {
-  const pid = fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) : 0
-  if (!pid) return null
-  try {
-    process.kill(pid, 0)
-    return pid
-  } catch {
-    return null
-  }
-}
-
 // Starts an agent with what this computer has: its service manager, else in the background. Run
 // again it changes nothing but starts one that is stopped; a changed definition restarts it. An
 // agent that could not be started is an error, never "started". keep: a definition that is there
@@ -285,7 +277,7 @@ WantedBy=default.target
     if (failed) throw new Error(`${service.name} could not be started: ${failed.message}`)
     child.unref()
     pid = child.pid!
-    fs.writeFileSync(service.pid, String(pid), { mode: 0o600 })
+    writePid(service.pid, pid)
   }
   return `in the background (pid ${pid}); it does not start after a reboot by itself`
 }

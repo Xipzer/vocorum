@@ -15,7 +15,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { deviceListener, HUB_NODE_FLAGS, initHub, loadConfig, readSecret, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
-import { folderOwner } from './folder-owner.ts'
+import { folderOwner, runningPid, writePid } from './folder-owner.ts'
 import { installTask, launchdFile, launchdLabel, loadLaunchd, NODE_MIN, nodeSupported, restartTask, serviceManager, taskState, tool, WINDOWS } from './platform.ts'
 
 export { serviceManager }
@@ -42,21 +42,11 @@ export async function startBackground(paths: HubPaths, repo: string): Promise<nu
   const child = spawn(process.execPath, [...HUB_NODE_FLAGS, path.join(repo, 'dist/hub.mjs'), 'start'], { cwd: repo, detached: true, windowsHide: true, stdio: ['ignore', log, log], env: { ...process.env, VOCORUM_DIR: paths.root } })
   child.unref()
   fs.closeSync(log)
-  fs.writeFileSync(path.join(paths.root, 'hub.pid'), String(child.pid), { mode: 0o600 })
+  writePid(path.join(paths.root, 'hub.pid'), child.pid!)
   return child.pid!
 }
 
-export function backgroundPid(paths: HubPaths): number | null {
-  const file = path.join(paths.root, 'hub.pid')
-  if (!fs.existsSync(file)) return null
-  const pid = Number(fs.readFileSync(file, 'utf8'))
-  try {
-    process.kill(pid, 0)
-    return pid
-  } catch {
-    return null
-  }
-}
+export const backgroundPid = (paths: HubPaths) => runningPid(path.join(paths.root, 'hub.pid'))
 
 export async function stopBackground(paths: HubPaths) {
   const pid = backgroundPid(paths)

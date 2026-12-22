@@ -11,7 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { THREAD_TYPES } from './access.ts'
 import type { HubConfig, HubPaths } from './config.ts'
-import { folderOwner } from './folder-owner.ts'
+import { folderOwner, runningPid } from './folder-owner.ts'
 
 type Row = Record<string, unknown>
 const safe = (name: string) => (name.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '-').replace(/^[.\s-]+|[.\s]+$/g, '').slice(0, 80) || 'unnamed')
@@ -154,12 +154,19 @@ export async function exportHub(config: HubConfig, paths: HubPaths, dir: string)
 // What uninstall removes, in order. Data only with deleteData.
 export async function uninstall(config: HubConfig | null, paths: HubPaths, { execute, deleteData, repo }: { execute: boolean; deleteData: boolean; repo: string }) {
   const { serviceName, backgroundPid } = await import('./setup.ts')
-  const { launchdFile, launchdLabel, taskName, taskState, removeTask, WINDOWS } = await import('./platform.ts')
+  const { launchdFile, launchdLabel, taskName, taskState, removeTask, readEnv, stopAgent, WINDOWS } = await import('./platform.ts')
   const { adminPaths } = await import('./admin.ts')
   const { execFile } = await import('node:child_process')
   const run = (cmd: string, args: string[]) => new Promise<void>((resolve) => execFile(cmd, args, { windowsHide: true }, () => resolve()))
   const hubUnit = serviceName(paths)
   const units = [hubUnit, hubUnit === 'vocorum' ? 'kimaki-hub' : `kimaki-${hubUnit}`, `kimaki-${hubUnit}-admin`.replace('kimaki-vocorum-admin', 'kimaki-admin')]
+  const admin = adminPaths(paths)
+  const lockPort = (env?: string) => Number(env && fs.existsSync(env) ? readEnv(env)['KIMAKI_LOCK_PORT'] : 0) || 0
+  const envs = fs.existsSync(paths.root) ? fs.readdirSync(paths.root).filter((f) => f.endsWith('.env')).map((f) => path.join(paths.root, f)) : []
+  const agents = [
+    { what: 'Kimaki', name: units[1]!, pid: path.join(paths.root, 'kimaki.pid'), port: lockPort(envs.find((f) => f !== admin.envFile && lockPort(f))) },
+    { what: 'the admin agent', name: units[2]!, pid: admin.pid, port: lockPort(admin.envFile) },
+  ]
   const steps: Array<{ step: string; detail: string; done: boolean }> = []
   const step = async (s: string, detail: string, action: () => Promise<void> | void) => {
     if (execute) await action()
@@ -181,12 +188,19 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
         fs.rmSync(file)
       })
     } else if (WINDOWS && (await taskState(unit)) !== null) await step('service', `stop and remove the scheduled task ${taskName(unit)}`, async () => {
-      await run('schtasks', ['/End', '/TN', taskName(unit)])
+      // Ending a task leaves the program it started: an agent is found by its port too.
+      const agent = agents.find((a) => a.name === unit)
+      if (agent) await stopAgent(agent)
+      else await run('schtasks', ['/End', '/TN', taskName(unit)])
       await removeTask(unit)
     })
   }
   // Processes started without a service.
-  const pids: Array<[string, number | null]> = [['hub', backgroundPid(paths)], ['admin agent', readPid(adminPaths(paths).pid)]]
+  for (const agent of agents) {
+    const pid = runningPid(agent.pid)
+    if (pid) await step('process', `stop ${agent.what} (pid ${pid})`, () => stopAgent(agent))
+  }
+  const pids: Array<[string, number | null]> = [['hub', backgroundPid(paths)]]
   // A hub started by hand has the folder too (folder-owner.ts), also while it starts with its port closed.
   const owner = folderOwner(paths)
   if (owner?.what === 'hub' && !owner.self && !pids.some(([, pid]) => pid === owner.pid)) pids.push(['hub', owner.pid])
@@ -225,16 +239,5 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
       ...(/[\\/]\.?vocorum-node[\\/]/.test(process.execPath) ? [`Node.js from the install script: delete ${path.dirname(process.execPath).replace(/[\\/]bin$/, '')} too.`] : []),
       'Kimaki on Discord keeps its own data in ~/.kimaki; it is not part of the hub.',
     ],
-  }
-}
-
-function readPid(file: string): number | null {
-  if (!fs.existsSync(file)) return null
-  const pid = Number(fs.readFileSync(file, 'utf8'))
-  try {
-    process.kill(pid, 0)
-    return pid
-  } catch {
-    return null
   }
 }

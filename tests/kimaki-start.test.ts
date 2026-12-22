@@ -2,18 +2,21 @@
 // an error, and setup run again carries on with the bot it made. A stand-in Kimaki and stand-in
 // service managers: nothing here touches this computer's own.
 
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { loadConfig } from '../src/config.ts'
 import { kimakiSetup } from '../src/kimaki-setup.ts'
+import { uninstall } from '../src/leave.ts'
+import { runningPid } from '../src/platform.ts'
 import { startTestHub } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let bin: string
 const saved = { PATH: process.env['PATH'], HOME: process.env['HOME'] }
 const linux = process.platform === 'linux'
-const pid = () => Number(fs.readFileSync(path.join(t.paths.root, 'kimaki.pid'), 'utf8'))
+const pid = () => runningPid(path.join(t.paths.root, 'kimaki.pid'))!
 
 beforeAll(async () => {
   t = await startTestHub()
@@ -63,4 +66,31 @@ test.skipIf(!linux)('with no service manager it runs in the background, once', a
   await setup()
   expect(pid()).toBe(first)
   expect(await bots()).toBe(1)
+})
+
+// After a reboot the number in the file can be any other program's.
+test.skipIf(!linux)('a number the computer has given to another program since is not taken for Kimaki', async () => {
+  const file = path.join(t.paths.root, 'kimaki.pid')
+  process.kill(pid())
+  await expect.poll(pid).toBeNull()
+  const written = fs.readFileSync(file, 'utf8')
+  const other = spawn('sleep', ['600'], { stdio: 'ignore' })
+  try {
+    fs.writeFileSync(file, written.replace(/^\d+/, String(other.pid)))
+    expect((await uninstall(null, t.paths, { execute: false, deleteData: false, repo: '/nowhere' })).steps.map((s) => s.detail).join()).not.toContain(String(other.pid))
+    await setup()
+    expect(pid()).toBeGreaterThan(0)
+    expect(pid()).not.toBe(other.pid)
+    expect(other.exitCode).toBeNull()
+  } finally { other.kill() }
+})
+
+test.skipIf(!linux)('uninstall names the Kimaki that runs in the background, and stops it', async () => {
+  const running = pid()
+  const steps = async (execute: boolean) => (await uninstall(null, t.paths, { execute, deleteData: false, repo: '/nowhere' })).steps.filter((s) => s.step === 'process')
+  expect(await steps(false)).toEqual([{ step: 'process', detail: `stop Kimaki (pid ${running})`, done: false }])
+  expect(pid()).toBe(running)
+  await steps(true)
+  expect(pid()).toBeNull()
+  expect(await steps(false)).toEqual([])
 })
