@@ -2936,8 +2936,8 @@ export function Chat({
       return
     }
     const explicit = !unreadAfter && !fromReply
-    let located = false, revealing = 0, pages = 0, attempts = 0
-    for (; current() && pages < 40 && attempts < 400; attempts++) {
+    let located = false, revealing = 0, pages = 0, waits = 0
+    while (current() && pages < 40 && waits < 10) {
       if (!unreadAfter && scroller.current?.querySelector(`#m-${id}`)) break
       const loaded = store.data.messages[channel.id]
       // Another page being fetched does not prevent revealing a loaded job.
@@ -2948,7 +2948,8 @@ export function Chat({
         continue
       }
       if (!loaded || loaded.loading) {
-        await new Promise((r) => setTimeout(r, 50))
+        await store.read(channel.id, 2000)
+        waits++
         continue
       }
       // The oldest visible NEW can be the start of a later page. Reach the
@@ -2992,7 +2993,7 @@ export function Chat({
       // someone else): its start is loaded, and the top of it is the first one that is drawn.
       if (top && revealing) return onTop()
       if (revealing) return failHere('That message is hidden in this view.')
-      if (pages >= 40 || attempts >= 400) return failHere('Could not reach that message. Try again.')
+      if (pages >= 40 || waits >= 10) return failHere('Could not reach that message. Try again.')
       return failHere('That message is no longer here')
     }
     const pane = scroller.current
@@ -3010,12 +3011,8 @@ export function Chat({
   }
   useEffect(() => {
     if (!jumpTo) return
-    const requested = jumping.current
-    const t = window.setTimeout(() => {
-      onJumpStarted?.(jumpTo)
-      if (requested === jumping.current) void jump(jumpTo.messageId)
-    }, 50)
-    return () => window.clearTimeout(t)
+    onJumpStarted?.(jumpTo)
+    void jump(jumpTo.messageId)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jumpTo?.nonce])
 

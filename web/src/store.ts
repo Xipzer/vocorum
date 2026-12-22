@@ -1704,8 +1704,17 @@ class Store {
     void this.loadMessages(channelId).catch(() => {})
     // Rows (the hub's page, or a page this device kept, read from disk first), or a load that
     // ended without any (failed): either way the wait is over.
+    return this.until(() => { const m = this.data.messages[channelId]; return !!m && (m.list.length > 0 || !m.loading) }, ms)
+  }
+
+  /** Until no page of this chat is being read any more, `ms` at the longest. */
+  read(channelId: string, ms: number) {
+    return this.until(() => this.data.messages[channelId]?.loading === false, ms)
+  }
+
+  private until(met: () => boolean, ms: number) {
     return new Promise<void>((resolve) => {
-      const check = () => { const m = this.data.messages[channelId]; if (m && (m.list.length || !m.loading)) done() }
+      const check = () => { if (met()) done() }
       const done = () => { off(); window.clearTimeout(timer); resolve() }
       const off = this.subscribe(check)
       const timer = window.setTimeout(done, ms)
