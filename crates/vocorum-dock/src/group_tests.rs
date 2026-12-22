@@ -334,7 +334,8 @@ fn a_repair_leaves_out_only_its_makers_own_devices_and_needs_its_hub() {
     assert_eq!(join_repair(&mut b1, &out, &wrong).err(), Some(DockError::Refused("confirmation does not match")));
 
     let joined = join_repair(&mut b1, &out, &conf).unwrap();
-    group.repair_taken(&mut a1.trust);
+    let mut group = group;
+    group.repair_taken(&a1.me, &mut a1.trust).unwrap();
     a1.group = Some(group);
     b1.group = Some(joined);
     let m = a1.send("after the repair");
@@ -395,7 +396,8 @@ fn rule_4_a_device_the_repairer_never_heard_of_makes_its_own_person_repair() {
     let (group, out, conf) = repair(&mut b1, &bob, &[&a1]);
     assert_eq!(group.repair(), 2);
     let joined = join_repair(&mut a1, &out, &conf).unwrap();
-    group.repair_taken(&mut b1.trust);
+    let mut group = group;
+    group.repair_taken(&b1.me, &mut b1.trust).unwrap();
     a1.group = Some(joined);
     b1.group = Some(group);
     let me = &b1.me;
@@ -431,15 +433,15 @@ fn a_contested_removal_stops_the_dock_for_both_people() {
     // Not signed by the device it names: nothing happens.
     let mut forged = contest.clone();
     forged.device = a2.me.id().into();
-    assert!(!forged.apply(&b1.me, &mut b1.trust));
+    assert!(!forged.apply(&b1.me, &mut b1.trust).unwrap());
     // A removal that does not name the remover: nothing happens.
     let mut other = Contest::make(&a1.me, Confirmation { devices: vec![b1.me.id().into()], ..my_conf.clone() });
     other.removal.signature = alice.hub.sign(Confirmation::statement(DOCK, 0, 2, &mine.commit_hash, "remove", &other.removal.devices).as_bytes()).to_base64();
-    assert!(!other.apply(&b1.me, &mut b1.trust));
+    assert!(!other.apply(&b1.me, &mut b1.trust).unwrap());
     assert!(b1.trust.stopped.is_empty());
 
-    assert!(contest.apply(&b1.me, &mut b1.trust));
-    assert!(contest.apply(&a2.me, &mut a2.trust));
+    assert!(contest.apply(&b1.me, &mut b1.trust).unwrap());
+    assert!(contest.apply(&a2.me, &mut a2.trust).unwrap());
     let m = a2.send("the thief writes");
     assert_eq!(out_of_step(&b1.receive(&m, None)), "stopped: compare the safety code again");
     let refused = DockGroup::make_repair(&b1.me, &b1.trust, b1.group.as_ref().unwrap(), &[]);
@@ -483,4 +485,110 @@ fn a_message_from_a_kept_past_epoch_names_its_sender_even_if_its_leaf_moved() {
         other => panic!("{other:?}"),
     }
     assert_eq!(b1.receive(&earlier, None), Event::FromRemoved);
+}
+
+fn file_device(dir: &std::path::Path, key: &[u8; 32]) -> Identity {
+    Identity::open(crate::store::DockProvider::open(Some(&dir.join("dock-store.db")), key).unwrap()).unwrap()
+}
+
+fn temp_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("vocorum-dock-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn the_store_comes_back_after_a_restart_and_holds_no_plain_text() {
+    let dir = temp_dir("restart");
+    let key = [7u8; 32];
+    let (alice, bob) = (Person::new("alice"), Person::new("bob"));
+    let mut b1 = Device::new(&bob, &alice, &bob);
+    let marker = "MARKER-plain-text-7f3a";
+    let laptop_id;
+    {
+        let me = file_device(&dir, &key);
+        laptop_id = me.id().to_string();
+        let mut trust = Trust::default();
+        trust.pin("alice", me.signature_key());
+        trust.hub_keys = b1.trust.hub_keys.clone();
+        trust.pin("bob", b1.me.signature_key());
+        trust.save(&me).unwrap();
+        b1.trust.pin("alice", me.signature_key());
+        let mut g = DockGroup::create(&me, DOCK, 0).unwrap();
+        let out = g.add_first_peer(&me, &trust, &b1.me.key_package()).unwrap();
+        g.merge_pending(&me, &mut trust).unwrap();
+        b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First).unwrap());
+        let m = g.send(&me, "m1", marker).unwrap();
+        assert_eq!(text(b1.receive(&m, None)).0, marker);
+    }
+    let me = file_device(&dir, &key);
+    assert_eq!(me.id(), laptop_id);
+    let mut trust = Trust::load(&me).unwrap();
+    let mut g = DockGroup::load(&me, DOCK).unwrap().unwrap();
+    assert_eq!(me.store().messages(DOCK).unwrap()[0].text, marker);
+    let m = g.send(&me, "m2", "after the restart").unwrap();
+    assert_eq!(text(b1.receive(&m, None)), ("after the restart".into(), 0));
+    let reply = b1.send("welcome back");
+    assert_eq!(text(g.receive(&me, &mut trust, &reply, None).unwrap()).0, "welcome back");
+    drop((g, me));
+
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+        assert!(!bytes.windows(marker.len()).any(|w| w == marker.as_bytes()));
+        assert!(!bytes.windows(15).any(|w| w == b"SQLite format 3"));
+    }
+    assert!(matches!(crate::store::DockProvider::open(Some(&dir.join("dock-store.db")), &[8u8; 32]), Err(crate::store::StoreError::WrongKey)));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_change_pending_at_a_crash_is_merged_after_the_restart_if_the_hub_took_it() {
+    let dir = temp_dir("crash");
+    let key = [9u8; 32];
+    let (alice, bob) = (Person::new("alice"), Person::new("bob"));
+    let mut b1 = Device::new(&bob, &alice, &bob);
+    let commit;
+    {
+        let me = file_device(&dir, &key);
+        let mut trust = Trust::default();
+        trust.pin("alice", me.signature_key());
+        trust.pin("bob", b1.me.signature_key());
+        b1.trust.pin("alice", me.signature_key());
+        let mut g = DockGroup::create(&me, DOCK, 0).unwrap();
+        let out = g.add_first_peer(&me, &trust, &b1.me.key_package()).unwrap();
+        g.merge_pending(&me, &mut trust).unwrap();
+        b1.group = Some(DockGroup::join(&b1.me, &mut b1.trust, DOCK, &out.welcome.unwrap(), JoinAs::First).unwrap());
+        commit = g.refresh(&me).unwrap().commit;
+        // The hub takes it; the device stops before it merges.
+    }
+    let me = file_device(&dir, &key);
+    let mut trust = Trust::load(&me).unwrap();
+    let mut g = DockGroup::load(&me, DOCK).unwrap().unwrap();
+    assert!(g.has_pending());
+    g.merge_pending(&me, &mut trust).unwrap();
+    assert!(matches!(b1.receive(&frame(&commit).unwrap(), None), Event::Commit { .. }));
+    let m = g.send(&me, "m1", "in the new epoch").unwrap();
+    assert_eq!(text(b1.receive(&m, None)).0, "in the new epoch");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_message_sent_again_with_the_same_id_shows_once_and_the_outbox_keeps_order() {
+    let (_, _, mut a1, mut b1) = docked();
+    let me = &a1.me;
+    let g = a1.group.as_mut().unwrap();
+    let first = g.send(me, "same-id", "hello").unwrap();
+    g.send(me, "second", "two").unwrap();
+    assert_eq!(text(b1.receive(&first, None)).0, "hello");
+    let again = g.send(me, "same-id", "hello").err();
+    assert_eq!(again, Some(DockError::Refused("this id was sent already: send it again from the outbox")));
+    let queued = a1.me.store().outbox(DOCK).unwrap();
+    assert_eq!(queued.iter().map(|q| q.id.as_str()).collect::<Vec<_>>(), ["same-id", "second"]);
+    a1.me.store().delivered(DOCK, &["same-id".into()]).unwrap();
+    assert_eq!(a1.me.store().outbox(DOCK).unwrap().len(), 1);
+
+    // Sealed again after a repair, the same id reaches a device that has it already: shown once.
+    let me = &a1.me;
+    let resealed = a1.group.as_mut().unwrap().send_inner(me, "same-id", "hello").unwrap();
+    assert_eq!(b1.receive(&resealed, None), Event::Duplicate);
 }
