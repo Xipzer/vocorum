@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { onIncoming, store, useStore } from './store.ts'
 import { api, type Message } from './api.ts'
 import { because } from './failure.ts'
-import { known } from './known.ts'
+import { known, refused, saysFailed, useWhenBack } from './known.ts'
 
 const pending = new Map<string, readonly string[]>()
 const listeners = new Set<() => void>()
@@ -51,7 +51,7 @@ store.onEvent((type, data) => {
 })
 
 // Panels, command cards and pinned output must all discard the old response
-// before a new connection or a permissions change can show private content.
+// before a permissions change can show private content (known.ts says what a lost connection leaves).
 export function usePins(channelId: string, key = '', acknowledge = false) {
   const access = useStore(d => d.accessVersion)
   const [attempt, setAttempt] = useState(0)
@@ -74,10 +74,14 @@ export function usePins(channelId: string, key = '', acknowledge = false) {
     api.pins(channelId).then(({ messages }) => {
       if (!live || store.data.accessVersion !== access) return
       const pins = messages.flatMap(follow)
-      lists.set(channelId, pins)
+      lists.set(channelId, pins, channelId)
       setView({ channelId, access, pins })
       if (acknowledge) clearPinNews(channelId, messages.map(m => m.id))
-    }, (e: unknown) => { if (live) setView({ channelId, access, error: because('Couldn’t load the pinned messages.', e) }) })
+    }, (e: unknown) => {
+      if (!live) return
+      if (refused(e)) lists.drop(channelId)
+      setView({ channelId, access, error: because('Couldn’t load the pinned messages.', e) })
+    })
     return () => { live = false; off() }
   }, [channelId, access, key, acknowledge, attempt])
   const current = view?.channelId === channelId && view.access === access ? view : undefined
@@ -86,5 +90,7 @@ export function usePins(channelId: string, key = '', acknowledge = false) {
     setView(prev => prev?.pins && prev.channelId === channelId && prev.access === access
       ? { ...prev, pins: prev.pins.filter(m => !ids.includes(m.id)) } : prev)
   }
-  return { pins: current ? current.pins : lists.get(channelId), error: current?.error, remove, retry: () => setAttempt(n => n + 1) }
+  useWhenBack(Boolean(current?.error), () => setAttempt(n => n + 1))
+  const pins = current?.pins ?? lists.get(channelId)
+  return { pins, error: saysFailed(pins) ? current?.error : undefined, remove, retry: () => setAttempt(n => n + 1) }
 }

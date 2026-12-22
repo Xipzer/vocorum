@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom'
 import { useBackEntry, useModal } from './layers.ts'
 import { fromHub } from './preview-info.tsx'
 import { linksOf, type FoundLink } from './text.ts'
-import { api, ApiError, type Attachment, type Channel, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
+import { api, type Attachment, type Channel, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
 import { Icon } from './icons.tsx'
 import { bytes, FileGlyph, InlineVideo, isSpoiler, kindOf, Lightbox, Thumbnail } from './Media.tsx'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
@@ -19,7 +19,7 @@ import { authorName, machineOf, store, useStore } from './store.ts'
 import { PanelError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { Outlines } from './LoadingRows.tsx'
-import { known } from './known.ts'
+import { known, refused, saysFailed, useWhenBack } from './known.ts'
 import { Waits } from './WaitRing.tsx'
 
 export type FindKind = 'media' | 'links' | 'files'
@@ -65,8 +65,8 @@ store.onEvent((type, data) => {
   if (gone.length) firstPages.revise(page => page.results.some(r => gone.includes(r.message.id)) ? undefined : page)
 })
 
-/** `keep`: a list opened again starts from what it held last, while it is read anew. */
-export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0, within?: SearchWithin, context = false, keep = false) {
+/** `keep`: the chat this is a list of; opened again it starts from what it held last, while it is read anew. */
+export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0, within?: SearchWithin, context = false, keep?: string) {
   const access = useStore(d => d.accessVersion)
   const [view, setView] = useState<{ access?: number; query: string; order: SearchOrder; within?: SearchWithin; page?: Page; offset: number; busy: boolean; error?: string; before?: boolean }>()
   const seq = useRef(0)
@@ -79,9 +79,10 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
       if (id !== seq.current) return
       const page = previous ? { ...next, results: [...previous.results, ...next.results] } : next
       setView({ access, query, order, within, offset, page, busy: false })
-      if (keep && !previous && !offset) firstPages.set(query, next)
+      if (keep && !previous && !offset) firstPages.set(query, next, keep)
     } catch (e) {
-      const denied = e instanceof ApiError && [401, 403, 404].includes(e.status)
+      const denied = refused(e)
+      if (denied) firstPages.drop(query)
       if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous ?? last, before: Boolean(last), busy: false, error: failureText(e) })
     }
   }, [query, order, within, context, access, keep])
@@ -96,6 +97,7 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
   }, [query, delay, load])
   const current = view?.query === query && view.access === access && view.order === order && view.within === within ? view : undefined
   const page = current ? current.page : keep ? firstPages.get(query) : undefined
+  useWhenBack(Boolean(keep && current?.error), () => { if (current?.before || !current?.page) void load() })
   return {
     results: page?.results ?? [],
     total: page?.total ?? null,
@@ -106,7 +108,7 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
     pages: Math.ceil((current?.page?.total ?? 0) / PAGE_SIZE),
     go: (page: number) => load(undefined, page * PAGE_SIZE),
     busy: Boolean(query) && (!current || current.busy),
-    error: current?.error,
+    error: keep && current?.before && !saysFailed(page) ? undefined : current?.error,
     more: () => (current?.before ? load() : load(current?.page, current?.offset)),
   }
 }
@@ -281,7 +283,7 @@ const EMPTY: Record<FindKind, { icon: 'image' | 'link' | 'file'; title: string; 
 export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: string; onOpen: Open }) {
   const author = useResultAuthor()
   const media = useMediaSearch()
-  const found = useFinds(`${hasOf(kind, media)} in:${channelId}`, 'newest', 0, undefined, false, true)
+  const found = useFinds(`${hasOf(kind, media)} in:${channelId}`, 'newest', 0, undefined, false, channelId)
   const { results, total, busy, error } = found
   const empty = EMPTY[kind]
   // Nothing to list once every result is in: also when what the hub counted holds none (an

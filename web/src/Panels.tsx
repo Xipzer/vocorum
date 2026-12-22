@@ -63,7 +63,7 @@ import { failureLine, waitsToRetry } from './retrying.ts'
 import { bellSheet, effective } from './notify.ts'
 import { Empty } from './Empty.tsx'
 import { Outlines } from './LoadingRows.tsx'
-import { known, useWhenBack } from './known.ts'
+import { known, refused, useWhenBack } from './known.ts'
 import { W } from './menu-words.ts'
 import { haptic } from './haptics.ts'
 import { pressControl } from './press.ts'
@@ -2826,12 +2826,14 @@ export function useThreadRoster(id: string | undefined, left: boolean) {
       void call<{ user_ids: string[] }>(`/client/channels/${id}/thread-members`).then(({ user_ids }) => {
         if (request !== revision || viewer !== store.data.viewerVersion) return
         const ids = new Set(user_ids)
-        rosters.set(id, ids)
+        rosters.set(id, ids, id)
         setResult({ id, viewer, ids })
       }, (e: unknown) => {
         if (request !== revision) return
-        rosters.drop(id)
-        setResult({ id, viewer, ids: new Set(), ...(!(e instanceof ApiError && [401, 403, 404].includes(e.status)) && { retry: () => read() }) })
+        if (refused(e)) rosters.drop(id)
+        // Whom it held last stays in sight while the hub is away.
+        const kept = rosters.get(id)
+        setResult({ id, viewer, ids: kept ?? new Set(), ...(!refused(e) && !kept && { retry: () => read() }) })
       })
     }
     read()
