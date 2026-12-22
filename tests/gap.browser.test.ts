@@ -121,7 +121,12 @@ const inOrder = (page: Page, rows: Array<{ id: string }>) => page.locator('.chat
 }, rows.map(m => m.id))
 const fromBottom = (page: Page) => page.locator('.messages').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
 const top = (page: Page, id: string) => page.locator(`#m-${id}`).evaluate(el => Math.round(el.getBoundingClientRect().top))
-const scrollTo = (page: Page, id: string, block: ScrollLogicalPosition) => page.locator(`#m-${id}`).evaluate((el, block) => el.scrollIntoView({ block }), block)
+// With his wheel behind it: a move with no hand can be undone by a list still kept at its end.
+const scrollTo = (page: Page, id: string, block: ScrollLogicalPosition) => page.locator(`#m-${id}`).evaluate((el, block) => {
+  const list = el.closest('.chat-history')!
+  list.dispatchEvent(new WheelEvent('wheel', { deltaY: el.getBoundingClientRect().top - list.getBoundingClientRect().top, bubbles: true }))
+  el.scrollIntoView({ block })
+}, block)
 const shown = (page: Page, id: string) => page.locator(`#m-${id}`).count()
 const readTo = async (channelId: string) => (await hub.store.readState(t.config.ownerUserId))[channelId]
 // Time on the page's own timers (the app batches its read receipts on these).
