@@ -243,3 +243,20 @@ test('many files that are not here are asked for by the page; an empty page alon
     expect(await run('shut')).toMatchObject({ copied: 0, missing: 0, failed: 300, asked: 1 })
   } finally { fs.rmSync(into, { recursive: true, force: true }) }
 })
+
+test('a run says how far it is, also one that finds nothing new', async () => {
+  const { importDiscord } = await import('../src/discord/import.ts')
+  const t = await startTestHub()
+  try {
+    const server = '123456789012345000'
+    const channels = Array.from({ length: 26 }, (_, i) => ({ guild_id: server, position: i, id: `1234567890123451${String(i).padStart(2, '0')}`, type: 0, name: `room-${i}` }))
+    const pages: Record<string, unknown> = { [`/guilds/${server}`]: { id: server, name: 'Room' }, [`/guilds/${server}/channels`]: channels, [`/guilds/${server}/threads/active`]: { threads: [], members: [] } }
+    const rest = { get: async (route: string) => pages[route] ?? [], maybe: async (route: string) => pages[route] ?? null, call: async () => ({ status: 200, data: [] }) }
+    for (const run of ['first', 'again']) {
+      const said: string[] = []
+      const report = await importDiscord(rest as never, { ...t.config, port: t.hub.port }, t.paths, { guilds: [server], log: (line) => said.push(line) })
+      expect(report.guilds[server], run).toMatchObject({ complete: 26 })
+      expect(said, run).toContain('Room: 25 of 26 channels and threads')
+    }
+  } finally { await t.cleanup() }
+}, 60_000)

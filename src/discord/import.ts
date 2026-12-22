@@ -198,6 +198,8 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       const containers = [...channels.filter((c) => c.type !== 4 && c.type !== 2), ...threads]
       let index = 0
       for (const c of containers) {
+        // Said before the chat is read, whatever becomes of it: a run in which nothing is new would look like one that hangs.
+        if (index > 0 && index % 25 === 0) log(`${guild.name}: ${index} of ${containers.length} channels and threads`)
         index++
         const agent = THREAD_TYPES.has(c.type) && (await live(c.id))
         if (agent) stats.live_threads = (stats.live_threads ?? 0) + 1
@@ -259,7 +261,6 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
           writeJson(progressFile, progress)
           delete stats.gaps[c.id]
         } else if (missing) stats.gaps[c.id] = { name: c.name ?? c.id, missing, expected: messages.length }
-        if (index % 25 === 0) log(`${guild.name}: ${index} of ${containers.length} channels and threads`)
         writeJson(reportFile, report)
       }
       // And the files of what the hub holds of this server and the run did not read: a thread that only shows one of the
