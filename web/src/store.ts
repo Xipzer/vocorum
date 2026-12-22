@@ -1491,6 +1491,7 @@ class Store {
   // space between them is a gap, which the open chat then loads by itself (fillGap).
   async loadMessages(channelId: string, { older = false, refresh = false, inPlace = false } = {}): Promise<void> {
     const epoch = this.accountEpoch
+    let refused = false
     // A chat not in memory that this device kept (message-cache.ts): its kept page shows at once,
     // as a list caught up in place, stale from its newest message, so live ones wait for the
     // catch-up and the hub's newest page takes the kept page's place without a jump.
@@ -1499,9 +1500,9 @@ class Store {
       if (epoch !== this.accountEpoch) return
       if (this.showKept(channelId)) return this.loadMessages(channelId, { refresh: true, inPlace: true })
       // A device slow to read them: the hub is asked meanwhile, and the kept page still shows as soon
-      // as it is read, if the hub has not answered by then.
+      // as it is read, if the hub has not answered by then. Never after the hub said he may not read it.
       if (!read) void keptRead().then(() => {
-        if (epoch === this.accountEpoch && this.showKept(channelId)) void this.loadMessages(channelId, { refresh: true, inPlace: true }).catch(() => {})
+        if (!refused && epoch === this.accountEpoch && this.showKept(channelId)) void this.loadMessages(channelId, { refresh: true, inPlace: true }).catch(() => {})
       })
     }
     const current = this.data.messages[channelId]
@@ -1684,6 +1685,7 @@ class Store {
         earlier.finish(this.loadMessages(channelId, { older: true }))
       }
     } catch (error) {
+      refused = error instanceof ApiError && [401, 403, 404].includes(error.status)
       if (retired(true)) return
       const now = this.data.messages[channelId]
       const list = now?.list ?? current?.list ?? []

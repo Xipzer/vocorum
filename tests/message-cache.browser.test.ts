@@ -157,3 +157,28 @@ test.skipIf(!behaviour)('a chat read just before the app is put away is kept', a
     await expect.poll(texts, { timeout: 600 }).toContain('And one more before leaving.')
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('a chat the hub refuses does not come up from the device after the refusal', async () => {
+  const p = await f.page('phone', {}, { touch: true })
+  try {
+    await f.go(p, `#/c/${kept.id}`)
+    await rows(p).filter({ hasText: 'Kept line 29' }).waitFor()
+    await expect.poll(() => keptDb(p), { timeout: 8000 }).toBeGreaterThan(0)
+    await p.addInitScript(() => {
+      const open = IDBFactory.prototype.open
+      IDBFactory.prototype.open = function (...args) {
+        const request = open.apply(this, args)
+        if (args[0] !== 'vocorum-messages') return request
+        let heard: ((e: Event) => void) | null = null
+        Object.defineProperty(request, 'onsuccess', { set: (run) => { heard = run } })
+        request.addEventListener('success', (e) => setTimeout(() => { performance.mark('kept-read'); heard?.(e) }, 2500))
+        return request
+      }
+    })
+    await p.route(`**/client/channels/${kept.id}/messages*`, (r) => r.fulfill({ status: 403, contentType: 'application/json', body: '{"message":"Missing Access","code":50001}' }))
+    await p.reload()
+    await p.waitForFunction(() => performance.getEntriesByName('kept-read').length === 1)
+    await p.waitForTimeout(500)
+    expect(await rows(p).filter({ hasText: 'Kept line' }).count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
