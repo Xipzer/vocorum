@@ -391,7 +391,9 @@
   color: var(--danger-text);
 }
 .upload-thumb.file.failed .upload-thumb-mark {
+  inset: 1.5px auto 1.5px 1.5px;
   width: 56px;
+  border-radius: inherit;
 }
 .upload-thumb.file.failed .upload-thumb-name {
   padding-left: 22px;
