@@ -18,7 +18,21 @@ function newest(entry: string): number {
 const named = process.argv.slice(2).filter((arg) => /\.test\.ts$|^tests\//.test(arg))
 const usesBuild = named.length === 0 || named.some((file) => file.includes('.browser.'))
 
+// A tree whose node_modules are borrowed from another one may run that one's Discord server, older or newer than
+// its own: a test then fails, or passes, for code that is not here.
+export function borrowedTwin(tree: string): string | null {
+  const own = path.join(tree, 'vendor/discord-digital-twin/src')
+  const link = path.join(tree, 'node_modules/discord-digital-twin/src')
+  if (!fs.existsSync(own) || !fs.existsSync(link) || fs.realpathSync(own) === fs.realpathSync(link)) return null
+  const files = (dir: string) => fs.readdirSync(dir).filter((name) => name.endsWith('.ts')).sort()
+  const same = files(own).join() === files(link).join() && files(own).every((name) => fs.readFileSync(path.join(own, name)).equals(fs.readFileSync(path.join(link, name))))
+  return same ? null : fs.realpathSync(path.dirname(link))
+}
+
 export default function setup() {
+  const borrowed = borrowedTwin(root)
+  // The cache keeps where a module was found, also after the link is right again.
+  if (borrowed) throw new Error(`node_modules/discord-digital-twin leads to ${borrowed}, which is not the same as vendor/discord-digital-twin here. Link it to ../vendor/discord-digital-twin and delete node_modules/.vitest-cache.`)
   if (!usesBuild) return
   const sources = newest(path.join(root, 'web'))
   for (const dir of builds) {
