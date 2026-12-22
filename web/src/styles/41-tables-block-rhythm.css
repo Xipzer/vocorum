@@ -436,6 +436,12 @@ button:is(.model-name, .model-effort):focus-visible { z-index: 1; outline: 2px s
 .md-gap {
   height: 22px;
 }
+.md-rule {
+  height: 1px;
+  margin: 22px 0;
+  border: 0;
+  background: var(--line);
+}
 .container .md-gap {
   height: 19.25px;
 }

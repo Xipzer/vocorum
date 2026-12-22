@@ -996,7 +996,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
     <div className={`text-file${open ? ' open' : ''}${lang === 'md' ? ' markdown-file' : ''}`}>
       {md ? (
         <div className={`text-file-body text-file-markdown${more && !open ? ' clipped' : ''}`} ref={rendered}>
-          <Markdown text={text} ctx={ctx} />
+          <Markdown text={text} ctx={ctx} document />
         </div>
       ) : (
         <pre className="text-file-body" style={text === null ? { minHeight: PREVIEW_LINES * 16 + 32 } : undefined}>

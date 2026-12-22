@@ -390,8 +390,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump, covered }: { o
         )}
         {text !== null && output.kind === 'markdown' && !source && (
           <div className="look-doc">
-            {/* A board's front matter (panel, title, v) is for the hub, not the reader. */}
-            <Markdown text={text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '')} ctx={ctx} />
+            <Markdown text={text} ctx={ctx} document />
           </div>
         )}
         {rows && (output.kind === 'table' || !source) && <Table key={attachment.id} rows={rows}/>}

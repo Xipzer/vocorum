@@ -5,6 +5,7 @@
 import { Failsafe } from './Failsafe.tsx'
 import { highlight } from './highlight.tsx'
 import { isValidElement, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { documentText } from './document-text.ts'
 import { Icon } from './icons.tsx'
 import { nameMenu, usePress } from './Sheet.tsx'
 import { displayText } from '../../src/secret-patterns.ts'
@@ -466,6 +467,7 @@ type Block =
   | { kind: 'relay'; lines: string[] }
   | { kind: 'meta'; items: string[]; mention?: string }
   | { kind: 'gap' }
+  | { kind: 'rule' }
   | { kind: 'step'; glyph: string; tool: string; rest: string }
   | { kind: 'table'; head: string[]; align: Array<'left' | 'right' | 'center' | null>; rows: string[][] }
   | { kind: 'callout'; accent: string | null; text: string }
@@ -521,7 +523,7 @@ function cells(line: string, columns: number) {
 // Whether words hold a code block, a list or another block, so a spoiler over them is a block too.
 const holdsBlocks = (text: string) => text.includes('\n') && blocks(text).some((b) => b.kind !== 'text' && b.kind !== 'gap')
 
-function blocks(source: string): Block[] {
+function blocks(source: string, document = false): Block[] {
   const out: Block[] = []
   const lines = source.replace(/\r\n/g, '\n').split('\n')
   const fenceEnd = nextOf(lines, /```\s*$/)
@@ -598,10 +600,18 @@ function blocks(source: string): Block[] {
       out.push({ kind: 'quote', text: quoted.join('\n') })
       continue
     }
-    const heading = /^(#{1,3}) (.+)$/.exec(line)
+    if (document && /^ {0,3}([-*_])(?: *\1){2,} *$/.test(line)) {
+      flush()
+      // Its own space stands above and below it.
+      while (out.at(-1)?.kind === 'gap') out.pop()
+      while (lines[i + 1]?.trim() === '') i++
+      if (out.length && i + 1 < lines.length) out.push({ kind: 'rule' })
+      continue
+    }
+    const heading = (document ? /^(#{1,6}) (.+)$/ : /^(#{1,3}) (.+)$/).exec(line)
     if (heading) {
       flush()
-      out.push({ kind: 'heading', level: heading[1]!.length, text: heading[2]! })
+      out.push({ kind: 'heading', level: Math.min(3, heading[1]!.length), text: heading[2]! })
       // Keep the section break above the heading. Its bottom margin already
       // separates it from its first line, including when that line is a list.
       if (lines[i + 1]?.trim() === '') i++
@@ -922,7 +932,7 @@ function isJumbo(text: string) {
 
 // Memoised: a chat redraws on every hub event, and parsing text again is the costly part.
 // The context from App only changes when a name it resolves does.
-type MarkdownProps = { text: string; ctx: MarkdownContext; runFooter?: boolean; limit?: number; /** Quotes around it. */ depth?: number }
+type MarkdownProps = { text: string; ctx: MarkdownContext; runFooter?: boolean; limit?: number; /** Quotes around it. */ depth?: number; /** A file, not a message (document-text.ts): rules and all six headings are drawn. */ document?: boolean }
 export const Markdown = memo(function Markdown(props: MarkdownProps) {
   if (!props.text) return null
   // Not readable as Markdown: its words, as they were typed.
@@ -932,13 +942,13 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
     </Failsafe>
   )
 })
-function MarkdownBody({ text, ctx, runFooter = false, limit, depth = 0 }: MarkdownProps) {
-  text = displayText(text)
+function MarkdownBody({ text, ctx, runFooter = false, limit, depth = 0, document = false }: MarkdownProps) {
+  text = displayText(document && !depth ? documentText(text) : text)
   if (limit !== undefined && text.length > limit) text = cutText(text, limit, '…')
   if (!ctx.jumbo && isJumbo(text.trim())) ctx = { ...ctx, jumbo: true }
   return (
     <div className={`markdown${ctx.jumbo ? ' jumbo' : ''}`}>
-      {blocks(text).map((block, index) => {
+      {blocks(text, document).map((block, index) => {
         const key = `b${index}`
         switch (block.kind) {
           case 'code':
@@ -946,7 +956,7 @@ function MarkdownBody({ text, ctx, runFooter = false, limit, depth = 0 }: Markdo
           case 'quote':
             return (
               <blockquote key={key}>
-                {depth < DEEPEST ? <Markdown text={block.text} ctx={ctx} depth={depth + 1} /> : <div className="paragraph">{hideSpoilers(block.text)}</div>}
+                {depth < DEEPEST ? <Markdown text={block.text} ctx={ctx} depth={depth + 1} document={document} /> : <div className="paragraph">{hideSpoilers(block.text)}</div>}
               </blockquote>
             )
           case 'heading': {
@@ -971,6 +981,8 @@ function MarkdownBody({ text, ctx, runFooter = false, limit, depth = 0 }: Markdo
             )
           case 'gap':
             return <div key={key} className="md-gap" aria-hidden="true" />
+          case 'rule':
+            return <hr key={key} className="md-rule" />
           case 'meta': {
             const model = runFooter ? footerModel(block.items) : null
             return (
