@@ -153,7 +153,7 @@ test.skipIf(!ready)('the author sees the agent inbox separately from a successfu
     const c = await send('refused')
     emit!('MESSAGE_DELIVERY', { channel_id, id: c.message.id, inbox: refused })
     await c.row.getByRole('alert').filter({ hasText: 'This thread has no session' }).waitFor()
-    expect(await pending(page)).toEqual([])
+    await expect.poll(() => pending(page)).toEqual([])
     expect(await onHub(owner, mark)).toHaveLength(3)
   } finally { await ctx.close() }
 }, 60_000)
@@ -384,6 +384,7 @@ test.skipIf(!ready)('installed staging: only an attributable file and recording 
     expect(attempts).toEqual([])
     await page.locator('.message.unsent',{hasText:'zz-installed'}).getByRole('button',{name:'Retry',exact:true}).click()
     await expect.poll(() => onHub(owner,'zz-installed')).toEqual(['zz-installed'])
+    await expect.poll(() => pending(page)).toEqual(['outbox:send:78122'])
     await page.reload()
     await page.locator('.message.unsent').first().waitFor()
     expect(attempts).toEqual(['zz-installed'])
@@ -512,7 +513,7 @@ test.skipIf(!ready)('sent with no connection: shown at once, kept through a relo
     await expect.poll(() => onHub(owner, 'zz-off'), { timeout: 15_000 }).toEqual(['zz-off first', 'zz-off second'])
     await expect.poll(() => sending(page)).toEqual([])
     expect(await shown(page, 'zz-off')).toEqual(['zz-off first', 'zz-off second'])
-    expect(await pending(page)).toEqual([])
+    await expect.poll(() => pending(page)).toEqual([])
     await page.waitForTimeout(1_500)
     expect(await onHub(owner, 'zz-off')).toEqual(['zz-off first', 'zz-off second'])
   } finally { await ctx.close() }
@@ -577,7 +578,7 @@ test.skipIf(!ready)('a start from the kept page shows what waits to go at once: 
     await expect.poll(() => onHub(owner, 'zz-kept'), { timeout: 15_000 }).toEqual(['zz-kept first', 'zz-kept second'])
     await expect.poll(() => sending(page)).toEqual([])
     expect(await shown(page, 'zz-kept')).toEqual(['zz-kept first', 'zz-kept second'])
-    expect(await pending(page)).toEqual([])
+    await expect.poll(() => pending(page)).toEqual([])
   } finally { await ctx.close() }
 }, 60_000)
 
@@ -608,7 +609,7 @@ test.skipIf(!ready)('a start with no kept page and the hub out of reach still sh
     await expect.poll(() => onHub(owner, 'zz-bare'), { timeout: 15_000 }).toEqual(['zz-bare first', 'zz-bare second'])
     await expect.poll(() => sending(page)).toEqual([])
     expect(await shown(page, 'zz-bare')).toEqual(['zz-bare first', 'zz-bare second'])
-    expect(await pending(page)).toEqual([])
+    await expect.poll(() => pending(page)).toEqual([])
   } finally { await ctx.close() }
 }, 60_000)
 
@@ -951,7 +952,7 @@ test.skipIf(!ready)('a send the hub refuses stays, failed, with its reason: not 
     await failed.getByRole('button', { name: 'Retry' }).click()
     await expect.poll(() => onHub(owner, 'zz-refused')).toEqual(['zz-refused words'])
     await expect.poll(() => failed.count()).toBe(0)
-    expect(await pending(page)).toEqual([])
+    await expect.poll(() => pending(page)).toEqual([])
     // Delete: refused again, then taken away, from the chat and the list.
     refuse = true
     await write(page, 'zz-refused twice')
