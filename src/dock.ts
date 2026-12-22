@@ -72,6 +72,8 @@ const ADDED_COLUMNS: Array<[string, string, string]> = [
   ['dock_devices', 'reported', 'INTEGER NOT NULL DEFAULT 0'],
   // The device whose word alone this change is (`learn`): it goes when that device is signed out, like `ahead`.
   ['dock_epochs', 'told_by', 'TEXT'],
+  // The device that alone disagrees (`disagrees`): the fault goes when it is signed out.
+  ['docks', 'fault_by', 'TEXT'],
 ]
 // The self group of one person's devices (3.3): its dock id begins so; no other dock may.
 const OWN_ID = /^self-[A-Za-z0-9_-]{16,64}$/
@@ -108,7 +110,7 @@ const SCHEMA = [
     role TEXT NOT NULL CHECK (role IN ('sequencer', 'follower', 'self')),
     state TEXT NOT NULL CHECK (state IN ('open', 'restored', 'undocked', 'joining')),
     first_epoch INTEGER NOT NULL, created INTEGER NOT NULL, undocked INTEGER,
-    fault TEXT, out_tries INTEGER NOT NULL DEFAULT 0, out_next INTEGER NOT NULL DEFAULT 0,
+    fault TEXT, fault_by TEXT, out_tries INTEGER NOT NULL DEFAULT 0, out_next INTEGER NOT NULL DEFAULT 0,
     waiting INTEGER NOT NULL DEFAULT 0)`,
   // An invite of one of this hub's devices (section 2): only the token's hash is kept. Used, it stays until its day is
   // over, so a hello whose answer was lost gets the same answer again. Hellos are counted per invite and minute.
@@ -498,7 +500,7 @@ export class DockStore {
       { sql: 'DELETE FROM dock_welcomes WHERE device = ?', args: [device] },
       { sql: 'DELETE FROM dock_invites WHERE device = ? AND used IS NULL', args: [device] },
       // What only it told of goes, with the fault that made: a stolen device leaves nothing behind.
-      { sql: "UPDATE docks SET fault = NULL WHERE fault = 'lists differ' AND id IN (SELECT dock FROM dock_epochs WHERE told_by = ?)", args: [device] },
+      { sql: "UPDATE docks SET fault = NULL, fault_by = NULL WHERE fault_by = ? OR (fault = 'lists differ' AND id IN (SELECT dock FROM dock_epochs WHERE told_by = ?))", args: [device, device] },
       { sql: 'DELETE FROM dock_epochs WHERE told_by = ?', args: [device] },
       // A restored self group waiting only for the device just signed out opens now (Hub, 22 Dec).
       { sql: "UPDATE docks SET state = 'open' WHERE role = 'self' AND state = 'restored' AND EXISTS (SELECT 1 FROM dock_devices v WHERE v.dock = docks.id) AND NOT EXISTS (SELECT 1 FROM dock_devices v WHERE v.dock = docks.id AND v.reported = 0)", args: [] },
@@ -765,7 +767,7 @@ export class DockStore {
     run({ sql: 'UPDATE dock_epochs SET told_by = NULL WHERE dock = ? AND told_by IS NOT NULL AND told_by IS NOT ?', args: [dock, by] })
     const told = run({ sql: 'SELECT 1 FROM dock_epochs WHERE dock = ? AND told_by IS NOT NULL', args: [dock] }).rows.length > 0
     run({ sql: 'INSERT INTO dock_epochs (dock, repair, epoch, hash, at, told_by) VALUES (?, ?, ?, ?, ?, ?)', args: [dock, repair, epoch, hash, this.now(), told ? by : null] })
-    if (epoch === -1) run({ sql: 'UPDATE docks SET fault = NULL, waiting = 0 WHERE id = ?', args: [dock] })
+    if (epoch === -1) run({ sql: 'UPDATE docks SET fault = NULL, fault_by = NULL, waiting = 0 WHERE id = ?', args: [dock] })
     return hash
   }
 
@@ -858,11 +860,17 @@ export class DockStore {
       this.state(run, dock)
       this.inDock(run, dock, device)
       const known = run({ sql: 'SELECT hash FROM dock_epochs WHERE dock = ? AND repair = ? AND epoch = ?', args: [dock, last.repair, last.epoch] }).rows[0]
-      if (known && String(known['hash']) !== last.hash) run({ sql: "UPDATE docks SET fault = 'list differs from a device' WHERE id = ?", args: [dock] })
+      if (known && String(known['hash']) !== last.hash) this.disagrees(run, dock, 'list differs from a device', device)
       run({ sql: 'UPDATE dock_devices SET ahead = ? WHERE dock = ? AND device = ?', args: [!known && this.after(run, dock, last) ? JSON.stringify({ repair: last.repair, epoch: last.epoch, hash: last.hash }) : null, dock, device] })
       const row = run({ sql: 'SELECT fault FROM docks WHERE id = ?', args: [dock] }).rows[0]!
       return { behind: this.ahead(run, dock).length > 0, fault: Boolean(row['fault']) }
     })
+  }
+
+  // The lists differ. By one device's word alone it lasts as long as that device is signed in; the other hub's word
+  // stands above it.
+  private disagrees(run: Run, dock: string, fault: string, device: string | null) {
+    run({ sql: 'UPDATE docks SET fault = ?, fault_by = ? WHERE id = ? AND (fault IS NULL OR ? IS NULL)', args: [fault, device, dock, device] })
   }
 
   private checkTaken(t: Taken) {
@@ -918,7 +926,7 @@ export class DockStore {
         added++
       }
       if (differs) {
-        run({ sql: "UPDATE docks SET fault = 'lists differ' WHERE id = ?", args: [dock] })
+        this.disagrees(run, dock, 'lists differ', device ?? null)
         return 0
       }
       for (const r of run({ sql: 'SELECT device, ahead FROM dock_devices WHERE dock = ? AND ahead IS NOT NULL', args: [dock] }).rows) {

@@ -63,32 +63,23 @@ const actionOf = (value: unknown) => {
 }
 const actPurpose = (docks: string[], action: string, devices: string[]) => `dock-act:${sha(JSON.stringify([docks, action, devices]))}`
 
-// What a passkey is asked for. Inviting and accepting let another person's hub in, so they take one, as adding a device
-// does (Reviewer, 22 Dec); undocking and withdrawing never do. A change's purpose names the hash of its statement.
 // The safety code between a device in my own group and a new device of mine, before the new one is in it (Reviewer,
-// 22 Dec). In memory, like the windows: a restart means starting the code again. Only safety-code steps, only between
-// two signed-in devices of one person, one of them in the group; the hub names the sender. One run per new device,
-// 16 steps of 4 KB, gone after 10 minutes; three failed runs and that device must be paired again. It gives no place
-// in the group, no other mail and no alert.
-type OwnRun = { member: string; fresh: string; until: number; steps: number; waiting: Array<{ from: string; to: string; body: string }> }
-type OwnLine = { runs: Map<string, OwnRun>; failed: Map<string, number> }
-const ownLines = new WeakMap<DockStore, OwnLine>()
+// 22 Dec). In memory, like the windows: a restart means starting the code again. Only between two signed-in devices of
+// one person, one of them in the group; the hub names the sender. One run per new device, 16 steps of 4 KB, gone after
+// 10 minutes. It gives no place in the group, no other mail and no alert.
+// The hub counts no failed runs: it is the one that could stand between the two devices, so the device that starts
+// counts them itself, stopped ones too (dock-protocol.md 2).
+type OwnRun = { id: string; member: string; until: number; steps: Array<{ from: string; to: string; body: string }> }
+const ownRuns = new WeakMap<DockStore, Map<string, OwnRun>>()
 const RUN_MS = 10 * 60_000
 const RUN_STEPS = 16
 const STEP_BYTES = 4096
-const RUN_TRIES = 3
-function ownLine(dock: DockStore, members: string[]) {
-  let line = ownLines.get(dock)
-  if (!line) ownLines.set(dock, (line = { runs: new Map(), failed: new Map() }))
-  const now = Date.now()
-  for (const [fresh, run] of line.runs) {
-    if (members.includes(fresh)) line.runs.delete(fresh)
-    else if (run.until <= now) {
-      line.runs.delete(fresh)
-      line.failed.set(fresh, (line.failed.get(fresh) ?? 0) + 1)
-    }
-  }
-  return line
+// The runs going on, by the new device.
+function runsOf(dock: DockStore, members: string[]) {
+  let runs = ownRuns.get(dock)
+  if (!runs) ownRuns.set(dock, (runs = new Map()))
+  for (const [fresh, run] of runs) if (run.until <= Date.now() || members.includes(fresh) || !members.includes(run.member)) runs.delete(fresh)
+  return runs
 }
 
 // The first dock may make the group of my own devices with the same press (Reviewer, 22 Dec): `own: 'self-…'`.
@@ -100,6 +91,8 @@ function ownAlong(body: Record<string, unknown>) {
 }
 const withOwn = (purpose: string, own: string | null) => (own ? `${purpose}+own:${own}` : purpose)
 
+// What a passkey is asked for. Inviting and accepting let another person's hub in, so they take one, as adding a device
+// does (Reviewer, 22 Dec); undocking and withdrawing never do. A change's purpose names the hash of its statement.
 function purposeOf(body: Record<string, unknown>, dock: DockStore, device: string): Promise<string> | string {
   if (body['for'] === 'invite') return withOwn('dock-invite', ownAlong(body))
   if (body['for'] === 'accept') {
@@ -182,44 +175,34 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
       send(200, { until: Date.now() + WINDOW_MS })
       return true
     }
-    // The safety-code line for a new device of mine (see ownLine).
+    // The safety-code line for a new device of mine (see runsOf).
     if (pathname === '/client/docks/own/sas' && (method === 'POST' || method === 'GET')) {
       const own = await dock.ownGroup(samePerson)
       if (!own) throw new HttpError(409, 'Make the group of your own devices first')
-      const line = ownLine(dock, own.devices)
+      const runs = runsOf(dock, own.devices)
+      // Every step to this device, as often as it asks: an answer can get lost. `n` says which it has.
       if (method === 'GET') {
-        const mine: Array<{ from: string; body: string }> = []
-        for (const run of line.runs.values()) {
-          run.waiting = run.waiting.filter((m) => (m.to === device ? (mine.push({ from: m.from, body: m.body }), false) : true))
-        }
-        send(200, { steps: mine })
+        send(200, { steps: [...runs.values()].flatMap((run) => run.steps.flatMap((s, n) => (s.to === device ? [{ run: run.id, n, from: s.from, body: s.body }] : []))) })
         return true
       }
-      const body = await readJson<{ to?: unknown; body?: unknown; failed?: unknown }>(req, 2 * STEP_BYTES)
+      const body = await readJson<{ to?: unknown; run?: unknown; body?: unknown }>(req, 2 * STEP_BYTES)
       if (typeof body.to !== 'string' || body.to === device || !(await samePerson(body.to))) throw new HttpError(400, 'to is another signed-in device of yours')
-      const inGroup = [own.devices.includes(device), own.devices.includes(body.to)]
-      if (inGroup[0] === inGroup[1]) throw new HttpError(409, 'One of the two devices must be in your group, the other not')
-      const [member, fresh] = inGroup[0] ? [device, body.to] : [body.to, device]
-      if ((line.failed.get(fresh) ?? 0) >= RUN_TRIES) throw new HttpError(403, 'Pair this device again')
-      let run = line.runs.get(fresh)
-      // The device in the group ends a run that did not match: it counts as failed.
-      if (body.failed === true) {
-        if (run && device === member) {
-          line.runs.delete(fresh)
-          line.failed.set(fresh, (line.failed.get(fresh) ?? 0) + 1)
-        }
-        send(200, { ok: true })
-        return true
-      }
+      if (own.devices.includes(device) === own.devices.includes(body.to)) throw new HttpError(409, 'One of the two devices must be in your group, the other not')
+      const [member, fresh] = own.devices.includes(device) ? [device, body.to] : [body.to, device]
+      if (typeof body.run !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(body.run)) throw new HttpError(400, 'run is required')
       if (typeof body.body !== 'string' || body.body.length === 0 || body.body.length > STEP_BYTES) throw new HttpError(400, 'A step of at most 4 KB')
-      if (!run) {
+      let run = runs.get(fresh)
+      if (run && run.member !== member) throw new HttpError(409, 'Another run for this device is going on')
+      if (run?.id !== body.run) {
+        // A new run of the same device takes the place of its old one, which did not match or was left.
         if (device !== member) throw new HttpError(409, 'The device in your group starts')
-        line.runs.set(fresh, (run = { member, fresh, until: Date.now() + RUN_MS, steps: 0, waiting: [] }))
+        runs.set(fresh, (run = { id: body.run, member, until: Date.now() + RUN_MS, steps: [] }))
       }
-      if (run.member !== member) throw new HttpError(409, 'Another run for this device is going on')
-      if (run.steps >= RUN_STEPS) throw new HttpError(429, 'Too many steps: start again')
-      run.steps++
-      run.waiting.push({ from: device, to: body.to, body: body.body })
+      // The same step again, after a lost answer, is one step.
+      if (!run.steps.some((s) => s.from === device && s.body === body.body)) {
+        if (run.steps.length >= RUN_STEPS) throw new HttpError(429, 'Too many steps: start again')
+        run.steps.push({ from: device, to: body.to, body: body.body })
+      }
       send(200, { ok: true })
       return true
     }

@@ -107,6 +107,44 @@ test('a dock.db from before the self role keeps its docks and takes a group of m
   expect((await store.list()).map((d) => d.role).sort()).toEqual(['follower', 'self'])
 })
 
+test('a stolen device that contradicts the others leaves no fault behind once it is signed out', async () => {
+  const one = change('d1', 0, 1, 'one')
+  const wrong = { repair: 0, epoch: 1, hash: never }
+  const says: Array<(store: DockStore) => Promise<unknown>> = [
+    (store) => store.reportPosition('d1', 'stolen', wrong),
+    async (store) => {
+      await store.reportPosition('d1', 'stolen', { repair: 0, epoch: 9, hash: never })
+      expect(await status(store.learn('d1', [wrong], 'device', 'stolen'))).toBe(409)
+    },
+  ]
+  for (const say of says) {
+    const store = await docked('laptop', 'stolen')
+    await store.submit('d1', one.envelope, { device: 'laptop' })
+    await say(store)
+    await store.removeDevice('stolen')
+    expect((await store.list())[0]!.fault).toBeNull()
+    expect(await store.submit('d1', change('d1', 0, 2, 'removal').envelope, { device: 'laptop' })).toMatchObject({ accepted: true })
+  }
+  // Restored, the others told first.
+  const [a, b, own] = [await opened(), await opened(), ownId()]
+  await a.createOwn(own, 'laptop', async () => true)
+  await a.addDevice(own, 'stolen')
+  await b.restoreDocks(await a.backupRows())
+  await b.learn(own, [{ repair: 0, epoch: 0, hash: one.taken.hash }], 'device', 'laptop')
+  expect(await status(b.learn(own, [{ repair: 0, epoch: 0, hash: never }], 'device', 'stolen'))).toBe(409)
+  await b.removeDevice('stolen')
+  expect((await b.list())[0]).toMatchObject({ state: 'open', fault: null })
+})
+
+test("a fault the other hub's list made is not taken back by signing out a device that disagrees too", async () => {
+  const store = await docked('laptop', 'phone')
+  await store.submit('d1', change('d1', 0, 1, 'one').envelope, { device: 'laptop' })
+  expect(await status(store.learn('d1', [{ repair: 0, epoch: 1, hash: never }], 'peer'))).toBe(409)
+  await store.reportPosition('d1', 'phone', { repair: 0, epoch: 1, hash: 'y'.repeat(43) })
+  await store.removeDevice('phone')
+  expect((await store.list())[0]!.fault).toBe('lists differ')
+})
+
 test('a repair takes the passkey at the hub too: without it nobody uses up the numbers', async () => {
   process.env['VOCORUM_DOCK'] = '1'
   cleanup.push(() => { delete process.env['VOCORUM_DOCK'] })
@@ -180,24 +218,28 @@ describe('at the routes', () => {
     expect((await post(laptop, '/client/docks', { attempt: 'b', own: ownId(), ...(await passkey(laptop, { for: 'invite', own: ownId() })) })).status).toBe(400)
   })
 
-  test('the safety code for a new device of mine runs on a line of its own: only steps, one run, then pair again', async () => {
-    // The new device cannot start, nor talk to itself.
-    expect((await post(tablet, '/client/docks/own/sas', { to: (await t.hub.store.listDevices()).find((d) => d.name === 'laptop')!.id, body: 'start' })).status).toBe(409)
+  test('the safety code for a new device of mine runs on a line of its own, and a lost answer loses no step', async () => {
     const laptopId = (await t.hub.store.listDevices()).find((d) => d.name === 'laptop' && d.id !== tabletId)!.id
-    expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: 'start' })).status).toBe(200)
-    expect((await tablet.json('/client/docks/own/sas')).steps).toEqual([{ from: laptopId, body: 'start' }])
-    expect((await tablet.json('/client/docks/own/sas')).steps).toEqual([])
-    expect((await post(tablet, '/client/docks/own/sas', { to: laptopId, body: 'accept' })).status).toBe(200)
-    expect((await laptop.json('/client/docks/own/sas')).steps).toEqual([{ from: tabletId, body: 'accept' }])
-    expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: 'x'.repeat(4097) })).status).toBe(400)
-    for (let i = 2; i < 16; i++) expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: `s${i}` })).status).toBe(200)
-    expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: 'one more' })).status).toBe(429)
-    // Three runs that did not match: that device is paired again.
-    for (let i = 0; i < 3; i++) {
-      expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, failed: true })).status).toBe(200)
-      if (i < 2) expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: 'start' })).status).toBe(200)
-    }
-    expect((await post(laptop, '/client/docks/own/sas', { to: tabletId, body: 'start' })).status).toBe(403)
+    const [first, second] = [random(), random()]
+    const say = async (d: TestDevice, to: string, run: string, body: string) => (await post(d, '/client/docks/own/sas', { to, run, body })).status
+    const heard = async (d: TestDevice) => (await d.json('/client/docks/own/sas')).steps
+    // The new device cannot start.
+    expect(await say(tablet, laptopId, first, 'start')).toBe(409)
+    expect(await say(laptop, tabletId, first, 'start')).toBe(200)
+    const start = [{ run: first, n: 0, from: laptopId, body: 'start' }]
+    expect(await heard(tablet)).toEqual(start)
+    expect(await heard(tablet)).toEqual(start)
+    expect(await say(tablet, laptopId, first, 'accept')).toBe(200)
+    expect(await say(tablet, laptopId, first, 'accept')).toBe(200)
+    expect(await heard(laptop)).toEqual([{ run: first, n: 1, from: tabletId, body: 'accept' }])
+    expect(await say(laptop, tabletId, first, 'x'.repeat(4097))).toBe(400)
+    for (let i = 2; i < 16; i++) expect(await say(laptop, tabletId, first, `s${i}`)).toBe(200)
+    expect(await say(laptop, tabletId, first, 'one more')).toBe(429)
+    // It did not match: the device in the group starts anew, and nothing of the old run is left or taken.
+    expect(await say(laptop, tabletId, second, 'start')).toBe(200)
+    expect(await heard(tablet)).toEqual([{ run: second, n: 0, from: laptopId, body: 'start' }])
+    expect(await say(tablet, laptopId, first, 'late')).toBe(409)
+    expect(await heard(laptop)).toEqual([])
   })
 })
 
