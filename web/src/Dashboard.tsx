@@ -22,7 +22,7 @@ import { accountMenu, accountScope, activate as makeActive, PAID_KEY, pickerScop
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
 import { clockSeconds } from './text.ts'
 import { selectLog, useLogAccess, useMachineLog, type LogLine, type MachineLog } from './machine-log.ts'
-import { MACHINE_LIVE_FEATURE, useMachineLive, usePlans, type Machine } from './dashboard-reports.ts'
+import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, usePlans, type Machine } from './dashboard-reports.ts'
 export { MACHINE_LOG_FEATURE, type LogLine } from './machine-log.ts'
 export { MACHINE_LIVE_FEATURE, type MachineLive } from './dashboard-reports.ts'
 
@@ -37,19 +37,28 @@ const pct = (used: number, total: number) => (total ? Math.round((used / total) 
 const tone = (p: number) => (p >= 90 ? 'bad' : p >= 75 ? 'warn' : 'ok')
 
 function Spark({ values }: { values: number[] }) {
-  if (values.length < 2) return null
   const w = 72
   const h = 20
-  const pts = values.map((v, i) => `${(i / (values.length - 1)) * w},${h - (Math.min(100, v) / 100) * h}`).join(' ')
+  // Its room is there from the first number on; a line needs two.
+  const pts = values.length < 2 ? '' : values.map((v, i) => `${(i / (values.length - 1)) * w},${h - (Math.min(100, v) / 100) * h}`).join(' ')
   return (
     <svg className="db-spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
-      <polyline points={`0,${h} ${pts} ${w},${h}`} className="db-spark-fill" />
-      <polyline points={pts} className="db-spark-line" />
+      {pts && <><polyline points={`0,${h} ${pts} ${w},${h}`} className="db-spark-fill" />
+      <polyline points={pts} className="db-spark-line" /></>}
     </svg>
   )
 }
 
-function Meter({ label, value, detail, children }: { label: string; value: number; detail: string; children?: React.ReactNode }) {
+// `value` null: not known yet. The row stands as it will, so nothing moves when the number comes.
+function Meter({ label, value, detail, children }: { label: string; value: number | null; detail: string; children?: React.ReactNode }) {
+  if (value === null) return (
+    <div className="db-meter" aria-hidden="true">
+      <span className="db-meter-label">{label}</span>
+      <span className="db-meter-value num">–</span>
+      {children ?? <span className="db-meter-track" />}
+      <span className="db-meter-detail num">{'\u00a0'}</span>
+    </div>
+  )
   return (
     <div className={`db-meter ${tone(value)}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={`${value}%, ${detail}`}>
       <span className="db-meter-label">{label}</span>
@@ -73,6 +82,7 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
   const state = useStore((d) => d.state)
   const machineName = useMachineName()
   const { dismissed } = useNeedsYou()
+  const asking = useMachinesAsked()
   if (!machines.length) return null
   return (
     <section className="db-panel" aria-label="Machines">
@@ -120,6 +130,12 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
                 </div>
               ) : off && liveOn ? (
                 <p className="db-quiet">No numbers while it is offline.</p>
+              ) : asking ? (
+                <div className="db-meters">
+                  <Meter label="CPU" value={null} detail=""><Spark values={[]} /></Meter>
+                  <Meter label="Memory" value={null} detail="" />
+                  <Meter label="Disk" value={null} detail="" />
+                </div>
               ) : null}
               {(logOn || terminalOn) && (
                 <div className="db-machine-acts">

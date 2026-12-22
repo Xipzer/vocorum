@@ -221,12 +221,18 @@ test('limits: idle, total, a takeover, the switch going off, and the level dropp
 test('machine numbers are sampled only while someone looks; the log comes masked', async () => {
   expect((await priv('/client/state')).json().features).toEqual(expect.arrayContaining(['machine-stats', 'machine-log', 'terminal']))
   dispatches.length = 0
-  expect((await priv('/client/machines/live')).json()).toEqual({ every_s: 10, machines: [] })
-  await waitFor(() => dispatches.some((d) => d.t === 'MACHINE_STATS' && d.d['every_s'] === 10))
+  // The first look asks for numbers at once and has them; from then on they come every ten seconds.
+  const look = priv('/client/machines/live')
+  await waitFor(() => dispatches.some((d) => d.t === 'MACHINE_STATS' && d.d['every_s'] === 1))
   expect((await botCall('/hub/machines/stats', 'PUT', { cpu: [12.5, 40], mem: { used: 4e9, total: 16e9 }, disk: { used: 1e11, total: 5e11 } })).status).toBe(200)
+  expect((await look).json().machines).toMatchObject([{ name: MACHINE, cpu: [12.5, 40] }])
+  await waitFor(() => dispatches.some((d) => d.t === 'MACHINE_STATS' && d.d['every_s'] === 10))
   expect((await botCall('/hub/machines/stats', 'PUT', { cpu: [120], mem: { used: 1, total: 2 }, disk: { used: 1, total: 2 } })).status).toBe(400)
   const live = (await priv('/client/machines/live')).json()
   expect(live.machines).toEqual([{ name: MACHINE, cpu: [12.5, 40], mem: { used: 4e9, total: 16e9 }, disk: { used: 1e11, total: 5e11 }, at: expect.any(Number) }])
+  // Numbers from an earlier visit are not the machine's any more.
+  const back = wallClockForward(31_000)
+  try { expect((await priv('/client/machines/live')).json()).toEqual({ every_s: 10, machines: [] }) } finally { back() }
   const log = (await priv(`/client/machines/${MACHINE}/log`)).json()
   expect(log.lines[0]).toEqual({ at: 1, level: 'info', text: 'started' })
   expect(log.lines[1].text).not.toContain('sk-proj-abcdef')

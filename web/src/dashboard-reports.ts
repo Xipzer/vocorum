@@ -15,6 +15,8 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
   const guards = new Set<() => void>()
   let value = empty
   let actionable = false
+  // Asked, and neither answered nor refused yet; the first drawing comes just before it asks.
+  let asking = false
   let disconnect: (() => void) | undefined
   const notify = () => { for (const tell of readers) tell() }
   const publish = (next: Value) => {
@@ -35,6 +37,7 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
     let unwatch: (() => void) | undefined
     let request: AbortController | undefined
     const stop = (next = empty) => {
+      asking = false
       unwatch?.()
       unwatch = undefined
       request?.abort()
@@ -43,6 +46,7 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
     }
     const read = async () => {
       if (!access()) return
+      if (value === empty && !request) { asking = true; notify() }
       request?.abort()
       request = new AbortController()
       const { signal } = request
@@ -50,6 +54,7 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
         const reply = await call<Reply>(path, { signal })
         if (!signal.aborted && access()) {
           actionable = !!canAct?.()
+          asking = false
           publish(merge(value, reply))
         }
       } catch (error) {
@@ -110,6 +115,7 @@ function ownerReport<Reply, Value>(feature: string, path: string, trigger: numbe
   }
   return {
     useReport() { return useSyncExternalStore(subscribe, () => access() ? value : empty) },
+    useAsking() { return useSyncExternalStore(subscribe, () => (asking || !disconnect) && !!access()) },
     current: () => actionable && access() && canAct?.() ? value : empty,
     guard(check: () => void, signal: AbortSignal) {
       guards.add(check)
@@ -145,7 +151,7 @@ export type MachineLive = { name: string; cpu: number[]; mem: { used: number; to
 export type Machine = MachineLive & { load: number[] }
 
 // Keep the last two minutes of distinct samples, in hub timestamp order.
-export const { useReport: useMachineLive } = ownerReport<{ machines: MachineLive[] }, Record<string, Machine>>(
+export const { useReport: useMachineLive, useAsking: useMachinesAsked } = ownerReport<{ machines: MachineLive[] }, Record<string, Machine>>(
   MACHINE_LIVE_FEATURE, '/client/machines/live', 10_000, {}, (previous, { machines }) =>
     Object.fromEntries(machines.map(m => {
       const before = previous[m.name]

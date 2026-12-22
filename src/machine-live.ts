@@ -2,7 +2,9 @@
 // log, both from the machine's bot (docs/terminal.md).
 // Numbers are sampled only while someone looks: the first GET /client/machines/live asks the bots
 // to send every 10 s (MACHINE_STATS {every_s: 10} over the gateway), and they are told to stop
-// (every_s: 0) 30 s after the last look. The hub keeps the newest sample of each machine in memory.
+// (every_s: 0) 30 s after the last look. A bot sends its first numbers one interval after it is asked,
+// so it is asked for them at one second, and for every ten once they are here. The hub keeps the newest
+// sample of each machine in memory, and gives it out only while it is live.
 // A log is asked for when the app asks (MACHINE_LOG {request, lines}) and answered by the bot with
 // PUT /hub/machines/log/<request>; every line passes the secret masker.
 
@@ -18,6 +20,10 @@ export const STATS_FEATURE = 'machine-stats'
 export const LOG_FEATURE = 'machine-log'
 const EVERY_S = 10
 const WATCH_MS = 30_000
+// Three intervals without a word: these are not the machine's numbers any more.
+const LIVE_MS = 3 * EVERY_S * 1000
+// How long the first look waits for the first numbers.
+const FIRST_MS = 2_500
 // While watched the hub says so again this often, and a bot stops by itself 60 s after the last:
 // a hub that stopped or crashed never leaves a machine sampling.
 const RESAY_MS = 30_000
@@ -32,6 +38,9 @@ export class MachineLive {
   private lastLook = 0
   private lastSaid = 0
   private on = false
+  // Machines asked for their first numbers, and the look that waits for them.
+  private starting = new Set<string>()
+  private first: { done: Promise<void>; go: () => void; timer: NodeJS.Timeout } | null = null
   private stopper: NodeJS.Timeout | null = null
   private logs = new Map<string, { machine: string; done: (lines: LogLine[]) => void }>()
 
@@ -40,6 +49,18 @@ export class MachineLive {
   stop() {
     if (this.stopper) clearTimeout(this.stopper)
     this.stopper = null
+    this.started()
+  }
+
+  private start(machine: string) {
+    if (this.dispatch(machine, 'MACHINE_STATS', { every_s: 1 }, STATS_FEATURE)) this.starting.add(machine)
+  }
+
+  private started() {
+    if (!this.first) return
+    clearTimeout(this.first.timer)
+    this.first.go()
+    this.first = null
   }
 
   private dispatch(machine: string | null, t: string, d: Record<string, unknown>, feature: string) {
@@ -50,9 +71,17 @@ export class MachineLive {
   // timed on the monotonic clock).
   private watched() {
     this.lastLook = performance.now()
-    if (!this.on || this.lastLook - this.lastSaid >= RESAY_MS) {
+    if (!this.on) {
       this.on = true
       this.lastSaid = this.lastLook
+      for (const machine of new Set([...this.hub.botTokens.values()].map((m) => m.toLowerCase()))) this.start(machine)
+      if (this.starting.size) {
+        const { promise: done, resolve: go } = Promise.withResolvers<void>()
+        this.first = { done, go, timer: setTimeout(() => this.started(), FIRST_MS) }
+      }
+    } else if (this.lastLook - this.lastSaid >= RESAY_MS) {
+      this.lastSaid = this.lastLook
+      this.starting.clear()
       this.dispatch(null, 'MACHINE_STATS', { every_s: EVERY_S }, STATS_FEATURE)
     }
     if (this.stopper) clearTimeout(this.stopper)
@@ -64,12 +93,13 @@ export class MachineLive {
     this.stopper = null
     if (performance.now() - this.lastLook < WATCH_MS) return
     this.on = false
+    this.starting.clear()
     this.dispatch(null, 'MACHINE_STATS', { every_s: 0 }, STATS_FEATURE)
   }
 
   // A bot that says hello while the Dashboard is watched starts sending at once.
   helloed(machine: string) {
-    if (this.on) this.dispatch(machine.toLowerCase(), 'MACHINE_STATS', { every_s: EVERY_S }, STATS_FEATURE)
+    if (this.on) this.start(machine.toLowerCase())
   }
 
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
@@ -83,6 +113,10 @@ export class MachineLive {
       }
       const cpu = Array.isArray(body['cpu']) && body['cpu'].length <= 1024 && body['cpu'].every((c) => finite(c) && (c as number) >= 0 && (c as number) <= 100) ? (body['cpu'] as number[]) : bad('cpu is a list of percentages, one per core')
       this.samples.set(name, { cpu, mem: pair(body['mem'], 'mem'), disk: pair(body['disk'], 'disk'), at: Date.now() })
+      if (this.starting.delete(name)) {
+        if (this.on) this.dispatch(name, 'MACHINE_STATS', { every_s: EVERY_S }, STATS_FEATURE)
+        if (!this.starting.size) this.started()
+      }
       return { every_s: this.on ? EVERY_S : 0 }
     }
     let params: Record<string, string> | null
@@ -108,9 +142,13 @@ export class MachineLive {
     if (req.method !== 'GET') throw new HttpError(405, 'GET only')
     if (pathname === '/client/machines/live') {
       this.watched()
+      await this.first?.done
       // By the machine's own spelling ("Studio"), as every list of machines has it; samples are kept by the lower-cased name.
       const names = new Map([...this.hub.botTokens.values()].map((m) => [m.toLowerCase(), m]))
-      return { every_s: EVERY_S, machines: [...names].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([key, name]) => (this.samples.has(key) ? [{ name, ...this.samples.get(key)! }] : [])) }
+      return { every_s: EVERY_S, machines: [...names].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([key, name]) => {
+        const sample = this.samples.get(key)
+        return sample && Date.now() - sample.at < LIVE_MS ? [{ name, ...sample }] : []
+      }) }
     }
     const machine = decodeURIComponent(pathname.split('/')[3]!).toLowerCase()
     const request = crypto.randomBytes(9).toString('base64url')
