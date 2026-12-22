@@ -140,6 +140,47 @@ test.skipIf(!runnable)('phone: the picker is a sheet, and a local model shows it
   await p.context().close()
 }, 60_000)
 
+// A thread's Model sheet opened at once on what it knew; this one waited for the bot with nothing to see (22 Dec).
+for (const size of ['desktop', 'phone'] as const)
+  test.skipIf(!runnable)(`${size}: the picker is there at the press while the bot is slow, fills in place, and says so when it does not answer`, async () => {
+    const p = await f.page(size, { theme: 'dark' })
+    let hold: Promise<void> = Promise.resolve(), refuse = false, asked = 0
+    await p.route('**/client/autocomplete', async (route) => {
+      asked++
+      await hold
+      await (refuse ? route.fulfill({ status: 503, json: { error: 'The bot is away.' } }) : route.continue()).catch(() => {})
+    })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const pill = p.locator('.new-thread-model .model-pill')
+    await expect.poll(() => pill.innerText()).toContain('Claude Fable 5.2')
+    await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (localStorage.getItem(k)?.includes('claude-fable')) localStorage.removeItem(k) })
+    await p.reload()
+    await expect.poll(() => pill.innerText()).toContain('Claude Fable 5.2')
+    let go!: () => void
+    hold = new Promise((r) => { go = r })
+    const before = asked
+    await pill.click()
+    const menu = p.locator('.sheet-layer [role=menu]').first()
+    await menu.waitFor({ timeout: 2000 })
+    await expect.poll(() => asked).toBeGreaterThan(before)
+    expect(await menu.getByRole('menuitemradio', { checked: true }).innerText()).toContain('Claude Fable 5.2')
+    expect(await menu.innerText()).toContain('Loading models')
+    if (shots) await p.screenshot({ path: `${shots}/${size}-loading.png`, animations: 'disabled' })
+    go()
+    await menu.getByRole('menuitem', { name: /^Google/ }).waitFor()
+    await p.keyboard.press('Escape')
+    await menu.waitFor({ state: 'detached' })
+
+    // The next one opens on the list it already has, with the bot still silent.
+    hold = new Promise((r) => { go = r })
+    await pill.click()
+    await menu.getByRole('menuitem', { name: /^Google/ }).waitFor({ timeout: 2000 })
+    refuse = true
+    go()
+    await expect.poll(() => menu.innerText()).toContain('Could not load')
+    await p.context().close()
+  }, 60_000)
+
 test.skipIf(!runnable)('an older bot, whose /new-session takes no model: the row shows the channel model, read-only', async () => {
   await newSession(false)
   try {

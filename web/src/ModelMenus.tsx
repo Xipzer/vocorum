@@ -76,7 +76,7 @@ function listSpec(threadId: string, model: ThreadModel | undefined, openSheet: (
   }
 }
 
-async function vouched(m: ModelChoice, fresh: Promise<ModelChoice[]> | null) {
+export async function vouched(m: ModelChoice, fresh: Promise<ModelChoice[]> | null) {
   if (!fresh) return m
   const now = (await fresh).find((o) => o.value === m.value)
   if (!now || now.access !== m.access) throw new Error(`${m.name} changed. Open Model again.`)
@@ -87,8 +87,8 @@ async function vouched(m: ModelChoice, fresh: Promise<ModelChoice[]> | null) {
 function nowRow(model: ThreadModel | undefined): SheetAction[] {
   return model ? [{ label: modelName(model), sub: model.effort && model.effort !== 'default' ? levelName(model.effort) : undefined, art: <ProviderMark model={model} size={18} />, radio: true, checked: true, run: () => {} }] : []
 }
-const waiting = (label: string): SheetAction[] => [{ label, disabled: true, run: () => {} }]
-const unavailable = (title: string, rows: SheetAction[], e: unknown): SheetSpec => ({ title, groups: [rows, waiting(`Could not load: ${e instanceof Error ? e.message : String(e)}`)] })
+export const waiting = (label: string): SheetAction[] => [{ label, disabled: true, run: () => {} }]
+export const unavailable = (title: string, rows: SheetAction[], e: unknown): SheetSpec => ({ title, groups: [rows, waiting(`Could not load: ${e instanceof Error ? e.message : String(e)}`)] })
 
 /** A thread's Model sheet, open at once on the model the app knows; the bot's list fills it in
  *  place (his bot is on another machine: waiting for it before the sheet, he gave up). */
