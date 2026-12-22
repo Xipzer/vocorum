@@ -237,7 +237,7 @@ test.skipIf(!ready)('touch: the new-messages bar spans the chat under the header
   await next.context().close()
 }, 60_000)
 
-test.skipIf(!ready)('desktop: the new-messages bar reads "Mark as read" at its right', async () => {
+test.skipIf(!ready)('desktop: the new-messages bar reads "Mark As Read" at its right', async () => {
   const { id, first } = await unreadChannel()
   const page = await open({ width: 1584, height: 991 }, false, id)
   await scrollDown(page)

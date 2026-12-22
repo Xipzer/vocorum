@@ -3313,10 +3313,10 @@ export function Chat({
               {newCount}{moreNew ? '+' : ''} new {newCount === 1 && !moreNew ? 'message' : 'messages'} since {firstNewAt ? `${clock(firstNewAt)}${dayLabel(firstNewAt) === 'Today' ? '' : ` ${when(firstNewAt)}`}` : 'you were last here'}
             </button>
             <button className="new-bar-read" onClick={markRead}>
-              Mark as read
-              <Icon name="check" size={16} />
+              {W.markAsRead}
+              <Icon name="markRead" size={18} />
             </button>
-            <button className="new-bar-close" onClick={markRead} aria-label="Mark as read">
+            <button className="new-bar-close" onClick={markRead} aria-label={W.markAsRead}>
               <Icon name="close" size={24} />
             </button>
           </div>
