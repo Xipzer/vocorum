@@ -35,7 +35,7 @@ import { fetchPrograms, keptCommand, kimakiService, kimakiSetup, ownOpencode, ow
 import { readEnv, stopAgent } from './platform.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { updating } from './updates.ts'
-import { flushNames, writeWhole } from './whole-file.ts'
+import { flushNames, move, writeWhole } from './whole-file.ts'
 
 const JOB = 'update-agent'
 type Step = 'download' | 'switch'
@@ -99,19 +99,6 @@ export function outdated(paths: HubPaths): string | null {
   return has !== null && (has !== versionIn(PROGRAMS) || unseen(paths)) ? (user(paths)?.machine ?? null) : null
 }
 const downloaded = (paths: HubPaths) => versionIn(nextTo(paths, 'next')) === versionIn(PROGRAMS)
-
-// Windows keeps a folder in its place for a moment after the last program in it has ended.
-async function move(from: string, to: string) {
-  for (let left = 40; ; left--) {
-    try {
-      fs.renameSync(from, to)
-      return flushNames(path.dirname(to))
-    } catch (error) {
-      if (left === 0 || !['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
-      await new Promise((resolve) => setTimeout(resolve, 500))
-    }
-  }
-}
 
 /** `vocorum kimaki update`. False: it has the versions this Vocorum names. */
 export async function updateAgent(config: HubConfig, paths: HubPaths, { download = false, log = () => {}, waitMs = 120_000, steadyMs = 20_000 }: { /** Only gets the new versions. */ download?: boolean; log?: (line: string) => void; waitMs?: number; steadyMs?: number } = {}): Promise<boolean> {
@@ -214,7 +201,8 @@ async function swap(config: HubConfig, paths: HubPaths, { log, waitMs, steadyMs,
     failed()
     await stop()
     if (fs.existsSync(old)) {
-      try { giveBackData(old) } catch (e) { log(`Its databases could not be put back: ${(e as Error).message}`) }
+      // The old versions never run on what the new ones made of their databases: the hub comes here again (`unseen`).
+      await giveBackData(old).catch((e: Error) => { throw new Error(`Its databases could not be put back yet: ${e.message}`) })
       drop(own)
       await move(old, own)
     }

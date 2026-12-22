@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync, backup } from 'node:sqlite'
 import { promisify } from 'node:util'
-import { flushNames, writeWhole } from './whole-file.ts'
+import { flushNames, move, writeWhole } from './whole-file.ts'
 
 const run = promisify(execFile)
 const inIt = (programs: string) => path.join(programs, 'before')
@@ -50,7 +50,7 @@ export async function keepData(programs: string, files: string[]): Promise<void>
 }
 
 /** As they were when they were kept. Can be done again after it was cut off. */
-export function giveBackData(programs: string) {
+export async function giveBackData(programs: string): Promise<void> {
   if (!fs.existsSync(listOf(programs))) return
   for (const [i, file] of (JSON.parse(fs.readFileSync(listOf(programs), 'utf8')) as string[]).entries()) {
     const part = `${file}.part`
@@ -58,9 +58,9 @@ export function giveBackData(programs: string) {
     fs.chmodSync(part, 0o600)
     flushFile(part)
     // What the new versions wrote stands in these too, and would be read into the old one.
-    for (const beside of ['-wal', '-shm']) fs.rmSync(file + beside, { force: true })
-    fs.renameSync(part, file)
-    flushNames(path.dirname(file))
+    // `recursive`: only with it Node waits for a file that Windows still holds.
+    for (const beside of ['-wal', '-shm', '-journal']) fs.rmSync(file + beside, { force: true, recursive: true, maxRetries: 10 })
+    await move(part, file)
   }
 }
 

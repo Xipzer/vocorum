@@ -39,6 +39,19 @@ export function flushNames(dir: string) {
   }
 }
 
+/** To another name, on the disk before this returns. Windows keeps a file or folder in its place for a moment after the last program that used it has ended. */
+export async function move(from: string, to: string): Promise<void> {
+  for (let left = 40; ; left--) {
+    try {
+      fs.renameSync(from, to)
+      return flushNames(path.dirname(to))
+    } catch (error) {
+      if (left === 0 || !['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    }
+  }
+}
+
 /**
  * Every file in it, which other programs wrote, is on the disk: before the folder gets the name that says it is whole.
  * `at`: called with the share done where that takes a while. `signal`: stops it.

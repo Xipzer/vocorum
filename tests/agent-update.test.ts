@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { giveBackData, keepData } from '../src/agent-keep.ts'
 import { AgentUpdate, outdated, updateAgent } from '../src/agent-update.ts'
 import { loadConfig } from '../src/config.ts'
 import { thisProcess } from '../src/folder-owner.ts'
@@ -144,6 +145,47 @@ test.skipIf(!linux)('new versions that changed the databases and then do not run
   expect(said('ran')).toHaveLength(tries)
   expect(saves()).toMatchObject({ failed: 'switch' })
 }, 90_000)
+
+test.skipIf(!linux)('the old versions run again only with the databases they had, and where those cannot be put back yet it is tried again', async () => {
+  const before = kept()
+  fs.rmSync(at('agent-update.json'))
+  programs(at('kimaki.next'), 'changing', { lock: shipped(), changes: true, works: false })
+  const tries = said('ran').length
+  fs.mkdirSync(at('opencode.db.part'))
+  await expect(updateAgent(config(), t.paths, { waitMs: 1000, steadyMs: 200 })).rejects.toThrow()
+  expect(said('ran').slice(tries).map((l) => l.split(' ')[0])).toEqual(['changing'])
+  fs.rmdirSync(at('opencode.db.part'))
+  expect(await look()).toEqual({ begun: [[]], says: { machine: 'desk', state: 'failed' } })
+  await expect(updateAgent(config(), t.paths, { waitMs: 1000, steadyMs: 200 })).rejects.toThrow(/had not come online/)
+  expect(kept()).toEqual(before)
+  await vi.waitFor(() => expect(said('ran').at(-1)).toMatch(/^first /), { timeout: 10_000 })
+  await vi.waitFor(async () => expect((await t.hub.sessions.machines()).find((m) => m.name === 'desk')?.online).toBe(true), { timeout: 20_000 })
+  expect(await look()).toEqual({ begun: [], says: { machine: 'desk', state: 'failed' } })
+}, 60_000)
+
+test('what new versions were writing when they ended is not read into the database that is put back', async () => {
+  const [file, programs] = [at('one.db'), at('one')]
+  fs.mkdirSync(programs)
+  const db = new DatabaseSync(file)
+  const words = () => db.prepare('SELECT words FROM said').all().map((r) => r['words'])
+  db.exec("CREATE TABLE said (n INTEGER PRIMARY KEY, words); BEGIN")
+  for (let i = 0; i < 400; i++) db.prepare('INSERT INTO said (words) VALUES (?)').run(`${i} ${'x'.repeat(200)}`)
+  db.exec('COMMIT')
+  const had = words()
+  await keepData(programs, [file])
+  // Half of a change is in the file and its way back beside it, as where a program is ended in it.
+  db.exec("PRAGMA cache_size = 2; UPDATE said SET words = words || words; BEGIN; UPDATE said SET words = 'anew'")
+  const beside = fs.readFileSync(`${file}-journal`)
+  db.exec('ROLLBACK')
+  db.close()
+  fs.writeFileSync(`${file}-journal`, beside)
+  await giveBackData(programs)
+  const back = new DatabaseSync(file)
+  try {
+    expect(back.prepare('SELECT words FROM said').all().map((r) => r['words'])).toEqual(had)
+    expect(back.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }])
+  } finally { back.close() }
+})
 
 test.skipIf(!linux)('new versions that run take their place; OpenCode is stopped too and found under a new name', async () => {
   fs.rmSync(at('agent-update.json'))
