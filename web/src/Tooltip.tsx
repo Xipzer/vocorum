@@ -103,6 +103,18 @@ export function Tooltips() {
       window.removeEventListener('vocorum:viewport', place)
     }
   }, [tip])
+  // A control can become another under its tip (the microphone is Send while it records, and the microphone again when
+  // it could not start): the tip says what the control is now.
+  const named = tip && !tip.out && tip.anchor.matches(SCOPE) ? tip.anchor : null
+  useLayoutEffect(() => {
+    if (!named) return
+    const words = new MutationObserver(() => {
+      const text = label(named)
+      setTip((t) => (t?.anchor === named && t.text !== text ? (text ? { ...t, text } : null) : t))
+    })
+    words.observe(named, { attributeFilter: ['title', 'aria-label'] })
+    return () => words.disconnect()
+  }, [named])
   useEffect(() => {
     let timer = 0
     let gone = 0

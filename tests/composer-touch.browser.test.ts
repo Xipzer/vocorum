@@ -57,5 +57,7 @@ for (const [why, name, says] of [
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.composer .mic').click()
     await expect.poll(() => p.locator('[role=alert], [role=status]').allInnerTexts()).toContainEqual(expect.stringContaining(says))
+    // The button was Send for a moment, while it tried: its label under the mouse says what it is again.
+    await expect.poll(() => p.locator('.tip:not(.out)').allInnerTexts()).not.toContainEqual(expect.stringContaining('Send'))
   } finally { await p.context().close() }
 }, 60_000)
