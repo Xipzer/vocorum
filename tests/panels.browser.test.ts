@@ -587,7 +587,8 @@ test.skipIf(!ready)('servers: the rail lists every guild; switching shows its ch
   const rail = page.getByRole('navigation', { name: 'Servers' })
   await rail.waitFor()
   // Home (direct messages) and the two servers; Overview, Mentions and Scheduled besides.
-  await expect(rail.locator('.rail-item:not(.rail-global)').count()).resolves.toBe(3)
+  // The page opens on the lists this device kept, the new server follows from the hub.
+  await expect.poll(() => rail.locator('.rail-item:not(.rail-global)').count()).toBe(3)
   await expect(page.locator('.side-title').textContent()).resolves.toContain(hub.options.config.guildName)
   await rail.getByRole('button', { name: /Friends/ }).click()
   await expect.poll(() => page.locator('.side-title').textContent()).toContain('Friends')

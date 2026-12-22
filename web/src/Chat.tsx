@@ -2840,8 +2840,15 @@ export function Chat({
     place.current = undefined
     follow.show(pane)
   }
-  // A jump that takes him down to the newest message has shown him all there is.
-  const arrived = () => { if (follow.state === 'end' && document.hasFocus()) setCaughtUp(true) }
+  // A jump that takes him down to the newest message has shown him all there is: it is read, as after a scroll there.
+  // Its last scroll came while the glide still ran, so no other will say it.
+  const readEnd = useRef(readVisibleEnd)
+  readEnd.current = readVisibleEnd
+  const arrived = () => {
+    if (follow.state !== 'end') return
+    readEnd.current()
+    if (document.hasFocus()) setCaughtUp(true)
+  }
   // What a jump to a row brings into view, and what hangs over the list's top: a first new message
   // brings its line, under the bar that says how many there are.
   const landing = (row: Element): [Element, number] => {

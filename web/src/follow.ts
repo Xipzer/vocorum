@@ -438,7 +438,10 @@ export class Following {
       const middle = y - (el.clientHeight - r.height) / 2
       return last = Math.min(bottom(el), Math.max(0, touch() ? y - under : Math.min(y - under, middle)))
     }
-    if (isEnd(el) && bottom(el) - rest() <= 3) return this.settle(el, 'end')
+    if (isEnd(el) && bottom(el) - rest() <= 3) {
+      this.settle(el, 'end')
+      return arrived?.()
+    }
     const way = from === 'above' ? -Infinity : from === 'below' ? Infinity : el.scrollTop - rest(), pane = el.clientHeight
     if (Math.abs(way) > NEAR * pane) this.scroll(el, rest() + Math.sign(way) * pane * (touch() ? 0.5 : NEAR))
     this.glide(el, rest, true, arrived)
