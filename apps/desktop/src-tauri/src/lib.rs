@@ -4,6 +4,8 @@ mod app_icons;
 mod app_icons_list;
 mod approval;
 mod bundles;
+#[cfg(feature = "dock")]
+mod dock;
 #[cfg(target_os = "macos")]
 mod enclave;
 mod events;
@@ -28,7 +30,6 @@ mod sockets;
 mod voice;
 mod workspace;
 #[cfg(all(feature = "dock", any(target_os = "macos", target_os = "ios")))]
-#[allow(dead_code)] // dock.rs uses it
 mod vault;
 #[cfg(desktop)]
 mod zoom;
@@ -1156,6 +1157,16 @@ pub fn run() {
       hub_socket_send,
       hub_socket_close,
       hub_fresh,
+      #[cfg(feature = "dock")]
+      dock::dock_watch,
+      #[cfg(feature = "dock")]
+      dock::dock_state,
+      #[cfg(feature = "dock")]
+      dock::dock_unlock,
+      #[cfg(feature = "dock")]
+      dock::dock_start_anew,
+      #[cfg(feature = "dock")]
+      dock::dock_shut,
       lock::lock_state,
       lock::lock_set,
       lock::lock_look,
@@ -1220,6 +1231,8 @@ pub fn run() {
       };
       #[cfg(any(target_os = "macos", windows))]
       app.manage(lock::Lock::new(&dir, state.resume.lock().is_ok_and(|r| r.as_ref().is_some_and(|r| !r.shut))));
+      #[cfg(feature = "dock")]
+      app.manage(dock::Docks::new(&dir));
       app.manage(state);
       let handle = app.handle().clone();
       #[cfg(any(target_os = "macos", windows))]

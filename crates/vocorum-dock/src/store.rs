@@ -3,6 +3,7 @@
 //! device's key, what it trusts, each dock's counters and pending change, the messages and the outbox.
 //! Nothing docked is written anywhere else.
 
+use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -10,6 +11,7 @@ use openmls_rust_crypto::RustCrypto;
 use openmls_sqlite_storage::{Codec, SqliteStorageProvider};
 use openmls_traits::OpenMlsProvider;
 use rusqlite::{params, Connection, OptionalExtension};
+use zeroize::Zeroizing;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -88,6 +90,7 @@ CREATE TABLE IF NOT EXISTS dock_outbox (
   epoch INTEGER NOT NULL, body BLOB NOT NULL, UNIQUE (dock, id));
 ";
 
+#[cfg(test)]
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -100,7 +103,14 @@ impl DockProvider {
             Some(p) => Connection::open(p)?,
             None => Connection::open_in_memory()?,
         };
-        db.execute_batch(&format!("PRAGMA key = \"x'{}'\";", hex(key)))?;
+        // The key as text is wiped here; SQLCipher wipes its own copy when the store closes.
+        let mut said = Zeroizing::new(String::with_capacity(96));
+        said.push_str("PRAGMA key = \"x'");
+        for b in key {
+            write!(said, "{b:02x}").expect("a string takes it");
+        }
+        said.push_str("'\";");
+        db.execute_batch(&said)?;
         let version: Option<String> = db.query_row("PRAGMA cipher_version", [], |r| r.get(0)).optional()?;
         if version.unwrap_or_default().is_empty() {
             return Err(StoreError::NotEncrypted);
