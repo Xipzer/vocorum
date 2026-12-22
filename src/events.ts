@@ -463,7 +463,19 @@ export class ClientEvents {
       if (event === 'MESSAGE_UPDATE') this.traceUpdate(data, undefined, true, audience.channelId)
       return
     }
-    void this.deliver(event, data, audience).catch((error) => console.error('[events]', error))
+    // A message's change waits for what was told of the message before it.
+    if (event === 'MESSAGE_UPDATE') this.queue = this.queue.then(() => this.deliver(event, data, audience)).catch((error) => console.error('[events]', error))
+    else void this.deliver(event, data, audience).catch((error) => console.error('[events]', error))
+  }
+
+  // A message changed in a way that is no edit to the bots (its link preview, its voice note's
+  // waveform, what became of a queued one): its readers in the app get it as it is stored.
+  messageChanged(id: string) {
+    return this.hub.twin.tellMessage(id, (message, guildId) => {
+      // Where a message stands with its bot is for its author alone (inbox.ts).
+      const { inbox: _inbox, ...row } = message as typeof message & { inbox?: unknown }
+      this.send('MESSAGE_UPDATE', { ...row, guild_id: guildId }, { channelId: message.channel_id })
+    })
   }
 
   // Hub-originated events can finish their visibility checks out of order. Socket

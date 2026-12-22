@@ -15,7 +15,6 @@ import os from 'node:os'
 import type { Readable } from 'node:stream'
 import { MessageFlags } from 'discord-api-types/v10'
 import { generateSnowflake } from 'discord-digital-twin/src'
-import { messageToAPI } from 'discord-digital-twin/src/serializers'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import type { Hub } from './hub.ts'
@@ -345,12 +344,6 @@ export class LinkPreviews {
     if (found.embed.type === 'image' && !thumbnail) return
     const embed: PreviewEmbed = { ...found.embed, ...(thumbnail && { thumbnail }) }
     const written = await prisma.message.updateMany({ where: unchanged, data: { embeds: JSON.stringify([embed]) } })
-    if (!written.count) return
-    const channel = await prisma.channel.findUnique({ where: { id: message.channelId }, select: { guildId: true } })
-    const guildId = channel?.guildId ?? undefined
-    const [author, member] = await Promise.all([prisma.user.findUnique({ where: { id: message.authorId } }), guildId ? prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: message.authorId } }, include: { user: true } }) : null])
-    const saved = await prisma.message.findUnique({ where: { id: messageId } })
-    if (!saved || saved.flags & MessageFlags.SuppressEmbeds) return
-    if (author) this.hub.events.send('MESSAGE_UPDATE', { ...messageToAPI(saved, author, guildId, member ?? undefined), guild_id: guildId }, { channelId: saved.channelId })
+    if (written.count) await this.hub.events.messageChanged(messageId)
   }
 }

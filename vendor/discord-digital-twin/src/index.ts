@@ -38,6 +38,7 @@ import { KeptRows } from './kept-rows.js'
 import { flushTogether } from './node-sqlite.js'
 import { generateSnowflake } from './snowflake.js'
 import { setRolePositions, type RoleCheck } from './role-order.js'
+import type { Give } from './message-news.js'
 import { SEND_ONCE_TABLES, SendOnce, type Receipt, type SendKey } from './send-once.js'
 import { OBLIGATION_TABLES, type Obligation, type ObligationHooks, type Obligations } from './obligations.js'
 import { FORUM_TYPES, MAX_APPLIED_TAGS, readAvailableTags, type ForumTag } from './forum-tags.js'
@@ -704,26 +705,27 @@ export class DigitalDiscord {
       extra: message.passthrough && Object.keys(message.passthrough).length ? JSON.stringify(message.passthrough) : null,
     }
     // A new row and its count commit together, and the newest is read under the write lock.
-    const row = existing ? await this.prisma.message.update({ where: { id: message.id }, data }) : await this.prisma.$transaction(async (tx) => {
-      const created = await tx.message.create({ data: { id: message.id, ...data } })
+    if (existing) await this.prisma.message.update({ where: { id: message.id }, data })
+    else await this.prisma.$transaction(async (tx) => {
+      await tx.message.create({ data: { id: message.id, ...data } })
       const channel = await tx.channel.findUnique({ where: { id: message.channelId } })
       const newer = !channel?.lastMessageId || BigInt(message.id) > BigInt(channel.lastMessageId)
       await tx.channel.update({ where: { id: message.channelId }, data: { messageCount: { increment: 1 }, totalMessageSent: { increment: 1 }, ...(newer && { lastMessageId: message.id }) } })
-      return created
     })
-    if (!quiet) {
-      const channel = await this.prisma.channel.findUnique({ where: { id: row.channelId } })
-      const author = await this.prisma.user.findUniqueOrThrow({ where: { id: row.authorId } })
-      const guildId = channel?.guildId ?? undefined
-      this.server?.gateway.notifyObservers(existing ? GatewayDispatchEvents.MessageUpdate : GatewayDispatchEvents.MessageCreate, { ...messageToAPI(row, author, guildId), guild_id: guildId, ...extra })
-    }
+    if (!quiet) await this.tellMessage(message.id, (row, guildId) => this.server?.gateway.notifyObservers(existing ? GatewayDispatchEvents.MessageUpdate : GatewayDispatchEvents.MessageCreate, { ...row, guild_id: guildId, ...extra }))
     return !existing
   }
 
   async mirrorMessageDelete(messageId: string): Promise<void> {
     const message = await this.prisma.message.findUnique({ where: { id: messageId }, include: { channel: true } })
     if (!message || !(await removeCountedMessage(this.prisma, messageId))) return
-    this.server?.gateway.notifyObservers(GatewayDispatchEvents.MessageDelete, { id: messageId, channel_id: message.channelId, guild_id: message.channel.guildId ?? undefined })
+    await this.tellLocalMessageDeletes(message.channelId, message.channel.guildId, [messageId])
+  }
+
+  // Gives the message as it is stored now, once everything told of it before is out; nothing for
+  // one that is gone. For a change that only some hear of: whoever tells it passes it on.
+  tellMessage(messageId: string, give: Give): Promise<APIMessage | null> {
+    return this.once.news.tell(messageId, give)
   }
 
   // A person joins Discord (a human account, not a bot).
@@ -865,8 +867,8 @@ export class DigitalDiscord {
 
   // A committed hub-local deletion: devices and the search index get the usual event,
   // without putting it on a bot gateway (including an offline bridge's replay queue).
-  notifyLocalMessageDeletes(channelId: string, guildId: string | null, ids: readonly string[]): void {
-    for (const id of ids) this.server?.gateway.notifyObservers(GatewayDispatchEvents.MessageDelete, { id, channel_id: channelId, guild_id: guildId ?? '' })
+  async tellLocalMessageDeletes(channelId: string, guildId: string | null, ids: readonly string[]): Promise<void> {
+    await Promise.all(ids.map((id) => this.once.news.turn(id, async () => this.server?.gateway.notifyObservers(GatewayDispatchEvents.MessageDelete, { id, channel_id: channelId, guild_id: guildId ?? undefined }))))
   }
 
   // A user adds (or removes) a unicode emoji reaction in the Discord UI.
@@ -894,14 +896,14 @@ export class DigitalDiscord {
   // A user pins or unpins a message in the Discord UI.
   async simulateUserPin({ channelId, messageId, userId, pinned, quiet }: { channelId: string; messageId: string; userId: string; pinned: boolean; quiet?: boolean }): Promise<void> {
     if (!this.server) throw new Error('Server not started')
-    await pinMessage({ prisma: this.prisma, gateway: this.server.gateway, channelId, messageId, userId, pinned, quiet })
+    await pinMessage({ prisma: this.prisma, gateway: this.server.gateway, news: this.once.news, channelId, messageId, userId, pinned, quiet })
   }
 
   // A user starts a thread from a message in the Discord UI.
   async simulateUserThreadFromMessage({ channelId, messageId, userId, name, type }: { channelId: string; messageId: string; userId: string; name: string; type?: ChannelType }): Promise<APIChannel> {
     if (!this.server) throw new Error('Server not started')
     const channel = await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } })
-    return startThreadFromMessage({ prisma: this.prisma, gateway: this.server.gateway, channel, messageId, userId, name, type })
+    return startThreadFromMessage({ prisma: this.prisma, gateway: this.server.gateway, news: this.once.news, channel, messageId, userId, name, type })
   }
 
   // A user archives or unarchives a thread in the Discord UI.
@@ -1209,7 +1211,7 @@ export class DigitalDiscord {
     if (!this.server) {
       throw new Error('Server not started')
     }
-    const dbMessage = await this.prisma.$transaction(async tx => {
+    await this.prisma.$transaction(async tx => {
       const existing = await tx.message.findUnique({ where: { id: messageId } })
       checkEdit?.(existing)
       if (!existing) throw new Error(`Message ${messageId} not found`)
@@ -1217,37 +1219,18 @@ export class DigitalDiscord {
       // Consecutive edits in one clock tick still need distinct revisions.
       const editedTimestamp = new Date(Math.max(Date.now(), (existing.editedTimestamp?.getTime() ?? 0) + 1))
       const extra = forget?.length && content !== existing.content && existing.extra ? withoutKeys(existing.extra, forget) : undefined
-      const updated = await tx.message.update({
+      await tx.message.update({
         where: { id: messageId },
         data: { content, editedTimestamp, ...(extra !== undefined && { extra }), ...(mentionEveryone !== undefined && { mentionEveryone }), ...(mentionRoles !== undefined && { mentionRoles: JSON.stringify(mentionRoles) }) },
       })
       checkEdit?.(existing)
-      return updated
     })
-    const author = await this.prisma.user.findUniqueOrThrow({
-      where: { id: dbMessage.authorId },
-    })
-    const channel = await this.prisma.channel.findUnique({
-      where: { id: channelId },
-    })
-    const guildId = channel?.guildId ?? undefined
-    const member = guildId
-      ? await this.prisma.guildMember.findUnique({
-          where: { guildId_userId: { guildId, userId: dbMessage.authorId } },
-          include: { user: true },
-        })
-      : null
-    const apiMessage = messageToAPI(
-      dbMessage,
-      author,
-      guildId,
-      member ?? undefined,
-    )
-    this.server.gateway.broadcast(GatewayDispatchEvents.MessageUpdate, {
-      ...apiMessage,
-      guild_id: guildId ?? '',
-    })
-    return apiMessage
+    const message = await this.once.news.changed(this.server.gateway, messageId)
+    if (!message) {
+      checkEdit?.(null)
+      throw new Error(`Message ${messageId} not found`)
+    }
+    return message
   }
 
   async simulateUserMessageDelete({
@@ -1283,11 +1266,7 @@ export class DigitalDiscord {
       await beforeCommit?.()
       return channel.guildId
     })
-    this.server.gateway.broadcast(GatewayDispatchEvents.MessageDelete, {
-      id: messageId,
-      channel_id: channelId,
-      guild_id: guildId ?? '',
-    })
+    await this.once.news.deleted(this.server.gateway, messageId, channelId, guildId)
   }
 
   async simulateInteraction({

@@ -1505,10 +1505,9 @@ export class ClientApi {
       if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId || !access.isCurrent(view)) throw stale()
       return { saved, changed }
     })
-    const update = messageToAPI(saved, author, channel.guildId ?? undefined)
-    // Never forward an author-only field from message extras to the channel.
+    const update = changed ? await this.hub.events.messageChanged(id) : messageToAPI(saved, author, channel.guildId ?? undefined)
+    if (!update) throw new HttpError(404, 'Unknown message')
     Reflect.deleteProperty(update, 'inbox')
-    if (changed) this.hub.events.send('MESSAGE_UPDATE', update, { channelId })
     return this.hub.inbox.withInbox(v.userId, update)
   }
 
@@ -1609,7 +1608,7 @@ export class ClientApi {
       if (!access.isCurrent(view)) throw stale()
       return channel.guildId
     })
-    this.hub.twin.notifyLocalMessageDeletes(channelId, guildId, ids)
+    await this.hub.twin.tellLocalMessageDeletes(channelId, guildId, ids)
     return { deleted_ids: ids }
   }
 

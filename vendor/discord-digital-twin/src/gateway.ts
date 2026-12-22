@@ -372,34 +372,17 @@ export class DiscordGateway {
   }
 
   // A message's obligation again, to one client key's identified connections that were not
-  // given this revision yet. Returns how many were given it now.
-  giveObligation(clientKey: string, message: APIMessage, guildId: string, obligation: OwedTo['obligation']): number {
-    let given = 0
-    for (const client of this.clients) if (this.mayGive(client, clientKey, guildId, obligation)) {
-      this.sendDispatch(client, GatewayDispatchEvents.MessageCreate, { ...message, guild_id: guildId, mentions: message.mentions ?? [], obligation })
-      given++
-    }
-    return given
+  // given this revision yet. `given`: how many are given it now. `written`: each of them has it in
+  // its socket (or closed), for a caller with more to give.
+  giveObligation(clientKey: string, message: APIMessage, guildId: string, obligation: OwedTo['obligation']): { given: number; written: Promise<unknown> } {
+    const sent = this.clients.filter((client) => this.mayGive(client, clientKey, guildId, obligation))
+      .map((client) => this.sendDispatch(client, GatewayDispatchEvents.MessageCreate, { ...message, guild_id: guildId, mentions: message.mentions ?? [], obligation }))
+    return { given: sent.length, written: Promise.all(sent) }
   }
 
-  // A batch of obligations, the same way. Resolves once each connection has written its part
-  // into its socket (or closed): a caller with more waits for that before the next batch, so a
-  // slow or dead peer holds at most one batch in memory. `open`: a connection of the key is still
-  // open to be given more.
-  async giveObligations(clientKey: string, items: ReadonlyArray<{ message: APIMessage; guildId: string; obligation: OwedTo['obligation'] }>): Promise<{ given: number; open: boolean }> {
-    let given = 0
-    const written: Promise<void>[] = []
-    for (const client of this.clients) {
-      let last: Promise<void> | null = null
-      for (const { message, guildId, obligation } of items) {
-        if (!this.mayGive(client, clientKey, guildId, obligation)) continue
-        last = this.sendDispatch(client, GatewayDispatchEvents.MessageCreate, { ...message, guild_id: guildId, mentions: message.mentions ?? [], obligation })
-        given++
-      }
-      if (last) written.push(last)
-    }
-    await Promise.all(written)
-    return { given, open: this.clients.some((client) => client.identified && client.token === clientKey && client.ws.readyState === WebSocket.OPEN) }
+  // Whether a connection of the key is there to be given more.
+  isOpen(clientKey: string): boolean {
+    return this.clients.some((client) => client.identified && client.token === clientKey && client.ws.readyState === WebSocket.OPEN)
   }
 
   private mayGive(client: ConnectedClient, clientKey: string, guildId: string, obligation: OwedTo['obligation']) {

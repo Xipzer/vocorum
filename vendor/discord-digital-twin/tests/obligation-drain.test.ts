@@ -94,17 +94,21 @@ test('501 owed and none answered: the 501st still comes on that connection', asy
 test('1200 owed: each given once on one connection, oldest first, in bounded batches; a hello again gives nothing twice', async () => {
   const ids = await owed(1200)
   const bot = await connect()
-  const batches: number[] = []
-  const give = DiscordGateway.prototype.giveObligations
-  vi.spyOn(DiscordGateway.prototype, 'giveObligations').mockImplementation(function (this: DiscordGateway, ...args: Parameters<typeof give>) {
-    batches.push(args[1].length)
-    return give.apply(this, args)
+  // The bot's socket takes nothing while a batch is given: what is kept in memory for it is one batch.
+  let waiting = 0
+  let most = 0
+  const give = DiscordGateway.prototype.giveObligation
+  vi.spyOn(DiscordGateway.prototype, 'giveObligation').mockImplementation(function (this: DiscordGateway, ...args: Parameters<typeof give>) {
+    const done = give.apply(this, args)
+    most = Math.max(most, ++waiting)
+    const written = done.written.then(() => new Promise((resolve) => setTimeout(resolve, 60))).then(() => { waiting-- })
+    return { ...done, written }
   })
   await discord.giveOwedObligations(MACHINE, TOKEN)
   await expect.poll(() => bot.given().length, { timeout: 30_000 }).toBe(1200)
   expect(bot.given()).toEqual(ids)
-  expect(Math.max(...batches)).toBeLessThanOrEqual(100)
-  expect(batches.length).toBeGreaterThanOrEqual(12)
+  expect(most).toBeGreaterThan(1)
+  expect(most).toBeLessThanOrEqual(100)
   await discord.giveOwedObligations(MACHINE, TOKEN)
   await new Promise((resolve) => setTimeout(resolve, 200))
   expect(bot.given()).toHaveLength(1200)

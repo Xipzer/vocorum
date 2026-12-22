@@ -7,7 +7,6 @@ import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { messageToAPI } from 'discord-digital-twin/src/serializers'
 import type { Hub } from './hub.ts'
 import { waveformOf } from './waveform.ts'
 
@@ -73,10 +72,7 @@ async function tellMessages(hub: Hub, id: string, waveform: string, which: (a: {
       return prisma.message.update({ where: { id: messageId }, data: { attachments: JSON.stringify(list.map((a) => (a.id === id && which(a) ? { ...a, waveform } : a))) } })
     })
     if (!saved) continue
-    const channel = await prisma.channel.findUnique({ where: { id: saved.channelId }, select: { guildId: true } })
-    const guildId = channel?.guildId ?? undefined
-    const [author, member] = await Promise.all([prisma.user.findUnique({ where: { id: saved.authorId } }), guildId ? prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: saved.authorId } }, include: { user: true } }) : null])
-    if (author) hub.events.send('MESSAGE_UPDATE', { ...messageToAPI(saved, author, guildId, member ?? undefined), guild_id: guildId }, { channelId: saved.channelId })
+    await hub.events.messageChanged(messageId)
     told.push(saved.id)
   }
   return told

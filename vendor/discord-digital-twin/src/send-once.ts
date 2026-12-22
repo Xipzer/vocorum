@@ -10,8 +10,8 @@ import type { APIMessage } from 'discord-api-types/v10'
 import type { Message, Prisma, PrismaClient } from './generated/client.js'
 import type { DiscordGateway } from './gateway.js'
 import { settled } from './log-sync.js'
+import { MessageNews } from './message-news.js'
 import { insertObligation, newObligationId, Obligations, type Obligation, type ObligationHooks } from './obligations.js'
-import { messageToAPI } from './serializers.js'
 import { compareSnowflakes } from './snowflake.js'
 
 // One sender's own id for one message in one channel.
@@ -49,12 +49,14 @@ export class SendOnce {
   // Client keys whose backlog is being given now (giveOwed).
   private draining = new Map<string, { again: boolean }>()
   readonly obligations: Obligations
+  readonly news: MessageNews
 
   constructor(
     private prisma: PrismaClient,
     private hooks: ObligationHooks | null = null,
   ) {
     this.obligations = new Obligations(prisma)
+    this.news = new MessageNews(prisma)
   }
 
   // The message an earlier send with this key made (it may be deleted since), or null.
@@ -108,23 +110,18 @@ export class SendOnce {
 
   // Broadcasts a written message; after that nothing is owed for it. The bot that owes it an
   // answer gets its obligation beside it; nobody else does.
-  async announce(gateway: DiscordGateway, row: Message): Promise<APIMessage> {
-    // Nobody hears of a message that a power cut could still take back.
-    await settled()
-    const { message, guildId } = await this.apiMessage(row)
-    const obligation = this.hooks ? ((await this.obligations.ofMessages([row.id])).get(row.id) ?? null) : null
-    gateway.broadcastMessageCreate(message, guildId ?? '', obligation ? this.owed(obligation) : undefined)
-    await this.prisma.$executeRawUnsafe('DELETE FROM "MessageDispatch" WHERE "messageId" = ?', row.id)
-    if (obligation) this.hooks?.given?.(obligation)
-    return message
-  }
-
-  private async apiMessage(row: Message) {
-    const author = await this.prisma.user.findUniqueOrThrow({ where: { id: row.authorId } })
-    const channel = await this.prisma.channel.findUnique({ where: { id: row.channelId } })
-    const guildId = channel?.guildId ?? undefined
-    const member = guildId ? await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: row.authorId } }, include: { user: true } }) : null
-    return { message: messageToAPI(row, author, guildId, member ?? undefined), guildId }
+  announce(gateway: DiscordGateway, row: Message): Promise<APIMessage> {
+    // The turn is taken in the moment the message is written: no change of it is told before it.
+    return this.news.turn(row.id, async () => {
+      // Nobody hears of a message that a power cut could still take back.
+      await settled()
+      const { message, guildId } = await this.news.read(row)
+      const obligation = this.hooks ? ((await this.obligations.ofMessages([row.id])).get(row.id) ?? null) : null
+      gateway.broadcastMessageCreate(message, guildId ?? '', obligation ? this.owed(obligation) : undefined)
+      await this.prisma.$executeRawUnsafe('DELETE FROM "MessageDispatch" WHERE "messageId" = ?', row.id)
+      if (obligation) this.hooks?.given?.(obligation)
+      return message
+    })
   }
 
   private owed(obligation: Obligation) {
@@ -156,20 +153,17 @@ export class SendOnce {
           const owed = await this.obligations.owedBy(machine, batch, after)
           if (!owed.length) break
           after = owed[owed.length - 1]!.messageId
-          const rows = new Map((await this.prisma.message.findMany({ where: { id: { in: owed.map((o) => o.messageId) } } })).map((row) => [row.id, row]))
-          const items = []
-          for (const obligation of owed) {
-            const row = rows.get(obligation.messageId)
-            if (!row) {
-              await this.obligations.drop(obligation.id)
-              continue
-            }
-            const { message, guildId } = await this.apiMessage(row)
-            items.push({ message, guildId: guildId ?? '', obligation: { id: obligation.id, revision: obligation.revision } })
+          const written: Promise<unknown>[] = []
+          for (const { id, messageId, revision } of owed) {
+            const there = await this.news.tell(messageId, (message, guildId) => {
+              const done = gateway.giveObligation(clientKey, message, guildId ?? '', { id, revision })
+              given += done.given
+              written.push(done.written)
+            })
+            if (!there) await this.obligations.drop(id)
           }
-          const done = await gateway.giveObligations(clientKey, items)
-          given += done.given
-          if (!done.open || drain.again) break
+          await Promise.all(written)
+          if (!gateway.isOpen(clientKey) || drain.again) break
         }
       }
     } finally {
@@ -183,12 +177,10 @@ export class SendOnce {
   async revise(gateway: DiscordGateway, messageId: string, machine: string): Promise<Obligation | null> {
     const obligation = await this.obligations.revise(messageId, machine)
     if (!obligation) return null
-    const row = await this.prisma.message.findUnique({ where: { id: messageId } })
-    if (row) {
-      const { message, guildId } = await this.apiMessage(row)
-      const owed = this.owed(obligation)
+    const owed = this.owed(obligation)
+    await this.news.tell(messageId, (message, guildId) => {
       for (const key of gateway.connectedTokens()) if (owed.to(key)) gateway.giveObligation(key, message, guildId ?? '', owed.obligation)
-    }
+    })
     return obligation
   }
 

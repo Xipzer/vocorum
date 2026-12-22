@@ -14,7 +14,6 @@
 
 import { createHash, randomUUID } from 'node:crypto'
 import type http from 'node:http'
-import { messageToAPI } from 'discord-digital-twin/src/serializers'
 import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import { discordAliases } from './config.ts'
@@ -586,11 +585,8 @@ export class AgentQueues {
     const forked = fork && extra['delivery'] === 'fork' ? await prisma.channel.findUnique({ where: { id: fork }, select: { type: true, guildId: true } }) : null
     const next = { ...extra, delivery_outcome: outcome, ...(forked && THREAD_TYPES.has(forked.type) && forked.guildId === channel?.guildId && { fork_thread: fork }), ...(mergedInto && { delivery_merged: true }) }
     if (JSON.stringify(next) === JSON.stringify(extra)) return
-    const saved = await prisma.message.update({ where: { id: messageId }, data: { extra: JSON.stringify(next) } })
-    // The whole message: a reader replaces what it holds with it.
-    const guildId = channel?.guildId ?? undefined
-    const [author, member] = await Promise.all([prisma.user.findUnique({ where: { id: saved.authorId } }), guildId ? prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: saved.authorId } }, include: { user: true } }) : null])
-    if (author) this.hub.events.send('MESSAGE_UPDATE', { ...messageToAPI(saved, author, guildId, member ?? undefined), guild_id: guildId }, { channelId: thread })
+    await prisma.message.update({ where: { id: messageId }, data: { extra: JSON.stringify(next) } })
+    await this.hub.events.messageChanged(messageId)
     // A queued message delivered now starts a turn in the thread's state (sessions.ts deriveState).
     void this.hub.sessions.recompute(thread)
   }

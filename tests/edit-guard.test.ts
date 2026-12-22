@@ -2,6 +2,7 @@
 // a synthetic permission view, transaction and broadcast sink.
 import { expect, test, vi } from 'vitest'
 import { DigitalDiscord } from 'discord-digital-twin/src'
+import { MessageNews } from 'discord-digital-twin/src/message-news'
 import { ClientApi, type Viewer } from '../src/client-api.ts'
 
 const viewer = { userId: '1', device: { id: 'fixture' } } as Viewer
@@ -34,7 +35,7 @@ function fixture() {
       return saved
     },
   }
-  const twin = Object.assign(Object.create(DigitalDiscord.prototype), { prisma, server: { gateway: { broadcast } } })
+  const twin = Object.assign(Object.create(DigitalDiscord.prototype), { prisma, once: { news: new MessageNews(prisma as never) }, server: { gateway: { broadcast } } })
   const access = { view: async () => ({}), viewable: async () => channel, can: async () => allowed, isCurrent: () => current }
   const api = new ClientApi({ twin, access } as never, '')
   return {
