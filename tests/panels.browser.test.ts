@@ -1821,9 +1821,16 @@ test.skipIf(!ready)('code block: the copy button and language tag never cover th
       await block.scrollIntoViewIfNeeded()
       if (width > 767) await block.hover()
       const boxes = await block.evaluate((el) => {
-        const range = document.createRange()
-        range.selectNodeContents(el.querySelector('pre code')!)
-        const rects = [...range.getClientRects()].filter((r) => r.width > 0)
+        // Word by word: the space a line breaks at hangs past its end, over nothing he can see.
+        const rects: DOMRect[] = []
+        const range = document.createRange(), texts = document.createTreeWalker(el.querySelector('pre code')!, NodeFilter.SHOW_TEXT)
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+          for (const word of node.nodeValue!.matchAll(/\S+/g)) {
+            range.setStart(node, word.index)
+            range.setEnd(node, word.index + word[0].length)
+            rects.push(...[...range.getClientRects()].filter((r) => r.width > 0))
+          }
+        }
         const line = rects.filter((r) => Math.abs(r.top - rects[0]!.top) < 2)
         const text = { left: Math.min(...line.map((r) => r.left)), right: Math.max(...line.map((r) => r.right)), top: line[0]!.top, bottom: line[0]!.bottom }
         const box = (sel: string) => { const r = el.querySelector(sel)!.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom } }
@@ -2403,11 +2410,11 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   await page.keyboard.press('Escape')
   // A new hub: no machine yet.
   const p = await page.context().newPage()
-  await rewriteState(p, state => ({ ...state, machines: [], general_agent: { channel_id: general, machine: 'desk' } }))
+  await rewriteState(p, state => ({ ...state, machines: [], agent: 'none', general_agent: { channel_id: general, machine: 'desk' } }))
   await visit(p, `${origin}/#/c/${general}`)
-  for (const step of ['Get the Vocorum app', 'Machine setup', 'Move from Discord', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
+  for (const step of ['Connect an agent', 'Get the Vocorum app', 'Move from Discord', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
   // A stale assignment without a matching live machine cannot promise an answer here.
-  expect(await p.locator('.channel-start .start-steps > p').innerText()).toBe('Once Home is set up, ask your agent in #general.')
+  expect(await p.locator('.channel-start .start-steps > p').count()).toBe(0)
   // A hub open on this computer only: Add a device says no other device can reach it yet, and offers
   // the app here (its download, then Open in app on the loopback link), never an AI agent's help.
   await p.route('**/client/devices/pair', route => route.fulfill({ json: { code: 'ABC123', expires_at: Date.now() + 600_000, hub: null, qr: null, app_link: 'vocorum://pair?h=localhost&a=127.0.0.1&c=ABC123',
