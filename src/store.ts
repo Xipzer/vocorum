@@ -1283,6 +1283,11 @@ export class HubStore {
     })
   }
 
+  // Whether this device has anything behind a user check to confirm with: a passkey, or an app's approval key.
+  async canConfirm(deviceId: string): Promise<boolean> {
+    return (await this.rows('SELECT 1 FROM credentials WHERE device_id = ? UNION ALL SELECT 1 FROM app_keys WHERE device_id = ? AND approval_key IS NOT NULL', [deviceId, deviceId])).length > 0
+  }
+
   async getCredential(id: string): Promise<CredentialRow | null> {
     const [row] = await this.rows('SELECT * FROM credentials WHERE id = ?', [id])
     if (!row) return null

@@ -135,6 +135,11 @@ const SCHEMA = [
   // The highest `turn` each device's store sent with a request (6.5, Reviewer 22 Dec). Per device, not per dock: one
   // store holds all of a device's docks. Given back as `seen`; only the device judges it.
   `CREATE TABLE IF NOT EXISTS dock_turns (device TEXT PRIMARY KEY, turn INTEGER NOT NULL)`,
+  // What dock-confirm.ts keeps: the key of a Windows or Linux device's store, which devices may confirm for others, and
+  // which device a device id of the crate is. In no backup the hub makes, and gone when the device is signed out.
+  'CREATE TABLE IF NOT EXISTS dock_keys (device TEXT PRIMARY KEY, key BLOB NOT NULL, created INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS dock_confirmers (device TEXT PRIMARY KEY, by_device TEXT, at INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS dock_ids (device TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE)',
   // The blob last, so counting and the waiting index never read it.
   `CREATE TABLE IF NOT EXISTS dock_mail (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, dock TEXT NOT NULL, device TEXT NOT NULL, kind TEXT NOT NULL,
@@ -493,7 +498,9 @@ export class DockStore {
 
   // A device signed out at the hub: its rows and its mail go, in every dock (Hub's hook, and the sweep at start).
   async removeDevice(device: string) {
+    const key = (await this.db.execute({ sql: 'SELECT 1 FROM dock_keys WHERE device = ?', args: [device] })).rows.length > 0
     await this.db.batch([
+      ...['dock_keys', 'dock_confirmers', 'dock_ids'].map((table) => ({ sql: `DELETE FROM ${table} WHERE device = ?`, args: [device] })),
       { sql: 'DELETE FROM dock_mail WHERE device = ?', args: [device] },
       { sql: 'DELETE FROM dock_devices WHERE device = ?', args: [device] },
       { sql: 'DELETE FROM dock_turns WHERE device = ?', args: [device] },
@@ -505,6 +512,12 @@ export class DockStore {
       // A restored self group waiting only for the device just signed out opens now (Hub, 22 Dec).
       { sql: "UPDATE docks SET state = 'open' WHERE role = 'self' AND state = 'restored' AND EXISTS (SELECT 1 FROM dock_devices v WHERE v.dock = docks.id) AND NOT EXISTS (SELECT 1 FROM dock_devices v WHERE v.dock = docks.id AND v.reported = 0)", args: [] },
     ], 'write')
+    // secure_delete wipes the page, not the older copy of it in the WAL.
+    if (key) await this.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+  }
+
+  async devicesOf(dock: string) {
+    return (await this.db.execute({ sql: 'SELECT device FROM dock_devices WHERE dock = ?', args: [dock] })).rows.map((r) => String(r['device']))
   }
 
   // A request of this device carried its store's `turn` (send, submit, ack): the highest is kept.
@@ -514,7 +527,7 @@ export class DockStore {
   }
 
   async sweepDevices(signedIn: Set<string>) {
-    const devices = (await this.db.execute('SELECT device FROM dock_devices UNION SELECT device FROM dock_welcomes UNION SELECT device FROM dock_turns UNION SELECT device FROM dock_invites WHERE used IS NULL')).rows.map((r) => String(r['device']))
+    const devices = (await this.db.execute('SELECT device FROM dock_devices UNION SELECT device FROM dock_welcomes UNION SELECT device FROM dock_turns UNION SELECT device FROM dock_invites WHERE used IS NULL UNION SELECT device FROM dock_keys UNION SELECT device FROM dock_confirmers UNION SELECT device FROM dock_ids')).rows.map((r) => String(r['device']))
     for (const device of devices) if (!signedIn.has(device)) await this.removeDevice(device)
     // Mail whose device has no route in that dock any more.
     await this.db.execute('DELETE FROM dock_mail WHERE NOT EXISTS (SELECT 1 FROM dock_devices d WHERE d.dock = dock_mail.dock AND d.device = dock_mail.device)')

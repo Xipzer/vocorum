@@ -221,7 +221,14 @@ export class ClientApi {
     }
     const send = (status: number, value: unknown) => endJson(res, status, value === undefined ? '' : this.hub.relativize(JSON.stringify(value)))
     let params: Record<string, string> | null
-    if (this.hub.dock && await dockClientRoute(this.hub.dock, device.id, this.hub.access.isHubOwner(v.userId), req, method, pathname, send, async (id) => (await this.hub.store.listDevices()).some((d) => d.id === id && !d.revokedAt && this.hub.userOf(d) === v.userId), this.hub.dockListener, { options: (purpose) => this.hub.stepUp.options(v, purpose, typeof req.headers.origin === 'string' ? req.headers.origin : null), confirmed: (purpose, body) => this.hub.stepUp.confirmed(v, purpose, body, typeof req.headers.origin === 'string' ? req.headers.origin : null) }, (status, bytes) => {
+    if (this.hub.dock && await dockClientRoute(this.hub.dock, device.id, this.hub.access.isHubOwner(v.userId), req, method, pathname, send, async (id) => (await this.hub.store.listDevices()).some((d) => d.id === id && !d.revokedAt && this.hub.userOf(d) === v.userId), this.hub.dockListener, { options: (purpose) => this.hub.stepUp.options(v, purpose, typeof req.headers.origin === 'string' ? req.headers.origin : null), confirmed: (purpose, body) => this.hub.stepUp.confirmed(v, purpose, body, typeof req.headers.origin === 'string' ? req.headers.origin : null) }, {
+      facts: async (id) => {
+        const d = await this.hub.store.getDevice(id)
+        if (!d || d.revokedAt || this.hub.userOf(d) !== v.userId) return null
+        return { id, name: d.name, kind: (await this.hub.store.deviceApps()).get(id)?.platform ?? (d.kind === 'app' ? 'app' : 'browser'), signed_in: d.createdAt }
+      },
+      canConfirm: (id) => this.hub.store.canConfirm(id),
+    }, (status, bytes) => {
       const body = status === 204 ? {} : { 'content-type': 'application/octet-stream', 'content-length': bytes.length, 'x-content-type-options': 'nosniff' }
       res.writeHead(status, { ...body, 'cache-control': 'no-store' })
       res.end(status === 204 ? undefined : bytes)

@@ -5,6 +5,7 @@
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { DockError, type DockStore, type Envelope, type Taken } from './dock.ts'
+import { ask, askPurpose, askState, asksFor, confirmers, given, hasStoreKey, makeStoreKey, markConfirmer, mayConfirm, pageOf, refuse, storeKey, tellCrateId, toConfirm, typed, useAsk, type People } from './dock-confirm.ts'
 import { copyRoute } from './dock-copy.ts'
 import { match, readJson } from './http.ts'
 import crypto from 'node:crypto'
@@ -107,9 +108,26 @@ function purposeOf(body: Record<string, unknown>, dock: DockStore, device: strin
     return dock.untold(body['dock']).then((untold) => openPurpose(body['dock'] as string, untold))
   }
   if (body['for'] === 'own') return 'dock-own'
+  if (body['for'] === 'key' || body['for'] === 'unlock') return `dock-${body['for']}`
+  if (body['for'] === 'confirmer') return confirmerPurpose(body['device'])
   if (body['for'] === 'act') return actPurpose(docksOf(body['docks']), actionOf(body['action']), devicesOf(body['devices']))
   if (body['for'] === 'confirm') return statementOf(body, dock, device).then((s) => `dock-confirm:${sha(s)}`)
-  throw new HttpError(400, 'for is invite, accept, own, open, act or confirm')
+  throw new HttpError(400, 'for is invite, accept, own, open, act, confirm, key, unlock or confirmer')
+}
+
+function confirmerPurpose(device: unknown) {
+  if (typeof device !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(device)) throw new HttpError(400, 'device is required')
+  return `dock-confirmer:${device}`
+}
+
+// What another device is asked to confirm, read from the same body the purpose comes from.
+function aboutOf(body: Record<string, unknown>): { act: string; hub?: string; docks?: string[]; devices?: string[] } {
+  if (body['for'] === 'accept') return { act: 'accept', hub: readLink(body['link'])!.address }
+  if (body['for'] === 'act') return { act: actionOf(body['action']), docks: docksOf(body['docks']), devices: devicesOf(body['devices']) }
+  if (body['for'] === 'confirm') return { act: actionOf(body['action']), docks: docksOf([body['dock']]), devices: devicesOf(body['devices']) }
+  // Who may confirm for others is given on a device that may, never asked for.
+  if (body['for'] === 'confirmer') throw new HttpError(400, 'Give this on a device that may confirm for others')
+  return { act: String(body['for']) }
 }
 
 async function statementOf(body: Record<string, unknown>, dock: DockStore, device: string) {
@@ -128,7 +146,7 @@ const turnOf = (value: unknown) => {
 }
 
 // True when the request was a Dock route and was answered.
-export async function dockClientRoute(dock: DockStore, device: string, owner: boolean, req: http.IncomingMessage, method: string, pathname: string, send: Send, samePerson: (device: string) => Promise<boolean>, listener: DockListener | null, stepUp: DockStepUp, sendBytes: (status: number, bytes: Buffer) => void): Promise<boolean> {
+export async function dockClientRoute(dock: DockStore, device: string, owner: boolean, req: http.IncomingMessage, method: string, pathname: string, send: Send, samePerson: (device: string) => Promise<boolean>, listener: DockListener | null, ownStepUp: DockStepUp, people: People, sendBytes: (status: number, bytes: Buffer) => void): Promise<boolean> {
   if (!pathname.startsWith('/client/docks')) return false
   // Only a device in my own group invites or accepts (change 1: a new device has no docks of its own).
   // The group of my own devices made with the first dock's press, unless I have one already; then I must be in it.
@@ -142,6 +160,11 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
     if (!own.devices.includes(device)) throw new HttpError(403, 'Approve this device from one of your others first')
   }
   if (!owner) throw new HttpError(403, 'Only the hub owner docks')
+  // This device's own press, or one it asked for on another device (`asked`): every Dock act takes either.
+  const stepUp: DockStepUp = {
+    options: ownStepUp.options,
+    confirmed: (purpose, body) => (body['asked'] === undefined ? ownStepUp.confirmed(purpose, body) : useAsk(dock, device, purpose, body['asked'])),
+  }
   try {
     if (method === 'GET' && pathname === '/client/docks') {
       send(200, { docks: await dock.list(), invites: await dock.invites() })
@@ -150,6 +173,73 @@ export async function dockClientRoute(dock: DockStore, device: string, owner: bo
     if (method === 'POST' && pathname === '/client/docks/passkey') {
       const body = await readJson<Record<string, unknown>>(req)
       send(200, await stepUp.options(await purposeOf(body, dock, device)))
+      return true
+    }
+    // The key of this device's store (6e), for Windows and Linux. Making it and opening are two calls: opening answers
+    // null where there is none, as after a restored hub, and the app keeps its old file until the person starts anew.
+    // Each takes a press of its own, never a window.
+    if (pathname === '/client/docks/key' && method === 'GET') {
+      send(200, { made: await hasStoreKey(dock, device) })
+      return true
+    }
+    if (method === 'POST' && (pathname === '/client/docks/key' || pathname === '/client/docks/unlock')) {
+      const making = pathname === '/client/docks/key'
+      await stepUp.confirmed(making ? 'dock-key' : 'dock-unlock', await readJson<Record<string, unknown>>(req))
+      send(200, { key: making ? await makeStoreKey(dock, device) : await storeKey(dock, device) })
+      return true
+    }
+    if (method === 'POST' && pathname === '/client/docks/me') {
+      await tellCrateId(dock, device, (await readJson<{ id?: unknown }>(req)).id)
+      send(200, { ok: true })
+      return true
+    }
+    // Which devices may confirm for others. The mark is given by this device's own press, and only if it has it itself.
+    if (pathname === '/client/docks/confirmers' && method === 'GET') {
+      send(200, { confirmers: await confirmers(dock), me: await mayConfirm(dock, device) })
+      return true
+    }
+    if (pathname === '/client/docks/confirmers' && method === 'POST') {
+      const body = await readJson<Record<string, unknown>>(req)
+      const purpose = confirmerPurpose(body['device'])
+      if (!(await mayConfirm(dock, device))) throw new HttpError(403, 'This device may not confirm for others')
+      if (!(await samePerson(body['device'] as string)) || !(await people.canConfirm(body['device'] as string))) throw new HttpError(409, 'That device has no passkey, Touch ID, Face ID or Windows Hello to confirm with')
+      await ownStepUp.confirmed(purpose, body)
+      await markConfirmer(dock, body['device'] as string, device)
+      send(200, { confirmers: await confirmers(dock), me: true })
+      return true
+    }
+    // A press on another device of mine. This one asks and shows two digits; the other one shows what the hub wrote of
+    // it, takes the digits and its own press; then this one does the act with `asked`.
+    if (method === 'POST' && pathname === '/client/docks/ask') {
+      const body = await readJson<Record<string, unknown>>(req)
+      const purpose = await purposeOf(body, dock, device)
+      const { act, ...about } = aboutOf(body)
+      for (const id of about.docks ?? []) if (!(await dock.has(id, device))) throw new HttpError(404, 'Not in this dock')
+      send(200, ask(dock, device, purpose, await pageOf(dock, people, device, act, about)))
+      return true
+    }
+    let a = match('/client/docks/ask/:id', pathname)
+    if (a && method === 'GET') {
+      send(200, { state: askState(dock, device, a['id']!) })
+      return true
+    }
+    a = match('/client/docks/asks/:id', pathname) ?? match('/client/docks/asks/:id/passkey', pathname)
+    if (a || pathname === '/client/docks/asks') {
+      if (!(await mayConfirm(dock, device))) throw new HttpError(403, 'This device may not confirm for others')
+      const id = a?.['id'] ?? ''
+      if (!a && method === 'GET') send(200, { asks: await asksFor(dock, people, device) })
+      else if (a && method === 'DELETE') {
+        await refuse(dock, people, device, id)
+        send(200, { ok: true })
+      } else if (a && method === 'POST' && pathname.endsWith('/passkey')) {
+        send(200, await ownStepUp.options(await typed(dock, people, device, id, (await readJson<{ digits?: unknown }>(req)).digits)))
+      } else if (a && method === 'POST') {
+        const body = await readJson<Record<string, unknown>>(req)
+        const wanted = await toConfirm(dock, people, device, id)
+        await ownStepUp.confirmed(askPurpose(wanted), body)
+        given(dock, wanted, device)
+        send(200, { ok: true })
+      } else throw new HttpError(405, 'Method not allowed')
       return true
     }
     // A change confirmed with the passkey: the hub signs exactly the statement the device declared (3.2). The receiving

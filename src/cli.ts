@@ -16,6 +16,7 @@
 //   machines icon <machine> avatar|guild_icon <image file|none>                 a machine's bot avatar or server icon
 //   devices add <name> [--ttl 30m]                  one-time pairing code, valid 10 minutes unless --ttl
 //   devices list | devices revoke <id|name>
+//   dock confirmers | dock confirmer <id>
 //   apps publish <dir> | apps list | apps remove <version>   Vocorum app releases the hub serves to its devices
 //   apple-key add <AuthKey_….p8> --team <TEAM ID> [--key ID] [--service sandbox|production] | apple-key status | apple-key remove
 //                 the owner's key for alerts to a sleeping iPhone or iPad
@@ -160,6 +161,7 @@ People and devices
   access <name>            what one person can see and do
   people invite|list|remove
   devices add|list|revoke
+  dock confirmers|confirmer    which of your devices may confirm for one that cannot
   requests [list]|deny|undo    changes agents asked for, which you approve in the app
   request invite|remove|role|channel|raw
   admin setup|status       a private Admin server where you ask your own agent to run the hub
@@ -239,6 +241,12 @@ vocorum request channel <channel name|id> <username|role name> [--allow view,sen
 vocorum request raw <METHOD> <route> [json body]
 
 Asks the owner for a change. Nothing happens until they approve it in the app.`,
+  dock: `vocorum dock confirmers
+vocorum dock confirmer <id>
+
+confirmer lets one of your signed-in devices confirm Dock acts for a computer that cannot confirm
+itself, such as one with Linux. Ids are in vocorum devices list. The mark ends when the device is
+signed out, and is in no backup: give it again after a restore.`,
   'apple-key': `vocorum apple-key add <AuthKey_....p8> --team <TEAM ID> [--key ID] [--service sandbox|production]
 vocorum apple-key status
 vocorum apple-key remove [--service sandbox|production]
@@ -698,6 +706,31 @@ async function main() {
       const ids = await withStore((store) => store.revokeDevice(name))
       console.log(ids.length ? `Revoked ${ids.length === 1 ? "1 device" : `${ids.length} devices`}; signed out.` : `No active device "${name}".`)
       await reload(config)
+      return
+    }
+    // Which devices may confirm a Dock act for a computer that cannot (dock-confirm.ts). By hand, by id: a name can lie.
+    case 'dock confirmers':
+    case 'dock confirmer': {
+      const config = requireConfig()
+      const file = path.join(paths.root, 'dock.db')
+      if (!fs.existsSync(file)) throw new Error('Dock is off on this hub.')
+      const devices = (await withStore((store) => store.listDevices())).filter((d) => !d.revokedAt)
+      const { DockStore } = await import('./dock.ts')
+      const { confirmers, markConfirmer } = await import('./dock-confirm.ts')
+      const dock = await DockStore.open(file)
+      try {
+        if (sub === 'confirmer') {
+          const device = devices.find((d) => d.id === name)
+          if (!device || (device.userId !== null && device.userId !== config.ownerUserId)) throw new Error('usage: dock confirmer <id>, one of your own signed-in devices. See: devices list')
+          if (!(await withStore((store) => store.canConfirm(device.id)))) throw new Error(`"${device.name}" has no passkey, Touch ID, Face ID or Windows Hello to confirm with.`)
+          await markConfirmer(dock, device.id, null)
+        }
+        const marked = await confirmers(dock)
+        for (const m of marked) console.log(`${m.device}\t${devices.find((d) => d.id === m.device)?.name ?? 'signed out'}\tsince ${ago(m.at)}`)
+        if (marked.length === 0) console.log('No device may confirm for others.')
+      } finally {
+        dock.close()
+      }
       return
     }
     default:

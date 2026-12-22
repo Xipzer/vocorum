@@ -1,0 +1,228 @@
+// Who may do a Dock act and with whose press (dock-protocol.md 6e, Reviewer 22 Dec 15:50): the store's key at the hub,
+// the mark "may confirm for others", and a confirm given on another device.
+import crypto from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { DockStore } from '../src/dock.ts'
+import { markConfirmer } from '../src/dock-confirm.ts'
+import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let phone: TestDevice
+let phoneId: string
+beforeAll(() => void (process.env['VOCORUM_DOCK'] = '1'))
+afterAll(() => void delete process.env['VOCORUM_DOCK'])
+beforeEach(async () => {
+  t = await startTestHub()
+  ;({ device: phone, id: phoneId } = await paired('phone'))
+  await markConfirmer(t.hub.dock!, phoneId, null)
+})
+afterEach(async () => {
+  vi.restoreAllMocks()
+  await t.cleanup()
+})
+
+const random = () => crypto.randomBytes(16).toString('base64url')
+const crateId = () => crypto.randomBytes(32).toString('base64url')
+async function paired(name: string) {
+  const device = await pairedDevice(t.hub, name)
+  return { device, id: (await t.hub.store.listDevices()).find((d) => d.name === name)!.id }
+}
+const post = (d: { fetch: TestDevice['fetch'] }, url: string, json: unknown = {}) => d.fetch(url, { method: 'POST', json })
+const read = async (r: Response | Promise<Response>): Promise<Record<string, any>> => { const x = await r; return { ...((await x.json()) as object), status: x.status } }
+async function press(device: TestDevice, json: Record<string, unknown>) {
+  const { challengeId, options } = await device.json('/client/docks/passkey', { method: 'POST', json })
+  return { challengeId, response: device.authenticator.authenticate(options, device.origin) }
+}
+
+// An app with no key behind a user check, as on Linux; with `approval`, one whose key lies in a file.
+async function app(name: string, approval = false) {
+  const key = crypto.generateKeyPairSync('ed25519')
+  const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  const jwk = ec.publicKey.export({ format: 'jwk' })
+  const point = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]).toString('base64url')
+  const call = (url: string, init: { method?: string; json?: unknown; token?: string } = {}) =>
+    fetch(`${t.hub.localUrl}${url}`, { method: init.method ?? 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': phone.tailscaleLogin, ...(init.token && { authorization: `Bearer ${init.token}` }) }, body: init.json === undefined ? undefined : JSON.stringify(init.json) })
+  const { keyId, device } = await read(call('/client/auth/app/register', { json: { code: await t.hub.store.createPairing(name), publicKey: key.publicKey.export({ format: 'jwk' }).x, ...(approval && { approvalKey: point }) } }))
+  const { challengeId, challenge } = await read(call('/client/auth/app/challenge', { json: {} }))
+  const { APP_LOGIN_PREFIX, APP_APPROVE_PREFIX } = await import('../src/auth.ts')
+  const { token } = await read(call('/client/auth/app/login', { json: { challengeId, keyId, signature: crypto.sign(null, Buffer.from(`${APP_LOGIN_PREFIX}\n${challenge}\n${keyId}`), key.privateKey).toString('base64url') } }))
+  const fetchAs = (url: string, init: RequestInit & { json?: unknown } = {}) => call(url, { method: init.method ?? 'GET', json: init.json, token })
+  const sign = (o: { challengeId: string; challenge: string; purpose: string }) => ({ challengeId: o.challengeId, keyId, signature: crypto.sign('sha256', Buffer.from(`${APP_APPROVE_PREFIX}\n${o.challenge}\n${o.purpose}\n${keyId}`), ec.privateKey).toString('base64url') })
+  return { id: device.id as string, fetch: fetchAs as TestDevice['fetch'], sign }
+}
+type App = Awaited<ReturnType<typeof app>>
+
+// The person takes the request on the phone: types the digits, presses.
+async function confirm(device: TestDevice, id: string, digits: string) {
+  const options = await read(post(device, `/client/docks/asks/${id}/passkey`, { digits }))
+  if (options.status !== 200) return options.status
+  return (await post(device, `/client/docks/asks/${id}`, { challengeId: options['challengeId'], response: device.authenticator.authenticate(options['options'], device.origin) })).status
+}
+const asked = async (from: App, what: Record<string, unknown>) => {
+  const a = await read(post(from, '/client/docks/ask', what))
+  expect(a.status).toBe(200)
+  return a as unknown as { id: string; digits: string }
+}
+
+test('the key of a store is made once and opened only with a press of its own each time', async () => {
+  const { device: pc } = await paired('pc')
+  expect(await pc.json('/client/docks/key')).toEqual({ made: false })
+  expect((await post(pc, '/client/docks/key')).status).toBe(400)
+  const { key } = await pc.json('/client/docks/key', { method: 'POST', json: await press(pc, { for: 'key' }) })
+  expect(Buffer.from(key, 'base64')).toHaveLength(32)
+  expect((await post(pc, '/client/docks/key', await press(pc, { for: 'key' }))).status).toBe(409)
+  const once = await press(pc, { for: 'unlock' })
+  expect(await pc.json('/client/docks/unlock', { method: 'POST', json: once })).toEqual({ key })
+  // Within five minutes, without a press, with the same one, or with a press for something else.
+  for (const body of [{}, once, await press(pc, { for: 'key' }), await press(pc, { for: 'invite' })]) expect((await post(pc, '/client/docks/unlock', body)).status).toBe(400)
+  // Another device of mine has none of it.
+  expect(await phone.json('/client/docks/unlock', { method: 'POST', json: await press(phone, { for: 'unlock' }) })).toEqual({ key: null })
+})
+
+test('a restored hub has no key, says so, and opening does not make one', async () => {
+  const { device: pc } = await paired('pc')
+  await pc.json('/client/docks/key', { method: 'POST', json: await press(pc, { for: 'key' }) })
+  const rows = JSON.stringify(await t.hub.dock!.backupRows())
+  expect(rows).not.toContain('key":"')
+  await t.hub.dock!.db.execute('DELETE FROM dock_keys')
+  await t.hub.dock!.restoreDocks(JSON.parse(rows))
+  expect(await pc.json('/client/docks/unlock', { method: 'POST', json: await press(pc, { for: 'unlock' }) })).toEqual({ key: null })
+  expect(await pc.json('/client/docks/key')).toEqual({ made: false })
+})
+
+test('signing out a device wipes its key from the file and the WAL, also when a key is all it has', async () => {
+  const holds = (raw: Buffer) => ['dock.db', 'dock.db-wal'].map((f) => path.join(t.paths.root, f)).some((f) => fs.existsSync(f) && fs.readFileSync(f).includes(raw))
+  for (const way of ['signed out', 'swept'] as const) {
+    const { device: pc, id } = await paired(way)
+    const { key } = await pc.json('/client/docks/key', { method: 'POST', json: await press(pc, { for: 'key' }) })
+    expect(holds(Buffer.from(key, 'base64'))).toBe(true)
+    if (way === 'signed out') expect((await phone.fetch(`/client/devices/${id}`, { method: 'DELETE' })).status).toBe(200)
+    else await t.hub.dock!.sweepDevices(new Set([phoneId]))
+    expect((await t.hub.dock!.db.execute({ sql: 'SELECT 1 FROM dock_keys WHERE device = ?', args: [id] })).rows).toEqual([])
+    expect(holds(Buffer.from(key, 'base64'))).toBe(false)
+  }
+})
+
+test('a device paired a moment ago, with its key in a file, confirms for nobody and cannot give itself the mark', async () => {
+  const linux = await app('linux')
+  const planted = await app('planted', true)
+  const a = await asked(linux, { for: 'unlock' })
+  expect((await planted.fetch('/client/docks/asks')).status).toBe(403)
+  expect((await post(planted, `/client/docks/asks/${a.id}/passkey`, { digits: a.digits })).status).toBe(403)
+  expect((await post(planted, `/client/docks/asks/${a.id}`, {})).status).toBe(403)
+  const own = await read(post(planted, '/client/docks/passkey', { for: 'confirmer', device: planted.id }))
+  expect((await post(planted, '/client/docks/confirmers', { device: planted.id, ...planted.sign(own as never) })).status).toBe(403)
+  // Nor by asking a device that may.
+  expect((await post(linux, '/client/docks/ask', { for: 'confirmer', device: planted.id })).status).toBe(400)
+  expect((await phone.json('/client/docks/confirmers')).confirmers.map((c: { device: string }) => c.device)).toEqual([phoneId])
+})
+
+test('the mark is given by a press on a device that has it, to one that can confirm, and ends when it is signed out', async () => {
+  const { device: tablet, id: tabletId } = await paired('tablet')
+  const linux = await app('linux')
+  expect((await post(tablet, '/client/docks/confirmers', { device: tabletId, ...(await press(tablet, { for: 'confirmer', device: tabletId })) })).status).toBe(403)
+  expect((await post(phone, '/client/docks/confirmers', { device: tabletId })).status).toBe(400)
+  expect((await post(phone, '/client/docks/confirmers', { device: tabletId, ...(await press(phone, { for: 'confirmer', device: linux.id })) })).status).toBe(400)
+  expect((await post(phone, '/client/docks/confirmers', { device: linux.id, ...(await press(phone, { for: 'confirmer', device: linux.id })) })).status).toBe(409)
+  expect((await post(phone, '/client/docks/confirmers', { device: tabletId, ...(await press(phone, { for: 'confirmer', device: tabletId })) })).status).toBe(200)
+  // It confirms, and what it confirmed no longer counts once it is signed out.
+  const a = await asked(linux, { for: 'unlock' })
+  expect(await confirm(tablet, a.id, a.digits)).toBe(200)
+  expect((await phone.fetch(`/client/devices/${tabletId}`, { method: 'DELETE' })).status).toBe(200)
+  expect((await post(linux, '/client/docks/unlock', { asked: a.id })).status).toBe(403)
+  expect((await phone.json('/client/docks/confirmers')).confirmers).toHaveLength(1)
+})
+
+test('a Linux computer opens its store with a press on the phone: the digits typed once, the confirm used once', async () => {
+  const linux = await app('linux')
+  const make = await asked(linux, { for: 'key' })
+  expect((await phone.json('/client/docks/asks')).asks).toMatchObject([{ id: make.id, from: { id: linux.id, name: 'linux' }, page: { act: 'key' } }])
+  expect(JSON.stringify(await phone.json('/client/docks/asks'))).not.toContain(`"${make.digits}"`)
+  // Without the digits there is nothing to press.
+  expect((await post(phone, `/client/docks/asks/${make.id}`, {})).status).toBe(409)
+  expect((await post(linux, '/client/docks/key', { asked: make.id })).status).toBe(403)
+  expect(await confirm(phone, make.id, make.digits)).toBe(200)
+  expect(await read(linux.fetch(`/client/docks/ask/${make.id}`))).toMatchObject({ state: 'confirmed' })
+  const { key } = await read(post(linux, '/client/docks/key', { asked: make.id }))
+  expect((await post(linux, '/client/docks/key', { asked: make.id })).status).toBe(403)
+  const unlock = await asked(linux, { for: 'unlock' })
+  expect(await confirm(phone, unlock.id, unlock.digits)).toBe(200)
+  // Confirmed for the unlock of this computer: nothing else, and no other device.
+  expect((await post(await app('other'), '/client/docks/unlock', { asked: unlock.id })).status).toBe(403)
+  expect((await post(linux, '/client/docks/own', { dock: `self-${random()}`, asked: unlock.id })).status).toBe(403)
+  expect(await read(post(linux, '/client/docks/unlock', { asked: unlock.id }))).toMatchObject({ status: 200, key })
+})
+
+test('wrong digits, "that was not me", a new request or two minutes end a request', async () => {
+  const linux = await app('linux')
+  let a = await asked(linux, { for: 'unlock' })
+  expect(await confirm(phone, a.id, a.digits === '10' ? '11' : '10')).toBe(403)
+  expect(await confirm(phone, a.id, a.digits)).toBe(404)
+  a = await asked(linux, { for: 'unlock' })
+  expect((await phone.fetch(`/client/docks/asks/${a.id}`, { method: 'DELETE' })).status).toBe(200)
+  expect(await read(linux.fetch(`/client/docks/ask/${a.id}`))).toMatchObject({ state: 'refused' })
+  expect(await confirm(phone, a.id, a.digits)).toBe(404)
+  const first = await asked(linux, { for: 'unlock' })
+  a = await asked(linux, { for: 'unlock' })
+  expect(await confirm(phone, first.id, first.digits)).toBe(404)
+  expect(await confirm(phone, a.id, a.digits)).toBe(200)
+  const now = performance.now()
+  vi.spyOn(performance, 'now').mockReturnValue(now + 2 * 60_000 + 1)
+  expect((await post(linux, '/client/docks/unlock', { asked: a.id })).status).toBe(403)
+  // A device never confirms its own request.
+  vi.restoreAllMocks()
+  const own = await phone.json('/client/docks/ask', { method: 'POST', json: { for: 'unlock' } })
+  expect((await phone.json('/client/docks/asks')).asks).toEqual([])
+  expect(await confirm(phone, own.id, own.digits)).toBe(404)
+})
+
+test('adding and repairing: the page names each device as the hub knows it, and a confirm holds for that statement only', async () => {
+  const linux = await app('linux')
+  const { device: fresh, id: freshId } = await paired('fresh')
+  const { device: away, id: awayId } = await paired('away')
+  const own = `self-${random()}`
+  const group = await asked(linux, { for: 'own' })
+  expect(await confirm(phone, group.id, group.digits)).toBe(200)
+  expect((await post(linux, '/client/docks/own', { dock: own, asked: group.id })).status).toBe(200)
+  await t.hub.dock!.addDevice(own, awayId)
+  const [l, f, w] = [crateId(), crateId(), crateId()]
+  // Not known yet: nothing to show, so nothing to ask.
+  expect((await post(linux, '/client/docks/ask', { for: 'act', docks: [own], action: 'add', devices: [f] })).status).toBe(409)
+  for (const [d, id] of [[linux, l], [fresh, f], [away, w]] as const) expect((await post(d, '/client/docks/me', { id })).status).toBe(200)
+  // It cannot take another one's id, and does not add itself under an id of its choice.
+  expect((await post(linux, '/client/docks/me', { id: f })).status).toBe(409)
+  expect((await post(linux, '/client/docks/ask', { for: 'act', docks: [own], action: 'add', devices: [l] })).status).toBe(409)
+  await markConfirmer(t.hub.dock!, freshId, null)
+  const add = await asked(linux, { for: 'act', docks: [own], action: 'add', devices: [f] })
+  const { asks } = await phone.json('/client/docks/asks')
+  expect(asks[0].page).toMatchObject({ act: 'add', docks: 1, unknown: 0, devices: [{ id: freshId, name: 'fresh', kind: 'browser', in_dock: false }] })
+  expect(Date.now() - asks[0].page.devices[0].signed_in).toBeLessThan(60_000)
+  // The new device does not confirm its own adding, mark or not.
+  expect((await fresh.json('/client/docks/asks')).asks).toEqual([])
+  expect(await confirm(fresh, add.id, add.digits)).toBe(404)
+  expect(await confirm(phone, add.id, add.digits)).toBe(200)
+  // For another device, another act or another dock it does not count; for this one it does, once.
+  for (const other of [{ action: 'add', devices: [w] }, { action: 'remove', devices: [f] }]) expect((await post(linux, '/client/docks/act', { docks: [own], ...other, asked: add.id })).status).toBe(403)
+  expect((await post(linux, '/client/docks/act', { docks: [own], action: 'add', devices: [f], asked: add.id })).status).toBe(200)
+  expect((await post(linux, '/client/docks/act', { docks: [own], action: 'add', devices: [f], asked: add.id })).status).toBe(403)
+  await asked(linux, { for: 'act', docks: [own], action: 'repair', devices: [l, crateId()] })
+  const page = (await phone.json('/client/docks/asks')).asks[0].page
+  expect(page).toMatchObject({ act: 'repair', unknown: 1, devices: [{ name: 'linux', in_dock: true }], left_out: [{ id: awayId, name: 'away' }] })
+})
+
+test('the command on the hub\'s computer marks a device by its id, and only one that can confirm', async () => {
+  const { id } = await paired('ipad')
+  const linux = await app('linux')
+  const run = (...args: string[]) => execFileSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'dock', ...args], { env: { ...process.env, VOCORUM_DIR: t.paths.root }, encoding: 'utf8', stdio: 'pipe' })
+  expect(() => run('confirmer', 'ipad')).toThrow('usage')
+  expect(() => run('confirmer', linux.id)).toThrow('to confirm with')
+  expect(run('confirmer', id)).toContain('ipad')
+  expect((await phone.json('/client/docks/confirmers')).confirmers).toMatchObject([{ device: phoneId }, { device: id, by: null }])
+  // Kept over a restart of the store.
+  const again = await DockStore.open(path.join(t.paths.root, 'dock.db'))
+  expect((await again.db.execute('SELECT device FROM dock_confirmers')).rows).toHaveLength(2)
+  again.close()
+})
