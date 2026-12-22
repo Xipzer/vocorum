@@ -1419,7 +1419,7 @@ function ExtensionRail({ useEntry, active, onClick }: { useEntry: () => RailEntr
   const entry = useEntry()
   if (!entry) return null
   const count = entry.working ? 0 : (entry.count ?? 0)
-  const tell = [entry.status ?? (entry.presence === 'down' ? 'down' : entry.presence === 'call' ? 'in a call' : ''), entry.working ? 'working' : '', count ? `${count} need you` : ''].filter(Boolean).join(', ')
+  const tell = [entry.status ?? (entry.presence === 'down' ? 'down' : entry.presence === 'call' ? 'in a call' : ''), entry.working ? 'working' : '', count ? `${count} ${count === 1 ? 'needs' : 'need'} you` : ''].filter(Boolean).join(', ')
   return (
     <>
       <RailEntryButton label={entry.label} tell={tell} active={active} count={count} presence={entry.presence} face onClick={onClick}>

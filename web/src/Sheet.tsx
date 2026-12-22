@@ -24,7 +24,7 @@ import { motionAt, popSheetMotion, settleAtOnce } from './motion.ts'
 import { store } from './store.ts'
 import { keepPlace } from './sheet-place.ts'
 
-/** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
+/** `toggle`: an on/off row, a switch on phones and a checkbox elsewhere. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
  *  beside the item and keeps this one open (null: none now, so a click runs `run`); phones run `run`. */
 export type SheetAction = { /** Same label, different target: never inherit a held key or mouse press. */ itemKey?: string; label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean | 'mixed'; /** The menu stays when it is pressed: one of several he sets in a row (a filter's). */ stays?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean; /** What the menu is waiting for: the loading mark in the row's place, its label only heard. */ loading?: boolean }
@@ -523,7 +523,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   }
 
   const item = (action: SheetAction, depth: number) => {
-    const toggle = Boolean((action.toggle && isPhone) || action.check)
+    const toggle = Boolean(action.toggle || action.check)
+    const box = action.check || (action.toggle && !isPhone)
     const more = Boolean(action.more && !isPhone && !picker)
     const fly = path[depth]
     return (
@@ -560,8 +561,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           {action.sub && <span className="sheet-sub-label">{action.sub}</span>}
         </span>
         {action.radio && <i className={`sheet-radio${action.checked ? ' on' : ''}`} />}
-        {action.check && <i className={`sheet-check${action.checked ? ' on' : ''}`}>{action.checked === 'mixed' ? <span className="sheet-check-some" /> : action.checked && <Tick />}</i>}
-        {toggle && !action.check && <Switch label={action.label} checked={Boolean(action.checked)} decorative />}
+        {box && <i className={`sheet-check${action.checked ? ' on' : ''}`}>{action.checked === 'mixed' ? <span className="sheet-check-some" /> : action.checked && <Tick />}</i>}
+        {toggle && !box && <Switch label={action.label} checked={Boolean(action.checked)} decorative />}
         {(more || action.chevron) && <Icon name="chevron" size={18} className="sheet-more" />}
         {action.end && !more && !action.chevron && <Icon name={action.end} size={18} className="sheet-more" />}
       </button>

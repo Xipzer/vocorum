@@ -1710,7 +1710,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       ]} /> })),
   ].sort((a, b) => b.at - a.at).map(a => a.node).concat(alerts.sections.flatMap(section => section.rows.map(a => (
     <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name="bolt" size={24} /></span>}
-      did={a.failed ? 'failed' : 'needs you'} where={a.title} onOpen={() => onOpen(`x:${section.id}`)}
+      did={a.failed ? 'flagged a failed run in' : 'flagged a question in'} where={a.title} onOpen={() => onOpen(`x:${section.id}`)}
       actions={[...remove(a.identity, a.identity), { id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(`x:${section.id}`) }]}>
       {a.text}
     </NotificationItem>
