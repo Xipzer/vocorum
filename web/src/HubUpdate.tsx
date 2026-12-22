@@ -2,6 +2,7 @@
 // so there is only one next step, even when both updaters have something to install.
 import { Fragment, useEffect, useState } from 'react'
 import { api, type DeviceInfo, type HubUpdate } from './api.ts'
+import { ErrorNote } from './ErrorNote.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { changeDays, firstLines, type ChangeDay } from './changelog.ts'
 import { deviceStatus, deviceUiRows } from './device-ui.ts'
@@ -124,10 +125,10 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
     </div>}
     {waiting && interrupted && <p className="settings-note">{interrupted}</p>}
     {manual && <p className="settings-note">{checked.reason}</p>}
-    {blocked && <p className="settings-feedback bad" role="alert">{blocked}</p>}
-    {failed && !hubError && <p className="settings-feedback bad" role="alert">The hub kept its previous version. {run.error}</p>}
-    {hubError && <p className="settings-feedback bad" role="alert">{hubError}</p>}
-    {appError && <p className="settings-feedback bad" role="alert">{appError}</p>}
+    {blocked && <ErrorNote className="settings-feedback bad">{blocked}</ErrorNote>}
+    {failed && !hubError && <ErrorNote className="settings-feedback bad">The hub kept its previous version. {run.error}</ErrorNote>}
+    {hubError && <ErrorNote className="settings-feedback bad">{hubError}</ErrorNote>}
+    {appError && <ErrorNote className="settings-feedback bad">{appError}</ErrorNote>}
     {!installing && <ChangeList days={changes(status)} />}
   </Group>
 }
@@ -161,7 +162,7 @@ function Automatic({ hub, disabled }: { hub: HubUpdate | null; disabled: boolean
     {desktopUpdates && <Item label="Update this app automatically" note="When closed or idle for five minutes. Never during a call, recording or upload.">
       {automatic === null && error ? <button className="link-button" onClick={() => void desktop()}>Retry</button> : <Switch label="Update this app automatically" checked={automatic === true} disabled={saving || disabled || automatic === null} onChange={on => void desktop(on)} />}
     </Item>}
-    {error && <p className="settings-feedback bad" role="alert">{error}</p>}
+    {error && <ErrorNote className="settings-feedback bad">{error}</ErrorNote>}
   </details>
 }
 
@@ -220,7 +221,7 @@ function Devices({ status }: { status: Status }) {
   }, [hub?.checked, latest?.seq, retry])
   if (!error && !devices.length) return null
   return <Group title="Devices">
-    {error ? <p className="settings-feedback bad" role="alert">{error} <button className="link-button" onClick={() => setRetry(n => n + 1)}>Retry</button></p> : <div className="update-devices">
+    {error ? <ErrorNote className="settings-feedback bad" retry={() => setRetry(n => n + 1)}>{error}</ErrorNote> : <div className="update-devices">
       {devices.map(d => {
         const here = d.current ? local : null
         const label = deviceStatus(d, latest, here, ready, Boolean(app) && !pending(hub).length && !status.installing)

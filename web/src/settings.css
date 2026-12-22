@@ -571,12 +571,16 @@ html[data-chrome]:has(.settings-window) .titlebar {
 }
 .settings-feedback {
   margin: 8px 0 0;
-  font: 400 14px/18px var(--font);
-  color: var(--text-muted);
   white-space: pre-line;
 }
-.settings-feedback.bad {
-  color: var(--danger-text);
+.settings-feedback:not(.error-note) {
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+}
+/* A refusal is the hub's own sentence: read whole, not cut to a line. */
+.settings-feedback .error-note-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .settings-tag {
   padding: 0 6px;

@@ -3,6 +3,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ApiError, type HubState } from './api.ts'
+import { ErrorNote } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
 import { accentInk } from './accent.ts'
 import { focusNow, openerNow } from './layers.ts'
@@ -227,11 +228,8 @@ export function Pending() {
 
 export function Feedback({ text }: { text: { ok: boolean; text: string } | null }) {
   if (!text) return null
-  return (
-    <p className={`settings-feedback${text.ok ? '' : ' bad'}`} role={text.ok ? 'status' : 'alert'}>
-      {text.text}
-    </p>
-  )
+  if (!text.ok) return <ErrorNote className="settings-feedback bad">{text.text}</ErrorNote>
+  return <p className="settings-feedback" role="status">{text.text}</p>
 }
 
 // A choice saved at once (a switch, a colour, a select) can be refused after
