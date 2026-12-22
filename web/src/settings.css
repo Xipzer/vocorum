@@ -702,15 +702,6 @@ select.settings-input {
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
-.settings-layer .button.danger-fill {
-  color: #fff;
-  font-weight: var(--fw-button);
-}
-@media (hover: hover) {
-  .settings-layer .button.danger-fill:hover:not(:disabled) {
-    background: rgb(255 77 94 / 0.86);
-  }
-}
 
 /* Switch: the accent fill means on. Off is a field: dark fill, 1px line, white knob. Its size has a
    default here, so a switch outside Settings draws without its surface naming the size again. */
@@ -1901,7 +1892,6 @@ select.settings-input {
 }
 
 /* White on red keeps 4.5:1 (see --danger-fill). */
-.settings-layer .button.danger-fill,
 .settings-tri .settings-tri-deny.on {
   background: var(--danger-fill);
 }

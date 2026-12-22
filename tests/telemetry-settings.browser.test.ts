@@ -240,7 +240,7 @@ test.skipIf(!behaviour)('Erase what was recorded asks first: Cancel keeps it, Er
   expect(fs.existsSync(kept())).toBe(true)
   expect(calls).toEqual([])
   await erase.click()
-  expect(await ask.getByRole('button', { name: 'Erase', exact: true }).getAttribute('class')).toContain('danger-fill')
+  expect(await ask.getByRole('button', { name: 'Erase', exact: true }).getAttribute('class')).toContain('danger')
   await ask.getByRole('button', { name: 'Erase', exact: true }).click()
   await layer.getByRole('status').filter({ hasText: 'What was recorded is erased.' }).waitFor()
   expect(calls).toEqual(['DELETE /client/telemetry'])

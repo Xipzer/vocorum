@@ -571,7 +571,7 @@ export function Confirm({ text, action, onConfirm, onCancel }: { text: string; a
         <button ref={ref} className="button small" onClick={onCancel}>
           Cancel
         </button>
-        <button className="button small danger-fill" onClick={onConfirm}>
+        <button className="button small danger" onClick={onConfirm}>
           {action}
         </button>
       </div>

@@ -2534,7 +2534,7 @@ function DeletePage({ state, channel }: { state: HubState; channel: Channel }) {
         </label>
         <Feedback text={feedback.text} />
         <div className="settings-actions">
-          <button className="button medium danger-fill" disabled={typed !== name} onClick={remove}>
+          <button className="button medium danger" disabled={typed !== name} onClick={remove}>
             Delete {kind}
           </button>
         </div>

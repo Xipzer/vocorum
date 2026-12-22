@@ -66,7 +66,7 @@
   }
 }
 /* A destructive step that still asks first, or can be undone: neutral fill, red label.
-   Filled red (.danger, .danger-fill) is for the final confirmation. */
+   Filled red (.danger) is for the final confirmation. */
 .button.soft-danger {
   color: var(--danger-text);
 }

@@ -261,3 +261,14 @@ test('reduced motion is asked of motion.ts, never of the system', () => {
   // A smooth scroll is motion too: it asks motion() (text.ts) for its behaviour.
   expect(files.filter((f) => /behavior: ['"]smooth['"]|scroll-behavior: smooth/.test(code(fs.readFileSync(path.join(dir, f), 'utf8'))))).toEqual([])
 })
+
+// The reminder's, the waiting message's and the queue's last question asked for a red only Settings drew, so theirs was grey.
+test('a red button is one of two, soft-danger to offer and danger to confirm, drawn the same on every surface', () => {
+  const read = (f: string) => fs.readFileSync(path.join(dir, f), 'utf8')
+  const others = files.filter((f) => f.endsWith('.tsx')).flatMap((f) => [...read(f).matchAll(/className="button\b[^"]*"/g)]
+    .filter(([c]) => /danger|red|destructive/.test(c.replace(/\b(?:soft-)?danger(?![\w-])/g, ''))).map(([c]) => `${f}: ${c}`))
+  expect(others).toEqual([])
+  const scoped = listed.flatMap((f) => [...read(f).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{([^{}]*)\}/g)]
+    .filter(([, rule, body]) => /[\w\]):]\s+\.button\.(?:soft-)?danger/.test(rule!) && /(?:^|[\s;])(?:background|color):/.test(body!)).map(([, rule]) => `${f}: ${rule!.trim()}`))
+  expect(scoped).toEqual([])
+})
