@@ -335,3 +335,25 @@ test('a lost hello answer: the back-off against a hub still joining ends when it
   // And a day later, on the finished dock: no knock, simply docked.
   expect(await b.store.join(read.dock, 'bob-laptop', { ca: read.fingerprint, address: read.address })).toBe(false)
 })
+
+for (const how of ['restored', 'full'] as const) test(`two hubs that both refuse each other for now do not wake each other without end: ${how}`, async () => {
+  const [a, b] = [await hub('a'), await hub('b')]
+  const { dock } = await docked(a, b)
+  await a.store.fromDevice(dock, 'alice-laptop', env(dock, { kind: 'sas', alert: false }))
+  await b.store.fromDevice(dock, 'bob-laptop', env(dock, { kind: 'sas', alert: false }))
+  const tries: Record<string, number> = { a: 0, b: 0 }
+  for (const [n, h] of [['a', a], ['b', b]] as const) {
+    if (how === 'restored') await h.store.db.execute({ sql: "UPDATE docks SET state = 'restored' WHERE id = ?", args: [dock] })
+    const real = h.store.deliver.bind(h.store)
+    h.store.deliver = (async (...args: Parameters<typeof real>) => {
+      tries[n]!++
+      if (how === 'full') throw new DockError(507, 'Mailbox full')
+      return real(...args)
+    }) as typeof real
+  }
+  a.listener.kick()
+  b.listener.kick()
+  await new Promise((r) => setTimeout(r, 3000))
+  expect(tries['a']).toBeLessThanOrEqual(4)
+  expect(tries['b']).toBeLessThanOrEqual(4)
+}, 30_000)

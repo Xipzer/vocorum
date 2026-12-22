@@ -257,7 +257,6 @@ export class DockListener {
       throw new HttpError(404, 'No such dock')
     }
     if (!same(peer.ca, presented.fingerprint256)) throw new HttpError(404, 'No such dock')
-    await this.peerSeen(id)
     const body = await readJson<{ envelope?: Envelope }>(req, DOCK_PEER_LIMIT)
     if (route === 'undock') {
       await this.dock.undock(id)
@@ -268,11 +267,14 @@ export class DockListener {
     if (!envelope || typeof envelope !== 'object' || envelope.dock !== id) throw new HttpError(400, 'Bad envelope')
     const isChange = envelope.kind === 'commit' || envelope.kind === 'welcome'
     if (isChange !== (route === 'commit')) throw new HttpError(400, 'Wrong route for this kind')
-    sendJson(res, 200, isChange ? await this.dock.submit(id, envelope, 'peer') : await this.dock.deliver(id, envelope))
+    const taken = isChange ? await this.dock.submit(id, envelope, 'peer') : await this.dock.deliver(id, envelope)
+    await this.peerSeen(id)
+    sendJson(res, 200, taken)
   }
 
-  // The other hub showed itself with the pinned certificate: what waits for it is tried now, not after a back-off
-  // that grew while it was still joining (Hub, seventh read).
+  // The other hub showed itself with the pinned certificate and something of it was taken (a hello, or mail): what
+  // waits for it is tried now, not after a back-off that grew while it was still joining (Hub, seventh read). Never
+  // on a refused request: two hubs that both answer "wait" would otherwise wake each other without end (Reviewer).
   private async peerSeen(dock: string) {
     if (await this.dock.peerBack(dock)) this.kick()
   }

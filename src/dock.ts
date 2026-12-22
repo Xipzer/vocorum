@@ -359,11 +359,12 @@ export class DockStore {
     await this.db.execute({ sql: "INSERT INTO docks (id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created) VALUES (?, ?, ?, ?, ?, 'open', ?, ?)", args: [input.id, input.peerAddress, input.peerDockKey, input.peerCa, input.role, input.firstEpoch, this.now()] })
   }
 
-  // Where the other hub of a dock is and which certificate it must show; null for a dock that is unknown or closed.
+  // The other hub is back (its mail was taken, or its hello): what waits for it is not held by an old back-off.
   async peerBack(dock: string) {
     return (await this.db.execute({ sql: 'UPDATE docks SET out_tries = 0, out_next = 0 WHERE id = ? AND out_tries > 0', args: [dock] })).rowsAffected > 0
   }
 
+  // Where the other hub of a dock is and which certificate it must show; null for a dock that is unknown or closed.
   async peer(dock: string): Promise<{ address: string; ca: string } | null> {
     const row = (await this.db.execute({ sql: "SELECT peer_address, peer_ca FROM docks WHERE id = ? AND state != 'undocked'", args: [dock] })).rows[0]
     if (!row || typeof row['peer_address'] !== 'string' || typeof row['peer_ca'] !== 'string') return null
