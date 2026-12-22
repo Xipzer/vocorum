@@ -464,7 +464,10 @@ for (const theme of ['vocorum', 'dark']) {
         await shot('original-failed')
         await expect.poll(() => img.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
         expect(await img.evaluate(el => (el as HTMLImageElement).currentSrc)).toContain(photo.url + '?width=')
-        expect(await p.locator('.lightbox [download]').getAttribute('href')).toBe(photo.url)
+        // An iPad's viewer has no download beside the picture, as Discord's: Save Image is in its menu.
+        const download = p.locator('.lightbox [download]')
+        if (size === 'phone') expect(await download.getAttribute('href')).toBe(photo.url)
+        else expect(await download.count()).toBe(0)
         if (engine === 'chromium') {
           const send = touch(p)
           const { x, y } = await point(img)
