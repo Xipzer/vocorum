@@ -3002,8 +3002,8 @@ export function Chat({
     opened: pickerOpened,
   }), [opensReply, pickerOpened])
 
-  // Explicit targets can skip to a bounded window. Unread boundaries and
-  // replies still follow their existing page and gap rules.
+  // A message is opened with the stretch around it, however far back. Unread boundaries still
+  // follow their page and gap rules.
   // One jump at a time: it ends when another starts or the chat closes.
   const jump = async (id: string, unreadAfter?: string, fromReply?: string, top = false) => {
     stopGlide()
@@ -3023,7 +3023,7 @@ export function Chat({
       waitingJump.current = () => { if (current()) void jump(id, unreadAfter, fromReply, top) }
       return
     }
-    const explicit = !unreadAfter && !fromReply
+    const explicit = !unreadAfter
     let located = false, revealing = 0, pages = 0, waits = 0
     while (current() && pages < 40 && waits < 10) {
       if (!unreadAfter && scroller.current?.querySelector(`#m-${id}`)) break
