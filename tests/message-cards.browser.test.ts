@@ -6,6 +6,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { AttachmentBuilder } from 'discord.js'
 import { engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { amount } from '../web/src/jobs.ts'
 
 let f: Fold
 const ids: Record<string, string> = {}
@@ -63,3 +64,47 @@ for (const [name, size, opts] of [['computer', 'desktop', {}], ['phone app', 'ph
     expect(lefts[0]).toBe(lefts[1])
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('reactions keep the order they were added in when a chat is opened again', async () => {
+  const sent = await f.demo.kimaki.send('Reactions in order')
+  const added = ['👍', '🎉', '✅', '👀', '❤️']
+  for (const e of added) await sent.react(e)
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const pills = p.locator(`#m-${sent.id} .reaction:not(.add)`)
+    await expect.poll(() => pills.count()).toBe(5)
+    expect(await pills.evaluateAll((all) => all.map((e) => e.getAttribute('aria-label') ?? e.textContent))).toEqual(added.map((e) => expect.stringContaining(e)))
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('on a phone the time of a line that wraps follows its words', async () => {
+  const ids: string[] = []
+  for (const type of [6, 4]) {
+    const { id } = await f.demo.kimaki.send('Notice')
+    ids.push(id)
+    await f.hub.twin.prisma.message.update({ where: { id }, data: { type, content: type === 4 ? 'Release checklist for the documentation website and the mobile companion' : '' } })
+  }
+  const p = await f.page('phone', {}, { ios: true, touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    for (const id of ids) {
+      const at = await p.locator(`#m-${id} .system-rename`).evaluate((e) => {
+        const words = document.createRange(); words.selectNodeContents(e.querySelector(':scope > span') ?? e)
+        const lines = [...words.getClientRects()].filter((r) => r.width > 1), last = lines.at(-1)!
+        const time = e.closest('.message')!.querySelector('.message-time')!.getBoundingClientRect()
+        const box = e.getBoundingClientRect()
+        return { rows: new Set(lines.map((l) => Math.round(l.bottom / 4))).size, after: time.left - last.right, below: time.top >= last.bottom - 4, indent: time.left - box.left }
+      })
+      expect(at.rows).toBeGreaterThan(1)
+      if (at.below) expect(Math.abs(at.indent)).toBeLessThanOrEqual(1)
+      else expect(at.after).toBeCloseTo(8, 0)
+    }
+  } finally { await p.context().close() }
+}, 60_000)
+
+test('a job counted in percent says its percent once', () => {
+  const job = { label: 'Index rebuild', state: 'running' as const, value: 40, max: 100, unit: '%', detail: null } as unknown as Parameters<typeof amount>[0]
+  expect(amount(job)).toBe('40%')
+  expect(amount({ ...job, max: 80, unit: 'files' })).toBe('40 of 80 files · 50%')
+})

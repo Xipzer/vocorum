@@ -1368,7 +1368,7 @@ const MessageItem = memo(function MessageItem({
     return (
       <div id={`m-${message.id}`} className={`message system${lit ? ' highlight' : ''}`}>
         <Icon name="pin" size={14} />
-        <span className="system-rename">
+        <span className="system-rename"><span>
           {who} pinned{' '}
           {target ? (
             <button className="link-button" onClick={() => onJump(target)}>
@@ -1378,8 +1378,7 @@ const MessageItem = memo(function MessageItem({
             'a message'
           )}.{' '}
           <button className="link-button" onClick={onPins}>See all pinned messages</button>
-        </span>
-        <SystemTime timestamp={message.timestamp} />
+        </span><SystemTime timestamp={message.timestamp} /></span>
       </div>
     )
   }
@@ -1390,18 +1389,18 @@ const MessageItem = memo(function MessageItem({
     return (
       <div id={`m-${message.id}`} className={`message system ${system.tone ?? ''}${lit ? ' highlight' : ''}`}>
         <Icon name={system.icon} size={16} />
-        <span className={message.type === 7 ? 'system-rename' : 'clip'}>{system.text}</span>
-        <SystemTime timestamp={message.timestamp} />
+        {message.type === 7
+          ? <span className="system-rename"><span>{system.text}</span><SystemTime timestamp={message.timestamp} /></span>
+          : <><span className="clip">{system.text}</span><SystemTime timestamp={message.timestamp} /></>}
       </div>
     )
   if (message.type === 4) {
     return (
       <div id={`m-${message.id}`} className={`message system${lit ? ' highlight' : ''}`}>
         <Icon name="pencil" size={14} />
-        <span className="system-rename">
+        <span className="system-rename"><span>
           {who} renamed the {inThread ? 'session' : 'channel'} to <strong dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{message.content}</strong>
-        </span>
-        <SystemTime timestamp={message.timestamp} />
+        </span><SystemTime timestamp={message.timestamp} /></span>
       </div>
     )
   }
@@ -1460,7 +1459,7 @@ const MessageItem = memo(function MessageItem({
             {editHeld && <SecretGuard key={editHeld.version} text={editHeld.text} spans={editHeld.spans} channelId={channelId} editing onSend={saveEdit} onCancel={invalidateApproval} />}
           </>} />
         ) : (
-          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (!foldTranscript && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : isFreeLimit(message) ? <FreeLimitRow /> : clicked !== null ? (
+          jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : isFreeLimit(message) ? <FreeLimitRow /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
@@ -1470,6 +1469,8 @@ const MessageItem = memo(function MessageItem({
         {forward && <Forwarded snapshot={forward} ctx={ctx} source={forwardSource} onSource={message.message_reference?.channel_id && ctx.openChannel ? () => ctx.openChannel!(message.message_reference!.channel_id!) : undefined} attachments={forward.components?.length ? ((forward.flags ?? 0) & IS_COMPONENTS_V2 ? [] : unshown(forward.attachments ?? [], forward.components)) : forward.attachments ?? []} components={forward.components?.length ? <Components components={forward.components} ctx={ctx} interact={NO_INTERACT} disabled channelId={message.channel_id} files={forward.attachments ?? []} /> : null} />}
         <Embeds embeds={embeds} ctx={ctx} onRemove={removePreviews} />
         {player && playback !== null && <VoiceMessage key={JSON.stringify([playback, channelId, message.id, message.author.id, player.url])} channelId={channelId} messageId={message.id} sender={name} url={player.url} duration={player.duration_secs ?? message.voice_note?.duration_secs} waveform={player.waveform} originalSize={recording?.size} />}
+        {/* Under the note, so the words that come later do not move it. */}
+        {player && !foldTranscript && message.content && <div className="voice-transcript">{message.content}</div>}
         {foldTranscript && <details className="voice-words">
           <summary>Transcript</summary>
           <div className="voice-transcript">{message.content}</div>

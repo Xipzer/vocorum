@@ -220,9 +220,6 @@
 .self-sheet > .sheet-scroll {
   padding-bottom: 92px;
 }
-.self-sheet .profile-banner {
-  background: var(--accent) !important;
-}
 /* Anyone's profile on a phone has his own card's head (banner, avatar, name), so the two cards
    read as one design; only his own adds the status bubble, the rows and Settings. */
 .sheet-layer.phone:not(.tablet) .profile-sheet .profile-banner {

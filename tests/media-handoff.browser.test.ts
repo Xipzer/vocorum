@@ -557,7 +557,7 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
         expect.soft(transcribed.voice).toBe(true)
         expect(transcribed.excerpt).toContain('Same words')
         expect(await row.locator('.voice-transcript').textContent()).toBe(text)
-        expect(await row.locator('.voice-transcript + .voice-message').count()).toBe(1)
+        expect(await row.locator('.voice-message + .voice-transcript').count()).toBe(1)
         expect(await player.locator('audio').evaluate((v, old) => v === old && (old as HTMLAudioElement).muted && (old as HTMLAudioElement).playbackRate === 1.5, saved)).toBe(true)
         if (engine === 'chromium') {
           await player.locator('.voice-play').click()

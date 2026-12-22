@@ -106,7 +106,8 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const status = machine ? (running?.online ? 'online' : 'offline') : me ? ownStatus(state, p) : (p?.status ?? 'offline')
   const custom = user.bot ? null : liveCustom(me ? state.user_status?.custom_status : p?.custom_status)
   const name = authorName(state.machine_bots, user, machine)
-  const hue = user.color != null && !machine ? `#${user.color.toString(16).padStart(6, '0')}` : `rgb(${wallHue(machine ?? user.username)})`
+  // His own is the accent he picked, wherever his card is opened.
+  const hue = me ? 'var(--accent)' : user.color != null && !machine ? `#${user.color.toString(16).padStart(6, '0')}` : `rgb(${wallHue(machine ?? user.username)})`
   const where = (id: string | null) => {
     if (!id) return 'Overview'
     if (id === channelId) return 'here'

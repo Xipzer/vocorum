@@ -1425,6 +1425,15 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   margin-left: 8px;
   flex: none;
 }
+/* A line that may wrap ends in its time: beside the row it would stand at the far edge. The space
+   between them belongs to the words, so a time that starts a line starts at its edge. */
+.message.system .system-rename > span {
+  padding-right: 8px;
+}
+.message.system .system-rename > .message-time {
+  display: inline-block;
+  margin-left: 0;
+}
 
 /* A file Discord deleted before the hub copied it. */
 .missing-file {

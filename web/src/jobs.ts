@@ -342,6 +342,7 @@ export function amount(j: Progress) {
   const unit = j.unit ? ` ${j.unit}` : ''
   if (j.max === null) return `${j.value}${unit}`
   const pct = percent(j)
+  if (j.unit === '%' && j.max === 100) return `${pct}%`
   return `${j.value} of ${j.max}${unit}${pct || j.state === 'failed' ? ` · ${pct}%` : ''}`
 }
 export const percent = (j: Progress) => (j.value === null || j.max === null ? null : Math.floor(part(j)!))
