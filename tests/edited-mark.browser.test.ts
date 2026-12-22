@@ -20,6 +20,8 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!ready)(`${size}: 
       if (size === 'phone') await p.locator('.composer').getByRole('button', { name: 'Send', exact: true }).click()
       else await box.press('Enter')
       const sent = await expect.poll(async () => (await f.demo.kimaki.messages.fetch({ limit: 10 })).find((m) => m.content === before)?.id).toBeTruthy().then(async () => (await f.demo.kimaki.messages.fetch({ limit: 10 })).find((m) => m.content === before)!.id)
+      // The hub keeps a message before it tells of it: an edit in between would be told first.
+      await p.locator(`#m-${sent}`).waitFor()
       const res = await p.evaluate(([c, m, content]) => fetch(`/client/channels/${c}/messages/${m}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content }) }).then((r) => r.status), [f.demo.kimaki.id, sent, after])
       expect(res).toBeLessThan(300)
       await p.locator(`#m-${sent} .edited-tail`).waitFor({ state: 'attached' })
