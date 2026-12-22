@@ -35,10 +35,24 @@ final class AlertTaps: NSObject, UNUserNotificationCenterDelegate {
     return tap
   }
 
+  // A chat that is in view has no alerts lying about, as Discord does it.
+  func read(_ channel: String) {
+    let center = UNUserNotificationCenter.current()
+    center.getDeliveredNotifications { there in
+      let its = there.filter { ($0.request.content.userInfo["__EXTRA__"] as? [String: Any])?["channel_id"] as? String == channel }
+      if !its.isEmpty { center.removeDeliveredNotifications(withIdentifiers: its.map { $0.request.identifier }) }
+    }
+  }
+
   func userNotificationCenter(
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
     withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
+    // One that came through Apple is not the notification plugin's: it would look for it in its own list and
+    // end the app. Without a sound it is one that was shown before (Service.swift), so it only takes its place.
+    if notification.request.trigger is UNPushNotificationTrigger {
+      return done(notification.request.content.sound == nil ? [.list] : [.banner, .list, .sound])
+    }
     if let next = next, next.responds(to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(_:willPresent:withCompletionHandler:))) {
       next.userNotificationCenter?(center, willPresent: notification, withCompletionHandler: done)
     } else {
@@ -53,7 +67,7 @@ final class AlertTaps: NSObject, UNUserNotificationCenterDelegate {
     defer { done() }
     guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
       let extra = response.notification.request.content.userInfo["__EXTRA__"] as? [String: Any],
-      let channel = extra["channel_id"] as? String
+      let channel = extra["channel_id"] as? String, !channel.isEmpty
     else { return }
     var tap = ["channel": channel]
     if let message = extra["message_id"] as? String { tap["message"] = message }

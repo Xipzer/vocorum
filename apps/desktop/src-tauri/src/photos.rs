@@ -351,6 +351,56 @@ mod ios {
     });
   }
 
+  // MARK: alerts through Apple (photos/ios/Sources/Push.swift). An app built without them (alerts/ios) says
+  // so each time, and nothing here changes anything.
+
+  // The event connection waits for these: an alert is rather shown twice, or an id told later, than held up.
+  async fn soon<T: serde::de::DeserializeOwned>(app: &AppHandle, command: &str, payload: Value) -> Option<T> {
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(2), call::<T>(app, command, payload)).await;
+    answer.map_err(|e| e.to_string()).and_then(|a| a).map_err(|e| eprintln!("[vocorum] {command}: {e}")).ok()
+  }
+
+  /// The alerts shown on this device, by the hub's ids, oldest first.
+  pub async fn alerts_shown(app: &AppHandle) -> Vec<String> {
+    #[derive(Deserialize)]
+    struct Ids {
+      ids: Vec<String>,
+    }
+    soon::<Ids>(app, "alertsShown", json!({})).await.map(|i| i.ids).unwrap_or_default()
+  }
+
+  /// Takes the id as shown. False when Apple brought this alert already.
+  pub async fn alert_is_new(app: &AppHandle, id: &str) -> bool {
+    #[derive(Deserialize)]
+    struct New {
+      new: bool,
+    }
+    soon::<New>(app, "alertShown", json!({ "id": id })).await.is_none_or(|n| n.new)
+  }
+
+  /// What the hub is to know: the address and the key its alerts are locked to, or null when alerts are off
+  /// here. None: nothing to say (built without, or Apple has given no address yet).
+  pub async fn alert_address(app: &AppHandle, on: bool) -> Option<Value> {
+    #[derive(Deserialize)]
+    struct Address {
+      built: bool,
+      address: Option<Value>,
+    }
+    match call::<Address>(app, "alertAddress", json!({ "on": on })).await {
+      Ok(Address { built: true, address }) if !on || address.is_some() => Some(address.unwrap_or(Value::Null)),
+      Ok(_) => None,
+      Err(error) => {
+        eprintln!("[vocorum] no address for alerts: {error}");
+        None
+      }
+    }
+  }
+
+  /// The chat is in view: its alerts leave the lock screen and Notification Centre.
+  pub async fn alerts_read(app: &AppHandle, channel: &str) {
+    let _ = call::<Value>(app, "alertsRead", json!({ "channel": channel })).await;
+  }
+
   // MARK: video previews (GET /app/photos/video/<id>; the Swift side is VideoPreview.swift)
 
   #[derive(Deserialize)]
@@ -449,7 +499,7 @@ mod ios {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{alert_taps, memory_warnings};
+pub use ios::{alert_address, alert_is_new, alert_taps, alerts_read, alerts_shown, memory_warnings};
 
 /// Text from the iOS side for pairing (see pairing.rs).
 #[cfg(target_os = "ios")]

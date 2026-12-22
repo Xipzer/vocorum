@@ -370,7 +370,7 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
   }
   // Log Out: this device leaves the hub (revoked there, its keys gone); it pairs again with a code.
   if path == "/client/auth/logout" {
-    return match crate::leave(&state).await {
+    return match crate::leave(app, &state).await {
       Ok(()) => reply(StatusCode::OK, "application/json", &br#"{"ok":true}"#[..]),
       Err(error) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &error),
     };

@@ -1,4 +1,4 @@
-// What the app and its alert extension share, in one Keychain group on this device only: the key pair and
+// What the app and its alert extension (alerts/ios) share, in one Keychain group on this device only: the key pair and
 // secret the hub locks alerts for, and the ids of alerts already shown. The private key never leaves the
 // device: not in a backup, not to iCloud. Readable after the first unlock since a restart, because alerts
 // come to a locked phone. No App Group is used, which would need an identifier in the Apple account.
@@ -68,9 +68,5 @@ struct Kept {
     ids.append(id)
     if let data = try? JSONEncoder().encode(ids.suffix(Self.most)) { write("shown", data) }
     return true
-  }
-
-  func clearShown(_ told: Set<String>) {
-    if let data = try? JSONEncoder().encode(shown().filter { !told.contains($0) }) { write("shown", data) }
   }
 }

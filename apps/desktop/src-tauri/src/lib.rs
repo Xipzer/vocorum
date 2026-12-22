@@ -537,19 +537,23 @@ async fn sign_in(app: AppHandle, state: tauri::State<'_, State>) -> Result<(), S
 }
 
 #[tauri::command]
-async fn forget_hub(state: tauri::State<'_, State>) -> Result<(), String> {
-  leave(&state).await
+async fn forget_hub(app: AppHandle, state: tauri::State<'_, State>) -> Result<(), String> {
+  leave(&app, &state).await
 }
 
 /// This device leaves its hub (Log Out, Forget this hub): the hub revokes it, the keys and the saved
 /// hub go, and the app is unpaired; the first screen pairs it again with a code. A device that has
 /// logged out has nothing left that could sign it back in.
-pub(crate) async fn leave(state: &State) -> Result<(), String> {
+pub(crate) async fn leave(app: &AppHandle, state: &State) -> Result<(), String> {
   if let Some(hub) = state.hub() {
     let_go(state, &hub).await;
   }
   HubConfig::remove(&state.dir);
   state.events.stop().await;
+  // Also when the hub could not be told: Apple brings nothing more from it.
+  #[cfg(target_os = "ios")]
+  photos::alert_address(app, false).await;
+  let _ = app;
   *state.hub.write().map_err(|e| e.to_string())? = None;
   Ok(())
 }
@@ -791,8 +795,15 @@ fn window_maximized(window: tauri::WebviewWindow) -> bool {
 }
 
 #[tauri::command]
-async fn set_focus(state: tauri::State<'_, State>, focus: Value) -> Result<(), String> {
+async fn set_focus(app: AppHandle, state: tauri::State<'_, State>, focus: Value) -> Result<(), String> {
+  #[cfg(target_os = "ios")]
+  let chat = state.events.comes_into_view(&focus).await;
   state.events.set_focus(focus).await;
+  #[cfg(target_os = "ios")]
+  if let Some(chat) = chat {
+    photos::alerts_read(&app, &chat).await;
+  }
+  let _ = app;
   Ok(())
 }
 
@@ -806,6 +817,11 @@ async fn set_alerts(app: AppHandle, state: tauri::State<'_, State>, on: bool) ->
     }
   }
   events::set_alerts(&state.dir, on).map_err(|_| "The choice could not be saved on this device.")?;
+  #[cfg(target_os = "ios")]
+  {
+    let (events, app) = (state.events.clone(), app.clone());
+    tauri::async_runtime::spawn(async move { events.tell_address(&app).await });
+  }
   Ok(if on { "Notifications are on for this device." } else { "Notifications are off for this device." }.into())
 }
 
@@ -1131,7 +1147,7 @@ pub fn run() {
         if signed_out {
           let leaving = handle.clone();
           tauri::async_runtime::spawn(async move {
-            let _ = leave(&leaving.state::<State>()).await;
+            let _ = leave(&leaving, &leaving.state::<State>()).await;
           });
         }
       }

@@ -93,6 +93,25 @@ struct Export: Encodable {
   let name: String
 }
 
+struct AlertArgs: Decodable {
+  let on: Bool?
+  let id: String?
+  let channel: String?
+}
+
+struct AlertIds: Encodable {
+  let ids: [String]
+}
+
+struct AlertNew: Encodable {
+  let new: Bool
+}
+
+struct AlertPlace: Encodable {
+  let built: Bool
+  let address: AlertAddress?
+}
+
 let gone = "That photo is no longer in your library."
 
 class PhotosPlugin: Plugin {
@@ -165,6 +184,29 @@ class PhotosPlugin: Plugin {
   // The alert last tapped, once ({} when none): photos.rs alert_taps.
   @objc public func takeAlertTap(_ invoke: Invoke) {
     invoke.resolve(AlertTaps.shared.take())
+  }
+
+  // Alerts through Apple (photos.rs, Push.swift, Kept.swift).
+  @objc public func alertAddress(_ invoke: Invoke) throws {
+    let on = try invoke.parseArgs(AlertArgs.self).on ?? false
+    guard let kept = Kept() else { return invoke.resolve(AlertPlace(built: false, address: nil)) }
+    if on { return Push.shared.address(kept) { invoke.resolve(AlertPlace(built: true, address: $0)) } }
+    Push.shared.stop(kept)
+    invoke.resolve(AlertPlace(built: true, address: nil))
+  }
+
+  @objc public func alertsShown(_ invoke: Invoke) {
+    invoke.resolve(AlertIds(ids: Kept()?.shown() ?? []))
+  }
+
+  @objc public func alertShown(_ invoke: Invoke) throws {
+    let id = try invoke.parseArgs(AlertArgs.self).id ?? ""
+    invoke.resolve(AlertNew(new: Kept()?.markShown(id) ?? true))
+  }
+
+  @objc public func alertsRead(_ invoke: Invoke) throws {
+    AlertTaps.shared.read(try invoke.parseArgs(AlertArgs.self).channel ?? "")
+    invoke.resolve()
   }
 
   @objc public func status(_ invoke: Invoke) {

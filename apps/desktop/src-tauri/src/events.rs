@@ -36,6 +36,39 @@ struct Inner {
   task: Option<tauri::async_runtime::JoinHandle<()>>,
   pieces: bool,
   piece_id: u64,
+  shown: Shown,
+}
+
+/// The alerts this app has shown since it started, by the hub's id, newest last. The hub hears of them
+/// at each new connection and stops owing them; one that comes again (the hub's answer was lost, or Apple
+/// had brought it) is not shown twice. On an iPhone or iPad with alerts through Apple the ids are kept in
+/// the Keychain as well (photos/ios/Sources/Kept.swift), where the part that Apple starts writes its own.
+#[derive(Default)]
+struct Shown(std::collections::VecDeque<String>);
+
+impl Shown {
+  // As many as the hub reads.
+  const MOST: usize = 200;
+
+  /// True when the id is new here.
+  fn add(&mut self, id: &str) -> bool {
+    if self.0.iter().any(|known| known == id) {
+      return false;
+    }
+    if self.0.len() == Self::MOST {
+      self.0.pop_front();
+    }
+    self.0.push_back(id.to_string());
+    true
+  }
+
+  /// These and the ones kept outside the app, each once, the newest `MOST`.
+  fn with(&self, kept: Vec<String>) -> Vec<String> {
+    let mut ids = kept;
+    ids.retain(|id| !self.0.contains(id));
+    ids.extend(self.0.iter().cloned());
+    ids.split_off(ids.len().saturating_sub(Self::MOST))
+  }
 }
 
 #[derive(Clone, Default)]
@@ -71,6 +104,24 @@ impl Events {
     let mut inner = self.0.lock().await;
     inner.focus = Some(focus);
     send_focus(&inner);
+  }
+
+  /// The chat this focus brings into view, if it was not in view before.
+  #[cfg(target_os = "ios")]
+  pub async fn comes_into_view(&self, focus: &Value) -> Option<String> {
+    let seen = |f: &Value| (f.get("visible").and_then(Value::as_bool) == Some(true)).then(|| f.get("channel_id").and_then(Value::as_str).map(str::to_string)).flatten();
+    let chat = seen(focus)?;
+    (self.0.lock().await.focus.as_ref().and_then(seen).as_ref() != Some(&chat)).then_some(chat)
+  }
+
+  /// Tells the hub where Apple reaches this device, or that alerts are off here. It does nothing in an app
+  /// that was built without alerts through Apple (alerts/ios).
+  #[cfg(target_os = "ios")]
+  pub async fn tell_address(&self, app: &AppHandle) {
+    let Some(address) = crate::photos::alert_address(app, alerts(&app.state::<crate::State>().dir)).await else { return };
+    if let Some(outbox) = &self.0.lock().await.outbox {
+      let _ = outbox.send(json!({ "op": "alerts.address", "d": address }).to_string());
+    }
   }
 
   // The window was closed to the tray (true) or opened again.
@@ -160,7 +211,21 @@ impl Events {
     };
     let (mut write, mut read) = socket.split();
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
-    self.0.lock().await.outbox = Some(tx);
+    // First of all what this device has shown: the first focus is what makes the hub tell what it still owes.
+    #[cfg(target_os = "ios")]
+    let kept = crate::photos::alerts_shown(app).await;
+    #[cfg(not(target_os = "ios"))]
+    let kept = Vec::new();
+    {
+      let mut inner = self.0.lock().await;
+      let _ = tx.send(json!({ "op": "alerts.hello", "d": { "v": 1, "shown": inner.shown.with(kept) } }).to_string());
+      inner.outbox = Some(tx);
+    }
+    #[cfg(target_os = "ios")]
+    {
+      let (events, app) = (self.clone(), app.clone());
+      tauri::async_runtime::spawn(async move { events.tell_address(&app).await });
+    }
     // The hub's own pings keep it alive; this catches a silently dead link (sleep, Wi-Fi change):
     // after two quiet 15 s rounds the socket is dropped and opened again, over whatever path the
     // phone has now (it was 90 s).
@@ -212,8 +277,17 @@ impl Events {
       crate::reports::flush_soon(app.clone());
     }
     if kind == "NOTIFY" {
-      if alerts(&app.state::<crate::State>().dir) {
-        notify(app, frame.get("d").cloned().unwrap_or(Value::Null));
+      let d = frame.get("d").cloned().unwrap_or(Value::Null);
+      let id = d.get("alert_id").and_then(Value::as_str).filter(|id| !id.is_empty());
+      let new = alerts(&app.state::<crate::State>().dir) && id.is_none_or(|id| inner.shown.add(id));
+      drop(inner);
+      #[cfg(target_os = "ios")]
+      let new = new && match id {
+        Some(id) => crate::photos::alert_is_new(app, id).await,
+        None => true,
+      };
+      if new {
+        notify(app, d);
       }
       return;
     }
@@ -368,10 +442,15 @@ fn notify(app: &AppHandle, d: Value) {
     // The conversation rides in the alert itself (on iOS its userInfo, read by AlertTaps.swift when it is
     // tapped): the app may have been ended since, and the place kept in memory below with it.
     let mut alert = app.notification().builder().title(title).body(text("body"));
-    for key in ["channel_id", "message_id"] {
-      if let Some(id) = d.get(key).and_then(Value::as_str) {
+    for key in ["channel_id", "message_id", "alert_id"] {
+      if let Some(id) = d.get(key).and_then(Value::as_str).filter(|id| !id.is_empty()) {
         alert = alert.extra(key, id);
       }
+    }
+    // A chat's alerts lie together, as those that come through Apple do (alerts/ios/Service.swift).
+    #[cfg(target_os = "ios")]
+    if let Some(chat) = d.get("channel_id").and_then(Value::as_str) {
+      alert = alert.group(chat);
     }
     let _ = alert.show();
   }
@@ -436,7 +515,7 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{alerts, pieces, retry, set_alerts, still_restarting, Events, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
+  use super::{alerts, pieces, retry, set_alerts, still_restarting, Events, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
   use serde_json::json;
   use std::time::Duration;
 
@@ -463,6 +542,23 @@ mod tests {
     // A choice that cannot be kept is an error, not a silent "done".
     assert!(set_alerts(&dir.join("missing"), false).is_err());
     let _ = std::fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn an_alert_is_shown_once_and_the_hub_is_told_the_newest_200() {
+    let mut shown = Shown::default();
+    assert!(shown.add("a"));
+    assert!(!shown.add("a"));
+    assert!(shown.add("b"));
+    // What Apple brought while the app was away comes first, and nothing twice.
+    assert_eq!(shown.with(vec!["x".into(), "a".into(), "y".into()]), ["x", "y", "a", "b"]);
+    for n in 0..250 {
+      assert!(shown.add(&n.to_string()));
+    }
+    let told = shown.with(vec!["x".into()]);
+    assert_eq!((told.len(), told[0].as_str(), told[199].as_str()), (200, "50", "249"));
+    // Long ago is forgotten: the hub has been told of it.
+    assert!(shown.add("a"));
   }
 
   #[test]
