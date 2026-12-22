@@ -8,6 +8,10 @@
   overflow-wrap: anywhere;
 }
 .job-card .job-track { margin-top: 0; }
+/* How far it is stays in one piece: beside the name while the name keeps most of the line, else under it. */
+.job-card .bb-bar-head { flex-wrap: wrap; gap: 0 8px; }
+.job-card .bb-bar-head > .job-label { flex: 1 1 0; min-width: min(100%, 60%); }
+.job-card .bb-bar-head > .num { white-space: nowrap; }
 .job-label {
   font-weight: var(--fw-medium);
   color: var(--text-strong);
@@ -59,6 +63,8 @@
 }
 .job-row, .job-cancel { display: flex; align-items: center; min-width: 0; }
 .job-cancel { justify-content: flex-end; gap: var(--r-inline); }
+/* On the card its word ends where the bar does, and its reach does not add to the card's padding. */
+.message-body .job-card > .job-cancel { margin: calc(var(--control-pad) * -1); margin-top: -8px; }
 .job-row .job-cancel { flex: none; max-width: 40%; flex-direction: column; }
 .job-row > .hold-row { flex: 1; }
 .job-target { flex: 1; min-width: 0; position: relative; }
@@ -108,6 +114,7 @@
 }
 /* The row's surface holds its button (the whole width of the row, as before) and the report under it. */
 .job-entry {
+  --job-inset: 8px;
   flex: 1;
   min-width: 0;
   border-radius: var(--r-control);
@@ -122,12 +129,16 @@
   width: 100%;
   min-width: 0;
   min-height: var(--hit);
-  padding: var(--r-inline) var(--control-pad);
+  /* In line with the list's heading, as a queued message is. */
+  padding: var(--r-inline) var(--job-inset);
   font: inherit;
   color: inherit;
   border-radius: var(--r-control);
 }
 .job-entry:has(> .job-line[aria-expanded="true"]) > .job-line { border-end-start-radius: 0; border-end-end-radius: 0; }
+/* An open row says the whole name. */
+.job-line[aria-expanded="true"] .job-line-title .job-label { white-space: normal; overflow-wrap: anywhere; }
+.job-line-title > :not(.job-label) { flex: none; }
 @media (pointer: coarse) {
   .job-line, .job-stop { min-height: 44px; justify-content: center; }
 }
@@ -167,7 +178,7 @@
   gap: 4px;
   /* The button's own bottom padding already stands above it. */
   margin-top: calc(8px - var(--r-inline));
-  padding: 0 var(--control-pad) var(--r-inline);
+  padding: 0 var(--job-inset) var(--r-inline);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
@@ -190,12 +201,15 @@
 .job-outcome summary > svg { flex: none; rotate: -90deg; }
 .job-outcome[open] summary > svg { rotate: none; }
 .job-outcome .job-state { flex: none; }
-.job-outcome summary .job-error { color: inherit; }
+/* The name keeps its room: why it failed is cut first. */
+.job-outcome summary .job-error { color: inherit; flex: 0 1000 auto; min-width: 20%; }
 .job-outcome .bb-bar-head { min-width: 0; font: inherit; }
 .job-outcome:not([open]) .bb-bar-head .num,
 .job-outcome[open] summary :is(.job-state, .job-error) { display: none; }
 .job-outcome:not([open]) { padding-block: var(--r-inline); }
-.job-outcome[open] .bb-bar-head { flex: 1; flex-wrap: wrap; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.job-outcome[open] summary { align-items: flex-start; }
+.job-outcome[open] summary > svg { margin-top: 2px; }
+.job-outcome[open] .bb-bar-head { flex: 1; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 .job-report { margin-top: 8px; }
 .job-outcome.done .job-track > i { background: var(--ok); }
 .job-outcome.failed .job-track > i { background: var(--danger); }

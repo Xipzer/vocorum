@@ -1,4 +1,7 @@
 // Live progress in history and the Waiting panel. Terminal outcomes stay in history.
+// A job is drawn in three sizes from the same parts: its card, its row in Jobs, and one line once it
+// ended. Name says what it is (whole on a card and an open row, cut with its tip on one line), Bar how
+// far, and lastLine what is known without a number; tests/job-layout holds every state in each.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
@@ -101,10 +104,13 @@ function ActiveJob({ job, stamp, children }: { job: Progress; stamp: string | nu
   )
 }
 
+const Name = ({ job, id }: { job: Progress; id?: string }) => <span className="job-label" id={id} title={job.label}>{job.label}</span>
+
 function ProgressHead({ job }: { job: Progress }) {
+  const far = amount(job)
   return <span className="bb-bar-head">
-    <span className="job-label">{job.label}</span>
-    <span className="num">{amount(job)}</span>
+    <Name job={job} />
+    {far && <span className="num">{far}</span>}
   </span>
 }
 
@@ -173,7 +179,7 @@ export function JobOutcome(job: Outcome) {
         <Icon name="down" size={14} />
         <ProgressHead job={job} />
         <span className="job-state">{cancelled ? 'Cancelled' : failed ? 'Failed' : 'Done'}</span>
-        {short && <span className="job-error">{short}</span>}
+        {short && <span className="job-error" title={short}>{short}</span>}
       </summary>
       <div className="job-report">
         <ProgressBody job={job} stamp={stamp} />
@@ -184,9 +190,9 @@ export function JobOutcome(job: Outcome) {
 }
 
 function JobMeter({ job }: { job: Job }) {
-  const { value, max, unit, state } = job
+  const { value, max, unit } = job
   if (value === null || max === null || max <= 0) {
-    return <span className="num">{value === null ? (state === 'running' ? (waits(job) ? 'Waiting' : 'Running') : 'Total unknown') : `${value}${unit ? ` ${unit}` : ' done'}`}</span>
+    return <span className="num">{value ? `${value}${unit ? ` ${unit}` : ' done'}` : lastLine(job)}</span>
   }
   const left = Number(Math.max(0, max - value).toPrecision(12))
   return <span className="job-meter num">
@@ -198,6 +204,7 @@ function JobMeter({ job }: { job: Job }) {
 // A job can outlive thousands of messages. Only an explicit Jump moves the
 // chat, whether or not its card is loaded. The row only opens and closes in place.
 function JobLine({ job, onJump }: { job: Job; onJump?: (messageId: string) => void }) {
+  useTick(!measured(job) && !job.value)
   const labelId = useId()
   const reportId = useId()
   const [expanded, setExpanded] = useState(false)
@@ -216,7 +223,7 @@ function JobLine({ job, onJump }: { job: Job; onJump?: (messageId: string) => vo
   const line = (
     <div className={`job-entry ${job.state}`}>
       <button type="button" className={`job-line ${job.state}`} aria-expanded={expanded} aria-controls={reportId} onClick={toggle}>
-        <span className="job-line-title"><span className="job-label" id={labelId}>{job.label}</span>{job.state === 'stalled' ? <span>Stalled</span> : waits(job) && job.value !== null && <span>Waiting</span>}</span>
+        <span className="job-line-title"><Name job={job} id={labelId} />{job.state === 'stalled' ? <span>Stalled</span> : waits(job) && job.value !== null && <span>Waiting</span>}</span>
         <JobMeter job={job} />
       </button>
       <div ref={fold} id={reportId} className="job-fold" data-open={expanded || undefined} role="group" aria-labelledby={labelId}
@@ -224,7 +231,7 @@ function JobLine({ job, onJump }: { job: Job; onJump?: (messageId: string) => vo
         onTransitionEnd={settle} onTransitionCancel={settle}>
         <div className="job-fold-clip">
           {(expanded || leaving) && <div className="job-report">
-            <span className="num">{amount(job) || (job.state === 'stalled' ? 'Stalled' : waits(job) ? 'Waiting' : 'Running')} · Updated {at(job.updated_at)}</span>
+            <span className="num">{measured(job) && `${amount(job)} · `}Updated {at(job.updated_at)}</span>
             {job.detail && <span className="job-detail">{job.detail}</span>}
           </div>}
         </div>
