@@ -26,6 +26,7 @@ import { ServicesPanel, type ServicesScope } from './Services.tsx'
 import { useCopyTrouble } from './Replicas.tsx'
 import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, waitKey, type DashboardView } from './Dashboard.tsx'
 import { addShortcut, byKey, hovers, ringed } from './last-input.ts'
+import { useRowLight } from './arrivals.ts'
 import { keptTab } from './tab-memory.ts'
 import { scrollList, useScrollAnchor } from './scroll-anchor.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
@@ -820,6 +821,8 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
   const state = useRowState(thread.id, session?.state)
   const retrying = waitsToRetry(session)
   const mark = threadMark(state, unread, retrying)
+  const row = useRef<HTMLButtonElement>(null)
+  useRowLight(row, state === 'waiting')
   const manage = can(P.MANAGE_THREADS, thread) || thread.owner_id === store.data.state?.me.id
   // Thread names that last: the first title on hover, the role under the name, a routine's mark.
   const was = wasTitle(thread)
@@ -860,7 +863,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     })
   })
   return (
-    <button data-nav={thread.id} {...mark} aria-selected={picked.kind === 'threads' ? isPicked : undefined} aria-current={current ? 'page' : undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}${thread.thread_metadata?.archived ? ' dim' : ''}${role ? ' has-role' : ''}${isPicked ? ' picked' : ''}`} onClick={(e) => {
+    <button ref={row} data-nav={thread.id} {...mark} aria-selected={picked.kind === 'threads' ? isPicked : undefined} aria-current={current ? 'page' : undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}${thread.thread_metadata?.archived ? ' dim' : ''}${role ? ' has-role' : ''}${isPicked ? ' picked' : ''}`} onClick={(e) => {
       // Ctrl or Cmd adds or removes it, Shift adds the rows from the last picked (bulk.ts).
       const list = e.currentTarget.closest('.channel-list')
       const order = () => [...(list?.querySelectorAll<HTMLElement>('[data-thread-row][data-nav]') ?? [])].map((el) => el.dataset['nav']!)
@@ -1047,8 +1050,10 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
 function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string; kind: LinkKind }; name: string; unread: boolean; summary: SessionState; onOpen: (id: string) => void }) {
   const state = useRowState(link.id, summary)
   const mark = threadMark(state, unread)
+  const row = useRef<HTMLButtonElement>(null)
+  useRowLight(row, state === 'waiting')
   return (
-    <button {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
+    <button ref={row} {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
       {state === 'busy' && <BusyHalo />}
       <Icon name="link" size={14} />
       <span className="channel-name"><E>{name}</E></span>

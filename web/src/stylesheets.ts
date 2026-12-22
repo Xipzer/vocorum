@@ -126,6 +126,7 @@ import './services.css'
 import './logs.css'
 import './terminal.css'
 import './channel-start.css'
+import './arrivals.css'
 import './last-read.css'
 import './locked-banner.css'
 // 4. Themes: Discord's Dark, then its Ash, Onyx and Light.

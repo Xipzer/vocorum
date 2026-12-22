@@ -1,0 +1,17 @@
+/* One light over a row that starts to wait for him (arrivals.ts), its own layer behind the words, so it
+   moves by opacity alone. */
+.message:has(> .needs-light),
+.channel:has(> .needs-light) { isolation: isolate; }
+.needs-light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--needs-bar, var(--accent-mark)) 24%, transparent);
+  pointer-events: none;
+  animation: needs-light var(--light) ease-out both;
+}
+@keyframes needs-light {
+  from, to { opacity: 0; }
+  22% { opacity: 1; }
+}

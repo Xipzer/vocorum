@@ -441,6 +441,8 @@
      All but the measured ones move on --ease-out. */
   --fast: 120ms;
   --move: 200ms;
+  /* Not a move: how long a row that starts to wait for him stays lit, coming and going (arrivals.css). */
+  --light: 900ms;
   --job-fill: 150ms;
   /* Discord's attachment turn, 13 opens across the two iPhone recordings:
      10% to 90% in 166 to 167 ms (attach-turn, 13 Dec). */

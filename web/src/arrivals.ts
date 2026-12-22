@@ -1,0 +1,55 @@
+// What marks a change he is there to see: a message that waits for him, a new step, a waiting message
+// taken up (motion index, ideas 1, 2 and 4; Xipz chose them on 22 Dec 2026). Each plays once and nothing
+// waits for it: never for what a chat opens with, never while the window is hidden, and not at all with
+// motion reduced. They move by transform and opacity, at the app's own speeds.
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { motionAt, reducedMotion } from './motion.ts'
+
+const unseen = () => reducedMotion() || document.hidden
+const comesUp = (el: Element, px: number) => {
+  const { ms, ease } = motionAt(el, '--move', '--ease-out')
+  el.animate([{ transform: `translateY(${px}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: ms, easing: ease })
+}
+
+// The message lists that have drawn what they opened with: what comes after is new to him.
+const open = new WeakSet<Element>()
+export const listOpened = (list: Element) => void open.add(list)
+const listOf = (el: Element) => {
+  const list = el.closest('.messages')
+  return list && open.has(list) ? list : null
+}
+
+/** One light over a row, in the colour of what waits for him, behind its words. */
+function light(row: HTMLElement) {
+  if (unseen()) return
+  const layer = document.createElement('i')
+  layer.className = 'needs-light'
+  layer.setAttribute('aria-hidden', 'true')
+  layer.onanimationend = layer.onanimationcancel = () => layer.remove()
+  row.append(layer)
+}
+
+const lit = new Set<string>()
+/** A message that starts to wait for him comes up, if it is new, and is lit once. */
+export function useNeedsLight(id: string, needs: boolean) {
+  const drawn = useRef(false)
+  useLayoutEffect(() => {
+    const fresh = !drawn.current
+    drawn.current = true
+    if (!needs || lit.has(id)) return
+    lit.add(id)
+    const row = document.getElementById(`m-${id}`)
+    if (!row || !listOf(row) || unseen()) return
+    if (fresh) comesUp(row, 8)
+    light(row)
+  }, [id, needs])
+}
+
+/** Its row in the list is lit with it: the same event in the same colour. */
+export function useRowLight(row: RefObject<HTMLElement | null>, waiting: boolean) {
+  const was = useRef(waiting)
+  useEffect(() => {
+    if (waiting && !was.current && row.current) light(row.current)
+    was.current = waiting
+  }, [row, waiting])
+}

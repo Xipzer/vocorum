@@ -105,6 +105,7 @@ import { pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
+import { listOpened, useNeedsLight } from './arrivals.ts'
 import { ErrorNote, reasonFor } from './ErrorNote.tsx'
 import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
@@ -1106,6 +1107,7 @@ const MessageItem = memo(function MessageItem({
   // leave them in full, even for a long transcript.
   const foldTranscript = player && (message.content.length > 160 || message.content.split('\n', 4).length === 4)
   const needs = !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || speaksTo(message.content, me))
+  useNeedsLight(message.id, Boolean(needs))
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
   // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.
   const mentioned = !privateReply && !message.local && mentionsUser(message, me, myRoles) && !FOOTER.test(message.content)
@@ -2678,6 +2680,7 @@ export function Chat({
     follow.keep(el)
     measure(el)
     readVisibleEnd()
+    if (entry && !entry.loading && !entry.staleFrom) listOpened(el)
     // staleFrom, through: the newest page came and changed no message, and he has read what it vouches for.
   }, [list, entry?.list, entry?.sent, entry?.staleFrom, entry?.through, startedCount, readVisibleEnd])
   // Closed histories are trimmed, so the saved row can be just beyond the
