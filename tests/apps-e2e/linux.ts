@@ -21,7 +21,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // wrapper) left the rest running, by the dozen across runs, until the PC ran out of inotify
 // instances and a release build failed.
 const groups = new Set<number>()
-process.once('exit', () => { for (const g of groups) try { process.kill(-g, 'SIGKILL') } catch {} })
+// An AppImage unpacks itself (240 MB) at each start here and is ended before it can clean up.
+const unpacked = new Set<string>()
+process.once('exit', () => {
+  for (const g of groups) try { process.kill(-g, 'SIGKILL') } catch {}
+  for (const d of unpacked) fs.rmSync(d, { recursive: true, force: true })
+})
 function spawnGroup(command: string, args: string[], options: Parameters<typeof spawn>[2]): ChildProcess {
   const child = spawn(command, args, { ...options, detached: true })
   if (child.pid) groups.add(child.pid)
@@ -70,13 +75,16 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-e2e-'))
   const dataDir = profile ?? path.join(dir, 'profile')
   const monitor = path.join(dir, 'notifications.log')
+  const unpack = path.join(dir, 'unpacked')
+  fs.mkdirSync(unpack)
+  unpacked.add(unpack)
   // Two free ports next to each other (tauri-driver and WebKitWebDriver); a random pick sometimes
   // landed on a port in use, and the app never started.
   const port = await freePair()
   const driver = process.env['VOCORUM_E2E_WEBDRIVER'] ?? 'WebKitWebDriver'
   const script = `dbus-monitor --session "interface='org.freedesktop.Notifications'" > '${monitor}' 2>&1 & exec tauri-driver --port ${port} --native-port ${port + 1} --native-driver '${driver}'`
   const child: ChildProcess = spawnGroup(wrap[0] ?? 'dbus-run-session', [...wrap.slice(1), ...(wrap.length ? ['dbus-run-session'] : []), '--', 'sh', '-c', script], {
-    env: { ...process.env, ...display, VOCORUM_DATA_DIR: dataDir, VOCORUM_NO_APPROVAL_KEY: '1', APPIMAGE_EXTRACT_AND_RUN: '1', ...env },
+    env: { ...process.env, ...display, VOCORUM_DATA_DIR: dataDir, VOCORUM_NO_APPROVAL_KEY: '1', APPIMAGE_EXTRACT_AND_RUN: '1', TMPDIR: unpack, ...env },
     stdio: ['ignore', 'ignore', fs.openSync(path.join(dir, 'driver.log'), 'w')],
   })
   const base = `http://127.0.0.1:${port}`
@@ -150,6 +158,8 @@ export async function launchLinux({ app, link, env = {}, profile, args = ['--pai
     async stop() {
       await fetch(`${base}/session/${session}`, { method: 'DELETE' }).catch(() => {})
       await endGroup(child)
+      fs.rmSync(unpack, { recursive: true, force: true })
+      unpacked.delete(unpack)
     },
   }
 }
@@ -186,7 +196,7 @@ export async function updateLinux({ from, to, link, timeoutMs = 300_000 }: { fro
   const profiles = [path.join(os.homedir(), '.config/dev.xipz.vocorum'), path.join(os.homedir(), '.local/share/dev.xipz.vocorum')]
   const aside = profiles.filter((p) => fs.existsSync(p)).map((p) => (fs.renameSync(p, `${p}.e2e-aside`), p))
   const child = spawn(file, ['--hidden', '--pair', link], {
-    env: { ...process.env, ...display, VOCORUM_DATA_DIR: dataDir, VOCORUM_NO_APPROVAL_KEY: '1', VOCORUM_UPDATE_AUTO: '1', APPIMAGE_EXTRACT_AND_RUN: '1' },
+    env: { ...process.env, ...display, VOCORUM_DATA_DIR: dataDir, VOCORUM_NO_APPROVAL_KEY: '1', VOCORUM_UPDATE_AUTO: '1', APPIMAGE_EXTRACT_AND_RUN: '1', TMPDIR: dir },
     stdio: ['ignore', 'ignore', fs.openSync(path.join(os.tmpdir(), 'vocorum-e2e-update.log'), 'w')],
     detached: true,
   })
