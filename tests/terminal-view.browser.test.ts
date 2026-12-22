@@ -452,7 +452,7 @@ test.skipIf(!ready)('where the machine takes it, one Turn on is enough: nothing 
   await go(page, NO_CHAT)
   const desk = card(page, /desk/i)
   // On in the hub from before, off on the machine: still one step, and no command.
-  await expect.poll(() => words(desk), { timeout: 10_000 }).toMatch(/Off Turn on$/)
+  await expect.poll(() => words(desk), { timeout: 10_000 }).toMatch(/On in the hub only · Turn off Turn on$/)
   await desk.getByRole('button', { name: /^Turn on/ }).click()
   await expect.poll(() => words(desk), { timeout: 10_000 }).toMatch(/Ready · Turn off Open$/)
   await desk.getByRole('button', { name: /^Turn off/ }).click()
