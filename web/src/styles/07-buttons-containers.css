@@ -25,7 +25,6 @@
   height: var(--button-h);
   border-radius: var(--r-control);
   color: var(--text-strong);
-  text-decoration: none !important;
   white-space: nowrap;
 }
 .button.primary {

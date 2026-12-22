@@ -5,7 +5,7 @@ import { BotTag } from './BotTag.tsx'
 import { copyText } from './clipboard.tsx'
 import { CountBadge } from './CountBadge.tsx'
 import { accentChoices, useChosenAccent } from './accent.ts'
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useState, type CSSProperties } from 'react'
 import type { HubState, User } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { E } from './emoji.tsx'
@@ -159,7 +159,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   </div>
   return (
     <>
-      <div className="profile-banner" style={{ background: hue }} />
+      <div className="profile-banner" style={{ '--person': hue } as CSSProperties} />
       {self && <DrawerClose onClick={() => finish(() => {})} />}
       <div className="profile-avatar">
         <Avatar id={user.id} name={name} size="panel" version={user.avatar} machine={machine} immediate />

@@ -737,7 +737,7 @@ a {
   white-space: nowrap;
 }
 @media (hover: hover) {
-  a:hover {
+  a:hover:where(:not(.button)) {
     text-decoration: underline;
   }
 }
