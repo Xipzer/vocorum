@@ -12,6 +12,8 @@ const PATHS = {
   // The composer's plus, as long as Discord's attach glyph; other pluses stay small.
   attach: 'M12 3.7v16.6M3.7 12h16.6',
   key: 'M11.5 15a3.5 3.5 0 1 1-7 0a3.5 3.5 0 0 1 7 0ZM10.5 12.5 19 4M16 7l2.5 2.5M13.5 9.5l2 2',
+  // A server folder, open in the rail (filled).
+  folder: 'M3 6.6A2.6 2.6 0 0 1 5.6 4h3.7c.6 0 1.2.3 1.6.7l1.5 1.7h6A2.6 2.6 0 0 1 21 9v8.4a2.6 2.6 0 0 1-2.6 2.6H5.6A2.6 2.6 0 0 1 3 17.4z',
   archive: 'M4.5 4.5h15v4h-15zM5.5 8.5v11h13v-11M10 12.5h4',
   unarchive: 'M4.5 4.5h15v4h-15zM5.5 8.5v11h13v-11M12 17.5v-5.5M9.5 14.5 12 12l2.5 2.5',
   pencil: 'M4.5 19.5 5.5 15 15.5 5l3.5 3.5-10 10-4.5 1Z',
@@ -140,7 +142,7 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS
 
-const FILLED = new Set<IconName>(['pin', 'markRead', 'smile', 'play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked', 'apps', 'crown', 'voice-lock', 'clear', 'copyId', 'markUnread', 'mic', 'mic-off', 'headphones', 'headphones-off'])
+const FILLED = new Set<IconName>(['pin', 'markRead', 'smile', 'play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked', 'apps', 'crown', 'voice-lock', 'folder', 'clear', 'copyId', 'markUnread', 'mic', 'mic-off', 'headphones', 'headphones-off'])
 // Solid glyphs with shapes cut out of them, drawn even-odd.
 const CUT = new Set<IconName>(['copyId', 'markUnread'])
 

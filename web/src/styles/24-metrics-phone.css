@@ -46,6 +46,10 @@ html:not([data-desktop]) {
   .rail {
     --rail-gap: 12px;
   }
+  .rail,
+  .rail-ghost {
+    --rail-tile: 48px;
+  }
   .rail-guild {
     width: 48px;
     height: 48px;

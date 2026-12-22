@@ -6,6 +6,9 @@ export const W = {
   jumpToTop: 'Jump To Top',
   markAsRead: 'Mark As Read',
   markUnread: 'Mark Unread',
+  markFolderAsRead: 'Mark Folder As Read',
+  folderSettings: 'Folder Settings',
+  closeAllFolders: 'Close All Folders',
   // Discord iPhone's Notifications More (core's phone Notifications page).
   markAllAsRead: 'Mark All as Read',
   addToFavorites: 'Add to Favorites',

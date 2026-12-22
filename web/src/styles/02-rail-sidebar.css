@@ -19,6 +19,7 @@ html[data-keyboard='open'] .footer {
   align-items: center;
   padding: max(12px, env(safe-area-inset-top)) 0 12px;
   --rail-gap: 8px;
+  --rail-tile: 40px;
   gap: var(--rail-gap);
   overflow-x: hidden;
   overflow-y: auto;
@@ -40,13 +41,15 @@ html[data-rail-drag] {
 html[data-rail-drag] .rail-item {
   cursor: inherit;
 }
-/* The name of the one that is moved is on its way with it. */
-html[data-rail-drag] .tip-layer {
+/* Only what it would go into says its name: that of the one that is moved is on its way with it. */
+html[data-rail-drag=''] .tip-layer {
   display: none;
 }
 /* A server being moved, as Discord's: its picture is under the pointer, half clear, its place in the rail stays as an
-   empty tile, and a green line in the middle of a gap shows where it would land. */
+   empty tile, and a green line in the middle of a gap shows where it would land, or a green dot and ring what it
+   would go into. */
 .rail-ghost {
+  --rail-tile: 40px;
   position: absolute;
   top: 0;
   left: 0;
@@ -55,8 +58,13 @@ html[data-rail-drag] .tip-layer {
   pointer-events: none;
 }
 .rail-item[data-lifted='pointer'] > :not(.rail-guild),
-.rail-item[data-lifted='pointer'] > .rail-guild > img {
+.rail-item[data-lifted='pointer'] > .rail-guild > img,
+.rail-folder[data-lifted='pointer'] > :not(.rail-ground) {
   visibility: hidden;
+}
+.rail-folder[data-lifted='pointer'] > .rail-ground {
+  border: 1px dashed color-mix(in srgb, var(--text) 12%, transparent);
+  background: var(--bg-3);
 }
 .rail .rail-item[data-lifted='pointer'] > .rail-guild.rail-guild {
   border: 1px dashed color-mix(in srgb, var(--text) 12%, transparent);
@@ -64,10 +72,11 @@ html[data-rail-drag] .tip-layer {
   color: transparent;
   opacity: 1;
 }
-.rail-item[data-lifted='key'] > .rail-guild {
+.rail-item[data-lifted='key'] > .rail-guild,
+.rail-folder[data-lifted='key'] {
   opacity: 0.5;
 }
-.rail-item[data-drop]::after {
+:is(.rail-item, .rail-folder)[data-drop]::after {
   content: '';
   position: absolute;
   left: 4px;
@@ -77,11 +86,88 @@ html[data-rail-drag] .tip-layer {
   background: var(--ok);
   pointer-events: none;
 }
-.rail-item[data-drop='before']::after {
+:is(.rail-item, .rail-folder)[data-drop='before']::after {
   top: calc(var(--rail-gap) / -2 - 2px);
 }
-.rail-item[data-drop='after']::after {
+:is(.rail-item, .rail-folder)[data-drop='after']::after {
   bottom: calc(var(--rail-gap) / -2 - 2px);
+}
+:is(.rail-item, .rail-folder)[data-drop='on']::after {
+  top: calc(50% - 8px);
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+.rail-folder[data-drop='on'] > .rail-ground {
+  outline: 2px solid var(--ok);
+  outline-offset: -1px;
+}
+/* A server on a server: the one below shows as the folder the two would make. */
+.rail-item[data-drop='on']::before {
+  content: '';
+  position: absolute;
+  left: calc(50% - var(--rail-tile) / 2);
+  width: var(--rail-tile);
+  height: var(--rail-tile);
+  border-radius: 12px;
+  background: var(--rail-button, var(--bg-3));
+}
+.rail-item[data-drop='on'] > .rail-guild {
+  transform: translate(4px, 4px) scale(0.4);
+}
+.rail-item[data-server] > .rail-guild {
+  transform-origin: 0 0;
+  transition: transform var(--t-fast);
+}
+
+/* A server folder, as Discord's: closed, its first servers small on its colour; open, a folder over the servers
+   themselves, all on one ground of that colour. The ground is 4px wider than a tile all round. */
+.rail-folder {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--rail-gap);
+  width: 72px;
+  padding: 4px 0;
+}
+.rail-ground {
+  position: absolute;
+  top: 0;
+  left: calc(50% - var(--rail-tile) / 2 - 4px);
+  width: calc(var(--rail-tile) + 8px);
+  height: 100%;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--folder, var(--accent)) 40%, transparent);
+  transition: background-color var(--t-fast);
+}
+.rail-folder[data-open] > .rail-ground {
+  background: color-mix(in srgb, var(--folder, var(--accent)) 15%, transparent);
+}
+.rail-guild.rail-folder-mark {
+  grid-template: 1fr 1fr / 1fr 1fr;
+  gap: 2px;
+  place-items: stretch;
+  border-radius: 8px;
+}
+.rail-folder[data-open] .rail-folder-mark {
+  grid-template: none;
+  place-items: center;
+  color: var(--folder, var(--accent));
+}
+.rail-mini {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--rail-button, var(--bg-3));
+  color: var(--text);
+  font: 600 9px/1 var(--font);
+}
+.rail-ghost > .rail-folder {
+  width: calc(var(--rail-tile) + 8px);
+  margin: -4px;
 }
 /* An icon that is a button is the button: no iOS image menu or image drag on a long press. */
 .rail img,

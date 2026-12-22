@@ -1,10 +1,13 @@
 // The order of the servers in the rail, as Discord's: dragged with a mouse, held and dragged with a finger, or moved
 // with the keyboard; a green line shows where one lands, and the order is kept on the hub for all his devices.
+// One server on another makes a folder, which opens and closes, has a name and a colour, and goes with its last server.
 
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 import { hubGap } from './hub-gap.ts'
+import { isFolder } from '../src/server-order.ts'
 
 let f: Fold
 const id: Record<string, string> = {}
@@ -21,10 +24,16 @@ const middle = async (p: Page, name: string) => { const r = (await tile(p, name)
 /** The four, in the order shown (the demo's own server stands among them). */
 const shown = (p: Page) => p.locator('.rail [data-server]').evaluateAll((els, names) => els.map((el) => names[(el as HTMLElement).dataset['server']!]).filter(Boolean).join(' '), Object.fromEntries(Object.entries(id).map(([name, x]) => [x, name])))
 const owner = () => f.hub.options.config.ownerUserId
-const kept = async () => (await f.hub.store.serverOrder(owner())).items.map((x) => Object.keys(id).find((n) => id[n] === x)).filter(Boolean).join(' ')
+const called = (x: string) => Object.keys(id).find((n) => id[n] === x)
+/** A folder in brackets. */
+const kept = async () => (await f.hub.store.serverOrder(owner())).items.map((x) => (isFolder(x) ? `[${x.servers.map(called).join(' ')}]` : called(x))).filter(Boolean).join(' ')
 /** Every test starts from this order. */
-async function order(...names: string[]) {
-  await f.hub.store.changeServerOrder(owner(), (items) => [...names.map((n) => id[n]!), ...items.filter((x) => !names.some((n) => id[n] === x))])
+async function order(...names: Array<string | string[]>) {
+  const servers = Object.values(id)
+  await f.hub.store.changeServerOrder(owner(), (items) => [
+    ...names.map((n, i) => (typeof n === 'string' ? id[n]! : { id: `folder00${i}`, name: null, color: null, servers: n.map((x) => id[x]!) })),
+    ...items.filter((x) => !isFolder(x) && !servers.includes(x)),
+  ])
 }
 async function open(size: Parameters<Fold['page']>[0] = 'desktop', motion = false) {
   const p = await f.page(size)
@@ -44,13 +53,13 @@ test.skipIf(!behaviour)('a server dragged with the mouse: a line where it lands,
     await p.mouse.down()
     await p.mouse.move(from.x + 7, from.y + 5)
     expect(await p.locator('.rail-ghost').count()).toBe(0)
-    await p.mouse.move(to.x + 5, to.y - 8, { steps: 6 })
+    await p.mouse.move(to.x + 5, to.y - 14, { steps: 6 })
     await expect.poll(() => tile(p, 'Bravo').getAttribute('data-drop')).toBe('before')
     expect(await tile(p, 'Delta').getAttribute('data-lifted')).toBe('pointer')
     // The picture is where it was taken: 5 px right of and below its middle.
     const g = (await p.locator('.rail-ghost').boundingBox())!
     expect(Math.abs(g.x + g.width / 2 - to.x)).toBeLessThanOrEqual(1)
-    expect(Math.abs(g.y + g.height / 2 - (to.y - 13))).toBeLessThanOrEqual(1)
+    expect(Math.abs(g.y + g.height / 2 - (to.y - 19))).toBeLessThanOrEqual(1)
     // The line lies in the middle of the gap above Bravo.
     const line = await tile(p, 'Bravo').evaluate((el) => { const s = getComputedStyle(el, '::after'); return el.getBoundingClientRect().top + parseFloat(s.top) + parseFloat(s.height) / 2 })
     const above = await tile(p, 'Alpha').evaluate((el) => el.getBoundingClientRect().bottom)
@@ -83,7 +92,7 @@ test.skipIf(!behaviour)('Escape, or letting go away from the rail, leaves the or
     const from = await middle(p, 'Alpha'), to = await middle(p, 'Cedar')
     await p.mouse.move(from.x, from.y)
     await p.mouse.down()
-    await p.mouse.move(to.x, to.y + 8, { steps: 4 })
+    await p.mouse.move(to.x, to.y + 14, { steps: 4 })
     await expect.poll(() => tile(p, 'Cedar').getAttribute('data-drop')).toBe('after')
     await p.keyboard.press('Escape')
     await expect.poll(() => p.locator('.rail-ghost').count()).toBe(0)
@@ -106,13 +115,14 @@ test.skipIf(!behaviour)('the keyboard: Ctrl+D takes the server with the focus, a
     const said = p.locator('.rail-said')
     await tile(p, 'Alpha').focus()
     await p.keyboard.press('Control+d')
-    expect(await said.innerText()).toMatch(/^Alpha picked up, place \d of \d\./)
-    await p.keyboard.press('ArrowDown')
-    await p.keyboard.press('ArrowDown')
+    expect(await said.innerText()).toMatch(/^Alpha picked up\./)
+    const heard = []
+    for (let i = 0; i < 4; i++) { await p.keyboard.press('ArrowDown'); heard.push(await said.innerText()) }
+    expect(heard).toEqual(['with Bravo in a new folder', 'before Cedar', 'with Cedar in a new folder', 'before Delta'])
     expect(await tile(p, 'Delta').getAttribute('data-drop')).toBe('before')
     await p.keyboard.press('Space')
     expect(await shown(p)).toBe('Bravo Cedar Alpha Delta')
-    expect(await said.innerText()).toMatch(/^Alpha is at place \d of \d/)
+    expect(await said.innerText()).toBe('Alpha moved before Delta')
     expect(await tile(p, 'Alpha').evaluate((el) => el === document.activeElement)).toBe(true)
     await expect.poll(kept).toBe('Bravo Cedar Alpha Delta')
     await p.keyboard.press('Control+d')
@@ -150,7 +160,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone: held it shows its menu;
     await touch('touchStart', from.x, from.y)
     await menu.waitFor()
     const top = await p.locator('.rail').evaluate((el) => el.scrollTop)
-    for (let i = 1; i <= 8; i++) await touch('touchMove', from.x, from.y + ((to.y + 8 - from.y) * i) / 8)
+    for (let i = 1; i <= 8; i++) await touch('touchMove', from.x, from.y + ((to.y + 20 - from.y) * i) / 8)
     await expect.poll(() => tile(p, 'Cedar').getAttribute('data-drop')).toBe('after')
     await expect.poll(() => menu.count()).toBe(0)
     expect(await p.locator('.rail-ghost').count()).toBe(1)
@@ -183,9 +193,9 @@ test.skipIf(!behaviour)('the hub away, or saying no: the order he made stays sho
       await p.mouse.move(to.x, to.y + dy, { steps: 4 })
       await p.mouse.up()
     }
-    await drag('Delta', 'Alpha', -8)
+    await drag('Delta', 'Alpha', -14)
     await expect.poll(() => shown(p)).toBe('Delta Alpha Bravo Cedar')
-    await drag('Cedar', 'Alpha', -8)
+    await drag('Cedar', 'Alpha', -14)
     await p.waitForTimeout(500)
     expect(await shown(p)).toBe('Delta Cedar Alpha Bravo')
     expect(await kept()).toBe('Alpha Bravo Cedar Delta')
@@ -193,7 +203,7 @@ test.skipIf(!behaviour)('the hub away, or saying no: the order he made stays sho
     await expect.poll(kept, { timeout: 20_000 }).toBe('Delta Cedar Alpha Bravo')
     expect(await shown(p)).toBe('Delta Cedar Alpha Bravo')
     await p.route('**/client/server-order', (route) => route.fulfill({ status: 500, json: { error: 'Not now' } }))
-    await drag('Bravo', 'Delta', -8)
+    await drag('Bravo', 'Delta', -14)
     await expect.poll(() => shown(p)).toBe('Delta Cedar Alpha Bravo')
     await p.getByText('The server was not moved.').first().waitFor()
   } finally { await p.context().close() }
@@ -218,5 +228,133 @@ test.skipIf(!behaviour)('a rail longer than the window scrolls as a server is he
     await expect.poll(() => rail.evaluate((el) => el.scrollTop)).toBe(0)
     await p.keyboard.press('Escape')
     await p.mouse.up()
+  } finally { await p.context().close() }
+}, 60_000)
+
+const folder = (p: Page) => p.locator('.rail > .rail-folder')
+const mark = (p: Page) => folder(p).locator('.rail-item').first()
+const drag = async (p: Page, from: { x: number; y: number }, to: { x: number; y: number }) => {
+  await p.mouse.move(from.x, from.y)
+  await p.mouse.down()
+  await p.mouse.move(to.x, to.y, { steps: 6 })
+}
+const inside = (p: Page) => folder(p).locator('[data-server]').evaluateAll((els, names) => els.map((el) => names[(el as HTMLElement).dataset['server']!]).join(' '), Object.fromEntries(Object.entries(id).map(([name, x]) => [x, name])))
+
+test.skipIf(!behaviour)('one server on another makes a folder; in, out and within it; the last one out takes it along', async () => {
+  await order('Alpha', 'Bravo', 'Cedar', 'Delta')
+  const p = await open('desktop', true), other = await open()
+  // What the hub refused stands beside the order, so a lost move says why.
+  const refused: string[] = []
+  p.on('response', (r) => { if (r.url().endsWith('/client/server-order') && !r.ok()) void r.text().then((text) => refused.push(`${r.status()} ${text}`)) })
+  const stands = async () => [await kept(), ...refused].join(' ')
+  try {
+    await drag(p, await middle(p, 'Delta'), await middle(p, 'Bravo'))
+    await expect.poll(() => tile(p, 'Bravo').getAttribute('data-drop')).toBe('on')
+    expect(await p.locator('.tip').innerText()).toBe('Bravo')
+    await p.mouse.up()
+    await expect.poll(stands).toBe('Alpha [Bravo Delta] Cedar')
+    await expect.poll(() => folder(other).count()).toBe(1)
+    await expect.poll(() => p.locator('.rail-ghost').count()).toBe(0)
+    // Closed: two small tiles, and the servers themselves are not there. A press opens it, on this device alone.
+    expect(await folder(p).locator('.rail-mini').count()).toBe(2)
+    expect(await tile(p, 'Bravo').count()).toBe(0)
+    expect(await mark(p).getAttribute('aria-expanded')).toBe('false')
+    // Into the closed folder.
+    const at = async () => { const r = (await mark(p).boundingBox())!; return { x: r.x + r.width / 2, y: r.y + r.height / 2 } }
+    await drag(p, await middle(p, 'Cedar'), await at())
+    await expect.poll(() => folder(p).getAttribute('data-drop')).toBe('on')
+    await p.mouse.up()
+    await expect.poll(stands).toBe('Alpha [Bravo Delta Cedar]')
+    await expect.poll(() => p.locator('.rail-ghost').count()).toBe(0)
+    await mark(p).click()
+    await tile(p, 'Bravo').waitFor()
+    expect(await inside(p)).toBe('Bravo Delta Cedar')
+    expect(await folder(other).getAttribute('data-open')).toBeNull()
+    await expect.poll(() => p.evaluate(() => document.querySelector('.rail')!.getAnimations({ subtree: true }).length)).toBe(0)
+    // Within it: Cedar before Bravo.
+    const bravo = await middle(p, 'Bravo')
+    await drag(p, await middle(p, 'Cedar'), { x: bravo.x, y: bravo.y - 14 })
+    await expect.poll(() => tile(p, 'Bravo').getAttribute('data-drop')).toBe('before')
+    await p.mouse.up()
+    await expect.poll(stands).toBe('Alpha [Cedar Bravo Delta]')
+    await expect.poll(() => p.evaluate(() => document.querySelectorAll('.rail-ghost').length + document.querySelector('.rail')!.getAnimations({ subtree: true }).length)).toBe(0)
+    // Out of it, above Alpha.
+    const alpha = await middle(p, 'Alpha')
+    await drag(p, await middle(p, 'Delta'), { x: alpha.x, y: alpha.y - 17 })
+    await expect.poll(() => tile(p, 'Alpha').getAttribute('data-drop')).toBe('before')
+    await p.mouse.up()
+    await expect.poll(stands).toBe('Delta Alpha [Cedar Bravo]')
+    await expect.poll(() => p.evaluate(() => document.querySelectorAll('.rail-ghost').length + document.querySelector('.rail')!.getAnimations({ subtree: true }).length)).toBe(0)
+    // The whole folder, above both.
+    const top = await middle(p, 'Delta')
+    await drag(p, await at(), { x: top.x, y: top.y - 14 })
+    await expect.poll(() => tile(p, 'Delta').getAttribute('data-drop')).toBe('before')
+    await p.mouse.up()
+    await expect.poll(stands).toBe('[Cedar Bravo] Delta Alpha')
+    expect(await folder(p).getAttribute('data-open')).toBe('true')
+    await expect.poll(() => p.locator('.rail-ghost').count()).toBe(0)
+    // The keyboard takes the two out, one after the other: with one left it is still there, as Discord's.
+    for (const [name, left] of [['Cedar', 1], ['Bravo', 0]] as const) {
+      await tile(p, name).focus()
+      await p.keyboard.press('Control+d')
+      for (let i = 0; i < 9 && !/^after /.test(await p.locator('.rail-said').innerText()); i++) await p.keyboard.press('ArrowDown')
+      await p.keyboard.press('Space')
+      await expect.poll(() => folder(p).count()).toBe(left)
+      expect(await tile(p, name).evaluate((el) => el === document.activeElement)).toBe(true)
+    }
+    await expect.poll(stands).toBe('Delta Alpha Cedar Bravo')
+  } finally { await p.context().close(); await other.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('a closed folder says what its servers would; its menu, its name and its colour', async () => {
+  await order('Alpha', ['Bravo', 'Cedar'], 'Delta')
+  const p = await f.page('desktop')
+  try {
+    // Something new in one of them, and mentions in both.
+    const channel = (guild: string, n: number) => ({ id: `99000000000000000${n}`, type: 0, name: `news-${n}`, guild_id: id[guild], position: 0, permissions: '1024', last_message_id: `99000000000000001${n}`, last_author_id: '1' })
+    await rewriteState(p, (state) => ({ ...state, channels: [...state.channels, channel('Bravo', 1), channel('Cedar', 2)], mentions: { ...state.mentions, '990000000000000001': 2, '990000000000000002': 3 } }))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await mark(p).waitFor()
+    expect(await mark(p).locator('.count-badge').innerText()).toBe('5')
+    expect(await mark(p).getAttribute('class')).toContain('unread')
+    expect(await mark(p).getAttribute('aria-label')).toBe('Folder: Bravo, Cedar, 5 mentions')
+    await mark(p).click()
+    await tile(p, 'Bravo').waitFor()
+    expect(await mark(p).locator('.count-badge').count()).toBe(0)
+    expect(await tile(p, 'Cedar').locator('.count-badge').innerText()).toBe('3')
+    await mark(p).click({ button: 'right' })
+    const items = p.locator('.sheet-layer .sheet-item')
+    await items.first().waitFor()
+    expect((await items.allInnerTexts()).map((t) => t.trim())).toEqual(['Mark Folder As Read', 'Folder Settings', 'Close All Folders'])
+    await p.getByRole('menuitem', { name: 'Close All Folders' }).click()
+    await expect.poll(() => folder(p).getAttribute('data-open')).toBeNull()
+    await mark(p).click({ button: 'right' })
+    expect((await items.allInnerTexts()).map((t) => t.trim())).toEqual(['Mark Folder As Read', 'Folder Settings'])
+    await p.getByRole('menuitem', { name: 'Folder Settings' }).click()
+    await p.getByLabel('Folder Name').fill('Machines')
+    await p.getByRole('button', { name: '#e74c3c' }).click()
+    // Every colour lies within the dialog.
+    const card = (await p.getByRole('dialog').boundingBox())!, last = (await p.locator('.folder-settings .colour-swatch').last().boundingBox())!
+    expect(last.x + last.width).toBeLessThanOrEqual(card.x + card.width - 16)
+    await p.getByRole('button', { name: 'Done' }).click()
+    await expect.poll(async () => (await f.hub.store.serverOrder(owner())).items.find(isFolder)).toMatchObject({ name: 'Machines', color: 0xe74c3c })
+    await expect.poll(() => mark(p).getAttribute('aria-label')).toBe('Machines, folder, 5 mentions')
+    await mark(p).click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Mark Folder As Read' }).click()
+    await expect.poll(() => mark(p).getAttribute('class')).not.toContain('unread')
+  } finally { await p.context().close() }
+}, 90_000)
+
+test.skipIf(!behaviour)('Ctrl+1 to 9 and Ctrl+Alt with the arrows go by his order, into a closed folder too', async () => {
+  await order(['Cedar', 'Bravo'], 'Alpha', 'Delta')
+  const p = await open()
+  try {
+    // 1 is Direct messages.
+    await p.keyboard.press('Control+3')
+    await expect.poll(() => p.locator('.rail').getAttribute('data-open')).toBe(id['Bravo'])
+    expect(await mark(p).getAttribute('class')).toContain('active')
+    await p.keyboard.press('Control+Alt+ArrowDown')
+    await expect.poll(() => tile(p, 'Alpha').getAttribute('aria-current')).toBe('true')
+    expect(await mark(p).getAttribute('class')).not.toContain('active')
   } finally { await p.context().close() }
 }, 60_000)

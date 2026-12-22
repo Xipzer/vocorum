@@ -278,6 +278,16 @@
 }
 
 /* Create Channel: the settings switch and its row, with the sizes the settings layer gives them. */
+/* Its colours in the narrow arrangement of the shared choice (settings.css), and no colour chosen: the accent. */
+.folder-colour {
+  display: grid;
+  gap: 8px;
+  container-type: inline-size;
+}
+.folder-colour .colour-swatch.default {
+  background: var(--accent);
+  color: var(--accent-ink) !important;
+}
 .modal.create-channel {
   --set-row: 48px;
   --set-row-pad: 0px;

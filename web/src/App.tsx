@@ -23,6 +23,9 @@ import { usePicture } from './picture.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, dmStatus, guildPicture, machineIcon, StatusDot, useTypes } from './Avatar.tsx'
 import { GuildMark, initials, ServerRail } from './ServerRail.tsx'
+import { FolderSettings } from './FolderSettings.tsx'
+import { closeFolders, openFolders } from './open-folders.ts'
+import { isFolder, type ServerFolder } from '../../src/server-order.ts'
 import { Chat } from './Chat.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { Overview, useWaiting } from './Overview.tsx'
@@ -1916,7 +1919,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     if (!owner) return
     const folded = owner.column === 'rail' ? railFolded : sideFolded
     const replaced = sheet && sheet.signal !== owner.controller.signal
-    const present = owner.category ? state.channels.some(c => c.id === owner.category && c.type === 4) : guilds.some(g => g.id === owner.guild)
+    const present = owner.category ? state.channels.some(c => c.id === owner.category && c.type === 4) : guilds.some(g => g.id === owner.guild) || store.serverItems().some(item => isFolder(item) && item.id === owner.guild)
     if (!folded && !replaced && present) return
     menuOwner.current = null
     owner.controller.abort()
@@ -2157,13 +2160,27 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       ]],
     }))
   }
+  // A server folder's menu, as Discord's.
+  const [folderSettings, setFolderSettings] = useState<ServerFolder | null>(null)
+  const folderPress = (folder: ServerFolder, el: HTMLElement, at: { x: number; y: number }) => {
+    const ids = [...state.channels, ...state.threads].filter((c) => folder.servers.includes(c.guild_id ?? state.guild.id)).map((c) => c.id)
+    openMenu(folder.id, 'rail', () => ({
+      ...(desktop ? { at: { x: el.getBoundingClientRect().right + 4, y: at.y }, plain: true } : { at: beside(el.querySelector('.rail-guild') ?? el, 'right'), popover: true }),
+      title: folder.name ?? 'Server folder',
+      groups: [[
+        { label: W.markFolderAsRead, icon: 'check', run: () => store.markAllSeen(ids) },
+        { label: W.folderSettings, icon: 'gear', run: () => setFolderSettings(folder) },
+        ...(openFolders().length ? [{ label: W.closeAllFolders, icon: 'folder' as const, run: closeFolders }] : []),
+      ]],
+    }))
+  }
 
 
   return (
     <nav ref={sidebar} className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`} aria-label="Channels">
       {guilds.length > 0 && (
         // A rail entry above the line is open: no server shows as the open one.
-        <ServerRail current={guild} open={current === 'overview' || current === 'inbox' || railPick ? null : guild} onGuild={onGuild} onPress={serverPress} onLift={() => setSheet(null)}>
+        <ServerRail current={guild} open={current === 'overview' || current === 'inbox' || railPick ? null : guild} onGuild={onGuild} onPress={serverPress} onFolder={folderPress} onLift={() => setSheet(null)}>
           {state.private_channels && <DmRail current={current === 'overview' || current === 'inbox' || railPick ? null : guild} onGuild={onGuild} />}
           <GlobalRail railPick={railPick} onOpen={onOpen} />
         </ServerRail>
@@ -2385,6 +2402,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
           inside it would cover the list only and a click in the chat would not close the menu. */}
       {sheet && createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)}
       {project && <ProjectDialogs machine={project} onClose={() => setProject(null)} />}
+      {folderSettings && <FolderSettings folder={folderSettings} onClose={() => setFolderSettings(null)} />}
       {many && <ManageThreads scope={many} name={many.channelId ? `#${state.channels.find((c) => c.id === many.channelId)?.name ?? ''}` : guilds.find((g) => g.id === many.guildId)?.name ?? state.guild.name} title={title} current={current} onClose={() => setMany(null)} />}
       {creating && <CreateChannelDialog guildId={creating.guildId} category={creating.category} parent={creating.parent} copy={creating.copy} onClose={() => setCreating(null)} />}
     </nav>
@@ -3219,7 +3237,8 @@ function Main() {
     const typing = (e: KeyboardEvent) => editable(e.target)
     // Numbers and arrows use the same rail order. Home, when present, is first.
     // Unread conversation links and global page buttons are not server stops.
-    const railStops = () => [...document.querySelectorAll<HTMLButtonElement>('.rail button.rail-item:not(.rail-global)')]
+    // A server in a closed folder is one all the same, as on Discord.
+    const railStops = () => [...(store.data.state?.private_channels ? [DM_GUILD] : []), ...store.guilds().map((g) => g.id)]
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return
       const mod = e.metaKey || e.ctrlKey
@@ -3241,15 +3260,15 @@ function Main() {
         const target = railStops()[Number(e.key) - 1]
         if (target) {
           e.preventDefault()
-          target.click()
+          pickGuildRef.current?.(target)
         }
       } else if (mod && e.altKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         const items = railStops()
-        const at = items.findIndex((r) => r.classList.contains('active'))
+        const at = items.indexOf(document.querySelector<HTMLElement>('.rail')?.dataset['open'] ?? '')
         const next = items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]
         if (next) {
           e.preventDefault()
-          next.click()
+          pickGuildRef.current?.(next)
         }
       } else if (mod && !e.shiftKey && !e.altKey && (e.key === '[' || e.key === ']')) {
         e.preventDefault()
