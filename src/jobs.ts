@@ -11,7 +11,7 @@ import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import { readBody, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
-import { maskSecrets } from './workspace-board.ts'
+import { maskSecrets } from './mask-secrets.ts'
 
 export const JOBS_FEATURE = 'jobs'
 export const JOB_CANCEL_FEATURE = 'job-cancel'

@@ -12,7 +12,7 @@ import { Readable } from 'node:stream'
 import { expect, test } from 'vitest'
 import type { Hub } from '../src/hub.ts'
 import { LiveRuns, type LiveView } from '../src/live-runs.ts'
-import { maskSecrets } from '../src/workspace-board.ts'
+import { maskSecrets } from '../src/mask-secrets.ts'
 
 type Reasoning = { block: string; offset: number; text: string }
 

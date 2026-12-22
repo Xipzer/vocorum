@@ -24,7 +24,7 @@ import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
-import { maskSecrets } from './workspace-board.ts'
+import { maskSecrets } from './mask-secrets.ts'
 
 export const TERMINAL_FEATURE = 'terminal'
 export const TERMINAL_RELAY_PATH = '/hub/terminal/relay'

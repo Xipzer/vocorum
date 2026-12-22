@@ -21,7 +21,7 @@ import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import { JSON_LIMIT, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
-import { maskSecrets } from './workspace-board.ts'
+import { maskSecrets } from './mask-secrets.ts'
 
 // Said by a bot in its hello.
 export const DELIVERY_FEATURE = 'delivery-v1'

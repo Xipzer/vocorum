@@ -12,7 +12,7 @@ import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
-import { maskSecrets } from './workspace-board.ts'
+import { maskSecrets } from './mask-secrets.ts'
 
 export const STATS_FEATURE = 'machine-stats'
 export const LOG_FEATURE = 'machine-log'

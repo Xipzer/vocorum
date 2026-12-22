@@ -4,7 +4,7 @@
 // restarted, new version) and the threads whose commands name the unit
 // (found through an index of the messages that may name one: message-units.ts).
 
-import { maskSecrets } from './workspace-board.ts'
+import { maskSecrets } from './mask-secrets.ts'
 import { HttpError } from './auth.ts'
 import { readJson } from './http.ts'
 import type http from 'node:http'

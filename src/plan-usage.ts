@@ -11,7 +11,7 @@ import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
-import { maskSecrets } from './workspace-board.ts'
+import { maskSecrets } from './mask-secrets.ts'
 
 export const PLAN_USAGE_FEATURE = 'plan-usage'
 export const PLAN_ACCOUNT_FEATURE = 'plan-account'
