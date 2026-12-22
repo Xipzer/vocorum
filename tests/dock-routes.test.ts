@@ -1,0 +1,65 @@
+// Dock's routes for this hub's own devices (src/dock-routes.ts), on a test hub started with VOCORUM_DOCK=1.
+import crypto from 'node:crypto'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { TestDevice, pairedDevice, startTestHub } from './helpers.ts'
+import type { Envelope } from '../src/dock.ts'
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let laptop: TestDevice
+let desktop: TestDevice
+let sam: TestDevice
+const ids: Record<string, string> = {}
+
+const nonce = () => crypto.randomBytes(16).toString('base64url')
+const mail = (over: Partial<Envelope> = {}): Envelope => ({ v: 1, dock: 'd1', kind: 'app', repair: 0, epoch: 3, to: 'group', nonce: nonce(), alert: true, body: crypto.randomBytes(256).toString('base64'), ...over })
+const post = (device: TestDevice, path: string, json: unknown) => device.fetch(path, { method: 'POST', json })
+
+beforeAll(async () => {
+  process.env['VOCORUM_DOCK'] = '1'
+  t = await startTestHub()
+  laptop = await pairedDevice(t.hub, 'laptop')
+  desktop = await pairedDevice(t.hub, 'desktop')
+  const invite = await laptop.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'sam' } })
+  await t.hub.store.setProfile(invite.user.id, { tailscaleLogin: 'sam@example.com' })
+  await t.hub.reload()
+  sam = new TestDevice(t.hub, { 'tailscale-user-login': 'sam@example.com' })
+  await sam.pair(invite.code)
+  for (const d of await t.hub.store.listDevices()) ids[d.name] = d.id
+  await t.hub.dock!.createDock({ id: 'd1', peerAddress: 'peer.example:1', peerDockKey: 'k', peerCa: 'ca', role: 'sequencer', firstEpoch: 1 })
+  await t.hub.dock!.addDevice('d1', ids['laptop']!)
+  await t.hub.dock!.addDevice('d1', ids['desktop']!)
+}, 60_000)
+
+afterAll(async () => {
+  delete process.env['VOCORUM_DOCK']
+  await t.cleanup()
+})
+
+test('the hub names dock-v1 only to its owner, and only the owner reaches the routes', async () => {
+  expect((await laptop.json('/client/state')).features).toContain('dock-v1')
+  expect((await sam.json('/client/state')).features).not.toContain('dock-v1')
+  expect((await sam.fetch('/client/docks')).status).toBe(403)
+  expect(await laptop.json('/client/docks')).toEqual({ docks: [{ id: 'd1', role: 'sequencer', state: 'open' }] })
+})
+
+test('a message from one device reaches the other and the peer line, never itself; the turn comes back as seen', async () => {
+  const m = mail()
+  expect((await post(laptop, '/client/docks/d1/mail', { envelope: m })).status).toBe(400)
+  expect(await (await post(laptop, '/client/docks/d1/mail', { envelope: m, turn: 4 })).json()).toEqual({ stored: 1 })
+  const own = await laptop.json('/client/docks/d1/mail')
+  expect(own.items).toEqual([])
+  expect(own.seen).toBe(4)
+  const other = await desktop.json('/client/docks/d1/mail')
+  expect(other.items.map((i: { nonce: string }) => i.nonce)).toEqual([m.nonce])
+  expect(other.seen).toBe(0)
+  expect((await t.hub.dock!.dueForPeer()).map((o) => o.nonce)).toContain(m.nonce)
+  expect((await post(desktop, '/client/docks/d1/ack', { run: other.run, seq: other.items[0].seq, read: true, turn: 2 })).status).toBe(200)
+  expect((await desktop.json('/client/docks/d1/mail')).items).toEqual([])
+  expect((await desktop.json('/client/docks/d1/mail')).seen).toBe(2)
+})
+
+test('a device signed out leaves the dock at once', async () => {
+  expect((await laptop.fetch(`/client/devices/${ids['desktop']}`, { method: 'DELETE' })).status).toBeLessThan(300)
+  expect((await post(laptop, '/client/docks/d1/read', { nonces: [nonce()] })).status).toBe(200)
+  expect(await t.hub.dock!.mail('d1', ids['desktop']!).then(() => 0, (e: { status: number }) => e.status)).toBe(404)
+})

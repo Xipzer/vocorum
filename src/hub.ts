@@ -6,6 +6,7 @@
 import { RELAY_PATH, WorkspaceRelay } from './workspace-relay.ts'
 import { rebuildOldWaveforms } from './voice-waveforms.ts'
 import crypto from 'node:crypto'
+import { DockStore } from './dock.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import type http from 'node:http'
@@ -152,6 +153,8 @@ const proxied = (req: http.IncomingMessage) => Object.keys(req.headers).some((na
 export class Hub {
   readonly twin: DigitalDiscord
   readonly store: HubStore
+  // The Dock mailbox (dock.ts), only with VOCORUM_DOCK=1 while Dock is being built and before the trial.
+  dock: DockStore | null = null
   readonly auth: HubAuth
   readonly attachments: AttachmentStore
   readonly boards: WorkspaceBoards
@@ -514,6 +517,7 @@ export class Hub {
       await this.workspace.init()
       await this.planUsage.init()
     })
+    if (process.env['VOCORUM_DOCK'] === '1') await timed('dock', () => this.openDock())
     // The port opens further down, once the hub knows its bots, devices and sign-ins: before that it
     // could only refuse them, and a refusal is final to an app's outbox (what was typed is dropped)
     // and to discord.js (4004: the agent's bot stays offline). A closed port is tried again by both.
@@ -641,11 +645,30 @@ export class Hub {
     // Closes twin.db: Windows cannot move or delete a file that is still open.
     await this.twin.prisma.$disconnect()
     this.store.close()
+    this.dock?.close()
     releaseFolder(this.options.paths)
   }
 
   // A slow reload must never put older gateway memberships back after a downgrade.
   private reloading = Promise.resolve()
+  // A mailbox that cannot be read stops the docks, never the hub. `vocorum devices revoke` runs in a process of its
+  // own, so devices signed out meanwhile are swept here and in reload().
+  private async openDock() {
+    try {
+      this.dock = await DockStore.open(path.join(this.options.paths.root, 'dock.db'))
+      await this.sweepDock()
+    } catch (error) {
+      this.dock?.close()
+      this.dock = null
+      console.warn(`vocorum: dock.db cannot be read (${String((error as Error).message)}). The docks are off.`)
+    }
+  }
+
+  private async sweepDock() {
+    if (!this.dock) return
+    await this.dock.sweepDevices(new Set((await this.store.listDevices()).filter((d) => !d.revokedAt).map((d) => d.id)))
+  }
+
   reload() {
     const next = this.reloading.then(() => this.applyConfig())
     this.reloading = next.catch(() => {})
@@ -677,6 +700,7 @@ export class Hub {
     await this.sessions.reloadBots()
     await this.presence.reload()
     await this.refreshLogins()
+    await this.sweepDock()
     this.access.invalidate()
     const devices = await this.store.listDevices()
     for (const device of devices) if (device.revokedAt) this.disconnectDevice(device.id)
@@ -1052,6 +1076,7 @@ export class Hub {
     const userId = device.userId
     if (!(await this.firstPairingAllowed(req, userId)) || !userId) {
       await this.store.revokeDevice(device.id)
+      await this.dock?.removeDevice(device.id)
       throw new HttpError(403, 'Forbidden: this device is not on an allowed Tailscale account')
     }
     await this.store.setProfile(userId, { tailscaleLogin: login })
@@ -1222,6 +1247,7 @@ export class Hub {
     if (user.id === this.options.config.ownerUserId) throw new HttpError(400, 'The owner cannot be removed')
     for (const device of (await this.store.listDevices()).filter((d) => !d.revokedAt && this.userOf(d) === user.id)) {
       await this.store.revokeDevice(device.id)
+      await this.dock?.removeDevice(device.id)
       this.disconnectDevice(device.id)
     }
     for (const member of await this.twin.prisma.guildMember.findMany({ where: { userId: user.id } })) await this.twin.removeGuildMember({ guildId: member.guildId, userId: user.id })

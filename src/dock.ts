@@ -317,6 +317,22 @@ export class DockStore {
     })
   }
 
+  // From one of this hub's devices, not a change: stored for this hub's other devices and queued for the peer in one
+  // step; if either does not fit, neither happens. The sender gets no copy of its own.
+  async fromDevice(dock: string, device: string, envelope: Envelope): Promise<{ stored: number }> {
+    const body = this.check(envelope, dock)
+    if (envelope.kind === 'commit' || envelope.kind === 'welcome') throw new DockError(400, 'Commits go through submit')
+    return this.tx((run) => {
+      this.state(run, dock)
+      this.inDock(run, dock, device)
+      const others = run({ sql: 'SELECT route FROM dock_devices WHERE dock = ? AND device != ?', args: [dock, device] }).rows.map((r) => String(r['route']))
+      // Only mail for the whole group has a copy here, for this hub's other devices; `to` names the peer's routes.
+      const stored = others.length > 0 && envelope.to === 'group' ? this.store(run, dock, { ...envelope, to: others }, body) : 0
+      this.queue(run, dock, envelope, body)
+      return { stored }
+    })
+  }
+
   // To the peer hub, kept in strict order until it answers (section 11, rule 6).
   async queueForPeer(dock: string, envelope: Envelope) {
     const body = this.check(envelope, dock)
@@ -484,9 +500,12 @@ export class DockStore {
   }
 
   // The person read these messages on some device (now, or long after taking them): no device is alerted for them.
-  async read(dock: string, nonces: string[]) {
+  async read(dock: string, nonces: string[], device?: string) {
     if (nonces.length > 500) throw new DockError(400, 'Too many')
-    await this.tx((run) => this.markRead(run, dock, nonces))
+    await this.tx((run) => {
+      if (device !== undefined) this.inDock(run, dock, device)
+      this.markRead(run, dock, nonces)
+    })
   }
 
   private markRead(run: Run, dock: string, nonces: string[]) {
