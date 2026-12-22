@@ -11,7 +11,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { ApiError, type SearchOrder, type SearchResult, type SearchWithin } from './api.ts'
 import { can, P } from './perms.ts'
-import { Avatar } from './Avatar.tsx'
+import { AuthorAvatar, Avatar } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
 import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
@@ -649,7 +649,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     const excerpt = r.snippet
       ? <Snippet text={r.snippet} source={m.content} userName={nameOfUser} channelName={channelName} />
       : <span className="snippet">{plain(m.content, nameOfUser, channelName).slice(0, cards ? 600 : 200) || m.attachments?.map(shownFileName).join(', ') || 'View message'}</span>
-    const avatar = <Avatar id={m.author.id} name={name} size="inline" />
+    const avatar = <AuthorAvatar author={m.author} channel={latest} name={name} size="inline" />
     return <button key={m.id} data-result={m.id} className="result" aria-busy={opening?.hit === r} onClick={() => open(r)}>
       <span className="result-where" title={context}>{cards ? <>
         <Icon name={thread ? 'thread' : 'hash'} size={16} />

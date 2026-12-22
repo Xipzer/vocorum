@@ -2,7 +2,7 @@
 // Shown as Discord does, a list of post cards newest activity first; a card opens its post.
 
 import { useEffect, useRef, useState } from 'react'
-import { Avatar } from './Avatar.tsx'
+import { AuthorAvatar } from './Avatar.tsx'
 import { api, type Channel, type ForumTag, type HubState } from './api.ts'
 import { Empty } from './Panels.tsx'
 import { SearchField } from './Chat.tsx'
@@ -17,7 +17,7 @@ import { Switch } from './Switch.tsx'
 import { ago } from './SettingsKit.tsx'
 import { can, P } from './perms.ts'
 import { topicText } from './text.ts'
-import { snowflakeGt, store, useLasts, useMessageCount, useStore } from './store.ts'
+import { shownAuthor, snowflakeGt, store, useLasts, useMessageCount, useStore } from './store.ts'
 import { focusHome } from './live-rows.ts'
 import { newPostsIn } from './api.ts'
 
@@ -156,8 +156,8 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
                 <span className="forum-post-meta">
                   {owner && (
                     <span className="forum-post-owner">
-                      <Avatar id={owner.id} name={owner.global_name ?? owner.username} size="inline" version={owner.avatar} />
-                      <E>{owner.global_name ?? owner.username}</E>
+                      <AuthorAvatar author={owner} channel={post} name={shownAuthor(state, post.id, owner)} size="inline" />
+                      <E>{shownAuthor(state, post.id, owner)}</E>
                     </span>
                   )}
                   <span className="forum-post-count num">

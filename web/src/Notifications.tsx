@@ -4,7 +4,7 @@
 // hold opens its menu (Remove Notification first, then the row's own actions), as every row's (HoldRow).
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import type { Mention } from './api.ts'
-import { Avatar } from './Avatar.tsx'
+import { AuthorAvatar } from './Avatar.tsx'
 import { HoldRow, type RowAction } from './HoldRow.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
@@ -94,7 +94,7 @@ export function MentionNotification({ m, ctx, onJump, extra }: { m: Mention; ctx
   // On screen here, as on the Inbox's cards: its notice goes, and no notice comes for it.
   usePreviewedMessage(m.message.id)
   return (
-    <NotificationItem id={m.message.id} avatar={<Avatar id={m.message.author.id} name={author} size="panel" version={m.message.author.avatar} />}
+    <NotificationItem id={m.message.id} avatar={<AuthorAvatar author={m.message.author} channel={store.channel(m.channel.id)} name={author} size="panel" />}
       who={author} did="mentioned you in" where={mentionPlace(m)} at={m.message.timestamp} onOpen={onJump} actions={extra}>
       <Markdown text={m.message.content} ctx={ctx} />
       {!m.message.content && summary(m.message, ctx.userName)}

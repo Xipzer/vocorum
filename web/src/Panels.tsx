@@ -21,7 +21,7 @@ import { profileSheet, userMenu, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { api, ApiError, call, type Bookmark, type Channel, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type Schedule, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type SessionLink, type SessionSummary } from './api.ts'
-import { Avatar } from './Avatar.tsx'
+import { AuthorAvatar, Avatar } from './Avatar.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss, SheetWayOut } from './SheetDismiss.tsx'
@@ -596,7 +596,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
           return <div key={m.id} className="pin" data-place={m.id}>
             <div className="result-head">
               <NotificationRow label={`pin by ${author}, ${when(m.timestamp)}`} title="Pinned Message" held={[canUnpin && { id: 'unpin', label: 'Unpin', icon: 'pin', tone: 'destructive', run: unpinIt }]}>
-                <Avatar id={m.author.id} name={author} size="inline" />
+                <AuthorAvatar author={m.author} channel={store.channel(channelId)} name={author} size="inline" />
                 <span className="pin-by">
                   <b style={{ color: messageAuthorColor(state, store.channel(channelId), m.author) }}>{author}</b>
                   <span className="num">{when(m.timestamp)}</span>
@@ -1324,7 +1324,7 @@ function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel:
           } : undefined}>
           {(!i || new Date(messages[i - 1]!.timestamp).toDateString() !== new Date(m.timestamp).toDateString()) && <div className="day-divider"><span>{new Date(m.timestamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div>}
           <div className="cm-main" role={desktop ? undefined : 'button'} tabIndex={desktop ? undefined : 0} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') onJump(channel.id, m.id) }} onClick={(e) => { if (!(e.target as Element).closest('button,a')) onJump(channel.id, m.id) }}>
-            <Avatar id={m.author.id} name={shownAuthor(state, channel.id, m.author)} size="inline" version={m.author.avatar} />
+            <AuthorAvatar author={m.author} channel={channel} name={shownAuthor(state, channel.id, m.author)} size="inline" />
             <span className="inbox-by"><b className="cm-author" style={{ color: messageAuthorColor(state, channel, m.author) }}>{shownAuthor(state, channel.id, m.author)}</b>
             {desktop && m.author.bot && <BotTag />}
             <time className="ov-age title-age num" dateTime={m.timestamp}>{when(m.timestamp)}</time>

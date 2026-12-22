@@ -7,7 +7,7 @@
 // user changed (their picture arrived) asks again.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { dmName, dmUser, usePresence, userById, useStore } from './store.ts'
+import { dmName, dmUser, machineOf, usePresence, userById, useStore } from './store.ts'
 import type { Channel, HubState, Presence, User } from './api.ts'
 import { machineBotId } from './scope.ts'
 
@@ -185,6 +185,14 @@ export function machineIcon(icons: Record<string, { avatar: string | null; guild
   const key = Object.keys(icons).find((k) => k.toLowerCase() === machine.toLowerCase())
   const hash = key ? icons[key]![kind] : null
   return hash ? `/client/machine-icons/${encodeURIComponent(key!)}/${kind}?v=${hash}` : null
+}
+
+/** Who wrote a message, as a picture: a machine's bot by the machine whose channel it posted in, as the
+ *  chat shows it and as shownAuthor names it, anyone else by their own. Every list of messages outside
+ *  the chat (notifications, pins, unreads, search, forum posts) takes it from here. */
+export function AuthorAvatar({ author, channel, name, size }: { author: Pick<User, 'id' | 'bot' | 'avatar'>; channel: Channel | null | undefined; name: string; size: 'inline' | 'panel' }) {
+  const machine = useStore((d) => (author.bot ? machineOf(d.state, channel) : null))
+  return <Avatar id={author.id} name={name} size={size} version={author.avatar} machine={machine} />
 }
 
 // The picture for a direct message: the person's avatar, or the machine's bot picture.
