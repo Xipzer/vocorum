@@ -21,6 +21,12 @@
   height: 100%;
 }
 .loading-mark.quiet .mark-v { stroke: var(--text-muted); }
+/* Alone where a menu's or a panel's rows will come, it stands in the middle. */
+.sheet-item-text:has(> .loading-mark) { flex: 1; }
+.loading-mark.quiet:only-child {
+  display: grid;
+  margin-inline: auto;
+}
 .loading-inline {
   display: grid;
   place-items: center;
