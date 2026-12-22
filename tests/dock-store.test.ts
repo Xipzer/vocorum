@@ -476,7 +476,7 @@ describe('dock mailbox', () => {
     const { run, items } = await store.mail('d1', 'laptop')
     await store.ack('d1', 'laptop', { run, seq: items[0]!.seq })
     expect((await store.db.execute('SELECT body FROM dock_mail')).rows[0]!['body']).toBeNull()
-    expect(Object.keys((await store.backupRows())[0]!).sort()).toEqual(['created', 'first_epoch', 'id', 'peer_address', 'peer_ca', 'peer_dock_key', 'role', 'state', 'undocked'])
+    expect(Object.keys((await store.backupRows())[0]!).sort()).toEqual(['created', 'devices', 'first_epoch', 'id', 'peer_address', 'peer_ca', 'peer_dock_key', 'role', 'state', 'undocked'])
   })
 
   it('keeps the highest turn per device and gives it back as seen; a sign-out forgets it', async () => {
@@ -618,5 +618,38 @@ describe('dock mailbox', () => {
       const file = path.join(dir, f)
       if (fs.existsSync(file)) expect(fs.readFileSync(file).includes(marker.subarray(0, 28))).toBe(false)
     }
+  })
+
+  it('a backup holds each open dock\'s own devices: restored, they get mail with a new run, and one signed out meanwhile is swept', async () => {
+    const { store, dir } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    await store.addDevice('d1', 'desktop')
+    await store.deliver('d1', mail())
+    const rows = JSON.parse(JSON.stringify(await store.backupRows()))
+    expect(rows[0].devices.map((d: { device: string }) => d.device)).toEqual(['desktop', 'laptop'])
+    expect(JSON.stringify(rows)).not.toMatch(/body|ahead|turn/)
+    const restored = await DockStore.open(path.join(dir, 'restored.db'))
+    stores.push(restored)
+    await restored.restoreDocks(rows)
+    const answer = await restored.mail('d1', 'laptop')
+    expect(answer.run).not.toBe(store.run)
+    expect(answer.items).toEqual([])
+    // The other hub's `to` still fits: the same routes.
+    expect(await count(restored, 'SELECT COUNT(*) AS n FROM dock_devices')).toBe(2)
+    expect((await restored.backupRows())[0]!['devices']).toEqual(rows[0].devices)
+    await restored.sweepDevices(new Set(['laptop']))
+    expect(await status(restored.mail('d1', 'desktop'))).toBe(404)
+    // An older backup without the list: the docks come back, the devices join again.
+    const older = await DockStore.open(path.join(dir, 'older.db'))
+    stores.push(older)
+    await older.restoreDocks(rows.map(({ devices: _, ...r }: Record<string, unknown>) => r))
+    expect(await status(older.mail('d1', 'laptop'))).toBe(404)
+  })
+
+  it('an undocked dock is backed up without devices', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    await store.undock('d1')
+    expect((await store.backupRows())[0]!['devices']).toEqual([])
   })
 })

@@ -75,7 +75,7 @@ test('a backup restores into an empty folder with everything, and checks itself 
   expect(fs.existsSync(path.join(target.root, 'manifest.json'))).toBe(false)
 })
 
-test('of the dock mailbox a backup holds the list of docks alone, and a restore brings them back to compare lists first', async () => {
+test('of the dock mailbox a backup holds the list of docks and their own devices, and a restore brings them back to compare lists first', async () => {
   const live = path.join(t.paths.root, 'dock.db')
   const store = await DockStore.open(live)
   try {
@@ -95,11 +95,13 @@ test('of the dock mailbox a backup holds the list of docks alone, and a restore 
     const back = await DockStore.open(path.join(target.root, 'dock.db'))
     try {
       expect(await back.backupRows()).toMatchObject([
-        { id: 'd-open', state: 'restored', peer_address: 'peer.example:1', role: 'sequencer', first_epoch: 1 },
+        { id: 'd-open', state: 'restored', peer_address: 'peer.example:1', role: 'sequencer', first_epoch: 1, devices: [{ device: 'laptop' }] },
         { id: 'd-closed', state: 'undocked', peer_address: null },
       ])
       expect(back.run).not.toBe(store.run)
-      expect((await back.db.execute('SELECT (SELECT count(*) FROM dock_mail) + (SELECT count(*) FROM dock_devices) + (SELECT count(*) FROM dock_epochs) AS n')).rows).toEqual([{ n: 0 }])
+      expect((await back.db.execute('SELECT (SELECT count(*) FROM dock_mail) + (SELECT count(*) FROM dock_epochs) AS n')).rows).toEqual([{ n: 0 }])
+      // The laptop gets in again with its own route, and reads from the start of the new run.
+      expect(await back.mail('d-open', 'laptop')).toMatchObject({ run: back.run, items: [] })
     } finally {
       back.close()
     }

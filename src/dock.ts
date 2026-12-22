@@ -220,6 +220,13 @@ export class DockStore {
           sql: 'INSERT INTO docks (id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created, undocked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING',
           args: [String(r['id']), undocked ? null : (r['peer_address'] as string), undocked ? null : (r['peer_dock_key'] as string), undocked ? null : (r['peer_ca'] as string), String(r['role']), undocked ? 'undocked' : 'restored', Number(r['first_epoch'] ?? 0), Number(r['created']), (r['undocked'] as number | null) ?? null],
         })
+        // A backup from before devices were listed has none: they join again as today.
+        const devices = !undocked && Array.isArray(r['devices']) ? (r['devices'] as Array<Record<string, unknown>>) : []
+        for (const v of devices) {
+          const since = (x: unknown) => (typeof x === 'number' && Number.isSafeInteger(x) ? x : null)
+          if (typeof v['device'] !== 'string' || typeof v['route'] !== 'string') continue
+          run({ sql: 'INSERT INTO dock_devices (dock, device, route, since_repair, since_epoch) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING', args: [String(r['id']), v['device'], v['route'], since(v['since_repair']), since(v['since_epoch'])] })
+        }
       }
     })
     await this.newRun()
@@ -699,7 +706,14 @@ export class DockStore {
     return (await this.db.execute("SELECT id, role, state, fault FROM docks WHERE state != 'undocked' ORDER BY created")).rows.map((r) => ({ id: String(r['id']), role: String(r['role']), state: String(r['state']), fault: r['fault'] === null ? null : String(r['fault']) }))
   }
 
+  // For a backup: the docks, and each open dock's own devices (their random routes and since), so a restored hub
+  // lets them in and the other hub's `to` still fits. Never mail, turns, Welcomes or what a device says it is ahead of.
   async backupRows() {
-    return (await this.db.execute('SELECT id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created, undocked FROM docks')).rows
+    const docks = (await this.db.execute('SELECT id, peer_address, peer_dock_key, peer_ca, role, state, first_epoch, created, undocked FROM docks')).rows
+    const devices = (await this.db.execute('SELECT dock, device, route, since_repair, since_epoch FROM dock_devices ORDER BY dock, device')).rows
+    return docks.map((d): Record<string, unknown> => ({
+      ...d,
+      devices: d['state'] === 'undocked' ? [] : devices.filter((v) => v['dock'] === d['id']).map((v) => ({ device: String(v['device']), route: String(v['route']), since_repair: v['since_repair'] ?? null, since_epoch: v['since_epoch'] ?? null })),
+    }))
   }
 }

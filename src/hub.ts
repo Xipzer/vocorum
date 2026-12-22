@@ -7,6 +7,7 @@ import { RELAY_PATH, WorkspaceRelay } from './workspace-relay.ts'
 import { rebuildOldWaveforms } from './voice-waveforms.ts'
 import crypto from 'node:crypto'
 import { DockStore } from './dock.ts'
+import { rehearsal } from './rehearsal.ts'
 import { DockListener, ensureDockTls } from './dock-listener.ts'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -521,7 +522,8 @@ export class Hub {
       await this.workspace.init()
       await this.planUsage.init()
     })
-    if (process.env['VOCORUM_DOCK'] === '1') await timed('dock', () => this.openDock())
+    // A hub started on a copy of the data (rehearsal.ts) must not send his mail.
+    if (process.env['VOCORUM_DOCK'] === '1' && !rehearsal()) await timed('dock', () => this.openDock())
     // The port opens further down, once the hub knows its bots, devices and sign-ins: before that it
     // could only refuse them, and a refusal is final to an app's outbox (what was typed is dropped)
     // and to discord.js (4004: the agent's bot stays offline). A closed port is tried again by both.
