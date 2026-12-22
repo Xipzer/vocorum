@@ -394,6 +394,7 @@ export type AttachmentRow = {
   width: number | null
   height: number | null
   uploadedBy: string
+  tint?: string | null
 }
 
 const BOT_GUILDS = 'SELECT machine, guild_id FROM bot_guilds ORDER BY rowid'
@@ -443,6 +444,8 @@ export class HubStore {
     // Several people: devices and pairing codes belong to a user (NULL: the owner).
     await this.addColumn('devices', 'user_id', 'TEXT')
     await this.addColumn('user_favourites', 'pin_order', 'INTEGER')
+    // A picture's colours, 16 px on its long side, as base64 WebP (attachments.ts makes it).
+    await this.addColumn('attachments', 'tint', 'TEXT')
     await this.addColumn('pairings', 'user_id', 'TEXT')
     // The device a code made, so the screen that showed the code can say it was used.
     await this.addColumn('pairings', 'device_id', 'TEXT')
@@ -1335,7 +1338,18 @@ export class HubStore {
       width: num('width'),
       height: num('height'),
       uploadedBy: String(row['uploaded_by']),
+      tint: row['tint'] == null ? null : String(row['tint']),
     }
+  }
+
+  async setTint(id: string, tint: string) {
+    await this.db.execute({ sql: 'UPDATE attachments SET tint = ? WHERE id = ? AND tint IS NULL', args: [tint, id] })
+  }
+
+  async tints(ids: string[]): Promise<Map<string, string>> {
+    if (!ids.length) return new Map()
+    const rows = await this.rows('SELECT id, tint FROM attachments WHERE tint IS NOT NULL AND id IN (SELECT value FROM json_each(?))', [JSON.stringify(ids)])
+    return new Map(rows.map((row) => [String(row['id']), String(row['tint'])]))
   }
 }
 

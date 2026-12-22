@@ -27,6 +27,19 @@ const sharp = (await import(sharpUrl)).default
 sharp.cache(false)
 sharp.concurrency(1)
 await sharp(input, { limitInputPixels: 100_000_000, failOn: 'error' }).rotate().resize({ width: Number(width), withoutEnlargement: true }).webp({ quality: 80 }).toFile(output)`
+// A picture's colours, sent with its message and drawn in its place until it is there (Media.tsx).
+// Made from a sized copy already on the disk, of all the pictures asked for in the last half second in
+// one process, after them and one batch at a time. A picture no wider than it is drawn has no copy, and
+// so no colours: it is small and there at once.
+const TINT_WAIT_MS = 500
+const TINT_BATCH = 50
+const TINT = `const [sharpUrl, ...files] = process.argv.slice(1)
+const sharp = (await import(sharpUrl)).default
+sharp.cache(false)
+sharp.concurrency(1)
+const out = []
+for (const file of files) out.push(await sharp(file, { limitInputPixels: 20_000_000 }).resize({ width: 16, height: 16, fit: 'inside' }).webp({ quality: 70, alphaQuality: 50, smartSubsample: true }).toBuffer().then((b) => b.toString('base64'), () => null))
+process.stdout.write(JSON.stringify(out))`
 
 export function previewWidth(asked: string | null): number | null {
   const w = Number(asked)
@@ -97,6 +110,32 @@ export class AttachmentStore {
   private failedPreviews = new Set<string>()
   private previewSlots = PREVIEW_JOBS
   private previewQueue: Array<() => void> = []
+  // Pictures whose colours are still to be made, with the copy to make them from. Each is tried once.
+  private untinted = new Map<string, string>()
+  private triedTints = new Set<string>()
+  private tinting = false
+
+  private wantTint(row: AttachmentRow, copy: string) {
+    if (row.tint || this.triedTints.has(row.id)) return
+    this.triedTints.add(row.id)
+    this.untinted.set(row.id, copy)
+    if (this.tinting) return
+    this.tinting = true
+    setTimeout(() => void this.makeTints().finally(() => { this.tinting = false }), TINT_WAIT_MS).unref()
+  }
+
+  private async makeTints() {
+    const tool = findSharp()
+    while (tool && this.untinted.size) {
+      const batch = [...this.untinted].slice(0, TINT_BATCH)
+      for (const [id] of batch) this.untinted.delete(id)
+      try {
+        const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', TINT, tool, ...batch.map(([, copy]) => copy)], { timeout: 30_000 })
+        const made = JSON.parse(stdout) as Array<string | null>
+        for (const [i, [id]] of batch.entries()) if (made[i]) await this.store.setTint(id, made[i])
+      } catch {}
+    }
+  }
 
   // The preview file for this width, made if needed; null: serve the original. `always`: made even
   // when the picture is no wider (then at its own width), so what is served is never the original.
@@ -108,7 +147,10 @@ export class AttachmentStore {
     const key = `${row.id}/${width}`
     if (this.failedPreviews.has(key)) return null
     const file = path.join(this.dir, row.id, '.previews', width === 'poster' ? 'poster.jpg' : `${width}.webp`)
-    if (fs.existsSync(file)) return file
+    if (fs.existsSync(file)) {
+      if (width !== 'poster') this.wantTint(row, file)
+      return file
+    }
     let job = this.previews.get(key)
     if (!job) {
       job = this.makePreview(row, width, file).finally(() => this.previews.delete(key))
@@ -142,6 +184,7 @@ export class AttachmentStore {
       }
       await fs.promises.chmod(temp, 0o600)
       await fs.promises.rename(temp, file)
+      if (width !== 'poster') this.wantTint(row, file)
       return file
     } catch {
       this.failedPreviews.add(`${row.id}/${width}`)

@@ -44,7 +44,7 @@ import { DELIVERY_STATE_FEATURE } from './inbox.ts'
 import { THREAD_NAMES_FEATURE } from './thread-names.ts'
 import { BRIEFING_FEATURE, SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
 import { RETRYING_FEATURE } from './sessions.ts'
-import { SEARCH_MEDIA_FEATURE } from './search.ts'
+import { SEARCH_MEDIA_FEATURE, spoilerFile } from './search.ts'
 import { CALLBACK as DISCORD_SERVERS_CALLBACK, DONE as DISCORD_SERVERS_DONE } from './discord-servers.ts'
 import { PLAN_ACCOUNT_FEATURE, PLAN_USAGE_FEATURE } from './plan-usage.ts'
 import { subscriptionKeys } from './push.ts'
@@ -1201,7 +1201,7 @@ export class ClientApi {
     // Where the viewer's own messages to an agent stand (inbox.ts); nobody else's.
     const inboxes = await this.hub.inbox.forAuthor(v.userId, rows)
     // The thread started from a message rides on it, as on Discord.
-    return withThreads(this.prisma, rows.map((row) => {
+    return withThreads(this.prisma, await this.tinted(rows.map((row) => {
       const author = authors.get(row.authorId)
       if (!author) throw new Error(`missing author ${row.authorId}`)
       const summary = new Map<string, ClientReaction>()
@@ -1226,7 +1226,16 @@ export class ClientApi {
       const listed = new Set(api.mentions.map((u) => u.id))
       api.mentions = [...api.mentions, ...mentioned(row).flatMap((id) => (authors.has(id) && !listed.has(id) ? [userToAPI(authors.get(id)!)] : []))]
       return { ...api, ...(summary.size > 0 && { reactions_summary: [...summary.values()] }), ...origins.get(row.id), ...(carriers.has(row.id) && { board_carrier: true }), ...inboxes.get(row.id) }
-    }))
+    })))
+  }
+
+  // Each picture's colours, drawn in its place until it is there (attachments.ts). Never a spoiler's.
+  private async tinted<T extends { attachments: object[]; message_snapshots?: Array<{ message: { attachments?: object[] } }> }>(messages: T[]): Promise<T[]> {
+    type File = { id: string; filename?: string; flags?: number; spoiler?: boolean; tint?: string }
+    const files = messages.flatMap((m) => [...m.attachments, ...(m.message_snapshots ?? []).flatMap((s) => s.message?.attachments ?? [])] as File[]).filter((a) => !spoilerFile(a))
+    const tints = await this.hub.store.tints([...new Set(files.map((a) => a.id))])
+    for (const a of files) if (tints.has(a.id)) a.tint = tints.get(a.id)!
+    return messages
   }
 
   // Oldest first. A thread's first page starts with its starter message, like Discord.

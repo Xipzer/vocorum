@@ -157,7 +157,7 @@ function bodyOf(row: Pick<Row, 'content' | 'components' | 'embeds' | 'attachment
   return { components, embeds, attachments, visible, body, shown }
 }
 
-const spoilerFile = (a: { filename?: string; flags?: number; spoiler?: boolean }) => Boolean(a.filename?.startsWith('SPOILER_') || ((a.flags ?? 0) & 8) !== 0 || a.spoiler)
+export const spoilerFile = (a: { filename?: string; flags?: number; spoiler?: boolean }) => Boolean(a.filename?.startsWith('SPOILER_') || ((a.flags ?? 0) & 8) !== 0 || a.spoiler)
 
 type SnippetPart = string | null
 

@@ -6,8 +6,9 @@ import os from 'node:os'
 import path from 'node:path'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { messageToAPI } from 'discord-digital-twin/src/serializers'
 import { previewWidth } from '../src/attachments.ts'
-import { LOGIN, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let phone: TestDevice
@@ -119,3 +120,31 @@ test.skipIf(!ffmpeg)('a video by its id alone gives its poster only: a still wit
   const none = await phone.fetch(`/attachments/${fake.id}?poster=1`)
   expect([none.status, none.headers.get('cache-control')]).toEqual([404, 'no-store'])
 }, 60_000)
+
+// MOT102: a picture's place shows its colours until it is there, as Discord's app does.
+test('a picture seen once carries its colours with its message, for the app only and never for a spoiler', async () => {
+  const [channel] = (await phone.json('/client/state')).channels as Array<{ id: string }>
+  const photo = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: '#3355cc' } }).jpeg().toBuffer()
+  const files = [await upload('sky.jpg', 'image/jpeg', photo), await upload('SPOILER_end.jpg', 'image/jpeg', photo), await upload('gone.jpg', 'image/jpeg', photo)]
+  const sent = await phone.json(`/client/channels/${channel!.id}/messages`, { method: 'POST', json: { content: 'three', attachmentIds: files.map((f) => f.id) } })
+  type Sent = { id: string; attachments: Array<{ id: string; filename: string; tint?: string }> }
+  const read = async () => ((await phone.json(`/client/channels/${channel!.id}/messages`)) as { messages: Sent[] }).messages.find((m) => m.id === sent.id)!.attachments
+  expect((await read()).map((a) => a.tint)).toEqual([undefined, undefined, undefined])
+  for (const a of await read()) {
+    const { url } = a as unknown as { url: string }
+    if (a.filename !== 'gone.jpg') expect((await phone.fetch(`${url}&width=400`)).status).toBe(200)
+  }
+  await waitFor(async () => Boolean((await read())[0]!.tint))
+  const [sky, spoiler, unseen] = await read()
+  expect([spoiler!.tint, unseen!.tint]).toEqual([undefined, undefined])
+  const tint = Buffer.from(sky!.tint!, 'base64')
+  const { data, info } = await sharp(tint).raw().toBuffer({ resolveWithObject: true })
+  expect([info.width, info.height]).toEqual([16, 12])
+  expect(data[2]! > data[0]! + 60).toBe(true)
+  expect(sky!.tint!.length).toBeLessThan(400)
+  // What a bot reads is Discord's shape, and what is stored is the message as it was sent.
+  const row = await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: sent.id } })
+  expect(row.attachments).not.toContain('tint')
+  const author = await t.hub.twin.prisma.user.findUniqueOrThrow({ where: { id: row.authorId } })
+  expect(JSON.stringify(messageToAPI(row, author, undefined))).not.toContain('tint')
+})

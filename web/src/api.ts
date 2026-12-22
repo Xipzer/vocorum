@@ -14,7 +14,7 @@ import { WritingOut } from './writing.ts'
 
 // pending: on the hub (imported from Discord) but no device paired yet.
 export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; pending?: boolean; /** Pending, and brought from Discord by a mirror: their presence is not known here. */ discord?: boolean }
-export type Attachment = { id: string; filename: string; size: number; url: string; proxy_url?: string; content_type?: string; duration_secs?: number; waveform?: string; width?: number | null; height?: number | null; flags?: number; description?: string; spoiler?: boolean; missing?: boolean }
+export type Attachment = { id: string; filename: string; size: number; /** Its colours (16 px, base64 WebP), drawn until it is there; never on a spoiler. */ tint?: string; url: string; proxy_url?: string; content_type?: string; duration_secs?: number; waveform?: string; width?: number | null; height?: number | null; flags?: number; description?: string; spoiler?: boolean; missing?: boolean }
 export type EmbedMedia = { url: string; proxy_url?: string; width?: number; height?: number }
 export type Embed = {
   type?: string

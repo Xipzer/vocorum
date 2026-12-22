@@ -50,6 +50,23 @@
   transition: none;
   opacity: 0;
 }
+/* Until then its place has its colours, as Discord's app; they stay behind it while it fades in, and go
+   then, since a picture can be see-through. */
+.media-tint {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: center / contain no-repeat;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0s var(--image-in);
+}
+.media-cell.single .media-tint { background-size: 100% 100%; }
+.media-tint + img { position: relative; }
+.media-open:has(> img[data-loading]) > .media-tint {
+  opacity: 1;
+  transition: none;
+}
 /* A compact label with a larger touch target. Workspace is in the opposite corner. */
 .alt-badge {
   display: grid;

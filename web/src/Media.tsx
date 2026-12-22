@@ -67,7 +67,7 @@ export { isSpoiler }
 
 /** `alt`: the description the sender gave the picture (Discord's alt text). `file`: what Download
  *  saves when the picture is a view of a file (a PDF's page): the file itself, not the picture. */
-export type Viewable = { url: string; name: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string } }
+export type Viewable = { url: string; name: string; tint?: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; inline?: HTMLVideoElement | null; file?: { url: string; name: string } }
 /** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
 export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void; react?: (at: DOMRect) => void }
 
@@ -780,6 +780,7 @@ function MediaCell({ item, onReveal, onOpen, fit, onWorkspace }: { item: Viewabl
   return (
     <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}`} style={style} data-picture={shown && !item.video ? item.url : undefined}>
       <button className="media-open" onClick={onReveal ?? onOpen} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} aria-description={description} {...image.press}>
+        {item.tint && shown && !item.video && (!fit || style) && <span className="media-tint" aria-hidden="true" style={{ ...cap, backgroundImage: `url("data:image/webp;base64,${item.tint}")` }} />}
         {item.video ? <InlineVideo src={item.url} firstFrame muted playsInline preload="metadata" /> : <Thumbnail url={item.url} width={item.width} intrinsic={!!fit && !style} alt={shown ? item.alt?.trim() || item.name : ''} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />}
         {item.video && shown && (
           <span className="media-play">
@@ -1140,7 +1141,7 @@ function AttachmentSet({ attachments, flags, voice: Voice, ctx, single, posted, 
   const kinds = attachments.map(kindOf)
   // Pictures and videos share Discord's mosaic in upload order; a lone video keeps its player.
   const media = attachments.filter((_, i) => kinds[i] === 'image' || kinds[i] === 'video')
-  const gallery = media.map((a): Viewable => ({ url: a.url, name: a.filename, alt: a.description, size: a.size, width: a.width, height: a.height, video: kindOf(a) === 'video' }))
+  const gallery = media.map((a): Viewable => ({ url: a.url, name: a.filename, tint: a.tint, alt: a.description, size: a.size, width: a.width, height: a.height, video: kindOf(a) === 'video' }))
   const lone = media.length === 1 && gallery[0]!.video ? media[0]! : null
   return (
     <div className="attachments" ref={tiles}>
