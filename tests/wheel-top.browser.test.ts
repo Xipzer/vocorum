@@ -24,11 +24,10 @@ for (const kind of ['channel', 'thread'] as const)
       await pane.locator(`#m-${ids.at(-1)}`).waitFor()
       await expect.poll(() => pane.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1)
       await p.waitForTimeout(500)
-      const first = ids.indexOf((await pane.locator('[id^="m-"]').first().getAttribute('id'))!.slice(2))
       const far = await pane.evaluate((el) => el.scrollTop) + 2600
       const stopped = await glideUp(pane, far, 1100)
       // At the oldest message that was loaded as he began, not at one that came during the stroke.
-      const at = ids.indexOf(stopped.first.slice(2))
+      const first = ids.indexOf(stopped.oldest.slice(2)), at = ids.indexOf(stopped.first.slice(2))
       await expect.poll(() => pane.locator('[id^="m-"]').count(), { timeout: 10_000 }).toBeGreaterThan(300 - first)
       await p.waitForTimeout(700)
       const now = await pane.evaluate((el, id) => ({ y: Math.round(document.getElementById(id)!.getBoundingClientRect().top - el.getBoundingClientRect().top), above: Math.round(el.scrollTop), waiting: el.querySelectorAll('.history-skeleton').length }), stopped.next)

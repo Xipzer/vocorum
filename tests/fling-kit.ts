@@ -59,11 +59,14 @@ export const fling = (list: Locator, far = 1400, ms = 900) => list.evaluate(asyn
 
 /** A trackpad's stroke on an iPad and the glide the system runs after it, `far` px toward older messages
  *  over `ms`, with the wheel event of each step. The system keeps its own offset, on past the top and back,
- *  and writes it over any the page sets. Resolves when it has stopped, with the two rows at the top of the view. */
+ *  and writes it over any the page sets. Resolves when it has stopped, with the oldest
+ *  row there was as it began and the two rows at the top of the view. */
 export const glideUp = (list: Locator, far: number, ms: number) => list.evaluate(async (el, { far, ms }) => {
-  let y = el.scrollTop
-  const from = y, t0 = performance.now()
   const wheel = (dy: number) => el.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, bubbles: true, cancelable: true }))
+  // The system takes the offset as its first event goes out: nothing can land between the two.
+  let y = el.scrollTop
+  const from = y, t0 = performance.now(), oldest = el.querySelector('[id^="m-"]')!.id
+  wheel(-1)
   for (let t = 0; t < 1;) {
     const now = await new Promise<number>((r) => requestAnimationFrame(r))
     t = Math.min(1, Math.max(0, (now - t0) / ms))
@@ -75,7 +78,7 @@ export const glideUp = (list: Locator, far: number, ms: number) => list.evaluate
   const top = el.getBoundingClientRect().top
   const rows = [...el.querySelectorAll('[id^="m-"]')], at = rows.findIndex((r) => r.getBoundingClientRect().bottom > top + 1)
   const [first, next] = [rows[at]!, rows[at + 1]!]
-  return { first: first.id, next: next.id, y: Math.round(next.getBoundingClientRect().top - top), rows: rows.length }
+  return { oldest, first: first.id, next: next.id, y: Math.round(next.getBoundingClientRect().top - top), rows: rows.length }
 }, { far, ms })
 
 /** Resolves in the coast's slow end, with the list still moving. */
