@@ -47,6 +47,11 @@ test('a download that breaks off is carried on by the next try; a cancelled one 
     await expect.poll(() => fs.existsSync(path.join(own, 'download')), { timeout: 10_000 }).toBe(true)
     cancelled = true
     await expect(during).rejects.toThrow()
+    // npm has ended too, or it would write its files again.
+    if (process.platform === 'linux') {
+      const at = fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid)).map((pid) => { try { return fs.readlinkSync(`/proc/${pid}/cwd`) } catch { return '' } })
+      expect(at.filter((dir) => dir.startsWith(own))).toEqual([])
+    }
     expect(fs.existsSync(own)).toBe(false)
     answers = true
     registry.closeAllConnections()

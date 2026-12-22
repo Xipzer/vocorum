@@ -141,7 +141,17 @@ export async function installPrograms(paths: HubPaths, got: (mb: number) => void
   const beside = path.join(path.dirname(process.execPath), WINDOWS ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js')
   const [cmd, pre] = fs.existsSync(beside) ? [process.execPath, [beside]] : ['npm', []]
   try {
-    await run(cmd, [...pre, 'ci', '--ignore-scripts', '--no-fund', '--no-audit', '--cache', cache], { cwd: dir, timeout: 15 * 60_000, windowsHide: true, maxBuffer: 16 << 20, signal: stop.signal })
+    const npm = run(cmd, [...pre, 'ci', '--ignore-scripts', '--no-fund', '--no-audit', '--cache', cache], { cwd: dir, timeout: 15 * 60_000, windowsHide: true, maxBuffer: 16 << 20, signal: stop.signal })
+    const ended = new Promise((resolve) => npm.child.once('close', resolve))
+    try {
+      await npm
+    } catch (error) {
+      // Cancelled, it is told before npm has ended, which would write into the folder again.
+      const kill = setTimeout(() => npm.child.kill('SIGKILL'), 5_000)
+      if (npm.child.pid) await ended
+      clearTimeout(kill)
+      throw error
+    }
     // Kept when it fails: the next try carries on with the files that have come in.
     fs.rmSync(cache, { recursive: true, force: true })
     fs.rmSync(ownPrograms(paths), { recursive: true, force: true })
