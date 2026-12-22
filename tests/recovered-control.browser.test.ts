@@ -22,8 +22,9 @@ beforeAll(async () => {
       b.onResolve({ filter: /\/voiceDraft\.ts$/ }, args => args.importer.endsWith('/outbox.ts') ? { path: 'staging', namespace: 'delay' } : undefined)
       b.onLoad({ filter: /.*/, namespace: 'delay' }, () => ({ resolveDir: path.resolve(import.meta.dirname, '../web/src'), contents: `
         export * from './voiceDraft.ts'
-        import { loadFiles as read, saveFiles as write } from './voiceDraft.ts'
+        import { loadFiles as read, takeFiles as take, saveFiles as write } from './voiceDraft.ts'
         export async function loadFiles(...args) { const files = await read(...args); await window.pause?.('read'); return files }
+        export async function takeFiles(...args) { const files = await take(...args); await window.pause?.('read'); return files }
         export async function saveFiles(key, files, guard) { const r = await write(key, files, guard); if (files.length) await window.pause?.('stage'); return r }
       ` }))
     } }],
