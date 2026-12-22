@@ -5,9 +5,12 @@ import { appInfo, invoke } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
 import { appWaitsForHub, checkDesktop, desktopUpdates, installDesktop, installingNow, useInterruption, useUpdates } from './updates.ts'
+import { appSaid, failureText } from './failure.ts'
 
 export { desktopUpdates } from './updates.ts'
 export { UpdatesPage } from './HubUpdate.tsx'
+
+const said = (e: unknown, instead: string) => (typeof e === 'string' ? appSaid(e) ?? instead : failureText(e, instead))
 
 const requestUpdateCheck = () => window.dispatchEvent(new Event('vocorum-settings-update-check'))
 
@@ -59,7 +62,7 @@ export function UpdateCheck() {
         if (!active) return
         setVersion(update?.version ?? null)
         setStatus(update ? `Version ${update.version} is ready to install.` : "You're up to date.")
-      } catch (e) { if (active) setStatus(String(e)) }
+      } catch (e) { if (active) setStatus(said(e, 'Couldn’t check for updates.')) }
       finally { checking = false }
     }
     const consume = () => void invoke<boolean>('take_update_check').then(asked => { if (asked && active) void check() }).catch(() => {})
@@ -78,7 +81,7 @@ export function UpdateCheck() {
       return
     }
     setInstalling(true); setStatus(`Installing version ${found!.version}. Vocorum restarts when it's done.`)
-    installDesktop().catch((e) => { setInstalling(false); setVersion(null); setStatus(String(e)) })
+    installDesktop().catch((e) => { setInstalling(false); setVersion(null); setStatus(said(e, 'The update didn’t install.')) })
   }
   return desktopUpdates ? <dialog className="update-check" ref={dialog} aria-labelledby="update-check-heading" onCancel={(e) => { if (installing) e.preventDefault() }}>
     <div className="update-panel">

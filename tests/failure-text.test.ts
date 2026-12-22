@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from 'vitest'
-import { because, failureText, reasonFor } from '../web/src/failure.ts'
+import { appSaid, because, failureText, reasonFor } from '../web/src/failure.ts'
 
 const refused = (status: number, message: string, reason?: string) => Object.assign(new Error(message), { status, reason })
 
@@ -55,4 +55,12 @@ test('no screen says an error\'s own message', () => {
   const found = fs.readdirSync(web, { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/.test(file) && !reads.has(file))
     .flatMap((file) => fs.readFileSync(path.join(web, file), 'utf8').split('\n').flatMap((line, i) => (/\.message : String\(\w+\)|as Error\)\.message|(setError|setFailed|onError)\((e|err|error)\.message\)|(error|why): (e|err|error)\.message\b|instanceof Error \? (e|err|error)\.message/.test(line) ? [`${file}:${i + 1}`] : [])))
   expect(found).toEqual([])
+})
+
+test('what the app itself answers is said when it is a sentence, never its machinery\'s words', () => {
+  for (const own of ['Only attachments can be copied', 'Your hub changed. Check again.', "Couldn't check for updates. Connect to your hub and try again."]) expect(appSaid(own)).toBe(own)
+  expect(appSaid('error sending request for url (https://hub.example/client/state)')).toBeUndefined()
+  expect(appSaid('Unknown error while interacting with the clipboard: X11 error')).toBeUndefined()
+  expect(appSaid('No such file or directory (os error 2)')).toBeUndefined()
+  expect(appSaid(new Error('Only attachments can be copied'))).toBeUndefined()
 })

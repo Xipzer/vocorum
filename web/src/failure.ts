@@ -25,7 +25,7 @@ const ofEngine = (error: Error) => ENGINE.has(error.name) || (typeof DOMExceptio
 // 502 and 504 also come from the app when the hub is away ("Can't reach the hub. …", protocol.rs) and from a hub whose
 // machine, or Discord, did not answer: that is a sentence. "connect ECONNREFUSED …" and "…: fetch failed" are none,
 // nor is "Bad gateway".
-const SENTENCE = /^[A-Z][^\s:_{}]*(\s+[^\s:_{}]+){2,}$/
+const SENTENCE = /^(?!.*\(os error)[A-Z][^\s:_{}]*(\s+[^\s:_{}]+){2,}$/
 
 /** Why something failed, in words for him, or nothing. The app's own words are said as they are, and so is what the hub
  *  refuses in a sentence ("You can keep 500 bookmarks. Remove one to save another."). A hub that broke, an engine's
@@ -40,6 +40,10 @@ export function reasonOf(error: unknown): string {
   if (status === 500 || ((status === 502 || status === 504) && !SENTENCE.test(said))) return ''
   return GONE.test(said) ? 'It is no longer there.' : REFUSED.test(said) ? 'You don’t have permission.' : said
 }
+
+/** What the app around the page answers when it could not do something: a plain string, its own sentence ("Only attachments
+ *  can be copied") or its machinery's ("error sending request for url (…)"). The second is not his to read. */
+export const appSaid = (why: unknown) => (typeof why !== 'string' ? undefined : SENTENCE.test(why.trim()) ? why.trim() : reasonFor(why))
 
 // He called it off himself (writes.ts): there is nothing to say.
 const calledOff = (error: unknown) => stopped(error) && !(error as Error).message

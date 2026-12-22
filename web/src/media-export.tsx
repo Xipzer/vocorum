@@ -5,6 +5,7 @@ import { Dialog } from './Dialog.tsx'
 import { appCan, invoke, iosApp } from './native.ts'
 import { showCopyResult } from './clipboard.tsx'
 import { store, useAccessScope } from './store.ts'
+import { appSaid } from './failure.ts'
 
 export function attachmentPath(url: string) {
   const at = new URL(url, location.href)
@@ -95,7 +96,8 @@ async function prepare(path: string, name: string, copyCurrent?: () => boolean, 
     else await share(ready, true)
   } catch (e) {
     if (valid() && !cancelled(e)) {
-      if (appCan('media-export') && typeof e === 'string' && e) showCopyResult(false, e)
+      const said = appCan('media-export') ? appSaid(e) : undefined
+      if (said) showCopyResult(false, said)
       else if (e instanceof TypeError) showCopyResult(false, 'Could not load this file. Try again.')
       else failed()
     }

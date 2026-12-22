@@ -12,6 +12,7 @@ import { appCan, invoke, native, shareOrigin } from './native.ts'
 import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
 import { isMobile } from './viewport.ts'
 import { W } from './menu-words.ts'
+import { appSaid } from './failure.ts'
 
 /** The link to the file as a browser sees it: in the app, on the hub's own address. */
 export function mediaLink(url: string): string {
@@ -89,7 +90,8 @@ export async function copyPicture(url: string, name: string, source?: HTMLElemen
     if (current()) showCopyResult(true, 'Image copied')
   } catch (e) {
     if (!current() || e === 'cancelled') return
-    if (appCan('media-export') && typeof e === 'string' && e) showCopyResult(false, e)
+    const said = appCan('media-export') ? appSaid(e) : undefined
+    if (said) showCopyResult(false, said)
     else if (!exportFile(url, name, current)) showCopyResult(false, 'Could not copy the image')
   }
 }

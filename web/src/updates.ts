@@ -5,7 +5,7 @@ import { api, ApiError, type HubUpdate } from './api.ts'
 import { busy, onBusyChange } from './busy.ts'
 import { appInfo, invoke, native } from './native.ts'
 import { store, useStore } from './store.ts'
-import { failureText } from './failure.ts'
+import { appSaid, failureText } from './failure.ts'
 
 // iPadOS can identify itself as desktop Safari.
 export const desktopUpdates = native && !/iPhone|iPad|Android/.test(navigator.userAgent) && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
@@ -29,7 +29,7 @@ function set(patch: Partial<Updates>) {
   for (const notify of listeners) notify()
 }
 const owner = () => store.data.state?.hub_owner === true
-const errorText = (e: unknown) => failureText(e)
+const errorText = (e: unknown) => (typeof e === 'string' ? appSaid(e) ?? failureText(undefined) : failureText(e))
 export const pending = (hub: HubUpdate | null) => hub?.checked?.supported && !hub.checked.blocked ? hub.checked.available : []
 // Whether a pending version of the hub is for its owner to install: one that updates itself installs its
 // own, except a version that failed (the hub's Updates.next).
