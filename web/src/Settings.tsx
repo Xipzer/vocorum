@@ -40,6 +40,7 @@ import { byChannelOrder, byId, store, THREAD_TYPES, useStore } from './store.ts'
 import { orNotDone } from './hub-away.ts'
 import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
+import { AppLock, canLock } from './AppLock.tsx'
 import { IMAGE_LIMIT, ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { ErrorNote } from './ErrorNote.tsx'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
@@ -1404,6 +1405,7 @@ function PrivacyPage({ state, server }: { state: HubState; server?: string }) {
         </Item>
         <Feedback text={feedback.text} />
       </Group>
+      {!server && canLock() && <AppLock />}
       {!server && <LinkPreviews state={state} />}
       {!server && <UseRecording state={state} />}
       {!server && recordsUse(state) && state.telemetry === true && <FeltWrong />}
@@ -1975,7 +1977,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const user: NavGroup[] = [
     // Link previews and the owner's recording switch are not on everyone's Privacy: search knows their words only where they are.
     // Setup and health: the hub owner's alone, on a hub that has it.
-    { heading: 'User Settings', items: USER_SECTIONS.filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches erase what was recorded felt wrong'].filter(Boolean).join(' ') } : i)) },
+    { heading: 'User Settings', items: USER_SECTIONS.filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, canLock() && 'app lock face id touch id windows hello passcode', showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches erase what was recorded felt wrong'].filter(Boolean).join(' ') } : i)) },
     // Updates: this app's on desktop, the hub's own for its owner.
     { heading: 'App Settings', items: APP_SECTIONS.filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
     ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
