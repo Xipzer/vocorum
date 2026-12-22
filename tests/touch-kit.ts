@@ -135,9 +135,9 @@ export const FLICK: ReadonlyArray<readonly [number, number]> = [[10, 8], [20, 16
 
 /** One finger's whole stroke from `from`, its events carrying the times given and not the machine's,
  *  the same in Chromium and WebKit (dispatched in the page: WebKit takes no raw touches). `way`: the
- *  direction the distances go. */
-export const stroke = (p: Page, from: { x: number; y: number }, way: 'up' | 'down' | 'left' | 'right', moves: ReadonlyArray<readonly [number, number]>) =>
-  p.evaluate(({ from, way, moves }) => {
+ *  direction the distances go. `held`: the finger stays down where it ends, until liftOff(). */
+export const stroke = (p: Page, from: { x: number; y: number }, way: 'up' | 'down' | 'left' | 'right', moves: ReadonlyArray<readonly [number, number]>, held = false) =>
+  p.evaluate(({ from, way, moves, held }) => {
     // Loosely typed: this file is checked without the DOM's types too.
     const w = globalThis as any, doc = w.document
     const target = doc.elementFromPoint(from.x, from.y)
@@ -155,5 +155,9 @@ export const stroke = (p: Page, from: { x: number; y: number }, way: 'up' | 'dow
     send('touchstart', from.x, from.y, 0)
     for (const [d, t] of moves) send('touchmove', ...at(d), t)
     const [d, t] = moves.at(-1)!
-    send('touchend', ...at(d), t + 5)
-  }, { from, way, moves })
+    const lift = () => send('touchend', ...at(d), t + 5)
+    if (held) w.__liftOff = lift
+    else lift()
+  }, { from, way, moves, held })
+/** The lift of a `held` stroke, 5 ms after its last move on the finger's own clock. */
+export const liftOff = (p: Page) => p.evaluate(() => (globalThis as any).__liftOff())

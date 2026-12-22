@@ -198,9 +198,11 @@ async function run(theme: string, c: Case) {
       expect(at(260)[0]).toEqual([100, 0])
       expect(at(120).at(-1)).toEqual([0, 40])
     } else if (c === 'over-pull' || c === 'pull-select') {
-      // Only the top sheet follows; the one beneath stays where it stood (stepped back under it, as
-      // iOS stacks them), and comes forward to its own place as the top one goes.
-      expect(track.every(t => t.sheets[0] === first[0])).toBe(true)
+      // The top sheet follows; the one beneath, stepped back under it as iOS stacks them, comes forward by
+      // as much as the top one is off (card-step.browser), never past its own place or below where it stood.
+      const beneath = track.map(t => t.sheets[0]!), ends = [first[0]!, rest!].sort((a, b) => a - b)
+      expect(beneath.every(y => y >= ends[0]! && y <= ends[1]!), beneath.join()).toBe(true)
+      expect(Math.abs(track.findLast(t => t.dy === 320)!.sheets[0]! - rest!)).toBeLessThan(Math.abs(first[0]! - rest!))
       expect(at(320)[0]![0]).toBe(320)
       expect(after.sheets).toEqual([rest])
       if (c === 'pull-select') expect(result.selection).toBe('None')

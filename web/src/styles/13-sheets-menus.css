@@ -118,7 +118,9 @@
      follows the finger instead (Sheet.tsx holds the scroll for that). */
   touch-action: pan-y;
   overscroll-behavior: contain;
-  transition: transform var(--sheet-move) var(--sheet-ease), translate var(--sheet-move) var(--sheet-ease), scale var(--sheet-move) var(--sheet-ease), filter var(--sheet-move) var(--sheet-ease);
+  transition: transform var(--sheet-move) var(--sheet-ease), translate var(--sheet-move) var(--sheet-ease), scale var(--step, var(--sheet-move)) var(--step-ease, var(--sheet-ease)), filter var(--step, var(--sheet-move)) var(--step-ease, var(--sheet-ease));
+  /* Where it steps back to and comes forward from (data-under, below): the same point both ways. */
+  transform-origin: 50% -160px;
   animation: sheet-in var(--popsheet-in) var(--popsheet-in-ease);
   /* Its own layer for as long as it is open: pulled down under a finger it is slid, not drawn again
      at each move. */
@@ -130,12 +132,16 @@
 /* A card under another card (layers.ts restack), as iOS stacks them: it stays where it was, a step
    back and dimmed, its top a little above the new one's; it comes forward again as that one goes.
    Scale only (about a point above it), so the drag's transform and the half height's translate
-   are its own still. */
+   are its own still. It moves as one with the card over it (layers.ts keepStep): `--away`, how far off
+   that one is under a finger; `--step`, the clock that one goes on. */
+@property --away { syntax: '<number>'; inherits: false; initial-value: 0; }
+@property --step { syntax: '*'; inherits: false; }
+@property --step-ease { syntax: '*'; inherits: false; }
 :is(.sheet-layer.phone .sheet, .settings-layer.phone)[data-under] {
-  scale: 0.94;
-  transform-origin: 50% -160px;
-  filter: brightness(var(--card-under));
+  scale: calc(0.94 + 0.06 * var(--away));
+  filter: brightness(calc(var(--card-under) + (1 - var(--card-under)) * var(--away)));
 }
+:is(.sheet-layer.phone .sheet, .settings-layer.phone)[data-drawn] { transition: none; }
 /* Under the next page of the same sheet (a channel's settings over its page) it gives way to the left as the
    Settings list does under a section, and comes back the same way (settings.css). Its own way in is named
    again only so that it does not play twice. */
@@ -150,7 +156,8 @@
    but black under Settings. What is behind both is dark already. */
 .sheet-layer.phone:has(> .sheet[data-over])::before { content: none; }
 .settings-layer.phone {
-  transition: scale var(--sheet-move) var(--sheet-ease), filter var(--sheet-move) var(--sheet-ease);
+  transition: scale var(--step, var(--sheet-move)) var(--step-ease, var(--sheet-ease)), filter var(--step, var(--sheet-move)) var(--step-ease, var(--sheet-ease));
+  transform-origin: 50% -160px;
 }
 /* A sheet with a half height (spec.half in Sheet.tsx: the message sheet, the emoji picker) is
    laid out whole and at its half stands lower by what does not fit (--half-down, measured there),

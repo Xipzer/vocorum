@@ -463,6 +463,10 @@
      member list, pulled down, is off the screen 217 ms after it sets off (film 1, row X050;
      drawn frames of one run 6/8/17/28/41/52/63/71/79/85/89% of the way, a second alike), where ours went in 160. */
   --popsheet-out-whole: 220ms;
+  /* Settings, closed, falls as Discord's does (iPhone, 60 fps: 43% of the way at 100 ms, 68% at 167, 93%
+     at 317, still by 430): off at once and a soft landing. */
+  --settings-fall: 440ms;
+  --settings-fall-ease: cubic-bezier(.3, .5, .4, 1);
   /* How bright a card is under the card opened over it: Discord's iPhone app, his profile under
      Settings (5 Dec), 175 of 247. */
   --card-under: 0.71;
@@ -642,6 +646,7 @@
     --nav: 0ms;
     --nav-back: 0ms;
     --popsheet-out-whole: 0ms;
+    --settings-fall: 0ms;
     --backdrop-in: 0ms;
     --backdrop-out: 0ms;
     --card-in: 0ms;

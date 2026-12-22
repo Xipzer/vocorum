@@ -1472,11 +1472,10 @@ select.settings-input {
     animation-timing-function: cubic-bezier(.2, .8, .2, 1);
   }
 }
-/* Closed, it falls as Discord's does (iPhone, 60 fps: 43% of the way at 100 ms, 68% at 167, 93% at
-   317, still by 430): off at once and a soft landing, what was dark behind it clearing with it. Drawn
-   down by a finger it goes on at the finger's own speed (Settings.tsx settle). */
-.settings-layer.phone.rises[data-leaving] { animation: settings-fall 440ms cubic-bezier(.3, .5, .4, 1) forwards; }
-.settings-layer[data-leaving] + .settings-dim { animation: fade-out 440ms cubic-bezier(.3, .5, .4, 1) forwards; }
+/* Closed, it falls (--settings-fall), what was dark behind it clearing with it. Drawn down by a finger it
+   goes on at the finger's own speed (Settings.tsx settle). */
+.settings-layer.phone.rises[data-leaving] { animation: settings-fall var(--settings-fall) var(--settings-fall-ease) forwards; }
+.settings-layer[data-leaving] + .settings-dim { animation: fade-out var(--settings-fall) var(--settings-fall-ease) forwards; }
 @keyframes settings-rise { from { transform: translateY(100%); } }
 @keyframes settings-fall { to { transform: translateY(100%); } }
 @media (prefers-reduced-motion: reduce) {

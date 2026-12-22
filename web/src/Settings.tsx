@@ -43,7 +43,7 @@ import { can, P } from './perms.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { isPhone, PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { askLogOut } from './LogOut.tsx'
-import { reduceMotionChosen, setReduceMotion } from './motion.ts'
+import { motionAt, reduceMotionChosen, setReduceMotion } from './motion.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 import { listen } from './perf.ts'
@@ -125,7 +125,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       return taken.current()
     }
     if (rises) {
-      modal.drop()
+      modal.drop(layer.current ? motionAt(layer.current, '--settings-fall', '--settings-fall-ease') : undefined)
       return leave(layer.current, () => closeRef.current(), 440, true)
     }
     modal.release()
@@ -453,7 +453,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       const gone = completesSwipe(cancelled, velocity, dy > h / (drawer ? 2 : 4), !drawer || dy > 24)
       // With motion reduced it is gone, or back, at once.
       const still = motion() === 'auto'
-      const move: KeyframeAnimationOptions = { duration: still ? 0 : gone ? Math.max(120, 217 * (1 - dy / h)) : 250, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' }
+      const clock = { ms: still ? 0 : gone ? Math.max(120, 217 * (1 - dy / h)) : 250, ease: 'cubic-bezier(0.32, 0.72, 0, 1)' }
+      const move: KeyframeAnimationOptions = { duration: clock.ms, easing: clock.ease, fill: 'forwards' }
       const run = el.animate([{ transform: `translateY(${dy}px)` }, { transform: gone ? `translateY(${h}px)` : 'translateY(0)' }], move)
       if (dimmed.current) dimmed.current.style.opacity = ''
       const dim = dimmed.current?.animate([{ opacity: 1 - dy / h }, { opacity: gone ? 0 : 1 }], move)
@@ -464,9 +465,12 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
         const page = modal.below()
         // The page beneath a pushed one stays out of sight: it is going too.
         if (pushes && page) page.style.visibility = 'hidden'
-        else modal.drop()
+        else modal.drop(clock)
         fromRef.current?.()
-      } else run.id = 'settings-return'
+      } else {
+        run.id = 'settings-return'
+        modal.draw(null, clock)
+      }
       void run.finished.then(() => {
         if (!gone) return run.cancel(), dim?.cancel()
         modal.release()
@@ -477,8 +481,10 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       returning: el.getAnimations().find(a => a.id === 'settings-return'),
       move(dy) {
         if (motion() === 'auto') return
+        const away = dy / (el.clientHeight || 1)
         el.style.transform = `translateY(${dy}px)`
-        if (dimmed.current) dimmed.current.style.opacity = String(1 - dy / (el.clientHeight || 1))
+        if (dimmed.current) dimmed.current.style.opacity = String(1 - away)
+        modal.draw(away)
       },
       end: settle,
     } : null)

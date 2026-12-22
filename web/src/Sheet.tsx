@@ -18,7 +18,7 @@ import { passDown } from './pass-down.ts'
 import { handling, listen, mark, released, type ReleaseOutcome } from './perf.ts'
 import { fingerSpeed } from './finger-speed.ts'
 import { dragging, drawerPull, longPress, SLOP, swallowRelease } from './gesture.ts'
-import { popSheetMotion, settleAtOnce } from './motion.ts'
+import { motionAt, popSheetMotion, settleAtOnce } from './motion.ts'
 import { store } from './store.ts'
 import { keepPlace } from './sheet-place.ts'
 
@@ -179,6 +179,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   const follow = (dy: number | null) => {
     const el = panel.current
     if (!el) return
+    modal.draw(dy === null ? null : Math.max(0, dy) / el.offsetHeight)
     el.toggleAttribute('data-dragging', dy !== null)
     el.style.transition = dy === null ? '' : 'none'
     el.style.transform = dy ? `translateY(${dy}px)` : ''
@@ -279,10 +280,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // from inside, it has already slid.
   const entry = useBackEntry(true, () => {
     const el = layer.current
-    if (el?.matches('.phone, .pop') && el.dataset['leaving'] === undefined) {
-      onLeaving()
-      leave(el, end, popSheetMotion().out, true)
-    } else end()
+    if (el?.matches('.phone, .pop') && el.dataset['leaving'] === undefined) slideAway(end)
+    else end()
   }, spec.place)
   // The top layer owns Esc, Tab and the arrows (the stack hears them first, on capture). A
   // right-clicked message stays focused under its menu and takes the same keys for itself:
@@ -486,6 +485,14 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     after.current = null
     if (run) window.setTimeout(run, 0)
   }
+  // A bottom sheet slides back down, from wherever a drag left it, as the backdrop clears and a card
+  // beneath it comes forward; a small menu goes back into what it grew from.
+  const slideAway = (then: () => void) => {
+    const el = panel.current
+    modal.release(el ? motionAt(el, el.matches('.whole') ? '--popsheet-out-whole' : '--popsheet-out', '--popsheet-out-ease') : undefined)
+    onLeaving()
+    leave(layer.current, then, popSheetMotion().out, true)
+  }
   const close = () => {
     if (closing.current) return
     closing.current = true
@@ -500,13 +507,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       modal.release()
       onLeaving()
       leave(layer.current, go, 120)
-    } else if (isPhone || pop) {
-      // A bottom sheet slides back down, from wherever a drag left it, as the backdrop clears; a
-      // small menu goes back into what it grew from.
-      modal.release()
-      onLeaving()
-      leave(layer.current, go, popSheetMotion().out, true)
-    } else go()
+    } else if (isPhone || pop) slideAway(go)
+    else go()
   }
   const finish = (run: () => void, duringTap = false) => {
     if (closing.current || ended.current || spec.signal?.aborted) return

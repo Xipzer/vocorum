@@ -68,9 +68,12 @@ export const popSheetMotion = () => ({
   outEase: token('--popsheet-out-ease') || 'ease-in',
 })
 
+/** How long something moves and on what curve, for what must move in step with it. */
+export type Clock = { ms: number; ease: string }
+
 /** A motion the stylesheet gives `el` in two of its custom properties, a length and a curve, for a
  *  script that runs it: no length where motion is reduced, as the stylesheet's own would have. */
-export function motionAt(el: Element, length: string, curve: string) {
+export function motionAt(el: Element, length: string, curve: string): Clock {
   const style = getComputedStyle(el)
   const reduced = window.matchMedia(QUERY).matches
   return { ms: reduced ? 0 : ms(style.getPropertyValue(length).trim(), 0), ease: style.getPropertyValue(curve).trim() || 'ease' }

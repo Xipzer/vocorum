@@ -5,6 +5,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { softKeyboardUp } from './keyboard.ts'
 import { dropKeyboard } from './viewport.ts'
+import type { Clock } from './motion.ts'
 import { seize } from './gesture.ts'
 import { listen } from './perf.ts'
 import { handBack } from './live-rows.ts'
@@ -26,14 +27,31 @@ export type Card = { el: () => HTMLElement | null; /** Close it outright (not on
 function restack() {
   const cards = stack.filter((l) => l.card && !l.leaving)
   cards.forEach((l, i) => {
-    const over = cards[i + 1]?.card, pushed = Boolean(over?.pushed?.())
-    l.card!.el()?.toggleAttribute('data-under', Boolean(over) && !pushed)
+    const over = cards[i + 1]?.card, pushed = Boolean(over?.pushed?.()), under = Boolean(over) && !pushed
+    // Stepping back, it does so on the sheets' own clock, not the one it last came forward on.
+    if (under && !l.card!.el()?.hasAttribute('data-under')) keepStep(l.card!.el(), null)
+    l.card!.el()?.toggleAttribute('data-under', under)
     l.card!.el()?.toggleAttribute('data-beneath', pushed)
     l.card!.el()?.toggleAttribute('data-over', i > 0)
   })
 }
 
-const alone = (card?: Card) => { for (const mark of ['data-under', 'data-beneath']) card?.el()?.removeAttribute(mark) }
+const alone = (card?: Card) => {
+  keepStep(card?.el(), null)
+  for (const mark of ['data-under', 'data-beneath']) card?.el()?.removeAttribute(mark)
+}
+
+// The card beneath and the one over it move as one. Under a finger it is as far forward as that one is
+// drawn off (`away`, 0 to 1); let go (null), it goes the rest of the way on that one's own clock. Timed
+// apart, it was still dark and small once the card over it had gone, and then jumped (his film, 21 Dec).
+function keepStep(el: HTMLElement | null | undefined, away: number | null, clock?: Clock) {
+  if (!el) return
+  el.toggleAttribute('data-drawn', away !== null)
+  const say = (name: string, value?: string) => value ? el.style.setProperty(name, value) : el.style.removeProperty(name)
+  say('--away', away === null ? undefined : String(away))
+  say('--step', clock && `${clock.ms}ms`)
+  say('--step-ease', clock?.ease)
+}
 
 // A side panel or popout is `late`: it sits under every other layer whenever it opened, and
 // hears Escape on the way back up, after a focused field (a message edit, a reply) had it.
@@ -48,7 +66,7 @@ const watch = (heard: () => void) => { watchers.add(heard); return () => void wa
 /** `layerOpen`, kept in step: for what is drawn inside the app and would lie under a layer over it. */
 export const useLayerOpen = () => useSyncExternalStore(watch, layerOpen, () => false)
 
-export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: () => void; /** The card it took the place of: what opened that one. */ opener: () => HTMLElement | null | undefined; /** It becomes a card or stops being one (a rotation): in its place on the stack. */ setCard: (card: Card | undefined) => void; /** The card under this one. */ below: () => HTMLElement | null }
+export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: (clock?: Clock) => void; draw: (away: number | null, clock?: Clock) => void; /** The card it took the place of: what opened that one. */ opener: () => HTMLElement | null | undefined; /** It becomes a card or stops being one (a rotation): in its place on the stack. */ setCard: (card: Card | undefined) => void; /** The card under this one. */ below: () => HTMLElement | null }
 
 export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null; card?: Card; opener?: HTMLElement | null; /** What it is, the same each time it is drawn (see vacated). */ place?: string } = {}): Layer {
   const entry: Entry = { escape, key: options.key, late: Boolean(options.late), surface: options.surface, card: options.card, opener: options.opener, place: options.place }
@@ -72,9 +90,15 @@ export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent
   // Opened under a finger (a long press, a hold): the rest of that touch is not the app's.
   if (!entry.late) seize()
   const uncover = entry.surface ? cover() : undefined
+  const below = () => {
+    const cards = stack.filter((l) => l.card && !l.leaving)
+    return cards[cards.indexOf(entry) - 1]?.card!.el() ?? null
+  }
   return {
     top: () => top() === entry,
-    close: () => {
+    draw: (away, clock) => { if (below()?.hasAttribute('data-under')) keepStep(below(), away, clock) },
+    close: (clock) => {
+      keepStep(below(), null, clock)
       const at = stack.indexOf(entry)
       if (at >= 0 && entry.place) vacated.set(entry.place, stack.slice(at + 1))
       if (at >= 0) stack.splice(at, 1)
@@ -89,10 +113,7 @@ export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent
       entry.card = card
       restack()
     },
-    below: () => {
-      const cards = stack.filter((l) => l.card && !l.leaving)
-      return cards[cards.indexOf(entry) - 1]?.card!.el() ?? null
-    },
+    below,
   }
 }
 
@@ -437,7 +458,8 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
   useLayoutEffect(() => layer.current?.setCard(card ? asCard : undefined), [card])
   return {
     top: () => Boolean(layer.current?.top()),
-    /** Off the stack before it unmounts: a layer on its way out. */ drop: () => layer.current?.close(),
+    /** Off the stack before it unmounts: a layer on its way out. A card that goes says on what clock. */ drop: (clock?: Clock) => layer.current?.close(clock),
+    /** A card under a finger, `away` of its way off (0 to 1); null: let go, to where it was, on `clock`. */ draw: (away: number | null, clock?: Clock) => layer.current?.draw(away, clock),
     opener: () => layer.current?.opener(),
     below: () => layer.current?.below() ?? null,
   }
@@ -451,7 +473,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
 export function useModal(root: RefObject<HTMLElement | null>, escape: () => void, options: { key?: (e: KeyboardEvent) => void; hold?: boolean; opener?: HTMLElement | null; layer?: RefObject<HTMLElement | null>; /** A phone card (see Card): it stacks over another. */ card?: Card | null; /** See vacated. */ place?: string } = {}) {
   const [opener] = useState(() => (options.opener ? marked(options.opener) : focusNow()))
   const [back] = useState(backNow)
-  const letGo = useRef<(() => void) | null>(null)
+  const letGo = useRef<((clock?: Clock) => void) | null>(null)
   const layer = useLayer(true, escape, {
     key: (e) => {
       keepTab(e, root.current)
@@ -468,20 +490,20 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
     const card = root.current
     if (card) modalOpeners.set(card, opener)
     let done = false
-    const release = (letGo.current = () => {
+    const release = (letGo.current = (clock?: Clock) => {
       // Taking another card's place, it goes back to what opened that one.
       const first = layer.opener() ?? opener
-      layer.drop()
+      layer.drop(clock)
       free?.()
       if (card) modalOpeners.delete(card)
       if (done) return
       done = true
       focusBack(first, root.current, back)
     })
-    return release
+    return () => release()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hold])
-  return { ...layer, release: () => letGo.current?.() }
+  return { ...layer, release: (clock?: Clock) => letGo.current?.(clock) }
 }
 
 // --- Back

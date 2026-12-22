@@ -154,6 +154,7 @@ html[data-motion='reduce'] {
   --popsheet-in: 0ms;
   --popsheet-out: 0ms;
   --popsheet-out-whole: 0ms;
+  --settings-fall: 0ms;
 }
 html[data-motion='reduce'] *,
 html[data-motion='reduce'] *::before,
