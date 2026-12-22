@@ -117,6 +117,10 @@
   max-width: 100%;
   padding: 0 4px;
 }
+li > .spoiler-block {
+  display: inline-block;
+  vertical-align: top;
+}
 .spoiler.shown {
   background: rgb(var(--tint-rgb) / 0.06);
   color: inherit;

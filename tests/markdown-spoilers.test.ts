@@ -37,7 +37,14 @@ test.each([
   ['labels and values', 'before\n||**secret** secret\n**secret** secret||\nafter'],
   ['labels and values, opened after a label', '**before** ||secret\n**secret** secret|| after'],
   ['plain lines', 'before ||secret\n\nsecret|| after'],
-  ['the lines under a list item', '- before ||secret\nsecret|| after\n- after'],
+  ['the lines under a list item', '- before ||secret\n  secret|| after\n- after'],
+  ['the items nested in a list item', '- before ||secret\n  - secret\n  - secret||\n- after'],
+  ['two of an item’s own lines', '- before ||secret\n  secret|| and ||secret\n  secret||\n- after'],
+  ['the lines after a status line', '⚠️ before ||secret\nsecret|| after'],
+  ['the lines after a step line', '┣ before ||secret\nsecret|| after'],
+  ['two table cells', '| before | b | c |\n|---|---|---|\n| after | ||secret | secret|| |'],
+  ['two table headings', '| before | ||secret | secret|| |\n|---|---|---|\n| after | b | c |'],
+  ['a table row and the lines after it', '| before | b |\n|---|---|\n| after | ||secret |\nsecret||'],
   ['a table cell', '| before | b |\n|---|---|\n| after | ||secret|| |'],
   ['items of one line', '*before ⋅ ||secret ⋅ secret|| ⋅ after*'],
   ['two in a row', 'before ||\n- secret\n|| and ||secret\n# secret|| after'],
@@ -67,11 +74,44 @@ test('as Discord: the nearest mark closes a spoiler, in code or after a backslas
   expect(shown(html('- ||one\n- two||'))).toBe('~||one~two||~')
 })
 
+// Discord's list ends at a line that neither begins with a space nor with a mark of its own; a heading, a small line
+// and a quote end with their lines, and bold with its marks. An open || in one is as written, and takes nothing with it.
+test.each([
+  ['a list item, then a paragraph', '- use a || b\n\nIt is ||secret||'],
+  ['a list item, then a line right under it', '- use a || b\nIt is ||secret||'],
+  ['a list item, then the next', '- use a || b\n- it is ||secret||'],
+  ['a nested item, then the outer list', '- a\n  - use a || b\n- it is ||secret||'],
+  ['a line under an item, then the next item', '- a\n  use a || b\n- it is ||secret||'],
+  ['a list item, then a heading', '1. use a || b\n# ||secret||'],
+  ['a list item, then a quote', '- use a || b\n> it is ||secret||'],
+  ['a heading, then a paragraph', '# a || b\nIt is ||secret||'],
+  ['small text, then a paragraph', '-# a || b\nIt is ||secret||'],
+  ['a quote, then a paragraph', '> a || b\nIt is ||secret||'],
+  ['an item in a quote, then the next', '> - a || b\n> - it is ||secret||'],
+  ['bold, then a list', '**a || b**\n- it is ||secret||'],
+  ['an address, then a list', 'https://example.com/a||b\n- it is ||secret||'],
+  ['empty cells in two rows, then a paragraph', '| a | b | c |\n|---|---|---|\n| 1 || 3 |\n| 5 | 6 | 7 |\n\nIt is ||secret||'],
+])('an open mark in %s: the real spoiler still hides, in the chat and on one line', (name, text) => {
+  expect(shown(html(text))).not.toContain('secret')
+  // A table's empty cells are drawn as cells; on one line they are marks, as in Discord.
+  if (name.startsWith('empty cells')) return
+  expect(shown(html(text))).toContain('||')
+  expect(hideSpoilers(text)).not.toContain('secret')
+})
+
+test('a hidden table heading stays hidden where a phone repeats it beside each cell', () => {
+  const card = html('| Film | ||secret|| | Year |\n|---|---|---|\n| Clue | Bob | 1985 |')
+  expect(card).toContain('data-label="Year"')
+  expect(card).toContain('data-label="Spoiler"')
+  expect(card).not.toContain('data-label="secret"')
+})
+
 test('empty table cells are still cells', () => {
   // A row's first cell is its heading.
   const CELL = /<td|<th scope="row"/g
   expect(html('| a | b | c | d |\n|---|---|---|---|\n| 1 || 3 | 4 |').match(CELL)).toHaveLength(4)
   expect(html('| a | b | c |\n|---|---|---|\n|1||3|').match(CELL)).toHaveLength(3)
+  expect(html('| a | b | c |\n|---|---|---|\n| 1 || 3 |\n| 5 || 7 |').match(CELL)).toHaveLength(6)
 })
 
 test('a text cut inside a spoiler still hides it', () => {
@@ -96,6 +136,14 @@ test('long runs of marks stay cheap to draw', () => {
   for (const unit of ['||a\n', 'a ||\n', '||a\n- b\n', '- ||a\n', '`||\n', '|| b\n# c||\n']) {
     const started = performance.now()
     html(unit.repeat(Math.ceil(40_000 / unit.length)))
+    expect(performance.now() - started, unit).toBeLessThan(3000)
+  }
+  // One table row of many marks, and the one-line form of any run: linear, 400 000 characters.
+  for (const unit of ['|', '||a|| | ', '> ||a\n', '- ||a\n', '  - ||a\n', '*a ||b ', '**a ||', '_a||', '`a||', '||a\n', 'http']) {
+    const long = unit.repeat(Math.ceil(400_000 / unit.length))
+    const started = performance.now()
+    hideSpoilers(`||${long}`)
+    if (unit.startsWith('|')) html(`| a | b |\n|---|---|\n| ${unit.includes('\n') ? '' : long} |`)
     expect(performance.now() - started, unit).toBeLessThan(3000)
   }
 })

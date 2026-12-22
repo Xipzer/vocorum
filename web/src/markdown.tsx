@@ -7,7 +7,7 @@ import { isValidElement, memo, useEffect, useLayoutEffect, useRef, useState, typ
 import { Icon } from './icons.tsx'
 import { nameMenu, usePress } from './Sheet.tsx'
 import { displayText } from '../../src/secret-patterns.ts'
-import { cutText, splitOutsideSpoilers, spoilerScanner } from '../../src/spoiler-text.ts'
+import { cutText, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpans } from '../../src/spoiler-text.ts'
 import { hourCycle, plain, timestampDate } from './text.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
 import { footerModel, ModelBadge } from './ModelBadge.tsx'
@@ -365,7 +365,10 @@ function inlinePiece(text: string, ctx: InlineContext, key: string): ReactNode[]
     else if (underline !== undefined) out.push(<u key={k}>{inline(underline, ctx, k)}</u>)
     else if (italic !== undefined || italic2 !== undefined) out.push(<em key={k}>{inline((italic ?? italic2)!, ctx, k)}</em>)
     else if (strike !== undefined) out.push(<s key={k}>{inline(strike, ctx, k)}</s>)
-    else if (spoiler !== undefined) out.push(<Spoiler key={`${k}-${spoiler}`} inLink={ctx.inLink}>{inline(spoiler, ctx, k)}</Spoiler>)
+    else if (spoiler !== undefined) {
+      const block = !ctx.inLink && holdsBlocks(spoiler)
+      out.push(<Spoiler key={`${k}-${spoiler}`} inLink={ctx.inLink} block={block}>{block ? <Markdown text={spoiler} ctx={ctx} /> : inline(spoiler, ctx, k)}</Spoiler>)
+    }
     else if (escaped) out.push(escaped)
     rest = rest.slice(m.index + m[0].length)
     // A mark right after a channel pill stays on its line: a long pill cannot push the full stop
@@ -491,6 +494,27 @@ function nextOf(lines: string[], test: RegExp) {
 }
 
 const LIST_ITEM = /^(\s*)([-*]|(\d+)\.) (.*)$/
+const TABLE_ROW = /^\s*\|.*\|\s*$/
+const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/
+const CELL_EDGE = /(?<!\\)\|/g
+const edges = (row: string) => row.trim().replace(/^\||\|$/g, '').split(CELL_EDGE)
+// A row's || may be a spoiler's mark or two empty cells' edges: whichever fits the columns. A spoiler over
+// several cells hides each of them.
+function cells(line: string, columns: number) {
+  const row = line.trim().replace(/^\||\|$/g, '')
+  const plain = edges(line), hidden = splitOutsideSpoilers(row, CELL_EDGE)
+  if (hidden.length !== columns && plain.length === columns) return plain.map((c) => c.trim())
+  if (hidden.length === columns) return hidden.map((c) => c.trim())
+  let each = '', from = 0
+  for (const [start, end] of spoilerSpans(row)) {
+    each += row.slice(from, start) + row.slice(start + 2, end - 2).split(CELL_EDGE).map((c) => (c.trim() ? `||${c}||` : c)).join(' | ')
+    from = end
+  }
+  return splitOutsideSpoilers(each + row.slice(from), CELL_EDGE).map((c) => c.trim())
+}
+
+// Whether words hold a code block, a list or another block, so a spoiler over them is a block too.
+const holdsBlocks = (text: string) => text.includes('\n') && blocks(text).some((b) => b.kind !== 'text' && b.kind !== 'gap')
 
 function blocks(source: string): Block[] {
   const out: Block[] = []
@@ -507,7 +531,7 @@ function blocks(source: string): Block[] {
   const crossing = (i: number, column: number) => {
     if (!nextSpoiler) return null
     const lineEnd = starts[i]! + lines[i]!.length
-    for (let span = nextSpoiler(starts[i]! + column, lineEnd); span; span = nextSpoiler(0, lineEnd)) {
+    for (let span = nextSpoiler(starts[i]! + column, lineEnd); span; span = nextSpoiler(span[1], lineEnd)) {
       if (span[1] <= lineEnd) continue
       let last = i + 1
       while (last + 1 < lines.length && starts[last + 1]! < span[1]) last++
@@ -515,6 +539,9 @@ function blocks(source: string): Block[] {
     }
     return null
   }
+  // The same for a whole line, kept while the readers below ask about it.
+  let asked = -1, found: ReturnType<typeof crossing> = null
+  const runsOn = (i: number) => (asked === i ? found : (found = crossing((asked = i), 0)))
   let text: string[] = []
   // A paragraph whose spoiler runs over lines is not read line by line as labels and values.
   let whole = false
@@ -575,23 +602,19 @@ function blocks(source: string): Block[] {
       if (lines[i + 1]?.trim() === '') i++
       continue
     }
+    // Tables, step lines and status lines are ours. Discord reads them as words, so a spoiler that opens on one
+    // and runs on over the next lines comes first, unless its marks are a row's empty cells.
     // GitHub pipe tables, common in agents' reports (Discord shows them raw).
-    const sep = lines[i + 1]
-    if (/^\s*\|.*\|\s*$/.test(line) && sep && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(sep)) {
+    const columns = TABLE_ROW.test(line) && TABLE_RULE.test(lines[i + 1] ?? '') ? edges(lines[i + 1]!).length : 0
+    const isRow = (at: number) => TABLE_ROW.test(lines[at] ?? '') && (!runsOn(at) || edges(lines[at]!).length === columns)
+    if (columns && isRow(i)) {
       flush()
-      // A row's || may be a spoiler's mark or two empty cells' edges: a spoiler where that fits the columns.
-      const cells = (l: string, columns: number) => {
-        const row = l.trim().replace(/^\||\|$/g, '')
-        const hidden = splitOutsideSpoilers(row, /(?<!\\)\|/g)
-        return (hidden.length === columns ? hidden : row.split(/(?<!\\)\|/)).map((c) => c.trim())
-      }
-      const columns = cells(sep, 0).length
       const head = cells(line, columns)
       // The author's :--- / :---: / ---: win; a plain --- leaves the column to its contents.
-      const align = cells(sep, 0).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : null))
+      const align = edges(lines[i + 1]!).map((edge) => edge.trim()).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : null))
       const rows: string[][] = []
       i += 2
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]!)) rows.push(cells(lines[i++]!, columns))
+      while (isRow(i)) rows.push(cells(lines[i++]!, columns))
       i--
       out.push({ kind: 'table', head, align, rows })
       continue
@@ -610,7 +633,7 @@ function blocks(source: string): Block[] {
     // Kimaki's step lines ("┣ shell _Deploy_", "■ write _file_ (12 lines)", a failed "⨯ shell …"):
     // Discord shows them as quiet small text with their glyph, and so do we.
     const step = /^(?:-# )?\s*([┣■◼⨯]\uFE0E?)(\s+)([\w-]+)(.*)$/.exec(line)
-    if (step) {
+    if (step && (line.startsWith('-# ') || !runsOn(i))) {
       flush()
       out.push({ kind: 'step', glyph: step[1]! + step[2]!, tool: step[3]!, rest: step[4]! })
       continue
@@ -636,10 +659,10 @@ function blocks(source: string): Block[] {
       out.push({ kind: 'subtext', text: line.slice(3) })
       continue
     }
-    if (STATUS.test(line)) {
+    if (STATUS.test(line) && !runsOn(i)) {
       flush()
       const rows: Array<{ tone: Tone; text: string }> = []
-      for (let m = STATUS.exec(lines[i] ?? ''); m && i < lines.length; m = STATUS.exec(lines[++i] ?? '')) rows.push({ tone: TONE[m[1]!] ?? 'warn', text: m[2]! })
+      for (let m = STATUS.exec(lines[i] ?? ''); m && i < lines.length && !runsOn(i); m = STATUS.exec(lines[++i] ?? '')) rows.push({ tone: TONE[m[1]!] ?? 'warn', text: m[2]! })
       i--
       out.push({ kind: 'status', rows })
       continue
@@ -656,9 +679,9 @@ function blocks(source: string): Block[] {
         if (list.items.length && next[1]!.length < 2 && Boolean(next[3]) !== ordered) break
         const depth = Math.min(Math.floor(next[1]!.length / 2), 3)
         const n = next[3] ? Number(next[3]) : null
-        // An item's spoiler may run on over the lines under it, up to the next item.
-        const hidden = crossing(i, lines[i]!.length - next[4]!.length)
-        const last = hidden && !lines.slice(i + 1, hidden.last + 1).some((l) => LIST_ITEM.test(l)) ? hidden.last : i
+        // An item's spoiler may run on over the lines under it and the items nested in it.
+        let last = i
+        for (let hidden = runsOn(i); hidden; hidden = crossing(last, hidden.to)) last = hidden.last
         list.items.push({ depth, text: [next[4]!, ...lines.slice(i + 1, last + 1)].join('\n'), n })
         i = last + 1
       }
@@ -671,9 +694,9 @@ function blocks(source: string): Block[] {
       continue
     }
     let rest = line
-    for (let hidden = crossing(i, 0), column = 0; hidden; hidden = crossing(i, column)) {
+    for (let hidden = runsOn(i), column = 0; hidden; hidden = crossing(i, column)) {
       const end = lines[hidden.last]!
-      if (blocks(hidden.inner).every((b) => b.kind === 'text' || b.kind === 'gap')) {
+      if (!holdsBlocks(hidden.inner)) {
         // Words only: they stay in the paragraph's own flow.
         text.push(rest, ...lines.slice(i + 1, hidden.last))
         rest = end
@@ -844,7 +867,7 @@ export function MdTable({ block, ctx, id, boxed = false }: { block: { head: stri
   useScrollEdges(scroller)
   const kinds = columnKinds(block.head, block.rows)
   // In a narrow message each row becomes a card: "header: value" pairs under the row's label.
-  const labels = block.head.map(cellText)
+  const labels = block.head.map((h) => cellText(hideSpoilers(h)))
   const align = (j: number) => block.align[j] ?? (kinds[j] === 'num' ? 'right' : undefined)
   const cellClass = (j: number, cell: string) => (kinds[j] === 'num' && cellText(cell).length > PROSE_CELL ? 'num long' : kinds[j] === 'text' ? undefined : kinds[j])
   return (

@@ -10,8 +10,10 @@
 //   ||a `||` b||         ─▶ "Spoiler` b||" (closed by the nearest mark, in code or after a backslash too)
 //
 // Discord web 698700: /^\|\|([\s\S]+?)\|\|/ at the reading position, so code and an escape win only where they
-// start first. The chat (markdown.tsx) and every cut of a text (previews, limits) ask the same scanner: a text
-// is never split inside a spoiler before the spoiler has been found.
+// start first. A heading, a small line (-#), a quote and a list item are each read on their own: what opens in one
+// must close in it, or it is as written, and the next one's spoiler is its own. So is what bold, italic, underline
+// and strike hold, and an address is an address. The chat (markdown.tsx) and every cut of a text (previews,
+// limits) ask the same scanner: a text is never split inside a spoiler before the spoiler has been found.
 //
 // One pass from the left, linear in the text's length: nothing here backtracks, so a long run of
 // bars or backticks costs no more than any other text.
@@ -20,15 +22,96 @@ export const SPOILER_WORD = 'Spoiler'
 /** A spoiler's place in a text, its marks included. */
 export type SpoilerSpan = readonly [start: number, end: number]
 
-/** The next spoiler that starts in [from, until), read on from where the last call stopped, or null. */
+type Unit = { end: number }
+const LINE = /^(> |>$|>>> )?(?:((?:#{1,3}|-#) )|([ \t]*)((?:[-*]|\d+\.) )?)/
+
+/** For each line's start, what it is read as part of: where that ends, what opened in it must have closed. */
+function unitsOf(text: string): Map<number, Unit> {
+  const units = new Map<number, Unit>()
+  const whole: Unit = { end: text.length }
+  let quote: Unit | null = null
+  const items: Array<Unit & { indent: number }> = []
+  // An item holds the lines under it that are set in further, and ends before any other.
+  const close = (indent: number, before: number) => {
+    while (items.length && items.at(-1)!.indent > indent) items.pop()!.end = before
+  }
+  for (let start = 0; start <= text.length; ) {
+    const newline = text.indexOf('\n', start)
+    const end = newline < 0 ? text.length : newline
+    const line = text.slice(start, end)
+    const [, quoted, alone, lead = '', bullet] = LINE.exec(line)!
+    if ((quoted === '> ' || quoted === '>') !== Boolean(quote) || quoted === '>>> ') {
+      close(-1, start - 1)
+      if (quote) quote.end = start - 1
+      quote = quoted && quoted !== '>>> ' ? { end: text.length } : null
+    }
+    if (bullet) {
+      close(lead.length - 2, start - 1)
+      items.push({ indent: lead.length, end: text.length })
+    } else close(lead.length - 1, start - 1)
+    units.set(start, alone ? { end } : items.at(-1) ?? quote ?? whole)
+    start = end + 1
+  }
+  return units
+}
+
+const ADDRESS = /https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|]/y
+
+/** Where the bold, italic, underline or strike that opens at `at` closes (its closing mark), or -1. */
+function emphasisEnds(text: string) {
+  // Up to where a search for a closing mark found none: a later opening need not look there again.
+  const none = new Map<string, number>()
+  return (at: number, end: number) => {
+    const c = text[at]!
+    const mark = text[at + 1] === c ? c + c : c
+    const single = mark.length === 1
+    if (single && (c === '~' || /\s/.test(text[at + 1] ?? ' ') || (c === '_' && /\w/.test(text[at - 1] ?? ' ')))) return -1
+    if ((none.get(mark) ?? 0) >= end) return -1
+    for (let to = text.indexOf(mark, at + mark.length + 1); to >= 0 && to + mark.length <= end; to = text.indexOf(mark, to)) {
+      if (!single) {
+        while (c !== '~' && to + 2 < end && text[to + 2] === c) to++
+        return to
+      }
+      if (text[to + 1] === c) to += 2
+      else if (/[\s\\]/.test(text[to - 1]!) || (c === '_' && /\w/.test(text[to + 1] ?? ' '))) to++
+      else return to
+    }
+    none.set(mark, end)
+    return -1
+  }
+}
+
+/**
+ * The next spoiler that starts in [from, until), or null. It reads on from where the last call stopped, so code that
+ * runs over `from` stays code; a spoiler it returned is left again by asking from before its end.
+ */
 export function spoilerScanner(text: string): (from: number, until?: number) => SpoilerSpan | null {
   // Backtick runs of a length that has no closing run further on: 1, 2, and 3 for a fence.
   const unclosed = [false, false, false, false]
-  let i = text.includes('||') ? 0 : text.length
+  const marked = text.includes('||')
+  const units = marked ? unitsOf(text) : new Map<number, Unit>()
+  let i = marked ? 0 : text.length
+  let returned = -1
+  // Where what opens now must close: the innermost emphasis it stands in, or the line's unit.
+  let unit: Unit = { end: text.length }
+  const emphasisEnd = emphasisEnds(text)
+  const within: number[] = []
+  const closes = () => within.at(-1) ?? unit.end
   return (from, until = text.length) => {
-    i = Math.max(i, from)
+    // Further on than the next line, or back into a spoiler that was not taken: read afresh from there.
+    if (from > i + 1 || (from < i && i === returned)) {
+      i = from
+      within.length = 0
+    }
     while (i < until) {
       const c = text[i]
+      if (i === 0 || text[i - 1] === '\n') unit = units.get(i) ?? unit
+      while (within.length && within.at(-1)! < i) within.pop()
+      if (i === within.at(-1)) {
+        within.pop()
+        i += text[i + 1] === c ? 2 : 1
+        continue
+      }
       if (c === '\\') {
         i += i + 1 < text.length && /[^\w\s]/.test(text[i + 1]!) ? 2 : 1
       } else if (c === '`') {
@@ -37,14 +120,22 @@ export function spoilerScanner(text: string): (from: number, until?: number) => 
         const kind = Math.min(run, 3)
         const close = unclosed[kind] ? -1 : kind === 3 ? text.indexOf('```', i + 3) : closingRun(text, i + run, run)
         if (close < 0) unclosed[kind] = true
-        i = close < 0 ? i + run : close + kind
+        i = close < 0 || close + kind > closes() ? i + run : close + kind
       } else if (c === '|' && text[i + 1] === '|') {
         // At least one character inside, and the nearest closing mark.
         const close = text.indexOf('||', i + 3)
         const start = i
         // No closing mark from here on: none for any later opening either.
-        i = close < 0 ? text.length : close + 2
-        return close < 0 ? null : [start, i]
+        if (close < 0) i = text.length
+        else if (close + 2 > closes()) i += 2
+        else return [start, (i = returned = close + 2)]
+      } else if (c === '*' || c === '_' || c === '~') {
+        const close = emphasisEnd(i, closes())
+        if (close >= 0) within.push(close)
+        i += text[i + 1] === c ? 2 : 1
+      } else if (c === 'h' && text.startsWith('http', i)) {
+        ADDRESS.lastIndex = i
+        i += ADDRESS.exec(text)?.[0].length ?? 1
       } else i++
     }
     return null
@@ -54,7 +145,7 @@ export function spoilerScanner(text: string): (from: number, until?: number) => 
 export function spoilerSpans(text: string): SpoilerSpan[] {
   const next = spoilerScanner(text)
   const out: SpoilerSpan[] = []
-  for (let span = next(0); span; span = next(0)) out.push(span)
+  for (let span = next(0); span; span = next(span[1])) out.push(span)
   return out
 }
 
@@ -84,8 +175,10 @@ export function splitOutsideSpoilers(text: string, mark: RegExp): string[] {
   const spans = spoilerSpans(text)
   const out: string[] = []
   let from = 0
+  let next = 0
   for (const m of text.matchAll(mark)) {
-    if (spans.some(([start, end]) => start <= m.index && m.index < end)) continue
+    while (next < spans.length && spans[next]![1] <= m.index) next++
+    if (next < spans.length && spans[next]![0] <= m.index) continue
     out.push(text.slice(from, m.index))
     from = m.index + m[0].length
   }
