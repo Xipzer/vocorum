@@ -690,6 +690,9 @@ function uploadedBatch(draft: string, files: DraftFile[], signal?: AbortSignal) 
   })
 }
 
+const sameUpload = (f: TargetDraft['files'][number], u: DraftFile) =>
+  f.key === u.key && f.upload === u.attachment?.id && f.name === uploadName(u) && f.description === u.description
+
 // A failed send's words are back in the box; the revision they get there is stamped once it is known.
 const PUT_BACK = -2
 
@@ -925,8 +928,7 @@ export function Composer({
     }
     // Editing an image in place keeps its tile key. Only remove the exact
     // uploads sent, never a replacement or an attachment being edited.
-    const sent = draftFiles.list(draftKey).filter(u => u.key !== reviewing.current && d.files.some(f =>
-      f.key === u.key && f.upload === u.attachment?.id && f.name === uploadName(u) && f.description === u.description))
+    const sent = draftFiles.list(draftKey).filter(u => u.key !== reviewing.current && d.files.some(f => sameUpload(f, u)))
     if (sent.length) draftFiles.remove(draftKey, sent.map(u => u.key))
   }
   const goTarget = async (d: TargetDraft, revision: number, first: boolean) => {
@@ -2102,6 +2104,8 @@ export function Composer({
       if (target) {
         try {
           if (!targetCurrent()) return
+          // The words and files of a failed send, untouched since they came back: sending them is its Retry.
+          if (heldTarget && heldTarget.revision === sentText && heldTarget.text === content && heldTarget.files.length === files.length && files.every(u => heldTarget.files.some(f => sameUpload(f, u)))) return void await goTarget(heldTarget, sentText, false)
           if (heldTarget) throw new Error('Retry or discard the earlier message first.')
           const saved = await Promise.all(files.map(async (file, i) => {
             const a = attachments[i]!
