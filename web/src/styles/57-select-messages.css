@@ -98,6 +98,8 @@
 .message.waiting :is(.markdown, .voice-message, .attachments) { opacity: 0.5; }
 .send-waiting { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; color: var(--text-muted); font-size: 12px; line-height: 16px; }
 /* Centre the main letter strokes on the receipt ring, leaving the row in place. */
+/* An edit kept for a message the chat does not hold: where that message's words would be. */
+.missing-edit { padding: 2px 16px 8px var(--gutter); }
 .send-waiting > .send-mark + span { translate: 0 1px; }
 .command-working .working-dots i { background: currentColor; }
 .command-working .error-note-close { margin-left: auto; }

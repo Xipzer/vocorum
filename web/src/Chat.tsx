@@ -1709,13 +1709,12 @@ function MissingEdits({ channel, messages, loading }: { channel: Channel; messag
         setIds(editIds(channel.id))
       } catch { store.fail('Could not remove the saved edit. Check the other window.') }
     }
-    return <div key={id} className="send-waiting">
+    return <div key={id} className="missing-edit"><div className="send-waiting">
       <span>{knownDeletions().has(`${channel.id}:${id}`) ? 'Original message was deleted' : 'Original message not loaded'}</span>
       <button className="link-button" onClick={() => setOpen(reviewing ? null : { id, saved, unfinished })}>{reviewing ? 'Close' : 'Review edit'}</button>
-      {reviewing && <>
-        <textarea aria-label="Saved correction" readOnly value={words.text} />
-        <button className="link-button" onClick={() => void discard()}>Discard edit</button>
-      </>}
+      {reviewing && <button className="link-button" onClick={() => void discard()}>Discard edit</button>}
+      </div>
+      {reviewing && <div className="edit-box"><textarea aria-label="Saved correction" readOnly rows={Math.min(8, words.text.split('\n').length + 1)} value={words.text} /></div>}
     </div>
   })
 }

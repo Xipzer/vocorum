@@ -103,7 +103,12 @@ for (const theme of ['vocorum', 'dark']) {
         await a.p.getByText('Fixture refused', { exact: true }).waitFor()
         await a.reload(null)
         await a.review.click()
-        expect(await a.p.getByRole('textbox', { name: 'Saved correction' }).inputValue()).toBe(correction)
+        const kept = a.p.getByRole('textbox', { name: 'Saved correction' })
+        expect(await kept.inputValue()).toBe(correction)
+        // It stands where a message's words do, drawn as the box he edits in, all of it in view.
+        const [box, foot] = [(await kept.boundingBox())!, (await a.p.locator('.chat-foot').boundingBox())!]
+        expect([await kept.evaluate((el) => getComputedStyle(el).borderTopWidth), box.width > 200, box.y + box.height <= foot.y, await kept.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)]).toEqual(['0px', true, true, true])
+        if (process.env['HUB_SCREENSHOTS']) await a.p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/kept-edit.png` })
         expect(await a.p.getByText('Original message was deleted', { exact: true }).count()).toBe(0)
       }
       const newer = { ...original, content: 'Intervening revision', edited_timestamp: latest }
