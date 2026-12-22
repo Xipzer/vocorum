@@ -15,6 +15,7 @@ import { createClient } from '@libsql/client'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { backup, restore, wholeDatabase } from '../src/backup.ts'
 import { hubPaths, initHub } from '../src/config.ts'
+import { DockStore } from '../src/dock.ts'
 import { exportHub, uninstall } from '../src/leave.ts'
 import { pairedDevice, startTestHub } from './helpers.ts'
 
@@ -72,6 +73,48 @@ test('a backup restores into an empty folder with everything, and checks itself 
   const file = fs.readFileSync(path.join(target.root, 'attachments', '1575100000000000001', 'notes.txt'))
   expect(crypto.createHash('sha256').update(file).digest('hex')).toBe(fileHash)
   expect(fs.existsSync(path.join(target.root, 'manifest.json'))).toBe(false)
+})
+
+test('of the dock mailbox a backup holds the list of docks alone, and a restore brings them back to compare lists first', async () => {
+  const live = path.join(t.paths.root, 'dock.db')
+  const store = await DockStore.open(live)
+  try {
+    for (const id of ['d-open', 'd-closed']) await store.createDock({ id, peerAddress: 'peer.example:1', peerDockKey: 'k', peerCa: 'ca', role: 'sequencer', firstEpoch: 1 })
+    await store.undock('d-closed')
+    await store.addDevice('d-open', 'laptop')
+    await store.deliver('d-open', { v: 1, dock: 'd-open', kind: 'app', repair: 0, epoch: 1, to: 'group', nonce: 'a-nonce-of-22-letters-', alert: true, body: Buffer.alloc(256, 'sealed-for-the-laptop').toString('base64') })
+    const dir = path.join(work, 'docks')
+    await backup(t.paths, dir)
+    expect(fs.readdirSync(dir).filter((name) => name.startsWith('dock'))).toEqual(['docks.json'])
+    if (process.platform !== 'win32') expect(fs.statSync(path.join(dir, 'docks.json')).mode & 0o777).toBe(0o600)
+    expect(fs.readdirSync(dir).some((name) => fs.statSync(path.join(dir, name)).isFile() && fs.readFileSync(path.join(dir, name)).includes('sealed-for-the-laptop'))).toBe(false)
+
+    const target = hubPaths(path.join(work, 'docks-restored'))
+    expect((await restore(target, dir)).problems).toEqual([])
+    expect(fs.existsSync(path.join(target.root, 'docks.json'))).toBe(false)
+    const back = await DockStore.open(path.join(target.root, 'dock.db'))
+    try {
+      expect(await back.backupRows()).toMatchObject([
+        { id: 'd-open', state: 'restored', peer_address: 'peer.example:1', role: 'sequencer', first_epoch: 1 },
+        { id: 'd-closed', state: 'undocked', peer_address: null },
+      ])
+      expect(back.run).not.toBe(store.run)
+      expect((await back.db.execute('SELECT (SELECT count(*) FROM dock_mail) + (SELECT count(*) FROM dock_devices) + (SELECT count(*) FROM dock_epochs) AS n')).rows).toEqual([{ n: 0 }])
+    } finally {
+      back.close()
+    }
+  } finally {
+    store.close()
+  }
+  // A mailbox that cannot be read any more does not stop the hub's backup.
+  for (const side of ['-wal', '-shm']) fs.rmSync(`${live}${side}`, { force: true })
+  fs.writeFileSync(live, Buffer.concat([fs.readFileSync(live).subarray(0, 100), Buffer.alloc(8092, 7)]))
+  const said = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  await backup(t.paths, path.join(work, 'docks-damaged'))
+  expect(said).toHaveBeenCalledOnce()
+  said.mockRestore()
+  expect(fs.readdirSync(path.join(work, 'docks-damaged')).filter((name) => name.startsWith('dock'))).toEqual([])
+  fs.rmSync(live)
 })
 
 test('a backup has its name only once it is whole, and restore says so when it is given one that is not', async () => {

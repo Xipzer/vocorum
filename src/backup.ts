@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { HubPaths } from './config.ts'
+import type { DockStore } from './dock.ts'
 import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
 
 // Never part of a backup, among what the hub keeps in its own folder: older backups, an update's
@@ -24,13 +25,18 @@ import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
 // telemetry (telemetry.ts): a trail of how he uses the app is kept in one place for 30 days and
 // does not travel with copies of the hub. Nor his key for Apple's push service (apple-push.ts): a
 // hub that is put back is given it again. Nor the Kimaki and OpenCode the hub installed for itself
-// (kimaki-setup.ts): 600 MB for this kind of computer, got again where they are missing. These are
+// (kimaki-setup.ts): 600 MB for this kind of computer, got again where they are missing. Nor the
+// dock mailbox (dock.ts): of dock.db only the list of docks goes along (DOCKS). These are
 // names in that folder itself: further down, a file with such a name is one a person stored, and is kept.
 const PROGRAMS = 'kimaki'
-const OWN = /^(backups|updates|telemetry|apple-push|kimaki(\.(part|next|old))?|(connect|agent-update|promised)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.tmp)$/
+const OWN = /^(backups|updates|telemetry|apple-push|kimaki(\.(part|next|old))?|(connect|agent-update|promised)\.json|connect\.cancel|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json|dock\.db(-(wal|shm|journal))?|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid|.*\.tmp)$/
 // The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
 const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']
+// Which docks there are, without a word of what goes through them: what is sealed there would stay in every
+// backup long after an undock, and the order of its changes, put back, would be an old one. A hub that is
+// put back has the docks as `restored`, and compares lists with the other hub before it orders anything.
+const DOCKS = 'docks.json'
 // The hub's own Kimaki and the admin agent's.
 const KIMAKI_DIRS = ['kimaki-data', 'admin-kimaki']
 // What people stored: left out of a backup made without files.
@@ -292,10 +298,29 @@ async function fill(paths: HubPaths, dir: string, files: boolean, earlier: strin
     if (KIMAKI_DIRS.includes(name)) return copyState(from, to, (file) => createClient({ url: `file:${file}` }), KIMAKI_OWN, (_, a, b) => copyTree(a, b, { earlier: before(b) }))
     return copyTree(from, to, { earlier: before(to) })
   }, DATABASES)
+  if (databaseHeader(path.join(paths.root, 'dock.db'))) {
+    // A mailbox that cannot be read stops the docks, never the hub, and so no backup of it either.
+    const rows = await withDocks(paths.root, (store) => store.backupRows()).catch((error: unknown) => {
+      if (!unreadable(error)) throw error
+      console.warn('vocorum: dock.db cannot be read. This backup is without the docks.')
+      return []
+    })
+    if (rows.length) fs.writeFileSync(path.join(dir, DOCKS), `${JSON.stringify(rows)}\n`)
+  }
   const manifest: Manifest = { format: 1, created: new Date().toISOString(), host: os.hostname(), ca_fingerprint: fingerprintOf(paths.root), counts: await counts(dir), files: count }
   protect(dir)
   fs.writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`, { mode: 0o600 })
   return manifest
+}
+
+async function withDocks<T>(root: string, use: (store: DockStore) => Promise<T>): Promise<T> {
+  const { DockStore } = await import('./dock.ts')
+  const store = await DockStore.open(path.join(root, 'dock.db'))
+  try {
+    return await use(store)
+  } finally {
+    store.close()
+  }
 }
 
 // Owner only: the folder and everything in it. A program or script stays one (the agent's own copy of
@@ -359,6 +384,12 @@ export async function restore(paths: HubPaths, dir: string, { replace = false } 
     // space): the hub never writes into one. The rest as copies of its own.
     files = copyTree(source, root, { link: (parts) => LINKED.has(parts[0]!) })
     fs.rmSync(path.join(root, 'manifest.json'), { force: true })
+    const docks = path.join(root, DOCKS)
+    if (fs.existsSync(docks)) {
+      const rows = JSON.parse(fs.readFileSync(docks, 'utf8')) as Array<Record<string, unknown>>
+      await withDocks(root, (store) => store.restoreDocks(rows))
+      fs.rmSync(docks)
+    }
     // The agent of this computer runs from there, and they are in no backup.
     if (movedAside && fs.existsSync(path.join(movedAside, PROGRAMS))) fs.renameSync(path.join(movedAside, PROGRAMS), path.join(root, PROGRAMS))
   } finally {
