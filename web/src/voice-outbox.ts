@@ -132,10 +132,14 @@ const letGo = (d: VoiceDraft) => {
   urls.delete(d.key)
   seen.delete(d.key)
   replaced.delete(d.key)
+  unkept.delete(d.key)
 }
 // A take this window posted, replaced since on the device by another (recheck): the hub's
 // copy of it says it went, and the replacement keeps its row.
 const replaced = new Map<string, VoiceDraft>()
+// An upload the hub has and this device could not write down, with the revision of the take it is of: the next try
+// posts it, and the recording does not go up at every try while the device is full.
+const unkept = new Map<string, { revision?: string; attachment: string }>()
 // What the device keeps under this key now. This window's own copy can be older: another
 // window may have sent, deleted or replaced the take since.
 const onDevice = (key: string) => listVoice().then(all => all.find(d => d.key === key))
@@ -409,7 +413,9 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         if (seen.has(key)) throw new Accepted()
         if (cut) throw damagedHere('voice note')
         d = await readable(d)
-        const attachment = (await api.upload(d.blob, d.name, meta)).id
+        const had = unkept.get(key)
+        unkept.delete(key)
+        const attachment = had && had.revision === given.revision?.id ? had.attachment : (await api.upload(d.blob, d.name, meta)).id
         if (seen.has(key)) throw new Accepted()
         d = { ...d, attachment }
         // A receipt can beat the HTTP response. Expose the actual upload to the matcher.
@@ -498,6 +504,11 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       const kept = await persist().catch(() => undefined)
       if (seen.has(key)) return done()
       if (kept === false) return superseded()
+      // Not written: the row stands for what the device keeps, or his Retry or Delete would find another take there.
+      if (kept === undefined && waiting && saved) {
+        if (d.attachment && d.attachment !== saved.attachment) unkept.set(key, { revision: saved.revision?.id, attachment: d.attachment })
+        d = { ...d, attachment: saved.attachment, posted: saved.posted }
+      }
       if (!waiting) sendFeedback(nonce, 'error')
       if (waiting && store.data.online && inReach === reached) passed.add(key)
       set(key, { ...NONE, draft: d })

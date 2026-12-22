@@ -25,6 +25,7 @@ beforeAll(async () => {
       import { draftFiles } from './uploads.ts'
       import { waitsTurn } from './turns.ts'
       import { nonceNow } from './outbox.ts'
+      import { unsentActions } from './unsent.ts'
       import { voiceKey, sentKey, listVoice, saveVoice, saveFiles, loadFiles, forgetVoice } from './voiceDraft.ts'
       import { openMessages, keepPage, flushKept, keptRead, keptPage, forgetMessages } from './message-cache.ts'
       const me = { id: '31', username: 'Reader' }, state = { me, users: [me], bot: { id: '20' }, input_guild_id: '12', channels: [{ id: '71', type: 0 }], threads: [], features: ['message-nonce'] }
@@ -74,10 +75,10 @@ beforeAll(async () => {
           window.dispatchEvent(new Event('online'))
           setTimeout(() => { Blob.prototype.arrayBuffer = read }, 2_500)
         },
-        // Nothing can be written over a kept note for as long as this holds.
+        // Nothing can be written over a kept note for as long as this holds; 'late': only not once it is up.
         full(on) {
           const kept = window.put_ ??= IDBObjectStore.prototype.put
-          IDBObjectStore.prototype.put = on ? function (v, k) { if (this.name === 'drafts') throw new DOMException('Full', 'QuotaExceededError'); return kept.call(this, v, k) } : kept
+          IDBObjectStore.prototype.put = on ? function (v, k) { if (this.name === 'drafts' && (on !== 'late' || v.attachment)) throw new DOMException('Full', 'QuotaExceededError'); return kept.call(this, v, k) } : kept
         },
         // What of them can be read: the note as its row plays it, the picture as its tile draws it.
         async held() {
@@ -103,6 +104,15 @@ beforeAll(async () => {
         },
         finish: () => window.finish(),
         posts: async () => posts,
+        uploads: async () => took.length,
+        // He takes the waiting note out at once: what is kept then, and what he is told.
+        async discard() {
+          let said = null
+          store.fail = (words) => { said = words }
+          await unsentActions(row()).discard()
+          await new Promise((done) => setTimeout(done, 300))
+          return { kept: (await listVoice()).length, said }
+        },
         out: () => Promise.all([forgetVoice(), forgetMessages()]).then(() => 'gone'),
       }
     ` },
@@ -112,7 +122,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { phone: { blind: () => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; posts: () => Promise<string[]>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean) => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { phone: { blind: () => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -181,7 +191,7 @@ test.skipIf(!ready)('the storage gives back a waiting note and picture before th
     await end()
     await run('blind')
     for (let n = 0; n < 10; n++) {
-      expect((await run('held')).failed).toBeNull()
+      expect(await run('posts')).toEqual([])
       await p.waitForTimeout(500)
     }
     expect(await run('held')).toEqual({ note: 70_000, failed: null, picture: 50_000, error: null })
@@ -235,5 +245,33 @@ test.skipIf(!ready)('a note whose step could not be written on its way waits and
     await p.evaluate(() => (window as unknown as Phone).phone.full(false))
     await expect.poll(async () => (await run('read')).notes, { timeout: 10_000 }).toEqual([])
     expect(await run('posts')).toEqual(['901'])
+    expect(await run('uploads')).toBe(1)
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a note whose step could not be written is taken out by one press on Delete', async () => {
+  const { context, p, run } = await start()
+  try {
+    expect(await run('begin')).toBe('begun')
+    await p.evaluate(() => (window as unknown as Phone).phone.full(true))
+    expect((await run('finish')).end).toBe('waiting')
+    await p.evaluate(() => (window as unknown as Phone).phone.full(false))
+    expect(await run('discard')).toEqual({ kept: 0, said: null })
+    expect(await run('posts')).toEqual([])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a device that stays full does not send the recording again and again', async () => {
+  const { context, p, run } = await start()
+  try {
+    expect(await run('begin')).toBe('begun')
+    await p.evaluate(() => (window as unknown as Phone).phone.full('late'))
+    expect((await run('finish')).end).toBe('waiting')
+    await p.waitForTimeout(5_500) // Two more tries: after one second, and three later.
+    expect(await run('uploads')).toBe(1)
+    expect(await run('posts')).toEqual([])
+    await p.evaluate(() => (window as unknown as Phone).phone.full(false))
+    await expect.poll(async () => (await run('read')).notes, { timeout: 20_000 }).toEqual([])
+    expect([await run('uploads'), await run('posts')]).toEqual([1, ['901']])
   } finally { await context.close() }
 }, 60_000)
