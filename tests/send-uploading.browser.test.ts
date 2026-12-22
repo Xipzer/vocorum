@@ -148,6 +148,8 @@ test.skipIf(!behaviour)('desktop: a file that fails is marked on its tile and na
   try {
     await p.route('**/client/uploads**', async (r) => {
       const name = decodeURIComponent(new URL(r.request().url()).searchParams.get('filename') ?? r.request().headers()['x-filename'] ?? '')
+      // A part of an upload that has begun: files still on their way when one failed go on.
+      if (!name) return r.continue()
       tries.set(name, (tries.get(name) ?? 0) + 1)
       // Slow enough that the message is sent while they go up.
       await new Promise((done) => setTimeout(done, 1500))
@@ -166,7 +168,7 @@ test.skipIf(!behaviour)('desktop: a file that fails is marked on its tile and na
     await note.waitFor({ timeout: 30_000 })
     // The shared error (ErrorNote): its red edge, Retry first.
     expect(await note.getAttribute('data-edge')).toBe('failed')
-    expect(await note.getByRole('button').allInnerTexts()).toEqual(['Retry', 'Cancel'])
+    expect((await note.getByRole('button').allInnerTexts()).map((t) => t.trim())).toEqual(['Retry', 'Cancel'])
     const failed = row.locator('.media-cell.upload-failed')
     expect(await failed.count()).toBe(1)
     expect(await failed.locator('.failed-mark').getAttribute('aria-label')).toBe('screenshot-7.png was not uploaded')
