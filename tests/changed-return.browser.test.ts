@@ -145,7 +145,7 @@ test.skipIf(!ready)('a missing mention restores the viewport without focusing th
       await p.locator('.inbox-panel .notif-open').first().waitFor()
     }
     await inbox()
-    const row = p.locator('.inbox-panel .notif-open', { hasText: 'Sample 5 ready' }).filter({ hasText: 'mentioned you in' })
+    const row = p.locator('.inbox-panel .notif-open', { hasText: 'Sample 5 ready' })
     const scroll = () => p.locator('.inbox-panel .panel-body').evaluate(el => el.scrollTop)
     await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
     const top = await scroll()

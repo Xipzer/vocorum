@@ -82,7 +82,7 @@ test.skipIf(!ready)('reopening phone Mentions keeps the jumped row in place afte
       await p.keyboard.press('Control+i')
       await p.locator('.inbox-panel .notif-open').first().waitFor()
     }
-    const row = p.locator('.inbox-panel .notif-open', { hasText: 'Sample 6 ready' }).filter({ hasText: 'mentioned you in' })
+    const row = p.locator('.inbox-panel .notif-open', { hasText: 'Sample 6 ready' })
     const y = () => row.evaluate(el => el.getBoundingClientRect().top - el.closest('.panel-body')!.getBoundingClientRect().top)
     await inbox()
     await row.evaluate(el => el.scrollIntoView({ block: 'center' }))

@@ -125,6 +125,32 @@ const question = async (name: string) => {
   await f.hub.events.flush()
 }
 
+// An agent that asks him by name sent one message and got two rows under each other, one waiting and
+// one a mention, the first with its text cut to a line (Chat Touch on his real threads, 22 Dec).
+test.skipIf(!behaviour)('a phone: a question that names him is one row, whole, and is removed and brought back as one', async () => {
+  const starter = await f.hub.twin.simulateUserMessage({ channelId: f.demo.kimaki.id, userId: f.owner, content: 'Start the orchard' })
+  const thread = await f.demo.kimaki.threads.create({ name: 'Prune the orchard', startMessage: starter.id })
+  const words = `**Question:** <@${f.owner}> which trees first?\n${Array.from({ length: 8 }, (_, i) => `row ${i + 1} has old wood that wants cutting back`).join('\n')}`
+  await thread.send({ content: words, components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('a').setLabel('The pears').setStyle(ButtonStyle.Success))] })
+  await f.hub.events.flush()
+  const { p, page } = await open(390)
+  try {
+    const rows = page.locator('.notif', { hasText: 'Prune the orchard' })
+    const verbs = () => rows.locator('.notif-line b').allInnerTexts()
+    await rows.first().waitFor()
+    await expect.poll(verbs).toEqual(['is waiting for you in'])
+    expect(await rows.locator('.notif-quote').innerText()).toContain('row 8 has old wood')
+    if (process.env['SHOTS_TO']) await p.screenshot({ path: `${process.env['SHOTS_TO']}/one-row-${engine}.png` })
+    await (await hold(p, rows)).filter({ hasText: 'Remove Notification' }).tap()
+    await sheetGone(p)
+    await expect.poll(verbs).toEqual([])
+    await p.waitForTimeout(600)
+    expect(await verbs()).toEqual([])
+    await page.getByRole('button', { name: 'Undo' }).tap()
+    await expect.poll(verbs).toEqual(['is waiting for you in'])
+  } finally { await p.context().close() }
+}, 60_000)
+
 // batch440 M1: More's sheet covers the list. A question that arrives while it is open is not in
 // "Mark All as Read": it marks what was listed when the sheet opened, and the new one stays.
 test.skipIf(!behaviour)('a phone: Mark All as Read marks what was listed when More opened, not what came under the sheet', async () => {

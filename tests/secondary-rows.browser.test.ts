@@ -126,7 +126,7 @@ for (const theme of ['vocorum', 'dark']) {
       for (const name of ['Remind Me', 'Remove Bookmark']) await hit(menu(p).getByRole('menuitem', { name, exact: true }))
       await p.keyboard.press('Escape')
       await panel.locator('.panel-back').first().tap()
-      const row = panel.locator('.notif', { hasText: 'Review the archive notes' }).filter({ hasText: 'mentioned you in' })
+      const row = panel.locator('.notif', { hasText: 'Review the archive notes' })
       await fits(row, '.notif-line,.notif-ago')
       expect(await row.locator('button:not(.hold-row-a11y)').count()).toBe(0)
       const open = row.locator('.notif-open'), b = (await open.boundingBox())!

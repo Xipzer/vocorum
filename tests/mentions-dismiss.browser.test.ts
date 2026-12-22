@@ -156,7 +156,7 @@ test.skipIf(!behaviour)('a phone: reveal a mention’s actions without dismissin
     if (what) sent.push({ what, ids: (r.postDataJSON() as { message_ids: string[] }).message_ids })
   })
   await f.go(p, '#/inbox')
-  const line = p.locator('.inbox-panel .notif', { hasText: 'The build box is back' }).filter({ hasText: 'mentioned you in' })
+  const line = p.locator('.inbox-panel .notif', { hasText: 'The build box is back' })
   await line.waitFor()
   // Drawn on the row: nothing. Its hidden Actions is a keyboard's and VoiceOver's way to the hold's menu (HoldRow).
   expect(await line.locator('button:not(.hold-row-a11y)').count()).toBe(0)

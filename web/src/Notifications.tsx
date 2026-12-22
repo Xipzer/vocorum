@@ -87,6 +87,12 @@ export function mentionPlace(m: Mention) {
   return guild && guild.id !== DM_GUILD ? `${guild.name} - ${place}` : place
 }
 
+/** Inside a row that shows this message whole: its notice goes, and no notice comes for it. */
+export function Previewed({ id }: { id: string }) {
+  usePreviewedMessage(id)
+  return null
+}
+
 /** A mention as a notification row. */
 export function MentionNotification({ m, ctx, onJump, extra }: { m: Mention; ctx: MarkdownContext; onJump: () => void; extra: RowAction[] }) {
   const state = useStore((d) => d.state)

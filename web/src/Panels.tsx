@@ -25,7 +25,7 @@ import { AuthorAvatar, Avatar } from './Avatar.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { SheetDismiss, SheetWayOut } from './SheetDismiss.tsx'
-import { focusWhenBack, MentionNotification, NotificationItem } from './Notifications.tsx'
+import { focusWhenBack, MentionNotification, NotificationItem, Previewed } from './Notifications.tsx'
 import { focusBack, focusNow, holdAround, keepTab, marked, openerNow, useBackEntry, useLayer, useFocusKept } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
@@ -1427,18 +1427,20 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
     return () => window.clearTimeout(timer)
   }, [feedback])
   // `row`: the phone's notification row these keys remove, which takes focus when Undo brings it back.
-  const write = async (keys: string[], undo?: number, row?: string) => {
+  // `mention`: the mention that same row stands for, removed and brought back with it.
+  const write = async (keys: string[], undo?: number, row?: string, mention?: Mention) => {
     const { viewer } = alerts
     setMarking(true)
     const result = await acknowledge(viewer, keys, undo)
     setMarking(false)
     if (!result) return
+    if (mention && !result.error) undo ? source.restore([mention]) : void dismiss([mention], true)
     if (result.error) setFeedback({ viewer, text: result.error, error: true })
-    else setFeedback(undo ? null : { viewer, text: keys.length === 1 ? 'Alert dismissed' : `${keys.length} alerts dismissed`, undo: () => { if (row) focusWhenBack(row); void write(keys, result.revision) } })
+    else setFeedback(undo ? null : { viewer, text: row ? 'Notification removed' : keys.length === 1 ? 'Alert dismissed' : `${keys.length} alerts dismissed`, undo: () => { if (row) focusWhenBack(row); void write(keys, result.revision, row, mention) } })
   }
-  const mark = (ids: string[], row?: string) => {
+  const mark = (ids: string[], row?: string, mention?: Mention) => {
     if (marking || !ids.length || !ids.every(id => alerts.digests.has(id))) return
-    void write(ids.map(id => alerts.digests.get(id)!), undefined, row)
+    void write(ids.map(id => alerts.digests.get(id)!), undefined, row, mention)
   }
   const alertRow = (identity: string, title: string, content: ReactNode) => {
     if (!alerts.supported) return <Fragment key={identity}>{content}</Fragment>
@@ -1678,20 +1680,32 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   // reminders due), then Recent Activity, newest first: mentions and agents waiting on him or failed,
   // each a notification row (Notifications.tsx); a hold has Remove Notification and the rest.
   const ctx: MarkdownContext = { userName: nameOfUser, channelName: nameOfChannel, openMessage: onJump }
-  const remove = (identity: string, row: string): RowAction[] => alerts.supported ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => void mark([identity], row), disabled: marking || !alerts.digests.has(identity) }] : []
+  const readOrNot = (m: Mention): RowAction => unread(m)
+    ? { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
+    : { id: 'unread', label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(m.channel.id, m.message.id) }
+  const remove = (identity: string, row: string, mention?: Mention): RowAction[] => alerts.supported ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => void mark([identity], row, mention), disabled: marking || !alerts.digests.has(identity) }] : []
+  // An agent that asks him by name sends one message, which waits for him and is a mention: one row,
+  // the waiting one, with the message whole. Removing it removes both.
+  const asked = new Map(!page ? [] : needs.flatMap(({ session: s }) => {
+    const m = s.state === 'waiting' && s.ask && list?.find(m => m.message.id === s.ask!.messageId)
+    return m ? [[s.id, m] as const] : []
+  }))
+  const askedIds = new Set([...asked.values()].map(m => m.message.id))
   const activity = page && tab === 'you' ? [
     ...needs.map(({ session: s, identity }) => {
+      const m = asked.get(s.id)
       const who = s.machine ? machineName(s.machine) : 'An agent'
       // Keyed by what it asks (its occurrence) and whose it is, as the alert rows: a new question is a
       // new row, so a sheet held open on the old one goes with it and cannot remove the new one.
-      return { at: Date.parse(s.since) || 0, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={`session:${s.id}`} who={who}
+      return { at: Date.parse(s.since) || 0, node: <NotificationItem key={`s:${alerts.viewer}:${identity}`} id={s.ask?.messageId ?? `session:${s.id}`} who={who}
         avatar={<Avatar id={(state && machineBotId(state, s.machine)) ?? s.id} name={who} size="panel" machine={s.machine} />}
-        did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} onOpen={() => onOpen(s.id)}
-        actions={[...remove(identity, `session:${s.id}`), { id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) }]}>
-        {s.ask?.text ? <Markdown text={s.ask.text} ctx={ctx} /> : s.error}
+        did={s.state === 'failed' ? 'failed in' : 'is waiting for you in'} where={plain(s.title)} at={s.since} onOpen={() => m ? jumpFromCard(m.channel.id, m.message.id) : onOpen(s.id)}
+        actions={[...remove(identity, s.ask?.messageId ?? `session:${s.id}`, m), ...(m ? [readOrNot(m)] : [{ id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(s.id) } satisfies RowAction])]}>
+        {m && <Previewed id={m.message.id} />}
+        {m?.message.content || s.ask?.text ? <Markdown text={m?.message.content || s.ask!.text} ctx={ctx} /> : s.error}
       </NotificationItem> }
     }),
-    ...(visible ?? []).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} onJump={() => jumpFromCard(m.channel.id, m.message.id)}
+    ...(visible ?? []).filter(m => !askedIds.has(m.message.id)).map((m) => ({ at: Date.parse(m.message.timestamp) || 0, node: <MentionNotification key={m.message.id} m={m} ctx={ctx} onJump={() => jumpFromCard(m.channel.id, m.message.id)}
       extra={[
         // Undone from the Undo line, as an agent's alert is: a slip costs nothing (Discord has no Undo).
         ...(canDismiss ? [{ id: 'remove', label: 'Remove Notification', icon: 'trash', tone: 'neutral', run: () => {
@@ -1702,9 +1716,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
             else if (done !== 'unsent') setFeedback({ viewer, text: 'Could not remove the notification', error: true })
           })
         } } satisfies RowAction] : []),
-        unread(m)
-          ? { id: 'read', label: W.markAsRead, icon: 'check', run: () => store.markSeen(m.channel.id, m.message.id) }
-          : { id: 'unread', label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(m.channel.id, m.message.id) },
+        readOrNot(m),
       ]} /> })),
   ].sort((a, b) => b.at - a.at).map(a => a.node).concat(alerts.sections.flatMap(section => section.rows.map(a => (
     <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name="bolt" size={24} /></span>}
