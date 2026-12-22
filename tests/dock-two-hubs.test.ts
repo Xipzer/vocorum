@@ -203,6 +203,11 @@ describe('dock between two hubs', () => {
     process.env['VOCORUM_DOCK'] = '1'
     ;[home, friend] = await Promise.all([startTestHub(), startTestHub()])
     ;[homeDevice, friendDevice] = await Promise.all([pairedDevice(home.hub, 'home app'), pairedDevice(friend.hub, 'friend app')])
+    // Each person's group of own devices first: only a device in it invites or accepts.
+    for (const d of [homeDevice, friendDevice]) {
+      const own = `self-${crypto.randomBytes(16).toString('base64url')}`
+      await d.json('/client/docks/own', { method: 'POST', json: { dock: own, ...(await passkey(d, { for: 'own' })) } })
+    }
   }, 60_000)
 
   afterAll(async () => {
