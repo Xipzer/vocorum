@@ -8,7 +8,7 @@ import { accountGroups, accountScope, activate, PAID_KEY, pickerScope, slotScope
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { extensions } from './extensions.tsx'
 import { Icon } from './icons.tsx'
-import { activeOn, byUse, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, named, partly, resets, share, shortMoment, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
+import { activeOn, byUse, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, partly, resets, share, shortMoment, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
 import { machineBotId } from './scope.ts'
 import { below, Sheet, usePress, type SheetAt } from './Sheet.tsx'
@@ -32,7 +32,7 @@ function whenOf(a: Account, now: number): { text: string; back?: true } {
   if (a.status === 'credit') return { text: 'Out of credit' }
   if (a.status === 'login') return { text: actionNeeded(a) ? 'Sign in again' : 'Signed out' }
   if (a.status === 'unreachable') return { text: 'Not reachable' }
-  if (partly(a)) return { text: `${a.limited_by!.model!.replace(/^claude-/i, '').split(/[- ]/)[0]!.replace(/^./, (c) => c.toUpperCase())} limited` }
+  if (partly(a)) return { text: `${modelWord(a.limited_by!.model!)} limited` }
   if (a.status === 'limited') return a.until && a.until > now ? { text: shortMoment(a.until, now), back: true } : { text: 'Limited' }
   if (a.kind === 'key') return { text: a.spend?.month === undefined ? '' : 'this month' }
   const l = tightest(a)

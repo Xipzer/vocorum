@@ -91,6 +91,9 @@ export function changesAt(accounts: PlanAccount[], now: number): number | null {
   return times.length ? Math.min(...times) : null
 }
 
+/** A model as he says it: "Fable" for claude-fable-5-2. */
+export const modelWord = (id: string) => id.replace(/^claude-/i, '').split(/[- ]/)[0]!.replace(/^./, (c) => c.toUpperCase())
+
 /** Refused for one model only: the rest of the account still works. */
 export const partly = (a: PlanAccount) => a.status === 'limited' && Boolean(a.limited_by?.model)
 
@@ -207,7 +210,7 @@ export function stateText(a: PlanAccount, now: number): string {
   if (a.status === 'limited') {
     const until = a.until && a.until > now ? ` until ${moment(a.until, now)}` : ''
     // One model refused: named, since the rest still works. Else the limit that did it, when known.
-    if (a.limited_by?.model) return `${a.limited_by.model} limited${until}`
+    if (a.limited_by?.model) return `${modelWord(a.limited_by.model)} limited${until}`
     return `Limited${until}${a.limited_by?.limit ? ` · ${limitName(a.limited_by.limit)}` : ''}`
   }
   if (a.status === 'credit') return a.since ? `Out of credit since ${moment(a.since, now)}` : 'Out of credit'
@@ -222,7 +225,7 @@ export function stateText(a: PlanAccount, now: number): string {
 export function lastLimited(a: PlanAccount, now: number): string {
   const l = a.last_limited
   if (!l) return ''
-  const what = l.model ?? (l.limit && limitName(l.limit))
+  const what = l.model ? modelWord(l.model) : l.limit && limitName(l.limit)
   return `last limited ${moment(l.at, now)}${l.ms ? `, ${span(l.ms)}` : ''}${what ? ` (${what})` : ''}`
 }
 
@@ -331,7 +334,7 @@ export function headline(accounts: PlanAccount[], now: number): string {
   for (const a of accounts) {
     const tight = a.limits.filter((l) => share(l) >= CLOSE && !rolling(l) && l.resets_at && l.resets_at > now)
     for (const l of tight) waits.push({ at: l.resets_at!, what: `${l.label} on ${called(a, accounts)}` })
-    if (!tight.length && a.status === 'limited' && a.until && a.until > now) waits.push({ at: a.until, what: called(a, accounts), whole: true })
+    if (!tight.length && a.status === 'limited' && a.until && a.until > now) waits.push(partly(a) ? { at: a.until, what: `${modelWord(a.limited_by!.model!)} on ${called(a, accounts)}` } : { at: a.until, what: called(a, accounts), whole: true })
   }
   const next = waits.sort((x, y) => x.at - y.at)[0]
   if (!next) return first
