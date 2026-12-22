@@ -52,7 +52,7 @@ for (const [name, size] of [['portrait', { width: 820, height: 1180 }], ['landsc
       const page = p.locator('.channel-panel')
       await page.locator('.member').first().waitFor()
       await page.getByRole('tab', { name: 'Threads' }).tap()
-      const threads = await all(p, page.locator('.panel-tools :is(.button, .icon-button), .thread-tools :is(.button, .icon-button)'))
+      const threads = await all(p, page.locator('.create-thread, .thread-search-tools .icon-button'))
       expect(threads.length).toBeGreaterThanOrEqual(2)
       expect(threads).toEqual(reached(threads))
     } finally { await p.context().close() }

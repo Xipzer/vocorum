@@ -3011,7 +3011,8 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   const loaded = new Map<string, Message>()
   for (const m of entry?.list ?? []) loaded.set((m as Message & { thread?: { id: string } }).thread?.id ?? m.id, m)
   const from = entry?.loading || (entry && !entry.hasMore) ? null : channelId
-  const desk = useDesk()
+  // An iPad's list is a phone's.
+  const wide = useDesk(), tablet = useTablet(), desk = wide && !tablet
   const search = (
     <div className="thread-search-tools">
       <label className="search">

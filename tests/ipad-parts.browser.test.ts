@@ -66,3 +66,20 @@ test.skipIf(!ready)("an iPad: a voice channel's name is in its header once, on o
     expect(await invite.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.width, r.height] })).toEqual([44, 44])
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('an iPad: the Threads tab is one column of cards from the tabs\' edge, 16 in', async () => {
+  const p = await open(f.demo.kimaki.id)
+  try {
+    await p.locator('.chat-header .chat-title').filter({ visible: true }).first().tap()
+    const page = p.locator('.app > .channel-panel.whole-page')
+    await page.waitFor()
+    await page.getByRole('tab', { name: /^Threads/ }).tap()
+    await page.locator('.thread-group').first().waitFor()
+    await p.waitForTimeout(400)
+    for (const part of ['.create-thread', '.panel-search', '.thread-group']) {
+      const at = await page.locator(part).first().evaluate((el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return [Math.round(r.left + parseFloat(s.paddingLeft) * (el.matches('.panel-search') ? 1 : 0)), Math.round(r.right - parseFloat(s.paddingRight) * (el.matches('.panel-search') ? 1 : 0))] })
+      expect(at, part).toEqual([16, 1360])
+    }
+    expect(await page.locator('.panel-section').first().evaluate((el) => Math.round(el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft)))).toBe(16)
+  } finally { await p.context().close() }
+}, 60_000)

@@ -57,13 +57,13 @@
   .side-panel.with-action .panel-head .panel-action { display: inline-grid; color: var(--text); }
 }
 
-/* Each section's threads. Desktop keeps the cards; phones read as Discord's: one grouped list
+/* Each section's threads. Desktop keeps the cards; phones and iPads read as Discord's: one grouped list
    per section under an uppercase heading with its count, 64pt rows with a regular-weight name
    over one line of detail, a chevron at the right, rules between rows. The status is a short
    tab at the row's left edge. */
 .thread-group { display: contents; }
 .panel-thread .thread-chevron { display: none; }
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .side-panel .panel-body:has(> .thread-group) > .panel-section {
     margin: 24px 0 8px;
     padding: 0 8px;
@@ -149,6 +149,13 @@
     margin-top: -10px;
     border-radius: 0 4px 4px 0;
   }
+}
+
+/* On an iPad's page all of it starts at the tabs' 16 (its body already has 8), Create Thread as a card. */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  .side-panel .create-thread { margin: 16px 16px 0; background: var(--group); border: 0; border-radius: var(--r-group); }
+  .side-panel .panel-search:has(> .thread-search-tools) { padding: 12px 16px 0; }
+  .side-panel .thread-group { margin-inline: 8px; }
 }
 
 /* See all: the threads as a centred dialog over the darkened app, sized as Discord's thread
