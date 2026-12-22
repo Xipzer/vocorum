@@ -1068,7 +1068,9 @@ class Store {
     })
   }
 
-  async loadOverview() {
+  private overviewRetry: number | undefined
+  async loadOverview(delay = 2000) {
+    window.clearTimeout(this.overviewRetry)
     if (this.data.pendingAccess) return
     const access = this.data.accessVersion
     const before = this.data.machines
@@ -1076,7 +1078,12 @@ class Store {
     const overview = await api.overview().catch(() => null)
     if (this.loadingOverview !== changed) return
     this.loadingOverview = null
-    if (!overview || this.data.accessVersion !== access) return
+    // Lost, or overtaken by a change of access: without it the app shows no machine and no session, so it is
+    // asked for again. Out of reach it is not: the next connection reads all of it.
+    if (!overview || this.data.accessVersion !== access) {
+      this.overviewRetry = window.setTimeout(() => { if (this.data.online) void this.loadOverview(Math.min(delay * 2, 30_000)) }, delay)
+      return
+    }
     const sampleTime = this.data.online ? overview.server_time_ms : undefined
     const sessions = Object.fromEntries(overview.sessions.map((s) => [s.id, sampleRun(activitySummary(s), sampleTime)]))
     // An end/start frame received during reconnect wins over an older response.

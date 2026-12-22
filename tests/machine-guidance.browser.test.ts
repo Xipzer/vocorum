@@ -164,3 +164,18 @@ for (const phone of [false, true]) {
     } finally { await p.context().close() }
   }, 30_000)
 }
+
+test.skipIf(!behaviour)('machines and sessions whose reads were lost are read again, with nothing pressed', async () => {
+  const p = await f.page('desktop', {}, { windows: true })
+  try {
+    // Read once as the page opens, and once more when its live connection is up: both are lost.
+    let asked = 0
+    await p.route('**/client/overview', r => ++asked <= 2 ? r.fulfill({ status: 503, json: {} }) : r.fulfill({ json: { machines: [], sessions: [] } }))
+    await rewriteState(p, s => ({ ...s, features: older(s.features) }))
+    await f.go(p, `#/c/${home}`)
+    await p.locator('.welcome-step', { hasText: 'Machine setup' }).click()
+    const bots = p.locator('[data-check="bots"]')
+    await expect.poll(() => bots.innerText(), { timeout: 10_000 }).toContain('No machine is connected yet')
+    expect(asked).toBe(3)
+  } finally { await p.context().close() }
+}, 30_000)
