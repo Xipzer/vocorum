@@ -2,6 +2,7 @@
 // it: a part is taken only where the last one ended, and the same key gives the same upload.
 import { expect, test } from 'vitest'
 import { ApiError } from '../web/src/api.ts'
+import { UnreadableFile } from '../web/src/unreadable-file.ts'
 import { nextPart, partsKey, sendParts } from '../web/src/upload-parts.ts'
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 31) % 251)
@@ -60,6 +61,25 @@ test('a part whose answer was lost is not written twice', async () => {
   }
   await sendParts(file, 'file-2', {}, ask, () => {})
   expect(Uint8Array.from(h.kept.get('file-2')!)).toEqual(bytes(1_000_000))
+})
+
+test('a file that cannot be read any more on its way says so, and its bytes from the device go on where it stopped', async () => {
+  const h = hub(), whole = new Blob([bytes(1_000_000)])
+  let reads = 0
+  const lost = (read: () => Promise<ArrayBuffer>) => Object.assign(new Blob([bytes(1_000_000)]), {
+    slice: (from: number, to: number) => (++reads < 2 ? whole.slice(from, to) : { arrayBuffer: read }),
+  }) as Blob
+  await expect(send(h, lost(() => Promise.reject(new DOMException('The I/O read operation failed.', 'NotReadableError'))))).rejects.toBeInstanceOf(UnreadableFile)
+  const had = h.kept.get('file-1')!.length
+  expect(had).toBeGreaterThan(0)
+  // Storage that lost them can also end early without a word: such a part never goes, and is not asked for again.
+  reads = 1
+  await expect(send(h, lost(() => Promise.resolve(new ArrayBuffer(0))))).rejects.toBeInstanceOf(UnreadableFile)
+  expect(h.kept.get('file-1')!.length).toBe(had)
+  h.asked.length = 0
+  await send(h, whole)
+  expect(h.asked[1]).toContain(`?at=${had}`)
+  expect(Uint8Array.from(h.kept.get('file-1')!)).toEqual(bytes(1_000_000))
 })
 
 test('a hub that never agrees where it is ends the upload', async () => {

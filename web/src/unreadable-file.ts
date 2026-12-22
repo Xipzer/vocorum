@@ -1,6 +1,7 @@
 /** A note or file that cannot be sent however often it is tried: its bytes are not to be had any more. */
 export class UnreadableFile extends Error {}
 
+const gone = () => new UnreadableFile('The file has changed or is gone. Add it again.')
 export const damagedHere = (what: 'voice note' | 'file') => new UnreadableFile(`This ${what} was damaged on this device and can’t be sent.`)
 
 /**
@@ -17,7 +18,15 @@ export const damaged = async (file: Blob) =>
  */
 export async function whole(file: Blob, what: 'voice note' | 'file') {
   const cut = await damaged(file).catch((e: unknown) => {
-    throw what === 'file' ? new UnreadableFile('The file has changed or is gone. Add it again.') : e
+    throw what === 'file' ? gone() : e
   })
   if (cut) throw damagedHere(what)
+}
+
+/** A file's bytes on their way out. It could be read when it began (`whole`): one that cannot by now, or gives fewer
+ *  than it has, is lost to this page, and what holds it takes it from the device again (draft.ts, keptCopy). */
+export async function bytesFrom(file: Blob, from = 0, to = file.size) {
+  const bytes = await file.slice(from, to).arrayBuffer().catch(() => { throw gone() })
+  if (bytes.byteLength < Math.min(to, file.size) - from) throw damagedHere('file')
+  return bytes
 }

@@ -3,6 +3,7 @@
 // took 17 minutes). The app does the same for a photo of its library (apps/desktop/src-tauri/src/parts.rs).
 import { ApiError, type Attachment } from './api.ts'
 import { native } from './native.ts'
+import { bytesFrom } from './unreadable-file.ts'
 
 /** The hub's word for it, among its features. */
 export const PARTS = 'upload-parts'
@@ -40,7 +41,7 @@ export async function sendParts(file: Blob, key: string, headers: Record<string,
         return await ask<Attachment>(`${at}/done`, { method: 'POST' })
       }
       wait(PART_WAIT)
-      const part = await file.slice(have, have + size).arrayBuffer()
+      const part = await bytesFrom(file, have, have + size)
       have = (await ask<{ have: number }>(`${at}?at=${have}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: part })).have
       size = nextPart(size, performance.now() - began)
     } catch (e) {

@@ -12,7 +12,7 @@ import type { OpenForm } from '../../src/form-types.ts'
 import type { LogLine } from './log-lines.ts'
 import { StateReader } from './state-reader.ts'
 import { eventSequence } from './event-sequence.ts'
-import { whole } from './unreadable-file.ts'
+import { bytesFrom, whole } from './unreadable-file.ts'
 import { WritingOut } from './writing.ts'
 import { PARTS_FROM, sendParts } from './upload-parts.ts'
 
@@ -595,7 +595,7 @@ export const api = {
       const { id } = await call<{ id: string }>('/app/upload', { method: 'POST', headers, signal })
       try {
         for (let at = 0; at < file.size; at += UPLOAD_PIECE) {
-          await call(`/app/upload/${id}`, { method: 'PUT', body: await file.slice(at, at + UPLOAD_PIECE).arrayBuffer(), signal })
+          await call(`/app/upload/${id}`, { method: 'PUT', body: await bytesFrom(file, at, at + UPLOAD_PIECE), signal })
           // The app takes a piece as one leaves, and holds up to three.
           wait(unseen(3 * UPLOAD_PIECE))
           progress?.(Math.min(1, (at + UPLOAD_PIECE) / file.size))
@@ -607,7 +607,7 @@ export const api = {
       }
     }
     if (!voice && !native) return post<Attachment>('/client/uploads', headers, file, moved, signal)
-    if (!voice) return call<Attachment>('/client/uploads', { method: 'POST', headers, body: await file.arrayBuffer(), signal })
+    if (!voice) return call<Attachment>('/client/uploads', { method: 'POST', headers, body: await bytesFrom(file), signal })
     const form = new FormData()
     form.append('file', file, filename)
     form.append('voice', '1')
