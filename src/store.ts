@@ -695,10 +695,10 @@ export class HubStore {
     return rows
   }
 
-  // What else was kept about a deleted channel or thread (favourites, who left it) and about deleted forwards (their files).
+  // What else was kept about a deleted channel or thread (favourites, who left it, its own notification setting) and about deleted forwards (their files).
   async dropKept({ channelId, messageIds }: { channelId?: string; messageIds: string[] }) {
     await this.db.batch([
-      ...(channelId ? [{ sql: 'DELETE FROM user_favourites WHERE channel_id = ?', args: [channelId] }, { sql: 'DELETE FROM user_left_threads WHERE thread_id = ?', args: [channelId] }, { sql: 'DELETE FROM user_closed_dms WHERE channel_id = ?', args: [channelId] }] : []),
+      ...(channelId ? [{ sql: 'DELETE FROM user_favourites WHERE channel_id = ?', args: [channelId] }, { sql: 'DELETE FROM user_left_threads WHERE thread_id = ?', args: [channelId] }, { sql: 'DELETE FROM user_closed_dms WHERE channel_id = ?', args: [channelId] }, { sql: 'DELETE FROM notification_settings WHERE scope_id = ?', args: [channelId] }] : []),
       { sql: 'DELETE FROM forwarded_files WHERE message_id IN (SELECT value FROM json_each(?))', args: [JSON.stringify(messageIds)] },
     ], 'write')
   }

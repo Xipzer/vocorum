@@ -946,7 +946,8 @@ function scopeName(state: HubState, id: string): { name: string; where?: string 
   const guild = store.guilds().find((g) => g.id === id)
   if (guild) return { name: guild.name, where: 'Server' }
   const c = store.channel(id)
-  if (!c) return { name: 'A channel that no longer exists' }
+  // The hub names only chats that are there: one the app does not hold is a thread closed long ago.
+  if (!c) return { name: 'A closed thread' }
   if (THREAD_TYPES.has(c.type)) return { name: plain(c.name ?? '') || 'untitled', where: `Thread in #${store.channel(c.parent_id ?? '')?.name ?? 'channel'}` }
   if (c.type === 4) return { name: c.name ?? '', where: 'Category' }
   return { name: `#${c.name}`, where: 'Channel' }

@@ -3018,6 +3018,7 @@ class Store {
           ...state,
           channels: state.channels.filter(c => c.id !== d.id),
           threads: state.threads.filter(c => c.id !== d.id),
+          ...(state.notifications?.settings[d.id] && { notifications: { ...state.notifications, settings: Object.fromEntries(Object.entries(state.notifications.settings).filter(([id]) => id !== d.id)) } }),
           ...(state.general_agent?.channel_id === d.id && { general_agent: null }),
         } })
         if (this.data.sessions[d.id]) this.updateSession(d.id)

@@ -975,9 +975,10 @@ export class ClientApi {
   }
 
   async notificationState(v: Viewer) {
-    const { guilds, channels, listed } = await this.hub.access.view(v.userId)
+    const { guilds, listed } = await this.hub.access.view(v.userId)
     return {
-      settings: Object.fromEntries(Object.entries(await this.hub.store.notificationSettings(v.userId)).filter(([id]) => !channels.has(id) || listed.has(id))),
+      // A chat deleted before its setting went with it still has a row: it is nobody's to reset.
+      settings: Object.fromEntries(Object.entries(await this.hub.store.notificationSettings(v.userId)).filter(([id]) => guilds.has(id) || listed.has(id))),
       default_level: DEFAULT_LEVEL,
       vapid_public_key: this.hub.notifications.keys.publicKey,
       push_subscribed: (await this.hub.store.pushSubscriptions()).some((s) => s.deviceId === v.device.id),

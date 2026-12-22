@@ -81,6 +81,18 @@ test('a live forum and post carry each reader’s own grant, as on reload', asyn
   }
 })
 
+test('a chat\'s own notification setting goes with the chat, and one left by a chat long gone is not shown', async () => {
+  const id = await chat('soon-gone')
+  await phone.json(`/client/notifications/${id}`, { method: 'PUT', json: { level: 'nothing' } })
+  await t.hub.store.setNotificationSetting(t.config.ownerUserId, '42', { level: 'nothing', muted_until: null })
+  const shown = async () => Object.keys((await phone.json('/client/state')).notifications.settings)
+  expect(await shown()).toContain(id)
+  expect(await shown()).not.toContain('42')
+  await (await bot.channels.fetch(id))!.delete()
+  await waitFor(async () => !(await t.hub.store.notificationSettings(t.config.ownerUserId))[id])
+  expect(await shown()).not.toContain(id)
+})
+
 test('pins sync, reject stale moves and preserve hidden pins without disclosing them', async () => {
   const first = await chat('fav-first')
   const second = await chat('fav-second')
