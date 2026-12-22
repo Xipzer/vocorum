@@ -118,6 +118,8 @@ describe('deriveState', () => {
     expect(ask('One login is new.\n\nBoth are ready.')).toMatchObject({ text: '', before: 'Both are ready.' })
     expect(ask('No hurry. Look at it first, then press **Known, let it in**.\n\nWhy now? It is new.\n\nI look again at nine.')).toMatchObject({ text: '', before: 'No hurry. Look at it first, then press Known, let it in.' })
     expect(ask('-# ┣ read *a.ts*')).not.toHaveProperty('before')
+    // Hidden words stay hidden, also where they run over more than one paragraph: this goes to a lock screen.
+    for (const words of ['The code is ||first\n\nsecond|| now.', 'It is ||first\n\nsecond\n\nKnown, let it in?|| so.', '||first\n\nsecond||']) expect(ask(words)?.before ?? '').not.toMatch(/first|second|Known/)
   })
 
   test('disabled buttons do not wait', () => {

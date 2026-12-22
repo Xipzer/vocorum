@@ -255,7 +255,8 @@ function answered(turn: LiteMessage[]): (m: LiteMessage) => boolean {
 // Buttons that came with no words of their own, under a message that puts no question: the last of what it said.
 function before(turn: LiteMessage[], asking: LiteMessage, choices: Choice[]) {
   const said = turn.slice(0, turn.indexOf(asking)).findLast((m) => !isToolOnly(m) && !m.components.length)
-  const parts = said?.content.replace(FOOTER, '').split(/\n\s*\n/).map(plainText).filter(Boolean) ?? []
+  // Spoilers are covered in the whole text first: one can run over several paragraphs.
+  const parts = said && hideSpoilers(said.content.replace(FOOTER, '')).split(/\n\s*\n/).map(plainText).filter(Boolean) || []
   // Where it tells him about the button; else what it asks; else its last words.
   return clip(parts.findLast((part) => choices.some((c) => part.includes(c.label))) ?? parts.findLast((part) => part.includes('?')) ?? parts.at(-1) ?? '', 160)
 }
