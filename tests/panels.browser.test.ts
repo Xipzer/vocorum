@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { LOGIN, listedThread, rewriteState, startTestHub, visit, vocorumLook } from './helpers.ts'
 import { readSecret } from '../src/config.ts'
@@ -2605,8 +2605,12 @@ test.skipIf(!ready)('live replies land at the tail at once, with or without redu
 
 test.skipIf(!ready)('mark unread: from the menu or Alt+click, the line moves there, and other tabs follow', async () => {
   const other = await page.context().newPage()
+  onTestFinished(() => other.close())
   await visit(other, `${origin}/#/c/${demo.kimaki.id}`)
   const otherRow = other.locator('.sidebar .channel', { hasText: 'Fix footer on short turns' })
+  // The tab he is in. Chromium draws one behind another once a second, and a click there is tried again with the list
+  // scrolled a little: that is a reader who moved up, and his chat then rightly opens where he left it.
+  await page.bringToFront()
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   // Messages sent before the event socket is up only show after a resync.
   // Earlier cases extend this same thread. Its initial 50 rows need not still
@@ -2645,7 +2649,6 @@ test.skipIf(!ready)('mark unread: from the menu or Alt+click, the line moves the
   await page.getByPlaceholder('Message #kimaki').waitFor()
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await expect.poll(() => otherRow.evaluateAll((rows) => rows.some((e) => e.classList.contains('unread')))).toBe(false)
-  await other.close()
 }, 90_000)
 
 test.skipIf(!ready)('direct messages: Home in the rail, the DM list, and New message offers people', async () => {
@@ -3123,7 +3126,13 @@ test.skipIf(!ready)("the reply bar names an agent as its message does, by the ma
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const msg = page.locator('.message', { hasText: 'Checked the reply bar name' }).first()
   await msg.waitFor()
-  const shown = (await msg.locator('.author').first().textContent())!.trim()
+  // Sent right after another of the same agent's it stands under that one's name.
+  const shown = await msg.evaluate((row) => {
+    let at: Element | null = row
+    while (at && !at.querySelector('.author')) at = at.previousElementSibling
+    return at?.querySelector('.author')?.textContent?.trim()
+  })
+  expect(shown).toBeTruthy()
   expect(shown).not.toBe(demo.bot.user!.username)
   await msg.click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Reply' }).or(page.locator('.sheet-item', { hasText: 'Reply' })).first().click()
