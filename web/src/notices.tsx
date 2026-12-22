@@ -74,7 +74,7 @@ export function Notices() {
   }, [notice, held])
   if (!notice || place?.notice !== notice || place.foot) return null
   return createPortal(notice.pill ? (
-    <div role={notice.bad ? 'alert' : 'status'} className="copy-notice">
+    <div role={notice.bad ? 'alert' : 'status'} className="copy-notice" data-swipe="off">
       <Icon name={notice.bad ? 'error' : 'check'} size={16} />{notice.text}
     </div>
   ) : <Snackbar notice={notice} head />, document.body)
@@ -123,7 +123,7 @@ function Snackbar({ notice, head }: { notice: Notice; head?: boolean }) {
     return () => { changes.disconnect(); sizes.disconnect(); footer.style.removeProperty('--notice-room') }
   }, [])
   return (
-    <div ref={ref} className={`snackbar${notice.bad ? '' : ' ok'}${head ? ' over-layer' : ''}`} data-row-action="" role={notice.bad ? 'alert' : 'status'}
+    <div ref={ref} className={`snackbar${notice.bad ? '' : ' ok'}${head ? ' over-layer' : ''}`} data-row-action="" data-swipe="off" role={notice.bad ? 'alert' : 'status'}
       onPointerEnter={(e) => e.pointerType === 'mouse' && holds('pointer', true)} onPointerLeave={() => holds('pointer', false)}
       onFocus={() => holds('focus', true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) holds('focus', false) }}>
       <Icon name={notice.bad ? 'error' : 'check'} size={18} />

@@ -3,7 +3,7 @@ import type { ScheduleRequest } from './schedule-receipt.ts'
 // Client API + event socket. Cookies carry the device session (same origin).
 // In the app the same paths are served by Rust, which signs in with the device key.
 
-import { appCan, connectNativeEvents, native, nativeAlertsOn, sendNativeFocus } from './native.ts'
+import { appCan, connectNativeEvents, freshHub, native, nativeAlertsOn, sendNativeFocus } from './native.ts'
 import type { DeviceLoaded, DeviceUi } from './device-ui.ts'
 import type { InboxReceipt } from './receipts.ts'
 import type { ReplicaReports } from '../../src/replica-health.ts'
@@ -747,9 +747,24 @@ export const api = {
 
 // Where this window is, for presence: sent on change and again after every reconnect.
 let liveSocket: WebSocket | null = null
-// The events socket's open, while one is wanted and closed: Retry on the connection error tries now.
-let openNow: (() => void) | null = null
-export const reconnectNow = () => openNow?.()
+// A try at the hub now, while its events are wanted and there are none.
+let openNow: (() => unknown) | null = null
+let reached = false
+const tries = new Set<(online: boolean) => void>()
+/** Retry on the connection's pill: tries the hub now, or joins the try under way. Whether that try reached it: told by the
+ *  next word on the connection, the app's or the browser's own. */
+export const reconnectNow = () => new Promise<boolean>((end) => {
+  if (!openNow) return end(false)
+  const over = (online: boolean) => {
+    clearTimeout(timer)
+    tries.delete(over)
+    end(online)
+  }
+  const timer = setTimeout(() => over(false), TRY_MS)
+  tries.add(over)
+  // An app whose connection is alive after all leaves it alone, and says no word.
+  void Promise.resolve(openNow()).then(() => { if (reached) over(true) }, () => over(false))
+})
 // takes: the smaller forms of events this page reads (the hub sends the whole form to a page that does not say).
 // pulse: a browser's page wants to hear every 15 seconds that the hub is there; the apps ask for themselves (events.rs).
 let focus: { channel_id: string | null; visible: boolean; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, live: [], typing: [], takes: native ? ['open-here', 'services-delta', 'writing'] : ['open-here', 'services-delta', 'pulse', 'writing'] }
@@ -817,13 +832,16 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
     if (focus.visible && focus.channel_id === d?.channel_id && typeof d?.scope === 'string') writing.accept(d)
   }
   const status = (online: boolean) => {
+    reached = online
     writing.reset()
     onStatus(online)
+    for (const over of [...tries]) over(online)
   }
   if (native) {
     sendNativeFocus(focus)
+    openNow = freshHub
     const close = connectNativeEvents(receive, onOpen, status)
-    return () => { resetWriting(); close() }
+    return () => { openNow = null; resetWriting(); close() }
   }
   let socket: WebSocket | null = null
   let closed = false

@@ -66,8 +66,6 @@ for (const app of [true, false]) for (const kept of [false, true]) test.skipIf(!
     const at = await p.evaluate((k) => {
       const box = (el: Element) => el.getBoundingClientRect()
       const pill = document.querySelector<HTMLElement>('.offline-notice')!, r = box(pill), foot = box(document.querySelector('.footer')!)
-      // The calm one lets a press through to the chat.
-      pill.style.pointerEvents = 'auto'
       const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
       const said = [...document.querySelectorAll('.send-waiting')].at(-1)!
       return { shown: pill.contains(top), under: r.top - box(document.querySelector('.chat-header')!).bottom, clear: foot.top - r.bottom, foot: innerHeight - k - foot.bottom, said: foot.top - box(said).bottom }

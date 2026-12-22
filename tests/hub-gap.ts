@@ -63,5 +63,7 @@ export async function hubGap(f: Fold, p: Page, ios?: boolean | string[], { refus
     rejoin()
     await waitFor(() => hellos > before)
   }
-  return { away, back, hellos: () => hellos, tries: () => [...tries] }
+  // In the app: a try of the shell's that came to nothing.
+  const failed = () => tell(JSON.stringify({ t: 'CLOSED' }))
+  return { away, back, failed, hellos: () => hellos, tries: () => [...tries] }
 }

@@ -130,6 +130,7 @@ import { SelfCard } from './SelfCard.tsx'
 import { W } from './menu-words.ts'
 import { failureText } from './failure.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
+import { haptic } from './haptics.ts'
 
 
 // Themes live in themes.ts (/theme.js applies the saved one before the first paint).
@@ -2691,6 +2692,25 @@ function Welcome({ name }: { name: string }) {
 // gone when the socket is back. The system light in the user panel says the same, quietly.
 // A hub that said it is restarting is not out of reach: the pill says so plainly, without the alarm.
 const connectionText = (restart: { update: boolean } | null) => restart ? (restart.update ? 'Updating the hub' : 'Restarting the hub') : 'Connecting to the hub'
+// A try that fails at once still shows its ring for this long: he sees that his press did something.
+const TRY_SEEN_MS = 600
+/** Retry's own try: under way until it has ended. A press meanwhile starts nothing. */
+function useHubTry() {
+  const [tried, setTried] = useState({ on: false, failed: false })
+  const busy = useRef(false)
+  const retry = async () => {
+    if (busy.current) return
+    busy.current = true
+    haptic('light')
+    setTried({ on: true, failed: false })
+    const from = performance.now()
+    const online = await reconnectNow()
+    if (!online) await new Promise((r) => setTimeout(r, TRY_SEEN_MS - (performance.now() - from)))
+    busy.current = false
+    setTried({ on: false, failed: !online })
+  }
+  return { ...tried, retry }
+}
 function OfflineNotice() {
   const online = useStore((d) => d.online)
   const connecting = useStore((d) => !d.eventsClosed)
@@ -2699,6 +2719,7 @@ function OfflineNotice() {
   // Opened on what this device kept: how old that is, from the first moment.
   const keptAt = useStore((d) => d.keptAt)
   const shown = useAwaySaid()
+  const { on, failed, retry } = useHubTry()
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
   const away = !(keptAt === undefined && (online || !(shown || waiting)))
@@ -2706,10 +2727,10 @@ function OfflineNotice() {
   const calm = Boolean(restarting || connecting)
   // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now.
   const pill = away ? (
-    <div className={`offline-notice${calm ? ' restarting' : ''}`} role="status">
+    <div className={`offline-notice${calm ? ' restarting' : ''}`} role="status" data-swipe="off">
       <span className="offline-words">{calm ? <WaitLine>{connectionText(restarting)}{keptAt !== undefined || waiting > 0 ? '.' : ''}</WaitLine> : 'Couldn’t connect to the hub.'}{waits}</span>
       {waiting > 0 && <button className="offline-act" onClick={callOffElsewhere}>Cancel</button>}
-      {!calm && <button className="offline-act round" aria-label="Retry" title="Retry" onClick={reconnectNow}><Icon name="retry" size={14} /></button>}
+      {!calm && <button className="offline-act round" aria-label="Retry" title="Retry" aria-disabled={on || undefined} onClick={() => void retry()}><Waits on={on} failed={failed} soon icon="retry" size={14} /></button>}
     </div>
   ) : null
   // Back: it goes up the way it came, with the words it had.

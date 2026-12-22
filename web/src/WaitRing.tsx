@@ -11,12 +11,12 @@ type Wait = 'waiting' | 'done' | 'failed' | null
 /** Whether it ended without doing it; null where the button does not know, and then the ring only goes. */
 type Failed = boolean | null
 
-function useWait(on: boolean, failed: Failed): Wait {
+function useWait(on: boolean, failed: Failed, soon: boolean): Wait {
   const [mark, setMark] = useState<Wait>(null)
   useLayoutEffect(() => {
     if (!on) return setMark((m) => (m === 'waiting' ? (failed === null ? null : failed ? 'failed' : 'done') : m))
     // Asked again while the last answer still stands: its mark turns into the ring at once.
-    setMark((m) => m && 'waiting')
+    setMark((m) => (m || soon ? 'waiting' : null))
     const timer = window.setTimeout(() => setMark('waiting'), RING_AFTER)
     return () => window.clearTimeout(timer)
     // How it ended is read when it ends.
@@ -35,8 +35,8 @@ function useWait(on: boolean, failed: Failed): Wait {
 /** The words of a button that waits (Xipz, 22 Dec): they stay, with a ring beside them that becomes the tick,
     or the red cross. It is drawn over the button's own padding, or in place of its icon: the button never
     changes width. */
-export function Waits({ on, failed, part, icon, size = 16, children }: { on: boolean; failed: Failed; /** 0 to 1, when that is known. */ part?: number; icon?: IconName; size?: number; children: ReactNode }) {
-  const mark = useWait(on, failed)
+export function Waits({ on, failed, soon = false, part, icon, size = 16, children }: { on: boolean; failed: Failed; /** Its ring shows from the press on, however soon it is over. */ soon?: boolean; /** 0 to 1, when that is known. */ part?: number; icon?: IconName; size?: number; children?: ReactNode }) {
+  const mark = useWait(on, failed, soon)
   return (
     <><span className="waits" data-mark={mark ?? undefined} data-on={on || undefined} data-icon={icon}>
       {icon ? <span className="waits-icon">{mark ? <SendMark size={size} done={mark === 'done'} failed={mark === 'failed'} progress={mark === 'waiting' ? part : undefined} /> : <Icon name={icon} size={size} />}</span>

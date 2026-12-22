@@ -287,17 +287,22 @@ export async function siteFrame(url: string): Promise<string> {
   return invoke<string>('site_frame', { url })
 }
 
-// After a network change (iOS: vocorum:network; any: online) or a return to the front after a while,
-// the app renews its connections to the hub (feature hub-fresh): one kept from before can be dead with
-// nothing to say so for ~25 s. Then vocorum:hub-fresh tells the page to ask again at once.
+/** The app renews its connections to the hub and tries its events at once (feature hub-fresh); one without it goes on with its
+ *  own tries. Then vocorum:hub-fresh tells the page to ask again. */
+export const freshHub = () => appReady.then(async () => {
+  if (!appCan('hub-fresh')) return
+  await invoke('hub_fresh')
+  window.dispatchEvent(new Event('vocorum:hub-fresh'))
+})
+
+// After a network change (iOS: vocorum:network; any: online), a return to the front after a while or
+// Retry on the connection's pill (api.ts): a connection kept from before can be dead with nothing to
+// say so for ~25 s.
 export function installHubFresh() {
   if (!native) return
   void appReady.then(() => {
     if (!appCan('hub-fresh')) return
-    const fresh = () =>
-      void invoke('hub_fresh')
-        .then(() => window.dispatchEvent(new Event('vocorum:hub-fresh')))
-        .catch(() => {})
+    const fresh = () => void freshHub().catch(() => {})
     window.addEventListener('vocorum:network', fresh)
     window.addEventListener('online', fresh)
     window.addEventListener('vocorum:resumed', (e) => void (((e as CustomEvent<{ hiddenMs?: number }>).detail?.hiddenMs ?? 0) > 10_000 && fresh()))

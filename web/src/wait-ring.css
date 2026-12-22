@@ -5,7 +5,7 @@
 :is(.waits, .wait-line) .send-mark.confirmed { color: var(--ok-text); }
 :is(.waits, .wait-line) .send-mark.failed { color: var(--danger-text); }
 /* On a filled button only its own ink is read. */
-.button:is(.primary, .success, .danger) .waits .send-mark { color: inherit; }
+.button:is(.primary, .success, .danger) .waits .send-mark, .offline-act .waits > .waits-icon > .send-mark { color: inherit; }
 /* The words move over by half of the ring's room; the button's padding holds the rest, so it is never under 16. */
 .waits-ring { --ring: 14px; position: absolute; right: calc(100% + 4px); display: grid; width: var(--ring); }
 .waits-ring > .send-mark { width: var(--ring); height: var(--ring); }
