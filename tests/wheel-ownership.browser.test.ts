@@ -9,6 +9,8 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('window', globalThis)
   vi.stubGlobal('cancelAnimationFrame', () => {})
+  // The list here is no element: nothing is drawn in it, so no row is ever drawn anew.
+  vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })
 })
 afterEach(() => {
   vi.restoreAllMocks()

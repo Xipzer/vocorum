@@ -68,13 +68,35 @@ export class Following {
   bind(el: HTMLElement) {
     this.pane = el
     readers.set(el, this)
+    const swaps = new MutationObserver((changes) => { if (changes.some((c) => c.removedNodes.length)) this.swapped(el, changes) })
+    swaps.observe(el, { childList: true, subtree: true })
     return () => {
+      swaps.disconnect()
       this.pending?.done()
       window.clearTimeout(this.correction)
       this.pressed = undefined
       this.pane = undefined
       readers.delete(el)
     }
+  }
+  // A row taken out and another put in its place in one step (the older messages' button for their outlines
+  // and back, a message drawn anew as the read line goes) is no change of the list. WebKit still fits the
+  // offset to the list without the row, and leaves it there: 32 to 80 px short of the newest message, in a
+  // list no larger or smaller than before, which its scroll event would then tell as a move of his. Heard
+  // before that event and before the next frame. A list further from its place than what was put in is tall
+  // was moved by assistive technology or a script: that scroll event is still to come, and is his.
+  private swapped(el: HTMLElement, changes: MutationRecord[]) {
+    const lost = this.at - el.scrollTop
+    if (lost <= 0 || this.state === 'free' || this.handOn()) return
+    if (el.scrollHeight !== this.size.content || el.clientHeight !== this.size.pane) return
+    let put = 0
+    for (const node of changes.flatMap((c) => [...c.addedNodes])) {
+      const box = node instanceof HTMLElement ? node : node.parentElement
+      if (!box?.isConnected) continue
+      const { marginTop, marginBottom } = getComputedStyle(box)
+      put += box.offsetHeight + parseFloat(marginTop) + parseFloat(marginBottom)
+    }
+    if (lost <= put + 1) this.scroll(el, this.at)
   }
   private his = 0
   private wheel: false | 'armed' | 'moving' = false

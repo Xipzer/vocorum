@@ -73,11 +73,14 @@ async function longThread(mode: Mode, before: number, away: number) {
 // Up to the thread's start by hand, as he flung it there.
 async function toStart(p: Page) {
   const box = (await history(p).boundingBox())!
+  const phoneWebkit = engine === 'webkit' && box.width < 600
   await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   for (let i = 0; i < 100; i++) {
     if (await p.locator('.chat-history .channel-start').count() && await history(p).evaluate((el) => el.scrollTop < 2)) return
-    await p.mouse.wheel(0, -4000)
-    await p.waitForTimeout(150)
+    // WebKit's phone page takes no wheel from a test.
+    if (phoneWebkit) await history(p).press('Home')
+    else await p.mouse.wheel(0, -4000)
+    await p.waitForTimeout(phoneWebkit ? 700 : 150)
   }
   throw new Error('the start of the thread was not reached')
 }
@@ -142,7 +145,7 @@ for (const mode of MODES) {
       })
       expect(before.length).toBeGreaterThan(0)
       expect(sent.some((m) => before.includes(m.id))).toBe(true)
-      const cast = mode === 'phone-app' ? await screencast(p, '21-jump-after') : undefined
+      const cast = mode === 'phone-app' && engine === 'chromium' ? await screencast(p, '21-jump-after') : undefined
       await film(p, missed.at(-1)!.id, 1500)
       await (mode === 'phone-app' ? button.tap() : button.click())
       const frames = await filmed(p)
@@ -179,6 +182,36 @@ for (const mode of MODES) {
     } finally { await p.context().close() }
   }, 240_000)
 }
+
+// WebKit fits the list to its rows between the two halves of such a swap, and leaves it there.
+test.skipIf(!behaviour)('a row drawn anew in one step does not take someone at the newest message away from it', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: `Drawn anew ${++n}` })
+  for (let i = 0; i < 40; i++) await thread.send(line(`Row ${i}`))
+  const p = await open('phone-app')
+  try {
+    await f.go(p, `#/c/${thread.id}`)
+    await history(p).locator('[id^="m-"]').last().waitFor()
+    await expect.poll(() => fromBottom(p)).toBeLessThanOrEqual(1)
+    await p.waitForTimeout(600)
+    const drawAnew = (up: number) => history(p).evaluate(async (el, up) => {
+      el.scrollTop -= up
+      const row = [...el.querySelectorAll('[id^="m-"]')].at(-3)!, next = row.nextSibling, parent = row.parentNode!
+      row.remove()
+      void el.scrollHeight
+      parent.insertBefore(row, next)
+      const left: number[] = []
+      for (let i = 0; i < 6; i++) { await new Promise(requestAnimationFrame); left.push(Math.round(el.scrollHeight - el.clientHeight - el.scrollTop)) }
+      return left
+    }, up)
+    expect((await drawAnew(0)).filter((left) => left > 1)).toEqual([])
+    const next = await thread.send(line('And followed'))
+    await p.locator(`#m-${next.id}`).waitFor()
+    await expect.poll(() => fromBottom(p)).toBeLessThanOrEqual(1)
+    // Moved up without a hand on the list (VoiceOver, a script) in the same frame: that stays.
+    await p.waitForTimeout(600)
+    expect((await drawAnew(700)).filter((left) => left < 600)).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
 
 // A thread read up to a point, with a few new messages since: opened, the list lands at the newest
 // with the New messages line in view.
