@@ -189,12 +189,36 @@
   --colour-list-step: rgb(0 0 0 / 0.167);
   --colour-chat: rgb(0 0 0 / 0.80);
   --colour-header: rgb(0 0 0 / 0.25);
+  /* Every solid surface takes a third of the theme's tint, words a quarter of its ink (Discord's amounts). */
+  --colour-bg1: color-mix(in oklab, var(--bg-1) 67%, var(--theme-tint));
+  --colour-bg2: color-mix(in oklab, var(--bg-2) 67%, var(--theme-tint));
   --colour-card: color-mix(in oklab, var(--bg-3) 67%, var(--theme-tint));
+  --colour-raised: color-mix(in oklab, var(--bg-4) 67%, var(--theme-tint));
+  --colour-sheet: color-mix(in oklab, var(--sheet) 67%, var(--theme-tint));
+  --colour-group: color-mix(in oklab, var(--group) 67%, var(--theme-tint));
+  --colour-surface: color-mix(in oklab, var(--card-surface) 67%, var(--theme-tint));
+  --colour-menu: color-mix(in oklab, var(--menu-bg) 67%, var(--theme-tint));
   --colour-float: color-mix(in oklab, var(--float-bg) 67%, var(--theme-tint));
-  --colour-text: color-mix(in oklab, var(--text) 80%, var(--theme-ink));
-  --colour-muted: color-mix(in oklab, var(--text-muted) 80%, var(--theme-ink));
+  --colour-well: color-mix(in oklab, var(--float-well) 67%, var(--theme-tint));
   --colour-panel: color-mix(in oklab, var(--panel-bg) 67%, var(--theme-tint));
   --colour-composer: color-mix(in oklab, var(--composer-bg) 67%, var(--theme-tint));
+  --colour-settings: color-mix(in oklab, var(--settings-bg) 67%, var(--theme-tint));
+  --colour-settings-side: color-mix(in oklab, var(--settings-side) 67%, var(--theme-tint));
+  --colour-field: color-mix(in oklab, var(--field-bg) 67%, var(--theme-tint));
+  --colour-select: color-mix(in oklab, var(--select-bg) 67%, var(--theme-tint));
+  --colour-code: color-mix(in oklab, var(--code-bg) 67%, var(--theme-tint));
+  --colour-pill: color-mix(in oklab, var(--pill-bg) 67%, var(--theme-tint));
+  --colour-tile: color-mix(in oklab, var(--upload-tile-fill) 67%, var(--theme-tint));
+  --colour-menu-group: color-mix(in oklab, var(--menu-group-bg) 67%, var(--theme-tint));
+  --colour-menu-group-hover: color-mix(in oklab, var(--menu-group-hover) 67%, var(--theme-tint));
+  --colour-surface-line: color-mix(in oklab, var(--card-surface-line) 67%, var(--theme-tint));
+  --colour-line-raised: color-mix(in oklab, var(--line-raised) 67%, var(--theme-tint));
+  --colour-line-card: color-mix(in oklab, var(--line-card) 67%, var(--theme-tint));
+  --colour-text: color-mix(in oklab, var(--text) 72.5%, var(--theme-ink));
+  --colour-text-strong: color-mix(in oklab, var(--text-strong) 72.5%, var(--theme-ink));
+  --colour-text-muted: color-mix(in oklab, var(--text-muted) 72.5%, var(--theme-ink));
+  --colour-text-faint: color-mix(in oklab, var(--text-faint) 72.5%, var(--theme-ink));
+  --colour-text-quiet: color-mix(in oklab, var(--text-quiet) 72.5%, var(--theme-ink));
 }
 :root[data-theme-gradient][data-theme='light'] {
   --colour-frame: rgb(255 255 255 / 0.65);
@@ -229,12 +253,35 @@
 /* Resolve the mixes on the root first, then inherit them into the application
    and its portals. A menu stays opaque even over a bright gradient. */
 :root[data-theme-gradient] body {
+  --bg-1: var(--colour-bg1);
+  --bg-2: var(--colour-bg2);
   --bg-3: var(--colour-card);
+  --bg-4: var(--colour-raised);
+  --sheet: var(--colour-sheet);
+  --group: var(--colour-group);
+  --card-surface: var(--colour-surface);
+  --menu-bg: var(--colour-menu);
   --float-bg: var(--colour-float);
+  --float-well: var(--colour-well);
   --panel-bg: var(--colour-panel);
   --composer-bg: var(--colour-composer);
+  --settings-bg: var(--colour-settings);
+  --settings-side: var(--colour-settings-side);
+  --field-bg: var(--colour-field);
+  --select-bg: var(--colour-select);
+  --code-bg: var(--colour-code);
+  --pill-bg: var(--colour-pill);
+  --upload-tile-fill: var(--colour-tile);
+  --menu-group-bg: var(--colour-menu-group);
+  --menu-group-hover: var(--colour-menu-group-hover);
+  --card-surface-line: var(--colour-surface-line);
+  --line-raised: var(--colour-line-raised);
+  --line-card: var(--colour-line-card);
   --text: var(--colour-text);
-  --text-muted: var(--colour-muted);
+  --text-strong: var(--colour-text-strong);
+  --text-muted: var(--colour-text-muted);
+  --text-faint: var(--colour-text-faint);
+  --text-quiet: var(--colour-text-quiet);
 }
 /* The window's gradient, held to the window's lower left: a column that starts there (the
    sidebar, which a phone lays over the chat) repaints it in place, so no layer under it shows. */
@@ -251,3 +298,7 @@
 :root[data-theme-gradient] .sidebar .side-main { background-color: var(--colour-list-step); }
 :root[data-theme-gradient]:not([data-wallpaper='on']) .chat { background-color: var(--colour-chat); }
 :root[data-theme-gradient] .chat > .chat-header { background-color: var(--colour-header); }
+/* A docked panel (members, inbox, search, a file) lies on the window under the chat's veil, as Discord's member
+   list. One that covers something repaints the window's gradient in place under it. */
+:root[data-theme-gradient] .app > .side-panel:not(.sheet-panel) { background: linear-gradient(var(--colour-chat) 0 0), var(--theme-gradient) right bottom / 100vw 100vh no-repeat, var(--bg-1); }
+:root[data-theme-gradient] .app > .side-panel:not(.sheet-panel) > .panel-head { background: var(--colour-header); }

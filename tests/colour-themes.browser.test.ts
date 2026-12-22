@@ -190,3 +190,46 @@ for (const [name, storage] of [['Dark', { theme: 'dark' }], ['Crimson Moon', { t
       expect(near(px.railFoot, px.listFoot, 4), `rail foot ${px.railFoot} beside the list ${px.listFoot}`).toBe(true)
     } finally { await p.context().close() }
   }, 60_000)
+
+// Discord's: the member list lies on the window's gradient as the chat does, every solid surface and word takes the
+// theme's tint, and words stay readable on each of them, on all 22.
+test.skipIf(!ready || Boolean(stage))('a colour theme: the member list is as the chat, and no card, menu or Settings page stays a plain grey', async () => {
+  const p = await f.page('desktop', { theme: 'dark', themeGradient: 'crimson-moon' })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.getByRole('button', { name: 'Members' }).first().click()
+    await p.locator('.app > .side-panel').waitFor()
+    await p.waitForTimeout(400)
+    const ground = (sel: string) => p.locator(sel).first().evaluate((el) => getComputedStyle(el).backgroundImage + getComputedStyle(el).backgroundColor)
+    expect(await ground('.app > .side-panel')).toContain(await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--colour-chat').trim().replace(/rgb\((\d+) (\d+) (\d+) \/ 0?(\.\d+?)0*\)/, 'rgba($1, $2, $3, 0$4)')))
+    const themes = await p.evaluate(() => [...document.styleSheets].flatMap((s) => [...s.cssRules]).flatMap((r) => {
+      const at = r instanceof CSSStyleRule && r.style.getPropertyValue('--theme-base') ? /data-theme-gradient=["']?([a-z-]+)/.exec(r.selectorText) : null
+      return at ? [[at[1]!, (r as CSSStyleRule).style.getPropertyValue('--theme-base').trim()]] : []
+    }))
+    expect(themes.length).toBe(22)
+    const poor = await p.evaluate((all) => {
+      const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+      const probe = document.body.appendChild(document.createElement('i'))
+      const rgb = (name: string) => { probe.style.color = ''; probe.style.color = `var(${name})`; c.clearRect(0, 0, 1, 1); c.fillStyle = getComputedStyle(probe).color; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)] as number[] }
+      const lum = (v: number[]) => v.map((n) => n / 255).map((n) => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4)).reduce((t, n, i) => t + n * [0.2126, 0.7152, 0.0722][i]!, 0)
+      const out: string[] = []
+      for (const [name, base] of all) {
+        document.documentElement.dataset['theme'] = base!; delete document.documentElement.dataset['themeGradient']
+        const grounds = ['--bg-1', '--bg-2', '--bg-3', '--card-surface', '--menu-bg', '--menu-group-bg', '--settings-bg', '--panel-bg', '--composer-bg', '--sheet']
+        const plain = grounds.map(rgb)
+        document.documentElement.dataset['themeGradient'] = name!
+        grounds.forEach((g, i) => {
+          const at = rgb(g)
+          if (at.join() === plain[i]!.join()) out.push(`${name} ${g} is the plain theme's`)
+          for (const [ink, least] of [['--text', 7], ['--text-strong', 7], ['--text-muted', 4.5]] as const) {
+            const [a, b] = [lum(rgb(ink)), lum(at)].sort((x, y) => y - x) as [number, number]
+            if ((a + 0.05) / (b + 0.05) < least) out.push(`${name} ${ink} on ${g}: ${((a + 0.05) / (b + 0.05)).toFixed(1)}`)
+          }
+        })
+      }
+      probe.remove()
+      return out
+    }, themes)
+    expect(poor).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
