@@ -592,3 +592,21 @@ fn a_message_sent_again_with_the_same_id_shows_once_and_the_outbox_keeps_order()
     let resealed = a1.group.as_mut().unwrap().send_inner(me, "same-id", "hello").unwrap();
     assert_eq!(b1.receive(&resealed, None), Event::Duplicate);
 }
+
+#[test]
+fn only_a_receipt_from_the_other_person_empties_the_outbox() {
+    let (alice, bob, mut a1, mut a2, mut b1) = three();
+    let _ = (alice, bob);
+    let me = &a1.me;
+    let m = a1.group.as_mut().unwrap().send(me, "hello-id", "hello").unwrap();
+    text(a2.receive(&m, None));
+    text(b1.receive(&m, None));
+    let me = &a2.me;
+    let own = a2.group.as_mut().unwrap().send_receipt(me, &["hello-id".into()]).unwrap();
+    assert!(matches!(a1.receive(&own, None), Event::Receipt { from_other_person: false, .. }));
+    assert_eq!(a1.me.store().outbox(DOCK).unwrap().len(), 1);
+    let me = &b1.me;
+    let theirs = b1.group.as_mut().unwrap().send_receipt(me, &["hello-id".into()]).unwrap();
+    assert!(matches!(a1.receive(&theirs, None), Event::Receipt { from_other_person: true, .. }));
+    assert!(a1.me.store().outbox(DOCK).unwrap().is_empty());
+}

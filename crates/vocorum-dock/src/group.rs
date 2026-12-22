@@ -300,6 +300,8 @@ pub struct Outgoing {
 pub enum Event {
     Message { from: DeviceId, n: u64, id: String, text: String, missing_before: u64 },
     Commit { by: DeviceId, added: Vec<DeviceId>, removed: Vec<DeviceId> },
+    /// A receipt for messages. It counts as "delivered" only from a device of the other person (6.4).
+    Receipt { from: DeviceId, n: u64, ids: Vec<String>, from_other_person: bool, missing_before: u64 },
     /// The same message twice: dropped, nothing shown.
     Duplicate,
     /// From an epoch that is not here yet: keep it until its commit is (rule 5).
@@ -317,18 +319,21 @@ struct Payload {
     n: u64,
     id: String,
     t: String,
+    /// A receipt: the ids of messages this device has taken. Numbered like messages, so a left-out receipt shows too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    r: Vec<String>,
     p: String,
 }
 
 /// Plain text inside the encryption, padded to a size bucket so the ciphertext tells only the bucket.
-fn seal_payload(n: u64, id: &str, text: &str) -> Result<Vec<u8>, DockError> {
-    let bare = serde_json::to_vec(&Payload { n, id: id.into(), t: text.into(), p: String::new() }).map_err(|_| DockError::Malformed)?;
+fn seal_payload(n: u64, id: &str, text: &str, receipt: &[String]) -> Result<Vec<u8>, DockError> {
+    let bare = serde_json::to_vec(&Payload { n, id: id.into(), t: text.into(), r: receipt.to_vec(), p: String::new() }).map_err(|_| DockError::Malformed)?;
     let bucket = (bare.len().max(BODY_MIN / 2)).next_power_of_two();
     if bucket > BODY_MAX / 2 {
         return Err(DockError::TooLong);
     }
     let pad = "0".repeat(bucket - bare.len());
-    serde_json::to_vec(&Payload { n, id: id.into(), t: text.into(), p: pad }).map_err(|_| DockError::Malformed)
+    serde_json::to_vec(&Payload { n, id: id.into(), t: text.into(), r: receipt.to_vec(), p: pad }).map_err(|_| DockError::Malformed)
 }
 
 /// The envelope body: the MLS message's length, the message, zeros up to the next power of two (at least 256).
@@ -710,7 +715,7 @@ impl DockGroup {
             return Err(DockError::Refused("a change of mine waits for the ordering hub"));
         }
         self.sent += 1;
-        let payload = seal_payload(self.sent, id, text)?;
+        let payload = seal_payload(self.sent, id, text, &[])?;
         let message = self.group.create_message(&me.provider, &me.signer, &payload).map_err(mls)?;
         frame(&message.to_bytes().map_err(mls)?)
     }
@@ -767,6 +772,11 @@ impl DockGroup {
                     return Ok(Event::Duplicate);
                 }
                 self.received.insert(claimed.clone(), payload.n);
+                if !payload.r.is_empty() {
+                    let mine = trust.pins.get(me.id()).map(|p| &p.person);
+                    let from_other_person = trust.pins.get(&claimed).map(|p| &p.person) != mine;
+                    return Ok(Event::Receipt { from: claimed, n: payload.n, ids: payload.r, from_other_person, missing_before: payload.n - last - 1 });
+                }
                 Ok(Event::Message { from: claimed, n: payload.n, id: payload.id, text: payload.t, missing_before: payload.n - last - 1 })
             }
             ProcessedMessageContent::StagedCommitMessage(staged) => {
@@ -965,11 +975,28 @@ impl DockGroup {
         })
     }
 
+    /// A receipt for messages this device has taken, sealed like a message.
+    pub fn send_receipt(&mut self, me: &Identity, ids: &[String]) -> Result<Vec<u8>, DockError> {
+        if ids.is_empty() || self.pending.is_some() {
+            return Err(DockError::Refused("nothing to confirm, or a change of mine waits"));
+        }
+        me.provider.atomic(|| {
+            self.sent += 1;
+            let payload = seal_payload(self.sent, "", "", ids)?;
+            let message = self.group.create_message(&me.provider, &me.signer, &payload).map_err(mls)?;
+            self.save(me)?;
+            frame(&message.to_bytes().map_err(mls)?)
+        })
+    }
+
     /// Anything that came for this group. A message whose id is already in the store (sent again after a repair
     /// or a restored hub) shows once.
     pub fn receive(&mut self, me: &Identity, trust: &mut Trust, body: &[u8], confirmation: Option<&Confirmation>) -> Result<Event, DockError> {
         me.provider.atomic(|| {
             let mut event = self.receive_inner(me, trust, body, confirmation)?;
+            if let Event::Receipt { ids, from_other_person: true, .. } = &event {
+                me.provider.delivered(&self.dock, ids)?;
+            }
             if let Event::Message { from, n, id, text, .. } = &event {
                 if me.provider.has_message(&self.dock, id)? {
                     event = Event::Duplicate;
