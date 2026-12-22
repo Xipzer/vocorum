@@ -689,6 +689,9 @@ function uploadedBatch(draft: string, files: DraftFile[], signal?: AbortSignal) 
   })
 }
 
+// A failed send's words are back in the box; the revision they get there is stamped once it is known.
+const PUT_BACK = -2
+
 // A destination of an edition's own in place of a channel (Vocorum Max: its assistant). The box is
 // the same box, with its files, emoji and commands; its words and files go to `send` (attachment
 // ids, already on the hub), and `commands` follow Vocorum's in the slash list under their own `app` name. What
@@ -868,6 +871,12 @@ export function Composer({
   const voiceKey = voiceKeyOf(hub && inputHub(hub) || undefined, hub?.me.id, channelId)
   const targetCurrent = voiceOwner(voiceKey)
   const [heldTarget, setHeldTarget] = useState<(TargetDraft & { revision: number })>()
+  // The kept send on its way, and why the last one stopped. On its way for the first time it is not
+  // drawn: its destination can take minutes to confirm, and there is nothing to do about it.
+  const [targetGoing, setTargetGoing] = useState<{ id: string; first: boolean }>()
+  const [targetFailed, setTargetFailed] = useState<unknown>()
+  // He pressed Send on the next one meanwhile: it stays in the box, and the box says why.
+  const [nextWaits, setNextWaits] = useState(false)
   const hasTarget = !!target
   useEffect(() => {
     let current = true
@@ -913,13 +922,21 @@ export function Composer({
       f.key === u.key && f.upload === u.attachment?.id && f.name === uploadName(u) && f.description === u.description))
     if (sent.length) draftFiles.remove(draftKey, sent.map(u => u.key))
   }
-  const retryTarget = async (d: TargetDraft & { revision: number }) => {
-    if (sending.current) return
+  const goTarget = async (d: TargetDraft, revision: number, first: boolean) => {
     sending.current = true
-    try { await deliverTarget(d, d.revision) }
-    catch (e) { if (targetCurrent()) onError(e instanceof Error ? e.message : String(e)) }
-    finally { sending.current = false }
+    setTargetGoing({ id: d.id, first })
+    try { await deliverTarget(d, revision) }
+    catch (e) {
+      if (targetCurrent()) setTargetFailed(e)
+      return false
+    } finally {
+      sending.current = false
+      setTargetGoing(undefined)
+      setNextWaits(false)
+    }
+    return true
   }
+  const retryTarget = (d: TargetDraft & { revision: number }) => sending.current ? undefined : goTarget(d, d.revision, false)
   // The chat's kept voice note and its sending live in voice-outbox.ts: the box shows them.
   // A note he sent is a row in the chat from then on; the box keeps only a recording that was never
   // sent (the microphone cut it short) or one for an agent's page.
@@ -939,6 +956,10 @@ export function Composer({
   const committed = useRef({ entry, text })
   useLayoutEffect(() => { committed.current = { entry, text } })
   useLayoutEffect(() => { replyRevision.current++ }, [draftKey, replyTo?.id, replyPing])
+  // Words put back after a failed send are that send's until he edits them.
+  useLayoutEffect(() => {
+    if (heldTarget?.revision === PUT_BACK) setHeldTarget({ ...heldTarget, revision: textRevision.current })
+  }, [heldTarget])
   // Bind approval after the refused words have been put back. An edit,
   // even back to the same words, retires both the bar and any pending send.
   useLayoutEffect(() => {
@@ -2004,6 +2025,7 @@ export function Composer({
     const files = uploads
     const { body, flags } = quiet(text)
     if (!body.trim() && files.length === 0) return
+    if (target && targetGoing) return setNextWaits(true)
     if (sending.current || fileSends.get(draftKey)?.generation === generation) return
     if (checkingPhotos.current && files.some(u => u.library)) return onError('Checking photo access. Try sending again.')
     if (files.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
@@ -2070,9 +2092,20 @@ export function Composer({
           const d = await targetDraft(voiceKey, { keep: { id, body, text: content, files: saved } })
           if (!targetCurrent()) return
           if (!d) throw new Error('Could not save your message on this device.')
-          setHeldTarget({ ...d, revision: d.id === id ? sentText : -1 })
+          setTargetFailed(undefined)
+          setHeldTarget({ ...d, revision: -1 })
           if (d.id !== id) throw new Error('Retry or discard the earlier message first.')
-          await deliverTarget(d, sentText)
+          // Kept: it leaves the box, as every message does at Send. One that fails comes back to it,
+          // unless something newer is there.
+          clear()
+          if (readDraft(draftKey) === content) writeDraft(draftKey, '')
+          if (files.length) draftFiles.remove(draftKey, files.map(u => u.key))
+          if (await goTarget(d, -1, true) || !targetCurrent()) return
+          if (textarea.current?.value || readDraft(draftKey) || draftFiles.list(draftKey).length) return
+          writeDraft(draftKey, content)
+          setText(content)
+          if (files.length) draftFiles.putBack(draftKey, files)
+          setHeldTarget(held => held?.id === id ? { ...held, revision: PUT_BACK } : held)
         } catch (e) {
           if (targetCurrent()) onError(e instanceof Error ? e.message : String(e))
         }
@@ -2196,17 +2229,16 @@ export function Composer({
           ))}
         </ul>
       )}
-      {target && heldTarget && <div className="upload-reasons" data-row-action="" role="status">
-        <span>Saved on this device: {[heldTarget.text, ...heldTarget.files.map(f => f.name)].filter(Boolean).join(' · ').slice(0, 100)}</span>
-        <button type="button" className="button small" onClick={() => void retryTarget(heldTarget)}>Retry</button>
-        <button type="button" className="button small" onClick={e => setSheet({
-          at: below(e.currentTarget), title: 'Discard the saved copy? This does not cancel a message already sent.', confirm: true,
-          groups: [[{ label: 'Discard', icon: 'trash', red: true, run: async () => {
-            if (sending.current) return
-              await releaseTarget(heldTarget.id)
-          } }]],
-        })}>Discard</button>
-      </div>}
+      {target && heldTarget && !(targetGoing?.first && targetGoing.id === heldTarget.id) && (
+        <ErrorNote className="target-note" detail={targetFailed instanceof Error ? targetFailed.message : undefined} busy={!!targetGoing} retry={() => void retryTarget(heldTarget)}
+          actions={[{ label: 'Discard', danger: true, disabled: !!targetGoing, run: e => setSheet({
+            at: below(e.currentTarget), title: 'Discard the saved copy? This does not cancel a message already sent.', confirm: true,
+            groups: [[{ label: 'Discard', icon: 'trash', red: true, run: async () => { if (!sending.current) await releaseTarget(heldTarget.id) } }]],
+          }) }]}>
+          {outbox.stands(targetFailed) ? 'Message not sent' : 'Message not confirmed'}
+          {text === heldTarget.text ? '.' : `: ${[heldTarget.text, ...heldTarget.files.map(f => f.name)].filter(Boolean).join(' · ').slice(0, 100)}`}
+        </ErrorNote>
+      )}
       {uploads.some((u) => u.unsaved) && (
         <ul className="upload-reasons" role="status" aria-label="Unsaved attachments">
           {uploads.filter((u) => u.unsaved).map((u) => <li key={u.key}><Icon name="warn" size={14} /><span><strong>{u.name}</strong>: Not yet saved. Keep this window open.</span></li>)}
@@ -2260,8 +2292,9 @@ export function Composer({
         )}
         {guard && <SecretGuard key={guard.nonce} text={guard.text} spans={guard.spans} channelId={channelId} onSend={guard.resend} onCancel={() => setGuard(null)} />}
         {!pausedForm && slash.header}
+        {nextWaits && <div className="footer-line" data-row-action="" role="status"><span>The last message is still being answered. Send this one after it.</span></div>}
         {named && (
-          <div className="send-waiting" data-row-action="" role="status">
+          <div className="footer-line" data-row-action="" role="status">
             <span>{named.why === 'loading' ? `Commands are loading. /${named.name} runs when they come.` : `No command is called /${named.name} here. Send again to post it as a message.`}</span>
           </div>
         )}

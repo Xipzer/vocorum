@@ -490,6 +490,7 @@
 }
 /* A note not sent: the shared error (error-note.css) across the box's head. */
 .voice-recovery-note { flex: 1 1 100%; max-width: none; margin-bottom: 6px; }
+.target-note { max-width: none; margin-bottom: 8px; }
 .footer-line.command-receipt { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; height: auto; font-size: 13px; }
 .command-receipt small { color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .command-receipt .icon-button { margin-left: auto; }
