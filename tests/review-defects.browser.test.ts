@@ -255,6 +255,22 @@ test.skipIf(!ready)("the member list and a message's user and role menus show th
   }
 })
 
+test.skipIf(!ready)('a menu of people stays open, with what was picked in it, while someone joins', async () => {
+  await demo.website.send({ content: 'Who joins the review?', components: [{ type: 1, components: [{ type: 5, custom_id: 'reviewers', placeholder: 'Pick reviewers', min_values: 1, max_values: 3 }] }] })
+  const p = await open(`#/c/${demo.website.id}`)
+  try {
+    await p.locator('.message .select-trigger', { hasText: 'Pick reviewers' }).click()
+    const list = p.getByRole('listbox', { name: 'Pick reviewers' })
+    await list.getByRole('option').first().click()
+    await list.getByRole('option', { selected: true }).waitFor()
+    await list.evaluate((el) => { (el as any).first = true })
+    await person('late', 'Late Comer', t.config.guildId)
+    await list.getByRole('option', { name: 'Late Comer' }).waitFor()
+    expect(await list.evaluate((el) => Boolean((el as any).first)), 'the same open menu').toBe(true)
+    expect(await list.getByRole('option', { selected: true }).count()).toBe(1)
+  } finally { await p.context().close() }
+})
+
 // The app stood behind another window as the question came: his press on its menu brings the window to the front, and the
 // New line over it goes.
 test.skipIf(!ready)('the first new message is the same one, with its open menu, once the New line over it goes', async () => {

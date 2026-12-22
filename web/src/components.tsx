@@ -127,8 +127,9 @@ export function Select(props: SelectProps) {
   const control = useId()
   const { c } = props
   const options: Option[] = c['options'] ?? []
+  // The people, roles and channels in a list the app fills are no edit of the bot's: one who joins changes the rows, not the menu he has open.
   // An edit that gives a value another label is another list: what was picked, or is on its way, belongs to the old one.
-  const page = JSON.stringify([c['custom_id'], c['placeholder'], c['min_values'], c['max_values'], c['disabled'], options.map(o => [o.value, o.label, o.default])])
+  const page = JSON.stringify([c['custom_id'], c['placeholder'], c['min_values'], c['max_values'], c['disabled'], c['type'] === 3 && options.map(o => [o.value, o.label, o.default])])
   return <SelectPage key={page} {...props} control={control} />
 }
 
@@ -153,7 +154,9 @@ function SelectPage({ c, interact, disabled, source = c, control }: SelectProps 
 export function SelectMenu({ options, min, max, placeholder, picked, busy = false, disabled, optional = false, label, onPick, onOpen }: { options: Option[]; min: number; max: number; placeholder?: string; picked: string[]; busy?: boolean; disabled?: boolean; optional?: boolean; label?: string; onPick: (values: string[]) => void; /** Given: the list opens by itself, then this is called. */ onOpen?: () => void }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const [at, setAt] = useState<ReturnType<typeof below> | null>(null)
-  const [draft, setDraft] = useState<string[]>([])
+  const [marked, setDraft] = useState<string[]>([])
+  // One who left meanwhile is picked no more.
+  const draft = marked.filter((v) => options.some((o) => o.value === v))
   const open = (el: HTMLButtonElement) => {
     // A field partly out of the chat's view (under the message box) comes into it first.
     if (el.closest('.chat-history')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
