@@ -1,8 +1,10 @@
 // The shells he has open (docs/terminal.md), held by the app and not by the page that shows them: he can look at a
 // thread and come back to a running shell. One for each machine, as the hub allows. A shell ends with End, by the
-// hub's limits, when the app closes or reloads, and when another account signs in here.
+// hub's limits, when the app closes or reloads, and when another account signs in here. While one is open the app
+// does not move to a new build by itself (busy.ts).
 
 import { useSyncExternalStore } from 'react'
+import { hold } from './busy.ts'
 import { hubSocket } from './native.ts'
 import { confirmed } from './step-up.ts'
 import { machineName, store } from './store.ts'
@@ -14,7 +16,7 @@ export const terminalUrl = (machine: string) => `/client/machines/${encodeURICom
 
 /** `ended`: why, once it has; its screen stays to be read until he closes it. `ctrl`: the next key is held with Ctrl. */
 export type Shell = { machine: string; startedAt: number; ended: string | null; ctrl: boolean }
-type Inner = { ws: WebSocket; host: HTMLDivElement; screen: Screen | null; loading: boolean; early: Uint8Array[]; typedAt: number }
+type Inner = { ws: WebSocket; host: HTMLDivElement; screen: Screen | null; loading: boolean; early: Uint8Array[]; typedAt: number; release: () => void }
 
 let shells: readonly Shell[] = []
 const inner = new Map<string, Inner>()
@@ -49,6 +51,7 @@ function drop(machine: string) {
   inner.delete(machine)
   set(shells.filter((s) => s.machine !== machine))
   if (!it) return
+  it.release()
   it.ws.close()
   it.screen?.dispose()
   it.host.remove()
@@ -80,9 +83,10 @@ export async function openShell(machine: string) {
   host.className = 'tm-host'
   const now = performance.now()
   // Bytes that arrive before the screen has loaded (the shell's first prompt) wait for it.
-  const it: Inner = { ws, host, screen: null, loading: false, early: [], typedAt: now }
+  const it: Inner = { ws, host, screen: null, loading: false, early: [], typedAt: now, release: hold('shell') }
   const ended = (why: string) => {
     if (inner.get(machine) !== it || shells.find((s) => s.machine === machine)?.ended) return
+    it.release()
     change(machine, { ended: why, ctrl: false })
     if (location.hash !== '#/x/terminal') store.notice(`The shell on ${machineName(machine)} ended. ${why}.`)
   }

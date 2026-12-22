@@ -242,6 +242,38 @@ test.skipIf(!ready)('End ends it at once, and What ran keeps the commands', asyn
   await at(page).getByRole('button', { name: 'What ran' }).click()
 }, 30_000)
 
+test.skipIf(!ready)('a new version of the app waits for the shell: nothing that runs in it is cut off, and the app moves once it has ended', async () => {
+  await card(page, /desk/i).getByRole('button', { name: /^Open on/ }).click()
+  await at(page).locator('.xterm-rows', { hasText: '$' }).waitFor()
+  const entry = () => page.locator('script[type="module"][src^="/assets/"]').getAttribute('src')
+  const old = (await entry())!, loads: string[] = []
+  const load = () => loads.push('load')
+  page.on('load', load)
+  const next = (html: string) => html.replace(old, old.replace(/\.js$/, '-next.js'))
+  // The hub has a new build; the page learns of it as its connection comes back.
+  await page.route((url) => url.pathname === '/', async (r) => r.request().resourceType() === 'fetch' ? r.fulfill({ contentType: 'text/html', body: next(fs.readFileSync(path.join(webDir, 'index.html'), 'utf8')) }) : r.fallback())
+  const look = async (hidden: boolean) => {
+    await page.evaluate((on) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (on ? 'hidden' : 'visible') })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+    await page.waitForTimeout(500)
+  }
+  const asked = page.waitForResponse((r) => new URL(r.url()).pathname === '/' && r.request().resourceType() === 'fetch', { timeout: 20_000 })
+  for (const c of hub.events['sockets'].keys()) (c as unknown as { close: (code?: number) => void }).close(4000)
+  await asked
+  await look(true)
+  await look(false)
+  expect(loads).toEqual([])
+  await page.keyboard.type('still')
+  await waitFor(() => said().endsWith('still'))
+  await at(page).getByRole('button', { name: /^End the shell/ }).click()
+  await look(true)
+  await expect.poll(() => loads).toEqual(['load'])
+  page.off('load', load)
+  await page.unroute((url) => url.pathname === '/')
+}, 60_000)
+
 test.skipIf(!ready)('phone: the header is the red bar, the row of keys types what its keyboard has not, and the mark is under other headers', async () => {
   // A phone opens on the list of channels, over any page: a link opens the page itself.
   await phone.goto(`${origin}/#/x/terminal`)

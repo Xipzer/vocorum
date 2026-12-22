@@ -1,7 +1,7 @@
 // What a restart or reload of the app would cut off right now: a joined call, a voice note being
-// recorded, a file being uploaded. An automatic update or a move to a new build waits while
+// recorded, a file being uploaded, an open shell. An automatic update or a move to a new build waits while
 // anything is listed here.
-type Kind = 'call' | 'recording' | 'upload'
+type Kind = 'call' | 'recording' | 'upload' | 'shell'
 export const busy = new Set<Kind>()
 const listeners = new Set<() => void>()
 export function onBusyChange(listener: () => void) {

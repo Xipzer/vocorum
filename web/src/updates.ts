@@ -53,7 +53,7 @@ export const holdsApp = (s: Updates) => runHolds(s) || (s.hub?.mode !== 'auto' &
 export const appWaitsForHub = () => owner() && holdsApp(state)
 // The automatic install also waits until the hub has answered.
 export const hubFirst = () => owner() && (!state.hub || Boolean(state.hubError) || hubGoesFirst(state))
-export const interruption = () => busy.has('call') ? 'Finish your call before updating.' : busy.has('recording') ? 'Finish recording before updating.' : busy.has('upload') ? 'Wait for the upload to finish.' : null
+export const interruption = () => busy.has('call') ? 'Finish your call before updating.' : busy.has('recording') ? 'Finish recording before updating.' : busy.has('upload') ? 'Wait for the upload to finish.' : busy.has('shell') ? 'End the shell before updating.' : null
 export const useInterruption = () => useSyncExternalStore(onBusyChange, interruption)
 
 // The old run can still be on disk between the install request and the updater starting.

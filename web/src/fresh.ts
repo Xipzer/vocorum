@@ -3,7 +3,7 @@
 // connection to the hub comes back, the page asks which build the hub serves now, and moves to it
 // when that costs the person nothing: at once if they are not looking (the page is hidden) or have
 // only just come back to it, otherwise the next time the page is hidden or has sat untouched for
-// five minutes. Never during a call, a recording or an upload. Typed drafts survive a reload.
+// five minutes. Never during a call, a recording, an upload or an open shell. Typed drafts survive a reload.
 //
 // The desktop app moves the same way to a signed interface update its shell has checked and
 // stored (UI over the air): it asks the shell whether one is ready, tells it to switch, reloads,
@@ -12,7 +12,7 @@
 // An app that says when it comes to the front (`vocorum:resumed`, feature `resumed`) moves only
 // then: a new interface is there when he next opens the app, never under him while it is open,
 // hidden or put down. Not while he is typing in a box (it holds text and has focus), nor during a
-// call, a recording or an upload: then the next time it comes to the front. A return after less
+// call, a recording, an upload or an open shell: then the next time it comes to the front. A return after less
 // than a second away is not one: a menu, a dialog or a picker of the system took focus for a
 // moment (the desktop app counts focus). A switch to another app and back, two seconds, is one.
 
