@@ -131,6 +131,8 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
       expect(result.ok).toBe(true)
       await row(148).locator('.job-card.running').waitFor()
     }
+    // As drawn: the outlines above the newest rows are made up for in the frame that first shows them.
+    await p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
     const held = await position()
     gap.resolve()
     await p.waitForTimeout(400)
