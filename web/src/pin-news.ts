@@ -51,13 +51,24 @@ export function usePins(channelId: string, key = '', acknowledge = false) {
   useEffect(() => {
     if (!channelId) return
     let live = true
+    // The list can hold messages the chat has not loaded, so it hears of them itself: also of those while it is read.
+    const changed = new Map<string, Message | null>()
+    const follow = (m: Message) => { const now = changed.get(m.id); return now === undefined ? [m] : now?.pinned ? [{ ...m, ...now }] : [] }
+    const off = store.onEvent((type, data) => {
+      if (data?.channel_id !== channelId) return
+      if (type === 'MESSAGE_UPDATE') changed.set(data.id, data as Message)
+      else if (type === 'MESSAGE_DELETE') changed.set(data.id, null)
+      else if (type === 'MESSAGE_DELETE_BULK') for (const id of data.ids) changed.set(id, null)
+      else return
+      setView(previous => previous?.pins && previous.channelId === channelId && previous.access === access ? { ...previous, pins: previous.pins.flatMap(follow) } : previous)
+    })
     setView(previous => previous?.pins?.length ? previous : undefined)
     api.pins(channelId).then(({ messages }) => {
       if (!live || store.data.accessVersion !== access) return
-      setView({ channelId, access, pins: messages })
+      setView({ channelId, access, pins: messages.flatMap(follow) })
       if (acknowledge) clearPinNews(channelId, messages.map(m => m.id))
     }, (e: unknown) => { if (live) setView({ channelId, access, error: because('Couldn’t load the pinned messages.', e) }) })
-    return () => { live = false }
+    return () => { live = false; off() }
   }, [channelId, access, key, acknowledge, attempt])
   const current = view?.channelId === channelId && view.access === access ? view : undefined
   const remove = (ids: readonly string[]) => setView(prev => prev?.pins && prev.channelId === channelId && prev.access === access

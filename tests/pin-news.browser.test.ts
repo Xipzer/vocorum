@@ -22,6 +22,30 @@ test.skipIf(!ready)('a pin preview hides a value even when the preview ends insi
   } finally { await note.unpin(); await p.context().close() }
 })
 
+test.skipIf(!ready)('the open list follows its messages: an edit, one unpinned elsewhere and one deleted, also older than the chat has loaded', async () => {
+  const room = await f.demo.kimaki.threads.create({ name: 'Harbour' })
+  const [edited, unpinned, deleted] = [await room.send('Ferry at six'), await room.send('Bus at seven'), await room.send('Train at eight')]
+  for (const m of [edited, unpinned, deleted]) await m.pin()
+  for (let i = 0; i < 70; i++) await room.send(`Filler ${i}`)
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${room.id}`)
+    await p.locator('.message', { hasText: 'Filler 69' }).waitFor()
+    expect(await p.locator(`#m-${edited.id}`).count()).toBe(0)
+    await p.getByRole('button', { name: 'Pinned messages', exact: true }).click()
+    const words = p.locator('.pins-panel .pin-text')
+    await expect.poll(() => words.count()).toBe(3)
+    const shown = async () => (await words.allInnerTexts()).map((t) => t.trim())
+    await unpinned.unpin()
+    await deleted.delete()
+    await expect.poll(shown).toEqual(['Ferry at six'])
+    // An edit alone changes nothing of which messages are pinned.
+    await p.waitForTimeout(1500)
+    await edited.edit('Ferry at half past six')
+    await expect.poll(shown).toEqual(['Ferry at half past six'])
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`a pin stays new until the list loads, ${theme}`, async () => {
   const p = await f.page({ width: 1600, height: 1000 }, { theme }, { windows: true })
   const room = f.demo.kimaki
