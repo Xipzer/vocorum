@@ -98,6 +98,8 @@ export function readDraft(key: string): string {
     return old ?? ''
   } catch { return '' }
 }
+/** What the device has of it, not what only this page holds. */
+export const keptDraft = (key: string) => { try { return localStorage.getItem(key) ?? '' } catch { return '' } }
 export function writeDraft(key: string, text: string) {
   try {
     if (text) keepText(key, text)

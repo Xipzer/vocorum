@@ -23,7 +23,7 @@
 // them twice. What he sends after it in that chat waits behind it, unless one of its files failed.
 import { ApiError, api, within, type Attachment, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Going } from './busy-contract.ts'
-import { writeDraft, readDraft, type DraftFile } from './draft.ts'
+import { keptDraft, writeDraft, readDraft, type DraftFile } from './draft.ts'
 import { withEmoji } from './emoji.tsx'
 import { FileGuardRefused, fileRevision, loadFiles, saveFiles, takeFiles } from './voiceDraft.ts'
 import { photoLibrary } from './photos.ts'
@@ -69,7 +69,8 @@ export type Outgoing = Going & {
   files?: SentFile[]
   /** One of them failed and waits for his Retry: what he sent after it goes meanwhile. */
   stalled?: boolean
-  /** He took it back: its words are in the box again, its files on their way there. */
+  /** He took it back: its words are in the box again, its files on their way there. `files` then has their keys alone,
+   *  and `content` is empty once the device has the words in the box. */
   back?: boolean
   /** The words as he typed them, where `content` differs. */
   typed?: string
@@ -112,7 +113,7 @@ function complete(o: Outgoing | null): o is Outgoing {
   const files = o.attachments
   if (files !== undefined && (!Array.isArray(files) || files.some(a => !id(a?.id) || typeof a.filename !== 'string' || !a.filename || !Number.isFinite(a.size) || typeof a.url !== 'string'))) return false
   const sent = o.files
-  if (sent !== undefined && (!o.fileKey || !Array.isArray(sent) || !sent.length || (files && files.length !== sent.length) || sent.some(f => typeof f?.key !== 'string' || typeof f.filename !== 'string' || !f.filename || !Number.isFinite(f.size)))) return false
+  if (sent !== undefined && (!o.fileKey || !Array.isArray(sent) || !sent.length || (files && files.length !== sent.length) || sent.some(f => typeof f?.key !== 'string' || !o.back && (typeof f.filename !== 'string' || !f.filename || !Number.isFinite(f.size))))) return false
   if (o.typed !== undefined && typeof o.typed !== 'string') return false
   if (o.fileKey !== undefined && (!(files ?? sent)?.length || (o.fileKey !== `send:${sender()}:${o.nonce}` && !installedFile(o)))) return false
   if (o.descriptions !== undefined && (!o.descriptions || typeof o.descriptions !== 'object' || Array.isArray(o.descriptions) || Object.entries(o.descriptions).some(([key, value]) => typeof value !== 'string' || !files?.some(a => a.id === key)))) return false
@@ -690,7 +691,7 @@ export function takeBack(nonce: string, files: (o: Outgoing, box: string) => Pro
     if (!goingUp(row)) return
     o = row
     const { owner, author, channelId, fileKey } = row
-    return { owner, nonce, author, channelId, content: row.typed ?? row.content, fileKey, files: row.files!.map(({ key, filename, size }) => ({ key, filename, size })), back: true }
+    return { owner, nonce, author, channelId, content: row.typed ?? row.content, fileKey, files: row.files!.map(({ key }) => ({ key }) as SentFile), back: true }
   })
   if (!o) return
   const was = o
@@ -699,6 +700,12 @@ export function takeBack(nonce: string, files: (o: Outgoing, box: string) => Pro
   store.dropNonce(was.channelId, nonce)
   answersAgain(was)
   wordsBack(was)
+  // Once the box has them on the device they are his to change there, and no start brings them a second time. The
+  // box writes a moment after it is told, and not while a command stands in it: then the record keeps them.
+  window.setTimeout(() => {
+    const words = was.typed ?? was.content
+    if (words && keptDraft(draftOf(was.channelId)).includes(words)) update(nonce, (row) => (row.back && row.content ? { ...row, content: '' } : undefined))
+  }, 100)
   returned(was, files)
   void drain()
 }
@@ -718,7 +725,7 @@ const returned = (o: Outgoing, files: (o: Outgoing, box: string) => Promise<unkn
 export function finishTakingBack(files: (o: Outgoing, box: string) => Promise<unknown>, first = false) {
   for (const o of read()) {
     if (!o.back) continue
-    if (first && !readDraft(draftOf(o.channelId)).includes(o.content)) wordsBack(o)
+    if (first && !readDraft(draftOf(o.channelId)).includes(o.typed ?? o.content)) wordsBack(o)
     returned(o, files)
   }
 }

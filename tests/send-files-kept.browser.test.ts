@@ -232,6 +232,16 @@ test.skipIf(!behaviour)('the device is full before its files are up: it goes all
   } finally { await s.end() }
 }, 60_000)
 
+// The file's way back into the box never ends in this page.
+const stall = (p: Page) => p.evaluate(() => {
+  const put = IDBObjectStore.prototype.put
+  IDBObjectStore.prototype.put = function (...args) {
+    const again = () => { this.count().onsuccess = again }
+    again()
+    return put.apply(this, args)
+  }
+})
+
 test.skipIf(!behaviour)('Cancel on a full device, and the page ended at once: it is not sent after all, its words and file are in the box', async () => {
   const s = await scene('Full at Cancel')
   const { p } = s
@@ -240,15 +250,7 @@ test.skipIf(!behaviour)('Cancel on a full device, and the page ended at once: it
     await say(p, 'Not after all')
     await row(p, 'Not after all').locator('.upload-state').waitFor()
     await fill(p, 'zz-full')
-    // The page ends before the file is back in its box: what is written there now never gets to its end.
-    await p.evaluate(() => {
-      const put = IDBObjectStore.prototype.put
-      IDBObjectStore.prototype.put = function (...args) {
-        const again = () => { this.count().onsuccess = again }
-        again()
-        return put.apply(this, args)
-      }
-    })
+    await stall(p)
     await row(p, 'Not after all').getByRole('button', { name: 'Cancel' }).click()
     await expect.poll(() => box(p).inputValue()).toBe('Not after all')
     s.gate.open = true
@@ -259,6 +261,53 @@ test.skipIf(!behaviour)('Cancel on a full device, and the page ended at once: it
       expect(await box(p).inputValue(), start).toBe('Not after all')
       expect(await p.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('draft:')).map(([, v]) => v)), start).toEqual(['Not after all'])
     }
+    await p.waitForTimeout(1000)
+    expect(s.posts).toEqual([])
+  } finally { await s.end() }
+}, 60_000)
+
+test.skipIf(!behaviour)('words he took back and then changed do not come a second time while the file is still on its way back', async () => {
+  const s = await scene('Changed after Cancel')
+  const { p } = s
+  try {
+    await add(p, 'one.txt')
+    await say(p, 'As first written')
+    await row(p, 'As first written').locator('.upload-state').waitFor()
+    await stall(p)
+    await row(p, 'As first written').getByRole('button', { name: 'Cancel' }).click()
+    await expect.poll(() => box(p).inputValue()).toBe('As first written')
+    await expect.poll(() => p.evaluate(() => Object.entries(localStorage).some(([k, v]) => k.startsWith('outbox:send:') && v.includes('As first written')))).toBe(false)
+    await box(p).fill('Now in other words')
+    s.gate.open = true
+    await p.reload({ waitUntil: 'domcontentloaded' })
+    await expect.poll(() => tiles(p)).toEqual(['one.txt'])
+    await expect.poll(() => rowsKept(p)).toBe(0)
+    expect(await box(p).inputValue()).toBe('Now in other words')
+    expect(s.posts).toEqual([])
+  } finally { await s.end() }
+}, 60_000)
+
+test.skipIf(!behaviour)('Cancel on a full device takes back a file of a kind the browser does not know too', async () => {
+  const s = await scene('Unknown kind at Cancel')
+  const { p } = s
+  try {
+    await p.locator('.composer > input[type=file]').first().evaluate((input: HTMLInputElement) => {
+      const all = new DataTransfer()
+      all.items.add(new File(['x'], 'a.zz'))
+      input.files = all.files
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await say(p, 'Of no known kind')
+    await row(p, 'Of no known kind').locator('.upload-state').waitFor()
+    await fill(p, 'zz-full')
+    await stall(p)
+    await row(p, 'Of no known kind').getByRole('button', { name: 'Cancel' }).click()
+    await expect.poll(() => box(p).inputValue()).toBe('Of no known kind')
+    s.gate.open = true
+    await p.reload({ waitUntil: 'domcontentloaded' })
+    await expect.poll(() => tiles(p)).toEqual(['a.zz'])
+    await expect.poll(() => rowsKept(p)).toBe(0)
+    expect(await box(p).inputValue()).toBe('Of no known kind')
     await p.waitForTimeout(1000)
     expect(s.posts).toEqual([])
   } finally { await s.end() }
