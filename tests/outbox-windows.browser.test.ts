@@ -113,6 +113,23 @@ test.skipIf(!behaviour)('a refusal met by another window marks the message here,
   } finally { await here.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a message written in one window stands in the other too, where that chat was read before', async () => {
+  const { here, there, site, on } = await pair(r => r.fulfill({ status: 500, json: { error: 'The hub had a fault' } }))
+  try {
+    await there.evaluate(id => { location.hash = `#/c/${id}` }, site)
+    await there.getByPlaceholder('Message #website').waitFor()
+    await there.locator('.messages .message').first().waitFor()
+    await write(here, 'zz-both windows')
+    await expect.poll(() => rows(there, 'zz-both').count(), { timeout: 3_000 }).toBe(1)
+    on()
+    await rows(there, 'zz-both').getByText('Retry').waitFor({ timeout: 5_000 })
+    await here.close()
+    await rows(there, 'zz-both').getByText('Delete').click()
+    await expect.poll(() => rows(there, 'zz-both').count()).toBe(0)
+    expect(await kept(there)).toBe(0)
+  } finally { await there.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('sent by another window: one message here, and it stays', async () => {
   const { here, site, on } = await pair(r => r.fallback())
   try {

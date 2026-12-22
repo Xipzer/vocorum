@@ -1036,10 +1036,10 @@ if (typeof window !== 'undefined') {
     const generation = inputGeneration()
     return { ...(!m.local_final && !o.final && { retry: () => act(o, generation, true) }), discard: () => act(o, generation, false) }
   })
-  // Another window has sent, marked or let go of one shown here. The hub's copy takes the place of one that
-  // was sent; a row still here a moment later was deleted there.
+  // Another window has written, sent, marked or let go of one. The hub's copy takes the place of one that was
+  // sent; a row still here a moment later was deleted there.
   window.addEventListener('storage', (e) => {
-    if (!e.key?.startsWith(PREFIX) || !e.oldValue) return
+    if (!e.key?.startsWith(PREFIX)) return
     const nonce = e.key.slice(PREFIX.length)
     const row = (raw: string | null) => {
       try {
@@ -1048,7 +1048,10 @@ if (typeof window !== 'undefined') {
       } catch { /* a damaged entry shows nothing */ }
     }
     const was = row(e.oldValue), now = row(e.newValue)
-    if (!was) return
+    if (!was) {
+      if (now && now.author === store.data.state?.me.id) store.showNonce(now.channelId, now)
+      return
+    }
     const answer = answers.get(nonce)
     if (now) {
       if (answer && sameIntent(answer.intent, was)) answer.intent = now
