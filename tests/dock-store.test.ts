@@ -482,4 +482,43 @@ describe('dock mailbox', () => {
     await store.addDevice('d1', 'laptop')
     expect((await store.mail('d1', 'laptop')).seen).toBe(0)
   })
+
+  it('a Welcome for an own added device waits beside its commit and goes out, first in its box, when the hash is taken', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    const add = commit(0, 1, 'add desktop')
+    const w = { device: 'desktop', nonce: nonce(), body: framed(Buffer.from('welcome')).toString('base64') }
+    expect(await store.submit('d1', add.envelope, 'device', w)).toEqual({ accepted: true, hash: add.hash })
+    expect((await store.mail('d1', 'laptop')).items.map((i) => i.kind)).toEqual(['commit'])
+    expect((await store.mail('d1', 'desktop')).items.map((i) => i.kind)).toEqual(['welcome'])
+    // Given again for the taken hash: nothing changes.
+    expect(await store.submit('d1', add.envelope, 'device', w)).toEqual({ accepted: true, hash: add.hash })
+    expect((await store.mail('d1', 'desktop')).items).toHaveLength(1)
+    expect(await count(store, 'SELECT COUNT(*) AS n FROM dock_welcomes')).toBe(0)
+  })
+
+  it('a Welcome beside a commit that loses is deleted, and none is taken from the other hub', async () => {
+    const { store } = await fresh()
+    await store.addDevice('d1', 'laptop')
+    await store.submit('d1', commit(0, 1, 'theirs').envelope, 'peer')
+    const mine = commit(0, 1, 'mine')
+    const w = { device: 'desktop', nonce: nonce(), body: framed(Buffer.from('welcome')).toString('base64') }
+    expect(await store.submit('d1', mine.envelope, 'device', w)).toMatchObject({ accepted: false })
+    expect(await count(store, "SELECT COUNT(*) AS n FROM dock_devices WHERE device = 'desktop'")).toBe(0)
+    expect(await count(store, 'SELECT COUNT(*) AS n FROM dock_welcomes')).toBe(0)
+    expect(await status(store.submit('d1', commit(0, 2, 'x').envelope, 'peer', w))).toBe(400)
+  })
+
+  it('on the other hub the Welcome goes out when the taken commit comes back', async () => {
+    const { store } = await fresh(undefined, {}, 'follower')
+    await store.addDevice('d1', 'laptop')
+    const add = commit(0, 1, 'add desktop')
+    const w = { device: 'desktop', nonce: nonce(), body: framed(Buffer.from('welcome')).toString('base64') }
+    expect(await store.submit('d1', add.envelope, 'device', w)).toEqual({ forwarded: true })
+    expect(await count(store, "SELECT COUNT(*) AS n FROM dock_devices WHERE device = 'desktop'")).toBe(0)
+    await store.submit('d1', add.envelope, 'peer')
+    await store.submit('d1', add.envelope, 'peer')
+    expect((await store.mail('d1', 'desktop')).items.map((i) => i.kind)).toEqual(['welcome'])
+    expect((await store.mail('d1', 'laptop')).items.map((i) => i.kind)).toEqual(['commit'])
+  })
 })
