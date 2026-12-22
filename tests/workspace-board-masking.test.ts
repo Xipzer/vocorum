@@ -187,6 +187,15 @@ const hostile: Record<string, Shape> = {
   'a name, an equals sign and blanks': fill('KEY= \t'),
   'backslashes in a quoted value': fill('\\', 'KEY="', '\n'),
   'escaped quotes in a quoted value': fill('\\"', 'KEY="', '\n'),
+  'stylesheet properties named as keys': fill('--voice-key: #36363b;'),
+  'a stylesheet property and one long value of words': fill('red ', '--voice-key: ', '\n'),
+  'a stylesheet property and one very long word': fill('a-', '--voice-key: ', '\n'),
+  'a stylesheet property and a function that never closes': fill('rgb(', '--voice-key: ', '\n'),
+  'a stylesheet property and a very long run of spaces': fill(' ', '--voice-key: red', 'x\n'),
+  'a stylesheet property and many functions that close': fill('a() ', '--voice-key: ', '\n'),
+  'a stylesheet property and many known functions that close': fill('rgb(0) ', '--voice-key: ', '\n'),
+  'many stylesheet properties that end late': fill('--voice-key: ' + 'rgb(0) '.repeat(40) + ';'),
+  'stylesheet properties that never end': fill('--a-key: red '),
   'camelCase words': fill('aKey'),
   'camelCase names assigned': fill('aKeyPassSeed='),
   'capital words': fill('KeyPassSeedPwd'),
@@ -316,6 +325,8 @@ test('what stays readable: a state under any name, a count under a name that is 
     'password: string', 'token?: string', 'token?: string | undefined', 'apiToken: string | undefined', 'password: string;', '(password: string, token: Buffer) => void', 'password: Optional[str] = None', 'token: Promise<string | undefined>',
     'secret: Record<string, string[]>', 'pwd: varchar(255),', 'password: string  // the hash', 'secret: str  # set at start', 'seed: string', 'mnemonic: string[]', 'passphrase?: string | null', 'password: String!',
     'token: bytes', 'secret: any', 'password: text', 'dbPassword: Optional[List[str]]', 'tokens: Array<Record<string, number>>', 'private_key: Buffer', 'api_key: uuid', 'secret: str = None', 'token: string = ""',
+    // A stylesheet's own properties, whatever their name: colours, lengths, words, functions.
+    '--voice-key: #36363b;', '--private-reply-bg: rgb(88 101 242 / 12%);', '--voice-key: var(--group-line);', '--private-reply-bg: rgb(var(--accent-rgb) / 0.05);', ':root{--api-key:#fff;--token-gap:0 1px 2px var(--a)}', '  --secret-shadow: 0 1px 3px rgba(0, 0, 0, .4), inset 0 0 0 1px transparent ;', '--password-ink: color-mix(in srgb, white 20%, transparent)}',
     // Not an assignment, or not a name the rule knows.
     'if (token == expected12345) return', 'token => refresh12345(token)', 'Token::from12345(x)', 'Authorization: required for every route', 'Authorization: Bearer tokens are checked first', 'the bearer of bad news',
     'https://example.com:8080/a@b', 'see https://example.com/a?x=1', 'keyboard=us-intl-2', 'monkey=12345678', 'passes=12', 'bypass=on1234567']
@@ -408,6 +419,16 @@ test('a value beside a name: a status item, a table row or column, a JSON field;
   const deep = '['.repeat(40) + `"API_KEY=${S}"` + ']'.repeat(40)
   const kept = masked(block('status', `{"a":${deep}}`))
   expect(kept).not.toContain(S); expect(kept).toContain(`{"a":${'['.repeat(40)}"API_KEY=[redacted]`)
+})
+
+test('two hyphens before a name do not hide a value that is no colour, length or word of a stylesheet', () => {
+  for (const [line, out] of [
+    ['--api-key: sk1234567890', '--api-key: [redacted]'], ['--token: hunter2;', '--token: [redacted];'],
+    ['--token: correct-horse-battery-staple;', '--token: [redacted];'], ['--password: 12345678;', '--password: [redacted];'], ['--api-key: f(9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c);', '--api-key: [redacted];'], ['--api-key: qwertyuiopasdfghjklzxcvbnm;', '--api-key: [redacted];'],
+    ['--mnemonic: abandon ability able about above absent absorb abstract absurd abuse access accident;', '--mnemonic: [redacted]'], ['--token: var(--Zx81kQ9f2Lm4);', '--token: [redacted];'], ['--password: correct', '--password: [redacted]'], ['--api-key=#36363b;', '--api-key=[redacted];'],
+    ['--db-password: "hunter";', '--db-password: "[redacted]";'], ['voice-key: #36363b;', 'voice-key: [redacted];'], ['--bg-key: url(https://a.test/?token=abc12345);', '--bg-key: [redacted];'],
+    ['--key-one: #36363b; API_KEY=abc12345', '--key-one: #36363b; API_KEY=[redacted]'],
+  ] as const) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${out}\n`)
 })
 
 test('masking again changes nothing: what the hub kept is what it would keep', () => {

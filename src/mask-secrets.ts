@@ -122,6 +122,15 @@ const TYPE = new RegExp(union(generic(union(generic(union(TYPE_ATOM))))), 'iy')
 // What may follow a type for it to be one: the end of the line, a mark that closes or separates,
 // a comment, or "=" and a default (group 1), which is then judged as any assigned value.
 const AFTER_TYPE = /^[ \t]{0,64}(?:(=)(?![=>~])[ \t]{0,64}|$|[\n\r,;)}\]>{#]|\/\/)/
+// The value of a stylesheet's own property (--voice-key: #36363b;), read in one step up to the mark that ends it. Every
+// piece of it has to be known: a colour, a number, a word a stylesheet has, a property's name inside var(). An unknown
+// piece is judged as any value, so a word missing here refuses a page and never lets a secret through.
+const CSS_VALUE = /[^;{}\n]{1,300}(?=[;}])/y
+const CSS_PIECE = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|[-+]?(?:\d{1,3}(?:\.\d{1,4})?|\.\d{1,4})(?:%|px|r?em|ch|[ds]?v[hw]|deg|m?s)?|rgba?|hsla?|oklch|oklab|color-mix|in|srgb|calc|min|max|clamp|var|env|inset|transparent|currentColor|none|auto|inherit|initial|white|black)$/i
+function cssValue(value: string) {
+  const pieces = value.split(/[\s,/()]+/).filter(Boolean)
+  return pieces.length > 0 && pieces.every((piece, i) => CSS_PIECE.test(piece) || (pieces[i - 1] === 'var' && /^--[a-z][a-z-]{0,40}$/.test(piece)))
+}
 // An Authorization header's credential (after its scheme, if it names one), a bearer token
 // anywhere, and the password in a URL.
 const AUTHORIZATION = /\b((?:Proxy-)?Authorization["'`]?[ \t]*[:=][ \t]*["'`]?(?:[A-Za-z][A-Za-z0-9_-]{0,19}[ \t]+)?)([^\s"'`,;|]{4,})/gi
@@ -142,6 +151,8 @@ function maskAssigned(text: string) {
     if (!strength) continue
     let at = ASSIGNED.lastIndex, sep = m[2]!
     if (sep === ':') {
+      CSS_VALUE.lastIndex = at
+      if (text.startsWith('--', lead) && cssValue(CSS_VALUE.exec(text)?.[0] ?? '')) continue
       TYPE.lastIndex = at
       const after = TYPE.test(text) ? AFTER_TYPE.exec(text.slice(TYPE.lastIndex, TYPE.lastIndex + 66)) : null
       // A type and nothing more: not a value. A type and a default: the default is the value.
