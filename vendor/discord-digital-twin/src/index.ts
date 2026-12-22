@@ -638,65 +638,49 @@ export class DigitalDiscord {
   }
 
   async mirrorChannel(channel: { id: string; guildId: string; type: number; name?: string | null; topic?: string | null; parentId?: string | null; position?: number; ownerId?: string | null; archived?: boolean; locked?: boolean; autoArchiveDuration?: number; archiveTimestamp?: Date; lastMessageId?: string | null; availableTags?: unknown; appliedTags?: unknown }): Promise<APIChannel> {
-    const existing = await this.prisma.channel.findUnique({ where: { id: channel.id } })
-    const thread = isThreadType(channel.type)
-    const data = {
-      guildId: channel.guildId,
-      type: channel.type,
-      name: channel.name ?? null,
-      topic: channel.topic ?? null,
-      parentId: channel.parentId ?? null,
-      position: channel.position ?? 0,
-      ownerId: channel.ownerId ?? null,
-      archived: channel.archived ?? false,
-      locked: channel.locked ?? false,
-      autoArchiveDuration: channel.autoArchiveDuration ?? 1440,
-      ...(thread && channel.archiveTimestamp && { archiveTimestamp: channel.archiveTimestamp }),
-      // On Discord a thread started from a message has that message's id.
-      ...(thread && { starterMessageId: channel.id }),
-      ...(channel.lastMessageId !== undefined && { lastMessageId: channel.lastMessageId }),
-      ...mirroredTags(channel),
-    }
-    const row = existing ? await this.prisma.channel.update({ where: { id: channel.id }, data }) : await this.prisma.channel.create({ data: { id: channel.id, ...data } })
-    const api = channelToAPI(row)
-    const event = thread ? (existing ? GatewayDispatchEvents.ThreadUpdate : GatewayDispatchEvents.ThreadCreate) : existing ? GatewayDispatchEvents.ChannelUpdate : GatewayDispatchEvents.ChannelCreate
-    this.server?.gateway.broadcast(event, api)
-    return api
+    return (await this.mirrorChannels([channel]))[0]!
   }
 
   // Many channels in one transaction (an import's thousands of threads): one disk sync, not one each.
   async mirrorChannels(channels: Array<Parameters<DigitalDiscord['mirrorChannel']>[0]>): Promise<APIChannel[]> {
     if (!channels.length) return []
     const existing = new Set((await this.prisma.channel.findMany({ where: { id: { in: channels.map((c) => c.id) } }, select: { id: true } })).map((c) => c.id))
-    const rows = await this.prisma.$transaction(
-      channels.map((channel) => {
+    // A thread may name a channel the hub does not have yet. When that one comes with another server, the thread is not under it.
+    const guildOf = new Map(channels.flatMap((c) => (existing.has(c.id) || isThreadType(c.type) ? [] : [[c.id, c.guildId] as const])))
+    const elsewhere = (channel: { guildId: string | null; parentId?: string | null }) => (guildOf.get(channel.parentId ?? '') ?? channel.guildId) !== channel.guildId
+    const stray = guildOf.size ? (await this.prisma.channel.findMany({ where: { parentId: { in: [...guildOf.keys()] } }, select: { id: true, guildId: true, parentId: true } })).filter(elsewhere) : []
+    const writes = await this.prisma.$transaction([
+      ...stray.map(({ id }) => this.prisma.channel.update({ where: { id }, data: { parentId: null } })),
+      ...channels.map((channel) => {
         const thread = isThreadType(channel.type)
         const data = {
           guildId: channel.guildId,
           type: channel.type,
           name: channel.name ?? null,
           topic: channel.topic ?? null,
-          parentId: channel.parentId ?? null,
+          parentId: elsewhere(channel) ? null : (channel.parentId ?? null),
           position: channel.position ?? 0,
           ownerId: channel.ownerId ?? null,
           archived: channel.archived ?? false,
           locked: channel.locked ?? false,
           autoArchiveDuration: channel.autoArchiveDuration ?? 1440,
           ...(thread && channel.archiveTimestamp && { archiveTimestamp: channel.archiveTimestamp }),
+          // On Discord a thread started from a message has that message's id.
           ...(thread && { starterMessageId: channel.id }),
           ...(channel.lastMessageId !== undefined && { lastMessageId: channel.lastMessageId }),
           ...mirroredTags(channel),
         }
         return existing.has(channel.id) ? this.prisma.channel.update({ where: { id: channel.id }, data }) : this.prisma.channel.create({ data: { id: channel.id, ...data } })
       }),
-    )
-    return rows.map((row) => {
+    ])
+    for (const { id } of stray) existing.add(id)
+    return writes.map((row) => {
       const api = channelToAPI(row)
       const thread = isThreadType(row.type)
       const event = thread ? (existing.has(row.id) ? GatewayDispatchEvents.ThreadUpdate : GatewayDispatchEvents.ThreadCreate) : existing.has(row.id) ? GatewayDispatchEvents.ChannelUpdate : GatewayDispatchEvents.ChannelCreate
       this.server?.gateway.broadcast(event, api)
       return api
-    })
+    }).slice(stray.length)
   }
 
   // Upserts a message under its own id. Returns whether it was new.

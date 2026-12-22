@@ -99,6 +99,20 @@ test('a machine puts no thread or channel of its server under a channel of anoth
   expect(await t.hub.twin.prisma.channel.findMany({ where: { parentId: room!.id } })).toEqual([])
 })
 
+test('a thread that names a channel the hub does not have yet does not end up in the server that channel comes with', async () => {
+  const put = (id: string, json: unknown) => hubCall(semi, `/hub/mirror/channels/${id}`, { method: 'PUT', json })
+  expect((await put('3234567890701', { guild_id: own.id, type: 11, name: 'planted', parent_id: '3234567890700' })).status).toBe(200)
+  expect((await put('3234567890702', { guild_id: own.id, type: 11, name: 'early', parent_id: '3234567890703' })).status).toBe(200)
+  await t.hub.twin.mirrorChannel({ id: '3234567890700', guildId: other.id, type: 0, name: 'theirs' })
+  await t.hub.twin.mirrorChannels([
+    { id: '3234567890703', guildId: own.id, type: 0, name: 'mine' },
+    { id: '3234567890704', guildId: own.id, type: 11, name: 'together', parentId: '3234567890705' },
+    { id: '3234567890705', guildId: other.id, type: 0, name: 'theirs too' },
+  ])
+  const parents = await t.hub.twin.prisma.channel.findMany({ where: { id: { in: ['3234567890701', '3234567890702', '3234567890704'] } }, select: { name: true, parentId: true }, orderBy: { id: 'asc' } })
+  expect(parents).toEqual([{ name: 'planted', parentId: null }, { name: 'early', parentId: '3234567890703' }, { name: 'together', parentId: null }])
+})
+
 test('nor as a bot: a channel made or moved goes under a category of its own server only', async () => {
   const theirs = await t.hub.twin.prisma.channel.create({ data: { id: '3234567890600', guildId: other.id, type: 4, name: 'Theirs' } })
   const mine = await t.hub.twin.prisma.channel.create({ data: { id: '3234567890601', guildId: own.id, type: 4, name: 'Mine' } })
