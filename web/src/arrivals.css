@@ -23,7 +23,7 @@
   margin: -3px 0;
   flex: none;
   fill: none;
-  stroke: var(--ok);
+  stroke: var(--accent-mark);
   stroke-width: 2.4;
   stroke-linecap: round;
   stroke-linejoin: round;

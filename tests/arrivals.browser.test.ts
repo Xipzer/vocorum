@@ -151,6 +151,22 @@ test.skipIf(!behaviour)('a run that ends draws its dots into a tick or a cross; 
     const box = (await mark.boundingBox())!
     expect(Math.abs(box.x + box.width / 2 - dots.x - dots.width / 2)).toBeLessThan(1)
     expect(Math.abs(box.y + box.height / 2 - dots.y - dots.height / 2)).toBeLessThan(1)
+    // In the theme's colour, and it leaves by a hop up and a drop behind the box, cut at the box's edge.
+    expect(await mark.evaluate((el) => {
+      const probe = document.createElement('i')
+      probe.style.color = 'var(--accent-mark)'
+      el.parentElement!.append(probe)
+      const same = getComputedStyle(probe).color === getComputedStyle(el).stroke
+      probe.remove()
+      return same
+    })).toBe(true)
+    const hop = await tail.evaluate((el) => el.getAnimations().flatMap((a) => {
+      const steps = (a.effect as KeyframeEffect).getKeyframes()
+      return steps.length === 3 ? [steps.map((k) => new DOMMatrix(String(k['transform'])).m42)] : []
+    }))
+    expect(hop).toHaveLength(1)
+    expect(hop[0]![1]).toBeLessThan(0)
+    expect(hop[0]![2]).toBeGreaterThanOrEqual((await tail.evaluate((el) => (el as HTMLElement).offsetHeight)))
     await gone()
     // How it ended comes after the end.
     await run()

@@ -2267,8 +2267,9 @@ function OnlineHere({ channel }: { channel: Channel }) {
 // Only crossing the empty/occupied edge moves the dots and words. Their contents
 // (including the clock) and the controls beside them can change independently.
 // A run that ends draws its dots into a tick, or a cross, where they stood. How it ended can come a
-// moment after the end itself: the dots wait END_MS for it, their words already gone.
-const END_MS = 500, END_SHOWN_MS = 1100
+// moment after the end itself: the dots wait END_MS for it, their words already gone. The mark then
+// hops up and drops behind the message box.
+const END_MS = 500, END_SHOWN_MS = 1100, END_HOP_MS = 460, END_HOP_PX = 9
 const END = { done: 'M3.5 7.5 7.3 11.2 14.5 3', failed: 'M4.5 2.5 13.5 11.5M13.5 2.5 4.5 11.5' }
 type RunEnd = keyof typeof END | 'asks' | undefined
 function useActivityMotion(active: boolean, end: RunEnd) {
@@ -2298,8 +2299,8 @@ function useActivityMotion(active: boolean, end: RunEnd) {
     const dots = tail?.querySelector('.working-dots')
     if (tail && dots && end !== 'asks' && !document.hidden) {
       const { ms, ease: easing } = motionAt(root, '--fast', '--ease-out'), runs: Animation[] = []
-      const leave = (delay = 0) => {
-        const out = tail.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, delay, easing, fill: 'forwards' })
+      const leave = () => {
+        const out = tail.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing, fill: 'forwards' })
         out.onfinish = () => tail.remove()
         runs.push(out)
       }
@@ -2310,7 +2311,16 @@ function useActivityMotion(active: boolean, end: RunEnd) {
         ending.current = null
         if (!how || how === 'asks') return leave()
         dots.outerHTML = `<svg class="run-end ${how}" viewBox="0 0 18 14"><path pathLength="1" d="${END[how]}"/></svg>`
-        leave(END_SHOWN_MS)
+        const gap = root.getBoundingClientRect().bottom - tail.getBoundingClientRect().bottom
+        // Cut at the box's edge all the way, so it goes behind it.
+        const at = (y: number) => ({ transform: `translateY(${y}px)`, clipPath: `inset(-24px -6px ${y - gap}px)` })
+        const hop = tail.animate([
+          { ...at(0), easing: 'cubic-bezier(0.2, 0.8, 0.4, 1)' },
+          { ...at(-END_HOP_PX), offset: 0.42, easing: 'cubic-bezier(0.6, 0, 0.9, 0.4)' },
+          at(tail.offsetHeight + gap),
+        ], { duration: END_HOP_MS, delay: END_SHOWN_MS, fill: 'forwards' })
+        hop.onfinish = () => tail.remove()
+        runs.push(hop)
       }
       if (end) ending.current(end)
       return () => { clearTimeout(late); ending.current = null; runs.forEach(a => a.cancel()); tail.remove() }

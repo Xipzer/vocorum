@@ -20,6 +20,7 @@
   width: 100%;
   height: 100%;
 }
+.loading-mark.quiet .mark-v { stroke: var(--text-muted); }
 .loading-inline {
   display: grid;
   place-items: center;
