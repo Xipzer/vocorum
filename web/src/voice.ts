@@ -165,6 +165,10 @@ export function setDeaf(deaf: boolean) {
   sendState()
 }
 
+// The bar's buttons and their keys. With no microphone there is nothing to unmute.
+export const toggleMute = () => { if (!ui.listenOnly) setMute(!ui.mute) }
+export const toggleDeaf = () => setDeaf(!ui.deaf)
+
 export async function setNoise(noise: NoiseMode) {
   localStorage.setItem('voice:noise', noise)
   set({ noise })

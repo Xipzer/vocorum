@@ -89,7 +89,7 @@ import { Forum } from './Forum.tsx'
 import { Notice } from './Notice.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from './Voice.tsx'
 import { TalkCall } from './Talk.tsx'
-import { useCallChannel } from './voice.ts'
+import { toggleDeaf, toggleMute, useCallChannel } from './voice.ts'
 import { plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
 import { indexThreads, isActiveThread, newestThreadFirst, recentUntil, snowflakeTime } from './thread-list.ts'
 import { listAgo } from './Notifications.tsx'
@@ -3500,7 +3500,8 @@ function Main() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [setCurrent])
-  // Ctrl+F: search this channel (its in: chip); Ctrl+Shift+F: every server; Ctrl+,: Settings.
+  // Ctrl+F: search this channel (its in: chip); Ctrl+Shift+F: every server; Ctrl+,: Settings;
+  // Ctrl+Shift+M and Ctrl+Shift+D: mute and deafen, as the bar's buttons (Discord's keys).
   const searchHere = useRef<string | null>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -3517,6 +3518,9 @@ function Main() {
       } else if (e.key === ',' && !e.shiftKey) {
         e.preventDefault()
         sessionActions.settings?.()
+      } else if (e.shiftKey && isDesktop() && (e.key.toLowerCase() === 'm' || e.key.toLowerCase() === 'd')) {
+        e.preventDefault()
+        if (!e.repeat) (e.key.toLowerCase() === 'm' ? toggleMute : toggleDeaf)()
       }
     }
     window.addEventListener('keydown', onKey, { capture: true })

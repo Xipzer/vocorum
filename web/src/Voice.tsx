@@ -14,7 +14,7 @@ import { Icon } from './icons.tsx'
 import { extensions } from './extensions.tsx'
 import { can, canInvite, P } from './perms.ts'
 import { Sheet, below, sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
-import { inputRetries, join, leave, outputs, setDeaf, setMute, setNoise, setOutput, useVoice, type VoiceUi } from './voice.ts'
+import { inputRetries, join, leave, outputs, setDeaf, setMute, setNoise, setOutput, toggleDeaf, toggleMute, useVoice, type VoiceUi } from './voice.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { usePresence, useStore } from './store.ts'
 
@@ -131,7 +131,7 @@ export function UserAudioControls() {
     // The tooltips say what Discord's say; the names a screen reader hears stay the fuller ones.
     const tip = input ? 'Input Options' : 'Output Options'
     return <span className={`split-button user-audio-pair${off ? ' off' : ''}`}>
-      <button type="button" aria-label={label} title={label} aria-pressed={off} disabled={input && voice.listenOnly} onClick={() => input ? setMute(!voice.mute) : setDeaf(!voice.deaf)}>
+      <button type="button" aria-label={label} title={label} aria-pressed={off} disabled={input && voice.listenOnly} onClick={input ? toggleMute : toggleDeaf}>
         <Icon name={input ? off ? 'mic-off' : 'mic' : off ? 'headphones-off' : 'headphones'} />
       </button>
       <button type="button" aria-label={menu} title={tip} aria-haspopup="menu" onClick={e => void settingsSheet(below(e.currentTarget), voice).then(setSheet)}>

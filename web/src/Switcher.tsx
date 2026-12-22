@@ -228,6 +228,8 @@ const SHORTCUTS: Array<[string, string]> = [
   [`${mod} P`, 'Pinned messages'],
   [`${mod} U`, 'Member list'],
   [`${mod} Shift U`, 'Upload a file'],
+  [`${mod} Shift M`, 'Mute or unmute'],
+  [`${mod} Shift D`, 'Deafen or undeafen'],
   [`${mod} E`, 'Emoji'],
   ['↑ / ↓ in the message list', 'Pick a message, then R reply, E edit, P pin, + react, Delete delete'],
   ['Q in the message list', 'Quote the focused message'],
