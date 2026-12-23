@@ -314,7 +314,7 @@ impl Events {
       let ended = match hub.token().await {
         Ok(token) => self.session(&app, &hub, token).await,
         Err(error) => {
-          refused = matches!(error, HubError::Removed(_));
+          refused = matches!(error, HubError::Removed(_) | HubError::NotAMember(_));
           Err(error.message())
         }
       };
@@ -604,6 +604,9 @@ fn notify(app: &AppHandle, d: Value) {
     if let Some(chat) = d.get("channel_id").and_then(Value::as_str) {
       alert = alert.group(chat);
     }
+    if let Some(id) = place_of(&d) {
+      alert = alert.id(id);
+    }
     let _ = alert.show();
   }
   if let Some(state) = app.try_state::<crate::State>() {
@@ -614,13 +617,28 @@ fn notify(app: &AppHandle, d: Value) {
   }
 }
 
+// A call and what follows it ("Missed call from Sam") are about the same line of the chat: on iOS the second takes the
+// place of the first. Every other alert stays beside the ones before it, with a number of its own.
+#[cfg(any(target_os = "ios", test))]
+fn place_of(d: &Value) -> Option<i32> {
+  use std::hash::{Hash, Hasher};
+  let text = |key: &str| d.get(key).and_then(Value::as_str).filter(|t| !t.is_empty());
+  // "And 3 more" has a tag of its own and may name a message that stands there already.
+  let one = text("kind") == Some("call") || (text("kind") == Some("message") && text("tag") == text("channel_id"));
+  let id = text("message_id").filter(|_| one)?;
+  let mut hash = std::collections::hash_map::DefaultHasher::new();
+  id.hash(&mut hash);
+  Some((hash.finish() as i32) & i32::MAX)
+}
+
 // Where an alert stands in Windows' Action Center: its chat is the group, which opening the chat clears, as
 // Discord does. In it a question or mention has a place of its own, so a second never hides the first; an
-// ordinary message takes the place of the one before it, but not of "And 3 more", which has a tag of its own.
+// ordinary message takes the place of the one before it, but not of "And 3 more", which has a tag of its own. A call
+// stands where messages do: "Missed call" takes its place.
 #[cfg(any(windows, test))]
 fn toast_place(d: &Value) -> (String, String) {
   let text = |key: &str| d.get(key).and_then(Value::as_str).filter(|t| !t.is_empty()).map(|t| t.chars().take(64).collect::<String>());
-  let own = text(if text("kind").as_deref() == Some("message") { "tag" } else { "alert_id" });
+  let own = text(if matches!(text("kind").as_deref(), Some("message" | "call")) { "tag" } else { "alert_id" });
   (text("channel_id").unwrap_or_else(|| "vocorum".into()), own.unwrap_or_else(|| "news".into()))
 }
 
@@ -671,7 +689,7 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{alerts, carry, oneshot, pause, pieces, retry, set_alerts, still_restarting, toast_place, Events, Message, Notify, Outage, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
+  use super::{alerts, carry, oneshot, pause, pieces, place_of, retry, set_alerts, still_restarting, toast_place, Events, Message, Notify, Outage, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
   use futures_util::{SinkExt, StreamExt};
   use serde_json::json;
   use std::time::Duration;
@@ -783,6 +801,16 @@ mod tests {
     // No chat (a security alert), and a hub from before alerts had ids.
     assert_eq!(place("security", "a", ""), ("vocorum".into(), "a".into()));
     assert_eq!(toast_place(&json!({ "kind": "mention", "channel_id": "1" })), ("1".into(), "news".into()));
+    // A missed call takes the place of the call, on Windows by the chat, on iOS by the line both are about.
+    let call = json!({ "kind": "call", "alert_id": "c", "channel_id": "1", "tag": "1", "message_id": "77" });
+    let missed = json!({ "kind": "message", "alert_id": "m", "channel_id": "1", "tag": "1", "message_id": "77" });
+    assert_eq!(toast_place(&call), toast_place(&missed));
+    assert_eq!(place_of(&call), place_of(&missed));
+    assert!(place_of(&call).is_some_and(|id| id >= 0));
+    assert_ne!(place_of(&call), place_of(&json!({ "kind": "message", "channel_id": "1", "tag": "1", "message_id": "78" })));
+    for other in [json!({ "kind": "message", "channel_id": "1", "tag": "more-1", "message_id": "77" }), json!({ "kind": "mention", "channel_id": "1", "tag": "1", "message_id": "77" }), json!({ "kind": "call" })] {
+      assert_eq!(place_of(&other), None);
+    }
   }
 
   #[test]

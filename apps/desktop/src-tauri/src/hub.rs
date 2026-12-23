@@ -182,6 +182,8 @@ fn session_ended(status: reqwest::StatusCode, body: &[u8]) -> bool {
 pub enum HubError {
   Unreachable(String),
   Removed(String),
+  /// Nobody on the hub has this account any more, nor is the device signed in (the hub's `not-a-member`): what the app kept goes.
+  NotAMember(String),
   /// The hub answered with this HTTP status and refused. The status is kept beside the words, so
   /// whoever passes the refusal on can say it as a number and nobody has to read it out of them.
   Answered(u16, String),
@@ -192,10 +194,12 @@ pub enum HubError {
   Other(String),
 }
 
+const NOT_A_MEMBER: &str = "not-a-member";
+
 impl HubError {
   pub fn message(&self) -> String {
     match self {
-      HubError::Unreachable(m) | HubError::Removed(m) | HubError::Answered(_, m) | HubError::KeyLocked(m) | HubError::Certificate(m) | HubError::Other(m) => m.clone(),
+      HubError::Unreachable(m) | HubError::Removed(m) | HubError::NotAMember(m) | HubError::Answered(_, m) | HubError::KeyLocked(m) | HubError::Certificate(m) | HubError::Other(m) => m.clone(),
     }
   }
 
@@ -203,6 +207,7 @@ impl HubError {
   pub fn reason(&self) -> Option<&'static str> {
     match self {
       HubError::KeyLocked(_) => Some("key-locked"),
+      HubError::NotAMember(_) => Some(NOT_A_MEMBER),
       HubError::Certificate(_) => Some("certificate"),
       _ => None,
     }
@@ -223,6 +228,10 @@ pub fn refused_words(status: reqwest::StatusCode, body: &[u8]) -> String {
 fn refusal(status: reqwest::StatusCode, body: &[u8]) -> HubError {
   let message = refused_words(status, body);
   if status == reqwest::StatusCode::FORBIDDEN || status == reqwest::StatusCode::UNAUTHORIZED {
+    let reason = serde_json::from_slice::<serde_json::Value>(body).ok().and_then(|v| v.get("reason").and_then(|r| r.as_str().map(str::to_string)));
+    if status == reqwest::StatusCode::FORBIDDEN && reason.as_deref() == Some(NOT_A_MEMBER) {
+      return HubError::NotAMember(message);
+    }
     return HubError::Removed(message);
   }
   if status == reqwest::StatusCode::NOT_FOUND {
@@ -693,6 +702,11 @@ mod refusal_tests {
     assert!(matches!(refusal(StatusCode::TOO_MANY_REQUESTS, br#"{"error":"Too many tries. Wait a minute."}"#), HubError::Answered(429, m) if m == "Too many tries. Wait a minute."));
     // A device the hub no longer accepts, and a hub without the route, as before.
     assert!(matches!(refusal(StatusCode::UNAUTHORIZED, b"{}"), HubError::Removed(_)));
+    let gone = refusal(StatusCode::FORBIDDEN, br#"{"error":"Forbidden","reason":"not-a-member"}"#);
+    assert_eq!((gone.reason(), gone.message().as_str()), (Some("not-a-member"), "Forbidden"));
+    // On that word the page deletes what it kept: only the hub's own 403 with exactly this reason says it.
+    assert!(matches!(refusal(StatusCode::UNAUTHORIZED, br#"{"error":"x","reason":"not-a-member"}"#), HubError::Removed(_)));
+    assert!(matches!(refusal(StatusCode::FORBIDDEN, br#"{"error":"not-a-member","reason":"other"}"#), HubError::Removed(_)));
     assert!(matches!(refusal(StatusCode::FORBIDDEN, br#"{"error":"This device was removed."}"#), HubError::Removed(m) if m == "This device was removed."));
     assert!(matches!(refusal(StatusCode::NOT_FOUND, b""), HubError::Other(_)));
   }

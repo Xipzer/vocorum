@@ -426,7 +426,7 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
     match tokio::time::timeout(Duration::from_secs(5), &mut first).await {
       Ok(Ok(response)) => Ok(response),
       // New connections change nothing about these two.
-      Ok(Err(error @ (HubError::Removed(_) | HubError::KeyLocked(_) | HubError::Certificate(_)))) => Err(error),
+      Ok(Err(error @ (HubError::Removed(_) | HubError::NotAMember(_) | HubError::KeyLocked(_) | HubError::Certificate(_)))) => Err(error),
       Err(_) if matches!(state.refresh(app).await, Ok(false)) => tokio::time::timeout(Duration::from_secs(20), first).await.unwrap_or_else(|_| Err(late())),
       waited => {
         if waited.is_ok() {
@@ -447,7 +447,8 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
     }
     Err(error) => {
       let body = serde_json::json!({ "error": error.message(), "reason": error.reason() });
-      return reply(StatusCode::BAD_GATEWAY, "application/json", body.to_string().into_bytes());
+      let status = if matches!(error, HubError::NotAMember(_)) { StatusCode::FORBIDDEN } else { StatusCode::BAD_GATEWAY };
+      return reply(status, "application/json", body.to_string().into_bytes());
     }
   };
   // Also what a hub says that is not in charge any more, on a line that holds.

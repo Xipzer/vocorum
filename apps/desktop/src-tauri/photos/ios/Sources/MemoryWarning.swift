@@ -15,10 +15,19 @@ struct Memory: Encodable {
 final class MemoryWarning: NSObject {
   private let tell: (Memory) -> Void
 
-  init(tell: @escaping (Memory) -> Void) {
+  private let left: (Memory) -> Void
+
+  /// `left`: the same numbers each time the app goes to the background (stay.rs).
+  init(tell: @escaping (Memory) -> Void, left: @escaping (Memory) -> Void) {
     self.tell = tell
+    self.left = left
     super.init()
     NotificationCenter.default.addObserver(self, selector: #selector(warned), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(away), name: UIApplication.didEnterBackgroundNotification, object: nil)
+  }
+
+  @objc private func away() {
+    left(MemoryWarning.now())
   }
 
   @objc private func warned() {

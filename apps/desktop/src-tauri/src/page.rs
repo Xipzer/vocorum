@@ -102,6 +102,8 @@ pub fn lost(webview: &Webview, cause: String) {
   let app = webview.app_handle().clone();
   // The page loads again: a link or a tapped alert waits for it (place.rs).
   app.state::<State>().place.unloaded();
+  #[cfg(target_os = "ios")]
+  crate::stay::ended(&app);
   let Some(step) = app.state::<State>().page.0.lock().ok().map(|mut losses| losses.lost(Instant::now())) else { return };
   let webview = webview.clone();
   // Not from inside the web view's own callback: the reload goes through the event loop.
@@ -125,6 +127,8 @@ pub fn lost(webview: &Webview, cause: String) {
 /// The page says it has drawn (`ui_loaded`): after a loss, the page is back. Noted at once; the hub hears
 /// of it later, on its own task, so `ui_loaded` never waits on the network.
 pub fn loaded(app: &AppHandle) {
+  #[cfg(target_os = "ios")]
+  crate::stay::drew(app);
   let Some(back) = app.state::<State>().page.0.lock().ok().map(|mut losses| losses.loaded(Instant::now())) else { return };
   if let Some((reloads, gone)) = back {
     eprintln!("[vocorum] the page is back after {} ms (reload {reloads})", gone.as_millis());
@@ -138,6 +142,8 @@ pub fn loaded(app: &AppHandle) {
 /// He came back to the app (the window has focus again; on a phone the app is in front again): a page
 /// that was left is loaded once more.
 pub fn front(app: &AppHandle) {
+  #[cfg(target_os = "ios")]
+  crate::stay::back(app);
   if !app.state::<State>().page.0.lock().ok().is_some_and(|mut losses| losses.front()) {
     return;
   }

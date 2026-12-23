@@ -161,6 +161,7 @@ class PhotosPlugin: Plugin {
       self.feltWrong = FeltWrong(webview: webview, host: self.host) { [weak self] in _ = self?.haptics.play("light", intensity: nil) }
       // Heard by the app's Rust side (Photos::listen), which tells the hub.
       self.memory = MemoryWarning { [weak self] now in _ = try? self?.trigger("memory-warning", data: now) }
+        left: { [weak self] now in _ = try? self?.trigger("left-front", data: now) }
       Lock.shared.start()
       _ = self.haptics
     }

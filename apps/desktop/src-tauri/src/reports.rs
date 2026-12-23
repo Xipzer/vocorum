@@ -4,6 +4,7 @@
 //   loaded | refused | fell-back                  a UI bundle (bundles.rs)
 //   page-lost | page-recovered | gave-up          the page's process ended, and what the app did (page.rs)
 //   process-failed                                another process of the web view failed (page.rs, Windows)
+//   page-new                                      he came back to another page than the one he left (stay.rs, iOS)
 //   memory-warning                                iOS said memory is short (photos.rs, MemoryWarning.swift)
 //   update-waits                                  an update nobody asked for has waited a day or more for
 //                                                 the key store to give the device key (updates.rs)

@@ -122,11 +122,11 @@ test('the shell reports an app update that waits on the device key: kept with th
 test('the shell reports a lost page and a memory warning; the reason is kept as plain words, 20 a device, for the owner alone', async () => {
   const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const phone = await pairedDevice(t.hub, 'phone')
-  for (const [status, reason] of [['page-lost', 'content process ended; reload 1'], ['page-recovered', 'reload 1 drew after 840 ms'], ['gave-up', 'content process ended; 2 reloads in 60 s did not load'], ['process-failed', 'gpu exited code -1073741819 crashed'], ['memory-warning', 'footprint 812 MB, available 140 MB']] as const) {
+  for (const [status, reason] of [['page-lost', 'content process ended; reload 1'], ['page-recovered', 'reload 1 drew after 840 ms'], ['gave-up', 'content process ended; 2 reloads in 60 s did not load'], ['process-failed', 'gpu exited code -1073741819 crashed'], ['memory-warning', 'footprint 812 MB, available 140 MB'], ['page-new', 'ended; away 1260 s, footprint 210 MB, available 1890 MB; page 95 min, 34 chats; ended after 840 s; kept 12']] as const) {
     expect((await phone.fetch('/client/ui/report', { method: 'POST', json: { status, reason, seq: 9 } })).status, status).toBe(200)
   }
   let seen = (await owner.json('/client/ui/reports')).reports.filter((r: { name: string }) => r.name === 'phone')
-  expect(seen.map((r: { status: string }) => r.status)).toEqual(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning'])
+  expect(seen.map((r: { status: string }) => r.status)).toEqual(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning', 'page-new'])
   expect(seen[4]).toMatchObject({ seq: 9, reason: 'footprint 812 MB, available 140 MB' })
   expect(warned.mock.calls.map((c) => c[0])).toContain('[ui] phone: memory-warning: footprint 812 MB, available 140 MB')
 
@@ -146,7 +146,7 @@ test('the shell reports a lost page and a memory warning; the reason is kept as 
   expect(waited.at).toBeLessThanOrEqual(Date.now() - 90_000)
 
   // The next `loaded` does not take the warning away; the 21st report takes the oldest.
-  for (let i = 0; i < 13; i++) await phone.json('/client/ui/report', { method: 'POST', json: { status: 'loaded', seq: 100 + i } })
+  for (let i = 0; i < 12; i++) await phone.json('/client/ui/report', { method: 'POST', json: { status: 'loaded', seq: 100 + i } })
   seen = (await owner.json('/client/ui/reports')).reports.filter((r: { name: string }) => r.name === 'phone')
   expect(seen).toHaveLength(20)
   expect(seen[0]).toMatchObject({ status: 'page-lost', reason: 'content process ended; reload 1' })

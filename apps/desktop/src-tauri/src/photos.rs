@@ -73,7 +73,7 @@ impl From<crate::hub::HubError> for UploadFailure {
       HubError::Unreachable(_) => Some(0),
       HubError::Answered(status, _) => UploadFailure::hub_status(*status),
       // A device the hub no longer accepts, and this device's own reasons: nothing to try again.
-      HubError::Removed(_) | HubError::KeyLocked(_) | HubError::Certificate(_) | HubError::Other(_) => None,
+      HubError::Removed(_) | HubError::NotAMember(_) | HubError::KeyLocked(_) | HubError::Certificate(_) | HubError::Other(_) => None,
     };
     UploadFailure { status, message: error.message() }
   }
@@ -334,6 +334,15 @@ mod ios {
       };
       if let Err(error) = app.state::<Photos<Wry>>().listen("memory-warning", heard).await {
         eprintln!("[vocorum] memory warnings are not heard: {error}");
+      }
+      // The same two numbers as the app leaves the front, for stay.rs.
+      let left = app.clone();
+      let heard = move |memory: Value| {
+        let mb = |key: &str| memory.get(key).and_then(Value::as_u64).unwrap_or(0);
+        crate::stay::leave(&left, mb("footprintMb"), mb("availableMb"));
+      };
+      if let Err(error) = app.state::<Photos<Wry>>().listen("left-front", heard).await {
+        eprintln!("[vocorum] leaving the front is not heard: {error}");
       }
     });
   }

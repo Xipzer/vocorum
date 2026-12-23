@@ -30,6 +30,9 @@ mod sites;
 mod updates;
 mod uploads;
 mod sockets;
+#[cfg(any(target_os = "ios", test))]
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+mod stay;
 mod voice;
 mod workspace;
 #[cfg(all(feature = "dock", any(target_os = "macos", target_os = "ios")))]
@@ -654,7 +657,10 @@ fn ui_pending(state: tauri::State<'_, State>) -> Option<u64> {
 
 #[tauri::command]
 fn ui_apply(app: AppHandle) -> Result<u64, String> {
-  bundles::apply(&app)
+  let next = bundles::apply(&app)?;
+  #[cfg(target_os = "ios")]
+  stay::update(&app);
+  Ok(next)
 }
 
 /// ui_loaded's answer: the place a link or a tapped alert kept while the page loaded (place.rs), as its
@@ -886,6 +892,10 @@ fn window_maximized(window: tauri::WebviewWindow) -> bool {
 async fn set_focus(app: AppHandle, state: tauri::State<'_, State>, focus: Value) -> Result<(), String> {
   #[cfg(target_os = "ios")]
   let chat = state.events.comes_into_view(&focus).await;
+  #[cfg(target_os = "ios")]
+  if let Some(chat) = &chat {
+    stay::chat(&app, chat);
+  }
   state.events.set_focus(focus).await;
   #[cfg(target_os = "ios")]
   if let Some(chat) = chat {
@@ -1371,6 +1381,8 @@ pub fn run() {
       }
       // On every platform: on a phone it is the only way a new interface arrives without a reinstall.
       bundles::start(handle.clone());
+      #[cfg(target_os = "ios")]
+      stay::start(&handle);
       #[cfg(target_os = "ios")]
       photos::memory_warnings(&handle);
       #[cfg(target_os = "ios")]
