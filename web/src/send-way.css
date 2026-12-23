@@ -22,10 +22,8 @@
 .run-mark { position: relative; flex: none; display: flex; }
 .run-mark > .run-end { position: absolute; }
 .line-part :is(.working-dots, .num) { transition: opacity var(--fast); }
-.line-part:is([data-says='done'], [data-says='failed']) :is(.working-dots, .num),
-.line-part[data-says='ending'] .num { opacity: 0; }
-/* An interrupt ends one run and begins the next within a moment: the words stand that long. */
-.line-part[data-says='ending'] .num { transition-delay: 250ms; }
+/* The mark takes the dots and the words at once, or, where no end is told, both go down together. */
+.line-part:is([data-says='done'], [data-says='failed']) :is(.working-dots, .num) { opacity: 0; }
 /* What comes to stand beside something else, and goes again (useFades). */
 .fades { transition: opacity var(--fast); }
 @starting-style { .fades { opacity: 0; } }

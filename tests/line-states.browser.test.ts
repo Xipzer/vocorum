@@ -222,6 +222,36 @@ test.skipIf(!behaviour)('an interrupt does not take the line away, and a run sho
   } finally { line.stop(); await p.context().close() }
 }, 120_000)
 
+test.skipIf(!behaviour)('dots and words are one: the mark takes both at once, and with no end told they go down together', async () => {
+  const p = await f.page('phone', {}, { ios: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  const line = await lineOf(p)
+  try {
+    await p.evaluate(watch, SLOW)
+    const shows = () => line.read().then((r) => (r.gone ? r.shows.join() : 'moving'))
+    await p.evaluate(() => {
+      const seen: Array<Record<string, number>> = []
+      Object.assign(window, { seen })
+      const frame = () => { seen.push({ ...(window as unknown as { line: Line }).line.now }); requestAnimationFrame(frame) }
+      frame()
+    })
+    // How long after the run its end is told: at once, within the time the words once stood, later, never.
+    for (const told of [0, 100, 400, null]) {
+      line.say({ working: true })
+      await expect.poll(shows, { timeout: 30_000 }).toBe('dots,work')
+      await p.evaluate(() => { (window as unknown as { seen: unknown[] }).seen.length = 0 })
+      if (told !== 0) line.say({})
+      if (told) await p.waitForTimeout(told * SLOW)
+      if (told !== null) line.say({ state: 'done' })
+      await expect.poll(shows, { timeout: 30_000 }).toBe('')
+      const seen = await p.evaluate(() => (window as unknown as { seen: Array<Record<string, number>> }).seen)
+      const wrong = seen.filter((s) => Math.abs(s['dots']! - s['work']!) > 0.25 || (s['tick']! > 0.6 && s['work']! > 0.4))
+      expect(wrong.slice(0, 3), `told after ${told}`).toEqual([])
+      expect(seen.some((s) => s['tick']! > 0.9), `a tick, told after ${told}`).toBe(told !== null)
+    }
+  } finally { line.stop(); await p.context().close() }
+}, 180_000)
+
 test.skipIf(!behaviour)('in a chat opened during a run the line stands there; one that begins comes by moves the page need not draw', async () => {
   const p = await f.page('phone', {}, { ios: true })
   await p.emulateMedia({ reducedMotion: 'no-preference' })

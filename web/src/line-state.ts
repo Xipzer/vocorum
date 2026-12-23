@@ -17,7 +17,7 @@ export type LineState = { says: Says; at: number; wait?: number }
 export type Now = { work: boolean; end: RunEnd; rest: Rest; hidden?: boolean }
 
 // How it ended comes with the agent's last message: half of them within 160 ms of the end, 97 of 100 within 600.
-export const ENDING_MS = 1200
+export const ENDING_MS = 700
 export const MARK_MS = 1100
 // The next run waits for no more than this of the mark.
 export const MARK_LEAST_MS = 600
