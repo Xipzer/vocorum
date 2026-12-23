@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, listedThread, startTestHub, visit } from './helpers.ts'
+import { LOGIN, listedThread, sharedFile, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -777,10 +777,7 @@ for (const theme of ['vocorum', 'dark']) for (const device of ['phone', 'tablet'
       await page.evaluate(id => { location.hash = `#/c/${id}` }, demo.thread.id)
       await saved.waitFor()
       await shot('returned')
-      const bytes = async () => {
-        const [download] = await Promise.all([page.waitForEvent('download'), saved.click()])
-        return fs.readFileSync(await download.path())
-      }
+      const bytes = () => sharedFile(page, () => saved.click())
       const original = await bytes()
       expect(original.length).toBeGreaterThan(0)
       expect(await box.inputValue()).toBe('Keep this caption')

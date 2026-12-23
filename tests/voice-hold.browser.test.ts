@@ -16,6 +16,7 @@ import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { CDPSession, Page } from 'playwright-core'
 import { appKeyboard, behaviour, ready, shots, startFold, type Fold, engine } from './fold-kit.ts'
+import { sharedFile } from './helpers.ts'
 
 let f: Fold
 // Every case holds the mic with a CDP touch, which only Chromium has: a WebKit run reports them as skipped.
@@ -481,8 +482,7 @@ for (const theme of ['vocorum', 'dark']) {
       await frames(p, 4)
       await snap(p, `voice-narrow-${theme}`)
       expect.soft(await within()).toBe(true)
-      const [download] = await Promise.all([p.waitForEvent('download'), save.click()])
-      expect(fs.readFileSync(await download.path())).toEqual(Buffer.from(audio.bytes))
+      expect(await sharedFile(p, () => save.click())).toEqual(Buffer.from(audio.bytes))
       expect(await p.evaluate(() => window.mic.live())).toBe(0)
     } finally { await p.context().close() }
   })
@@ -522,8 +522,7 @@ test.skipIf(!fingers)('a small decodable interrupted recording survives even if 
     await touch('touchEnd')
     const save = p.getByRole('link', { name: 'Save audio' })
     await expect.poll(() => save.count(), {timeout: 2500}).toBe(1)
-    const [download] = await Promise.all([p.waitForEvent('download'), save.click()])
-    expect(fs.readFileSync(await download.path())).toEqual(clip)
+    expect(await sharedFile(p, () => save.click())).toEqual(clip)
   } finally { await p.context().close() }
 })
 

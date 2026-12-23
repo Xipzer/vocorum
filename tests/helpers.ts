@@ -353,3 +353,15 @@ export function wallClockBackOnceRead(ms: number): () => void {
 export const KEEP_OUTSIDE = `window.opened = []; HTMLAnchorElement.prototype.click = new Proxy(HTMLAnchorElement.prototype.click, {
   apply: (click, link) => !link.isConnected && (link.target === '_blank' || link.origin !== location.origin) ? void window.opened.push(link.href) : Reflect.apply(click, link, []),
 })`
+
+/** The bytes a press on Save gives in the iPhone and iPad app: the file handed to iOS's share sheet, not a download. */
+export async function sharedFile(p: Page, press: () => Promise<unknown>) {
+  await p.evaluate(() => {
+    Reflect.set(globalThis, 'sharedFile', new Promise<number[]>((given) => Object.assign(Navigator.prototype, {
+      canShare: () => true,
+      share: async ({ files }: { files: File[] }) => given(Array.from(new Uint8Array(await files[0]!.arrayBuffer()))),
+    })))
+  })
+  await press()
+  return Buffer.from(await p.evaluate(() => Reflect.get(globalThis, 'sharedFile') as Promise<number[]>))
+}
