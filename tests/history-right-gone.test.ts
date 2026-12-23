@@ -106,3 +106,17 @@ test.each(['nothing of his', 'his unsent message'] as const)('the right given ba
   expect(s.data.messages['8']!.gaps ?? []).toEqual([])
   expect(s.data.messages['8']!.staleFrom).toBeUndefined()
 })
+
+test('a bookmark whose removal is refused after the right is gone does not come back with its words', async () => {
+  const { s, may } = setup()
+  s.data.bookmarks = [{ message: row('11', 'Read before'), channel: { id: '8', name: 'Room' }, saved_at: '2026-01-01T00:00:00.000Z' }] as unknown as typeof s.data.bookmarks
+  const refused = Promise.withResolvers<undefined>()
+  vi.spyOn(api, 'bookmark').mockReturnValue(refused.promise)
+  const read = vi.spyOn(api, 'bookmarks').mockResolvedValue({ bookmarks: [] })
+  const removing = s.toggleBookmark('8', '11').catch(() => {})
+  may(SEES)
+  refused.reject(new Error('refused'))
+  await removing
+  expect(s.data.bookmarks ?? []).toEqual([])
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+})

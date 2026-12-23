@@ -165,6 +165,52 @@ for (const size of ['desktop', 'phone'] as const) {
     } finally { held?.release(); await p.context().close() }
   }, 60_000)
 
+  for (const right of ['the chat', 'its history'] as const) test.skipIf(!behaviour)(`${size}: Bookmarks and Reminders say nothing of a message once ${right} was taken, while their answers are on their way`, async () => {
+    const thread = await asking(`what did he save, with ${right} to go, on a ${size}?`), words = `what did he save, with ${right} to go, on a ${size}`
+    const message = (await thread.messages.fetch()).first()!
+    const p = await f.page(size)
+    let held: Awaited<ReturnType<typeof hold>> | undefined
+    try {
+      await start(p)
+      const made = await p.evaluate(async ([c, m]) => {
+        const kept = await fetch(`/client/bookmarks/${c}/${m}`, { method: 'PUT' })
+        const set = await fetch('/client/schedules', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'reminder', channel_id: c, message_id: m, at: Date.now() + 3_600_000 }) })
+        return [kept.ok, set.ok]
+      }, [thread.id, message.id] as const)
+      expect(made).toEqual([true, true])
+      await p.locator('.user-panel .inbox-button').click()
+      const list = async (name: 'Bookmarks' | 'Reminders') => {
+        if (!phone) return p.getByRole('tab', { name: new RegExp(`^${name}`) }).click()
+        const back = p.locator('.inbox-panel .panel-back')
+        if (!await p.locator('.inbox-panel').getByRole('button', { name, exact: true }).count()) await back.tap()
+        await p.locator('.inbox-panel').getByRole('button', { name, exact: true }).tap()
+      }
+      const saved = p.locator('.inbox-panel').getByText(words)
+      for (const name of ['Reminders', 'Bookmarks'] as const) { await list(name); await saved.first().waitFor() }
+      held = await hold(p, /\/client\/(bookmarks|schedules)/)
+      const state = p.waitForResponse((r) => new URL(r.url()).pathname === '/client/state')
+      if (right === 'the chat') hidden.add(thread.id)
+      else wordless.add(thread.id)
+      f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId }, { guildId: f.demo.website.guildId })
+      await (await state).finished()
+      await expect.poll(() => held!.asked()).toBeGreaterThan(0)
+      await p.waitForTimeout(500)
+      expect.soft(await saved.count(), 'Bookmarks').toBe(0)
+      await list('Reminders')
+      await p.waitForTimeout(500)
+      expect.soft(await saved.count(), 'Reminders').toBe(0)
+      held.release()
+      await p.waitForTimeout(500)
+      expect.soft(await saved.count(), 'answered').toBe(0)
+      // With the right back they are his again.
+      hidden.clear(); wordless.clear()
+      f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId }, { guildId: f.demo.website.guildId })
+      await saved.first().waitFor()
+      await list('Bookmarks')
+      await saved.first().waitFor()
+    } finally { held?.release(); await p.context().close() }
+  }, 60_000)
+
   for (const heard of ['at once', 'after a lost connection'] as const) test.skipIf(!behaviour)(`${size}: what he had read in a chat goes as he leaves it once he may no longer read back, heard of ${heard}, and his draft stays`, async () => {
     const thread = await asking(`what was said on a ${size} ${heard}?`), guildId = f.demo.website.guildId
     const said = () => p.locator('.app > .chat .message').getByText(`what was said on a ${size} ${heard}`)

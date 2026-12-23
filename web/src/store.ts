@@ -991,6 +991,8 @@ class Store {
         const was = new Map([...previous.channels, ...previous.threads].map((c) => [c.id, readable(c)]))
         const sessions = Object.entries(this.data.sessions), left = sessions.filter(([id]) => !was.has(id) || (this.channel(id) && (!was.get(id) || readable(this.channel(id)))))
         if (left.length < sessions.length) this.set({ sessions: Object.fromEntries(left) })
+        // Nor do the words of a message he saved or set a reminder on: both lists are read apart too.
+        this.forgetSaved((id) => (this.channel(id) ? givenBack(this.channel(id)) : !was.has(id)))
       }
       for (const listener of this.snapshotListeners) listener()
     })
@@ -1034,6 +1036,14 @@ class Store {
       this.inboxLoads.delete('requests')
       this.set({ services: null, servicesHost: undefined, replicas: undefined, requests: [], inboxReads: { ...this.data.inboxReads, requests: 'ready' } })
     }
+  }
+
+  private forgetSaved(may: (channelId: string) => boolean) {
+    const { bookmarks, reminders } = this.data
+    if (bookmarks?.some((b) => !may(b.channel.id))) this.set({ bookmarks: bookmarks.filter((b) => may(b.channel.id)) })
+    // The reminder itself is his, and the hub keeps it: it only says no more what the message said.
+    if (reminders?.some((r) => r.message && !may(r.channel_id)))
+      this.set(this.refreshedReminders(reminders.map((r) => (!r.message || may(r.channel_id) ? r : { ...r, message: null, ...(r.source && { source: { ...r.source, message: null } }) }))))
   }
 
   // The three lists arrive independently of mentions. A failed read is not
@@ -3645,7 +3655,7 @@ class Store {
         this.saves.drop(key, made)
         // A list read since the click is newer than the row it took away: whether the hub still has
         // the row (or still shows it to him) is for a new read to say, not for the old copy.
-        if (reads !== this.bookmarkReads) void this.loadInboxList('bookmarks').catch(() => {})
+        if (reads !== this.bookmarkReads || !givenBack(this.channel(channelId))) void this.loadInboxList('bookmarks').catch(() => {})
         else if (this.data.bookmarks) this.set({ bookmarks: save(was)(this.data.bookmarks) })
       },
       () => api.bookmark(channelId, messageId, false),
