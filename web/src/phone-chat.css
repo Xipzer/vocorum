@@ -2,11 +2,11 @@
    1pt = 1 CSS px). A desktop is untouched: every rule here is for a phone. */
 
 /* Rows. Text runs on a 21pt line and -# subtext on a 19pt one, a message of subtext alone too,
-   with 2pt between two subtext lines. A group starts 18pt below the line box above it, and its
+   with 2pt between two subtext lines. A group starts 19pt below the line box above it, and its
    avatar is level with the top of the name line; the time sits on the name's baseline. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root {
-    --group-gap: 12px;
+    --group-gap: 16px;
   }
   :root:not([data-messages='compact']) .message .markdown {
     line-height: calc(var(--chat-font, 16px) * 1.3125);
@@ -80,7 +80,7 @@
    row above and clear of the right edge by 32; the glyph stands on the avatar column in the muted grey. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .message.system {
-    margin-top: 10px;
+    margin-top: 13px;
     padding-right: 32px;
     font: var(--fw-regular) var(--fs-body) / 21px var(--font);
   }

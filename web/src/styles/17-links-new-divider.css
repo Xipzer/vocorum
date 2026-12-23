@@ -43,7 +43,7 @@ html[data-underline-links] .markdown a:not([class]) {
   font-style: normal;
 }
 /* Phones, as Discord's iPhone app: "NEW MESSAGES" centred in the light red of its texts, 8px caps, 18 under the words
-   before it and 16 over the name after it (a row's own 3 are part of both); a fainter rule on each side, 9px clear of
+   before it and 16 over the name after it (a row's own 1.5 are part of both); a fainter rule on each side, 9px clear of
    the words. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .new-divider {
@@ -52,7 +52,7 @@ html[data-underline-links] .markdown a:not([class]) {
     align-items: center;
     gap: 9px;
     height: auto;
-    margin-block: 15px 13px;
+    margin-block: 16.5px 14.5px;
     background: none;
   }
   .new-divider::before,

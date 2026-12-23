@@ -68,8 +68,8 @@ beforeAll(async () => {
 
 afterAll(async () => { if (ready) { await browser.close(); await demo.stop(); await t.cleanup() } })
 
-async function open(hash = `#/c/${demo.website.id}`, desktop = false): Promise<Page> {
-  const ctx = await browser.newContext({ viewport: desktop ? { width: 1440, height: 900 } : phone, isMobile: !desktop, hasTouch: !desktop, deviceScaleFactor: desktop ? 1 : 3, colorScheme: 'dark', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+async function open(hash = `#/c/${demo.website.id}`, desktop = false, touch = phone): Promise<Page> {
+  const ctx = await browser.newContext({ viewport: desktop ? { width: 1440, height: 900 } : touch, isMobile: !desktop, hasTouch: !desktop, deviceScaleFactor: desktop ? 1 : 3, colorScheme: 'dark', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const k = owner.cookie!.indexOf('='); await ctx.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage(); page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/${hash}`)
@@ -158,17 +158,17 @@ test.skipIf(!ready)('phone chat: the scene, measured', async () => {
   expect(channel.placeholder).toBe('Message #website')
 
   // Rows: the avatar level with the top of the name line, the time on the name's baseline, the
-  // tag 3pt under the avatar's top; text on a 21pt line; 12pt between groups (18 between their lines).
+  // tag 3pt under the avatar's top; text on a 21pt line; 19pt between two groups' lines, a row's own 1.5 on both sides part of it.
   for (const k of ['first', 'answer', 'pictures', 'plain']) {
     const r = row(k)
     expect(r.avatar).toBe(r.head)
     expect(r.time).toBe(r.name)
-    expect(r.gapAbove).toBe(12)
+    expect(r.gapAbove).toBe(16)
     if (r.tag !== null) expect(r.tag - r.avatar!).toBe(3)
   }
   for (const k of ['first', 'answer', 'reacted']) expect(row(k).lineHeight).toBe('21px')
   // Subtext on a 19pt line, alone too, and 2pt between two subtext lines.
-  expect(row('quiet').subtext).toEqual([{ lh: '19px', top: 3, h: 38 }])
+  expect(row('quiet').subtext).toEqual([{ lh: '19px', top: 1.5, h: 38 }])
   const [one, two] = row('plain').subtext
   expect([one!.lh, two!.lh, one!.h, two!.top! - one!.top!]).toEqual(['19px', '19px', 19, 21])
 
@@ -186,6 +186,23 @@ test.skipIf(!ready)('phone chat: the scene, measured', async () => {
     expect(r.time).toBe(r.name)
   }
 }, 120_000)
+
+// Discord's iPhone (5 Dec, capture 022: 45pt from one two-line message to the next) and iPad (12 Dec, both ways up: 24 from
+// one line to the next, a face 19 under the words before it) set the same rows. Ours stood 6 apart on the phone, and the
+// iPad had the computer's rows.
+for (const [name, size] of [['phone', phone], ['iPad', { width: 1032, height: 1376 }]] as const) {
+  test.skipIf(!ready)(`${name}: one message stands 3pt under the next of the same author, a group 19`, async () => {
+    const page = await open(undefined, false, size)
+    try {
+      expect(await page.evaluate(([first, second, answer]) => {
+        const words = (id: string) => document.querySelector(`#m-${id} .markdown .paragraph`)!.getBoundingClientRect(), face = document.querySelector(`#m-${answer} .message-head .avatar`)!.getBoundingClientRect()
+        const list = document.querySelector('.messages')!.getBoundingClientRect(), line = parseFloat(getComputedStyle(document.querySelector(`#m-${second} .markdown .paragraph`)!).lineHeight)
+        const near = (n: number) => Math.round(n * 10) / 10, box = document.querySelector('.composer textarea')!
+        return { line, inset: near(words(second!).left - list.left), next: near(words(second!).top - words(first!).bottom), group: near(document.querySelector(`#m-${answer} .message-head`)!.getBoundingClientRect().top - words(second!).bottom), face: near(face.width), written: near(box.getBoundingClientRect().left + parseFloat(getComputedStyle(box).paddingLeft) - list.left) }
+      }, [m.first!.id, m.second!.id, m.answer!.id])).toEqual({ line: 21, inset: 68, next: 3, group: 19, face: 40, written: name === 'phone' ? 69 : 68 })
+    } finally { await page.context().close() }
+  }, 60_000)
+}
 
 // Where every part of the chat is drawn on a desktop, to hold it unchanged by the phone's rules.
 test.skipIf(!ready)('desktop: the chat is laid out as before', async () => {

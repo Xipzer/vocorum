@@ -1,8 +1,9 @@
-/* Phones keep their own spacing; the avatar and gutter are Discord's on iPhone (40pt at 16, text at 68). */
+/* Phones keep their own spacing; the avatar and gutter are Discord's on iPhone (40pt at 16, text at 68), and two
+   messages of one author stand 3pt apart (captures of 5 Dec: 45pt from one two-line message to the next). */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :root {
     --gutter: 68px;
-    --row-pad: 3px;
+    --row-pad: 1.5px;
   }
   .message {
     padding-left: var(--gutter);
@@ -11,6 +12,29 @@
   .message-head .avatar.inline {
     width: 40px;
     height: 40px;
+  }
+}
+
+/* Discord's iPad app sets its messages as its iPhone app does (captures of 12 Dec: words 68 in, 21pt lines, 24pt from
+   one line's message to the next, a face 19 under the words before it). */
+@media (pointer: coarse) and (min-width: 768px) and (min-height: 600px), (pointer: coarse) and (min-width: 768px) and (pointer: fine), (pointer: coarse) and (min-width: 768px) and (pointer: none) {
+  :root {
+    --gutter: 68px;
+    --row-pad: 1.5px;
+    --group-gap: 16px;
+  }
+  :root:not([data-messages='compact']) .message .markdown {
+    line-height: calc(var(--chat-font, 16px) * 1.3125);
+  }
+  :root:not([data-messages='compact']) .message .container .markdown {
+    line-height: 1.375;
+  }
+  .message-body .markdown .paragraph code {
+    line-height: 1;
+  }
+  /* What he writes stands under what is written: the box's words on the same 68. */
+  .composer textarea {
+    padding-left: calc(19px - var(--dock-edge));
   }
 }
 
@@ -184,6 +208,10 @@ html:not([data-desktop]) {
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   :is(.day-divider, .new-divider) {
     margin-inline: 13px;
+  }
+  /* Its rule 27 under the words before it and 25 over the next face. */
+  .day-divider {
+    margin-top: 17px;
   }
 }
 

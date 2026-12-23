@@ -119,7 +119,8 @@ for (const theme of ['vocorum', 'dark']) for (const phone of [false, true]) {
       expect(await f.action.count()).toBe(0)
       expect(await toggle.getAttribute('aria-expanded')).toBe('false')
       expect(await toggle.evaluate(el => el === document.activeElement)).toBe(true)
-      expect(await f.at(toggle)).toBeCloseTo(8, 0)
+      // A phone's rows stand half points apart; the list scrolls by whole ones here.
+      expect(Math.abs(await f.at(toggle) - 8)).toBeLessThan(1)
       await f.activate(toggle)
       expect(await body.innerText()).toBe(original)
       if (kind === 'relay') expect(original).toContain('End North')
