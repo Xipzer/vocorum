@@ -5,7 +5,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { pairedDevice, rewriteState, shownTexts } from './helpers.ts'
+import { pairedDevice, rewriteState, shownTexts, wholeState } from './helpers.ts'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -139,7 +139,7 @@ test.skipIf(!behaviour)('a phone: a message or an edit heard while the state is 
       const answered: Promise<void>[] = []
       await p.route('**/client/state*', (route) => {
         asked++
-        answered.push(route.fetch().then(async (answer) => { await late; await route.fulfill({ response: answer }) }))
+        answered.push(wholeState(route).then(async (answer) => { await late; await route.fulfill({ response: answer }) }))
       })
       dropSockets()
       await expect.poll(() => asked, { timeout: 15_000 }).toBeGreaterThan(0)

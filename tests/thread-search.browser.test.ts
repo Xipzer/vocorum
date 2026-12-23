@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import { ready, startFold } from './fold-kit.ts'
+import { wholeState } from './helpers.ts'
 
 const first = 'Mica Orchard Ledger', middle = 'Mica Lantern Keeper', current = 'Mica Grove Planner'
 
@@ -142,7 +143,7 @@ test.skipIf(!ready)('a revoked destination leaves the picker immediately and its
     })
     let waiting = false
     await p.route('**/client/state*', async route => {
-      const response = await route.fetch()
+      const response = await wholeState(route)
       waiting = true
       await held
       await route.fulfill({ response })

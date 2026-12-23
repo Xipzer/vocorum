@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
 import { holdRow } from './hold-in-view.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 60_000)
@@ -88,7 +89,7 @@ for (const theme of ['vocorum', 'dark']) {
         if (change === 'cancel') await x.cancel()
         else if (change === 'viewer') {
           await p.route('**/client/state', async route => {
-            const response = await route.fetch(), s = await response.json()
+            const response = await wholeState(route), s = await response.json()
             if (!s.me || !s.users) return route.fulfill({ response })
             const person = s.users.find((u: { id: string }) => u.id === s.me.id)
             s.me.id = '909'

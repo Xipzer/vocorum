@@ -2,7 +2,7 @@
 // for it. Find it by the name on the row, among the other online members.
 import { snowflake } from '../src/config.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { rewriteState } from './helpers.ts'
+import { rewriteState, wholeState } from './helpers.ts'
 import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -17,7 +17,7 @@ test.skipIf(!ready)('role mention shows only current holders and closes on delet
     const p = await f.page('desktop', { theme })
     try {
       await p.route('**/client/state', async r => {
-        const response = await r.fetch()
+        const response = await wholeState(r)
         const state = await response.json()
         if (state.members?.[guild]) {
           state.roles[guild].push({ id, name: 'Reviewers', permissions: '0', position: 2, color: 1234 })
@@ -44,7 +44,7 @@ test.skipIf(!ready)('a forum draft survives loss of posting access and drops a r
   const sent: unknown[] = []
   try {
     await p.route('**/client/state', async r => {
-      const response = await r.fetch()
+      const response = await wholeState(r)
       const state = await response.json()
       for (const c of state.channels ?? []) if (c.id === id) Object.assign(c, { type: 15, permissions: allowed ? '3072' : '1024', available_tags: allowed ? [{ id: '301', name: 'Ideas' }] : [] })
       await r.fulfill({ response, json: state })
@@ -84,7 +84,7 @@ for (const size of ['desktop', 'phone', 'tablet'] as const) for (const theme of 
     try {
       const person = { id: '302', username: 'Sample' }
       await p.route('**/client/state', async r => {
-        const response = await r.fetch()
+        const response = await wholeState(r)
         const state = await response.json()
         if (state.members?.[f.demo.kimaki.guildId]) {
           state.users.push(person)
@@ -157,7 +157,7 @@ for (const size of ['phone', 'desktop'] as const) for (const theme of ['vocorum'
     const guild = f.demo.kimaki.guildId
     try {
       await p.route('**/client/state', async r => {
-        const response = await r.fetch()
+        const response = await wholeState(r)
         const state = await response.json()
         if (state.members?.[guild]) {
           state.users.push({ id: '301', username: 'sample', global_name: name })

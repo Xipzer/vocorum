@@ -7,6 +7,7 @@ import sharp from 'sharp'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
 import { searchServer } from './whole-server-search.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold, png: Buffer
 beforeAll(async () => {
@@ -203,7 +204,7 @@ for (const theme of ['vocorum', 'dark']) for (const scope of ['channel', 'server
       expect(Math.abs(await anchor() - top)).toBeLessThan(2)
       if (scope === 'server') {
         await p.route('**/client/state', async route => {
-          const response = await route.fetch(), state = await response.json()
+          const response = await wholeState(route), state = await response.json()
           if (!state.channels) return route.fulfill({ response })
           state.channels = state.channels.filter((c: { id: string }) => c.id !== restricted)
           await route.fulfill({ json: state })

@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, shots, stage, startFold, still, stills, type Fold } from './fold-kit.ts'
-import { NO_CHAT } from './helpers.ts'
+import { NO_CHAT, wholeState } from './helpers.ts'
 
 let f: Fold
 let marked: string
@@ -132,7 +132,7 @@ test.skipIf(!ready)('server rename keeps queued edits with their server and stop
   const names: string[] = []
   try {
     await p.route('**/client/state', async r => {
-      const response = await r.fetch()
+      const response = await wholeState(r)
       const state = await response.json()
       for (const g of state.guilds ?? []) if (g.id === guild) Object.assign(g, { owner_id: '201', permissions: manage ? '32' : '0' })
       await r.fulfill({ response, json: state })
@@ -177,7 +177,7 @@ test.skipIf(!ready)('on an older hub, channel privacy does not continue a staged
   let allowed = true
   try {
     await p.route('**/client/state', async r => {
-      const response = await r.fetch()
+      const response = await wholeState(r)
       const state = await response.json()
       // The hub sets it in one request now; one from before takes two, and the second can be too late.
       state.features = state.features?.filter((x: string) => x !== 'private-channel')
@@ -297,7 +297,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
   let manage = true
   try {
     await p.route('**/client/state', async (route) => {
-      const response = await route.fetch()
+      const response = await wholeState(route)
       const state = await response.json()
       state.roles ??= {}
       state.members ??= {}

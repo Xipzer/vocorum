@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { ready, startFold } from './fold-kit.ts'
+import { wholeState } from './helpers.ts'
 
 test.skipIf(!ready)('real marked hits and filter-only excerpts resolve live tags once across access changes', async () => {
   const f = await startFold()
@@ -18,7 +19,7 @@ test.skipIf(!ready)('real marked hits and filter-only excerpts resolve live tags
       // snippet generation all run on the disposable hub.
       await p.route('**/client/state*', async route => {
         if (new URL(route.request().url()).pathname !== '/client/state') return route.continue()
-        const response = await route.fetch()
+        const response = await wholeState(route)
         const state = await response.json()
         if (access && state.channels) {
           state.users.push({ id: '71', username: `${access}User`, bot: false })

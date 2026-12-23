@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { appKeyboard, behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold, message: string
 const shots = process.env['PICKER_PAIRS']
@@ -36,7 +37,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 440]) {
     const errors: string[] = [], writes: string[] = []
     p.on('pageerror', err => errors.push(err.message))
     await p.route('**/client/state', async r => {
-      const response = await r.fetch(), state = await response.json()
+      const response = await wholeState(r), state = await response.json()
       for (const guild of [state.guild, ...(state.guilds ?? [])]) if (guild?.id === f.demo.kimaki.guildId) {
         guild.name = 'Workshop'; guild.icon = icon === 'absent' ? null : 'sample'
       }

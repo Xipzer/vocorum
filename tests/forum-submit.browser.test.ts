@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold, type Size } from './fold-kit.ts'
-import { shownText, shownTexts } from './helpers.ts'
+import { shownText, shownTexts, wholeState } from './helpers.ts'
 
 let f: Fold
 const shots = process.env['FORUM_PAIRS']
@@ -32,7 +32,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
     const settle = () => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
     p.on('pageerror', e => errors.push(e.message))
     await p.route('**/client/state', async route => {
-      const response = await route.fetch(), state = await response.json()
+      const response = await wholeState(route), state = await response.json()
       if (!state.channels || !state.me) return route.fulfill({ response })
       if (hold) { stateHeld.resolve(); await stateGate.promise }
       const channel = state.channels.find((c: { id: string }) => c.id === id)

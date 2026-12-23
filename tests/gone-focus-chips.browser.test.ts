@@ -5,6 +5,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { goneBy, where } from './gone-focus-kit.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -64,7 +65,7 @@ test.skipIf(!ready)("a member's roles: a role removed by the keyboard gives the 
   const user = { id, username: 'Avery', avatar: null }
   try {
     await p.route('**/client/state', async (r) => {
-      const response = await r.fetch()
+      const response = await wholeState(r)
       const state = await response.json()
       if (state.members?.[guild]) {
         state.users.push(user)

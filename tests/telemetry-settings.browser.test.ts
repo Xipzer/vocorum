@@ -9,7 +9,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, shots, stage, startFold, still, stills, type Fold } from './fold-kit.ts'
-import { rewriteState } from './helpers.ts'
+import { rewriteState, wholeState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -22,7 +22,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`tablet server priv
   try {
     let visible = true
     await p.route('**/client/state', async r => {
-      const response = await r.fetch()
+      const response = await wholeState(r)
       const state = await response.json()
       state.privacy = { show_presence: visible, show_activity: true }
       await r.fulfill({ response, json: state })
@@ -61,7 +61,7 @@ for (const size of ['desktop','phone'] as const) for (const theme of ['vocorum',
       await activity.click()
       await expect.poll(() => privacyWrites).toBe(1)
       await p.route('**/client/state', async r => {
-        const response = await r.fetch()
+        const response = await wholeState(r)
         const state = await response.json()
         state.privacy = { show_presence: false, show_activity: true }
         await r.fulfill({ response, json: state })

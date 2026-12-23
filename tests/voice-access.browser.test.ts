@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 const enabled = behaviour && engine === 'chromium'
@@ -81,7 +82,7 @@ for (const theme of ['vocorum', 'dark']) for (const [stage, loss, delivery] of c
         constructor(...a) { super(...a); if (this.url.endsWith('/client/events')) window.voiceSocket = this }
       }`)
       await p.route('**/client/state', async r => {
-        const response = await r.fetch(), state = await response.json()
+        const response = await wholeState(r), state = await response.json()
         if (!state.threads) return r.fulfill({ response })
         state.features = ['delivery', 'message-nonce']
         const thread = state.threads.find((c: { id: string }) => c.id === id)

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { AttachmentBuilder, type ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
-import { waitFor } from './helpers.ts'
+import { waitFor, wholeState } from './helpers.ts'
 import { pairedEvents } from './paired-events.ts'
 
 let f: Fold, work: ThreadChannel
@@ -125,7 +125,7 @@ test.skipIf(!behaviour)('a form its agent closes while the app is still loading 
     if (engine === 'webkit') await pairedEvents(f, p)
     let first = true
     await p.route('**/client/state', async (r) => {
-      const answer = await r.fetch()
+      const answer = await wholeState(r)
       if (first) {
         first = false
         expect(((await answer.json()) as { forms: unknown[] }).forms).toHaveLength(1)

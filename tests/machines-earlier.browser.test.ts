@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { ready, startFold, still, type Fold } from './fold-kit.ts'
-import { rewriteState } from './helpers.ts'
+import { rewriteState, wholeState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -247,7 +247,7 @@ test.skipIf(!ready)('the services and numbers go from the device of a person who
     expect(await kept()).toEqual(expect.arrayContaining(['machines-live', 'services']))
     await p.route('**/client/state*', async (r) => {
       // A reload may take the page away from under an answer.
-      try { const answer = await r.fetch(); await r.fulfill({ response: answer, json: { ...await answer.json(), hub_owner: false } }) } catch { await r.abort().catch(() => {}) }
+      try { const answer = await wholeState(r); await r.fulfill({ response: answer, json: { ...await answer.json(), hub_owner: false } }) } catch { await r.abort().catch(() => {}) }
     })
     await p.reload()
     await p.locator('.chat-header').waitFor()

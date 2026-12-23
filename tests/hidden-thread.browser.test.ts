@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { Page } from 'playwright-core'
 import { engine, ready, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 const hidden = new Set<string>()
@@ -119,7 +120,7 @@ for (const size of ['desktop', 'phone'] as const) {
       let asked!: () => void
       const seen = new Promise<void>(r => { asked = r })
       await p.route('**/client/state*', async r => {
-        const answer = await r.fetch()
+        const answer = await wholeState(r)
         asked()
         await held
         await r.fulfill({ response: answer })

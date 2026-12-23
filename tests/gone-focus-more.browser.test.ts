@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { forumWith, goneBy, sharedFiles } from './gone-focus-kit.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -58,7 +59,7 @@ test.skipIf(!ready)("a new post: a tag that became moderators' only, removed by 
   let grant = manage, version = 0
   try {
     await p.route('**/client/state', async (route) => {
-      const response = await route.fetch(), state = await response.json()
+      const response = await wholeState(route), state = await response.json()
       if (!state.channels || !state.me) return route.fulfill({ response })
       const channel = state.channels.find((c: { id: string }) => c.id === id)
       Object.assign(channel, { type: 15, name: `Forum ${version}`, permissions: grant, available_tags: [{ id: '301', name: 'Ideas', moderated: true }, { id: '302', name: 'Docs', moderated: false }] })

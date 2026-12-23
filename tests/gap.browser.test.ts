@@ -367,8 +367,9 @@ test.skipIf(!ready)('a background state reload cannot acknowledge an edit missed
     await changed.sent[0]!.edit('Corrected while offline')
     const loaded = page.waitForResponse(r => r.url().endsWith('/client/state') && r.ok())
     await background.release()
-    const state = await (await loaded).json()
-    expect(state.history.versions[changed.th.id]).toBeGreaterThan(state.history.versions[unchanged.th.id])
+    // A field that changed comes as a piece of its own (src/state-pieces.ts).
+    const { versions } = (await (await loaded).json()).checkpoint.pieces.history[0][1]
+    expect(versions[changed.th.id]).toBeGreaterThan(versions[unchanged.th.id])
     const reads: string[] = []
     page.on('request', r => {
       if (r.method() !== 'GET') return

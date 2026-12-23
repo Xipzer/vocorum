@@ -2,6 +2,7 @@
 // or end without a compatibility click. Neither belongs to the next input.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { appKeyboard, behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 const ready = behaviour && engine === 'chromium'
@@ -111,7 +112,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 834]) {
       p.on('request', r => { if (/\/(messages\/|pins\/|bookmarks\/)/.test(r.url()) && r.method() !== 'GET') actions.push(r.method()) })
       let switched = false
       await p.route('**/client/state', async r => {
-        const response = await r.fetch()
+        const response = await wholeState(r)
         if (!response.ok()) return r.fulfill({ response })
         const state = await response.json()
         if (!Array.isArray(state?.threads) || !state.me || !state.users) return r.fulfill({ response })

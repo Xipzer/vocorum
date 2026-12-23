@@ -7,7 +7,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { MessageFlags } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, type TestDevice, visit } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, type TestDevice, visit, wholeState } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -170,7 +170,7 @@ test.skipIf(!ready)('a message that lands while the state reloads keeps its unre
   const snapshot = new Promise<void>((resolve) => (taken = resolve))
   const released = new Promise<void>((resolve) => (release = resolve))
   await p.route('**/client/state', async (route) => {
-    const response = await route.fetch()
+    const response = await wholeState(route)
     taken()
     await released
     await route.fulfill({ response })
@@ -234,7 +234,7 @@ async function holdState(p: Page) {
   const snapshot = new Promise<void>((resolve) => (taken = resolve))
   const released = new Promise<void>((resolve) => (release = resolve))
   await p.route('**/client/state', async (route) => {
-    const response = await route.fetch()
+    const response = await wholeState(route)
     taken()
     await released
     await route.fulfill({ response })

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { hubPaths, initHub } from '../src/config.ts'
 import { Hub, type HubOptions } from '../src/hub.ts'
 import { SoftAuthenticator } from './authenticator.ts'
-import type { BrowserContext, Locator, Page } from 'playwright-core'
+import type { BrowserContext, Locator, Page, Route } from 'playwright-core'
 
 /** The tests were written on the Vocorum look, the default before Discord's Dark: a device of `context` shows it
  * until a theme is saved there. A test of the default look leaves this out. */
@@ -130,13 +130,17 @@ export async function listedThread(page: Page, name: string, { channel, timeout 
   return row
 }
 
+/** The hub's answer to a routed state read as one whole, to be read or changed: asked for as an app does that holds
+ *  nothing (src/state-pieces.ts), it is not in pieces. */
+export const wholeState = async (route: Route) => route.fetch({ headers: { ...(await route.request().allHeaders()), 'x-vocorum-state': '' } })
+
 // A test that changes state needs the whole snapshot on every request. A hub
 // checkpoint describes the original sections, not the fixture's replacements.
 // Timing-only routes and tests of the real reconnect protocol do not use this.
 export async function rewriteState(target: Page | BrowserContext, edit: (state: Awaited<ReturnType<Hub['api']['state']>>) => unknown) {
   await target.route('**/client/state', async route => {
     try {
-      const response = await route.fetch({ headers: { ...(await route.request().allHeaders()), 'x-vocorum-state': '' } })
+      const response = await wholeState(route)
       const body = response.ok() ? await response.json().catch(() => null) : null
       if (!Array.isArray(body?.channels) || !Array.isArray(body.threads)) {
         await route.fulfill({ response })

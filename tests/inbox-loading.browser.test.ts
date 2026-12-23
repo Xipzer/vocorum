@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator } from 'playwright-core'
 import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 import { holdRow } from './hold-in-view.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
@@ -33,7 +34,7 @@ test.skipIf(!ready)('a due reminder opens its own server without changing the fi
     try {
       await p.route('**/client/overview*', r => r.fulfill({ json: { sessions: [], machines: [] } }))
       await p.route('**/client/state', async r => {
-        const response = await r.fetch()
+        const response = await wholeState(r)
         await r.fulfill({ response, json: { ...await response.json(), mentions: {} } })
       })
       await p.route('**/client/schedules', r => r.fulfill({ json: { schedules: [{ id: '93', kind: 'reminder', channel_id: channel, content: 'Check garden', status: 'done', created_at: Date.now() }] } }))
@@ -112,7 +113,7 @@ for (const size of ['phone', 'desktop'] as const) for (const theme of ['vocorum'
     let owner = true, changed = false, overdue = false
     const row = { id: '399', status: 'pending', origin: 'fixture', created_at: Date.now(), expires_at: Date.now() + 60000 }
     await p.route('**/client/state', async r => {
-      const response = await r.fetch()
+      const response = await wholeState(r)
       const state = await response.json()
       state.hub_owner = owner
       if (changed) state.me.id = '390'

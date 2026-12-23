@@ -3,6 +3,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, shots, stage, startFold, type Fold, engine, watchSockets } from './fold-kit.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 
@@ -80,7 +81,7 @@ for (const theme of ['vocorum', 'dark']) {
     let name = 'First device'
     try {
       await p.route('**/client/state', async r => {
-        const response = await r.fetch()
+        const response = await wholeState(r)
         const state = await response.json()
         state.device.name = name
         await r.fulfill({ response, json: state })
@@ -176,7 +177,7 @@ test.skipIf(!ready)('reconnect and server switch keep the current device and sta
         socket.resolve(() => ws.close())
       })
       await p.route('**/client/state', async route => {
-        const response = await route.fetch()
+        const response = await wholeState(route)
         const state = await response.json()
         state.device.name = restored ? 'Studio' : 'Desk'
         await route.fulfill({ response, json: state })
@@ -213,7 +214,7 @@ for (const phone of [true, false]) for (const theme of ['vocorum', 'dark']) {
     }
     try {
       await p.route('**/client/state', async r => {
-        const response = await r.fetch()
+        const response = await wholeState(r)
         const state = await response.json()
         state.device.name = device
         for (const user of state.users ?? []) if (user.id === f.owner) Object.assign(user, { global_name: name, avatar: 'slow' })

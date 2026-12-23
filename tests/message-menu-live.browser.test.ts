@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import path from 'node:path'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 60_000)
@@ -112,7 +113,7 @@ for (const theme of evidence ? ['vocorum', 'dark'] : ['vocorum']) {
       // Refresh the client with a synthetic restricted view. No guild or
       // account permissions are changed, even in the disposable hub.
       await p.route(url => url.pathname === '/client/state', async r => {
-        const state = await (await r.fetch()).json()
+        const state = await (await wholeState(r)).json()
         for (const c of state.threads) if (c.id === thread.id) c.permissions = String((1n << 38n) | 3072n | 64n)
         await r.fulfill({ json: state })
       })

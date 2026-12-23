@@ -11,7 +11,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { afterAll, beforeAll, expect, onTestFinished, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, listedThread, rewriteState, startTestHub, visit, vocorumLook, NO_CHAT } from './helpers.ts'
+import { LOGIN, listedThread, rewriteState, startTestHub, visit, vocorumLook, NO_CHAT, wholeState } from './helpers.ts'
 import { readSecret } from '../src/config.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { snowflakeAt } from './journeys-kit.ts'
@@ -2899,7 +2899,7 @@ test.skipIf(!ready)('a channel or DM made while the app reloads its state is kep
   const held = new Promise<void>((ok) => (release = ok))
   await p.route('**/client/state', async (r) => {
     const n = ++calls
-    const res = await r.fetch()
+    const res = await wholeState(r)
     if (n === 2) {
       snapshot = true
       await held

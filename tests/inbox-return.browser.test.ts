@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { ready, startFold } from './fold-kit.ts'
+import { wholeState } from './helpers.ts'
 
 test.skipIf(!ready)('Undo after a slow mention dismissal survives a fresh Inbox read', async () => {
   const f = await startFold()
@@ -115,7 +116,7 @@ test.skipIf(!ready)('a server with a pending directory must not suggest a remove
     await match.waitFor()
     let paused = false
     await p.route('**/client/state*', async r => {
-      const response = await r.fetch()
+      const response = await wholeState(r)
       paused = true
       await held
       await r.fulfill({ response })

@@ -3,7 +3,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
-import { askOlder, rewriteState } from './helpers.ts'
+import { askOlder, rewriteState, wholeState } from './helpers.ts'
 
 let f: Fold
 const requests = new Map<string, number[]>()
@@ -257,7 +257,7 @@ for (const missing of ['feature', 'original revision', 'guarded endpoint', 'vali
     let writes = 0
     try {
       if (missing === 'feature') await p.route('**/client/state', async r => {
-        const response = await r.fetch(), state = await response.json()
+        const response = await wholeState(r), state = await response.json()
         state.features = state.features?.filter((name: string) => name !== 'delete-if-unchanged')
         await r.fulfill({ response, json: state })
       })
@@ -455,7 +455,7 @@ for (const change of ['pagehide', 'persisted pagehide', 'tab close', 'reload', '
       let refresh = 0, switching = false
       const pending = new Promise<void>(done => { release = done })
       if (['held access check', 'viewer', 'revoke and regrant'].includes(change)) await p.route('**/client/state', async r => {
-        const response = await r.fetch(), state = await response.json()
+        const response = await wholeState(r), state = await response.json()
         if (switching && response.ok() && state.threads) {
           refresh++
           if (change === 'held access check') { await pending; return r.abort().catch(() => {}) }

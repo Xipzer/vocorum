@@ -64,7 +64,7 @@ async function scene(size: Size, theme: string, data: object, localEvents = fals
   }
   const refresh = async (switchViewer = false) => {
     if (switchViewer) await p.route('**/client/state', async r => {
-      const response = await r.fetch(), s = await response.json()
+      const response = await r.fetch({ headers: { ...(await r.request().allHeaders()), 'x-vocorum-state': '' } }), s = await response.json()
       if (!s.me || !s.users) return r.fulfill({ response })
       const person = s.users.find((u: {id: string}) => u.id === s.me.id)
       s.me.id = '909'; s.hub_owner = false
@@ -132,7 +132,7 @@ for (const boundary of ['switch', 'switch then regrant', 'same viewer'] as const
       if (!await videoSource(p)) return ctx.skip()
       let second = false, listed = true
       await p.route('**/client/state', async route => {
-        const response = await route.fetch()
+        const response = await route.fetch({ headers: { ...(await route.request().allHeaders()), 'x-vocorum-state': '' } })
         if (!response.ok()) return route.fulfill({ response })
         const state = await response.json()
         if (!state.me || !state.users || !state.threads) return route.fulfill({ response })

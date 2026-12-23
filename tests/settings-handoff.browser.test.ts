@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90000)
@@ -63,7 +64,7 @@ test.skipIf(!ready)('a departed permission subject cannot fall back to editing e
   const path = `**/client/channels/${channel}/permissions/*`
   try {
     await p.route('**/client/state', async r => {
-      const response = await r.fetch()
+      const response = await wholeState(r)
       const state = await response.json()
       state.features = state.features?.filter((name: string) => name !== 'private-channel')
       if (state.members?.[guild]) {
@@ -112,7 +113,7 @@ test.skipIf(!ready)('an old role acknowledgement cannot restore a former members
   const path = `**/client/guilds/${guild}/members/${id}/roles`
   try {
     await p.route('**/client/state', async r => {
-      const response = await r.fetch()
+      const response = await wholeState(r)
       const state = await response.json()
       if (state.members?.[guild]) {
         state.users.push(user)
@@ -259,7 +260,7 @@ test.skipIf(!ready)('an old avatar response cannot replace a newer picture or di
   const original = { id: f.owner, username: 'Viewer', global_name: 'Original', avatar: 'before' }
   try {
     await p.route('**/client/state', async r => {
-      const response = await r.fetch()
+      const response = await wholeState(r)
       const state = await response.json()
       if (state.users) Object.assign(state.users.find((u: { id: string }) => u.id === f.owner), original)
       await r.fulfill({ response, json: state })
@@ -362,7 +363,7 @@ for (const theme of ['vocorum', 'dark']) for (const mode of ['privacy', 'status'
     }
     try {
       await p.route('**/client/state', async r => {
-        const response = await r.fetch()
+        const response = await wholeState(r)
         const s = await response.json()
         if (s.me && s.users) {
           const person = s.users.find((u: {id:string}) => u.id === s.me.id)

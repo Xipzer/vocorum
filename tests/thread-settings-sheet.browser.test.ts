@@ -5,6 +5,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, MODES, ready, startFold, type Fold } from './fold-kit.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 
@@ -22,7 +23,7 @@ for (const size of ['phone', 'desktop'] as const) for (const theme of ['vocorum'
     const writes: string[] = []
     try {
       await p.route('**/client/state', async (route) => {
-        const response = await route.fetch()
+        const response = await wholeState(route)
         const state = await response.json()
         for (const t of state.threads ?? []) if (t.id === thread.id) {
           t.owner_id = '101'

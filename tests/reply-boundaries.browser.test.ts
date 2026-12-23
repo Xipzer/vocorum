@@ -2,7 +2,7 @@ import path from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
-import { shownText } from './helpers.ts'
+import { shownText, wholeState } from './helpers.ts'
 
 const shots = process.env['REPLY_EDGE_SHOTS']
 const deleted = 'Original message was deleted', unavailable = 'Original message unavailable'
@@ -140,7 +140,7 @@ for (const theme of shots ? ['vocorum', 'dark'] : ['vocorum']) for (const size o
         constructor(...a) { super(...a); if (this.url.endsWith('/client/events')) window.streams.push(this) }
       }`)
       await p.route('**/client/state', async r => {
-        const response = await r.fetch()
+        const response = await wholeState(r)
         if (!second || !response.ok()) return r.fulfill({ response })
         const state = await response.json()
         if (!state?.me || !Array.isArray(state.users)) return r.fulfill({ response })

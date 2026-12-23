@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
-import { LOGIN, startTestHub, visit, vocorumLook } from './helpers.ts'
+import { LOGIN, startTestHub, visit, vocorumLook, wholeState } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 import { iosApp, IOS_USER_AGENT, MODES, overlayOn } from './fold-kit.ts'
@@ -54,7 +54,7 @@ beforeAll(async () => {
   // Reloads of the state land late, as on a busy machine: changes made meanwhile must stay.
   let loads = 0
   await page.route('**/client/state', async (r) => {
-    const res = await r.fetch()
+    const res = await wholeState(r)
     if (++loads > 1) await new Promise((ok) => setTimeout(ok, 800))
     await r.fulfill({ response: res })
   })

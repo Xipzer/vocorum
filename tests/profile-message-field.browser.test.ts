@@ -4,6 +4,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
+import { wholeState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -12,7 +13,7 @@ afterAll(async () => { if (ready) await f.stop() })
 const person = { id: '302', username: 'Sample' }
 const withPerson = async (p: import('playwright-core').Page) => {
   await p.route('**/client/state', async r => {
-    const response = await r.fetch()
+    const response = await wholeState(r)
     const state = await response.json()
     if (state.members?.[f.demo.kimaki.guildId]) {
       state.users.push(person)

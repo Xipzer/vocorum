@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { engine, ready, startFold, still, stills, behaviour, type Fold } from './fold-kit.ts'
-import { NO_CHAT } from './helpers.ts'
+import { NO_CHAT, wholeState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -108,7 +108,7 @@ test.skipIf(!behaviour)('what he typed is kept while the list is away, after ano
 test.skipIf(!behaviour)('a hub that cannot change the words is not offered them', async () => {
   const p = await f.page('desktop', {})
   await p.route('**/client/state*', async (r) => {
-    const res = await r.fetch(), state = await res.json()
+    const res = await wholeState(r), state = await res.json()
     await r.fulfill({ response: res, json: { ...state, features: state.features?.filter((x: string) => x !== 'schedule-edit') } })
   })
   await f.go(p, NO_CHAT)

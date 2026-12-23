@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { ready, startFold } from './fold-kit.ts'
+import { wholeState } from './helpers.ts'
 
 test.skipIf(!ready)('pinning, dragging and repinning persist in the hub across two actual sidebars', async () => {
   const f = await startFold()
@@ -52,7 +53,7 @@ test.skipIf(!ready)('pinned threads move only within their parent and keep their
     let release!: () => void
     const held = new Promise<void>(r => { release = r })
     await page.route('**/client/state*', async r => {
-      const response = await r.fetch()
+      const response = await wholeState(r)
       await r.fulfill({ json: { ...await response.json(), favourites: previous } })
     })
     await page.route('**/client/favourites', async r => {

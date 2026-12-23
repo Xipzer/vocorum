@@ -6,7 +6,7 @@ import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
 import { hold } from './usage-fixture.ts'
-import { shownText, NO_CHAT } from './helpers.ts'
+import { shownText, NO_CHAT, wholeState } from './helpers.ts'
 
 let f: Fold
 const max = { id: 'claude:someone@example.test', provider: 'Claude', kind: 'plan', name: 'Max', account: 'someone@example.test', hint: 'someone@example.test', status: 'ok', active: false, limits: [{ id: '5h', label: '5-hour limit', used: 42 }], threads: [], read_at: 1000 }
@@ -28,7 +28,7 @@ afterAll(async () => { if (f) await f.stop() })
 async function hub(p: Page) {
   const asked: Array<{ method: string; path: string; body: unknown }> = []
   await p.route('**/client/state*', async (r) => {
-    const response = await r.fetch()
+    const response = await wholeState(r)
     const json = await response.json()
     await r.fulfill({ response, json: { ...json, features: [...(json.features ?? []), 'plan-account'] } })
   })

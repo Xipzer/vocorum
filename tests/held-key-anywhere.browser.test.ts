@@ -9,7 +9,7 @@
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { engine, ready, startFold, type Fold } from './fold-kit.ts'
-import { waitFor } from './helpers.ts'
+import { waitFor, wholeState } from './helpers.ts'
 import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
@@ -100,7 +100,7 @@ test.skipIf(!ready)('a hub request: held on a Deny that fails, Enter asks once',
   try {
     const request = { id: '399', status: 'pending', origin: 'fixture', summary: 'Add a second account', created_at: Date.now(), expires_at: Date.now() + 600_000 }
     await p.route('**/client/state', async (r) => {
-      const response = await r.fetch()
+      const response = await wholeState(r)
       await r.fulfill({ response, json: { ...(await response.json()), hub_owner: true } })
     })
     await p.route('**/client/requests', (r) => r.fulfill({ json: { requests: [request] } }))
