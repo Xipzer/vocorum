@@ -83,6 +83,8 @@
 .ov-main .st {
   transform: translateY(-1px);
 }
+/* Under the middle of a running row's mark, which shares its place with a checkbox (.run-pick). */
+.agents-panel .ov-main > .st { margin-left: 6px; }
 .ov-title {
   font: 600 16px/20px var(--font);
   color: var(--text-strong);

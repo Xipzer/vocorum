@@ -210,3 +210,25 @@ for (const [name, size] of [['a phone', { width: 390, height: 844 }], ['an iPad'
       expect(['topic', await reach(topic)]).toEqual(['topic', whole])
     } finally { await p.context().close() }
   }, 120_000)
+
+// Every row's mark stands at one place, whichever tab it is in: a waiting row's stood 6px left of a running row's.
+for (const [name, size, touch] of [['a phone', { width: 390, height: 844 }, true], ['an iPad', { width: 820, height: 1180 }, true], ['a computer', { width: 1280, height: 800 }, false]] as const)
+  test.skipIf(!behaviour)(`${name}: the marks of Waiting, Failed and Running stand under each other, and so do the titles`, async () => {
+    const p = await f.page(size, { theme: 'dark' }, touch ? { touch: true, ios: true } : {})
+    try {
+      await p.route('**/client/overview*', (r) => r.fulfill({ json: { machines, sessions: sessions() } }))
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      if (size.width < 768) await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await p.locator('.user-panel > .agents-button').click()
+      const panel = p.locator('.agents-panel'), at: Record<string, number[]> = {}
+      for (const [tab, state] of [['Waiting', 'waiting'], ['Failed', 'failed'], ['Running', 'busy']] as const) {
+        await panel.getByRole('tab', { name: new RegExp(`^${tab}`) }).click()
+        await p.mouse.move(2, 2)
+        const row = panel.locator('.ov-item', { has: p.locator(`.st.${state}`) }).first()
+        await row.waitFor()
+        await panel.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))))
+        at[tab] = await row.evaluate((el) => { const left = el.getBoundingClientRect().left; return ['.st', '.ov-title'].map((s) => Math.round((el.querySelector(s)!.getBoundingClientRect().left - left) * 10) / 10) })
+      }
+      expect([at['Waiting'], at['Failed']]).toEqual([at['Running'], at['Running']])
+    } finally { await p.context().close() }
+  }, 60_000)
