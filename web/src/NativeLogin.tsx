@@ -44,7 +44,8 @@ export const FAILURES: Record<string, { text: string; then?: 'hub' | 'advanced' 
   HUB_TOO_OLD: { text: 'Your hub is too old for codes. Scan the QR code instead, or update the hub first.' },
 }
 
-export function NativeLogin({ onDone }: { onDone: () => void }) {
+/** `again`: the hub it was paired with holds another certificate now, so signing in there is not offered. */
+export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => void }) {
   const [paired, setPaired] = useState<string | null>(null)
   const [step, setStep] = useState<Step>('start')
   // One set of fields for both ways, so switching keeps what was typed.
@@ -85,7 +86,7 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
     const load = () =>
       void appInfo()
         .then((i) => {
-          setPaired(i.paired ? (i.origin ?? '') : null)
+          setPaired(i.paired && !again ? (i.origin ?? '') : null)
           // Opened by a link, the app may have started pairing before this page listened.
           if (i.pairing) setBusy(`Adding this device to ${i.pairing}`)
           // A link opened here (a browser on this device handing over): with no hub yet this screen
@@ -140,7 +141,7 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
       <div className="login-card">
         <div className="login-head">
           <h1>{paired !== null && step === 'start' ? 'Vocorum' : step === 'advanced' ? 'Advanced setup' : 'Add this device'}</h1>
-          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : 'On a device that is signed in, open Settings, Devices, Add a device.')}</p>
+          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? 'On the hub’s computer, run vocorum pair with a name for this device and --app. Then scan or enter what it shows.' : 'On a device that is signed in, open Settings, Devices, Add a device.')}</p>
         </div>
         {error && (
           <FormError className="login-error" actions={error.then === 'advanced' && step !== 'advanced' ? [{ label: 'Open Advanced setup', run: () => go('advanced') }] : []}>{error.text}</FormError>

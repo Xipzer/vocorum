@@ -83,3 +83,24 @@ check('on Linux it is the keyring, on any other device the device', async () => 
     await page.context().close()
   }
 }, 40_000)
+
+check('a hub whose certificate changed: the app can be paired again from the card, and is left in peace there', async () => {
+  platform = 'macos'
+  // As an app up to 0.2.98 says it: in words only.
+  answer = { status: 502, body: { error: "The hub's certificate has changed since this app was paired. If you didn't change the hub, don't continue. Otherwise pair the app again.", reason: null } }
+  const page = await open()
+  const card = page.locator('.hub-unreachable')
+  await card.getByRole('heading', { name: 'Your hub’s certificate has changed' }).waitFor()
+  if (process.env['KEY_SHOTS']) await page.screenshot({ path: path.join(process.env['KEY_SHOTS'], 'certificate.png') })
+  await card.getByRole('button', { name: 'Add this device again' }).click()
+  await page.getByRole('heading', { name: 'Add this device' }).waitFor()
+  expect(await page.getByRole('button', { name: 'Sign in' }).count()).toBe(0)
+  // Not the card's own farewell, a tick with "Connected": nothing is.
+  expect(await card.count()).toBe(0)
+  if (process.env['KEY_SHOTS']) await page.screenshot({ path: path.join(process.env['KEY_SHOTS'], 'again.png') })
+  await page.getByRole('button', { name: 'Enter code' }).click()
+  // Longer than the clock of the card: nothing takes the page he types in away.
+  await page.waitForTimeout(8000)
+  expect(await card.count()).toBe(0)
+  await page.context().close()
+}, 40_000)

@@ -340,6 +340,21 @@ test.skipIf(!behaviour)('two windows put away at the same moment leave one whole
   } finally { await other.close(); await p.context().close() }
 }, 90_000)
 
+// The hub got a new address (vocorum setup --name) or was set up again: the app's shell refuses its certificate from then on.
+// Before, the open window waited under "Restarting the hub" and then under "Couldn't connect", and never said why.
+test.skipIf(!behaviour)('a hub whose certificate changed is said as such, in an open window and at a start over kept chats, and it goes on once it is right', async () => {
+  const { p, refuse, back } = await kept()
+  const changed = p.getByRole('heading', { name: 'Your hub’s certificate has changed' })
+  await refuse(502, { error: "The hub's certificate has changed since this app was paired. If you didn't change the hub, don't continue. Otherwise pair the app again.", reason: 'certificate' })
+  await changed.waitFor({ timeout: 25_000 })
+  await p.reload()
+  await changed.waitFor({ timeout: 6000 })
+  await back()
+  await chat(p).waitFor({ timeout: 20_000 })
+  expect(await changed.count()).toBe(0)
+  await p.context().close()
+}, 90_000)
+
 // Last here: the window's device, which every test above shares, is gone after it.
 test.skipIf(!behaviour)('an open window whose device is signed out from another one leaves the chat at once, and keeps none of it', async () => {
   const { p } = await kept()

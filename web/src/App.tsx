@@ -62,7 +62,7 @@ import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machi
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
-import { HubUnreachable, keyLockedWords } from './HubUnreachable.tsx'
+import { HubUnreachable, keyLockedWords, NEW_CERTIFICATE } from './HubUnreachable.tsx'
 import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
 import { HubUpdateBadge, useUpdateAction } from './HubUpdate.tsx'
@@ -147,7 +147,7 @@ const PAIR_CODE = (() => {
   return code
 })()
 
-function Login({ onDone }: { onDone: () => void }) {
+function Login({ again, onDone }: { again?: boolean; onDone: () => void }) {
   const [code, setCode] = useState(PAIR_CODE ?? '')
   const [pairing, setPairing] = useState(PAIR_CODE !== null)
   // Advanced: a name for this device instead of the one it gives itself (iPad (Safari)).
@@ -168,7 +168,7 @@ function Login({ onDone }: { onDone: () => void }) {
       setBusy(false)
     }
   }
-  if (native) return <NativeLogin onDone={onDone} />
+  if (native) return <NativeLogin again={again} onDone={onDone} />
   const pairError = error?.on === 'pair' ? error.text : null
   return (
     <div className="login">
@@ -3889,6 +3889,9 @@ function Main() {
 const removed = (e: unknown) => e instanceof ApiError && e.reason === 'not-a-member'
 const turnedAway = (e: unknown) => removed(e) || (e instanceof ApiError && e.status === 401)
 const OUT_MS = 15_000
+/** What answers holds another certificate than the one this app was paired with (the app checks it): the hub moved to
+ *  another address or was set up anew, or it is not his hub. Waiting ends neither. Apps up to 0.2.98 say it in words only. */
+const strange = (e: unknown) => e instanceof ApiError && (e.reason === 'certificate' || /certificate has changed since this app/.test(e.message))
 // A bare 401 can be a refusal that passes: it counts, and takes the kept chats, once it was said twice, this far apart.
 const AGAIN_MS = 10_000
 
@@ -3903,6 +3906,8 @@ export function App() {
   const [error, setError] = useState('')
   // The hub is not the trouble: the system keeps the app's sign-in key back.
   const [keyLocked, setKeyLocked] = useState(false)
+  // Nor is it with a certificate this app does not know: he adds the device again, or finds out what answers.
+  const [newCert, setNewCert] = useState(false)
   // The hub's first answer can take long (a phone off home Wi-Fi, a dead kept connection, a hub
   // restarting): the first check is not waited on behind the splash for more than 3 s, and checks
   // never pile up behind one that still waits.
@@ -3954,15 +3959,17 @@ export function App() {
       signedIn.local = Boolean(status.local)
       refusedOnce.current = false
       setWhyOut(null)
+      setNewCert(false)
       await state
       setPhase('ready')
     } catch (e) {
       const locked = e instanceof ApiError && e.reason === 'key-locked'
       // Only while the hub is away: one that answers and refuses says so, over what was kept too. And a locked key is
       // his to unlock: the card says so, which what was kept would hide.
-      if (!locked && hubAway(e) && (store.data.keptAt !== undefined || await openKept())) return
+      if (!locked && !strange(e) && hubAway(e) && (store.data.keptAt !== undefined || await openKept())) return
       setError(failureText(e))
       setKeyLocked(locked)
+      setNewCert(strange(e))
       setPhase('error')
     } finally {
       checking.current = false
@@ -3989,7 +3996,7 @@ export function App() {
     let timer: number | undefined, over = false
     let before = false
     const ask = async () => {
-      const [out, sure] = await api.status().then((s) => [!s.signedIn, true], (e) => [turnedAway(e), removed(e)])
+      const [out, sure] = await api.status().then((s) => [!s.signedIn, true], (e) => [turnedAway(e) || strange(e), removed(e)])
       if (over) return
       if (out && (sure || before)) await check()
       before = out!
@@ -4018,14 +4025,15 @@ export function App() {
   }, [phase, kept])
   // A hub that is restarting or out of reach: try again on its own every few seconds, counted
   // from the try that failed. The card's ring shows the same clock (retry.ts).
-  const left = useRetry((phase === 'error' || kept) && !trying, () => void check())
+  const left = useRetry((phase === 'error' || (kept && phase !== 'login')) && !trying, () => void check())
   // The card: the hub did not answer, or has not yet for 3 s. When it answers, the card stays one
   // moment over what comes next (the app, or sign-in), its ring completing, and fades into it.
   const unreachable = phase === 'error' || (phase === 'loading' && slow)
   const [back, setBack] = useState(false)
   const shown = useRef(false)
   useLayoutEffect(() => {
-    setBack(shown.current && !unreachable)
+    // He left it to add the device again: nothing is connected.
+    setBack(shown.current && !unreachable && !(newCert && phase === 'login'))
     shown.current = unreachable
   }, [unreachable])
   const locked = keyLocked ? keyLockedWords(appPlatform()) : null
@@ -4036,9 +4044,10 @@ export function App() {
       state={!unreachable ? 'back' : trying ? 'trying' : 'waiting'}
       left={left}
       whole={RETRY_MS / 1000}
-      title={locked?.title}
-      note={locked ? locked.note : phase !== 'error' || /can't reach the hub/i.test(error) ? 'Check this device is on your network. It tries again by itself.' : error}
+      title={newCert ? NEW_CERTIFICATE.title : locked?.title}
+      note={newCert ? NEW_CERTIFICATE.note : locked ? locked.note : phase !== 'error' || /can't reach the hub/i.test(error) ? 'Check this device is on your network. It tries again by itself.' : error}
       onTry={press}
+      onAdd={newCert ? () => void forgetMessages().finally(() => setPhase('login')) : undefined}
       onGone={() => setBack(false)}
     />
   )
@@ -4077,7 +4086,7 @@ export function App() {
     )
   return (
     <>
-      {phase === 'login' ? <Login onDone={() => void check()} /> : <Navigation />}
+      {phase === 'login' ? <Login again={newCert} onDone={() => (newCert ? location.reload() : void check())} /> : <Navigation />}
       {card}
     </>
   )

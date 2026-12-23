@@ -37,7 +37,11 @@ export function keyLockedWords(platform: string | undefined): { title: string; n
   return { title: 'Unlock this device', note: 'Vocorum can read its sign-in key once this device is unlocked.' }
 }
 
-export function HubUnreachable({ state, left, whole, title = "Can't reach the hub", note, onTry, onGone }: { state: RetryState; left: number; whole: number; title?: string; note: string; onTry: () => void; onGone: () => void }) {
+/** What the card says when the hub holds another certificate than the one this app was paired with. */
+export const NEW_CERTIFICATE = { title: 'Your hub’s certificate has changed', note: 'This happens when the hub gets a new address or is set up again. If that was you, add this device again. If not, don’t continue: something else may be answering.' }
+
+/** `onAdd`: the app can be paired again from here. */
+export function HubUnreachable({ state, left, whole, title = "Can't reach the hub", note, onTry, onAdd, onGone }: { state: RetryState; left: number; whole: number; title?: string; note: string; onTry: () => void; onAdd?: () => void; onGone: () => void }) {
   const back = state === 'back'
   return (
     // The layer's own fade ends it (the words' and the ring's animations bubble here too).
@@ -55,6 +59,11 @@ export function HubUnreachable({ state, left, whole, title = "Can't reach the hu
         <button className="button wide" tabIndex={back ? -1 : undefined} onClick={onTry}>
           Try again
         </button>
+        {onAdd && !back && (
+          <button className="link-button login-help" onClick={onAdd}>
+            Add this device again
+          </button>
+        )}
       </div>
     </div>
   )

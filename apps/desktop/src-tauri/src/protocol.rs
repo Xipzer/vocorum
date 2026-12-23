@@ -426,7 +426,7 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
     match tokio::time::timeout(Duration::from_secs(5), &mut first).await {
       Ok(Ok(response)) => Ok(response),
       // New connections change nothing about these two.
-      Ok(Err(error @ (HubError::Removed(_) | HubError::KeyLocked(_)))) => Err(error),
+      Ok(Err(error @ (HubError::Removed(_) | HubError::KeyLocked(_) | HubError::Certificate(_)))) => Err(error),
       Err(_) if matches!(state.refresh(app).await, Ok(false)) => tokio::time::timeout(Duration::from_secs(20), first).await.unwrap_or_else(|_| Err(late())),
       waited => {
         if waited.is_ok() {

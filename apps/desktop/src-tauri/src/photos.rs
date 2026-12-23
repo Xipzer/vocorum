@@ -73,7 +73,7 @@ impl From<crate::hub::HubError> for UploadFailure {
       HubError::Unreachable(_) => Some(0),
       HubError::Answered(status, _) => UploadFailure::hub_status(*status),
       // A device the hub no longer accepts, and this device's own reasons: nothing to try again.
-      HubError::Removed(_) | HubError::KeyLocked(_) | HubError::Other(_) => None,
+      HubError::Removed(_) | HubError::KeyLocked(_) | HubError::Certificate(_) | HubError::Other(_) => None,
     };
     UploadFailure { status, message: error.message() }
   }

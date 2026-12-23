@@ -187,19 +187,25 @@ pub enum HubError {
   Answered(u16, String),
   /// The system's key store keeps the sign-in key back for now: the person has to unlock it or allow it.
   KeyLocked(String),
+  /// What answers does not hold the certificate this app was paired with: the hub was moved or set up anew, or it is not the hub.
+  Certificate(String),
   Other(String),
 }
 
 impl HubError {
   pub fn message(&self) -> String {
     match self {
-      HubError::Unreachable(m) | HubError::Removed(m) | HubError::Answered(_, m) | HubError::KeyLocked(m) | HubError::Other(m) => m.clone(),
+      HubError::Unreachable(m) | HubError::Removed(m) | HubError::Answered(_, m) | HubError::KeyLocked(m) | HubError::Certificate(m) | HubError::Other(m) => m.clone(),
     }
   }
 
   /// The same as a code for the page, which then says what to do in place of "Can't reach the hub".
   pub fn reason(&self) -> Option<&'static str> {
-    matches!(self, HubError::KeyLocked(_)).then_some("key-locked")
+    match self {
+      HubError::KeyLocked(_) => Some("key-locked"),
+      HubError::Certificate(_) => Some("certificate"),
+      _ => None,
+    }
   }
 }
 
@@ -234,7 +240,7 @@ fn unreachable(error: reqwest::Error) -> HubError {
   }
   eprintln!("[vocorum] hub request failed: {text}");
   if text.contains("certificate") || text.contains("UnknownIssuer") || text.contains("NotValidForName") {
-    return HubError::Other("The hub's certificate has changed since this app was paired. If you didn't change the hub, don't continue. Otherwise pair the app again.".into());
+    return HubError::Certificate("The hub's certificate has changed since this app was paired. If you didn't change the hub, don't continue. Otherwise pair the app again.".into());
   }
   HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into())
 }
