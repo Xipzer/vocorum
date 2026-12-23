@@ -161,32 +161,82 @@
   }
 }
 
-/* The header. 56pt under the status bar, an 18pt bold title with the 12pt sub-line 3pt under it,
-   and the search glass centred 32pt in from the right edge. Discord draws the back button as a
-   40pt box and the search as a 32pt one: ours are those boxes, each centred where its 44pt
-   target was, and the target stays 44 around it. */
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .chat > .chat-header {
-    padding-right: 10px;
-  }
+/* The header, a phone's and an iPad's alike (iPhone 5 Dec 008 and 024, iPad 12 Dec): 56pt under the status bar, the
+   name's line 20 down (a thread's 18) and the line under it 40, both from one edge. A channel's and a thread's glyph
+   stand in one 20pt box in the name's ink, so their names start at one place; the green dot is centred under it. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .chat-header .chat-titles {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
     gap: 3px;
   }
+  .chat-header .chat-titles:has(.title-icon):has(> .chat-sub):not(:has(.sub-parent)) {
+    gap: 1px;
+    padding-top: 2px;
+  }
+  .chat-header .crumbs { flex: none; }
   .chat-header .chat-title {
+    gap: 3px;
     font: var(--chat-title-font);
+  }
+  .chat-header .chat-title:has(.title-icon) { font-weight: var(--fw-semibold); }
+  .chat-header .chat-title .title-icon {
+    width: 18px;
+    height: 18px;
+    margin-inline: 1px;
+    color: var(--text-strong);
+  }
+  .chat-header .title-icon + .title-text { margin-block: 1px -1px; }
+  .chat-header .chat-title .title-more { margin: 1px 0 -1px; }
+  .chat-header .chat-titles > .chat-sub {
+    flex: none;
+    font: var(--chat-sub-font);
+    color: var(--text-muted);
+  }
+  .chat-header .chat-titles:has(.title-icon) > .chat-sub { margin-left: 2px; }
+  .chat-header .sub-parent { font-weight: var(--fw-medium); }
+  .chat-header .chat-titles:has(.title-icon) > .sub-online {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: 6px;
+  }
+  .chat-header .sub-online .presence {
+    position: static;
+    width: 8px;
+    height: 8px;
+    box-shadow: none;
   }
   /* Keep the type and the two-line layout. Extend the title in its own column,
      except over a topic that opens. Name that control by its class: a :has() that looks for any button
      or link makes WebKit restyle the whole page for each message added (row-restyle test). */
   .chat-header .chat-titles:has(.crumbs > .chat-title):not(:has(button.sub-topic)) {
     position: relative;
-    min-height: var(--hit);
-    justify-content: center;
+    min-height: 44px;
     & .chat-title::before {
       content: '';
       position: absolute;
       inset: 0;
     }
+  }
+}
+/* An iPad's stands beside the list: its words 13 from the list's line, the search's glass 24 from the edge. */
+@media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
+  .chat > .chat-header {
+    padding-left: 13px;
+    padding-right: 17px;
+  }
+  .chat-header .chat-actions .icon-button { color: var(--text-muted); }
+}
+/* A phone's alone: Back and the count of what waits elsewhere. The arrow is 19 in from the edge; the count, a 28 by 16
+   pill, lies over its tail and is cut out of it by a ring of the header's own ground. Discord draws the back button as a
+   40pt box and the search, 32 in from the right edge, as a 32pt one: ours are those boxes, each centred where its 44pt
+   target was, and the target stays 44 around it. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .chat > .chat-header {
+    padding-left: 6px;
+    padding-right: 10px;
   }
   .icon-button.menu,
   .chat-header .chat-actions .icon-button {
@@ -206,11 +256,17 @@
     inset: calc((var(--box) - var(--hit)) / 2);
   }
   .icon-button.menu > .phone-only, .side-panel .panel-back > svg { stroke-width: 2.4; }
-  .chat-header .icon-button.menu:has(.back-badge) > .phone-only { transform: translate(-3px, -5px); }
+  .chat-header .icon-button.menu > .phone-only { translate: 0 -1px; }
   .chat:not(.voice-view) > .chat-header .icon-button.menu > .back-badge {
-    left: 16px;
-    bottom: -3px;
+    left: 19px;
+    bottom: 0;
+    min-width: 21px;
+    padding-inline: 7px;
+    font-size: 12px;
+    box-shadow: 0 0 0 2px var(--bg-2);
   }
-  .chat-header .chat-title:has(.title-icon) { font-weight: var(--fw-semibold); }
-  .chat-header .sub-parent { font: var(--fw-medium) 13px/16px var(--font); color: var(--text-muted); }
+  .chat-header .icon-button.menu > .back-badge.capped {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
 }

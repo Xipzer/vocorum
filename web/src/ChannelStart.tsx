@@ -15,6 +15,7 @@ import { bits, can, channelIcon, isPrivate, P } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
 import { THREAD_TYPES, useStore } from './store.ts'
 import { displayName } from './text.ts'
+import { useMediaQuery } from './viewport.ts'
 
 export function ChannelStart({ channel, title, topic, startedBy, started, parentName, firstRun }: { channel: Channel; title: string; topic?: string | null; startedBy?: ReactNode; started?: string; parentName?: string; firstRun: boolean }) {
   const thread = THREAD_TYPES.has(channel.type)
@@ -26,6 +27,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
     if (thread || general?.channel_id !== channel.id) return null
     return general.machine
   })
+  const finger = useMediaQuery('(pointer: coarse)')
   const viewer = useStore(d => machine ? navigationViewer(d.state) : '')
   return (
     <div className={`channel-start${thread ? ' thread-start' : locked ? ' private' : ''}`}>
@@ -46,7 +48,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
           {/* Discord's "Edit Channel". */}
           <button className="button small start-edit" onClick={() => sessionActions.channelSettings?.(channel.id)}>
             {/* A phone, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css). */}
-            <Icon name="pencil" size={14} /> <span className="wide-words">Edit Channel</span><span className="phone-words">Edit channel</span>
+            <Icon name="pencil" size={finger ? 18 : 14} touch={finger} /> <span className="wide-words">Edit Channel</span><span className="phone-words">Edit channel</span>
           </button>
         </div>
       )}

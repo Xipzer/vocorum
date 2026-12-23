@@ -23,7 +23,7 @@
   position: relative;
 }
 /* The Workspace's dot follows it when it leaves the toolbar: onto More in a narrow header, and
-   after the title on a phone, whose page carries it on to its own More, where the Workspace is listed. */
+   after the title on a phone and an iPad, whose page carries it on to its own More, where the Workspace is listed. */
 .icon-button.folded-dot {
   position: relative;
 }
@@ -40,7 +40,7 @@
     box-shadow: 0 0 0 2px var(--bg-2);
   }
 }
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .chat-title.folded-dot::after {
     content: '';
     flex: none;

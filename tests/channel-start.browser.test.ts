@@ -231,20 +231,23 @@ test.skipIf(!behaviour)('who can see it stays on one line: as many as fit, then 
   await p.context().close()
 }, 90_000)
 
-// Measured on main before this change: the start of #kimaki on a phone (390x844) and an iPad (1376x1032, its
-// column one px narrower since the line between the list and the chat).
-const PHONE_BEFORE: Record<string, number[][]> = { phone: [[16, 0, 358, 185], [16, 24, 56, 56], [16, 92, 358, 30], [16, 126, 358, 20], [16, 158, 91, 18]], iPad: [[353, 0, 1007, 198], [353, 24, 56, 56], [353, 92, 1007, 30], [353, 126, 1007, 20], [353, 158, 119, 32]] }
+// The start of #kimaki as Discord's iPhone app draws one (capture 008 of 5 Dec), on a phone (390x844) and an iPad
+// (1376x1032): 12 in, a disc of 64, the title 17 under it, the line 8 under that, then the small link.
+const TOUCH_START: Record<string, number[][]> = {
+  phone: [[12, 0, 366, 185], [12, 0, 64, 64], [12, 81, 366, 30], [12, 119, 366, 20], [11, 156, 98, 18]],
+  iPad: [[349, 0, 1015, 185], [349, 0, 64, 64], [349, 81, 1015, 30], [349, 119, 1015, 20], [348, 156, 98, 18]],
+}
 const PARTS = ['.channel-start', '.channel-start .start-icon', '.channel-start h2', '.channel-start > p', '.channel-start .start-edit']
 
 for (const [name, size] of [['phone', { width: 390, height: 844 }], ['iPad', { width: 1376, height: 1032 }]] as const)
   for (const [mode, app] of MODES as ReadonlyArray<readonly [string, AppMode]>)
-    test.skipIf(!behaviour)(`a ${name}'s start is as it was (as ${mode})`, async () => {
+    test.skipIf(!behaviour)(`a ${name}'s start is Discord's there (as ${mode})`, async () => {
       const p = await f.page(size, {}, { touch: true, ...app })
       await open(p, f.demo.kimaki.id)
       const top = (await box(p, '.channel-start')).top
       const parts = await Promise.all(PARTS.map(async (s) => { const b = await box(p, s); return [Math.round(b.left), Math.round(b.top - top), Math.round(b.width), Math.round(b.height)] }))
       if (process.env['START_MEASURE']) fs.appendFileSync(process.env['START_MEASURE'], `${name} ${mode} ${JSON.stringify(parts)}\n`)
-      else expect(parts).toEqual(PHONE_BEFORE[name])
+      else expect(parts).toEqual(TOUCH_START[name])
       // Add members or roles and who can see it are a computer's.
       await open(p, launch)
       expect(await p.locator('.channel-start .start-add').isVisible()).toBe(false)

@@ -49,9 +49,9 @@ for (const theme of ['vocorum', 'dark']) {
         expect.soft((await p.locator('.sidebar .rail').boundingBox())!.y, 'scrolling servers stay below the clock').toBeGreaterThanOrEqual(top)
         expect(await title.locator('.title-text').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
         expect.soft(await title.evaluate(el => {
-          const r = el.getBoundingClientRect()
-          return [-21, 21].every(dy => el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + dy)))
-        }), 'a 44pt vertical touch target even when the title is only one line').toBe(true)
+          const r = el.closest('.chat-titles')!.getBoundingClientRect()
+          return r.height >= 44 && [1, r.height - 1].every(dy => el.contains(document.elementFromPoint(r.left + 40, r.top + dy)))
+        }), 'the name and the line under it are one touch target, 44pt tall').toBe(true)
       }
       await title.tap()
       const page = p.locator('.app > .channel-panel')

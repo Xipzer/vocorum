@@ -1,6 +1,7 @@
 // The phone and iPad thread header's back control reads as Discord's: a whole left arrow, and the count of what
-// waits elsewhere in a badge beside it, under the arrow, never over it. Checked as a browser and as the app:
-// the arrow's drawn glyph lies whole inside every box that clips it, and the badge's box misses the glyph's box.
+// waits elsewhere in a pill over its tail, cut out of it by a ring of the header's own ground (captures of 5 Dec, 008
+// and 024: the arrow from 19, the pill from 27 and 32 down, 16 tall). Checked as a browser and as the app: nothing clips
+// the arrow, and its head and the end of its shaft stay clear of the pill.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
@@ -48,7 +49,7 @@ const geometry = (p: Page) => p.evaluate(() => {
 })
 
 for (const [name, mode] of MODES)
-  test.skipIf(!behaviour)(`a phone as ${name}: the back arrow is whole and the badge sits beside it, under it, not over it`, async () => {
+  test.skipIf(!behaviour)(`a phone as ${name}: the back arrow is whole and the count lies over its tail, cut out of it`, async () => {
     const p = await f.page('phone', {}, { touch: true, ...mode })
     try {
       await f.go(p, `#/c/${thread.id}`)
@@ -62,14 +63,15 @@ for (const [name, mode] of MODES)
         expect(g.glyph.right, `glyph inside ${c.name}`).toBeLessThanOrEqual(c.right + 0.5)
         expect(g.glyph.bottom, `glyph inside ${c.name}`).toBeLessThanOrEqual(c.bottom + 0.5)
       }
-      // Discord: the arrow about 16 by 15 pt, a 2 pt stroke; the badge's top under the arrow's shaft, its left past the
-      // arrow's tip, so the badge never covers the glyph.
       expect(g.glyph.right - g.glyph.left).toBeGreaterThanOrEqual(15)
-      const b = g.badge!
-      const overlap = Math.max(0, Math.min(b.right, g.glyph.right) - Math.max(b.left, g.glyph.left)) * Math.max(0, Math.min(b.bottom, g.glyph.bottom) - Math.max(b.top, g.glyph.top))
-      expect(overlap, `badge ${JSON.stringify(b)} over glyph ${JSON.stringify(g.glyph)}`).toBe(0)
-      expect(b.top).toBeGreaterThanOrEqual(g.glyph.bottom - 0.5)
-      expect(b.left).toBeGreaterThan(g.glyph.left)
+      const b = g.badge!, shaft = (g.glyph.top + g.glyph.bottom) / 2
+      expect(Math.abs(g.glyph.left - 19), `arrow ${JSON.stringify(g.glyph)}`).toBeLessThanOrEqual(1)
+      expect([b.left, b.bottom - b.top]).toEqual([27, 16])
+      expect(b.top - shaft, 'the shaft runs clear over the pill and its ring').toBeGreaterThanOrEqual(3)
+      expect(await p.locator('.app > .chat > .chat-header').evaluate((el) => {
+        const badge = el.querySelector('.back-badge')!
+        return getComputedStyle(badge).boxShadow.startsWith(getComputedStyle(el).backgroundColor)
+      }), "the ring is the header's ground").toBe(true)
     } finally {
       await p.context().close()
     }

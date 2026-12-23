@@ -52,7 +52,7 @@ const DISCORD = {
   },
   phone: {
     headerTitle: { size: 18 }, // 2130/002, chat header title 18 bold
-    headerSub: { size: 12 }, // 2130/002, "2 Online"
+    headerSub: { size: 13 }, // 2130/002, "2 Online": 40.7pt across, 13 in our type
     back: 40, // 2130/002, back button 40x40 (tree)
     search: 32, // 2130/002, header search 32x32 (tree)
     sheetTop: 24, // 1943/006, message sheet top corners

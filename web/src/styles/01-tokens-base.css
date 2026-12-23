@@ -708,13 +708,17 @@ html:root[data-accent] {
     /* Discord's iPhone menu beside a held server icon (2130/009): 220pt wide, 16pt corners. */
     --pop-menu-w: 220px;
     --pop-menu-r: 16px;
-    /* Discord's iPhone app: 16/21.5 body, 14 semibold button labels, an 18 bold header title over
-       a 12 sub-line. */
+    /* Discord's iPhone app: 16/21.5 body, 14 semibold button labels. */
     --lh-body: 21px;
     --fw-button: var(--fw-semibold);
-    --chat-title-font: var(--fw-bold) 18px / 22px var(--font);
     --dm-name-font: var(--fw-medium) var(--fs-body) / 20px var(--font);
-    --chat-sub-font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
+  }
+}
+/* The chat header's two lines on a phone and an iPad: an 18 name over a 13 line. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
+  :root {
+    --chat-title-font: var(--fw-bold) 18px / 22px var(--font);
+    --chat-sub-font: var(--fw-regular) 13px / 16px var(--font);
   }
 }
 /* On a computer the list panel's hairline is the frame's, the line along the chat's top too. */

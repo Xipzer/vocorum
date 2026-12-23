@@ -11,6 +11,33 @@
 .channel-start .start-who {
   display: none;
 }
+/* Discord's iPhone app (capture 008 of 5 Dec), an iPad as well: a 64 disc 8 under the header and 12 in, its glyph 27 of
+   ink, the line under the title at 16 in the text's own colour. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
+  .channel-start:not(.dm-start, .thread-start) {
+    margin: -8px 12px 0;
+    padding-top: 0;
+    & .start-icon {
+      width: 64px;
+      height: 64px;
+      margin-bottom: 17px;
+    }
+    & .start-icon svg {
+      width: 37px;
+      height: 37px;
+      stroke-width: 2.4px;
+    }
+    & h2 { margin-bottom: 8px; }
+    & > p {
+      font: var(--fw-regular) 16px/20px var(--font);
+      color: var(--text);
+    }
+    & .start-edit {
+      gap: 7px;
+      margin: 17px 0 0 -1px;
+    }
+  }
+}
 @media (pointer: coarse), (max-width: 1024px) {
   .thread-start .start-icon {
     width: 64px;

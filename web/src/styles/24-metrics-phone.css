@@ -52,9 +52,6 @@
   .sidebar .channel-list:not(.dm-list) .category-name {
     padding-left: 4px;
   }
-  .chat-sub {
-    font: var(--chat-sub-font);
-  }
 }
 /* The channel list on a phone and an iPad alike: Discord's iPad app draws its iPhone's (captures of 5 and 12 Dec).
    Threads in the channels' type, each branch turning the corner, the glyph 15.4 across and a step under its name's
@@ -211,11 +208,11 @@ html:not([data-desktop]) {
 }
 
 
-/* Words that differ on a phone, as Discord's iPhone app has them: both are in the page, one shows. */
+/* Words that differ on a phone and an iPad, as Discord's iPhone app has them: both are in the page, one shows. */
 .phone-words {
   display: none;
 }
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
   .phone-words {
     display: inline;
   }
@@ -310,21 +307,8 @@ html:not([data-desktop]) {
   }
 }
 
-/* The header's "● 3 Online" (Chat.tsx OnlineHere): a phone's, as Discord's iPhone app; a wider
-   header shows the channel's actions instead. */
+/* The header's "● 3 Online" (Chat.tsx OnlineHere): a phone's and an iPad's (phone-chat.css); a computer's shows the
+   channel's actions instead. */
 .chat-sub.sub-online {
   display: none;
-}
-@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .chat-sub.sub-online {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .chat-sub.sub-online .presence {
-    position: static;
-    width: 8px;
-    height: 8px;
-    box-shadow: none;
-  }
 }

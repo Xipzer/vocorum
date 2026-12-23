@@ -63,14 +63,17 @@
 /* A forum's row: its icon centred where a channel's # sits. */
 .channel[data-nav] > .hash { width: 20px; display: inline-grid; place-items: center; }
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
-  .chat-header .crumbs:has(.crumb-parent) { flex: 1 1 auto; gap: 8px; }
   /* The channel reads at body strength beside the brighter thread title (Discord: 15.1:1 beside 16.8:1; --text is 15.2:1). */
   .chat-header .crumb-parent { flex: 0 1 auto; max-width: min(18rem, 50%); min-width: 0; gap: 8px; padding: 0; margin: 0; color: var(--text); }
-  .chat-title .title-icon { color: var(--text-faint); }
   .chat-header:has(.crumb-parent) .search-field { transition-property: background-color, border-color; }
   .crumb-parent-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  .chat-header .crumbs:has(.crumb-parent) .chat-title { flex: 1 1 0; min-width: 0; gap: 8px; }
-  .chat-header .chat-titles:has(.crumb-parent) .chat-sub:has(.sub-parent:only-child) { display: none; }
+  .chat-header .crumbs:has(.crumb-parent) .chat-title { flex: 1 1 0; min-width: 0; }
+  .chat-title .title-icon { color: var(--text-faint); }
+  /* A computer names the channel before the thread; a phone and an iPad under it. */
+  @media (pointer: fine), (pointer: none) {
+    .chat-header .crumbs:has(.crumb-parent) { flex: 1 1 auto; gap: 8px; }
+    .chat-header .chat-titles:has(.crumb-parent) .chat-sub:has(.sub-parent:only-child) { display: none; }
+  }
 }
 /* Give up the search placeholder before clipping the parent and the thread
    down to a few letters. The search action stays in the same place. */
