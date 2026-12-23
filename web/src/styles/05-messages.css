@@ -250,6 +250,10 @@
   color: var(--text-muted);
   transition: height var(--move) var(--ease-out);
 }
+/* Lines on their way up do not make the box any longer. */
+.step-lines {
+  overflow: clip;
+}
 .step-text.live::highlight(arriving),
 .step-text.live *::highlight(arriving) {
   color: transparent;

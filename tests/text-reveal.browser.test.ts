@@ -74,3 +74,51 @@ test.skipIf(!ready)('with Reduce motion each send is there at once', async () =>
     expect(await moves(p, 'seen')).toEqual(await moves(p, 'held'))
   } finally { await p.context().close() }
 }, 60_000)
+
+// At each new line the lines above went out of sight and slid back in as the box grew; and once it was as tall as it gets,
+// all of them went up a line in one frame.
+test.skipIf(!ready)('a new line takes no line out of sight while the box grows, and at its full height the lines go up to make room', async () => {
+  const p = await f.page('phone', { 'vocorum.steps.reasoning': '1' }, { ios: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  if (engine === 'webkit') await pairedEvents(f, p)
+  await f.go(p, `#/c/${thread}`)
+  await p.locator('.message').first().waitFor()
+  await (await f.demo.kimaki.threads.fetch(thread))!.sendTyping()
+  await reason('c', 0, EACH)
+  const box = p.locator('.steps-live .step-reasoning.live')
+  await box.waitFor()
+  await p.evaluate(() => {
+    const seen = { lost: 0, growing: 0, ups: [] as number[] }
+    Object.assign(window, { lines: seen })
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (this: Element, ...how: Parameters<typeof animate>) {
+      const a = animate.apply(this, how), el = this.closest('.step-reasoning.live')
+      // Where the first line stands as the move begins, against where it was the frame before.
+      if (el) seen.ups.push(new DOMMatrix(getComputedStyle(this).transform).m42 - (el.scrollTop - was))
+      return a
+    }
+    let was = 0
+    const look = () => {
+      const el = document.querySelector('.steps-live .step-reasoning.live')
+      if (el) {
+        if (el.clientHeight < 162) { seen.growing++; if (el.scrollTop) seen.lost++ }
+        was = el.scrollTop
+      }
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  try {
+    for (let i = 1; i < SENDS; i++) {
+      await reason('c', i * EACH, (i + 1) * EACH)
+      await p.waitForTimeout(100)
+    }
+    await expect.poll(() => box.evaluate((el) => [el.clientHeight, Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)])).toEqual([162, 0])
+    const { lost, growing, ups } = await p.evaluate(() => (window as unknown as { lines: { lost: number; growing: number; ups: number[] } }).lines)
+    expect(growing).toBeGreaterThan(5)
+    expect(lost).toBe(0)
+    expect(ups.length).toBeGreaterThan(0)
+    // Each begins where the lines stood: with one still under way, further down by what is left of that.
+    for (const up of ups) expect(up).toBeGreaterThanOrEqual(-0.5)
+  } finally { await p.context().close() }
+}, 60_000)

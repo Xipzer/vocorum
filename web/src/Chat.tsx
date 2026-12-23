@@ -471,24 +471,37 @@ const prose = (text: string) => text.split(/\n{2,}/).map((para, i) => (
 // Text that grows as it streams: up to a few lines tall, then it scrolls on its own, held at its
 // newest line unless the reader scrolled up in it. It never moves the chat past that height.
 function LiveText({ text, live, className = 'step-text' }: { text: string; live?: boolean; className?: string }) {
-  const box = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null)
   const [follow] = useState(() => new Following())
   const [reveal] = useState(() => new Reveal())
+  const most = useRef(0)
   useEffect(() => () => reveal.end(), [reveal])
   useLayoutEffect(() => {
     const el = box.current
     if (!el) return
     if (live) reveal.grew(el)
     // Grow to the text's height (the stylesheet caps it and eases the change), from where it was.
-    el.style.height = `${el.offsetHeight}px`
-    el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`
+    const stood = el.offsetHeight, whole = el.scrollHeight + (stood - el.clientHeight)
+    most.current ||= parseFloat(getComputedStyle(el).maxHeight)
+    el.style.height = `${stood}px`
+    el.style.height = `${whole}px`
+    // While it grows its first line keeps its place and the newest comes up at the foot. Held at the newest at once,
+    // the lines above went out of sight at each new line and slid back in as the box grew.
+    if (el.offsetHeight < Math.min(whole, most.current)) return
+    const was = el.scrollTop
     follow.keep(el)
+    // At its full height the lines go up by the new one in the same time. Each such move adds to one still under way.
+    const up = el.scrollTop - was
+    if (!live || up <= 0) return
+    const { ms, ease } = motionAt(el, '--move', '--ease-out')
+    if (ms) lines.current!.animate([{ transform: `translateY(${up}px)` }, { transform: 'none' }], { duration: ms, easing: ease, composite: 'add' })
   }, [text, follow, live, reveal])
   return (
     <div ref={box} className={`${className}${live ? ' live' : ''}`} tabIndex={0}
       onWheel={handling('wheel', e => { if (!e.ctrlKey && e.deltaY) follow.nudge(true) })}
       onScroll={handling('scroll', e => { follow.scrolled(e.currentTarget) })}
-    >{className.includes('step-reasoning') ? prose(text) : text}</div>
+      onTransitionEnd={() => follow.keep(box.current!)}
+    ><div className="step-lines"><div ref={lines}>{className.includes('step-reasoning') ? prose(text) : text}</div></div></div>
   )
 }
 
