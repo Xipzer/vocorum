@@ -169,6 +169,8 @@ const TEMPLATE = /^`[^`\\\n]{0,100}\$\{/
 const OBJECT = /^\{(?:[ \t]{0,8}[A-Za-z_$][\w$]{0,40}[ \t]{0,8}:[ \t]{0,8}(?:-?\d{1,6}(?:\.\d{1,6})?|true|false|null)[ \t]{0,8},?){1,8}[ \t]{0,8}\}/
 // A key's bytes, in the marks a wallet writes them with: hidden to the end of the list.
 const BYTES = /(?:(?:new[ \t])?[A-Za-z_][\w.]{0,40}\([ \t]{0,8})?\[(?:[ \t]{0,8}(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10})[ \t]{0,8},){3}(?:[ \t]{0,8}(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10})[ \t]{0,8},?)*\]?/y
+// The same without brackets, four numbers or more: seed = 11,48,85,12.
+const NUMBERS = /(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10})(?:(?:[ \t]{0,8},[ \t]{0,8}|[ \t]{1,8})(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10})){3,}(?![\w.])/y
 // A value in quotes that are escaped themselves, as a log writes JSON inside a string: \"token\": \"...\". It ends at the
 // same quote behind as many backslashes, or with its line.
 const ESCAPED = /\\{1,7}["'`]/y
@@ -200,6 +202,12 @@ function beyond(text: string, end: number, mark: string, name: string, strength:
   if (cut < CODE_LENGTH) return end + cut
   const eol = text.indexOf('\n', end + cut)
   return eol < 0 ? text.length : eol
+}
+function numbers(text: string, at: number, name: string, strength: number): Span | null {
+  if (strength !== STRONG && !words(name).some((part) => part === 'seed' || part === 'seeds')) return null
+  NUMBERS.lastIndex = at + /^["'`[]?/.exec(text.slice(at, at + 1))![0].length
+  const start = NUMBERS.lastIndex
+  return NUMBERS.test(text) ? [start, NUMBERS.lastIndex] : null
 }
 const PLACEHOLDER = /\$\{[A-Za-z_$][\w$.]{0,60}\}/g
 const CODE_LENGTH = 400
@@ -409,7 +417,9 @@ function below(text: string, lead: number, at: number, name: string, strength: n
       const next = text.indexOf('\n', i), whole = text.slice(i, Math.min(next < 0 ? text.length : next, i + CODE_LENGTH)), lead2 = /^[ \t]*(?:[-|][ \t]+)?/.exec(whole)![0].length
       const value = whole.slice(lead2).trimEnd().replace(/[;,]$/, ''), first = value.split(/\s/)[0]!, alone = first === value
       const phrase = SEED_PHRASE.test(value) && phraseName(name)
-      if (value && !/^["'`([{]/.test(value) && !/[:=]$/.test(first) && !isCode(text, lead, name, i + lead2, '=', strength, page) && (phrase || secretLike(first, alone ? strength : WEAK, alone && strength !== WEAK)))
+      const list = value ? numbers(text, i + lead2, name, strength) : null
+      if (list) hide.push(list)
+      else if (value && !/^["'`([{]/.test(value) && !/[:=]$/.test(first) && !isCode(text, lead, name, i + lead2, '=', strength, page) && (phrase || secretLike(first, alone ? strength : WEAK, alone && strength !== WEAK)))
         hide.push([i + lead2, i + lead2 + (phrase ? value : first).length])
     }
   }
@@ -471,6 +481,7 @@ function maskAssigned(text: string, page: boolean, going?: (start: number) => vo
       ASSIGNED.lastIndex = far || held[1]
       continue
     }
+    const list = text[at] === '[' ? null : numbers(text, at, name, strength)
     const quote = QUOTED[text[at] ?? '']
     SCALAR.lastIndex = at
     const start = quote ? at + 1 : at, json = /["'`]/.test(m[0]), rest = quote ?? (json && SCALAR.test(text) ? SCALAR : BARE)
@@ -481,7 +492,7 @@ function maskAssigned(text: string, page: boolean, going?: (start: number) => vo
       ASSIGNED.lastIndex = Math.max(end, far)
       continue
     }
-    if ((!quote || text[at] === '`') && isCode(text, lead, name, at, sep, strength, page)) { ASSIGNED.lastIndex = at; continue }
+    if (!list && (!quote || text[at] === '`') && isCode(text, lead, name, at, sep, strength, page)) { ASSIGNED.lastIndex = at; continue }
     rest.lastIndex = start
     rest.exec(text)
     let end = json && (text[at] === '[' || text[at] === '{') ? jsonEnd(text, at, rest.lastIndex) : rest.lastIndex
@@ -502,7 +513,8 @@ function maskAssigned(text: string, page: boolean, going?: (start: number) => vo
         if (envLine || /\s/.test(line)) end = Math.max(end, start + line.length)
       }
     }
-    const hidden = secretLike(text.slice(start, end), strength, Boolean(quote) || sep !== ':')
+    if (list) end = Math.max(end, list[1])
+    const hidden = Boolean(list) || secretLike(text.slice(start, end), strength, Boolean(quote) || sep !== ':')
     const far = literals(text, at, name, strength, !hidden)
     BYTES.lastIndex = start
     if (hidden && !quote && BYTES.test(text)) end = Math.max(end, BYTES.lastIndex)

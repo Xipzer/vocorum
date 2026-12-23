@@ -234,6 +234,7 @@ const hostile: Record<string, Shape> = {
   'one escaped literal and a long line': fill('\\\\"token\\\\"=\\\\"\\\\" + b '),
   'long runs of backslashes after a name': fill('\\\\', '"token":'),
   'lists in JSON that never close': fill('"token":['),
+  'numbers behind a seed': fill('12,', 'seed='),
   'names whose lines stay open': fill('token = f(\n'),
   'names with nothing behind them': fill('token:\n'),
   'names in a string that never ends, on one line': fill('//\\"token\\": \\"'),
@@ -543,6 +544,12 @@ test.each(ways)('a line that ends open after the name of a secret has its value 
     // The first line itself may be hidden, as it is without the others.
   ]) if (masked(`## Now\n${text}\n`).split('\n').slice(2).join('\n') !== `${text}\n`.split('\n').slice(1).join('\n')) hidden.push(masked(text))
   expect(hidden).toEqual([])
+})
+
+test.each(ways)('a list of numbers behind a seed or a secret is hidden whole, with brackets or without: %s', (_, masked) => {
+  for (const name of ['seed', 'WALLET_SEED', 'const seeds', 'password']) for (const list of ['1148,8512,2003,1777', '1148, 8512, 2003, 1777, 9999', '1148 8512 2003 1777', '[1148, 8512, 2003, 1777]', '0x1148, 0x8512, 0x2003, 0x1777', '"1148,8512,2003,1777"'])
+    for (const mark of [' = ', '=', ': ', ':\n  ']) expect(masked(`## Now\n${name}${mark}${list}\nnext`), name + mark + list).not.toMatch(/1148|8512|2003|1777|9999/)
+  for (const line of ['seed: 42', 'seed = 1234567', 'tokens: 1200, 340, 20, 11', 'seed: 42, 7 runs', 'steps: 1, 2, 3, 4, 5']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
 })
 
 test.each(ways)('JSON written without spaces, and JSON inside a string, however deep, lose each secret and nothing else: %s', (_, masked) => {
