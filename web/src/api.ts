@@ -540,7 +540,7 @@ const states = new StateReader(keptAnswer)
 const readState = (resume?: boolean, signal?: AbortSignal) => resume === undefined ? call<HubStateIn>('/client/state', { signal })
   : states.read(resume, (since, began) => call('/client/state', { signal, began, headers: { 'x-vocorum-state': since } }))
 
-export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string } }
+export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
 // What the app is installed from (app-releases.ts downloads): a public file (url), or one the hub
 // serves signed in.
 export type AppDownload = { platform: string; file: string; url?: string; version?: string; size?: number }

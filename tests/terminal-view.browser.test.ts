@@ -231,16 +231,16 @@ test.skipIf(!ready)("the screen's colours are the theme's tokens and follow a th
 
 test.skipIf(!ready)('what the hub itself lacks is said once, not on every machine', async () => {
   const p = await page.context().newPage()
-  await p.route('**/client/machines/*/terminal', (r) => r.fulfill({ json: { hub_on: false, machine_on: false, online: true, level_ok: false, session: null } }))
+  await p.route('**/client/machines/*/terminal', (r) => r.fulfill({ json: { hub_on: false, machine_on: false, online: true, level_ok: false, level_commands: ['vocorum config set localAccess off', 'vocorum restart'], session: null } }))
   await p.goto(`${origin}/#/x/terminal`)
   await card(p, /desk/i).getByRole('button', { name: /^Turn on for/ }).waitFor()
-  await at(p).getByText('The terminal opens once every browser has to pair with this hub (security level 3).').waitFor()
+  await at(p).getByText(`The terminal opens once every browser has to pair with this hub (security level 3). On the hub's computer, run:`).waitFor()
   expect(await at(p).getByText(/security level/).count()).toBe(1)
   // The app knows a machine is away before the hub's own list of streams does.
   expect(await words(card(p, /attic/i))).toMatch(/Offline$/)
   await shot(p, 'level-desktop')
-  await at(p).getByRole('button', { name: 'Setup and health' }).click()
-  await p.locator('.settings-layer').getByRole('heading', { name: /health/i }).first().waitFor()
+  // What he can do about it stands there to be copied; no page of the app can do it for him.
+  for (const text of ['vocorum config set localAccess off', 'vocorum restart']) expect(await at(p).getByRole('button', { name: `Copy ${text}` }).count()).toBe(1)
   await p.close()
 }, 30_000)
 

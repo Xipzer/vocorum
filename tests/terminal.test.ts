@@ -266,6 +266,7 @@ test('limits: idle, total, a takeover, the switch going off, and the level dropp
   hub.options.config.localAccess = 'open'
   try {
     expect((await priv(`/client/machines/${MACHINE}/terminal`, { method: 'PUT', json: { on: true, ...(await confirm('switch')) } })).json()).toMatchObject({ reason: 'level' })
+    expect((await priv(`/client/machines/${MACHINE}/terminal`)).json()).toMatchObject({ level_ok: false, level_commands: ['vocorum config set localAccess off', 'vocorum restart'] })
   } finally {
     hub.options.config.localAccess = undefined
   }

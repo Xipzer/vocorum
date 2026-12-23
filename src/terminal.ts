@@ -332,6 +332,7 @@ export class Terminal {
       switches: this.hub.queues.hasFeature(machine, SWITCH_FEATURE),
       online: [...this.hub.botTokens.values()].some((m) => m.toLowerCase() === machine) && this.hub.queues.tokensOf(machine, this.hub.botTokens).size > 0,
       level_ok: this.levelOk(),
+      ...(!this.levelOk() && { level_commands: this.hub.options.config.privateListener ? ['vocorum config set localAccess off', 'vocorum restart'] : ['vocorum setup'] }),
       // `left`: this device's own, waiting for it to come back.
       session: s ? { opened_at: s.openedAt, device: s.deviceName, ...(s.leftAt !== null && s.deviceId === v?.device.id && { left: true }) } : null,
     }

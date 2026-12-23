@@ -278,7 +278,7 @@ test('a key Apple refuses stops the sending and is said in Setup and health; a n
   answers = [{ status: 403, reason: 'InvalidProviderToken' }]
   await say(`${you()} refused`)
   expect(await health()).toBe('refused')
-  expect(appleRows(['refused'])).toEqual([{ id: 'apple-push', group: 'hub', state: 'problem', title: 'Alerts on iPhone and iPad', line: 'Apple refused the key. Make a new one and add it again.' }])
+  expect(appleRows(['refused'])).toEqual([{ id: 'apple-push', group: 'hub', state: 'problem', title: 'Alerts on iPhone and iPad', line: 'Apple refused the key. Make a new one and add it again.', commands: ['vocorum apple-key add <AuthKey_….p8> --team <TEAM ID>'] }])
   await say(`${you()} and not asked again`, (await t.hub.twin.simulateChannelCreate({ name: 'other', guildId: t.config.guildId })).id)
   expect(taken).toEqual([])
   expect(said.mock.calls.filter(([line]) => String(line).includes('[apple push]'))).toHaveLength(1)

@@ -20,7 +20,8 @@ export type HealthState = 'done' | 'todo' | 'problem'
 // action of the page's own (discord-servers-check: read his server list from Discord;
 // discord-server-import: bring that server over with the bot of this computer that is in it).
 // ignorable: he may hide it (a computer that is no machine, a server he does not want); ignored: he did.
-export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string } }
+// commands: what only the hub's own computer can do, to run there.
+export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }
 // servers_checked_at: when his Discord server list was last read (the app tells a sign-in that came
 // back with nothing from one that worked).
 export type Health = { checked_at: number; servers_checked_at: string | null; rows: HealthRow[] }
@@ -191,7 +192,7 @@ const APPLE_KEY: Record<AppleKeyState, Pick<HealthRow, 'state' | 'line'>> = {
 }
 export function appleRows(states: AppleKeyState[]): HealthRow[] {
   const worst = states.find((s) => s !== 'ready') ?? states[0]
-  return worst ? [{ id: 'apple-push', group: 'hub', title: 'Alerts on iPhone and iPad', ...APPLE_KEY[worst] }] : []
+  return worst ? [{ id: 'apple-push', group: 'hub', title: 'Alerts on iPhone and iPad', ...APPLE_KEY[worst], ...(worst !== 'ready' && { commands: ['vocorum apple-key add <AuthKey_….p8> --team <TEAM ID>'] }) }] : []
 }
 const IGNORABLE = /^(tailnet|discord-server) \S+$/
 

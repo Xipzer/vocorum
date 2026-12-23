@@ -6,7 +6,7 @@ import { ApiError, call } from './api.ts'
 import { MachineFace } from './Accounts.tsx'
 import { useAskAgent } from './AskAgent.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
-import { useCopyMark } from './clipboard.tsx'
+import { CommandLine } from './CommandLine.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
@@ -22,7 +22,7 @@ import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 
-type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; online: boolean; level_ok: boolean; session: { opened_at: number; device: string } | null }
+type Status = { hub_on: boolean; machine_on: boolean; /** The machine's own switch is turned from here. */ switches?: boolean; online: boolean; level_ok: boolean; /** What brings the hub to that level, run on its own computer. */ level_commands?: string[]; session: { opened_at: number; device: string } | null }
 type Entry = { session: string; kind: 'open' | 'command' | 'close'; text: string | null; device: string; at: number }
 
 const ABSENT: Status = { hub_on: false, machine_on: false, online: false, level_ok: true, session: null }
@@ -65,24 +65,14 @@ function useStatus(machine: string) {
   return { status, problem, setProblem, read }
 }
 
-function Command({ text }: { text: string }) {
-  const { copied, copy } = useCopyMark()
-  return (
-    <button type="button" className="tm-command" onClick={() => void copy(text)} aria-label={`Copy ${text}`}>
-      <code>{text}</code>
-      <Icon name={copied ? 'check' : 'copy'} size={18} />
-    </button>
-  )
-}
-
 /** One machine and its one next step. */
-function Setup({ machine, onLevel }: { machine: string; onLevel: (ok: boolean) => void }) {
+function Setup({ machine, onLevel }: { machine: string; onLevel: (lacks: string[] | null) => void }) {
   const name = useMachineName()(machine)
   const { status, problem, setProblem, read } = useStatus(machine)
   const online = useStore((d) => d.machines.find((m) => m.name === machine)?.online !== false) && status?.online === true
   const [busy, setBusy] = useState(false)
-  const level = status && status !== ABSENT ? status.level_ok : undefined
-  useEffect(() => { if (level !== undefined) onLevel(level) }, [level, onLevel])
+  const level = status && status !== ABSENT ? (status.level_ok ? '' : (status.level_commands ?? []).join('\n') || ' ') : undefined
+  useEffect(() => { if (level !== undefined) onLevel(level ? level.split('\n').filter((c) => c.trim()) : null) }, [level, onLevel])
   const act = async (run: () => Promise<unknown>) => {
     setBusy(true)
     setProblem(null)
@@ -108,7 +98,7 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (ok: boolean) =
       </span>
       {ready && <button type="button" className="button primary medium" disabled={held} aria-label={`Open on ${name}`} onClick={() => void act(() => openShell(machine).then(() => pickShell(machine)))}><Waits on={busy} failed={!!problem}>Open</Waits></button>}
       {online && off && <button type="button" className="button medium" disabled={held} aria-label={`Turn on for ${name}`} onClick={() => void turn(true)}><Waits icon="key" size={18} on={busy} failed={!!problem}>Turn on</Waits></button>}
-      {waits && <Command text="kimaki terminal on" />}
+      {waits && <CommandLine text="kimaki terminal on" />}
       <FormError className="tm-problem">{problem}</FormError>
     </li>
   )
@@ -198,7 +188,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
   const touch = useMediaQuery('(pointer: coarse)')
   const [record, setRecord] = useState(false)
   const { here } = useConfirmers()
-  const [level, setLevel] = useState(true)
+  const [lacks, setLacks] = useState<string[] | null>(null)
   const asking = useAskAgent()
   const shell = shells.find((s) => s.machine === picked) ?? (picked ? undefined : shells.at(-1))
   const names = machines.map((m) => m.name)
@@ -250,9 +240,9 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
             : (
               <div className="tm-body">
                 <div className="tm-setup">
-                  {level ? <p className="tm-lead">Each machine is set up once.</p>
-                    : <p className="tm-lead">{REASON['level']} <button type="button" className="link-button" onClick={() => sessionActions.settings?.('health')}>Setup and health</button></p>}
-                  <ul>{one.map((name) => <Setup key={name} machine={name} onLevel={setLevel} />)}</ul>
+                  {!lacks ? <p className="tm-lead">Each machine is set up once.</p>
+                    : <><p className="tm-lead">{REASON['level']}{lacks.length > 0 && ` On the hub's computer, run:`}</p>{lacks.map((text) => <CommandLine key={text} text={text} />)}</>}
+                  <ul>{one.map((name) => <Setup key={name} machine={name} onLevel={setLacks} />)}</ul>
                   {!here ? <div className="confirm-elsewhere"><ConfirmElsewhere url="#/x/terminal" verb="Open" className="button primary medium" /></div> : !canConfirm() && <p className="tm-problem">Update the app to use the terminal here.</p>}
                   <p className="tm-rules"><Icon name="shield" size={18} />Your passkey opens each session. It ends after 15 minutes without a key, or 2 hours in all. Commands are recorded with secrets masked.</p>
                 </div>

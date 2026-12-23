@@ -7,6 +7,7 @@
 // machine's projects row opens New project or Add existing folders there (NewProject.tsx).
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { CommandLine } from './CommandLine.tsx'
 import { api, type SetupHealth, type SetupHealthRow } from './api.ts'
 import { Icon } from './icons.tsx'
 import { noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
@@ -201,7 +202,8 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
                     <Icon name={MARK[r.state]} size={20} />
                     <div className="settings-item-text">
                       <div className="settings-label">{r.title}</div>
-                      <div className="settings-item-note">{r.line}</div>
+                      <div className="settings-item-note">{r.line}{r.commands && ` On the hub's computer, run:`}</div>
+                      {r.commands?.map((text) => <CommandLine key={text} text={text} />)}
                       {r === machine && mends && connect.bar}
                     </div>
                     {r === machine && mends && connect.button}
