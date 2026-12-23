@@ -81,6 +81,9 @@ html[data-shell][data-voice='on'] .offline-notice { --spot-over: 120px; }
 /* What the app says for a moment slides in by its own height as it fades in, from the edge it stands at (Discord's toast). */
 /* None of it with reduced motion: a first frame out of place would still be drawn. */
 :where(html:not([data-motion='reduce'])) :is(.copy-notice, .snackbar) { animation: said-in var(--move) var(--ease-out); }
+/* And back the same way as it goes (notices.tsx): nothing in it is pressed then. */
+:is(.copy-notice, .snackbar)[data-gone] { opacity: 0; translate: 0 var(--said-from, -100%); pointer-events: none; }
+:where(html:not([data-motion='reduce'])) :is(.copy-notice, .snackbar)[data-gone] { animation: none; transition: opacity var(--move) ease-in, translate var(--move) ease-in; }
 @keyframes said-in { from { translate: 0 var(--said-from, -100%); opacity: 0; } }
 /* The connection's pill comes down from behind the header on Discord's spring, and goes back up when the hub answers. */
 :where(html:not([data-motion='reduce'])) .offline-notice { --said-from: calc(-100% - 8px); animation: offline-in calc(var(--spring-in) * 2) var(--spring); }
@@ -120,10 +123,10 @@ html[data-shell][data-voice='on'] .offline-notice { --spot-over: 120px; }
   white-space: normal;
 }
 body:has(.offline-notice) .copy-notice { margin-top: 40px; }
-.copy-notice[role=status] > svg { color: var(--ok); }
+.copy-notice.ok > svg { color: var(--ok); }
 
 /* Normal feedback uses a quiet raised pill rather than the alarm. */
-.offline-notice.restarting, .copy-notice[role=status] {
+.offline-notice.restarting, .copy-notice.ok {
   background: var(--bg-4);
   color: var(--text);
   box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float);

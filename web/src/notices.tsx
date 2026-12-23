@@ -1,18 +1,29 @@
 // What the app says for a moment: a thing done, or one that failed, the one owner of both. store.notice
-// and store.fail say it; it is drawn once, here, wherever he is: over the message box of the chat on
-// screen, else at the head of the window, over whatever page, list or sheet he is on. A short result of a
-// press (Copied) is the pill at the head. A failure looks like one, is announced as one, and has a Dismiss.
+// and store.fail say it; it is drawn once, here, wherever he is. What is done, with nothing to press, is the
+// pill at the head of the window, clear of the newest message. A failure, or what offers something to press,
+// stands over the message box of the chat on screen, else at the head, over whatever page, list or sheet he
+// is on. A failure looks like one, is announced as one, and has a Dismiss. Each goes as it came.
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './icons.tsx'
 import { useLayerOpen } from './layers.ts'
+import { useFades } from './LineParts.tsx'
 import { store, useStore, type Notice } from './store.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 
 const DONE_MS = 3000
 // Long enough to read why, or to press what it offers.
 const FAILED_MS = 8000
+
+const isPill = (notice: Notice) => Boolean(notice.pill || (!notice.bad && !notice.action))
+
+/** What was said stands there until it has gone (`gone`: on its way out, no longer his to press). */
+function useSaid(now: Notice | null, el: RefObject<HTMLElement | null>) {
+  const last = useRef(now)
+  if (now) last.current = now
+  return useFades(Boolean(now), el) && last.current ? { notice: last.current, gone: !now } : null
+}
 
 // The chats' feet, where a notice stands while its chat is on screen.
 const slots = new Map<HTMLElement, string>()
@@ -42,7 +53,9 @@ export function NoticeSlot({ chat }: { chat: string }) {
   // Drawn by the chat itself, so its footer gets the focus when a notice held by the keyboard goes.
   const notice = useStore((d) => d.notice)
   const mine = useSyncExternalStore(watch, () => foot !== null && foot === ref.current)
-  return <div ref={ref} className="notice-slot">{notice && !notice.pill && mine && <Snackbar notice={notice} />}</div>
+  const bar = useRef<HTMLDivElement>(null)
+  const said = useSaid(notice && !isPill(notice) && mine ? notice : null, bar)
+  return <div ref={ref} className="notice-slot">{said && <Snackbar bar={bar} {...said} />}</div>
 }
 
 // The foot to stand in: its own chat's, else the one he is in, else the first. Not one a phone has slid
@@ -62,7 +75,7 @@ export function Notices() {
   // Null until looked for, so a notice is never drawn in two places.
   const [place, setPlace] = useState<{ notice: unknown; foot: HTMLElement | null } | null>(null)
   useLayoutEffect(() => {
-    const next = notice && !notice.pill ? footFor(notice.chat, layer && phone) : null
+    const next = notice && !isPill(notice) ? footFor(notice.chat, layer && phone) : null
     if (next !== foot) { foot = next; changed() }
     if (place?.notice !== notice || place.foot !== next) setPlace({ notice, foot: next })
   }, [notice, phone, layer, now])
@@ -72,22 +85,25 @@ export function Notices() {
     const timer = window.setTimeout(() => store.clearNotice(notice), !notice.pill && (notice.bad || notice.action) ? FAILED_MS : DONE_MS)
     return () => window.clearTimeout(timer)
   }, [notice, held])
-  if (!notice || place?.notice !== notice || place.foot) return null
-  return createPortal(notice.pill ? (
-    <div role={notice.bad ? 'alert' : 'status'} className="copy-notice" data-swipe="off">
-      <Icon name={notice.bad ? 'error' : 'check'} size={16} />{notice.text}
+  const el = useRef<HTMLDivElement>(null)
+  const said = useSaid(notice && place?.notice === notice && !place.foot ? notice : null, el)
+  if (!said) return null
+  const { notice: shown, gone } = said
+  return createPortal(isPill(shown) ? (
+    <div ref={el} role={gone ? undefined : shown.bad ? 'alert' : 'status'} className={`copy-notice${shown.bad ? '' : ' ok'}`} data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined}>
+      <Icon name={shown.bad ? 'error' : 'check'} size={16} />{shown.text}
     </div>
-  ) : <Snackbar notice={notice} head />, document.body)
+  ) : <Snackbar bar={el} notice={shown} gone={gone} head />, document.body)
 }
 
-function Snackbar({ notice, head }: { notice: Notice; head?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null)
+function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElement | null>; notice: Notice; gone: boolean; head?: boolean }) {
   // Either holds it: the pointer leaving does not let go of one with the focus in it.
   const on = useRef({ pointer: false, focus: false })
   const holds = (by: 'pointer' | 'focus', now: boolean) => { on.current[by] = now; hold(on.current.pointer || on.current.focus) }
   useEffect(() => () => hold(false), [])
   useLayoutEffect(() => {
-    const bar = ref.current, footer = bar?.parentElement?.parentElement
+    // On its way out it stands where it stood, and holds no room any more.
+    const bar = ref.current, footer = gone ? null : bar?.parentElement?.parentElement
     if (!bar || !footer?.classList.contains('footer')) return
     const foot = footer.parentElement!
     // The status line floats above the footer. It can wrap, grow a panel,
@@ -121,9 +137,9 @@ function Snackbar({ notice, head }: { notice: Notice; head?: boolean }) {
     changes.observe(foot, { childList: true, subtree: true })
     track()
     return () => { changes.disconnect(); sizes.disconnect(); footer.style.removeProperty('--notice-room') }
-  }, [])
+  }, [gone])
   return (
-    <div ref={ref} className={`snackbar${notice.bad ? '' : ' ok'}${head ? ' over-layer' : ''}`} data-row-action="" data-swipe="off" role={notice.bad ? 'alert' : 'status'}
+    <div ref={ref} className={`snackbar${notice.bad ? '' : ' ok'}${head ? ' over-layer' : ''}`} data-row-action="" data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} role={gone ? undefined : notice.bad ? 'alert' : 'status'}
       onPointerEnter={(e) => e.pointerType === 'mouse' && holds('pointer', true)} onPointerLeave={() => holds('pointer', false)}
       onFocus={() => holds('focus', true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) holds('focus', false) }}>
       <Icon name={notice.bad ? 'error' : 'check'} size={18} />

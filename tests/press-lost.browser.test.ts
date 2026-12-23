@@ -37,7 +37,8 @@ async function lost(id: string, done?: (message: Message, p: Page) => Promise<un
   await waitFor(() => gone && pressed.includes(id))
   return { p, ...gap }
 }
-const said = (p: Page) => p.locator('[role=alert], .snackbar').allInnerTexts()
+// Not the place where a call would ring, which is always there.
+const said = async (p: Page) => (await p.locator('[role=alert], .snackbar').allInnerTexts()).filter(Boolean)
 const times = (id: string) => pressed.filter((x) => x === id).length
 
 for (const [name, id] of [['took the button away', 'board:one'], ['switched it off', 'board:two']] as const)

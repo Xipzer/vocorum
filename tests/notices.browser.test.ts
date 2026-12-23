@@ -141,3 +141,82 @@ check('a short result covers a failure he can act on only while it is said', asy
     expect(await p.locator('.snackbar, .copy-notice').count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
+
+// What is done and offers nothing to press hid the newest message for 3 s, over the box (the film agent, 23 Dec).
+check('a thing that is done is said at the head, clear of the newest message and of the box', async () => {
+  for (const kind of ['desktop', 'phone'] as const) {
+    const p = await f.page(kind, {}, { touch: kind === 'phone' })
+    const press = (l: Locator) => (kind === 'phone' ? l.tap() : l.click())
+    try {
+      const thread = await f.demo.kimaki.threads.create({ name: `Done ${kind}` })
+      for (let i = 0; i < 30; i++) await thread.send(`Line ${i}`)
+      await f.hub.events.flush()
+      await f.go(p, `#/c/${thread.id}`)
+      const newest = p.locator('.message', { hasText: 'Line 29' })
+      await newest.waitFor()
+      await newest.click({ button: 'right' })
+      const row = p.getByRole('menuitem', { name: 'Create Reminder' })
+      const hour = p.getByRole('menuitem', { name: /In 1 hour/ })
+      await row.scrollIntoViewIfNeeded()
+      // A phone's sheet at half its height, scrolled by the test and not by a finger, first rises to its full one.
+      await expect.poll(async () => {
+        await p.waitForTimeout(700)
+        if (!(await hour.count())) await press(row)
+        return hour.count()
+      }, { timeout: 8000 }).toBe(1)
+      await p.waitForTimeout(700)
+      await press(hour)
+      const said = p.locator('.copy-notice[role=status]', { hasText: /^Reminder set for \d/ })
+      await said.waitFor()
+      expect(await p.locator('.snackbar').count()).toBe(0)
+      const at = async (l: Locator) => (await l.boundingBox())!
+      const [pill, last] = [await at(said), await at(newest)]
+      expect(pill.y + pill.height, kind).toBeLessThan(last.y)
+      expect(pill.x >= 0 && pill.x + pill.width <= p.viewportSize()!.width).toBe(true)
+      await still(p, `done-${kind}`)
+    } finally { await p.context().close() }
+  }
+}, 90_000)
+
+for (const reduced of [false, true]) check(`it goes ${reduced ? 'at once with reduced motion' : 'as it came, over some frames'}, and is not his to press meanwhile`, async () => {
+  const p = await f.page('desktop')
+  try {
+    await p.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' })
+    await refuse(p)
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.composer textarea').waitFor()
+    type Seen = { opacity: number; pressed: boolean; role: string | null; same: boolean }
+    const film = (sel: string) => p.evaluate((sel) => new Promise<Array<Seen>>((done) => {
+      const seen: Array<Seen> = [], t0 = performance.now(), colour = getComputedStyle(document.querySelector(sel)!).backgroundColor
+      const tick = () => {
+        const el = document.querySelector<HTMLElement>(sel)
+        if (!el || performance.now() - t0 > 8000) return done(seen)
+        if (el.hasAttribute('data-gone')) {
+          const r = el.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+          seen.push({ opacity: Number(getComputedStyle(el).opacity), pressed: Boolean(top && el.contains(top)), role: el.getAttribute('role'), same: getComputedStyle(el).backgroundColor === colour })
+        }
+        requestAnimationFrame(tick)
+      }
+      tick()
+    }), sel)
+    const goes = (seen: Array<Seen>) => {
+      if (reduced) return expect(seen).toEqual([])
+      expect(seen.some((x) => x.opacity > 0 && x.opacity < 1), JSON.stringify(seen)).toBe(true)
+      expect(seen.some((x) => x.pressed)).toBe(false)
+      // Said already: not a second alert beside the next one, and still in its own colour.
+      expect(seen.every((x) => x.role === null && x.same)).toBe(true)
+    }
+    await favourite(p)
+    const bar = p.locator('.snackbar')
+    await bar.waitFor()
+    await p.waitForTimeout(400)
+    const inFoot = film('.snackbar')
+    await bar.getByRole('button', { name: 'Dismiss' }).click()
+    goes(await inFoot)
+
+    await p.locator('[data-thread-row][data-nav]').first().click({ button: 'right' })
+    await p.getByRole('menuitem', { name: /^Copy link/i }).first().click()
+    await p.locator('.copy-notice').waitFor()
+    goes(await film('.copy-notice'))
+  } finally { await p.context().close() }
+}, 60_000)
