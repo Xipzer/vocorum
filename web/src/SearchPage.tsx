@@ -683,13 +683,15 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   return (
     <Panel title={field} extra={desktop ? null : options} kind="search" whole onClose={onClose}>
       <div ref={strip} className="search-tabs" role="tablist" aria-label="Search in">
-        {tabs.map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} aria-label={desktop && t === 'messages' && messagesCount !== null ? `Messages (${messagesCount})` : undefined} className={`search-tab${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
+        {tabs.map((t) => {
+          const button = <button key={t} role="tab" aria-selected={tab === t} aria-label={desktop && t === 'messages' && messagesCount !== null ? `Messages (${messagesCount})` : undefined} className={`search-tab${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
             {LABEL[t]}
             {!desktop && t === 'messages' && messagesCount !== null && <span className="search-tab-count num">{` (${messagesCount})`}</span>}
             <i className="reach" aria-hidden="true" />
           </button>
-        ))}
+          // Its count comes after the words: the tabs beside it stand where they will from the start.
+          return desktop || t !== 'messages' ? button : <span key={t} role="presentation" className="search-tab-room"><span aria-hidden="true">{LABEL[t]} (9999)</span>{button}</span>
+        })}
       </div>
       {desktop && <div className="search-toolbar">
         <b className="num" role="status">{searching ? count : 'Search'}</b>

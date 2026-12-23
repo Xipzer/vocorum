@@ -507,6 +507,29 @@ for (const [name, size] of [['a phone', 'phone'], ['the narrowest phone', { widt
     } finally { await p.context().close() }
   }, 90_000)
 
+inBoth('the tabs beside Messages do not move as its count comes, or as he types on', async (app) => {
+  const p = await open('channel', { app })
+  try {
+    await p.route('**/client/search*', async (r) => { await new Promise((d) => setTimeout(d, 400)); await r.continue().catch(() => {}) })
+    await field(p).fill('flamingo')
+    await p.getByRole('tab', { name: 'Messages' }).waitFor()
+    await p.evaluate(() => {
+      const w = window as unknown as { __at: string[] }
+      w.__at = []
+      const look = () => {
+        const at = [...document.querySelectorAll('.search-tab')].slice(1).map((el) => Math.round(el.getBoundingClientRect().left)).join()
+        if (at !== w.__at.at(-1)) w.__at.push(at)
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await expect.poll(async () => (await tabs(p))[0]).toBe('Messages (1)')
+    await field(p).fill('flaming')
+    await p.waitForTimeout(1500)
+    expect(await p.evaluate(() => (window as unknown as { __at: string[] }).__at)).toHaveLength(1)
+  } finally { await p.context().close() }
+})
+
 inBoth("with words typed, the first tab is Messages with its count, and it is chosen; then the channel's tabs in its page's order", async (app) => {
   const p = await open('channel', { app })
   try {
