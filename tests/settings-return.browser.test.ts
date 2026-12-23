@@ -61,7 +61,9 @@ async function back(rows: number) {
   await p.goBack()
   await content.waitFor({ state: 'detached' })
   await row.tap()
-  await p.getByText(`Sample device ${rows}`).waitFor({ state: 'attached' })
+  // The list he saw last stands there at once, then the new one.
+  if (rows < 40) await p.getByText('Sample device 40').waitFor({ state: 'detached' })
+  await p.getByText(`Sample device ${rows}`, { exact: true }).waitFor({ state: 'attached' })
   return { p, content }
 }
 
