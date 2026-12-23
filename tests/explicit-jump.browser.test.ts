@@ -119,15 +119,16 @@ check('a genuinely deleted target leaves the channel and reading anchor alone', 
     await f.go(p, `#/c/${channel}`)
     await row(p, newest).waitFor()
     const calls = reads(p)
-    const top = () => row(p, newest).evaluate(el => el.getBoundingClientRect().top)
-    const at = await top()
+    // The notice stands on room the chat gives it over the box (notices.tsx): at its end, he stays at that end, above it.
+    const fromFoot = () => row(p, newest).evaluate(el => el.closest('.chat-history')!.getBoundingClientRect().bottom - el.getBoundingClientRect().top)
+    const at = await fromFoot()
     await jump(p, deleted)
     await p.getByText('That message is no longer here', { exact: true }).waitFor({ timeout: 3000 })
     // Asked for around its place, and once more by its successor, never page by page.
     expect(calls.length).toBeLessThanOrEqual(4)
     expect(await row(p, old).count()).toBe(0)
     expect(await p.locator('.chat-history .highlight').count()).toBe(0)
-    expect(await top()).toBeCloseTo(at, 0)
+    expect(await fromFoot()).toBeCloseTo(at, 0)
   } finally { await p.context().close() }
 }, 20_000)
 
