@@ -186,6 +186,11 @@ export class MachineProjects {
     return key !== undefined && this.hub.queues.hasFeature(machine, PROJECTS_FEATURE, key) && this.hub.queues.hasFeature(machine, BIND_FEATURE, key)
   }
 
+  /** Its projects folder can be changed: by a Kimaki that takes `root`, or here by the hub. */
+  movesRoot(machine: string) {
+    return this.binds(machine) || (!this.hub.queues.hasFeature(machine, PROJECTS_FEATURE) && this.available(machine))
+  }
+
   private root() {
     // Read each time: vocorum setup may set it while the hub runs.
     const chosen = loadConfig(this.hub.options.paths)?.projectsRoot
@@ -239,8 +244,15 @@ export class MachineProjects {
     if (d['op'] !== 'connect' && d['op'] !== 'root') return refuse(400, 'This Kimaki cannot do that')
     const from = path.resolve(String(d['path']))
     if (d['op'] === 'root') {
-      if (!fs.statSync(from, { throwIfNoEntry: false })?.isDirectory()) return refuse(400, `${from} is not a folder on this computer`)
+      // C:\Code on a Mac would be made as a folder of that name wherever the hub runs.
+      if (!path.isAbsolute(String(d['path']))) return refuse(400, `${String(d['path'])} is not a full folder path on this computer`)
+      if (fs.statSync(from, { throwIfNoEntry: false })?.isDirectory() === false) return refuse(409, `${from} is not a folder`)
       if (isRepo(from) || enclosingRepo(from)) return refuse(409, `${from} is inside a git repository`)
+      try {
+        fs.mkdirSync(from, { recursive: true })
+      } catch (error) {
+        return refuse(409, `${from} could not be made: ${(error as Error).message}`)
+      }
       initHub(this.hub.options.paths, { projectsRoot: from })
       return { status: 200, body: { root: { path: from, how: 'chosen' } } }
     }

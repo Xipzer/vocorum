@@ -106,10 +106,14 @@ test('connecting a folder where it is, or moved; refused inside another reposito
 
 test('its projects folder is changed here; a file or a folder inside a repository is refused', async () => {
   const next = path.join(work, 'next')
-  fs.mkdirSync(next)
   const put = (to: string) => call('/root', { method: 'PUT', json: { path: to } })
-  expect((await put(path.join(work, 'nowhere'))).status).toBe(400)
+  fs.writeFileSync(path.join(work, 'a-file'), '')
+  expect((await put(path.join(work, 'a-file'))).status).toBe(409)
   expect((await put(path.join(root, 'my-app'))).status).toBe(409)
-  expect(await (await put(next)).json()).toEqual({ root: { path: next, how: 'chosen' } })
+  if (process.platform !== 'win32') expect((await put('C:\\Vocorum-not-here')).status).toBe(400)
+  expect(await (await put(next)).json()).toMatchObject({ root: { path: next, how: 'chosen' } })
+  expect(fs.statSync(next).isDirectory()).toBe(true)
+  const row = ((await owner.json('/client/setup/health')) as { rows: Array<{ id: string; root?: unknown }> }).rows.find((r) => r.id === `projects ${MACHINE}`)
+  expect(row?.root).toEqual({ machine: MACHINE, path: next })
   expect(((await (await call('')).json()) as any).root).toEqual({ path: next, how: 'chosen' })
 })

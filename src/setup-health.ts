@@ -20,7 +20,7 @@ export type HealthState = 'done' | 'todo' | 'problem'
 // action of the page's own (discord-servers-check: read his server list from Discord;
 // discord-server-import: bring that server over with the bot of this computer that is in it).
 // ignorable: he may hide it (a computer that is no machine, a server he does not want); ignored: he did.
-export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string } }
+export type HealthRow = { id: string; group: HealthGroup; state: HealthState; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string } }
 // servers_checked_at: when his Discord server list was last read (the app tells a sign-in that came
 // back with nothing from one that worked).
 export type Health = { checked_at: number; servers_checked_at: string | null; rows: HealthRow[] }
@@ -199,17 +199,18 @@ const IGNORABLE = /^(tailnet|discord-server) \S+$/
 // project folders on it not yet connected, offered (Add folders opens them in the app). list null:
 // the machine did not answer.
 export type MachineProjectsList = { root: { path: string; how: string } | null; projects: unknown[]; candidates: unknown[] | null }
-export function projectRows(machines: Array<{ machine: string; list: MachineProjectsList | null }>): HealthRow[] {
-  return machines.map(({ machine, list }): HealthRow => {
+export function projectRows(machines: Array<{ machine: string; list: MachineProjectsList | null; /** Its projects folder can be changed from here. */ movable?: boolean }>): HealthRow[] {
+  return machines.map(({ machine, list, movable }): HealthRow => {
     const base = { id: `projects ${plain(machine).replace(/\s+/g, '-')}`, group: 'machines' as const, title: `Projects on ${plain(machine)}` }
     if (!list) return { ...base, state: 'problem', line: `${plain(machine)} didn't say where its projects are. Check now asks again.` }
     const create = { id: 'project-new' as const, label: 'New project', machine }
     if (!list.root) return { ...base, state: 'todo', line: 'No projects folder yet: the first new project makes one.', run: create }
     const connected = list.projects.length ? `${list.projects.length} connected` : 'None connected yet'
     const more = list.candidates?.length ?? 0
+    const root = movable ? { root: { machine, path: list.root.path } } : {}
     const where = `New projects go in ${plain(list.root.path)}.`
-    if (!more) return { ...base, state: 'done', line: `${where} ${connected}.`, run: create }
-    return { ...base, state: 'todo', line: `${where} ${connected}. ${more} more ${more === 1 ? 'folder there looks like a project' : 'folders there look like projects'}.`, run: { id: 'project-folders', label: 'Add folders', machine } }
+    if (!more) return { ...base, state: 'done', line: `${where} ${connected}.`, run: create, ...root }
+    return { ...base, state: 'todo', line: `${where} ${connected}. ${more} more ${more === 1 ? 'folder there looks like a project' : 'folders there look like projects'}.`, run: { id: 'project-folders', label: 'Add folders', machine }, ...root }
   })
 }
 

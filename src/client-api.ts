@@ -188,7 +188,7 @@ export class ClientApi {
       projects: async () => {
         const machines = (await this.hub.sessions.machines()).filter((m) => m.features?.includes(PROJECTS_FEATURE))
         const late = () => new Promise<null>((resolve) => setTimeout(resolve, PROJECTS_ROW_MS, null).unref())
-        return Promise.all(machines.map(async ({ name, registration_id }) => ({ machine: name, list: await Promise.race([this.hub.machineProjects.list(name, registration_id), late()]) })))
+        return Promise.all(machines.map(async ({ name, registration_id }) => ({ machine: name, movable: this.hub.machineProjects.movesRoot(name), list: await Promise.race([this.hub.machineProjects.list(name, registration_id), late()]) })))
       },
     }, {
       ids: () => this.hub.options.config.ownerDiscordIds ?? [],

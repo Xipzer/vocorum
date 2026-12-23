@@ -10,7 +10,8 @@ import { Dialog } from './Dialog.tsx'
 import { goTo } from './layers.ts'
 import { CreateChannelDialog } from './CreateChannel.tsx'
 import { plansAgents } from './home-machine.ts'
-import { machineNamed, store, useStore } from './store.ts'
+import { failureText } from './failure.ts'
+import { machineName, machineNamed, store, useStore } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { projectSlug } from '../../src/project-slug.ts'
@@ -345,6 +346,39 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
           </div>
         </div>
       ))}
+      <FormError>{error}</FormError>
+    </Dialog>
+  )
+}
+
+/** Where a computer's new projects go, from now on; what is there stays. */
+export function ProjectsRootDialog({ machine, path, onClose }: { machine: string; path: string; onClose: () => void }) {
+  const [folder, setFolder] = useState(path)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const name = machineName(machine)
+  const save = (close: () => void) => {
+    if (busy || !folder.trim()) return
+    if (folder.trim() === path) return close()
+    setBusy(true)
+    setError(null)
+    api.setProjectsRoot(machine, folder.trim()).then(close, (e) => {
+      const reason = e instanceof ApiError ? e.reason : undefined
+      setError(reason === 'offline' ? `${name} is offline.` : reason === 'no-answer' ? `${name} did not answer.` : e instanceof ApiError && (e.status === 400 || e.status === 409) ? `${name} can’t use that folder.` : failureText(e, 'The folder was not changed.'))
+      setBusy(false)
+    })
+  }
+  return (
+    <Dialog title="Projects folder" sub={`on ${name}`} onClose={onClose} onSubmit={save} footer={(close) => (
+      <>
+        <button type="button" className="button medium" onClick={close}>Cancel</button>
+        <button type="submit" className="button medium success" disabled={busy || !folder.trim()}><Waits on={busy} failed={!!error}>Save</Waits></button>
+      </>
+    )}>
+      <label className="field">
+        <span className="field-label">New projects go in</span>
+        <input value={folder} autoFocus maxLength={1024} spellCheck={false} autoCapitalize="none" autoCorrect="off" readOnly={busy} onChange={(e) => setFolder(e.target.value)} />
+      </label>
       <FormError>{error}</FormError>
     </Dialog>
   )

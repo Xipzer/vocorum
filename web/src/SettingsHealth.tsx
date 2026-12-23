@@ -15,7 +15,7 @@ import { known, useKnown, useWhenBack } from './known.ts'
 import { liveFleet, offersProjects, visibleHome } from './home-machine.ts'
 import { writeEntry } from './layers.ts'
 import { native } from './native.ts'
-import { ProjectDialogs } from './NewProject.tsx'
+import { ProjectDialogs, ProjectsRootDialog } from './NewProject.tsx'
 import { store, useStore } from './store.ts'
 import { ago, Group, Page } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
@@ -131,6 +131,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
   }, [servers])
   useWhenBack(!!failed?.unread && !health, () => check(false))
   const [running, setRunning] = useState<string | null>(null)
+  const [root, setRoot] = useState<{ machine: string; path: string } | null>(null)
   const [projects, setProjects] = useState<{ machine: string; existing: boolean } | null>(null)
   const run = (row: SetupHealthRow) => {
     const action = row.run
@@ -219,6 +220,9 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
                         {r.alt.label}
                       </button>
                     )}
+                    {r.root && !r.ignored && (
+                      <button className="button small" onClick={() => setRoot(r.root!)}>Change folder</button>
+                    )}
                     {r.run && offered(r.run) && !r.ignored && (
                       <button className="button small" disabled={running === r.id} onClick={() => run(r)}>
                         <Waits on={running === r.id} failed={!!failed}>{r.run.label}</Waits>
@@ -236,6 +240,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
           {showHidden ? 'Hide ignored' : `${hidden} ignored · Show`}
         </button>
       )}
+      {root && <ProjectsRootDialog {...root} onClose={() => (setRoot(null), check(false))} />}
       {/* Closed: read again, so the row says what changed. */}
       {projects && <ProjectDialogs machine={projects.machine} existing={projects.existing} onClose={() => (setProjects(null), check(false))} />}
     </Page>

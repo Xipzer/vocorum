@@ -221,6 +221,29 @@ test.skipIf(!behaviour)('while no computer opens folders for channels, nothing o
   }
 }, 90_000)
 
+test.skipIf(!behaviour)('the projects folder of a computer is changed in Setup and health, and new channels follow at once', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.user-panel').getByRole('button', { name: /settings/i }).last().click()
+    await p.locator('.settings-layer').getByRole('button', { name: 'Setup and health' }).click()
+    const row = p.locator('[data-check="projects maple"]')
+    await row.getByRole('button', { name: 'Change folder' }).click()
+    const d = p.getByRole('dialog', { name: 'Projects folder' })
+    await d.getByText('on Maple').waitFor()
+    expect(await d.getByLabel('New projects go in').inputValue()).toBe('/srv/Projects')
+    await shot(p, '11-root')
+    await d.getByLabel('New projects go in').fill('/srv/Code')
+    await d.getByRole('button', { name: 'Save' }).click()
+    await expect.poll(() => d.count()).toBe(0)
+    await expect.poll(() => shownText(row)).toContain('New projects go in /srv/Code.')
+    expect(maple.root).toBe('/srv/Code')
+  } finally {
+    maple.root = '/srv/Projects'
+    await p.context().close()
+  }
+}, 60_000)
+
 test.skipIf(!behaviour)('a computer that is away: it is said, and the channel is not made without its agent by accident', async () => {
   await maple.stop()
   await waitFor(() => !f.hub.queues.connected('maple'))
