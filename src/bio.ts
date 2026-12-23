@@ -8,4 +8,5 @@ export const BIO_MAX = 190
 export const bioText = (value: string) => value.replace(/\r\n?/g, '\n').replace(/\t/g, ' ')
   // eslint-disable-next-line no-control-regex
   .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '')
-  .replace(/[ ]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+  // Line by line, not with / +$/: that one's time grows with the square of a row of spaces, and anybody may send a megabyte.
+  .split('\n').map((line) => line.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim()

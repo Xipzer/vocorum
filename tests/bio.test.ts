@@ -49,6 +49,12 @@ test('the words are kept as written: line breaks stay, what would hide or turn r
   expect(bioText('a\u0000b\u202Ec\u2066d\u0085e\u2028f')).toBe('abcdef')
   expect(bioText('\u{1F469}\u200D\u{1F680} שלום')).toBe('\u{1F469}\u200D\u{1F680} שלום')
   expect(bioText(' \n ')).toBe('')
+  // A megabyte from somebody else's device must not hold the hub.
+  for (const long of [' '.repeat(1e6) + 'x', ('\n'.repeat(2) + ' ').repeat(3e5) + 'x', '\n'.repeat(1e6) + 'x']) {
+    const began = performance.now()
+    expect(bioText(long)).toBe('x')
+    expect(performance.now() - began).toBeLessThan(1000)
+  }
 })
 
 test('his own, for those who may see him, with the person and at once', async () => {
