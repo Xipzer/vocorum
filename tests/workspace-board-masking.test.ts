@@ -207,6 +207,9 @@ const hostile: Record<string, Shape> = {
   'an object of numbers under a seed': fill('seed: { value: 0 } '),
   'an object of numbers that never closes': fill('a: 1, ', 'seed: { ', '\n'),
   'words with something between them under a key': fill('key: `a:${b.c}` '),
+  'a key of bytes that never closes': fill('11, ', 'const secretKey = [', '\n'),
+  'a key of bytes with no spaces': fill('11,', 'secretKey=[', ']\n'),
+  'many short keys of bytes': fill('secretKey = [1, 2, 3, 4] '),
   'a key that asks for names again and again': fill("const key = a.closest('b') "),
   'camelCase words': fill('aKey'),
   'camelCase names assigned': fill('aKeyPassSeed='),
@@ -444,6 +447,13 @@ test('the lines of a real page: an object of numbers, an element asked for by na
     'draft.turn.tokens = tokens.input + tokens.cache.read;', 'draft.cached = { tokens: tokens.cache.read + tokens.cache.write, at: event.created };', "emit({ type: 'show', key: `agent:${prompt.id}`, replyTo: null })"]) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
   for (const [line, secret] of [['seed: { value: abandon }', 'abandon'], ['seed: { value: hunter2 }', 'hunter2'], ['seed: [abandon, ability, able]', 'able'], ['key: agent[hunter2]', 'hunter2'], ["const token = localStorage.getItem('hunter2')", 'hunter2'], ["const token = decode('correct-horse')", 'horse'],
     ["const key = f('hunter2')", 'hunter2'], ['key: `hunter2hunter:${id}`', 'hunter2'], ['dbPass: `hunter:${id}`', 'hunter'], ['KEYS=keys.abcdefghij', 'abcdef']] as const) expect(masked(`## Now\n${line}\n`), line).not.toContain(secret)
+})
+
+test("a key's bytes are hidden to the end of their list, however they are spaced", () => {
+  for (const [line, out] of [
+    ['const secretKey = [11, 48, 85, 1, 200]', 'const secretKey = [redacted]'], ['const secretKey = [11,48,85,1,200];', 'const secretKey = [redacted];'], ['"secretKey": [11, 48, 85, 1, 200], "x": 1', '"secretKey": [redacted], "x": 1'],
+    ['const secretKey = new Uint8Array([11, 48, 85, 1, 200]); go()', 'const secretKey = [redacted]); go()'], ['walletKey = Uint8Array.from([ 11 , 48 , 85 , 1 ])', 'walletKey = [redacted]'], ['key = [0x2b7e1516, 0x28aed2a6, 0xabf71588, 0x09cf4f3c]', 'key = [redacted]'], ['secretKey: [11, 48, 85, 1', 'secretKey: [redacted]'],
+  ] as const) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${out}\n`)
 })
 
 test('what only looks like code is judged as any value', () => {

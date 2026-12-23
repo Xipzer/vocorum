@@ -154,6 +154,8 @@ const OBJECT = /^\{(?:[ \t]{0,8}[A-Za-z_$][\w$]{0,40}[ \t]{0,8}:[ \t]{0,8}(?:-?\
 // What a page asks for by its name in the page: the name of an element, a selector, a kept entry.
 const ASKED = /\.(?:getElementById|querySelector(?:All)?|createElement|closest|matches|getItem|getAttribute|hasAttribute)\([ \t]{0,8}$/
 const ASKED_NAME = /^[A-Za-z.#>:_ -]{1,40}$/
+// A key's bytes, in the marks a wallet writes them with: hidden to the end of the list.
+const BYTES = /(?:(?:new[ \t])?[A-Za-z_][\w.]{0,40}\([ \t]{0,8})?\[(?:[ \t]{0,8}(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10})[ \t]{0,8},){3}(?:[ \t]{0,8}(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10})[ \t]{0,8},?)*\]?/y
 const PLACEHOLDER = /\$\{[A-Za-z_$][\w$.]{0,60}\}/g
 const CODE_LENGTH = 400
 const codeWord = (word: string) => /^[A-Za-z_$]{1,32}\d{0,2}$/.test(word) && (word.length <= 8 || word.length >= 2 * words(word).length)
@@ -273,6 +275,8 @@ function maskAssigned(text: string) {
       }
     }
     if (secretLike(text.slice(start, end), strength, Boolean(quote) || sep !== ':')) {
+      BYTES.lastIndex = start
+      if (!quote && BYTES.test(text)) end = Math.max(end, BYTES.lastIndex)
       out += text.slice(from, start) + REDACTED
       from = end
     }
