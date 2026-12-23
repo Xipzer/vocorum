@@ -2359,41 +2359,25 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
   try {
     await ctx.addCookies(await page.context().cookies())
     const p = await ctx.newPage()
-    await rewriteState(p, state => ({ ...state, channels: [], threads: [], hub_owner: true, features: [...(state.features ?? []), 'setup-health'], general_agent: { channel_id: '140000000000000099', machine: 'desk' } }))
+    await rewriteState(p, state => ({ ...state, channels: [], threads: [], hub_owner: true, features: [...(state.features ?? []), 'setup-health', 'discord-servers'], general_agent: { channel_id: '140000000000000099', machine: 'desk' } }))
     await p.route('**/client/setup/health*', route => route.fulfill({ json: { checked_at: Date.now(), servers_checked_at: null, rows: [] } }))
     const file = (platform: string, name: string) => ({ platform, file: name, url: `https://example.invalid/latest/${name}` })
     await p.route('**/client/devices/pair', route => route.fulfill({ json: { code: 'ABC123', expires_at: Date.now() + 600_000, hub: { name: 'hub.example.ts.net', short: 'hub' }, qr: 'https://fixture.invalid/?code=ABC123', app_link: 'vocorum://pair?c=ABC123',
       downloads: [file('darwin-universal', 'Vocorum-mac.dmg'), file('windows-x86_64', 'Vocorum-windows-setup.exe'), file('linux-x86_64-appimage', 'Vocorum-linux.AppImage'), file('linux-x86_64-deb', 'Vocorum-linux.deb')] } }))
-    const writes: boolean[] = []
-    await p.route('**/client/discord-copy', route => {
-      if (route.request().method() !== 'GET') writes.push(route.request().postDataJSON().copy)
-      return route.fulfill({ json: { hub: writes.at(-1) ?? false, channels: {} } })
-    })
     await visit(p, `${origin}/#/`)
     const welcome = p.locator('.welcome')
     await welcome.getByRole('heading', { name: /Welcome to/ }).waitFor()
     expect(await welcome.locator('> p').innerText()).toBe('Once Home is set up, ask your agent in #general.')
     // The mapped channel isn't visible in this snapshot. Don't link to an unavailable chat.
     expect(await welcome.locator('> p').getByRole('button', { name: '#general' }).count()).toBe(0)
-    // In a browser the app comes first; machines and Discord open Setup and health, the agent's way is the line under them.
+    // In a browser the app comes first; machines and Discord open Setup and health.
     await expect.poll(async () => (await welcome.locator('.welcome-step b').allTextContents()).slice(0, 4)).toEqual(['Get the Vocorum app', 'Machine setup', 'Move from Discord', 'Invite people'])
-    await welcome.locator('.welcome-agent').getByRole('button', { name: 'move from Discord' }).waitFor()
     if (process.env['APP_FIRST_SHOTS']) await welcome.screenshot({ path: `${process.env['APP_FIRST_SHOTS']}/first-steps.png` })
     await welcome.locator('.welcome-step', { hasText: 'Move from Discord' }).click()
     await p.locator('.settings-layer').getByRole('heading', { name: 'Setup and health' }).waitFor()
     await p.keyboard.press('Escape')
     await p.locator('.settings-layer').waitFor({ state: 'detached' })
-    const copy = welcome.getByRole('switch', { name: 'Copy conversations to Discord' })
-    const confirm = welcome.getByRole('alertdialog', { name: 'Copy to Discord' })
-    expect(await copy.isChecked()).toBe(false)
-    await copy.click()
-    await confirm.getByRole('button', { name: 'Cancel' }).click()
-    expect(await copy.isChecked()).toBe(false)
-    expect(writes).toEqual([])
-    await copy.click()
-    await confirm.getByRole('button', { name: 'Turn on' }).click()
-    await expect.poll(() => copy.isChecked()).toBe(true)
-    expect(writes).toEqual([true])
+    expect(await welcome.getByRole('switch').count()).toBe(0)
     // Get the app: Add a device, with this computer's download (Linux here) before Open in app.
     await welcome.locator('.welcome-step', { hasText: 'Get the Vocorum app' }).click()
     const layer = p.locator('.settings-layer')

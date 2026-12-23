@@ -257,17 +257,3 @@
 .welcome-text code {
   font: 13px/18px var(--mono);
 }
-
-/* The second way, under the steps: instructions for an AI agent. */
-.welcome-agent {
-  margin: 4px 0 0;
-  font: 400 14px/18px var(--font);
-  color: var(--text-muted);
-}
-
-/* A choice among the first steps: a switch instead of a link, its note in full. */
-.welcome-choice {
-  cursor: default;
-  --set-switch: 40px;
-  --set-knob: 18px;
-}

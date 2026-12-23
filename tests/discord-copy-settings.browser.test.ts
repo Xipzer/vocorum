@@ -43,11 +43,42 @@ async function channelSettings(id: string, size: 'desktop' | 'phone' = 'desktop'
 }
 const radio = (d: ReturnType<Page['locator']>, name: string | RegExp) => d.getByRole('radio', { name })
 
-test.skipIf(!behaviour)('the first steps ask before copying, wait for the hub, and report a failed change', async () => {
-  const p = await f.page('phone', {}, { ios: true })
-  const answer = Promise.withResolvers<void>()
+test.skipIf(!behaviour)('a hub with no agent has nothing to copy with: the switch shows only where something is on', async () => {
+  const p = await f.page('desktop')
+  let on = false
   try {
     await rewriteState(p, s => ({ ...s, machines: [], agent: 'none' }))
+    await p.route('**/client/discord-copy', r => r.fulfill({ json: { hub: on, channels: {} } }))
+    const settings = p.getByRole('dialog', { name: 'Server settings' }), sw = p.getByRole('switch', { name: 'Copy conversations to Discord' })
+    const open = async () => {
+      await p.locator('.side-title').click()
+      await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
+      await settings.waitFor()
+    }
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    const read = p.waitForResponse('**/client/discord-copy')
+    await open()
+    await (await read).finished()
+    await p.waitForTimeout(300)
+    expect(await sw.count()).toBe(0)
+    expect(await settings.innerText()).not.toContain('Discord')
+    await p.keyboard.press('Escape')
+    await settings.waitFor({ state: 'detached' })
+    expect(await p.locator('.welcome-steps').innerText()).not.toContain('pasted passwords')
+    on = true
+    await open()
+    await sw.waitFor()
+    on = false
+    // Turned off here, it stays where it is.
+    await sw.click()
+    await expect.poll(() => sw.isChecked()).toBe(false)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('Server settings wait for the hub, and report a failed change', async () => {
+  const { p, dialog: steps } = await serverSettings('phone')
+  const answer = Promise.withResolvers<void>()
+  try {
     const writes: boolean[] = []
     await p.route('**/client/discord-copy', async route => {
       if (route.request().method() === 'GET') return route.fulfill({ json: { hub: false, channels: {} } })
@@ -56,10 +87,6 @@ test.skipIf(!behaviour)('the first steps ask before copying, wait for the hub, a
       if (writes.length === 2) return route.fulfill({ status: 403, json: { error: 'Could not change copying' } })
       return route.fulfill({ json: { hub: writes.at(-1), channels: {} } })
     })
-    await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    const draft = p.locator('.composer textarea').first()
-    await draft.fill('Keep this draft')
-    const steps = p.locator('.channel-start .welcome-steps')
     const sw = steps.getByRole('switch', { name: 'Copy conversations to Discord' })
     const ask = steps.getByRole('alertdialog', { name: 'Copy to Discord' })
     await sw.click()
@@ -80,7 +107,6 @@ test.skipIf(!behaviour)('the first steps ask before copying, wait for the hub, a
     await sw.click()
     await expect.poll(() => sw.isChecked()).toBe(false)
     expect(writes).toEqual([true, false, false])
-    expect(await draft.inputValue()).toBe('Keep this draft')
   } finally { answer.resolve(); await p.context().close() }
 }, 60_000)
 
@@ -99,40 +125,11 @@ test.skipIf(!behaviour)('a server manager without hub ownership can see the welc
   } finally { await p.context().close() }
 }, 60_000)
 
-test.skipIf(!behaviour)('the welcome keeps the copy decision reachable on a short phone', async () => {
-  await f.hub.discordCopy.set('hub', false)
-  const p = await f.page('phone', {}, { ios: true })
-  try {
-    await p.setViewportSize({ width: 320, height: 568 })
-    await rewriteState(p, s => ({ ...s, channels: [], threads: [] }))
-    await p.goto(`${f.origin}/#/`)
-    const welcome = p.locator('.welcome')
-    const sw = welcome.getByRole('switch')
-    await sw.waitFor()
-    expect((await welcome.getByRole('heading').boundingBox())!.y).toBeGreaterThanOrEqual(0)
-    await sw.tap()
-    const cancel = welcome.getByRole('button', { name: 'Cancel' })
-    await cancel.scrollIntoViewIfNeeded()
-    // A locator tap would scroll the control back even if frame pinning
-    // had just moved it away. Check a real hit after the scroll settles.
-    const point = await cancel.evaluate(async el => {
-      await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))
-      const b = el.getBoundingClientRect()
-      return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
-    })
-    expect(point.y).toBeLessThan(p.viewportSize()!.height)
-    await p.touchscreen.tap(point.x, point.y)
-    await cancel.waitFor({ state: 'detached' })
-    expect(copy().hub).toBe(false)
-  } finally { await p.context().close() }
-}, 60_000)
-
-test.skipIf(!behaviour)('a delayed first-steps read cannot undo a newer change made in Server settings', async () => {
+test.skipIf(!behaviour)('a delayed read cannot undo a newer change', async () => {
   const p = await f.page('desktop')
   const release = Promise.withResolvers<void>(), started = Promise.withResolvers<void>()
   let first = true
   try {
-    await rewriteState(p, s => ({ ...s, machines: [], agent: 'none' }))
     await p.route('**/client/discord-copy', async route => {
       if (first) {
         first = false
@@ -142,21 +139,25 @@ test.skipIf(!behaviour)('a delayed first-steps read cannot undo a newer change m
       await route.fulfill({ json: { hub: route.request().method() === 'GET', channels: {} } })
     })
     await f.go(p, `#/c/${f.demo.website.id}`)
-    await started.promise
-    await p.locator('.side-title').click()
-    await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
     const settings = p.getByRole('dialog', { name: 'Server settings' })
+    const open = async () => {
+      await p.locator('.side-title').click()
+      await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
+      await settings.waitFor()
+    }
+    await open()
+    await started.promise
+    await p.keyboard.press('Escape')
+    await settings.waitFor({ state: 'detached' })
+    await open()
     const sw = settings.getByRole('switch', { name: 'Copy conversations to Discord' })
     await sw.click()
     await expect.poll(() => sw.isChecked()).toBe(false)
     const reply = p.waitForResponse('**/client/discord-copy')
     release.resolve()
     await (await reply).finished()
-    await p.keyboard.press('Escape')
-    await settings.waitFor({ state: 'detached' })
-    const welcome = p.locator('.welcome-steps').getByRole('switch')
-    await welcome.click({ trial: true })
-    expect(await welcome.isChecked()).toBe(false)
+    await sw.click({ trial: true })
+    expect(await sw.isChecked()).toBe(false)
   } finally { release.resolve(); await p.context().close() }
 }, 60_000)
 

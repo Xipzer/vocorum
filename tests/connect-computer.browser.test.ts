@@ -113,7 +113,6 @@ test.skipIf(!behaviour)('the first steps have their full height from their first
       let states = 0
       await rewriteState(p, (state) => ({ ...state, local_machine: ++states > 1 ? undefined : local }))
       const late = async (ms: number) => new Promise((done) => setTimeout(done, ms))
-      await p.route('**/client/discord-copy', async (r) => { await late(400); await r.fulfill({ json: { hub: true, channels: {} } }) })
       await p.route('**/client/setup/machine', async (r) => { await late(1500); await r.fallback() })
       await p.addInitScript(() => {
         const seen = new Set<string>()
@@ -126,9 +125,10 @@ test.skipIf(!behaviour)('the first steps have their full height from their first
         requestAnimationFrame(look)
       })
       await f.go(p, `#/c/${home}`)
-      const sw = p.getByRole('switch', { name: 'Copy conversations to Discord' })
-      await sw.waitFor()
-      expect(await sw.isChecked()).toBe(true)
+      await p.locator('.welcome-steps').waitFor()
+      // This hub has no Discord app: Setup and health could not bring his servers over, an agent can.
+      expect(await p.locator('.welcome-step', { hasText: 'Move from Discord' }).innerText()).toContain('Copy instructions for your AI agent')
+      expect(await p.locator('.welcome-steps').getByRole('switch').count()).toBe(0)
       const before = states
       f.hub.events.send('ACCESS_CHANGED', { guild_id: f.hub.options.config.guildId })
       await expect.poll(() => states).toBeGreaterThan(before)

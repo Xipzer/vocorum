@@ -184,6 +184,12 @@ afterAll(async () => {
 test('the owner reads it from the hub; nobody else does', async () => {
   expect((await owner.json('/client/state')).features).toContain('setup-health')
   expect((await member.json('/client/state')).features).not.toContain('setup-health')
+  // It can read his Discord servers only with a Discord app, and says that to him alone.
+  expect((await owner.json('/client/state')).features).not.toContain('discord-servers')
+  t.hub.discordServers.setApp({ client_id: '140000000000000077', client_secret: 'made-up' })
+  expect((await owner.json('/client/state')).features).toContain('discord-servers')
+  expect((await member.json('/client/state')).features).not.toContain('discord-servers')
+  fs.rmSync(path.join(t.paths.root, 'discord-app.json'))
   const health = (await owner.json('/client/setup/health')) as Health
   expect(health.checked_at).toBeGreaterThan(Date.now() - 120_000)
   expect(health.rows.find((r) => r.id === 'hub')).toMatchObject({ group: 'hub', state: 'done' })

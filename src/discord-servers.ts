@@ -53,6 +53,8 @@ export type CheckedAs = { id: string; name: string; handle?: string | null; conf
 type Saved = { owner: { at: string; as?: CheckedAs; device?: string; servers: Array<ServerRef & { owner: boolean }> } | null; bots: Record<string, BotServers> }
 type App = { client_id: string; client_secret: string }
 
+// In /client/state features, to the hub's owner: it has the Discord app that reads his server list.
+export const DISCORD_SERVERS_FEATURE = 'discord-servers'
 export const CALLBACK = '/client/setup/discord-servers/callback'
 export const DONE = '/settings/setup'
 const STATE_MS = 10 * 60_000
@@ -120,6 +122,10 @@ export class DiscordServers {
 
   get redirectUri() {
     return `${this.hub.attachmentBaseUrl.replace(/\/$/, '')}${CALLBACK}`
+  }
+
+  get ready() {
+    return this.app() !== null
   }
 
   private app(): App | null {

@@ -9,8 +9,8 @@ same on an open hub. The commands use `vocorum`, which setup adds; from the clon
 
 
 Bringing your history in does not send anything back. Copying new conversations to Discord is a
-separate choice, off on a new hub: **Copy conversations to Discord** among the first steps (or in
-Server settings). Off, your messages stay on your own machines; on, every message in a copied
+separate choice, off on a new hub: **Copy conversations to Discord** in Server settings, once a
+machine is connected. Off, your messages stay on your own machines; on, every message in a copied
 channel, pasted passwords included, is also stored by Discord. See [The Discord copy](discord-copy.md).
 
 ## 1. Point your bots at Vocorum

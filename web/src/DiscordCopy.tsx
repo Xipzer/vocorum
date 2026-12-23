@@ -1,21 +1,21 @@
 // The Discord copy switch (docs/discord-copy.md), for the hub's owner only: one setting for the
 // hub in Server settings, and in channel and thread settings Same as the hub / channel, On or
 // Off, saying what the inherited value is now. Turning it on asks first, once, since every message
-// there then also goes to a third party.
+// there then also goes to a third party. It is a machine's Kimaki that copies: a hub with no agent yet
+// has nothing to copy with, and does not show the switch unless something is on.
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type Channel, type HubState } from './api.ts'
+import { noAgentYet } from './ConnectComputer.tsx'
 import { Feedback, Group, Item, Radios, useFeedback } from './SettingsKit.tsx'
 import { Switch } from './Switch.tsx'
 import { store, THREAD_TYPES, useStore } from './store.ts'
-import { Icon } from './icons.tsx'
 import { Outlines } from './LoadingRows.tsx'
 
 type Copy = { hub: boolean; channels: Record<string, boolean> }
 const NOTE = 'On, Discord also stores every message here, pasted passwords included.'
 
-// Welcome can stay mounted behind Settings. Both show the last confirmed
-// value, and a read started before a write cannot replace its result.
+// Every place that shows it has the last confirmed value, and a read started before a write cannot replace its result.
 // `none`: the hub was asked and has none to give (an older one, or it could not be read).
 let current: { copy: Copy | null; saving: boolean; none?: boolean } = { copy: null, saving: false }
 let revision = 0
@@ -36,6 +36,11 @@ function useCopy(owner: boolean, scope: string) {
   const access = useStore(d => d.viewerVersion)
   const viewer = store.settingsViewer()
   const { copy, saving, none } = useSyncExternalStore(subscribe, () => current)
+  const agentless = useStore(noAgentYet)
+  // Once shown it stays: turned off here, it does not go from under the finger.
+  const shown = useRef(false)
+  if (!agentless || (copy && (copy.hub || Object.values(copy.channels).some(Boolean)))) shown.current = true
+  const idle = !shown.current
   const feedback = useFeedback()
   const [asking, setAsking] = useState<{ copy: Copy; scope: string; value: true | null } | null>(null)
   useEffect(() => setAsking(null), [access, scope])
@@ -75,7 +80,7 @@ function useCopy(owner: boolean, scope: string) {
     )}
     <Feedback text={feedback.text} />
   </>
-  return { copy: owner ? copy : null, asked: owner && !none, saving, choose, result }
+  return { copy: owner && !idle ? copy : null, asked: owner && !none && !idle, saving, choose, result }
 }
 
 // Turning it on asks first: a soft red Turn on beside Cancel, under the setting.
@@ -97,21 +102,13 @@ function AskOn({ follow, onYes, onNo }: { follow: boolean; onYes: () => void; on
   )
 }
 
-/** First steps and Server settings change the very same hub setting. */
-export function HubDiscordCopy({ state, welcome = false }: { state: HubState; welcome?: boolean }) {
+/** Server settings: the setting for the whole hub. */
+export function HubDiscordCopy({ state }: { state: HubState }) {
   const { copy, asked, saving, choose, result } = useCopy(state.hub_owner === true, 'hub')
   // It has its place before the hub has said which it is: what stands around it does not move.
   if (!copy && !asked) return null
   const label = 'Copy conversations to Discord'
   const toggle = copy ? <Switch label={label} checked={copy.hub} disabled={saving} onChange={choose} /> : <i className="settings-switch unknown" aria-hidden="true" />
-  if (welcome) return <>
-    <div className="welcome-step welcome-choice">
-      <span className="welcome-icon"><Icon name="link" size={20} /></span>
-      <span className="welcome-text"><b>{label}</b><span>{NOTE}</span></span>
-      {toggle}
-    </div>
-    {result}
-  </>
   return (
     <Group>
       <Item label={label} note={NOTE}>{toggle}</Item>

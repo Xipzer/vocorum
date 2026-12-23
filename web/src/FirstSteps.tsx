@@ -1,14 +1,13 @@
 // What a hub's owner does first, as Discord's welcome checklist: on a server with no channel,
 // and at the start of a channel while no machine has connected yet. In a browser the app comes
 // first (Native app first): Get the app opens Add a device, which has this computer's download and
-// Open in app. For the hub's owner, the machines and Discord steps open Setup and health, which shows
-// them and brings servers over with its own buttons; instructions for an AI agent are the second way,
-// copied from the line under the steps, never a command for him to type.
+// Open in app. For the hub's owner, the machines and Discord steps open Setup and health where that has
+// something for them; what it cannot do is a step that copies the instructions for an AI agent, never a command
+// for him to type. Each step does one thing, so there is no second way under them.
 
 import { useEffect, type ReactNode } from 'react'
 import { useCopyMark } from './clipboard.tsx'
 import { connectOffered, noAgentYet, useConnectComputer } from './ConnectComputer.tsx'
-import { HubDiscordCopy } from './DiscordCopy.tsx'
 import { onlineHome } from './home-machine.ts'
 import { native } from './native.ts'
 import { goTo } from './layers.ts'
@@ -47,16 +46,20 @@ export function FirstSteps() {
   const none = useStore(noAgentYet)
   const computer = useConnectComputer()
   const connect = none ? computer : null
-  // Nothing answers before this is done, so it is first where the app can do it.
-  const machine = health
-    ? { icon: 'server' as const, title: 'Machine setup', note: 'Check status and see what you need', run: () => sessionActions.settings?.('health') }
-    : { icon: 'server' as const, title: 'Copy setup instructions', note: 'For an agent on the hub computer. Requires Kimaki.', copies: MACHINE, run: () => copy(MACHINE) }
+  const openHealth = () => sessionActions.settings?.('health')
+  // Nothing answers before this is done, so it is first where the app can do it. Where it cannot, Setup and
+  // health only says what is missing: the first machine is an agent's work there.
+  const machine = [
+    ...(health ? [{ icon: 'server' as const, title: 'Machine setup', note: 'Check status and see what you need', run: openHealth }] : []),
+    ...(!health || none ? [{ icon: 'server' as const, title: 'Copy setup instructions', note: 'For an agent on the hub computer. Requires Kimaki.', copies: MACHINE, run: () => copy(MACHINE) }] : []),
+  ]
   const steps: { icon: IconName; title: string; note: ReactNode; run: () => void; copies?: string }[] = [
     ...(native ? [] : [{ icon: 'monitor' as const, title: 'Get the Vocorum app', note: 'For this computer and your phone', run: () => sessionActions.settings?.('devices') }]),
-    ...(owner && !connect ? [machine] : []),
-    health
-      ? { icon: 'download', title: 'Move from Discord', note: 'Bring your servers over', run: () => sessionActions.settings?.('health') }
-      : { icon: 'download', title: 'Move from Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) },
+    ...(owner && !connect ? machine : []),
+    // The hub reads his server list with a Discord app; without one Setup and health has nothing of Discord.
+    ...(!owner ? [] : health && state.features?.includes('discord-servers')
+      ? [{ icon: 'download' as const, title: 'Move from Discord', note: 'Bring your servers over', run: openHealth }]
+      : [{ icon: 'download' as const, title: 'Move from Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) }]),
     ...(native ? [{ icon: 'phone' as const, title: 'Add a device', note: 'Sign in to this hub on another device', run: () => sessionActions.settings?.('devices') }] : []),
     { icon: 'invite', title: 'Invite people', note: 'They get their own account', run: () => sessionActions.settings?.('invite') },
   ]
@@ -67,7 +70,7 @@ export function FirstSteps() {
           <span className="welcome-icon">
             <Icon name="server" size={20} />
           </span>
-          <button className="welcome-text" onClick={machine.run}>
+          <button className="welcome-text" onClick={openHealth}>
             <b>Connect an agent</b>
             <span role="status">{connect.line}</span>
             {connect.bar}
@@ -89,15 +92,6 @@ export function FirstSteps() {
           <Icon name={s.copies ? 'copy' : 'chevron'} size={16} />
         </button>
       ))}
-      {health && (
-        <p className="welcome-agent">
-          Using an AI agent? Copy its instructions:{' '}
-          <button className="link-button" onClick={() => copy(MACHINE)}>{copied === MACHINE ? 'Copied' : 'machine setup'}</button>
-          {' · '}
-          <button className="link-button" onClick={() => copy(DISCORD)}>{copied === DISCORD ? 'Copied' : 'move from Discord'}</button>
-        </p>
-      )}
-      {state && <HubDiscordCopy state={state} welcome />}
     </div>
   )
 }
