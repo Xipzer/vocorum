@@ -62,7 +62,7 @@ import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
 import { clock, fullStamp, headDay, headTime, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
-import { Following, fromEnd, isEnd, wheelOn } from './follow.ts'
+import { Following, fromEnd, isEnd, listTop, wheelOn } from './follow.ts'
 import { useLateRows } from './late-rows.ts'
 import { useHeldRows } from './held-rows.ts'
 import { CollapseHere } from './CollapseHere.tsx'
@@ -2470,6 +2470,8 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
 const UNDER_PX = 54
 // What one read of a chat's newest messages holds (api.ts).
 const PAGE = 50
+// What was written longer ago than this was missed, and is there at once.
+const NEWS_MS = 5000
 
 // `done` once `pane` stands still where it is shown: no scroll of it for 160 ms (a glide to a row is a
 // scroll on each frame, with a `scrollend` after each), nothing moves it (a slide of the chat around it, a ghost of the chat it replaces), and the page is in
@@ -2947,11 +2949,23 @@ export function Chat({
     waitingJump.current = null
     resume?.()
   }, [entry, jumpTo, checking])
+  // Where the last rows stand on the screen with the list at its end, and whether their page was whole: how far what comes
+  // under them moves them up. The last may be the outline of what comes, and go as it does.
+  const lastRows = useRef<{ whole: boolean; rows: Array<{ row: HTMLElement; y: number }> }>({ whole: false, rows: [] })
+  const standsAt = (el: HTMLElement, row: HTMLElement) => row.offsetTop - Math.max(0, el.scrollHeight - el.clientHeight)
+  const noteLast = (el: HTMLElement, whole = lastRows.current.whole) => {
+    const rows: Array<{ row: HTMLElement; y: number }> = []
+    let row = follow.state === 'end' ? content.current?.lastElementChild : null
+    for (; row && rows.length < 3; row = row.previousElementSibling) if (row instanceof HTMLElement) rows.push({ row, y: standsAt(el, row) })
+    lastRows.current = { whole, rows }
+  }
   useLayoutEffect(() => {
     const before = renderedTail.current
     renderedTail.current = entry?.list.findLast((m) => !m.local && !m.board_carrier)
     const el = scroller.current
     if (!el) return
+    const atNewest = follow.state === 'end' && !entering.current && !place.current && !hasDestination
+    const page = Boolean(entry && !entry.initialPending && !entry.loading && !entry.staleFrom)
     let answer = false
     if (started.current.size) for (const m of list) {
       const id = (m.interaction_metadata ?? m.interaction)?.id
@@ -2959,7 +2973,7 @@ export function Chat({
       const shown = JSON.stringify([m.content, m.flags, m.edited_timestamp, m.embeds.length, m.components, m.attachments.length])
       if (answered.current.get(m.id) !== shown) { answered.current.set(m.id, shown); answer = true }
     }
-    // As Discord, new messages land on one frame. Sending from this window, and a reply to
+    // Sending from this window, and a reply to
     // a command or click from it, also bring a reader who scrolled up straight to the bottom:
     // not while his hand or his fling has the list (a file confirmed, an answer streaming in,
     // as he flings up to read): that is his, and he is followed again once back at the end.
@@ -2992,6 +3006,11 @@ export function Chat({
     }
     if (!placeholder && entry?.list.length) drawn.current = true
     follow.keep(el)
+    // What others and agents write glides in, in a chat he has before him; what he sends stands there at once.
+    const now = renderedTail.current, last = lastRows.current.rows.find(({ row }) => row.isConnected)
+    if (atNewest && page && lastRows.current.whole && last && before && now && before.channel_id === channel.id && snowflakeGt(now.id, before.id) &&
+      now.author.id !== state.me.id && !startsQueued(now) && Date.now() - new Date(snowflakeDate(now.id)).getTime() < NEWS_MS) follow.rise(el, last.y - standsAt(el, last.row), fadeUnder(el))
+    noteLast(el, page)
     measure(el)
     readVisibleEnd()
     if (entry && before && before.id !== renderedTail.current?.id && before.channel_id === channel.id) {
@@ -3283,11 +3302,15 @@ export function Chat({
     // What he opens or closes in it stands where he pressed, or at the end he is at. What changes while that shows its way
     // is held once it is there.
     const folds = foldsIn(el, {
-      still: () => typeof follow.state !== 'object' && !el.dataset['prepending'],
+      still: () => {
+        follow.risen()
+        return typeof follow.state !== 'object' && !el.dataset['prepending']
+      },
       placed: () => {
         follow.keep(el)
         noteReader(el)
         noteStood(el)
+        noteLast(el)
         heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
       },
       settled: () => fitted(),
@@ -3295,11 +3318,13 @@ export function Chat({
     const fitted = () => {
       if (unfolding(el)) {
         if (follow.state === 'end') follow.keep(el)
+        noteLast(el)
         return
       }
       const was = stood.current
       if (!rewrapped(el) && !resized(el, was) && !steady.current(el, was)) follow.keep(el)
       heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
+      noteLast(el)
       underLine(el)
     }
     const observer = new ResizeObserver(fitted)
@@ -3324,8 +3349,8 @@ export function Chat({
   // moved until it has a width again, so the reader is not taken to the end on the way.
   const reader = useRef<{ id: string; at: number; share: number | null; width: number } | null>(null)
   const readingLine = (el: HTMLElement) => {
-    const box = el.getBoundingClientRect()
-    return window.matchMedia('(pointer: coarse)').matches ? box.bottom - 1 : box.top + 1
+    const top = listTop(el)
+    return window.matchMedia('(pointer: coarse)').matches ? top + el.offsetHeight - 1 : top + 1
   }
   const noteReader = (el: HTMLElement) => {
     const rows = el.getElementsByClassName('message')
@@ -3366,7 +3391,7 @@ export function Chat({
   const noteStood = (el: HTMLElement) => {
     if (unfolding(el)) return
     const rows = el.getElementsByClassName('message')
-    const view = el.getBoundingClientRect().top, line = readingLine(el)
+    const view = listTop(el), line = readingLine(el)
     // The first message whose foot is past the line: the one across it, or else the next.
     let lo = 0, hi = rows.length
     while (lo < hi) {
@@ -3378,7 +3403,7 @@ export function Chat({
     // under it) moves with what lands above it, and keeping it would carry the view along.
     // Nor one under the outline of messages still to come (a gap in view): it moves down by all of them
     // when they land (the history hook holds what is on screen then); what is above the outline stays.
-    let bottom = el.getBoundingClientRect().bottom, outline = false
+    let bottom = view + el.offsetHeight, outline = false
     for (const gap of el.querySelectorAll<HTMLElement>('.history-gap')) {
       const box = gap.getBoundingClientRect()
       if (box.bottom > view && box.top < bottom) { bottom = box.top; outline = true; break }
@@ -3411,7 +3436,7 @@ export function Chat({
     // missing messages are on their way) is that placement's to hold, as it is for reading the end.
     // And a chat not shown (kept under the list on a phone, or the window hidden) is not being read.
     if (place.current || travellingList(el) || hasDestination || waitingJump.current || catchingUp() || follow.holding(el) || el.closest('[aria-hidden="true"]') || document.visibilityState !== 'visible') return false
-    const view = el.getBoundingClientRect().top
+    const view = listTop(el)
     for (const held of was.rows) {
       const row = el.ownerDocument.getElementById(held.id)
       if (!row || !el.contains(row)) continue
@@ -3498,7 +3523,7 @@ export function Chat({
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    if (!el.parentElement?.querySelector<HTMLElement>(':scope > .chat-foot > .footer > .status-line')?.style.getPropertyValue('--under')) return underLine(el)
+    if (!lineOver(el)?.style.getPropertyValue('--under')) return underLine(el)
     if (underFrame.current) return
     underFrame.current = requestAnimationFrame(() => {
       underFrame.current = 0
@@ -3506,8 +3531,16 @@ export function Chat({
     })
   })
   useEffect(() => () => cancelAnimationFrame(underFrame.current), [])
+  const lineOver = (el: HTMLElement) => el.parentElement?.querySelector<HTMLElement>(':scope > .chat-foot > .footer > .status-line')
+  // What glides in passes under the line too, though the list is at its end.
+  const fadeUnder = (el: HTMLElement) => (by: number, clock: KeyframeAnimationOptions) => {
+    const line = lineOver(el)
+    if (!line || getComputedStyle(line, '::before').opacity !== '0') return undefined
+    const most = Math.min(1, by / UNDER_PX)
+    return line.animate([{ opacity: most }, { opacity: most, offset: Math.max(0, 1 - UNDER_PX / by) }, { opacity: 0 }], { ...clock, pseudoElement: '::before' })
+  }
   const underLine = (el: HTMLDivElement) => {
-    const line = el.parentElement?.querySelector<HTMLElement>(':scope > .chat-foot > .footer > .status-line')
+    const line = lineOver(el)
     const value = String(Math.round(Math.min(1, Math.max(0, fromEnd(el) / UNDER_PX)) * 100) / 100)
     if (line && line.style.getPropertyValue('--under') !== value) line.style.setProperty('--under', value)
   }
@@ -4054,7 +4087,10 @@ export function Chat({
           const end = follow.state === 'end'
           if (drawn.current && follow.handOn()) left()
           else if (drawn.current && was === 'end' && !end) entering.current = false
-          if (end && was !== 'end' && document.hasFocus()) setCaughtUp(true)
+          if (end && was !== 'end') {
+            noteLast(el)
+            if (document.hasFocus()) setCaughtUp(true)
+          }
           readVisibleEnd()
           if (end && list.length > 2 * KEEP_AT_BOTTOM) trimming.current ||= window.setTimeout(() => letGo.current(), 300)
           unseen.scrolled(el)

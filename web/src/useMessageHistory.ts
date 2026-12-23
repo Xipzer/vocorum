@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { snowflakeGt, store, type ChannelMessages } from './store.ts'
 import { hubAway } from './writes.ts'
 import { onBack } from './hub-away.ts'
-import { isEnd, SYSTEM_GLIDE, type Following } from './follow.ts'
+import { isEnd, listTop, SYSTEM_GLIDE, type Following } from './follow.ts'
 import { travellingList } from './scroll-anchor.ts'
 
 // `gap`: held for a page loading into the gap before this message, which can land above or below what is on screen.
@@ -16,7 +16,7 @@ type Anchor = { rows: Array<{ node: HTMLElement; y: number }>; scroll?: number; 
 // Prefer a whole row beyond it. Keep neighbours at their own content offsets
 // in case that message disappears while the request is in flight.
 function capture(el: HTMLElement, boundary?: string, target?: HTMLElement): Anchor {
-  const top = el.getBoundingClientRect().top
+  const top = listTop(el)
   const nodes = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')]
   const whole = boundary ? nodes.find(n => n.id !== `m-${boundary}` && n.getBoundingClientRect().top >= top) : undefined
   const row = target ?? whole ?? nodes.find(n => n.getBoundingClientRect().bottom > top)
@@ -242,7 +242,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const keepAnchor = (a: Anchor, el: HTMLDivElement, loading: boolean, adjust: boolean) => {
     // A deletion can land before the page. Correct that render too, using
     // the first surviving row, never total height (a reply may grow below).
-    const offset = el.scrollTop - el.getBoundingClientRect().top
+    const offset = el.scrollTop - listTop(el)
     let delta: number | undefined
     for (const held of a.rows) {
       if (!el.contains(held.node)) {

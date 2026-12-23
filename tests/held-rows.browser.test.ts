@@ -136,6 +136,13 @@ test.skipIf(!behaviour)('phone: the count, a jump to a message and the V work ov
   const at = await look(p)
   expect(at.said.at(-1)).toBe(ids.length - 1)
   expect(at.end).toBeLessThanOrEqual(3)
+  // And what comes next glides in under them (follow.ts rise), with every row in view on the way.
+  await write(1)
+  await p.locator(`#m-${ids.at(-1)}`).waitFor()
+  await p.waitForTimeout(500)
+  const next = await look(p)
+  expect(next.said.at(-1)).toBe(ids.length - 1)
+  expect(next.end).toBeLessThanOrEqual(3)
   expect(await p.evaluate(() => { const w = globalThis as unknown as { blank: number; over: boolean }; w.over = true; return w.blank })).toBe(0)
   await p.close()
 }, 240_000)
