@@ -10,9 +10,10 @@ import { Icon, type IconName } from './icons.tsx'
 import { Waits } from './WaitRing.tsx'
 import { permissionButtons, type PermissionAsk } from './permission-ask.ts'
 
-// What the agent asks for, in plain words, by OpenCode's permission type.
+// What the agent asks for, in plain words, by OpenCode's permission type (OpenCode 2 says `shell` for `bash` and `subagent` for `task`).
 const ASKS: Record<string, { title: string; icon: IconName }> = {
   bash: { title: 'Run this command?', icon: 'key' },
+  shell: { title: 'Run this command?', icon: 'key' },
   edit: { title: 'Change these files?', icon: 'pencil' },
   write: { title: 'Write these files?', icon: 'pencil' },
   read: { title: 'Read these files?', icon: 'file' },
@@ -20,6 +21,7 @@ const ASKS: Record<string, { title: string; icon: IconName }> = {
   webfetch: { title: 'Fetch from the web?', icon: 'external' },
   websearch: { title: 'Search the web?', icon: 'search' },
   task: { title: 'Start a helper agent?', icon: 'members' },
+  subagent: { title: 'Start a helper agent?', icon: 'members' },
   doom_loop: { title: 'Keep going? It is repeating itself.', icon: 'warn' },
 }
 
