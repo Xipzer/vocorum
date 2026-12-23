@@ -488,7 +488,7 @@ pub unsafe fn unitialized_scene() -> Option<Retained<UIWindowScene>> {
   let application = UIApplication::sharedApplication(mtm);
   for scene in application.connectedScenes().iter() {
     if let Some(window_scene) = scene.downcast_ref::<UIWindowScene>() {
-      if window_scene.windows().count() == 0 {
+      if scene::is_app_scene(&scene) && window_scene.windows().count() == 0 {
         return Some(window_scene.retain());
       }
     }
@@ -504,6 +504,7 @@ pub unsafe fn first_window_scene() -> Option<Retained<UIWindowScene>> {
   application
     .connectedScenes()
     .iter()
+    .filter(|scene| scene::is_app_scene(scene))
     .find_map(|scene| scene.downcast_ref::<UIWindowScene>().map(|s| s.retain()))
 }
 

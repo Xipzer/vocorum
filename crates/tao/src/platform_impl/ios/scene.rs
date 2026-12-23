@@ -9,6 +9,7 @@ use objc2_foundation::{
 use objc2_ui_kit::{
   UIApplication, UIOpenURLContext, UIScene, UISceneConnectionOptions, UISceneDelegate,
   UISceneSession, UISceneWindowingControlStyle, UIWindowScene, UIWindowSceneDelegate,
+  UIWindowSceneSessionRoleApplication,
 };
 
 use crate::{
@@ -41,6 +42,16 @@ pub unsafe fn scene_lifecycle_enabled() -> bool {
 
   let key = NSString::from_str("UIApplicationSceneManifest");
   (*info).objectForKey(&key).is_some()
+}
+
+// true for a scene that shows windows of the app on the device itself. A connected monitor or
+// AirPlay brings a scene of its own with another role: a window put there would leave the device
+// empty, and as long as that scene has none the system goes on mirroring the device on it
+pub unsafe fn is_app_scene(scene: &UIScene) -> bool {
+  scene
+    .session()
+    .role()
+    .isEqualToString(UIWindowSceneSessionRoleApplication)
 }
 
 unsafe fn handle_scene_window_events(scene: &UIScene, event: impl Fn() -> WindowEvent<'static>) {
@@ -117,6 +128,9 @@ define_class!(
       connection_options: &UISceneConnectionOptions,
     ) {
       unsafe {
+        if !is_app_scene(scene) {
+          return;
+        }
         app_state::connect_scene(scene, connection_options);
       }
     }

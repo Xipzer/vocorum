@@ -28,7 +28,8 @@
   </array>
   <!-- The window waits for its screen (UIKit's scene). Without this it was made before iPadOS had connected one, and
        a trackpad's strokes kept the axes of an iPad held upright: held sideways, up and down arrived as left and
-       right and no list moved (Xipz, 20 to 23 Dec). One window, as before. -->
+       right and no list moved (Xipz, 20 to 23 Dec). One window, as before. An app the system starts in the
+       background gets no scene, so its setup does not run until it is opened. -->
   <key>UIApplicationSceneManifest</key>
   <dict>
     <key>UIApplicationSupportsMultipleScenes</key>

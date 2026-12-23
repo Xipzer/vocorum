@@ -182,6 +182,7 @@ version = "0.3"
 features = [
     "UIResponder",
     "UIScene",
+    "UISceneDefinitions",
     "UISceneOptions",
     "UIOpenURLContext",
     "UISceneWindowingControlStyle",
