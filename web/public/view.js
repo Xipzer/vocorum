@@ -100,7 +100,8 @@
         var asked = new Request(request.clone(), { cache: 'no-store' })
         asked.headers.set('x-vocorum-view', now.pass)
         return real(asked).then(function (r) {
-          if (r.status !== 401) return r
+          // 410: the pass is over (401 to a device that is signed in no more). A file that is gone says the same, so once.
+          if (r.status !== 410 && r.status !== 401) return r
           ranOut(now)
           return again ? shows(false) : r
         })
@@ -181,6 +182,9 @@
     if (at.pathname === '/' && at.hash && press === 'click') location.hash = at.hash
     else e.stopImmediatePropagation()
   }, true) })
+  // A link that is made for one press and stands nowhere: no listener above hears of it.
+  var pressed = HTMLElement.prototype.click
+  HTMLAnchorElement.prototype.click = function () { if (this.isConnected || !this.hasAttribute('href') || !ours(this.href)) pressed.call(this) }
   var policy = document.createElement('meta')
   policy.httpEquiv = 'Content-Security-Policy'
   var here = location.protocol + '//' + location.host

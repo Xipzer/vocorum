@@ -33,7 +33,7 @@ async function hubs(context: BrowserContext, say: { status: number; dead: string
     asked.push({ what, pass })
     if (what === 'POST /client/people/sam/view') return say.status === 200 ? r.fulfill({ json: { pass: `pass-${++passes}`, view_ms: 600_000 } }) : r.fulfill({ status: say.status, json: {} })
     if (!pass) return r.fulfill({ status: 500, body: 'without a pass' })
-    if (say.dead.includes(pass)) return r.fulfill({ status: 401, json: { message: 'This view is over' } })
+    if (say.dead.includes(pass)) return r.fulfill({ status: 410, json: { message: 'This view is over' } })
     if (url.pathname !== '/client/state') return r.fallback()
     const headers = { ...request.headers() }
     delete headers['x-vocorum-state']; delete headers['if-none-match']
@@ -135,10 +135,13 @@ for (const size of ['desktop', 'phone'] as const) check(`what Sam sees, under a 
   expect([how.length > 1, [...new Set(how)]]).toEqual([true, ['no-store']])
   // A press on one of the hub's addresses opens nothing with his own rights, with the wheel neither.
   await p.evaluate(() => { const a = Object.assign(document.createElement('a'), { href: '/client/state', target: '_blank', textContent: 'an address', id: 'an-address' }); a.style.cssText = 'position:fixed;top:300px;left:200px;z-index:99999'; document.body.append(a) })
-  const pages = context.pages().length
+  const pages = context.pages().length, saved: string[] = []
+  p.on('download', (d) => void saved.push(d.suggestedFilename()))
   for (const button of ['left', 'middle'] as const) await p.locator('#an-address').click({ button })
+  // Nor does a link that is made for one press and stands nowhere, as Save Image and Open Media Link make one.
+  await p.evaluate(() => { for (const [name, value] of [['target', '_blank'], ['download', 'state.json']] as const) { const a = document.createElement('a'); a.href = '/client/state'; a.setAttribute(name, value); a.click() } })
   await p.waitForTimeout(300)
-  expect(context.pages().length).toBe(pages)
+  expect([context.pages().length, saved]).toEqual([pages, []])
   // The live line: the pass is the first word, and then only what this window shows.
   expect(line[0]).toBe('{"op":"view","d":{"pass":"pass-1"}}')
   expect(line.slice(1).every((l) => l.startsWith('{"op":"focus"'))).toBe(true)
@@ -150,15 +153,18 @@ for (const size of ['desktop', 'phone'] as const) check(`what Sam sees, under a 
 }, 90_000)
 
 check('in the app: never its own live line, which has his rights; the page asks again instead', async () => {
-  const { p, line, asked } = await look('phone', { ios: true })
+  const { p, say, line, asked } = await look('phone', { ios: true })
   await bar(p).getByText('What Sam sees').waitFor()
   await p.locator('.sidebar .channel:not(.frame-row)').first().waitFor()
   const states = () => asked.filter((a) => a.what === 'GET /client/state').length, first = states()
   await expect.poll(states, { timeout: 30_000 }).toBeGreaterThan(first)
+  // No line tells it that its pass ran out: the answer to a question does.
+  say.dead.push('pass-1')
+  await expect.poll(() => asked.some((a) => a.what === 'GET /client/state' && a.pass === 'pass-2'), { timeout: 30_000 }).toBe(true)
   expect(line).toEqual([])
   expect(asked.filter((a) => a.what !== 'POST /client/people/sam/view' && !a.pass)).toEqual([])
   await p.context().close()
-}, 90_000)
+}, 120_000)
 
 check('Done brings him back to where he was, as himself', async () => {
   const { p, asked } = await look('desktop')
