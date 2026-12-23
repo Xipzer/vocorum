@@ -98,7 +98,8 @@ const press = (p: Page, line: string, at: number[]) => p.evaluate(async ({ line,
   await Promise.allSettled(runs.map((r) => r.finished))
   await frame()
   const after = all()
-  return { moving: runs.length, parts: before.map((b, i) => ({ before: b, way: way.map((w) => w[i]!), after: after[i]! })).filter((_, i) => parts[i]!.isConnected) }
+  // What only stands while the pointer is on the row goes when the row has moved away from under it.
+  return { moving: runs.length, parts: before.map((b, i) => ({ before: b, way: way.map((w) => w[i]!), after: after[i]! })).filter((s, i) => parts[i]!.isConnected && s.after.w > 0) }
 }, { line, at }) as Promise<{ moving: number; parts: Seen }>
 
 const SIZES = [['a computer', 'desktop', {}, 'dark'], ['a phone', 'phone', {}, 'light'], ['an iPad', { width: 1180, height: 820 }, { touch: true, ios: true }, 'dark']] as const
@@ -109,14 +110,20 @@ for (const [name, size, mode, theme] of SIZES) for (const what of ['steps', 'tho
       const line = await scene(p, what, where)
       if (name === 'a computer') await line.hover()
       const wrong: string[] = []
+      let moves = 0
       for (const way of ['opens', 'closes'] as const) {
+        // Its toolbar comes when the pointer moves on the row: one that a scroll still held back is moved again.
+        if (name === 'a computer' && noted(what)) await expect.poll(async () => {
+          await line.hover({ position: { x: 20 + 2 * (moves++ % 3), y: 8 } })
+          return p.locator('.app > .chat .message:has(.voice-words) > .message-actions').count()
+        }, { timeout: 8000 }).toBe(1)
         const { moving, parts } = await press(p, LINE[what], [0, 60, 199])
         expect(moving, way).toBeGreaterThan(1)
         const placed = parts.filter((s) => s.before.placed).map((s) => s.before.what)
         expect(placed.join(), 'the face is looked at').toContain('avatar')
         if (what === 'transcript') expect(placed.join(), 'and the spine of its thread').toContain('thread-spine')
-        if (name === 'a computer' && noted(what)) expect(placed.join(), 'and the toolbar').toContain('message-actions')
-        if (name === 'a computer' && what === 'follow-up') expect(placed.join(), 'and the time in the gutter').toContain('row-time')
+        if (name === 'a computer' && noted(what) && way === 'opens') expect(placed.join(), 'and the toolbar').toContain('message-actions')
+        if (name === 'a computer' && what === 'follow-up' && way === 'opens') expect(placed.join(), 'and the time in the gutter').toContain('row-time')
         for (const { before, way: [first, mid, last], after } of parts) {
           const near = (a: Box, b: Box) => (['x', 'y', 'w', 'h'] as const).every((k) => Math.abs(a[k] - b[k]) <= 1.5)
           const say = (at: string, b: Box, c: Box) => wrong.push(`${way}, ${at}: ${before.what} at ${[b.x, b.y, b.w, b.h].map(Math.round)}, not ${[c.x, c.y, c.w, c.h].map(Math.round)}`)
