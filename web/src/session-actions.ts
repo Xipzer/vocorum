@@ -1,0 +1,5 @@
+// What a part of the window does for the rest of it. Apart from the sheet, so the store can ask without it.
+import type { SheetAt, SheetSpec } from './Sheet.tsx'
+
+// Rename lives in the chat header; a sheet elsewhere asks it to start.
+export const sessionActions: { /** A channel's own page (Panels.tsx ChannelPage). */ channelPage?: (id: string) => void; /** The open chat's options, from its header, or over its page. */ options?: (page?: { at: SheetAt; open: (spec: SheetSpec) => void; leave: () => void }) => void; rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string, section?: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void; search?: (channelId?: string) => void; threads?: (channelId: string) => void; members?: (channelId: string) => void; shortcuts?: () => void } = {}

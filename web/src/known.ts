@@ -2,10 +2,11 @@
 // runs, for this reader and the grant it was read under: another account or a change of access leaves nothing of it
 // to show. A lost connection alone does not: what is of one chat stays while he may do there what he could then,
 // as the chat's own messages do.
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { ApiError, type DeviceInfo, type SecretInfo } from './api.ts'
-import { onBack } from './hub-away.ts'
 import { store } from './store.ts'
+
+export { useWhenBack } from './hub-away.ts'
 
 type Entry<T> = { value: T; access?: number; viewer?: number; chat?: string; allowed?: string }
 
@@ -60,13 +61,6 @@ export function useKnown<T>(kept: ReturnType<typeof known<T>>, key: string, valu
 
 /** Whether a read that failed says so over what is kept: while the hub is away the app's own notice already does. */
 export const saysFailed = (kept: unknown) => !kept || store.data.online
-
-/** What could not be read is read again by itself once the hub or he is back. */
-export function useWhenBack(failed: boolean, again: () => void) {
-  const latest = useRef(again)
-  latest.current = again
-  useEffect(() => (failed ? onBack(() => latest.current()) : undefined), [failed])
-}
 
 /** His devices, for each page that lists them. */
 export const knownDevices = known<DeviceInfo[]>()

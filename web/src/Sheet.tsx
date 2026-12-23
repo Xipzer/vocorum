@@ -3,6 +3,7 @@
 
 import { Outlines } from './LoadingRows.tsx'
 import { PanelError } from './ErrorNote.tsx'
+import { useWhenBack } from './hub-away.ts'
 import { SheetDismiss } from './SheetDismiss.tsx'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -24,6 +25,7 @@ import { cardMove, pullsAway } from './sheet-move.ts'
 import { motionAt, popSheetMotion, settleAtOnce } from './motion.ts'
 import { store, useGrant } from './store.ts'
 import { keepPlace } from './sheet-place.ts'
+export { sessionActions } from './session-actions.ts'
 
 /** `toggle`: an on/off row, a switch on phones and a checkbox elsewhere. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
@@ -51,9 +53,6 @@ export const beside = (el: Element, side: 'left' | 'right'): SheetAt => ({ rect:
 
 // About the height of a filled menu (a thread's Model with its providers), for one that is still loading.
 const FILLED = 360
-
-// Rename lives in the chat header; a sheet elsewhere asks it to start.
-export const sessionActions: { /** A channel's own page (Panels.tsx ChannelPage). */ channelPage?: (id: string) => void; /** The open chat's options, from its header, or over its page. */ options?: (page?: { at: SheetAt; open: (spec: SheetSpec) => void; leave: () => void }) => void; rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string, section?: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void; search?: (channelId?: string) => void; threads?: (channelId: string) => void; members?: (channelId: string) => void; shortcuts?: () => void } = {}
 
 /** Back (a phone's back gesture or button, the browser's Back) closes what is open, as it closes
  *  a sheet: the layers' one Back entry (layers.ts useBackEntry). */
@@ -149,6 +148,12 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
   // One list, so the one that is leaving keeps its place (and its state) when the new one comes.
   const cards = [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} onAgain={again} />)
   return nested ? createPortal(cards, document.body) : cards
+}
+
+// Rows that could not be read: read again by a press, and by itself once the hub or he is back.
+function RowsUnread({ retry, children }: { retry?: (() => void) | false; children: string }) {
+  useWhenBack(Boolean(retry), () => { if (retry) retry() })
+  return <PanelError retry={retry || undefined}>{children}</PanelError>
 }
 
 function SheetCard({ spec, onClose, picker, onLeaving, onAgain }: SheetProps & { onLeaving: () => void; onAgain: () => void }) {
@@ -564,7 +569,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain }: SheetProps & {
   const item = (action: SheetAction, depth: number, lined: boolean) => {
     // Rows on their way, or that could not be read: neither is a choice.
     if (action.loading) return <Outlines key={action.label} of="choice" rows={3} label={action.label} />
-    if (action.failed) return <PanelError key={action.label} retry={(depth ? path[depth - 1]?.spec : spec)?.again && (() => (depth ? flyAgain(depth - 1) : onAgain()))}>{action.label}</PanelError>
+    if (action.failed) return <RowsUnread key={action.label} retry={(depth ? path[depth - 1]?.spec : spec)?.again && (() => (depth ? flyAgain(depth - 1) : onAgain()))}>{action.label}</RowsUnread>
     const toggle = Boolean(action.toggle || action.check)
     const box = action.check || (action.toggle && !isPhone)
     const more = Boolean(action.more && !isPhone && !picker)

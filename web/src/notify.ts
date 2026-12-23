@@ -2,7 +2,8 @@
 
 import { useEffect } from 'react'
 import { api, reportFocus, type Channel, type HubState, type NotifyLevel } from './api.ts'
-import { sessionActions, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
+import { sessionActions } from './session-actions.ts'
 import { byId, store, THREAD_TYPES } from './store.ts'
 import { native, nativeAlertsOn, setNativeAlerts } from './native.ts'
 import { isDesktop } from './viewport.ts'

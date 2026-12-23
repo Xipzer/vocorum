@@ -27,7 +27,7 @@ import { forkToOpen, receiveQueue } from './queue.ts'
 import { goTo } from './layers.ts'
 import { leave as leaveCall } from './voice.ts'
 import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
-import { sessionActions } from './Sheet.tsx'
+import { sessionActions } from './session-actions.ts'
 import { api, reportTyping, type ServiceOutcome, type ServicesHost, type ServiceVerb, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type DmPreview, type ThreadCardSummary, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 import { callOff } from './writes.ts'
 
@@ -4185,7 +4185,7 @@ export const sameThing = (a: object | undefined, b: object) => a === b || JSON.s
 // server `id`, his rights there. A lost connection and the check after it change none of it (accessVersion
 // counts both, and retires what was asked before them): a menu stays open under his finger, and closes only
 // once the answer is another. What it runs asks `grantGuard`, taken as it opens.
-const grantOf = ({ viewerVersion, state }: Data, id?: string) =>
+export const grantOf = ({ viewerVersion, state }: Data, id?: string) =>
   `${viewerVersion ?? 0}:${(id && (store.channel(id) ?? (state?.guilds ?? []).find((g) => g.id === id))?.permissions) ?? ''}`
 export const useGrant = (id?: string) => useStore((d) => grantOf(d, id))
 export function grantGuard(id?: string) {

@@ -9,13 +9,14 @@ import { api, type ThreadModel } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { selection } from './bulk.ts'
-import { catalogueGuard, choiceName, commonLevels, commonModels, inUse, knownLevels, knownModels, latestModels, levelsFor, menuModels, modelCategories, notePick, reasoningFor, switchesDirect, switchMany, switchModel, type Level, type ModelChoice } from './models.ts'
+import { catalogueGuard, choiceName, commonLevels, commonModels, inUse, knownLevels, knownModels, latestModels, levelsFor, menuModels, modelCategories, openedGuard, notePick, reasoningFor, switchesDirect, switchMany, switchModel, type Level, type ModelChoice } from './models.ts'
 import { ProviderMark, modelName } from './providers.tsx'
 import { sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
 import { plain } from './text.ts'
 import { accessName } from './model-order.ts'
 import { FormError } from './ErrorNote.tsx'
+import { useWhenBack } from './hub-away.ts'
 import { Waits } from './WaitRing.tsx'
 
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1))
@@ -50,7 +51,7 @@ async function modelSpec(threadId: string, model: ThreadModel | undefined, openS
 // The Model sheet from a list: the bot's own, or the last one it gave (`fresh` then is the list on
 // its way, and a pick waits for it to vouch for the model: access can change between two lists).
 function listSpec(threadId: string, model: ThreadModel | undefined, openSheet: (spec: SheetSpec) => void, list: ModelChoice[], fresh: Promise<ModelChoice[]> | null): SheetSpec {
-  const viewer = catalogueGuard([threadId])
+  const viewer = openedGuard([threadId])
   model = store.data.sessions[threadId]?.model ?? model
   const valid = () => {
     const live = store.data.sessions[threadId]?.model
@@ -186,7 +187,7 @@ export function BulkModelHost() {
 
 function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void }) {
   const [viewer] = useState(() => store.viewerGuard())
-  const [guards] = useState(() => new Map(ids.map(id => [id, catalogueGuard([id])])))
+  const [guards] = useState(() => new Map(ids.map(id => [id, openedGuard([id])])))
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('')
   const ready = ids.filter(switchesDirect)
@@ -230,6 +231,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
     return () => { active = false; window.clearTimeout(timer) }
   }, [ready.join(), query, available, reads])
 
+  useWhenBack(Boolean(error), () => setReads(n => n + 1))
   // Each click (including Retry) owns its level choices. A late answer must
   // never replace the next pick, even when switching from A to B and back.
   const choose = async (model: string) => {

@@ -1,5 +1,5 @@
 import { api, type SessionSummary } from './api.ts'
-import { catalogueGuard, choiceName, commonModels, inUse, levelsFor, notePick, reasoningFor, switchModel, switchesDirect, type ModelChoice } from './models.ts'
+import { catalogueGuard, choiceName, commonModels, inUse, levelsFor, notePick, openedGuard, reasoningFor, switchModel, switchesDirect, type ModelChoice } from './models.ts'
 import { ProviderMark } from './providers.tsx'
 import { accessName } from './model-order.ts'
 import { orNotDone, STOP_WAIT_MS, whenHubAnswers } from './hub-away.ts'
@@ -33,8 +33,8 @@ export async function choices(kind: 'Model' | 'Reasoning', runs: SessionSummary[
   if (runs.some(s => !switchesDirect(s.id))) throw new Error('A selected bot requires /model in the thread.')
   if (kind === 'Model') {
     const ids = runs.map(s => s.id)
-    const available = catalogueGuard(ids)
-    const guards = new Map(ids.map(id => [id, catalogueGuard([id])]))
+    const available = catalogueGuard(ids), opened = openedGuard(ids)
+    const guards = new Map(ids.map(id => [id, openedGuard([id])]))
     const catalogues = new Map<string, ModelChoice[]>()
     let noted = false
     const list = await commonModels(ids, '', catalogues)
@@ -56,7 +56,7 @@ export async function choices(kind: 'Model' | 'Reasoning', runs: SessionSummary[
         if (!noted && viewer()) { noted = true; notePick(m.value) }
       }),
     }))
-    return [{ label: 'Browse models', icon: 'search', run: () => { if (available()) openBulkModel(ids) } }, ...rows]
+    return [{ label: 'Browse models', icon: 'search', run: () => { if (opened()) openBulkModel(ids) } }, ...rows]
   }
   const available = await Promise.all(runs.map(async s => {
     return { id: s.id, ...await reasoningFor(s.id, current(s).model) }

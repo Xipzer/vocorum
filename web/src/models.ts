@@ -3,7 +3,7 @@
 // through the one switch the bot already has. The lists come from the same command's autocomplete.
 
 import { api, ApiError, type Channel, type ThreadModel } from './api.ts'
-import { machineOf, store } from './store.ts'
+import { grantOf, machineOf, store } from './store.ts'
 import { inputOwner } from './input-owner.ts'
 import { accessName, frequent, orderModels, type Offer } from './model-order.ts'
 import { failureText } from './failure.ts'
@@ -147,6 +147,8 @@ async function confirm<T>(start: number, parent: AbortSignal, read: (signal: Abo
 }
 
 const CHANGED = 'The catalogue changed. Open Model again.'
+// Why a read came to nothing: the connection went, or what it was asked of is another now.
+const retired = () => (store.data.online ? new Error(CHANGED) : new ApiError(0, 'Couldn’t connect to the hub.'))
 /** Opened again before the bot answered. A pick already made from the first list goes by the second's answer. */
 class Reopened extends Error {
   constructor(readonly next: MenuRead) { super(CHANGED) }
@@ -169,7 +171,7 @@ export function menuModels(threadId: string, active?: ThreadModel) {
   if (previous) previous.next = open
   previous?.request?.abort()
   menus.set(key, open)
-  const changed = () => (open.next?.route === open.route && current() ? new Reopened(open.next) : new Error(CHANGED))
+  const changed = () => (open.next?.route === open.route && current() ? new Reopened(open.next) : retired())
   const check = () => {
     if (request.signal.aborted || !current() || menus.get(key) !== open) throw changed()
   }
@@ -264,14 +266,24 @@ const keyOf = (threadId: string) => {
 // The viewer can keep the same identity across an access refresh. Bind a
 // lookup to the original thread and route, not just the account or model id.
 export function catalogueKey(id: string) {
-  const { accessVersion, viewerVersion, sessions, pendingAccess } = store.data
-  const s = sessions[id]
-  return JSON.stringify([id, keyOf(id), accessVersion, viewerVersion, !!pendingAccess, s?.machine, s?.projectId, s?.model?.provider, s?.model?.id, s?.state === 'busy' ? s.runStartedAt ?? s.since : null])
+  const { accessVersion, viewerVersion, pendingAccess } = store.data
+  return JSON.stringify([accessVersion, viewerVersion, !!pendingAccess, routeOf(id)])
+}
+const routeOf = (id: string) => {
+  const s = store.data.sessions[id]
+  return [id, keyOf(id), s?.machine, s?.projectId, s?.model?.provider, s?.model?.id, s?.state === 'busy' ? s.runStartedAt ?? s.since : null]
 }
 
 export function catalogueGuard(ids: string[]) {
   const viewer = store.viewerGuard(), keys = ids.map(catalogueKey)
   return () => viewer() && !store.data.pendingAccess && ids.every((id, i) => catalogueKey(id) === keys[i])
+}
+
+/** What a list he has open stands on: the thread, its route and his rights there. A read is retired by a lost
+ *  connection (catalogueGuard); a list that was read is not, and what he picks from it is still set. */
+export function openedGuard(ids: string[]) {
+  const viewer = store.viewerGuard(), key = (id: string) => JSON.stringify([grantOf(store.data, id), routeOf(id)]), keys = ids.map(key)
+  return () => viewer() && !store.data.pendingAccess && ids.every((id, i) => key(id) === keys[i])
 }
 
 // Logos and display names can coincide across providers.
@@ -293,7 +305,7 @@ export function modelsFor(threadId: string, query = '', signal?: AbortSignal): P
   const load = async () => {
     if (!valid()) throw new Error('Checking model access. Try again.')
     const r = await api.autocomplete(threadId, 'model', [{ name: 'model', type: 3, value: query }], 'model', signal)
-    if (!valid()) throw new Error(CHANGED)
+    if (!valid()) throw retired()
     return orderModels(r.choices.map(parseChoice), [])
   }
   if (query || signal) return load()
@@ -311,7 +323,7 @@ export async function levelsFor(threadId: string, model?: string): Promise<Level
   if (!current()) throw new Error('Checking model access. Try again.')
   const options = model ? [{ name: 'model', type: 3, value: model }] : []
   const r = await api.autocomplete(threadId, 'model', [...options, { name: 'variant', type: 3, value: '' }], 'variant')
-  if (!current()) throw new Error(CHANGED)
+  if (!current()) throw retired()
   const levels = r.choices.map((c) => ({ value: String(c.value), name: c.name }))
   if (model) knownLevelLists.set(`${keyOf(threadId)} ${model}`, levels)
   return levels
@@ -324,14 +336,14 @@ export const knownLevels = (threadId: string, model: string) => knownLevelLists.
 // A project's short autocomplete list can omit a thread's active model.
 // With model omitted, the bot resolves both lookup and change on that session.
 export async function reasoningFor(threadId: string, snapshot?: ThreadModel) {
-  const valid = catalogueGuard([threadId])
+  const valid = catalogueGuard([threadId]), opened = openedGuard([threadId])
   const list = await modelsFor(threadId)
   if (!valid()) throw new Error('The account changed.')
   const model = store.data.sessions[threadId]?.model ?? snapshot
   // A sibling can populate the short project page with the same id on a
   // different provider. Without an exact route let this session resolve it.
   const choice = model?.provider ? inUse(list, model) : null
-  const matches = (live?: ThreadModel) => valid() && (choice
+  const matches = (live?: ThreadModel) => opened() && (choice
     ? inUse(list, live)?.value === choice.value
     : live?.id === model?.id && live?.provider === model?.provider && live?.name === model?.name)
   const levels = await levelsFor(threadId, choice?.value)

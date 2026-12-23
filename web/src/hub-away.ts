@@ -6,7 +6,7 @@
 // sign the app already has: a new connection's hello, which the store passes on as 'RESYNC'.
 
 import { because } from './failure.ts'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError, call, onAnswered, RESTART_MS, within } from './api.ts'
 import { store } from './store.ts'
 import { calledOff, holdWrites, hubAway, isCalledOff, WAIT_MS, type Held } from './writes.ts'
@@ -86,6 +86,13 @@ export const onBack = (run: () => void) => {
     document.removeEventListener('visibilitychange', shown)
     window.removeEventListener('vocorum:resumed', run)
   }
+}
+
+/** What could not be read is read again by itself once the hub or he is back. */
+export function useWhenBack(failed: boolean, again: () => void) {
+  const latest = useRef(again)
+  latest.current = again
+  useEffect(() => (failed ? onBack(() => latest.current()) : undefined), [failed])
 }
 
 /** A failed flag that clears when the hub is back, so what failed is shown, and asked for, again. */

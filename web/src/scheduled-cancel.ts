@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { api, ApiError, type Schedule } from './api.ts'
 import { because } from './failure.ts'
 import type { ScheduleRequest } from './schedule-receipt.ts'
-import { sessionActions } from './Sheet.tsx'
+import { sessionActions } from './session-actions.ts'
 import { store } from './store.ts'
 
 const UNSURE = 'This message may have been sent. Check the chat before you send it again.'
