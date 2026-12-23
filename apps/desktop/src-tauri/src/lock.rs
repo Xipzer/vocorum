@@ -13,7 +13,9 @@
 #![cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
+#[cfg(any(target_os = "macos", windows))]
+use tauri::Manager;
 
 const FILE: &str = "lock";
 const LOOK: &str = "lock-look";
@@ -84,7 +86,7 @@ fn look(text: &str) -> (String, String) {
 }
 
 fn dir(app: &AppHandle) -> std::path::PathBuf {
-  app.state::<crate::State>().dir.clone()
+  crate::homes::shell(app).dir.clone()
 }
 
 /// The cover's page. It holds no script; its button is a link the app catches (UNLOCK).

@@ -20,9 +20,9 @@
 use std::borrow::Cow;
 
 use tauri::http::{header, Request, Response, StatusCode};
-use tauri::{AppHandle, Manager, UriSchemeResponder};
+use tauri::{AppHandle, UriSchemeResponder};
 
-use crate::State;
+use crate::homes::{shell, Home};
 
 pub const SCHEME: &str = "hubws";
 
@@ -119,12 +119,12 @@ fn refuse(status: StatusCode, message: &'static str) -> Response<Cow<'static, [u
     .unwrap()
 }
 
-pub fn handle(app: &AppHandle, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
-  let app = app.clone();
-  tauri::async_runtime::spawn(async move { responder.respond(fetch(&app, request).await) });
+pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
+  let Some(home) = shell(app).of(page) else { return responder.respond(refuse(StatusCode::NOT_FOUND, "Not found.")) };
+  tauri::async_runtime::spawn(async move { responder.respond(fetch(&home, request).await) });
 }
 
-async fn fetch(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
+async fn fetch(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
   let method = match request.method().as_str() {
     "GET" => reqwest::Method::GET,
     "HEAD" => reqwest::Method::HEAD,
@@ -134,11 +134,10 @@ async fn fetch(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
   if !(path.starts_with("/w/") || path.starts_with("/kit/")) || !plain_path(path) {
     return refuse(StatusCode::NOT_FOUND, "Not found.");
   }
-  let state = app.state::<State>();
-  let Some(hub) = state.hub() else {
+  let Some(hub) = home.hub() else {
     return refuse(StatusCode::NOT_FOUND, "Not signed in.");
   };
-  let origin = match state.workspace_port() {
+  let origin = match home.workspace_port() {
     Some(port) => format!("https://{}:{port}", hub.config.name),
     None => hub.config.origin(),
   };

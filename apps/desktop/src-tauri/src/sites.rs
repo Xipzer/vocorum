@@ -25,17 +25,20 @@ use crate::hub::Hub;
 const MAX_SITES: usize = 64;
 const MAX_HEAD: usize = 64 * 1024;
 
-// The site's origin (https://<private address>:<site port>) and the local port that proxies it.
-fn proxies() -> &'static Mutex<HashMap<SocketAddr, u16>> {
-  static P: OnceLock<Mutex<HashMap<SocketAddr, u16>>> = OnceLock::new();
+// The page that frames it (homes.rs) and the site's origin (https://<private address>:<site port>), and the local port
+// that proxies it. Never one proxy for two hubs: each site is reached over its own hub's certificate.
+type Proxies = Mutex<HashMap<(String, SocketAddr), u16>>;
+
+fn proxies() -> &'static Proxies {
+  static P: OnceLock<Proxies> = OnceLock::new();
   P.get_or_init(Default::default)
 }
 
-/// Whether a URL is one of this app's site proxies (a site's frame may navigate within it).
-pub fn is_proxy(url: &Url) -> bool {
+/// Whether a URL is one of this page's site proxies (a site's frame may navigate within it).
+pub fn is_proxy(page: &str, url: &Url) -> bool {
   url.scheme() == "http"
     && url.host_str() == Some("127.0.0.1")
-    && url.port().is_some_and(|p| proxies().lock().map(|m| m.values().any(|&v| v == p)).unwrap_or(false))
+    && url.port().is_some_and(|p| proxies().lock().map(|m| m.iter().any(|((of, _), &v)| of == page && v == p)).unwrap_or(false))
 }
 
 /// The site's address on the hub, from an item's `url`: https, the paired hub's own address, a port
@@ -66,9 +69,10 @@ pub fn site_of(url: &str, hub_address: &str, hub_port: u16) -> Result<(SocketAdd
 }
 
 /// The address to frame for a site's `url`: its proxy on this device, opened the first time.
-pub async fn frame(hub: Arc<Hub>, url: &str) -> Result<String, String> {
+pub async fn frame(page: &str, hub: Arc<Hub>, url: &str) -> Result<String, String> {
   let (site, rest) = site_of(url, &hub.config.address, hub.config.port)?;
-  let known = proxies().lock().map_err(|e| e.to_string())?.get(&site).copied();
+  let key = (page.to_string(), site);
+  let known = proxies().lock().map_err(|e| e.to_string())?.get(&key).copied();
   let port = match known {
     Some(port) => port,
     None => {
@@ -77,15 +81,16 @@ pub async fn frame(hub: Arc<Hub>, url: &str) -> Result<String, String> {
       }
       let listener = TcpListener::bind(("127.0.0.1", 0)).await.map_err(|e| e.to_string())?;
       let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-      proxies().lock().map_err(|e| e.to_string())?.insert(site, port);
-      tokio::spawn(serve(listener, port, site, hub));
+      proxies().lock().map_err(|e| e.to_string())?.insert(key.clone(), port);
+      tokio::spawn(serve(listener, port, key, hub));
       port
     }
   };
   Ok(format!("http://127.0.0.1:{port}{rest}"))
 }
 
-async fn serve(mut listener: TcpListener, port: u16, site: SocketAddr, hub: Arc<Hub>) {
+async fn serve(mut listener: TcpListener, port: u16, key: (String, SocketAddr), hub: Arc<Hub>) {
+  let site = key.1;
   loop {
     match listener.accept().await {
       Ok((stream, _)) => {
@@ -112,7 +117,7 @@ async fn serve(mut listener: TcpListener, port: u16, site: SocketAddr, hub: Arc<
           Some(l) => listener = l,
           None => {
             if let Ok(mut m) = proxies().lock() {
-              m.remove(&site);
+              m.remove(&key);
             }
             return;
           }

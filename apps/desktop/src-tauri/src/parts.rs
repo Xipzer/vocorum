@@ -17,9 +17,9 @@ use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
 use reqwest::{Method, StatusCode};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Manager};
 use tokio::sync::Notify;
 
+use crate::homes::Home;
 use crate::hub::HubError;
 use crate::photos::{UploadFailure, CANCELLED};
 
@@ -40,23 +40,23 @@ pub struct File<'a> {
 }
 
 /// The hub's Attachment. `sent`: how many bytes the hub has.
-pub async fn send(app: &AppHandle, file: File<'_>, sent: impl Fn(u64), stop: &Notify) -> Result<Value, UploadFailure> {
+pub async fn send(home: &Home, file: File<'_>, sent: impl Fn(u64), stop: &Notify) -> Result<Value, UploadFailure> {
   let (path, name) = (file.path.to_path_buf(), file.key.to_string());
   let key = tokio::task::spawn_blocking(move || hash(&path, &name)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
   let mut headers = HeaderMap::new();
   for (name, value) in [("content-type", file.content_type), ("x-filename", file.name), ("x-size", &file.size.to_string()), ("x-upload-key", &format!("sha256-{key}"))] {
     headers.insert(name, HeaderValue::from_str(value).map_err(|e| e.to_string())?);
   }
-  let begun = ask(app, Method::POST, "/client/uploads/parts".into(), &headers, Vec::new()).await?;
+  let begun = ask(home, Method::POST, "/client/uploads/parts".into(), &headers, Vec::new()).await?;
   let id = begun["id"].as_str().filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))).ok_or("The hub answered with no upload.")?.to_string();
   let at = format!("/client/uploads/parts/{id}");
   let binary = HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"))]);
   tokio::select! {
-    done = rest(&file, &at, have(&begun, 0), &sent, |method, to, body| ask(app, method, to, &binary, body)) => done,
+    done = rest(&file, &at, have(&begun, 0), &sent, |method, to, body| ask(home, method, to, &binary, body)) => done,
     _ = stop.notified() => {
       // He does not want it: the hub need not keep what it has.
-      let app = app.clone();
-      tauri::async_runtime::spawn(async move { ask(&app, Method::DELETE, at, &HeaderMap::new(), Vec::new()).await });
+      let home = home.clone();
+      tauri::async_runtime::spawn(async move { ask(&home, Method::DELETE, at, &HeaderMap::new(), Vec::new()).await });
       Err(CANCELLED.into())
     }
   }
@@ -97,12 +97,12 @@ where
 }
 
 /// One request, on whatever connection the app has by then, and again when the hub was not reached.
-async fn ask(app: &AppHandle, method: Method, path: String, headers: &HeaderMap, body: Vec<u8>) -> Result<Value, UploadFailure> {
+async fn ask(home: &Home, method: Method, path: String, headers: &HeaderMap, body: Vec<u8>) -> Result<Value, UploadFailure> {
   let body = bytes::Bytes::from(body);
   let mut tries = 0;
   loop {
     tries += 1;
-    let hub = app.state::<crate::State>().hub().filter(|h| !h.config.signed_out).ok_or("Not signed in")?;
+    let hub = home.signed_in().ok_or("Not signed in")?;
     let one = async {
       let answer = hub.send(method.clone(), &path, headers.clone(), body.clone()).await?;
       let status = answer.status();

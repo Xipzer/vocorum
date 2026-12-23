@@ -7,10 +7,10 @@ use std::time::Duration;
 use std::borrow::Cow;
 
 use tauri::http::{header, HeaderValue, Request, Response, StatusCode};
-use tauri::{AppHandle, Manager, UriSchemeResponder};
+use tauri::{AppHandle, UriSchemeResponder};
 
 use crate::hub::HubError;
-use crate::State;
+use crate::homes::{shell, Home};
 
 /// The page's policy. One source: tauri.conf.json, which Tauri sends with the page built into the app;
 /// this file sends the same with a page from a UI bundle. (They were two texts until 12 Dec, and the
@@ -71,18 +71,19 @@ fn json_error(status: StatusCode, message: &str) -> Response<Cow<'static, [u8]>>
   reply(status, "application/json", serde_json::json!({ "error": message }).to_string().into_bytes())
 }
 
-pub fn handle(app: &AppHandle, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
+/// `page`: the web view that asks. What it gets is its own hub's; a window of no hub gets the lock's page and nothing else.
+pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
   let path = request.uri().path().to_string();
+  if path == "/app/lock" {
+    return responder.respond(reply(StatusCode::OK, "text/html; charset=utf-8", crate::lock::page(app).into_bytes()));
+  }
+  let Some(home) = shell(app).of(page) else { return responder.respond(reply(StatusCode::NOT_FOUND, "text/plain", &b"Not found"[..])) };
   if path.starts_with("/client/") || path.starts_with("/attachments/") {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move { responder.respond(proxy(&app, request).await) });
+    tauri::async_runtime::spawn(async move { responder.respond(proxy(&home, request).await) });
     return;
   }
   if path == "/app/info" {
-    return responder.respond(info(app));
-  }
-  if path == "/app/lock" {
-    return responder.respond(reply(StatusCode::OK, "text/html; charset=utf-8", crate::lock::page(app).into_bytes()));
+    return responder.respond(info(&home));
   }
   // The Simulator test's result, where the test reads it (see lib.rs).
   #[cfg(all(target_os = "ios", target_abi = "sim"))]
@@ -91,25 +92,22 @@ pub fn handle(app: &AppHandle, request: Request<Vec<u8>>, responder: UriSchemeRe
     return responder.respond(reply(if written { StatusCode::NO_CONTENT } else { StatusCode::INSUFFICIENT_STORAGE }, "text/plain", Vec::new()));
   }
   if path.starts_with("/app/photos/thumb/") {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move { responder.respond(crate::photos::thumbnail(&app, request).await) });
+    tauri::async_runtime::spawn(async move { responder.respond(crate::photos::thumbnail(&home.app, request).await) });
     return;
   }
   if path.starts_with("/app/photos/video/") {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move { responder.respond(crate::photos::video(&app, request).await) });
+    tauri::async_runtime::spawn(async move { responder.respond(crate::photos::video(&home.app, request).await) });
     return;
   }
   if path == "/app/upload" || path.starts_with("/app/upload/") {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move { responder.respond(crate::uploads::handle(&app, request).await) });
+    tauri::async_runtime::spawn(async move { responder.respond(crate::uploads::handle(&home, request).await) });
     return;
   }
   if let Some(base) = LIVE_URL.filter(|_| path != "/sw.js" && path != "/manifest.webmanifest") {
     tauri::async_runtime::spawn(async move { responder.respond(live(base, request).await) });
     return;
   }
-  responder.respond(asset(app, &path));
+  responder.respond(asset(&home, &path));
 }
 
 // Live shows what it runs (tree, branch, commit, "+" for uncommitted edits) in the title bar, from
@@ -175,12 +173,12 @@ async fn live(base: &str, request: Request<Vec<u8>>) -> Response<Cow<'static, [u
   builder.body(Cow::Owned(body)).unwrap()
 }
 
-fn asset(app: &AppHandle, path: &str) -> Response<Cow<'static, [u8]>> {
+fn asset(home: &Home, path: &str) -> Response<Cow<'static, [u8]>> {
   // The PWA's service worker and manifest mean nothing inside the app.
   if path == "/sw.js" || path == "/manifest.webmanifest" {
     return reply(StatusCode::NOT_FOUND, "text/plain", &b""[..]);
   }
-  match app.state::<State>().bundles.file(path) {
+  match home.bundles.file(path) {
     Some(Some(bytes)) => {
       let html = path == "/" || path.ends_with(".html");
       let mut response = Response::builder()
@@ -197,7 +195,7 @@ fn asset(app: &AppHandle, path: &str) -> Response<Cow<'static, [u8]>> {
     Some(None) => return reply(StatusCode::NOT_FOUND, "text/plain", &b"Not found"[..]),
     None => {}
   }
-  let Some(asset) = app.asset_resolver().get(path.to_string()) else {
+  let Some(asset) = home.app.asset_resolver().get(path.to_string()) else {
     return reply(StatusCode::NOT_FOUND, "text/plain", &b"Not found"[..]);
   };
   let html = asset.mime_type.starts_with("text/html");
@@ -299,7 +297,8 @@ fn features_on(os: &str) -> Vec<&'static str> {
 /// there is none; "0.2.57-preview; macos" from a preview), then which UI it would serve its page: "ui <12 hex>
 /// built-in" or "ui <12 hex> bundle <seq>" (none from a build of working files). Sent when the event
 /// socket opens (events.rs), page or no page: only the page's `loaded` report says one drew (bundles.rs).
-pub fn app_label(app: &AppHandle) -> String {
+pub fn app_label(home: &Home) -> String {
+  let app = &home.app;
   // A preview (an A/B slot, Vocorum Live) says the version it was built beside, marked, so the hub
   // does not take it for a device that is behind.
   let version = format!("{}{}", app.package_info().version, if crate::PREVIEW { "-preview" } else { "" });
@@ -308,7 +307,7 @@ pub fn app_label(app: &AppHandle) -> String {
     None => format!("{version}; {}", std::env::consts::OS),
   };
   let short = |commit: &str| commit.chars().take(12).collect::<String>();
-  let bundle = app.try_state::<State>().and_then(|state| Some((state.bundles.running()?, state.bundles.running_commit()?)));
+  let bundle = home.bundles.running().zip(home.bundles.running_commit());
   match (bundle, option_env!("VOCORUM_UI_COMMIT")) {
     (Some((seq, commit)), _) => label.push_str(&format!("; ui {} bundle {seq}", short(&commit))),
     (None, Some(commit)) => label.push_str(&format!("; ui {} built-in", short(commit))),
@@ -332,10 +331,11 @@ fn build_number() -> Option<String> {
   None
 }
 
-fn info(app: &AppHandle) -> Response<Cow<'static, [u8]>> {
-  let state = app.state::<State>();
-  let hub = state.hub();
-  let pending = state.pending_link.lock().ok().and_then(|l| l.clone());
+fn info(home: &Home) -> Response<Cow<'static, [u8]>> {
+  let app = &home.app;
+  let shell = shell(app);
+  let hub = home.hub();
+  let pending = shell.pending_link.lock().ok().and_then(|l| l.clone());
   #[cfg(desktop)]
   let update = crate::updates::waiting(app);
   #[cfg(mobile)]
@@ -352,9 +352,9 @@ fn info(app: &AppHandle) -> Response<Cow<'static, [u8]>> {
     "device": hub.as_ref().map(|h| h.config.device_name.clone()),
     "pendingLink": pending,
     // The hub's short name while the app pairs from a handed-over link, else null (NativeLogin.tsx).
-    "pairing": state.pairing.lock().ok().and_then(|p| p.clone()),
+    "pairing": shell.pairing.lock().ok().and_then(|p| p.clone()),
     "update": update,
-    "ui": { "running": state.bundles.running(), "ready": state.bundles.ready(), "builtin": crate::bundles::builtin_seq() },
+    "ui": { "running": home.bundles.running(), "ready": home.bundles.ready(), "builtin": crate::bundles::builtin_seq() },
     // What this shell can do that an older one could not, for a page that may be newer or older than it.
     "features": features_on(std::env::consts::OS),
   });
@@ -371,11 +371,10 @@ fn capped_range(value: &str) -> Option<String> {
   Some(format!("bytes={}-{}", start, start + RANGE_CAP - 1))
 }
 
-async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
-  let state = app.state::<State>();
+async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
   let path = request.uri().path().to_string();
   let path_and_query = request.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or(path.clone());
-  let Some(hub) = state.hub() else {
+  let Some(hub) = home.hub() else {
     if path == "/client/auth/status" {
       return reply(StatusCode::OK, "application/json", &br#"{"signedIn":false,"device":null}"#[..]);
     }
@@ -389,7 +388,7 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
   }
   // Log Out: this device leaves the hub (revoked there, its keys gone); it pairs again with a code.
   if path == "/client/auth/logout" {
-    return match crate::leave(app, &state).await {
+    return match home.leave().await {
       Ok(()) => reply(StatusCode::OK, "application/json", &br#"{"ok":true}"#[..]),
       Err(error) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &error),
     };
@@ -427,12 +426,12 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
       Ok(Ok(response)) => Ok(response),
       // New connections change nothing about these two.
       Ok(Err(error @ (HubError::Removed(_) | HubError::NotAMember(_) | HubError::KeyLocked(_) | HubError::Certificate(_)))) => Err(error),
-      Err(_) if matches!(state.refresh(app).await, Ok(false)) => tokio::time::timeout(Duration::from_secs(20), first).await.unwrap_or_else(|_| Err(late())),
+      Err(_) if matches!(home.refresh().await, Ok(false)) => tokio::time::timeout(Duration::from_secs(20), first).await.unwrap_or_else(|_| Err(late())),
       waited => {
         if waited.is_ok() {
-          let _ = state.refresh(app).await;
+          let _ = home.refresh().await;
         }
-        let hub = state.hub().unwrap_or(hub.clone());
+        let hub = home.hub().unwrap_or(hub.clone());
         tokio::time::timeout(Duration::from_secs(10), hub.send(method, &path_and_query, headers, body)).await.unwrap_or_else(|_| Err(late()))
       }
     }
@@ -453,7 +452,7 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
   };
   // Also what a hub says that is not in charge any more, on a line that holds.
   if response.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE {
-    state.events.in_doubt().await;
+    home.events.in_doubt().await;
   }
   let mut out = Response::builder().status(response.status().as_u16());
   for name in RETURN {

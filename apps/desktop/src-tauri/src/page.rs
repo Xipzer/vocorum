@@ -18,10 +18,10 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager, Webview};
+use tauri::{Manager, Webview};
 
 use crate::reports;
-use crate::State;
+use crate::homes::{shell, Home};
 
 const WINDOW: Duration = Duration::from_secs(60);
 const RELOADS: usize = 2;
@@ -99,12 +99,12 @@ fn reload(webview: &Webview) -> tauri::Result<()> {
 /// The page's process is gone (`cause`: fixed words and numbers, see reports.rs): the page is loaded
 /// again in place, or left when that was tried twice within the last minute.
 pub fn lost(webview: &Webview, cause: String) {
-  let app = webview.app_handle().clone();
+  let Some(home) = shell(webview.app_handle()).of(webview.label()) else { return };
   // The page loads again: a link or a tapped alert waits for it (place.rs).
-  app.state::<State>().place.unloaded();
+  home.place.unloaded();
   #[cfg(target_os = "ios")]
-  crate::stay::ended(&app);
-  let Some(step) = app.state::<State>().page.0.lock().ok().map(|mut losses| losses.lost(Instant::now())) else { return };
+  crate::stay::ended(&home);
+  let Some(step) = home.page.0.lock().ok().map(|mut losses| losses.lost(Instant::now())) else { return };
   let webview = webview.clone();
   // Not from inside the web view's own callback: the reload goes through the event loop.
   tauri::async_runtime::spawn(async move {
@@ -114,11 +114,11 @@ pub fn lost(webview: &Webview, cause: String) {
         if let Err(error) = reload(&webview) {
           eprintln!("[vocorum] the page could not be loaded again: {error}");
         }
-        reports::event(&app, "page-lost", format!("{cause}; reload {n}")).await;
+        reports::event(&home, "page-lost", format!("{cause}; reload {n}")).await;
       }
       Step::GiveUp => {
         eprintln!("[vocorum] the page's process is gone ({cause}) after {RELOADS} reloads within {} s; the page is left until he comes back to the app", WINDOW.as_secs());
-        reports::event(&app, "gave-up", format!("{cause}; {RELOADS} reloads in {} s did not draw", WINDOW.as_secs())).await;
+        reports::event(&home, "gave-up", format!("{cause}; {RELOADS} reloads in {} s did not draw", WINDOW.as_secs())).await;
       }
     }
   });
@@ -126,28 +126,28 @@ pub fn lost(webview: &Webview, cause: String) {
 
 /// The page says it has drawn (`ui_loaded`): after a loss, the page is back. Noted at once; the hub hears
 /// of it later, on its own task, so `ui_loaded` never waits on the network.
-pub fn loaded(app: &AppHandle) {
+pub fn loaded(home: &Home) {
   #[cfg(target_os = "ios")]
-  crate::stay::drew(app);
-  let Some(back) = app.state::<State>().page.0.lock().ok().map(|mut losses| losses.loaded(Instant::now())) else { return };
+  crate::stay::drew(home);
+  let Some(back) = home.page.0.lock().ok().map(|mut losses| losses.loaded(Instant::now())) else { return };
   if let Some((reloads, gone)) = back {
     eprintln!("[vocorum] the page is back after {} ms (reload {reloads})", gone.as_millis());
-    let app = app.clone();
+    let home = home.clone();
     tauri::async_runtime::spawn(async move {
-      reports::event(&app, "page-recovered", format!("reload {reloads} drew after {} ms", gone.as_millis())).await;
+      reports::event(&home, "page-recovered", format!("reload {reloads} drew after {} ms", gone.as_millis())).await;
     });
   }
 }
 
 /// He came back to the app (the window has focus again; on a phone the app is in front again): a page
 /// that was left is loaded once more.
-pub fn front(app: &AppHandle) {
+pub fn front(home: &Home) {
   #[cfg(target_os = "ios")]
-  crate::stay::back(app);
-  if !app.state::<State>().page.0.lock().ok().is_some_and(|mut losses| losses.front()) {
+  crate::stay::back(home);
+  if !home.page.0.lock().ok().is_some_and(|mut losses| losses.front()) {
     return;
   }
-  if let Some(window) = app.get_webview_window(crate::MAIN) {
+  if let Some(window) = home.window() {
     lost(window.as_ref(), "back at the app after the page was left".into());
   }
 }
@@ -234,8 +234,9 @@ pub fn watch(window: &tauri::WebviewWindow) {
         Some(window) if gone => lost(window.as_ref(), text),
         _ => {
           eprintln!("[vocorum] a process of the web view failed: {text}");
-          let app = app.clone();
-          tauri::async_runtime::spawn(async move { reports::event(&app, "process-failed", text).await });
+          if let Some(home) = shell(&app).of(&label) {
+            tauri::async_runtime::spawn(async move { reports::event(&home, "process-failed", text).await });
+          }
         }
       }
       Ok(())

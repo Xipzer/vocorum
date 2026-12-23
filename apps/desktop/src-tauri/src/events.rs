@@ -16,7 +16,6 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager};
 use tokio::sync::{mpsc, oneshot, Mutex, Notify};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -24,6 +23,7 @@ use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use tokio_tungstenite::WebSocketStream;
 
 use crate::elsewhere::{self, Known, Place};
+use crate::homes::Home;
 use crate::hub::{Hub, HubConfig, HubError};
 
 #[derive(Default)]
@@ -223,8 +223,8 @@ impl Events {
   /// Tells the hub where Apple reaches this device, or that alerts are off here. It does nothing in an app
   /// that was built without alerts through Apple (alerts/ios).
   #[cfg(target_os = "ios")]
-  pub async fn tell_address(&self, app: &AppHandle) {
-    let Some(address) = crate::photos::alert_address(app, alerts(&app.state::<crate::State>().dir)).await else { return };
+  pub async fn tell_address(&self, home: &Home) {
+    let Some(address) = crate::photos::alert_address(&home.app, alerts(&home.dir)).await else { return };
     if let Some(outbox) = &self.0.lock().await.outbox {
       let _ = outbox.send(json!({ "op": "alerts.address", "d": address }).to_string());
     }
@@ -250,15 +250,15 @@ impl Events {
     inner.connected = false;
   }
 
-  pub async fn start(&self, app: AppHandle, hub: Arc<Hub>) {
+  pub async fn start(&self, home: Home, hub: Arc<Hub>) {
     self.stop().await;
     let events = self.clone();
     let task = tauri::async_runtime::spawn(async move {
       tokio::select! {
-        _ = events.run(app.clone(), hub.clone()) => {}
+        _ = events.run(home.clone(), hub.clone()) => {}
         // It ends this task with a new one for the hub it went to.
-        (config, known) = events.elsewhere(&app, &hub) => {
-          tauri::async_runtime::spawn(async move { app.state::<crate::State>().move_to(&app, &hub, config, known).await });
+        (config, known) = events.elsewhere(&home, &hub) => {
+          tauri::async_runtime::spawn(async move { home.move_to(&hub, config, known).await });
         }
       }
     });
@@ -266,8 +266,8 @@ impl Events {
   }
 
   /// Waits until the hub is on another computer, then says where (elsewhere.rs).
-  async fn elsewhere(&self, app: &AppHandle, hub: &Hub) -> (HubConfig, Known) {
-    let dir = app.state::<crate::State>().dir.clone();
+  async fn elsewhere(&self, home: &Home, hub: &Hub) -> (HubConfig, Known) {
+    let dir = home.dir.clone();
     let (here, mut known) = (Place::of(&hub.config), Known::load(&dir, &hub.config));
     let lost = self.0.lock().await.lost.clone();
     let mut wait = elsewhere::FIRST_ASK;
@@ -305,14 +305,14 @@ impl Events {
     }
   }
 
-  async fn run(&self, app: AppHandle, hub: Arc<Hub>) {
+  async fn run(&self, home: Home, hub: Arc<Hub>) {
     let mut delay = FIRST_RETRY;
     loop {
       // A hub that refuses this device (revoked, or its key is unknown) keeps refusing:
       // ask again every ten minutes, not every few seconds.
       let mut refused = false;
       let ended = match hub.token().await {
-        Ok(token) => self.session(&app, &hub, token).await,
+        Ok(token) => self.session(&home, &hub, token).await,
         Err(error) => {
           refused = matches!(error, HubError::Removed(_) | HubError::NotAMember(_));
           Err(error.message())
@@ -344,12 +344,12 @@ impl Events {
     }
   }
 
-  async fn session(&self, app: &AppHandle, hub: &Hub, token: String) -> Result<(), String> {
+  async fn session(&self, home: &Home, hub: &Hub, token: String) -> Result<(), String> {
     let url = format!("wss://{}:{}/client/events", hub.config.name, hub.config.port);
     let mut request = url.into_client_request().map_err(|e| e.to_string())?;
     request.headers_mut().insert("authorization", format!("Bearer {token}").parse().map_err(|_| "bad token")?);
     // The hub keeps each device's app version, to say when an app is too old for a feature.
-    if let Ok(label) = crate::protocol::app_label(app).parse() {
+    if let Ok(label) = crate::protocol::app_label(home).parse() {
       request.headers_mut().insert("x-vocorum-app", label);
     }
     let tcp = tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(hub.config.socket()?))
@@ -372,7 +372,7 @@ impl Events {
     let (ask, asks) = mpsc::unbounded_channel();
     // First of all what this device has shown: the first focus is what makes the hub tell what it still owes.
     #[cfg(target_os = "ios")]
-    let kept = crate::photos::alerts_shown(app).await;
+    let kept = crate::photos::alerts_shown(&home.app).await;
     #[cfg(not(target_os = "ios"))]
     let kept = Vec::new();
     {
@@ -382,13 +382,13 @@ impl Events {
     }
     #[cfg(target_os = "ios")]
     {
-      let (events, app) = (self.clone(), app.clone());
-      tauri::async_runtime::spawn(async move { events.tell_address(&app).await });
+      let (events, home) = (self.clone(), home.clone());
+      tauri::async_runtime::spawn(async move { events.tell_address(&home).await });
     }
-    carry(socket, rx, asks, |text| async move { self.dispatch(app, text.as_str()).await }).await
+    carry(socket, rx, asks, |text| async move { self.dispatch(home, text.as_str()).await }).await
   }
 
-  async fn dispatch(&self, app: &AppHandle, text: &str) {
+  async fn dispatch(&self, home: &Home, text: &str) {
     let Ok(frame) = serde_json::from_str::<Value>(text) else { return };
     let kind = frame.get("t").and_then(Value::as_str).unwrap_or_default().to_string();
     let mut inner = self.0.lock().await;
@@ -396,8 +396,8 @@ impl Events {
       inner.connected = true;
       inner.restarting = None;
       if let Some(line) = inner.outage.over() {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move { crate::reports::event(&app, "reconnected", line).await });
+        let home = home.clone();
+        tauri::async_runtime::spawn(async move { crate::reports::event(&home, "reconnected", line).await });
       }
       send_focus(&inner);
     }
@@ -405,33 +405,33 @@ impl Events {
       inner.restarting = Some(std::time::Instant::now());
     }
     if kind == "UI_BUNDLE" || kind == "HELLO" {
-      crate::bundles::check_now(app.clone());
+      crate::bundles::check_now(home.clone());
     }
     #[cfg(feature = "dock")]
     if kind == "HELLO" || kind == "DOCK_MAIL" {
-      crate::dock::look(app);
+      crate::dock::look(&home.app);
     }
     // What happened to the shell while the hub could not be reached is told now (reports.rs).
     if kind == "HELLO" {
-      crate::reports::flush_soon(app.clone());
+      crate::reports::flush_soon(home.clone());
     }
     if kind == "NOTIFY" {
       let d = frame.get("d").cloned().unwrap_or(Value::Null);
       let id = d.get("alert_id").and_then(Value::as_str).filter(|id| !id.is_empty());
-      let new = alerts(&app.state::<crate::State>().dir) && id.is_none_or(|id| inner.shown.add(id));
+      let new = alerts(&home.dir) && id.is_none_or(|id| inner.shown.add(id));
       drop(inner);
       #[cfg(target_os = "ios")]
       let new = new && match id {
-        Some(id) => crate::photos::alert_is_new(app, id).await,
+        Some(id) => crate::photos::alert_is_new(&home.app, id).await,
         None => true,
       };
       if new {
-        notify(app, d);
+        notify(home, d);
       }
       return;
     }
     if let Some(page) = &inner.page {
-      let log = frame_log(app);
+      let log = frame_log(&home.dir);
       let size = log.as_ref().map(|_| serde_json::to_string(&frame).map(|s| s.len()).unwrap_or(0));
       let started = std::time::Instant::now();
       let cut = if inner.pieces && text.len() >= PIECES_FROM { pieces(text) } else { Vec::new() };
@@ -520,8 +520,7 @@ fn retry(delay: Duration, connected: bool) -> (Duration, Duration) {
 // config folder, each frame handed to the page adds one line to `frames.jsonl` beside it: UTC time,
 // event type, JSON size, the path Tauri takes for that size (eval under 8 KB, else fetch) and how
 // long the hand-off took here. Names and sizes only, never contents.
-fn frame_log(app: &AppHandle) -> Option<std::path::PathBuf> {
-  let dir = &app.state::<crate::State>().dir;
+fn frame_log(dir: &std::path::Path) -> Option<std::path::PathBuf> {
   dir.join("frame-log").exists().then(|| dir.join("frames.jsonl"))
 }
 
@@ -574,7 +573,8 @@ fn send_focus(inner: &Inner) {
   let _ = outbox.send(json!({ "op": "focus", "d": focus }).to_string());
 }
 
-fn notify(app: &AppHandle, d: Value) {
+fn notify(home: &Home, d: Value) {
+  let app = &home.app;
   use tauri_plugin_notification::NotificationExt;
   // A preview runs beside the real app, which already shows this alert.
   if crate::PREVIEW {
@@ -610,11 +610,9 @@ fn notify(app: &AppHandle, d: Value) {
     }
     let _ = alert.show();
   }
-  if let Some(state) = app.try_state::<crate::State>() {
-    let target = d.get("channel_id").and_then(Value::as_str).map(str::to_string);
-    if let Ok(mut last) = state.last_alert.lock() {
-      *last = target.map(|c| (c, d.get("message_id").and_then(Value::as_str).map(str::to_string), std::time::Instant::now()));
-    }
+  let target = d.get("channel_id").and_then(Value::as_str).map(str::to_string);
+  if let Ok(mut last) = home.last_alert.lock() {
+    *last = target.map(|c| (c, d.get("message_id").and_then(Value::as_str).map(str::to_string), std::time::Instant::now()));
   }
 }
 

@@ -4,6 +4,9 @@
 // copies older than a day go at the next, and when the app starts. All of them go when this device leaves its
 // hub: they came from it, and another hub's film may have the same id.
 
+#[cfg(desktop)]
+use crate::homes::Home;
+
 /// The id and the file name of an attachment that is a film, from its path on the hub.
 #[cfg(any(desktop, test))]
 fn film(path: &str) -> Option<(String, String)> {
@@ -25,23 +28,24 @@ fn clear_old(dir: &std::path::Path, keep: &str) {
 }
 
 #[cfg(desktop)]
-fn folder(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+fn folder(home: &Home) -> Option<std::path::PathBuf> {
   use tauri::Manager;
-  Some(crate::data_dir().or_else(|| app.path().app_cache_dir().ok())?.join("films"))
+  let cache = crate::data_dir().or_else(|| home.app.path().app_cache_dir().ok())?;
+  Some(cache.join(if home.is_own() { "films".into() } else { format!("films-{}", home.label) }))
 }
 
 /// The app starts: nobody may ever press again, so the old copies go here too.
 #[cfg(desktop)]
-pub fn tidy(app: &tauri::AppHandle) {
-  if let Some(dir) = folder(app) {
+pub fn tidy(home: &Home) {
+  if let Some(dir) = folder(home) {
     std::thread::spawn(move || clear_old(&dir, ""));
   }
 }
 
 /// This device leaves its hub.
 #[cfg(desktop)]
-pub fn forget(app: &tauri::AppHandle) {
-  if let Some(dir) = folder(app) {
+pub fn forget(home: &Home) {
+  if let Some(dir) = folder(home) {
     let _ = std::fs::remove_dir_all(dir);
   }
 }
@@ -55,15 +59,15 @@ fn settle(part: &std::path::Path, file: &std::path::Path) -> std::io::Result<()>
 
 #[cfg(desktop)]
 #[tauri::command]
-pub async fn open_video(app: tauri::AppHandle, state: tauri::State<'_, crate::State>, path: String) -> Result<(), String> {
+pub async fn open_video(home: Home, path: String) -> Result<(), String> {
   static PRESS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
   let (id, name) = film(&path).ok_or("Only a video can be opened")?;
-  let films = folder(&app).ok_or("There is no place for the copy")?;
+  let films = folder(&home).ok_or("There is no place for the copy")?;
   clear_old(&films, &id);
   let dir = films.join(&id);
   let file = dir.join(&name);
   if !file.exists() {
-    let hub = state.hub().ok_or("Not signed in")?;
+    let hub = home.hub().ok_or("Not signed in")?;
     let response = hub.send(reqwest::Method::GET, &path, Default::default(), bytes::Bytes::new()).await.map_err(|e| e.message())?;
     if !response.status().is_success() {
       return Err(crate::hub::refused_words(response.status(), &[]));
@@ -76,7 +80,7 @@ pub async fn open_video(app: tauri::AppHandle, state: tauri::State<'_, crate::St
     }
   }
   let file = file.to_string_lossy().into_owned();
-  tauri::async_runtime::spawn_blocking(move || crate::outside::open_now(&app, &file)).await.map_err(|e| e.to_string())?
+  tauri::async_runtime::spawn_blocking(move || crate::outside::open_now(&home.app, &file)).await.map_err(|e| e.to_string())?
 }
 
 #[cfg(not(desktop))]

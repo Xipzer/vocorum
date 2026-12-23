@@ -21,10 +21,9 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager};
 
 use crate::hub::HubError;
-use crate::State;
+use crate::homes::Home;
 
 // How many events wait for the hub; a newer one takes the oldest one's place.
 const WAITING: usize = 8;
@@ -68,8 +67,8 @@ pub struct Reports {
 /// False only when the hub could not be reached (or failed): the same report may be sent again. With no
 /// hub to tell (not paired, signed out) or an answer that will not change (an older hub does not know
 /// the status), there is nothing to wait for.
-async fn post(app: &AppHandle, body: &Value) -> bool {
-  let Some(hub) = app.state::<State>().hub().filter(|h| !h.config.signed_out) else { return true };
+async fn post(home: &Home, body: &Value) -> bool {
+  let Some(hub) = home.signed_in() else { return true };
   let mut headers = reqwest::header::HeaderMap::new();
   headers.insert(reqwest::header::CONTENT_TYPE, reqwest::header::HeaderValue::from_static("application/json"));
   match hub.send(reqwest::Method::POST, "/client/ui/report", headers, body.to_string().into_bytes()).await {
@@ -80,33 +79,32 @@ async fn post(app: &AppHandle, body: &Value) -> bool {
 }
 
 /// A report about a UI bundle (bundles.rs): sent once, now.
-pub async fn send(app: &AppHandle, body: Value) {
-  post(app, &body).await;
+pub async fn send(home: &Home, body: Value) {
+  post(home, &body).await;
 }
 
 /// Something that happened to the shell itself: sent now, or kept for the next HELLO.
-pub async fn event(app: &AppHandle, status: &'static str, reason: String) {
-  if let Ok(mut waiting) = app.state::<State>().reports.waiting.lock() {
+pub async fn event(home: &Home, status: &'static str, reason: String) {
+  if let Ok(mut waiting) = home.reports.waiting.lock() {
     waiting.add(Event { status, reason, at: Instant::now() });
   }
-  flush(app).await;
+  flush(home).await;
 }
 
 /// Sends what waits, oldest first, and stops at the first one the hub cannot be reached for.
-pub async fn flush(app: &AppHandle) {
-  let state = app.state::<State>();
-  let _one = state.reports.sending.lock().await;
+pub async fn flush(home: &Home) {
+  let _one = home.reports.sending.lock().await;
   loop {
-    let Some(event) = state.reports.waiting.lock().ok().and_then(|mut w| w.next()) else { return };
+    let Some(event) = home.reports.waiting.lock().ok().and_then(|mut w| w.next()) else { return };
     let body = json!({
       "status": event.status,
       "reason": event.reason,
-      "seq": state.bundles.running(),
-      "commit": state.bundles.running_commit(),
+      "seq": home.bundles.running(),
+      "commit": home.bundles.running_commit(),
       "ago": event.at.elapsed().as_secs(),
     });
-    if !post(app, &body).await {
-      if let Ok(mut waiting) = state.reports.waiting.lock() {
+    if !post(home, &body).await {
+      if let Ok(mut waiting) = home.reports.waiting.lock() {
         waiting.put_back(event);
       }
       return;
@@ -115,8 +113,8 @@ pub async fn flush(app: &AppHandle) {
 }
 
 /// The hub greeted the event stream: what waited for it goes now.
-pub fn flush_soon(app: AppHandle) {
-  tauri::async_runtime::spawn(async move { flush(&app).await });
+pub fn flush_soon(home: Home) {
+  tauri::async_runtime::spawn(async move { flush(&home).await });
 }
 
 /// A memory warning's line: megabytes, whole.

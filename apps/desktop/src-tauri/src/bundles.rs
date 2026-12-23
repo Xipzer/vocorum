@@ -30,9 +30,8 @@ use base64::Engine;
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Manager};
 
-use crate::State;
+use crate::homes::Home;
 
 pub const PUBKEY: Option<&str> = option_env!("VOCORUM_UI_PUBKEY");
 const TRIAL: Duration = Duration::from_secs(20);
@@ -402,11 +401,10 @@ struct Offer {
 static CHECKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 // One check: fetch the hub's newest manifest, and the bundle when it is new and checks out.
-async fn check(app: &AppHandle) -> Result<(), String> {
+async fn check(home: &Home) -> Result<(), String> {
   let Some(key) = PUBKEY else { return Ok(()) };
   let _one = CHECKING.lock().await;
-  let state = app.state::<State>();
-  let Some(hub) = state.hub().filter(|h| !h.config.signed_out) else { return Ok(()) };
+  let Some(hub) = home.signed_in() else { return Ok(()) };
   let response = hub.send(reqwest::Method::GET, "/client/ui/manifest", Default::default(), Vec::new()).await.map_err(|e| e.message())?;
   if response.status() == reqwest::StatusCode::NOT_FOUND || response.status() == reqwest::StatusCode::NO_CONTENT {
     return Ok(());
@@ -415,15 +413,15 @@ async fn check(app: &AppHandle) -> Result<(), String> {
   let manifest = match verify(key, offer.manifest.as_bytes(), &offer.signature) {
     Ok(m) => m,
     Err(error) => {
-      crate::reports::send(app, serde_json::json!({ "seq": null, "status": "refused", "reason": error })).await;
+      crate::reports::send(home, serde_json::json!({ "seq": null, "status": "refused", "reason": error })).await;
       return Err(error);
     }
   };
-  let bundles = &state.bundles;
+  let bundles = &home.bundles;
   if manifest.seq <= bundles.floor() {
     return Ok(());
   }
-  let app_version = app.package_info().version.to_string();
+  let app_version = home.app.package_info().version.to_string();
   if !in_range(&manifest.shell, &app_version) {
     return Ok(());
   }
@@ -436,12 +434,12 @@ async fn check(app: &AppHandle) -> Result<(), String> {
   }
   let archive = response.bytes().await.map_err(|e| e.to_string())?;
   if let Err(error) = bundles.store(offer.manifest.as_bytes(), &offer.signature, &manifest, &archive) {
-    crate::reports::send(app, serde_json::json!({ "seq": manifest.seq, "status": "refused", "reason": error })).await;
+    crate::reports::send(home, serde_json::json!({ "seq": manifest.seq, "status": "refused", "reason": error })).await;
     return Err(error);
   }
   #[cfg(desktop)]
-  if bundles.takes_at_once(app.get_webview_window(crate::MAIN).is_some()).is_some() {
-    apply(app)?;
+  if bundles.takes_at_once(home.window().is_some()).is_some() {
+    apply(home)?;
   }
   Ok(())
 }
@@ -449,30 +447,30 @@ async fn check(app: &AppHandle) -> Result<(), String> {
 /// A check at once: when the hub announces a new bundle (the UI_BUNDLE event), and each time the
 /// event stream connects, since an announcement made while this app was not connected (asleep, a
 /// network change, the hub restarting after the signer wrote the bundle) is never sent again.
-pub fn check_now(app: AppHandle) {
+pub fn check_now(home: Home) {
   if PUBKEY.is_none_or(str::is_empty) {
     return;
   }
   tauri::async_runtime::spawn(async move {
-    if let Err(error) = check(&app).await {
+    if let Err(error) = check(&home).await {
       eprintln!("[vocorum] UI update check: {error}");
     }
   });
 }
 
 /// Checks shortly after start and every ten minutes. Nothing at all without a UI key.
-pub fn start(app: AppHandle) {
+pub fn start(home: Home) {
   if PUBKEY.is_none_or(str::is_empty) {
     return;
   }
   // A bundle taken at this start is on trial from now.
-  if let Some(seq) = app.state::<State>().bundles.trial() {
-    watch_trial(&app, seq);
+  if let Some(seq) = home.bundles.trial() {
+    watch_trial(&home, seq);
   }
   tauri::async_runtime::spawn(async move {
     tokio::time::sleep(Duration::from_secs(15)).await;
     loop {
-      if let Err(error) = check(&app).await {
+      if let Err(error) = check(&home).await {
         eprintln!("[vocorum] UI update check: {error}");
       }
       tokio::time::sleep(Duration::from_secs(600)).await;
@@ -481,12 +479,12 @@ pub fn start(app: AppHandle) {
 }
 
 /// The page moves to the ready bundle, on trial.
-pub fn apply(app: &AppHandle) -> Result<u64, String> {
-  let seq = app.state::<State>().bundles.apply(&app.package_info().version.to_string())?;
-  if on_screen(app) {
-    app.state::<State>().bundles.shown();
+pub fn apply(home: &Home) -> Result<u64, String> {
+  let seq = home.bundles.apply(&home.app.package_info().version.to_string())?;
+  if home.on_screen() {
+    home.bundles.shown();
   }
-  watch_trial(app, seq);
+  watch_trial(home, seq);
   Ok(seq)
 }
 
@@ -500,55 +498,42 @@ fn trial_tick(shown: &mut Duration, visible: bool) -> bool {
   *shown >= TRIAL
 }
 
-// Whether any window of the app is on screen (a phone's one window is, while the app runs).
-fn on_screen(app: &AppHandle) -> bool {
-  app.webview_windows().values().any(|w| {
-    #[cfg(desktop)]
-    let minimized = w.is_minimized().unwrap_or(false);
-    #[cfg(not(desktop))]
-    let minimized = false;
-    w.is_visible().unwrap_or(true) && !minimized
-  })
-}
-
 // If the page of a bundle on trial has not drawn within 20 s on screen, the app goes back.
-fn watch_trial(app: &AppHandle, seq: u64) {
-  let version = app.package_info().version.to_string();
-  let app = app.clone();
+fn watch_trial(home: &Home, seq: u64) {
+  let version = home.app.package_info().version.to_string();
+  let home = home.clone();
   tauri::async_runtime::spawn(async move {
     let mut shown = Duration::ZERO;
     loop {
       tokio::time::sleep(Duration::from_secs(1)).await;
       // Confirmed, or another bundle took its place.
-      if app.state::<State>().bundles.trial() != Some(seq) {
+      if home.bundles.trial() != Some(seq) {
         return;
       }
-      let visible = on_screen(&app);
+      let visible = home.on_screen();
       if visible {
-        app.state::<State>().bundles.shown();
+        home.bundles.shown();
       }
       if trial_tick(&mut shown, visible) {
         break;
       }
     }
-    if app.state::<State>().bundles.fail_trial(seq, &version) {
+    if home.bundles.fail_trial(seq, &version) {
       eprintln!("[vocorum] UI bundle {seq} did not draw within {}s; back to the last good one", TRIAL.as_secs());
-      crate::reports::send(&app, serde_json::json!({ "seq": seq, "status": "fell-back", "reason": "the page did not draw within 20 s" })).await;
-      for window in app.webview_windows().values() {
-        let _ = window.eval("location.reload()");
-      }
+      crate::reports::send(&home, serde_json::json!({ "seq": seq, "status": "fell-back", "reason": "the page did not draw within 20 s" })).await;
+      home.eval("location.reload()");
     }
   });
 }
 
 /// The page has drawn on the running bundle: noted at once; the hub hears of it on its own task, so
 /// `ui_loaded` never waits on the network.
-pub fn loaded(app: &AppHandle) {
-  let bundles = &app.state::<State>().bundles;
+pub fn loaded(home: &Home) {
+  let bundles = &home.bundles;
   bundles.loaded();
   if let Some(seq) = bundles.running() {
-    let (app, body) = (app.clone(), serde_json::json!({ "seq": seq, "commit": bundles.running_commit(), "status": "loaded" }));
-    tauri::async_runtime::spawn(async move { crate::reports::send(&app, body).await });
+    let (home, body) = (home.clone(), serde_json::json!({ "seq": seq, "commit": bundles.running_commit(), "status": "loaded" }));
+    tauri::async_runtime::spawn(async move { crate::reports::send(&home, body).await });
   }
 }
 

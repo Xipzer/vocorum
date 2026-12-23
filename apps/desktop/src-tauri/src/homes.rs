@@ -1,0 +1,276 @@
+//! The hubs this app is signed in to (R158, two-hubs-contract.md). A `Home` is one of them with everything the app holds
+//! for it: its folder, its connection, its event stream, its interface bundles, its page. What belongs to the app itself
+//! is in `Shell`. A function that is about a hub takes a `&Home`, never the app and "the hub", so what one page asks
+//! cannot reach another's: a command's `Home` is the one whose web view called it.
+
+use std::ops::Deref;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+
+use tauri::ipc::{CommandArg, CommandItem, InvokeError};
+use tauri::{AppHandle, Manager, WebviewWindow, Wry};
+
+use crate::hub::{Hub, HubConfig};
+use crate::{elsewhere, secrets, State, MAIN};
+
+/// What belongs to the app and not to one hub.
+pub struct Shell {
+  pub dir: PathBuf,
+  homes: RwLock<Vec<Home>>,
+  // The label of the page that shows.
+  front: Mutex<String>,
+  pub pending_link: Mutex<Option<String>>,
+  /// The hub's short name while the app pairs from a handed-over link (/app/info "pairing").
+  pub pairing: Mutex<Option<String>>,
+  #[cfg(desktop)]
+  pub update: Mutex<Option<tauri_plugin_updater::Update>>,
+  #[cfg(desktop)]
+  pub resume: Mutex<Option<crate::updates::Resume>>,
+  pub show_update_check: std::sync::atomic::AtomicBool,
+}
+
+impl Shell {
+  pub fn new(app: &AppHandle, dir: PathBuf) -> Shell {
+    Shell {
+      homes: RwLock::new(vec![Home::new(app, MAIN, dir.clone())]),
+      front: Mutex::new(MAIN.into()),
+      pending_link: Mutex::new(None),
+      pairing: Mutex::new(None),
+      #[cfg(desktop)]
+      update: Mutex::new(None),
+      #[cfg(desktop)]
+      resume: Mutex::new(crate::updates::Resume::take(&dir)),
+      show_update_check: Default::default(),
+      dir,
+    }
+  }
+
+  /// His own hub: the one the app was first paired with. It is always there, also while it is not paired, and only it
+  /// says what is about the app itself: its updates, a link with no hub in it, reports about the app.
+  pub fn own(&self) -> Home {
+    self.homes.read().unwrap_or_else(|e| e.into_inner())[0].clone()
+  }
+
+  /// The hub whose page shows.
+  pub fn front(&self) -> Home {
+    let label = self.front.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    self.of(&label).unwrap_or_else(|| self.own())
+  }
+
+  pub fn all(&self) -> Vec<Home> {
+    self.homes.read().unwrap_or_else(|e| e.into_inner()).clone()
+  }
+
+  /// The hub whose page has this label. None: a window that belongs to no hub (the lock's cover).
+  pub fn of(&self, label: &str) -> Option<Home> {
+    self.homes.read().unwrap_or_else(|e| e.into_inner()).iter().find(|h| h.label == label).cloned()
+  }
+}
+
+pub fn shell(app: &AppHandle) -> tauri::State<'_, Shell> {
+  app.state::<Shell>()
+}
+
+/// His own hub (`Shell::own`).
+pub fn own(app: &AppHandle) -> Home {
+  shell(app).own()
+}
+
+#[derive(Clone)]
+pub struct Home(Arc<State>);
+
+impl Deref for Home {
+  type Target = State;
+  fn deref(&self) -> &State {
+    &self.0
+  }
+}
+
+impl<'de> CommandArg<'de, Wry> for Home {
+  fn from_command(command: CommandItem<'de, Wry>) -> Result<Self, InvokeError> {
+    let page = command.message.webview_ref();
+    page.state::<Shell>().of(page.label()).ok_or_else(|| InvokeError::from("not-from-here"))
+  }
+}
+
+impl Home {
+  fn new(app: &AppHandle, label: &str, dir: PathBuf) -> Home {
+    Home(Arc::new(State {
+      app: app.clone(),
+      label: label.to_string(),
+      hub: RwLock::new(None),
+      events: Default::default(),
+      last_alert: Mutex::new(None),
+      place: Default::default(),
+      bundles: crate::bundles::Bundles::new(&dir, &app.package_info().version.to_string()),
+      page: Default::default(),
+      #[cfg(target_os = "ios")]
+      stay: crate::stay::Stay::new(&dir),
+      reports: Default::default(),
+      uploads: Default::default(),
+      voice: Default::default(),
+      sockets: Default::default(),
+      workspace: Default::default(),
+      refreshed: Mutex::new(None),
+      dir,
+    }))
+  }
+
+  pub fn is_own(&self) -> bool {
+    self.label == MAIN
+  }
+
+  /// This hub's page, while there is one.
+  pub fn window(&self) -> Option<WebviewWindow> {
+    self.app.get_webview_window(&self.label)
+  }
+
+  /// Runs `script` in this hub's page; nothing when there is none.
+  pub fn eval(&self, script: impl Into<String>) {
+    if let Some(window) = self.window() {
+      let _ = window.eval(script.into());
+    }
+  }
+
+  /// A window event with a string detail for this hub's page.
+  pub fn event(&self, name: &str, detail: &str) {
+    let word = |text: &str| serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
+    self.eval(format!("window.dispatchEvent(new CustomEvent({}, {{ detail: {} }}))", word(name), word(detail)));
+  }
+
+  /// Whether this hub's page is on screen (a phone's one window is, while the app runs).
+  pub fn on_screen(&self) -> bool {
+    self.window().is_some_and(|w| {
+      #[cfg(desktop)]
+      let minimized = w.is_minimized().unwrap_or(false);
+      #[cfg(not(desktop))]
+      let minimized = false;
+      w.is_visible().unwrap_or(true) && !minimized
+    })
+  }
+
+  /// After a network change (iOS path monitor, the page's online and return-to-front signals), a launch request
+  /// that did not answer in time, or a press of Retry: a line to the hub that still answers stays as it is. Any other
+  /// is dropped, with every kept connection, and the event stream starts again at once; a request already on its way
+  /// finishes on the old ones. True: what is asked from now on goes over new connections.
+  pub async fn refresh(&self) -> Result<bool, String> {
+    // Over Tailscale most connections outlive a change of Wi-Fi and mobile data. On a phone that moves, each change
+    // used to end them all, and what was loading began again (his iPhone, 22 Dec: seven streams in 34 s).
+    if self.events.answers(std::time::Duration::from_secs(3)).await {
+      return Ok(false);
+    }
+    {
+      let mut last = self.refreshed.lock().map_err(|e| e.to_string())?;
+      if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2)) {
+        return Ok(true);
+      }
+      *last = Some(std::time::Instant::now());
+    }
+    let Some(old) = self.hub() else { return Ok(false) };
+    if old.config.signed_out {
+      return Ok(false);
+    }
+    let hub = Arc::new(old.fresh().await?);
+    // It went to another computer, or was signed out, meanwhile: that stands.
+    if self.replace(&old, hub.clone(), || Ok(()))? {
+      self.events.start(self.clone(), hub).await;
+    }
+    Ok(true)
+  }
+
+  pub async fn install(&self, config: HubConfig) -> Result<(), String> {
+    let hub = Arc::new(Hub::new(config, &self.dir)?);
+    *self.hub.write().map_err(|e| e.to_string())? = Some(hub.clone());
+    if hub.config.signed_out {
+      self.events.stop().await;
+    } else {
+      self.events.start(self.clone(), hub).await;
+    }
+    Ok(())
+  }
+
+  /// Goes to the hub on another computer (elsewhere.rs). `known` last: without it the app is there and learns it again.
+  pub fn move_to<'a>(&'a self, from: &'a Arc<Hub>, config: HubConfig, known: elsewhere::Known) -> futures_util::future::BoxFuture<'a, ()> {
+    // Boxed: the event stream that asks for this is started again by it.
+    Box::pin(async move {
+      let Ok(hub) = Hub::new(config, &self.dir).map(Arc::new) else { return };
+      // Signed out or removed since it was asked: then it goes nowhere.
+      match self.replace(from, hub.clone(), || hub.config.save(&self.dir)) {
+        Ok(true) => {
+          known.save(&self.dir);
+          self.events.start(self.clone(), hub).await;
+        }
+        Ok(false) => {}
+        // It could not be written down: asked again as before.
+        Err(_) => self.events.start(self.clone(), from.clone()).await,
+      }
+    })
+  }
+
+  pub async fn set_signed_out(&self, signed_out: bool) {
+    let Some(hub) = self.hub() else { return };
+    let config = HubConfig { signed_out, ..hub.config.clone() };
+    let _ = config.save(&self.dir);
+    let _ = self.install(config).await;
+  }
+
+  /// This device leaves this hub (Log Out, Forget this hub): the hub revokes it, the keys and the saved
+  /// hub go, and the app is unpaired; the first screen pairs it again with a code. A device that has
+  /// logged out has nothing left that could sign it back in.
+  pub async fn leave(&self) -> Result<(), String> {
+    #[cfg(feature = "dock")]
+    crate::dock::shut(&self.app);
+    if let Some(hub) = self.hub() {
+      self.let_go(&hub).await;
+    }
+    // First: an app on its way to its hub's other computer (move_to) then writes nothing down again.
+    *self.hub.write().map_err(|e| e.to_string())? = None;
+    HubConfig::remove(&self.dir);
+    self.events.stop().await;
+    // Also when the hub could not be told: Apple brings nothing more from it.
+    #[cfg(target_os = "ios")]
+    crate::photos::alert_address(&self.app, false).await;
+    Ok(())
+  }
+
+  /// The one way the app lets go of a pairing (paired again, Log Out, Forget this hub): the hub revokes
+  /// the old device first, while its key still exists, then the keys go. Log Out once kept the key for
+  /// a one-click sign-in, and pairing again then left the old device listed and active beside the new.
+  pub async fn let_go(&self, hub: &Hub) {
+    if let Err(error) = hub.retire().await {
+      eprintln!("[vocorum] the hub kept the old device {}: {}", hub.config.device_id, error.message());
+    }
+    secrets::delete(&self.dir, &hub.config.key_id);
+    if let Some(tag) = &hub.config.approval_tag {
+      crate::approval::delete(tag);
+    }
+    #[cfg(desktop)]
+    crate::films::forget(self);
+  }
+}
+
+impl State {
+  /// `new` in place of `old`, with what `keep` writes; false, and nothing is done, if another one is there by now.
+  fn replace(&self, old: &Arc<Hub>, new: Arc<Hub>, keep: impl FnOnce() -> Result<(), String>) -> Result<bool, String> {
+    let mut hub = self.hub.write().map_err(|e| e.to_string())?;
+    if !hub.as_ref().is_some_and(|now| Arc::ptr_eq(now, old)) {
+      return Ok(false);
+    }
+    keep()?;
+    *hub = Some(new);
+    Ok(true)
+  }
+
+  pub fn hub(&self) -> Option<Arc<Hub>> {
+    self.hub.read().ok().and_then(|h| h.clone())
+  }
+
+  /// The hub, when this device is signed in to it.
+  pub fn signed_in(&self) -> Option<Arc<Hub>> {
+    self.hub().filter(|h| !h.config.signed_out)
+  }
+
+  pub fn workspace_port(&self) -> Option<u16> {
+    self.workspace.lock().ok().and_then(|p| *p)
+  }
+}

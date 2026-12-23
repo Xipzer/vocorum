@@ -40,7 +40,7 @@ mod imp {
   pub const SCOPE: &str = "running";
 
   fn file(app: &AppHandle) -> std::path::PathBuf {
-    app.state::<crate::State>().dir.join("app-icon")
+    crate::homes::shell(app).dir.join("app-icon")
   }
 
   pub async fn current(app: &AppHandle) -> Result<&'static str, String> {

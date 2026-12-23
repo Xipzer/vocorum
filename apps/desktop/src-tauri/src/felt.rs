@@ -16,9 +16,9 @@ pub const MENU_ID: &str = "felt-wrong";
 #[cfg(target_os = "macos")]
 pub const ACCELERATOR: &str = "CmdOrCtrl+Shift+Y";
 
-/// Tells the page that something felt wrong.
+/// Tells the page he sees that something felt wrong.
 pub fn mark(app: &AppHandle) {
-  crate::event(app, "vocorum:felt-wrong", "");
+  crate::homes::shell(app).front().event("vocorum:felt-wrong", "");
 }
 
 /// Ctrl+Shift+Y on Windows, from WebView2's accelerator keys.

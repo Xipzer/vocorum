@@ -44,10 +44,11 @@ fn keep(dir: &Path, percent: u32) {
 }
 
 pub fn turn(app: &AppHandle, way: i32) {
-  let dir = &app.state::<crate::State>().dir;
+  let shell = crate::homes::shell(app);
+  let dir = &shell.dir;
   let percent = step(kept(dir), way);
   keep(dir, percent);
-  if let Some(window) = app.get_webview_window(crate::MAIN) {
+  for window in shell.all().iter().filter_map(|home| home.window()) {
     let _ = window.set_zoom(f64::from(percent) / 100.0);
   }
 }
@@ -59,7 +60,7 @@ pub fn zoom(app: AppHandle, way: i32) {
 
 /// A new window at the size the last one had.
 pub fn restore(window: &tauri::WebviewWindow) {
-  let dir = window.app_handle().state::<crate::State>().dir.clone();
+  let dir = crate::homes::shell(window.app_handle()).dir.clone();
   let percent = kept(&dir);
   if percent != 100 {
     let _ = window.set_zoom(f64::from(percent) / 100.0);

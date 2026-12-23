@@ -18,10 +18,9 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use tauri::http::{header, Request, Response, StatusCode};
-use tauri::{AppHandle, Manager};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::State;
+use crate::homes::Home;
 
 const IDLE: Duration = Duration::from_secs(600);
 
@@ -67,8 +66,7 @@ fn relay(outcome: Result<Outcome, oneshot::error::RecvError>) -> Reply {
   }
 }
 
-pub async fn handle(app: &AppHandle, request: Request<Vec<u8>>) -> Reply {
-  let state = app.state::<State>();
+pub async fn handle(home: &Home, request: Request<Vec<u8>>) -> Reply {
   let path = request.uri().path().to_string();
   let method = request.method().as_str().to_string();
   let rest = path.strip_prefix("/app/upload").unwrap_or("").trim_start_matches('/');
@@ -78,7 +76,7 @@ pub async fn handle(app: &AppHandle, request: Request<Vec<u8>>) -> Reply {
     if method != "POST" {
       return error(StatusCode::METHOD_NOT_ALLOWED, "POST starts an upload");
     }
-    let Some(hub) = state.hub().filter(|h| !h.config.signed_out) else { return error(StatusCode::UNAUTHORIZED, "Not signed in") };
+    let Some(hub) = home.signed_in() else { return error(StatusCode::UNAUTHORIZED, "Not signed in") };
     // A body that arrives in pieces cannot be sent a second time, so the token is checked first.
     let token = match hub.proved_token().await {
       Ok(token) => token,
@@ -113,30 +111,30 @@ pub async fn handle(app: &AppHandle, request: Request<Vec<u8>>) -> Reply {
     // Only this app's own page can reach these routes, so a count is id enough.
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed).to_string();
-    state.uploads.0.lock().unwrap().insert(id.clone(), Upload { pieces, outcome });
+    home.uploads.0.lock().unwrap().insert(id.clone(), Upload { pieces, outcome });
     return json(StatusCode::OK, serde_json::json!({ "id": id }));
   }
 
   match (method.as_str(), action) {
     ("PUT", "") => {
-      let Some(pieces) = state.uploads.0.lock().unwrap().get(id).map(|u| u.pieces.clone()) else { return error(StatusCode::NOT_FOUND, "No such upload") };
+      let Some(pieces) = home.uploads.0.lock().unwrap().get(id).map(|u| u.pieces.clone()) else { return error(StatusCode::NOT_FOUND, "No such upload") };
       if pieces.send(Ok(Bytes::from(request.into_body()))).await.is_ok() {
         return empty();
       }
       // The hub has already answered (or the connection went): pass that on.
-      let upload = state.uploads.0.lock().unwrap().remove(id);
+      let upload = home.uploads.0.lock().unwrap().remove(id);
       match upload {
         Some(upload) => relay(upload.outcome.await),
         None => error(StatusCode::NOT_FOUND, "No such upload"),
       }
     }
     ("POST", "done") => {
-      let Some(upload) = state.uploads.0.lock().unwrap().remove(id) else { return error(StatusCode::NOT_FOUND, "No such upload") };
+      let Some(upload) = home.uploads.0.lock().unwrap().remove(id) else { return error(StatusCode::NOT_FOUND, "No such upload") };
       drop(upload.pieces);
       relay(upload.outcome.await)
     }
     ("DELETE", "") => {
-      let upload = state.uploads.0.lock().unwrap().remove(id);
+      let upload = home.uploads.0.lock().unwrap().remove(id);
       if let Some(upload) = upload {
         let _ = upload.pieces.send(Err(std::io::Error::other("the upload was cancelled"))).await;
       }

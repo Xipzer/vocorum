@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::hub::Hub;
-use crate::State;
+use crate::homes::{own, shell};
 
 pub const PUBKEY: Option<&str> = option_env!("VOCORUM_UPDATER_PUBKEY");
 
@@ -57,8 +57,7 @@ pub fn start(app: AppHandle) {
   tauri::async_runtime::spawn(async move {
     tokio::time::sleep(Duration::from_secs(10)).await;
     loop {
-      let state = app.state::<State>();
-      if let Some(hub) = state.hub().filter(|h| !h.config.signed_out) {
+      if let Some(hub) = own(&app).signed_in() {
         match check(&app, &hub).await {
           Ok(Some(update)) => {
             let fresh = offer(&app, update);
@@ -109,7 +108,7 @@ impl Resume {
   fn save(app: &AppHandle, focus: bool) {
     let resume = Resume { shut: lock_is_shut(app), ..Self::of(app.get_webview_window(crate::MAIN).as_ref(), focus) };
     if let Ok(bytes) = serde_json::to_vec(&resume) {
-      let _ = std::fs::write(Self::file(&app.state::<State>().dir), bytes);
+      let _ = std::fs::write(Self::file(&shell(app).dir), bytes);
     }
   }
 
@@ -145,7 +144,7 @@ fn lock_is_shut(_: &AppHandle) -> bool {
 
 // "Update automatically" in Settings is a marker file next to the hub record.
 fn automatic_file(app: &AppHandle) -> std::path::PathBuf {
-  app.state::<State>().dir.join("auto-update")
+  shell(app).dir.join("auto-update")
 }
 
 pub fn automatic(app: &AppHandle) -> bool {
@@ -185,10 +184,9 @@ pub async fn report(app: &AppHandle) -> Result<serde_json::Value, String> {
   if PUBKEY.is_none_or(str::is_empty) {
     return Err("This build has no update key. Use an official build from your hub.".into());
   }
-  let hub = app.state::<State>().hub().filter(|h| !h.config.signed_out)
-    .ok_or("Pair and sign in to your hub, then check again.")?;
+  let hub = own(app).signed_in().ok_or("Pair and sign in to your hub, then check again.")?;
   let result = check(app, &hub).await.map_err(|_| "Couldn't check for updates. Connect to your hub and try again.")?;
-  if !app.state::<State>().hub().is_some_and(|h| Arc::ptr_eq(&h, &hub)) {
+  if !own(app).hub().is_some_and(|h| Arc::ptr_eq(&h, &hub)) {
     return Err("Your hub changed. Check again.".into());
   }
   if let Some(update) = result {
@@ -196,7 +194,7 @@ pub async fn report(app: &AppHandle) -> Result<serde_json::Value, String> {
     offer(app, update);
     Ok(found)
   } else {
-    if let Ok(mut pending) = app.state::<State>().update.lock() { *pending = None; }
+    if let Ok(mut pending) = shell(app).update.lock() { *pending = None; }
     crate::set_update_item(app, None);
     Ok(serde_json::Value::Null)
   }
@@ -204,8 +202,8 @@ pub async fn report(app: &AppHandle) -> Result<serde_json::Value, String> {
 
 // Keeps the update for "Restart to update". True when this version was not offered before.
 fn offer(app: &AppHandle, update: Update) -> bool {
-  let state = app.state::<State>();
-  let Ok(mut pending) = state.update.lock() else { return false };
+  let shell = shell(app);
+  let Ok(mut pending) = shell.update.lock() else { return false };
   let fresh = pending.as_ref().is_none_or(|p| p.version != update.version);
   let version = update.version.clone();
   *pending = Some(update);
@@ -224,7 +222,7 @@ fn announce(app: &AppHandle) {
 
 // The version that waits for "Restart to update".
 pub fn waiting(app: &AppHandle) -> Option<String> {
-  app.state::<State>().update.lock().ok().and_then(|p| p.as_ref().map(|u| u.version.clone()))
+  shell(app).update.lock().ok().and_then(|p| p.as_ref().map(|u| u.version.clone()))
 }
 
 // What an install nobody asked for answers while the key store refuses.
@@ -269,10 +267,10 @@ fn held_back(app: &AppHandle) {
     hours
   };
   if let Some(hours) = hours {
-    crate::hub::note(&app.state::<State>().dir, &format!("an update has waited {hours} h for the device key: the key store still does not give it"));
+    crate::hub::note(&shell(app).dir, &format!("an update has waited {hours} h for the device key: the key store still does not give it"));
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-      crate::reports::event(&app, "update-waits", format!("the key store has refused the device key for {hours} h")).await;
+      crate::reports::event(&own(&app), "update-waits", format!("the key store has refused the device key for {hours} h")).await;
     });
   }
 }
@@ -285,12 +283,12 @@ const KEYCHAIN_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 // asked for it, so the window comes back to the front. It returns only when the install
 // failed or waits for the device key, and then the update keeps waiting, to try again.
 pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
-  if !restart_keeps_hub(focus, || app.state::<State>().hub().is_some_and(|hub| hub.key_refused())) {
+  if !restart_keeps_hub(focus, || own(app).hub().is_some_and(|hub| hub.key_refused())) {
     held_back(app);
     return Err(WAITS_FOR_KEY.into());
   }
   *WAITED.lock().unwrap_or_else(|e| e.into_inner()) = None;
-  let Some(update) = app.state::<State>().update.lock().ok().and_then(|mut p| p.take()) else {
+  let Some(update) = shell(app).update.lock().ok().and_then(|mut p| p.take()) else {
     return Err("No update is waiting. Check again.".into());
   };
   crate::set_update_item(app, None);
@@ -303,7 +301,7 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
   Resume::save(app, focus);
   #[cfg(target_os = "macos")]
   let (hand_over, new_build) = {
-    let hub = app.state::<State>().hub();
+    let hub = own(app).hub();
     let ready = tauri::async_runtime::spawn_blocking(move || hub.and_then(|hub| hub.before_update()));
     // A keychain that does not answer must not keep this Mac from the version that may mend it.
     let ready = tokio::time::timeout(KEYCHAIN_LIMIT, ready).await.ok().and_then(|r| r.ok()).flatten();
@@ -321,14 +319,14 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
           Err(_) => Some("no answer in 15 s".into()),
         };
         if let Some(error) = said {
-          crate::hub::note(&app.state::<State>().dir, &format!("the update could not take the device key over, so macOS may ask for the password: {error}"));
+          crate::hub::note(&shell(app).dir, &format!("the update could not take the device key over, so macOS may ask for the password: {error}"));
         }
       }
       app.restart()
     }
     Err(error) => {
       eprintln!("[vocorum] update failed: {error}");
-      let _ = Resume::take(&app.state::<State>().dir);
+      let _ = Resume::take(&shell(app).dir);
       offer(app, update);
       Err("The update didn't install. Check the connection to your hub and try again.".into())
     }

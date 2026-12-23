@@ -20,6 +20,8 @@ use tauri::http::{header, Request, Response, StatusCode};
 use tauri::ipc::Channel;
 use tauri::AppHandle;
 
+use crate::homes::Home;
+
 type Reply = Response<Cow<'static, [u8]>>;
 
 /// The Swift side, for the parts of the app that are not photos.
@@ -111,6 +113,8 @@ mod ios {
   use serde_json::{json, Value};
   use tauri::ipc::Channel;
   use tauri::{AppHandle, Manager, Wry};
+
+  use crate::homes::Home;
   use tokio::sync::{mpsc, watch, Notify};
   use vocorum_photos::Photos;
 
@@ -198,12 +202,17 @@ mod ios {
     base64::engine::general_purpose::STANDARD.decode(thumb.jpeg).ok()
   }
 
-  pub async fn cancel(app: &AppHandle, token: &str) {
-    let stop = stops().lock().unwrap().get(token).cloned();
+  fn own_token(home: &Home, token: &str) -> String {
+    format!("{} {token}", home.label)
+  }
+
+  pub async fn cancel(home: &Home, token: &str) {
+    let token = own_token(home, token);
+    let stop = stops().lock().unwrap().get(&token).cloned();
     if let Some(stop) = stop {
       // notify_one keeps the notice for an upload that is between two waits.
       stop.notify_one();
-      let _ = call::<Value>(app, "cancel", json!({ "token": token })).await;
+      let _ = call::<Value>(&home.app, "cancel", json!({ "token": token })).await;
     }
   }
 
@@ -217,8 +226,11 @@ mod ios {
     hold: i64,
   }
 
-  pub async fn upload(app: &AppHandle, id: String, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>) -> Result<Value, UploadFailure> {
+  pub async fn upload(home: &Home, id: String, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>) -> Result<Value, UploadFailure> {
+    let app = &home.app;
     let stop = Arc::new(Notify::new());
+    // Two pages may name an upload alike.
+    let token = own_token(home, &token);
     stops().lock().unwrap().insert(token.clone(), stop.clone());
     let result = async {
       let _turn = tokio::select! {
@@ -226,7 +238,7 @@ mod ios {
         _ = stop.notified() => return Err(CANCELLED.into()),
       };
       let hold = call::<Hold>(app, "holdBegin", json!({})).await.ok();
-      let result = send(app, &id, filename, &token, &progress, parts, &stop).await;
+      let result = send(home, &id, filename, &token, &progress, parts, &stop).await;
       if let Some(hold) = hold {
         let _ = call::<Value>(app, "holdEnd", json!({ "hold": hold.hold })).await;
       }
@@ -237,9 +249,9 @@ mod ios {
     result
   }
 
-  async fn send(app: &AppHandle, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, stop: &Notify) -> Result<Value, UploadFailure> {
-    let state = app.state::<crate::State>();
-    let Some(hub) = state.hub().filter(|h| !h.config.signed_out) else { return Err("Not signed in".into()) };
+  async fn send(home: &Home, id: &str, filename: Option<String>, token: &str, progress: &Channel<Value>, parts: Option<String>, stop: &Notify) -> Result<Value, UploadFailure> {
+    let app = &home.app;
+    let Some(hub) = home.signed_in() else { return Err("Not signed in".into()) };
     let export: Export = tokio::select! {
       export = call(app, "export", json!({ "id": id, "token": token })) => export?,
       _ = stop.notified() => return Err(CANCELLED.into()),
@@ -251,7 +263,7 @@ mod ios {
     if let Some(key) = parts {
       let report = progress.clone();
       let file = crate::parts::File { path: export.path.as_ref(), size: total, content_type: &export.content_type, name: &name, key: &key };
-      return crate::parts::send(app, file, move |sent| drop(report.send(json!({ "sent": sent, "total": total }))), stop).await;
+      return crate::parts::send(home, file, move |sent| drop(report.send(json!({ "sent": sent, "total": total }))), stop).await;
     }
     // A body that is streamed cannot be sent a second time, so the sign-in is checked first.
     let bearer = hub.proved_token().await?;
@@ -330,7 +342,7 @@ mod ios {
         let reason = crate::reports::memory(mb("footprintMb"), mb("availableMb"));
         eprintln!("[vocorum] memory warning: {reason}");
         let app = told.clone();
-        tauri::async_runtime::spawn(async move { crate::reports::event(&app, "memory-warning", reason).await });
+        tauri::async_runtime::spawn(async move { crate::reports::event(&crate::homes::own(&app), "memory-warning", reason).await });
       };
       if let Err(error) = app.state::<Photos<Wry>>().listen("memory-warning", heard).await {
         eprintln!("[vocorum] memory warnings are not heard: {error}");
@@ -339,7 +351,9 @@ mod ios {
       let left = app.clone();
       let heard = move |memory: Value| {
         let mb = |key: &str| memory.get(key).and_then(Value::as_u64).unwrap_or(0);
-        crate::stay::leave(&left, mb("footprintMb"), mb("availableMb"));
+        for home in crate::homes::shell(&left).all() {
+          crate::stay::leave(&home, mb("footprintMb"), mb("availableMb"));
+        }
       };
       if let Err(error) = app.state::<Photos<Wry>>().listen("left-front", heard).await {
         eprintln!("[vocorum] leaving the front is not heard: {error}");
@@ -358,7 +372,7 @@ mod ios {
     }
     async fn take(app: AppHandle) {
       match app.state::<Photos<Wry>>().call::<Tap>("takeAlertTap", json!({})).await {
-        Ok(Tap { channel: Some(channel), message }) => crate::go_to(&app, channel, message),
+        Ok(Tap { channel: Some(channel), message }) => crate::go_to(&crate::homes::own(&app), channel, message),
         Ok(_) => {}
         Err(error) => eprintln!("[vocorum] a tapped alert could not be read: {error}"),
       }
@@ -607,11 +621,11 @@ pub async fn photos_get(app: AppHandle, ids: Vec<String>) -> Result<Vec<serde_js
 }
 
 #[tauri::command]
-pub async fn photos_upload(app: AppHandle, id: String, filename: Option<String>, token: String, progress: Channel<serde_json::Value>, parts: Option<String>) -> Result<serde_json::Value, UploadFailure> {
+pub async fn photos_upload(home: Home, id: String, filename: Option<String>, token: String, progress: Channel<serde_json::Value>, parts: Option<String>) -> Result<serde_json::Value, UploadFailure> {
   #[cfg(target_os = "ios")]
-  return ios::upload(&app, id, filename, token, progress, parts).await;
+  return ios::upload(&home, id, filename, token, progress, parts).await;
   #[cfg(not(target_os = "ios"))]
-  Err((app, id, filename, token, progress, parts, ELSEWHERE).6.into())
+  Err((home.is_own(), id, filename, token, progress, parts, ELSEWHERE).6.into())
 }
 
 /// A tap the person feels (iPhone only; Haptics.swift): "selection", "light", "medium", "heavy",
@@ -636,10 +650,10 @@ pub async fn haptic_prepare(app: AppHandle, kind: String) -> Result<(), String> 
 }
 
 #[tauri::command]
-pub async fn photos_upload_cancel(app: AppHandle, token: String) -> Result<(), String> {
+pub async fn photos_upload_cancel(home: Home, token: String) -> Result<(), String> {
   #[cfg(target_os = "ios")]
-  ios::cancel(&app, &token).await;
-  let _ = (app, token);
+  ios::cancel(&home, &token).await;
+  let _ = (home, token);
   Ok(())
 }
 

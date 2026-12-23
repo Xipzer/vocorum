@@ -160,74 +160,72 @@ pub use ios::*;
 #[cfg(target_os = "ios")]
 mod ios {
   use super::Inner;
-  use crate::State;
+  use crate::homes::Home;
+  use std::path::Path;
   use std::sync::Mutex;
-  use tauri::{AppHandle, Manager};
+
+  const FILE: &str = "stay.json";
 
   pub struct Stay(Mutex<Inner>);
+
+  impl Stay {
+    pub fn new(dir: &Path) -> Stay {
+      Stay(Mutex::new(Inner::from_file(&std::fs::read_to_string(dir.join(FILE)).unwrap_or_default())))
+    }
+  }
 
   fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
   }
 
-  fn file(app: &AppHandle) -> std::path::PathBuf {
-    app.state::<State>().dir.join("stay.json")
-  }
-
   // `write`: only on the way out and when a line was made; never at a chat opened or as the page starts.
-  fn with<T>(app: &AppHandle, write: bool, act: impl FnOnce(&mut Inner) -> T) -> Option<T> {
-    let state = app.try_state::<Stay>()?;
-    let mut inner = state.0.lock().ok()?;
+  fn with<T>(home: &Home, write: bool, act: impl FnOnce(&mut Inner) -> T) -> Option<T> {
+    let mut inner = home.stay.0.lock().ok()?;
     let out = act(&mut inner);
     if write {
-      if let Err(error) = std::fs::write(file(app), inner.file()) {
+      if let Err(error) = std::fs::write(home.dir.join(FILE), inner.file()) {
         eprintln!("[vocorum] the page's stay is not kept: {error}");
       }
     }
     Some(out)
   }
 
-  fn tell(app: &AppHandle, line: Option<String>) {
+  fn tell(home: &Home, line: Option<String>) {
     let Some(line) = line else { return };
     eprintln!("[vocorum] another page than the one he left: {line}");
-    let app = app.clone();
+    let home = home.clone();
     tauri::async_runtime::spawn(async move {
-      with(&app, true, |_| ());
-      crate::reports::event(&app, "page-new", line).await
+      with(&home, true, |_| ());
+      crate::reports::event(&home, "page-new", line).await
     });
   }
 
-  pub fn start(app: &AppHandle) {
-    let kept = std::fs::read_to_string(file(app)).unwrap_or_default();
-    app.manage(Stay(Mutex::new(Inner::from_file(&kept))));
+  pub fn chat(home: &Home, id: &str) {
+    with(home, false, |s| s.chat(id));
   }
 
-  pub fn chat(app: &AppHandle, id: &str) {
-    with(app, false, |s| s.chat(id));
+  pub fn leave(home: &Home, footprint: u64, available: u64) {
+    let seq = home.bundles.running();
+    with(home, true, |s| s.leave(now(), footprint, available, seq));
   }
 
-  pub fn leave(app: &AppHandle, footprint: u64, available: u64) {
-    let seq = app.state::<State>().bundles.running();
-    with(app, true, |s| s.leave(now(), footprint, available, seq));
+  pub fn back(home: &Home) {
+    let line = with(home, false, |s| s.back(now())).flatten();
+    tell(home, line);
   }
 
-  pub fn back(app: &AppHandle) {
-    let line = with(app, false, |s| s.back(now())).flatten();
-    tell(app, line);
+  pub fn ended(home: &Home) {
+    with(home, false, |s| s.ended(now()));
   }
 
-  pub fn ended(app: &AppHandle) {
-    with(app, false, |s| s.ended(now()));
+  pub fn update(home: &Home) {
+    with(home, false, |s| s.update(now()));
   }
 
-  pub fn update(app: &AppHandle) {
-    with(app, false, |s| s.update(now()));
-  }
-
-  pub fn drew(app: &AppHandle) {
-    let seq = app.state::<State>().bundles.running();
-    let line = with(app, false, |s| s.drew(now(), seq)).flatten();
-    tell(app, line);
+  pub fn drew(home: &Home) {
+    let seq = home.bundles.running();
+    let line = with(home, false, |s| s.drew(now(), seq)).flatten();
+    tell(home, line);
   }
 }
 
