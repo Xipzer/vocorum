@@ -447,15 +447,14 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
       }
     }
   } else {
-    // A part of a file on its way to the hub: away.rs goes on from it when he leaves the app.
-    let part = (method == reqwest::Method::PUT).then_some(body.len());
-    let sent = hub.send(method, &path_and_query, headers, body).await;
-    if let (Some(length), Ok(response)) = (part, &sent) {
-      if response.status().is_success() {
-        crate::away::passed(home, &path_and_query, length);
-      }
+    let body = bytes::Bytes::from(body);
+    let length = body.len();
+    let send = || hub.send(method.clone(), &path_and_query, headers.clone(), body.clone());
+    if method == reqwest::Method::PUT {
+      crate::away::part(home, &path_and_query, length, send, |sent| sent.as_ref().is_ok_and(|r| r.status().is_success())).await
+    } else {
+      send().await
     }
-    sent
   };
   let response = match sent {
     Ok(response) => response,

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -33,15 +33,30 @@ struct Up {
   size: u64,
   have: AtomicU64,
   /// iOS has it.
-  handed: watch::Sender<bool>,
+  handed: AtomicBool,
   /// How often it was handed over: he can leave, come back and leave again while the file is still being written.
   times: AtomicU64,
 }
 
 impl Up {
   fn new(home: &Home, upload: &str, file: &Path, from: u64, size: u64, have: u64) -> Arc<Up> {
-    Arc::new(Up { home: home.clone(), upload: upload.into(), file: file.into(), from, size, have: have.into(), handed: watch::Sender::new(false), times: 0.into() })
+    Arc::new(Up { home: home.clone(), upload: upload.into(), file: file.into(), from, size, have: have.into(), handed: false.into(), times: 0.into() })
   }
+
+  fn hand(&self, to_ios: bool) {
+    self.handed.store(to_ios, Ordering::SeqCst);
+    turned();
+  }
+}
+
+/// Told whenever a file goes to iOS, comes back, or is not here any more.
+fn turns() -> &'static watch::Sender<()> {
+  static TURNS: OnceLock<watch::Sender<()>> = OnceLock::new();
+  TURNS.get_or_init(Default::default)
+}
+
+fn turned() {
+  turns().send_replace(());
 }
 
 /// By `name`: two hubs may call an upload alike.
@@ -93,23 +108,31 @@ impl Going {
   /// One request of it, only while the app sends it itself: dropped when iOS takes it over, and made again after that.
   /// The hub then says where it is.
   pub async fn here<T, F: Future<Output = T>>(&self, request: impl Fn() -> F) -> T {
-    here(&self.0.handed, request).await
+    here(|| self.0.handed.load(Ordering::SeqCst), request).await
   }
 }
 
 impl Drop for Going {
   fn drop(&mut self) {
     ups().remove(&name(&self.0.home, &self.0.upload));
+    turned();
   }
 }
 
-async fn here<T, F: Future<Output = T>>(handed: &watch::Sender<bool>, request: impl Fn() -> F) -> T {
-  let mut now = handed.subscribe();
+async fn here<T, F: Future<Output = T>>(handed: impl Fn() -> bool, request: impl Fn() -> F) -> T {
+  let mut turn = turns().subscribe();
   loop {
-    drop(now.wait_for(|handed| !handed).await);
+    while handed() {
+      let _ = turn.changed().await;
+    }
+    let taken = async {
+      while !handed() {
+        let _ = turn.changed().await;
+      }
+    };
     tokio::select! {
       biased;
-      taken = now.wait_for(|handed| *handed) => drop(taken),
+      _ = taken => {}
       said = request() => return said,
     }
   }
@@ -145,6 +168,7 @@ pub fn keep(home: &Home, upload: &str, from: u64, at: u64, size: u64, bytes: &[u
 fn forget(ups: &mut HashMap<String, Arc<Up>>, name: &str, kept: &Path) {
   if ups.get(name).is_some_and(|up| up.file == kept) {
     ups.remove(name);
+    turned();
   }
 }
 
@@ -185,13 +209,19 @@ async fn stopped(_name: &str) -> Result<(), String> {
   Ok(())
 }
 
-/// What the page's own requests have brought, as they pass through the app: `PUT <PATH><id>?at=<n>` was taken.
-pub fn passed(home: &Home, path_and_query: &str, length: usize) {
-  let Some((upload, query)) = path_and_query.strip_prefix(PATH).and_then(|rest| rest.split_once('?')) else { return };
-  let Some(at) = query.split('&').find_map(|part| part.strip_prefix("at=")?.parse::<u64>().ok()) else { return };
-  if let Some(up) = ups().get(&name(home, upload)) {
-    up.have.fetch_max(at + length as u64, Ordering::SeqCst);
+/// A part of a file the page itself sends, as it passes through the app: `PUT <PATH><id>?at=<n>`. The page runs on for
+/// some seconds after he left, and at the hub a newer part ends the one before it: so it goes only while iOS does not have
+/// the file, as the app's own do. The hub then says where it is, and the page goes on from there. `taken`: the hub took it.
+pub async fn part<T, F: Future<Output = T>>(home: &Home, path_and_query: &str, length: usize, request: impl Fn() -> F, taken: impl Fn(&T) -> bool) -> T {
+  let part = path_and_query.strip_prefix(PATH).and_then(|rest| rest.split_once('?'));
+  let Some((name, query)) = part.map(|(upload, query)| (name(home, upload), query)) else { return request().await };
+  let said = here(|| ups().get(&name).is_some_and(|up| up.handed.load(Ordering::SeqCst)), request).await;
+  if let Some(at) = query.split('&').find_map(|part| part.strip_prefix("at=")?.parse::<u64>().ok()).filter(|_| taken(&said)) {
+    if let Some(up) = ups().get(&name) {
+      up.have.fetch_max(at + length as u64, Ordering::SeqCst);
+    }
   }
+  said
 }
 
 /// What a page left here that has ended since: it puts its files aside anew. What iOS was given goes away when iOS says
@@ -234,7 +264,6 @@ fn cut(file: &Path, at: u64, rest: &Path) -> std::io::Result<()> {
 #[cfg(target_os = "ios")]
 mod ios {
   use std::collections::HashSet;
-  use std::sync::atomic::AtomicBool;
 
   use serde_json::json;
   use tauri::AppHandle;
@@ -262,13 +291,13 @@ mod ios {
         tauri::async_runtime::spawn(async {
           tokio::time::sleep(Duration::from_secs(5)).await;
           if !AWAY.load(Ordering::SeqCst) {
-            ups().values().for_each(|up| drop(up.handed.send_replace(false)));
+            ups().values().for_each(|up| up.hand(false));
           }
         });
       }
       News::Over(which) => {
         if let Some(up) = ups().get(&which) {
-          up.handed.send_replace(false);
+          up.hand(false);
         }
       }
     });
@@ -296,7 +325,7 @@ mod ios {
 
   async fn give(up: &Arc<Up>) {
     // First of all, so that no part is on its way while it is asked how far the hub is.
-    up.handed.send_replace(true);
+    up.hand(true);
     let time = up.times.fetch_add(1, Ordering::SeqCst) + 1;
     let rest = rest_of(&folder(&up.home), &up.upload);
     if let Err(why) = hand_over(up, time, &rest).await {
@@ -304,7 +333,7 @@ mod ios {
       let _ = std::fs::remove_file(rest);
       // Unless he has left once more since: then that hand-over has it.
       if up.times.load(Ordering::SeqCst) == time {
-        up.handed.send_replace(false);
+        up.hand(false);
       }
     }
   }
@@ -349,10 +378,14 @@ mod tests {
 
   #[tokio::test]
   async fn a_request_ends_when_ios_takes_the_file_and_is_made_again_when_he_is_back() {
-    let (handed, asked) = (Arc::new(watch::Sender::new(false)), Arc::new(AtomicU64::new(0)));
+    let (handed, asked) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
+    let hand = |to_ios| {
+      handed.store(to_ios, Ordering::SeqCst);
+      turned();
+    };
     let (theirs, count) = (handed.clone(), asked.clone());
     let going = tokio::spawn(async move {
-      here(&theirs, || {
+      here(|| theirs.load(Ordering::SeqCst), || {
         let n = count.fetch_add(1, Ordering::SeqCst);
         async move {
           if n == 0 {
@@ -367,12 +400,12 @@ mod tests {
       async move { while asked.load(Ordering::SeqCst) < n { tokio::task::yield_now().await } }
     };
     until(1).await;
-    handed.send_replace(true);
+    hand(true);
     for _ in 0..50 {
       tokio::task::yield_now().await;
     }
     assert!(asked.load(Ordering::SeqCst) == 1 && !going.is_finished());
-    handed.send_replace(false);
+    hand(false);
     assert_eq!(going.await.unwrap(), 1);
   }
 
