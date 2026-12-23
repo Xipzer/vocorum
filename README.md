@@ -7,12 +7,18 @@ Vocorum runs on your computer. Bots written for Discord (discord.js, for example
 with them from an app on your phone and computers. Nothing goes through Discord
 or any other company.
 
+- **What is between your phone and your computer?** Only your own private network,
+  Tailscale or WireGuard. There is no Vocorum server.
+- **Who pays for the models?** You do, directly: your agents use your own key or
+  plan, or a model that runs on your own computer.
+
 ![The Vocorum desktop app: a session where an agent asks a question with buttons](docs/images/hero.png)
 
 > **Early preview.** Expect rough edges and breaking changes. Known issues:
 >
-> - On iPhone, signing in and reading work. Sending messages and notifications
->   from the Home Screen app have not been confirmed yet.
+> - On iPhone, in Safari and from the Home Screen, recording a voice message has not
+>   been confirmed yet. Reading and sending text and pictures work.
+> - Notifications on an iPhone while the app is closed have not been confirmed yet.
 
 ## What it does
 
@@ -140,23 +146,26 @@ WireGuard, not an open network.
 > README explains the one-time warning. On Linux, both the `.deb` and the
 > AppImage update themselves from your hub (the `.deb` asks for your password).
 
-Measured against Discord's desktop app on the same machines (memory as the
-system reports it, CPU averaged over two minutes idle):
+Downloads of version 0.2.97: Windows 10.3 MB, macOS 25.1 MB, Linux `.deb` 12.5 MB, Linux AppImage 96.7 MB.
+
+Compared with Discord's desktop app on the same machines:
 
 | | Vocorum app | Discord |
 |---|---|---|
-| Windows 11: installer, installed | 2.6 MB, 6.8 MB | 549 MB installed |
+| Windows 11: installed | 16.5 MB | 549 MB |
 | Windows 11: idle, window open | 87 MB, 0.3% CPU | 698 MB, 1.5% CPU |
-| macOS (Apple silicon): app size | 5.3 MB | 481 MB |
-| macOS: idle, window open | 77 to 131 MB, 0.5% CPU | 869 MB, 1.3% CPU |
-| Linux (Ubuntu 24.04): package | 3.8 MB `.deb`, 8 MB installed; AppImage about 83 MB (carries WebKitGTK) | 466 MB after its first download |
-| Linux: idle, window open | 309 to 334 MB, 2.3% CPU | 630 MB, 0.3% CPU (login screen only) |
-| Window closed, tray only | 5 to 44 MB, 0% CPU | no equivalent |
 | Windows 11: minimised | about 36 MB | |
+| macOS: installed | 31.2 MB | 481 MB |
+| macOS (Apple silicon): idle, window open | 77 to 131 MB, 0.5% CPU | 869 MB, 1.3% CPU |
+| Linux: `.deb` installed | 18.6 MB | 466 MB after its first download |
+| Linux (Ubuntu 24.04): idle, window open | 309 to 334 MB, 2.3% CPU | 630 MB, 0.3% CPU (login screen only) |
+| Window closed, tray only | 5 to 44 MB, 0% CPU | no equivalent |
 
-The Windows run used a small test hub. The Mac screen was locked, so neither
-app was drawing. On Linux, Discord was never logged in, and the numbers come
-from WSL2, where WebKitGTK has no GPU.
+Vocorum's installed sizes are of version 0.2.97, 23 December 2026. Memory, CPU and
+Discord's sizes were measured in November 2026 with an early version of the app: memory
+as the system reports it, CPU averaged over two minutes idle. The Windows run used a small
+test hub. The Mac screen was locked, so neither app was drawing. On Linux, Discord
+was never logged in, and the numbers come from WSL2, where WebKitGTK has no GPU.
 
 ## Privacy and security
 
