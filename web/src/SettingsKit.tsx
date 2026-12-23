@@ -570,12 +570,13 @@ function TextEditor({ label, note, value, max, placeholder, allowEmpty, multilin
   )
 }
 
-export function Confirm({ text, action, onConfirm, onCancel }: { text: string; action: string; onConfirm: () => void; onCancel: () => void }) {
+export function Confirm({ text, children, action, onConfirm, onCancel }: { text: string; children?: ReactNode; action: string; onConfirm: () => void; onCancel: () => void }) {
   const ref = useRef<HTMLButtonElement>(null)
   useEffect(() => ref.current?.focus(), [])
   return (
     <div className="settings-confirm" role="alertdialog" aria-label={action}>
       <span>{text}</span>
+      {children}
       <div className="settings-actions">
         <button ref={ref} className="button small" onClick={onCancel}>
           Cancel

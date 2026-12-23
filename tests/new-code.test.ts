@@ -162,3 +162,11 @@ test('a guest: his code carries the ways in too, he gets a new one while he has 
   await owner.json(`/client/people/${person.id}/end`, { method: 'POST', json: {} })
   expect((await post(owner, `/client/users/${person.id}/welcome`, { again: true })).status).toBe(404)
 })
+
+test('Log Out leaves the device its passkey: it signs in again without a code', async () => {
+  const pat = await memberDevice(hub, 'pat')
+  await post(pat.device, '/client/auth/logout')
+  expect((await pat.device.fetch('/client/state')).status).not.toBe(200)
+  await pat.device.login()
+  expect((await pat.device.json('/client/state')).me.id).toBe(pat.userId)
+})

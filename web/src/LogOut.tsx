@@ -38,7 +38,7 @@ export function LogOutHost() {
         </>
       )}
     >
-      <p>Are you sure you want to log out{here && ` of ${here}`}? This device will need a new pairing code to sign in again.</p>
+      <p>Are you sure you want to log out{here && ` of ${here}`}?</p>
       {here && <p>{others.map((h) => h.name).join(' and ')} {others.length > 1 ? 'stay' : 'stays'} in this app.</p>}
     </Dialog>
   )

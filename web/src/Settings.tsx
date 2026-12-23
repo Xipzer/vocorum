@@ -53,6 +53,7 @@ import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermis
 import { can, P } from './perms.ts'
 import { navigationViewer } from './navigation-viewer.ts'
 import { isPhone, PHONE, useDesktop, useMediaQuery, useReducedMotion } from './viewport.ts'
+import { CommandLine } from './CommandLine.tsx'
 import { askLogOut } from './LogOut.tsx'
 import { BIO_FEATURE, BIO_MAX, bioText } from '../../src/bio.ts'
 import { motionAt, reduceMotionChosen, setReduceMotion } from './motion.ts'
@@ -878,6 +879,8 @@ function DevicesPage() {
   // Every other device he paired (an open-access computer signs straight back in, so it stays).
   const others = devices?.filter((d) => !d.current && !d.open) ?? []
   const revokeOthers = () => revoke(others, `${others.length} ${others.length === 1 ? 'device is' : 'devices are'} signed out.`)
+  // Nothing of his is left then to make a code with.
+  const only = devices?.length === 1, owner = store.data.state?.hub_owner !== false
   const row = (d: NonNullable<typeof devices>[number]) => (
     <div key={d.id} className="settings-list-row">
       {renaming === d.id ? (
@@ -898,7 +901,9 @@ function DevicesPage() {
           </button>
         </div>
       ) : revoking === d.id ? (
-        <Confirm text={d.current ? 'Sign out this device? You will need a new pairing code.' : `Sign out ${d.name}? It will need a new pairing code.`} action="Sign out" onCancel={dismiss} onConfirm={() => revoke([d], `${d.name} is signed out.`)} />
+        <Confirm text={d.current ? only ? `Sign out your only device? To come back, ${owner ? 'run this on the hub’s computer:' : 'ask whoever runs this hub for a new code.'}` : 'Sign out this device? You will need a new pairing code.' : `Sign out ${d.name}? It will need a new pairing code.`} action="Sign out" onCancel={dismiss} onConfirm={() => revoke([d], `${d.name} is signed out.`)} >
+          {d.current && only && owner && <CommandLine text={`vocorum pair ${d.name.replace(/[^\p{L}\p{N} ._-]/gu, '')}`} />}
+        </Confirm>
       ) : (
         <>
           <i className={`settings-online${d.online ? ' on' : ''}`} role="img" aria-label={d.online ? 'Online' : 'Offline'} />

@@ -1,5 +1,5 @@
 // The codes the owner sends, on the page: each card brings the other device in, someone who was here is invited again by
-// the name he types, and anyone's row makes a new code.
+// the name he types, anyone's row makes a new code, and signing out the only device says how to come back.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
@@ -101,5 +101,21 @@ test.skipIf(!behaviour)('a hub only this computer reaches: the code without a pi
   await card(p).getByText('No other device can reach this hub yet', { exact: false }).waitFor()
   expect(await card(p).getByRole('img').count()).toBe(0)
   expect(await card(p).getByRole('button').allInnerTexts()).toEqual(['Copy'])
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('signing out the only device says how to come back', async () => {
+  const { p, page } = await members('desktop', { section: 'Devices' })
+  const only = async (route: any) => { const response = await route.fetch(), json = await response.json(); await route.fulfill({ response, json: { ...json, devices: json.devices.filter((d: any) => d.current) } }) }
+  const own = () => page.getByRole('button', { name: 'Sign out', exact: true }).first().click()
+  await own()
+  await page.getByText('Sign out this device? You will need a new pairing code.').waitFor()
+  await p.route('**/client/devices', only)
+  await p.locator('.settings-nav-item', { hasText: 'Accessibility' }).first().click()
+  await p.locator('.settings-nav-item', { hasText: 'Devices' }).first().click()
+  await own()
+  await page.getByText('Sign out your only device? To come back, run this on the hub’s computer:').waitFor()
+  await page.getByRole('button', { name: /^Copy vocorum pair \w/ }).waitFor()
+  await shoot(p, 'only')
   await p.context().close()
 }, 60_000)
