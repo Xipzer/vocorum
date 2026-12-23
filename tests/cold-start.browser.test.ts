@@ -31,6 +31,9 @@ function surfaces(p: Page, kind: Kind): Record<string, () => Promise<void>> {
     scheduled: async () => { await foot(/^Agents/)(); await tab(/^Scheduled/) },
     services: async () => { await foot(/^Machines/)(); await tab(/^Services/) },
     usage: async () => { await foot(/^Machines/)(); await tab(/^Usage/) },
+    stats: async () => { await foot(/^Machines/)(); await tab(/^Stats/) },
+    logs: async () => { await foot(/^Machines/)(); await tab(/^Logs/) },
+    ...Object.fromEntries(['Running', 'Waiting', 'Failed', 'Done'].map((n) => [`agents ${n}`, async () => { await foot(/^Agents/)(); await tab(new RegExp(`^${n}`)) }])),
     updates: settings('Updates'), devices: settings('Devices'), health: settings('Setup and health'), secrets: settings('Secrets'),
     ...(touch ? { members: info(/^Members/), media: info(/^Media/), pins: info(/^Pins/), links: info(/^Links/), files: info(/^Files/), threads: info(/^Threads/) } : {
       members: () => press(button('Members', '.chat-header')), pins: () => press(button('Pinned messages', '.chat-header')),
@@ -59,11 +62,12 @@ for (const kind of Object.keys(SIZES) as Kind[]) test.skipIf(!behaviour)(`${kind
     if (process.env['LOOK']) await p.screenshot({ path: `${process.env['LOOK']}/${kind}-${name}.png` })
     const seen = await p.evaluate(() => {
       const shown = (at: string) => [...document.querySelectorAll<HTMLElement>(at)].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().height > 0)
-      return { waits: shown('.outlines, .loading-mark, .history-skeleton').map((e) => e.getAttribute('aria-label')), empty: shown('.empty b, .member-empty').map((e) => e.innerText), notes: shown('.error-note').map((e) => e.innerText.replace(/\s+/g, ' ')) }
+      return { waits: shown('.outlines, .loading-mark, .history-skeleton, .to-come').map((e) => e.getAttribute('aria-label')), empty: shown('.empty b, .member-empty').map((e) => e.innerText), notes: shown('.error-note').map((e) => e.innerText.replace(/\s+/g, ' ')) }
     })
     expect.soft(seen.waits, `${kind} ${name} still waits`).toEqual([])
     if (seen.notes.length) expect.soft(seen.empty, `${kind} ${name} says it is empty beside what failed`).toEqual([])
     if (name === 'inbox') expect.soft(seen.notes.length, `${kind}: one cause, one note`).toBe(1)
+    if (name === 'logs') expect.soft(await p.getByText('No machine logs available').count(), 'not known: it could not be read').toBe(0)
     if (name === 'updates') expect.soft(await p.getByText('Update unsuccessful').count(), 'no update was tried').toBe(0)
   }
   await p.context().close()

@@ -52,9 +52,10 @@ function ownerReport<Reply, Value>(name: string, feature: string, path: string, 
       request = undefined
       publish(next)
     }
-    const read = async () => {
+    // `pressed`: his Retry. A look by itself leaves the word of the failure where it is until an answer comes.
+    const read = async (pressed = false) => {
       if (access() === undefined) return
-      if (value === empty && (!request || failed)) { asking = true; failed = false; notify() }
+      if (value === empty && (!request || (pressed && failed))) { asking = true; failed = false; notify() }
       request?.abort()
       request = new AbortController()
       const { signal } = request
@@ -74,7 +75,7 @@ function ownerReport<Reply, Value>(name: string, feature: string, path: string, 
         else if (!signal.aborted && value === empty) { failed = true; notify() }
       }
     }
-    again = () => void read()
+    again = () => void read(true)
     // The hub no longer offers it: what it said goes too. While his access is only checked again, it stays.
     const withdrawn = () => { if (access() === undefined && store.data.state && !store.data.pendingAccess && kept.get()) kept.drop() }
     const sync = () => {
@@ -84,7 +85,7 @@ function ownerReport<Reply, Value>(name: string, feature: string, path: string, 
       allowedBy = next
       if (allowedBy === undefined) return stop()
       if (typeof trigger === 'number') {
-        unwatch ??= whileSeen(read, trigger)
+        unwatch ??= whileSeen(() => void read(), trigger)
       } else void read()
     }
     const off = store.subscribe(sync)
@@ -174,7 +175,7 @@ export type Machine = MachineLive & { load: number[] }
 
 // Keep the last two minutes of distinct samples, in hub timestamp order. After a longer pause the line begins anew.
 const PAUSE_MS = 30_000
-export const { useReport: useMachineLive, useEarlier: useMachinesEarlier, useAsking: useMachinesAsked } = ownerReport<{ machines: MachineLive[] }, Record<string, Machine>>(
+export const { useReport: useMachineLive, useEarlier: useMachinesEarlier, useAsking: useMachinesAsked, useFailed: useMachinesFailed, again: readMachinesAgain } = ownerReport<{ machines: MachineLive[] }, Record<string, Machine>>(
   'machines-live', MACHINE_LIVE_FEATURE, '/client/machines/live', 10_000, {}, (previous, { machines }) =>
     Object.fromEntries(machines.map(m => {
       const before = previous[m.name]

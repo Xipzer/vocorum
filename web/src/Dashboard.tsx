@@ -24,7 +24,7 @@ import { fromTime } from './text.ts'
 import { CountBadge } from './CountBadge.tsx'
 import { Logs } from './Logs.tsx'
 import { selectLogs, useLogAccess, useMachineLogs } from './machine-log.ts'
-import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, useMachinesEarlier, usePlans, usePlansAsked, usePlansEarlier, usePlansFailed, readPlansAgain, type Machine } from './dashboard-reports.ts'
+import { MACHINE_LIVE_FEATURE, useMachineLive, useMachinesAsked, useMachinesEarlier, useMachinesFailed, readMachinesAgain, usePlans, usePlansAsked, usePlansEarlier, usePlansFailed, readPlansAgain, type Machine } from './dashboard-reports.ts'
 export { MACHINE_LOG_FEATURE, type LogLine } from './machine-log.ts'
 export { MACHINE_LIVE_FEATURE, type MachineLive } from './dashboard-reports.ts'
 
@@ -87,7 +87,7 @@ function Machines({ machines, unread, earlier, live, onLog, onOpen }: { machines
   const state = useStore((d) => d.state)
   const machineName = useMachineName()
   const { dismissed } = useNeedsYou()
-  const asking = useMachinesAsked()
+  const asking = useMachinesAsked(), noAnswer = useMachinesFailed()
   if (!machines.length) return null
   return (
     <section className="db-panel" aria-label="Machines">
@@ -141,7 +141,7 @@ function Machines({ machines, unread, earlier, live, onLog, onOpen }: { machines
                 </div>
               ) : off && liveOn ? (
                 <p className="db-quiet">No numbers while it is offline.</p>
-              ) : asking ? (
+              ) : noAnswer ? null : asking ? (
                 <div className="db-meters">
                   <Meter label="CPU" value={null} detail="16 cores"><i className="db-spark to-come" /></Meter>
                   <Meter label="Memory" value={null} detail="18 of 64 GB" />
@@ -185,10 +185,11 @@ type Open = (id: string) => void
 
 function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
   const { machines, read } = useFleet()
-  const live = useMachineLive(), earlier = from(useMachinesEarlier())
+  const live = useMachineLive(), earlier = from(useMachinesEarlier()), failed = useMachinesFailed()
   if (!machines.length && read !== 'not yet') return <Empty icon="monitor" title="No machines connected" />
   const online = machines.filter(m => m.online !== false).length
   return <>
+    {failed && <InboxRead error="Could not load the numbers." retry={readMachinesAgain} />}
     <h3 className="db-h">{read === 'not yet' ? <Unread of={`${machines.length} of ${machines.length} online`} /> : `${online} of ${machines.length} online`}{earlier && <span className="db-list-says db-from num">from {fromTime(earlier)}</span>}</h3>
     <Machines machines={machines} unread={read === 'not yet'} earlier={earlier !== undefined} live={live} onLog={onLog} onOpen={onOpen} />
   </>
