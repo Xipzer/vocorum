@@ -89,10 +89,10 @@ inBoth('the You bar: a card tucked inside the screen, his picture on its end, hi
   expect(await p.locator('.user-panel-line svg').count()).toBe(1)
   expect(await p.locator('.user-panel-name small').innerText()).toBe('desktop')
   expect(await style(p, '.user-panel-name small', 'font-size')).toEqual(['12px'])
-  // Each has a 44pt touch around a 20pt mark, inside the card.
+  // Each has a 44pt touch around a solid 18pt mark, inside the card.
   const marks = await marksOf(p)
   expect(marks.map(m => m.kind)).toEqual(barButtons)
-  for (const m of marks) expect([m.w, m.h, m.glyph]).toEqual([44, 44, 20])
+  for (const m of marks) expect([m.w, m.h, m.glyph]).toEqual([44, 44, 18])
   expect(marks.every((m) => m.right <= bar.right && m.top >= bar.top && m.bottom <= bar.bottom)).toBe(true)
   expect(await p.locator('.machines-button .count-badge').innerText()).toBe('1')
   // What a count counts is said with its unit (a hold says it: the case below).

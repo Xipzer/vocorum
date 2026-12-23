@@ -81,6 +81,8 @@ const PATHS = {
   monitor: 'M3 4.5h18v12H3zM12 16.5v4M8 20.5h8',
   tablet: 'M6 2.5h12a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2ZM10 18.5h4',
   handset: 'M8 2.5h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2ZM10.5 18.5h3',
+  // Add Friends, as Discord's iPhone app draws it (5 Dec, 2130/010).
+  addFriend: 'M11.2 2.1a3.65 3.65 0 1 0 0 7.3 3.65 3.65 0 1 0 0-7.3M11 10.3c1.6 0 3 .2 4.4.7a.5.5 0 0 1 .3.75A5.6 5.6 0 0 0 14.8 14.8h-.9a2.75 2.75 0 0 0-1.9 4.75l.8.5a.15.15 0 0 1-.1.25H5.9a.4.4 0 0 1-.4-.4l.15-2.5q0-.4-.35-.1L4.3 19.6a1.2 1.2 0 0 1-2.2-.7V18C2.1 13.6 6.1 10.3 11 10.3zM17.5 13a.95.95 0 0 1 .95.95v2.6h2.6a.95.95 0 0 1 0 1.9h-2.6v2.6a.95.95 0 0 1-1.9 0v-2.6h-2.6a.95.95 0 0 1 0-1.9h2.6v-2.6a.95.95 0 0 1 .95-.95z',
   robot: 'M12 7V3m-1 0h2M7 7h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3ZM2 12v3m20-3v3M9 12v3m6-3v3',
   share: 'M12 15V4M8 8l4-4 4 4M6 12v7h12v-7',
   sidebar: 'M4.5 5.5h15v13h-15zM9.5 5.5v13',
@@ -146,7 +148,7 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS
 
-const FILLED = new Set<IconName>(['pin', 'markRead', 'smile', 'play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked', 'apps', 'crown', 'voice-lock', 'folder', 'clear', 'copyId', 'markUnread', 'mic', 'mic-off', 'headphones', 'headphones-off'])
+const FILLED = new Set<IconName>(['pin', 'markRead', 'smile', 'play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked', 'apps', 'crown', 'voice-lock', 'folder', 'clear', 'copyId', 'markUnread', 'addFriend', 'mic', 'mic-off', 'headphones', 'headphones-off'])
 // Solid glyphs with shapes cut out of them, drawn even-odd.
 const CUT = new Set<IconName>(['copyId', 'markUnread'])
 
@@ -160,9 +162,12 @@ export const Tick = () => (
 // What a touch sheet's rows and the + drawer wear, as Discord's apps draw them (iPhone 5 Dec 007 and 006 of 2130Z, iPad
 // 12 Dec channel press, at twelve times): line arrows, an open bookmark and a chain with its middle link; the rest solid, their cuts showing the
 // surface beneath.
-const TOUCH: Partial<Record<IconName, { d: string; /** Drawn as a line: 1.75px, or this wide. */ line?: true | number }>> = {
+const TOUCH: Partial<Record<IconName, { d: string; /** Drawn as a line: 1.75px at any size, or this wide in the box of 24 and thinner with it. */ line?: true | number }>> = {
   search: { line: 2, d: 'M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16M15.7 15.7 21 21' },
   bell: { d: 'M12 1a2.2 2.2 0 0 1 2.05 1.45C17 3.5 18.9 6.1 18.9 9.3v1.6c0 .8.3 1.4.9 1.9.8.6 1.2 1.4 1.2 2.3s-.5 1.5-1.4 1.8c-2 .7-4.7 1-7.6 1s-5.6-.3-7.6-1C3.5 16.6 3 16 3 15.1s.4-1.7 1.2-2.3c.6-.5.9-1.1.9-1.9V9.3C5.1 6.1 7 3.5 9.95 2.45A2.2 2.2 0 0 1 12 1M9.3 19.3h5.4a.4.4 0 0 1 .4.5 3.1 3.1 0 0 1-6.2 0 .4.4 0 0 1 .4-.5z' },
+  // His bar's own two, solid beside Discord's solid bell.
+  robot: { d: 'M12 1.7a1.7 1.7 0 0 1 .9 3.14V6.5h3.6a3.9 3.9 0 0 1 3.9 3.9v6.5a3.9 3.9 0 0 1-3.9 3.9h-9a3.9 3.9 0 0 1-3.9-3.9v-6.5a3.9 3.9 0 0 1 3.9-3.9h3.6V4.84A1.7 1.7 0 0 1 12 1.7M9 11.4a1.05 1.05 0 0 0-1.05 1.05v2.1a1.05 1.05 0 0 0 2.1 0v-2.1A1.05 1.05 0 0 0 9 11.4M15 11.4a1.05 1.05 0 0 0-1.05 1.05v2.1a1.05 1.05 0 0 0 2.1 0v-2.1A1.05 1.05 0 0 0 15 11.4M1.6 11.2a.9.9 0 0 1 .9.9v3a.9.9 0 0 1-1.8 0v-3a.9.9 0 0 1 .9-.9M22.4 11.2a.9.9 0 0 1 .9.9v3a.9.9 0 0 1-1.8 0v-3a.9.9 0 0 1 .9-.9' },
+  bolt: { d: 'M14.3 2.6c.15-.95-1.05-1.45-1.6-.7L4.3 13.1a.95.95 0 0 0 .75 1.5h4.8l-1.1 6.8c-.15.95 1.05 1.45 1.6.7l8.4-11.2a.95.95 0 0 0-.75-1.5h-4.8z' },
   reply: { line: true, d: 'M8.2 3.7 3.7 8.2l4.5 4.6M3.7 8.2h7.8a7 7 0 0 1 7 7v4.2' },
   forward: { line: true, d: 'M15.8 3.7l4.5 4.5-4.5 4.6M20.3 8.2h-7.8a7 7 0 0 0-7 7v4.2' },
   bookmark: { line: true, d: 'M5.5 20.4V5.4a1.8 1.8 0 0 1 1.8-1.8h9.4a1.8 1.8 0 0 1 1.8 1.8v15l-5.6-5a1.4 1.4 0 0 0-1.8 0z' },
@@ -205,8 +210,8 @@ export function Icon({ name, size = 20, className, touch }: { name: IconName; si
   const own = touch ? TOUCH[name] : undefined
   const filled = own ? !own.line : FILLED.has(name)
   return (
-    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke={filled ? 'none' : 'currentColor'} strokeWidth={typeof own?.line === 'number' ? own.line : 1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {/* A fixed 1.75px line at any rendered size, so small and large icons weigh the same. */}
+    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke={filled ? 'none' : 'currentColor'} strokeWidth={typeof own?.line === 'number' ? (own.line * size) / 24 : 1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {/* The line's width is the page's px at any rendered size, so small and large icons weigh the same. */}
       <path d={own?.d ?? PATHS[name]} fillRule={(own && filled) || CUT.has(name) ? 'evenodd' : undefined} vectorEffect="non-scaling-stroke" />
     </svg>
   )

@@ -63,6 +63,11 @@
     width: 20px;
     height: 20px;
   }
+  /* Solid there (icons.tsx TOUCH), so smaller: Discord's bell is 14 by 16.5 on both. */
+  .user-panel > .icon-button > svg {
+    width: 18px;
+    height: 18px;
+  }
 }
 /* Discord's header glyphs are 20px on desktop. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {

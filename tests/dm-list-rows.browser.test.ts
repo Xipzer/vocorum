@@ -177,6 +177,10 @@ test.skipIf(!behaviour)('an iPad: the Messages list has Discord\'s head and two-
     const start = (await head.locator('.dm-start').boundingBox())!
     expect([find.x - panel.x, find.y - panel.y, panel.x + panel.width - start.x - start.width]).toEqual([16, 49, 16])
     expect(await font(p, '.side-title')).toBe('20px')
+    // Its glyphs and his bar's, solid as Discord's (2130/010): a person with a plus 20, the glass 18 with a 1.5 line, the bell 14 by 16.5.
+    const glyph = (sel: string) => p.locator(`${sel} svg`).first().evaluate((el) => [el.getBoundingClientRect().width, el.getAttribute('fill') === 'none' ? Number(el.getAttribute('stroke-width')) : 'solid'])
+    expect([await glyph('.dm-add'), await glyph('.dm-find'), await glyph('.agents-button'), await glyph('.machines-button'), await glyph('.inbox-button')])
+      .toEqual([[20, 'solid'], [18, 1.5], [18, 'solid'], [18, 'solid'], [18, 'solid']])
     await head.locator('.dm-find').tap()
     await head.getByRole('textbox').fill('zzz')
     await p.getByText('No conversations match').waitFor()

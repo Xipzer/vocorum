@@ -53,10 +53,6 @@
     padding: 0;
     color: var(--text-muted);
   }
-  .sidebar > .user-panel > .icon-button > svg {
-    width: 20px;
-    height: 20px;
-  }
 
   /* The rail beside the list's card (his capture of 12 Dec, item 70). The card is the one edge
      between them: a hairline at its top and left, a 24pt corner (--list-panel-r) that starts under

@@ -676,7 +676,7 @@ function PanelMark({ kind, label, icon, onOpen, at, children }: { kind: string; 
   const held = usePress(() => explain(button.current))
   return (
     <button ref={button} className={`icon-button ${kind}-button`} {...held} onClick={onOpen} aria-label={label} title={label}>
-      <Icon name={icon} />
+      <Icon name={icon} touch={byFinger()} />
       {children}
     </button>
   )
@@ -2633,14 +2633,14 @@ function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { stat
         ) : (
           <div className="dm-actions">
             <button className="icon-button side-tool field-box dm-find" onClick={() => setFinding(true)} aria-label="Find a conversation" title="Find a conversation">
-              <Icon name="search" size={20} />
+              <Icon name="search" size={18} touch />
             </button>
             {inviter && <button className="field-box dm-add" onClick={() => sessionActions.settings?.('invite')}>
-              <Icon name="invite" size={18} />
+              <Icon name="addFriend" size={20} />
               Add Friends
             </button>}
             <button className="icon-button side-tool dm-start" onClick={(e) => start(below(e.currentTarget, 'end'))} aria-label="New message" title="New message">
-              <Icon name="plus" size={20} />
+              <Icon name="plus" size={22} />
             </button>
           </div>
         )}

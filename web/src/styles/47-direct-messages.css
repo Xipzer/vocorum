@@ -63,7 +63,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 3px;
   padding: 0 12px;
   border-radius: var(--r-control);
   font: 600 14px/18px var(--font);

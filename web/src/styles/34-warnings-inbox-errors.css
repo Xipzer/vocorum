@@ -42,6 +42,10 @@
   box-shadow: 0 0 0 2px var(--panel-fill);
   pointer-events: none;
 }
+/* The mark is 18 there, 20 with a mouse (27-states.css): the count keeps to its corner. */
+@media (pointer: coarse) {
+  .user-panel > .icon-button > .count-badge { left: calc(50% + 8px); top: calc(50% + 2px); }
+}
 /* Icons never squash when a narrow header shrinks a counted button. */
 .icon-button > svg {
   flex: none;
