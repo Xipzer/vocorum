@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { motion } from './text.ts'
 
 // Discord's placeholder for messages on their way (f-09): an avatar, a name, lines of text and now and
 // then a picture. A width is in px, or a share of the row where the panel is narrow.
@@ -73,7 +72,7 @@ export const Unread = ({ of }: { of: string }) => <i className="to-come" data-of
 
 // The loading mark: Vocorum's V draws itself, then flips left and right. The one sign that something small
 // is on its way (tests/loading-words.test.ts): `label` is only heard, as LoadingRows' is. At its full
-// size, for a whole page, it has the theme's colour; smaller, inside a menu or a panel, it is grey.
+// size, for a whole page, it has the theme's colour; smaller, inside a menu or a panel, and in a list (Fetching) it is grey.
 export function LoadingMark({ size = 56, label = 'Loading' }: { size?: number; label?: string }) {
   return (
     <span className={`loading-mark${size < 56 ? ' quiet' : ''}`} role="status" aria-label={label} style={{ width: size, height: size }}>
@@ -86,7 +85,7 @@ const V = () => <svg className="mark" viewBox="0 0 48 48" aria-hidden="true"><pa
 
 /** The same V in the room where more of a list is on its way, once he comes to it: in the middle of what he sees of
  *  that room, which it neither makes nor changes (`fetching-room`, 36-loading.css). What is asked for ahead of him
- *  shows nothing and costs nothing. Another `key` as a page lands: it goes where it stood, softly. */
+ *  shows nothing and costs nothing. Another `key` as a page lands: it goes with its room, in the frame the rows take it. */
 export function Fetching() {
   const box = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
@@ -94,26 +93,7 @@ export function Fetching() {
     if (!el || typeof IntersectionObserver === 'undefined') return
     const seen = new IntersectionObserver((all) => { el.toggleAttribute('data-seen', all.at(-1)!.isIntersecting) })
     seen.observe(el)
-    // Before its room is taken away: where it stands now.
-    return () => { seen.disconnect(); leave(el) }
+    return () => seen.disconnect()
   }, [])
-  return <span ref={box} className="fetching" aria-hidden="true"><i className="fetching-mark"><V /></i></span>
-}
-function leave(el: HTMLElement) {
-  const mark = el.hasAttribute('data-seen') ? el.querySelector<HTMLElement>('.fetching-mark') : null
-  if (!mark?.offsetParent || motion() === 'auto' || getComputedStyle(mark).visibility !== 'visible') return
-  // Beside the list, not in it: the rows are not touched, and it stays put whatever they do.
-  let list = el.parentElement
-  while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement
-  const at = mark.getBoundingClientRect(), turned = getComputedStyle(mark.firstElementChild!).transform
-  const ghost = document.createElement('span')
-  ghost.className = 'fetching leaving'
-  ghost.setAttribute('aria-hidden', 'true')
-  ghost.append(mark.cloneNode(true))
-  ghost.querySelector<SVGElement>('.mark')!.style.transform = turned
-  list?.parentElement?.append(ghost)
-  const over = ghost.offsetParent?.getBoundingClientRect()
-  if (!over) return ghost.remove()
-  ghost.style.cssText = `left: ${at.left - over.left}px; top: ${at.top - over.top}px;`
-  ghost.addEventListener('animationend', () => ghost.remove())
+  return <span ref={box} className="fetching" aria-hidden="true"><i className="fetching-mark loading-mark quiet"><V /></i></span>
 }

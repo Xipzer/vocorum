@@ -54,7 +54,7 @@ const v = (p: Page) => pane(p).evaluate((el) => {
   const mark = el.querySelector<HTMLElement>('.fetching-mark'), view = el.getBoundingClientRect()
   if (!mark || !mark.offsetParent || getComputedStyle(mark).visibility !== 'visible') return null
   const r = mark.getBoundingClientRect(), room = mark.closest('.fetching-room')!.getBoundingClientRect()
-  return { x: Math.round(r.left + r.width / 2 - view.left - el.clientWidth / 2), top: Math.round(r.top - view.top), inside: r.top >= room.top - 8 && r.bottom <= room.bottom + 8, seen: r.bottom > view.top && r.top < view.bottom, turns: getComputedStyle(mark.querySelector('.mark')!).animationName }
+  return { x: Math.round(r.left + r.width / 2 - view.left - el.clientWidth / 2), top: Math.round(r.top - view.top), inside: r.top >= room.top - 0.5 && r.bottom <= room.bottom + 0.5, seen: r.bottom > view.top && r.top < view.bottom, turns: getComputedStyle(mark.querySelector('.mark')!).animationName }
 })
 const y = (p: Page, id: string) => p.locator(`#m-${id}`).evaluate((el) => el.getBoundingClientRect().top)
 /** A row he reads: not the oldest, which joins the ones above it as they come (its name and the day over it go). */
@@ -80,7 +80,6 @@ for (const phone of [true, false]) test.skipIf(!behaviour)(`${phone ? 'phone' : 
     await t.free()
     await expect.poll(() => oldest(p)).not.toBe(first)
     expect(Math.abs(await y(p, read) - before)).toBeLessThanOrEqual(1)
-    await expect.poll(() => p.locator('.fetching.leaving').count()).toBe(0)
     expect(await v(p)).toBeNull()
   } finally { await p.context().close() }
 }, 90_000)
@@ -138,7 +137,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('phone: under a finger the page
     await pane(p).evaluate((el) => { el.scrollTop = 300 })
     for (let i = 1; i <= 60 && await pane(p).evaluate((el) => el.scrollTop) > 14; i++) { await touch('touchMove', box.y + 120 + i * 8); await p.waitForTimeout(16) }
     expect(await pane(p).locator('.history-skeleton').count(), 'nothing is put in under his finger').toBe(0)
-    await expect.poll(() => v(p)).toMatchObject({ x: 0, seen: true })
+    await expect.poll(() => v(p)).toMatchObject({ x: 0, seen: true, inside: true })
     const first = await oldest(p), at = await y(p, first)
     await p.waitForTimeout(300)
     expect(await y(p, first)).toBe(at)
@@ -157,7 +156,7 @@ test.skipIf(!behaviour)('a page that failed: the note with Retry in its place, n
     await note.waitFor()
     expect(await note.innerText()).toContain("Couldn't load earlier messages.")
     // The gap's own quiet line turns its arrow up: not the note's sign.
-    expect(await note.locator('svg').first().evaluate((el) => getComputedStyle(el).transform)).toBe('none')
+    await expect.poll(() => note.locator('svg').first().evaluate((el) => getComputedStyle(el).transform)).toBe('none')
     expect(await v(p)).toBeNull()
     expect(Math.abs(await y(p, first) - before)).toBeLessThanOrEqual(1)
     t.late(0)
@@ -174,7 +173,6 @@ test.skipIf(!behaviour)('with less motion it stands still, and goes at once', as
     await expect.poll(() => v(p)).toMatchObject({ seen: true, turns: 'none' })
     await t.free()
     await expect.poll(() => v(p)).toBeNull()
-    expect(await p.locator('.fetching.leaving').count()).toBe(0)
   } finally { await p.context().close() }
 }, 90_000)
 

@@ -37,6 +37,6 @@
 
 /* What is there within a moment shows no sign that it was waited for; its room is kept from the start.
    A screen has the sign for itself, so a whole page's mark (LoadingMark) does not wait. */
-.outlines, .loading-mark.quiet { animation: loading-wait 1ms 200ms step-end backwards; }
+.outlines, .loading-mark.quiet { animation: loading-wait 1ms var(--mark-wait, 200ms) step-end backwards; }
 :where(html:not([data-motion='reduce'])) .outlines { animation: skeleton-breathe 1.6s ease-in-out 200ms infinite, loading-wait 1ms 200ms step-end backwards; animation-play-state: var(--ambient, running), running; }
 @keyframes loading-wait { from { visibility: hidden; } }

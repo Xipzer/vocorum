@@ -20,6 +20,8 @@
   width: 100%;
   height: 100%;
 }
+/* It waits a moment before it shows (outlines.css), and draws itself from then on. */
+.loading-mark.quiet { --mark-wait: 200ms; }
 .loading-mark.quiet .mark-v { stroke: var(--text-muted); }
 /* Alone where a menu's or a panel's rows will come, it stands in the middle. */
 .sheet-item-text:has(> .loading-mark) { flex: 1; }
@@ -37,22 +39,17 @@
    page is asked for (data-prepending). */
 .fetching-room { position: relative; }
 .fetching { position: absolute; inset: 0; pointer-events: none; }
-.fetching-mark { position: sticky; top: calc(45% - 24px); display: none; width: 48px; height: 48px; margin: 8px auto; }
-.fetching[data-seen] > .fetching-mark { display: block; animation: loading-wait 1ms 200ms step-end backwards, fetching-in var(--move) 200ms var(--ease-out) backwards; }
-.at-edge .fetching-mark { margin-block: calc(var(--control) / 2 - 24px); }
-.chat-history:not([data-prepending]) .at-edge .fetching-mark { display: none; }
+.fetching > .fetching-mark.quiet { position: sticky; top: calc(45% - 24px); width: 48px; height: 48px; margin: 8px auto; }
+.fetching:not([data-seen]) > .fetching-mark.quiet { display: none; }
+/* No taller than the edge, and not over its words, which a keyboard brings up. */
+.at-edge > .fetching > .fetching-mark.quiet { width: min(48px, var(--control)); height: min(48px, var(--control)); margin-block: 0; }
+.chat-history:not([data-prepending]) .at-edge > .fetching, .at-edge:has(button:focus-visible) > .fetching { display: none; }
 /* The page failed: the note in the V's place, no wider than its words need. */
 .history-edge > .panel-pad { width: min(100%, 460px); padding: 8px 16px; }
 /* The foot of a list that reads on by itself. */
 li.fetching-room { grid-column: 1 / -1; height: 64px; list-style: none; }
-.fetching .mark { display: block; width: 100%; height: 100%; }
-.fetching.leaving { inset: auto; animation: fetching-in var(--fast) var(--ease-out) reverse forwards; }
-.fetching.leaving > .fetching-mark { display: block; position: static; margin: 0; }
-.fetching.leaving :is(.mark, .mark-v) { animation: none; stroke-dashoffset: 0; }
-:where([data-motion='reduce']) .fetching[data-seen] > .fetching-mark { animation: loading-wait 1ms 200ms step-end backwards; }
-@keyframes fetching-in { from { opacity: 0; } }
 .mark {
-  animation: mark-flip 1.8s cubic-bezier(0.65, 0, 0.35, 1) 0.6s infinite; animation-play-state: var(--ambient, running);
+  animation: mark-flip 1.8s cubic-bezier(0.65, 0, 0.35, 1) calc(var(--mark-wait, 0s) + 0.6s) infinite; animation-play-state: var(--ambient, running);
 }
 .mark-v {
   fill: none;
@@ -62,7 +59,7 @@ li.fetching-room { grid-column: 1 / -1; height: 64px; list-style: none; }
   stroke-linejoin: round;
   stroke-dasharray: 52;
   stroke-dashoffset: 52;
-  animation: mark-draw 0.6s var(--ease-out) forwards;
+  animation: mark-draw 0.6s var(--ease-out) var(--mark-wait, 0s) forwards;
 }
 @keyframes mark-draw {
   to { stroke-dashoffset: 0; }
