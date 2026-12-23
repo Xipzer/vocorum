@@ -609,10 +609,10 @@ export function installKeyboardDock() {
 // off, the screen turned meanwhile): every height and place the keyboard left is measured again.
 // On his iPad the box, the chat's header and the user panel were gone after a switch from
 // Discord: what holds the app's frame had kept a keyboard's height or been scrolled for it.
-// The app's frame never scrolls itself (only the lists in it do): the page, the app, a chat and
+// The app's frame never scrolls itself (only the lists in it do): the page, its root, the app, a chat and
 // the channel list are put back at their origin, and kept there, and so are the chat's foot and
 // the message box in it.
-const FRAMES = `html, body, .app, .app > .chat, .app > section, .app > .sidebar, .chat > ${FOOT}, ${FOOT} > .footer`
+const FRAMES = `html, body, #root, .app, .app > .chat, .app > section, .app > .sidebar, .chat > ${FOOT}, ${FOOT} > .footer`
 export function installResume(settle: () => void) {
   const pin = (el: Element) => { if (el.scrollTop || (el.scrollLeft && !el.matches('.app'))) { el.scrollTop = 0; if (!el.matches('.app')) el.scrollLeft = 0 } }
   const all = () => {

@@ -1853,6 +1853,21 @@ for (const theme of ['vocorum', 'dark'] as const) test.skipIf(!ready || !shots)(
   } finally { await context.close() }
 }, 45_000)
 
+// The open drawer reaches far below the screen: whatever asks to see a photo there (a screen reader, a script) moves its
+// list, and moved the whole app too, its header off the screen, with nothing to bring it back.
+test.skipIf(!ready)('app: a photo below the screen asked into view leaves the app in its place', async () => {
+  const context = await phone({ width: 440, height: 956 }, true, ['photos', 'photos-edit', 'keyboard', 'keyboard-overlay'])
+  try {
+    const page = await open(context, await thread('Attachment reach'), 'Attachment reach')
+    await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+    await plus(page).tap()
+    await page.locator('.attach-tile:not(.camera):not(.more)').first().waitFor()
+    await page.locator('.attach-tile').last().evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const place = () => page.evaluate(() => ({ app: document.querySelector('.app')!.getBoundingClientRect().top, frame: document.getElementById('root')!.scrollTop }))
+    await expect.poll(place).toEqual({ app: 0, frame: 0 })
+  } finally { await context.close() }
+}, 45_000)
+
 test.skipIf(!ready)('app: the preview starts at the pressed thumbnail and the drawer stays still behind it', async () => {
   const context = await phone({ width: 440, height: 956 }, true, ['photos', 'photos-edit', 'keyboard', 'keyboard-overlay'])
   try {
