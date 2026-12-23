@@ -17,9 +17,11 @@ const box = (p: Page) => p.locator('.app > .chat .composer textarea').first()
 const position = (p: Page) => box(p).evaluate((e: HTMLTextAreaElement) => [e.value, e.selectionStart, e.selectionEnd])
 const focused = (p: Page) => p.evaluate(() => {
   const e = document.activeElement as HTMLElement
-  const style = getComputedStyle(e), rect = e.getBoundingClientRect()
+  // One ring: round a server's tile, or round the control itself.
+  const rings = (el: Element) => { const s = getComputedStyle(el); return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0 ? 1 : 0 }
+  const tile = e.querySelector('.rail-guild'), rect = e.getBoundingClientRect()
   return {
-    ring: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0,
+    ring: rings(e) + (tile ? rings(tile) : 0) === 1,
     visible: rect.top < innerHeight && rect.bottom > 0 && rect.left < innerWidth && rect.right > 0 }
 })
 

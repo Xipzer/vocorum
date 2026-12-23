@@ -10,7 +10,7 @@
   outline: none;
 }
 /* Keep the ring inside the edges of what holds the control: a scrolling column, or a row that cuts its end. */
-:is(.rail-item, .chat-title, .settings-subnav-item, .channel-list .category-name, .channel-list .channel, .messages.chat-history, .members-panel .member, .search-panel .result):focus-visible {
+:is(.chat-title, .settings-subnav-item, .channel-list .category-name, .channel-list .channel, .messages.chat-history, .members-panel .member, .search-panel .result):focus-visible {
   outline: 2px solid var(--accent-mark);
   outline-offset: -2px;
 }
