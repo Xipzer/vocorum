@@ -38,7 +38,8 @@ beforeAll(async () => {
 afterAll(async () => { if (f) await f.stop() })
 
 const KEYBOARD = 336
-type Frame = { at: number; top: number; lift: number; layer: [number, number]; inFoot: boolean }
+// `place`: where the sheet stands once it has risen, at the height it has in that frame.
+type Frame = { at: number; top: number; place: number; lift: number; layer: [number, number]; inFoot: boolean }
 type Focus = 'kept' | 'gone'
 // What the page keeps for this file, read through a cast of its own: no name is added to every test's Window.
 type Going = { sheetFilm: Frame[]; keyboardSaid: number }
@@ -85,7 +86,7 @@ async function typing(channel: string, focus: Focus, says: number | null = focus
       if (layer && sheet) {
         const l = layer.getBoundingClientRect()
         const lifted = getComputedStyle(layer).translate
-        page.sheetFilm.push({ at: performance.now(), top: sheet.getBoundingClientRect().top, lift: lifted === 'none' ? 0 : -(parseFloat(lifted.split(' ')[1] ?? '0') || 0), layer: [Math.round(l.top), Math.round(l.height)], inFoot: Boolean(layer.closest('.chat-foot')) })
+        page.sheetFilm.push({ at: performance.now(), top: sheet.getBoundingClientRect().top, place: innerHeight - (sheet as HTMLElement).offsetHeight, lift: lifted === 'none' ? 0 : -(parseFloat(lifted.split(' ')[1] ?? '0') || 0), layer: [Math.round(l.top), Math.round(l.height)], inFoot: Boolean(layer.closest('.chat-foot')) })
       }
       requestAnimationFrame(frame)
     }
@@ -121,12 +122,14 @@ async function judged(p: Page, what: string, { half = false } = {}) {
   expect.soft(film.filter((x) => x.inFoot).length, `${what}: frames drawn inside the chat's foot`).toBe(0)
   expect.soft(film.filter((x) => x.layer[0] !== 0 || x.layer[1] !== view).length, `${what}: frames whose layer is not the screen (first ${JSON.stringify(film[0]!.layer)})`).toBe(0)
   expect.soft(Math.max(...film.map((x) => x.lift)), `${what}: most the layer stood lifted over the keyboard`).toBeLessThan(1)
-  // Rising only: no frame lower than the one before it, until it has reached its place.
-  const reached = film.findIndex((x) => x.top <= rest.top + 1)
+  // Rising only: no frame lower than the one before it, until it has reached its place. (A list that comes while
+  // the sheet is open makes it taller, and gives it a new place.)
+  const placeOf = (x: Frame) => (half ? rest.top : x.place)
+  const reached = film.findIndex((x) => x.top <= placeOf(x) + 1)
   const sank = film.slice(1, reached + 1).map((x, i) => x.top - film[i]!.top).filter((d) => d > 2)
   expect.soft(sank, `${what}: frames where the rising sheet went down (tops ${film.slice(0, 8).map((x) => Math.round(x.top)).join(', ')})`).toEqual([])
   expect.soft(Math.round(film[0]!.top), `${what}: first drawn at the screen's foot or lower than its place, not over it`).toBeGreaterThan(Math.round(rest.top) + 100)
-  expect.soft(Math.round(rest.top - Math.min(...film.map((x) => x.top))), `${what}: how far it passed its place`).toBeLessThan(24)
+  expect.soft(Math.round(Math.max(...film.map((x) => placeOf(x) - x.top))), `${what}: how far it passed its place`).toBeLessThan(24)
   // At rest on the screen's foot, the box back down, and a tap beside the sheet is the sheet's (it closes).
   // (A sheet at its half height rests lower by its own measure.)
   if (!half) expect.soft(Math.round(view - (await sheet.evaluate((el) => el.getBoundingClientRect().bottom))), `${what}: at the screen's foot`).toBe(0)
