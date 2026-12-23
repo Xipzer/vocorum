@@ -2,6 +2,7 @@
 // whose list is read again on the way in and arrives after the page is drawn.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ready, startFold, type Fold } from './fold-kit.ts'
+import { hubGap } from './hub-gap.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -42,6 +43,7 @@ for (const motion of ['no-preference', 'reduce'] as const) test.skipIf(!ready)(`
 // Back to Devices, answered late with `rows` rows; the page is where his place is being kept.
 async function back(rows: number) {
   const p = await f.page('phone')
+  const hub = await hubGap(f, p)
   let reads = 0
   await p.route('**/client/devices', async r => {
     if (r.request().method() !== 'GET') return r.fallback()
@@ -60,9 +62,11 @@ async function back(rows: number) {
   await content.evaluate(el => { el.scrollTop = 600 })
   await p.goBack()
   await content.waitFor({ state: 'detached' })
+  // Fewer rows than he left: his place is never reached. The list he saw last would stand there at once and reach it,
+  // so it is gone first, as after a connection that was lost.
+  if (rows < 40) { await hub.away(); await hub.back(); await p.locator('.offline-notice').waitFor({ state: 'detached' }) }
   await row.tap()
-  // The list he saw last stands there at once, then the new one.
-  if (rows < 40) await p.getByText('Sample device 40').waitFor({ state: 'detached' })
+  if (rows < 40) expect(await p.getByText('Sample device 40').count()).toBe(0)
   await p.getByText(`Sample device ${rows}`, { exact: true }).waitFor({ state: 'attached' })
   return { p, content }
 }
