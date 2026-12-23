@@ -4,8 +4,9 @@ Say it instead of typing it: your words are posted to the thread as your own mes
 agent's answer is read to you as it comes.
 
 **This is a preview: Linux, English.** The computer that runs your hub needs Linux. You can talk from any
-device that is signed in to it, a phone too. It has not been tried on small computers yet: on a slow one the answers
-may come late or in pieces.
+device that is signed in to it, a phone too. It has not been tried on a small computer
+itself, only with its processor and memory held down: with the power of two processor cores the answers began after
+about 4 seconds, with that of one core after 8 to 10, and they came in pieces.
 
 Hearing and voice run on your hub's computer. No sound and no word goes to a speech service. The
 agent gets your message as it gets a typed one, so its AI provider sees the text.

@@ -122,7 +122,7 @@ What it costs
   Disk       about ${COST.diskGb} GB
   Memory     about ${COST.memoryGb} GB, all the time it is on
   Processor  about one core while you talk, next to nothing otherwise. No graphics card needed.
-  Not tried on small computers: on a slow one the answers may come late or in pieces.
+  Not tried on small computers: with less than two free cores the answers come late and in pieces.
 
 What it fetches, each from its maker. By going on you accept their licences:
 ${LICENCES.map(([what, name, licence, link]) => `  ${what}: ${name}\n    ${licence}: ${link}`).join('\n')}
