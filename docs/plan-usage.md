@@ -2,6 +2,7 @@
 
 How much of each limit an agent's login or API key has used, as its provider last said. The
 machines hold the logins; their hub bots report what they read, and the hub never sees a token.
+The Usage page shows them under Limits, beside the owner's own [usage counts](usage-counts.md).
 `GET /client/state` lists `plan-usage` in `features` on a hub that has this.
 
 ## Reporting (a machine's hub bot)

@@ -1,0 +1,115 @@
+/* The Usage page: a page's shell and type, the app's tokens, and its
+   settings rows for the switch and the clear button. Nothing here names a colour of its own. */
+.usage .us {
+  padding: 8px max(var(--page-inset, 16px), 2%) 48px;
+  container-type: inline-size;
+  max-width: var(--measure-wide);
+  /* The settings rows' own measures, as in the settings dialog. */
+  --set-row: 40px;
+  --set-row-pad: 8px;
+  --set-note-gap: 2px;
+  --set-switch: 40px;
+  --set-knob: 18px;
+}
+:is(.us-views, .us-range) + .error-note { margin-top: 12px; }
+.us-range {
+  margin: 8px 0 0;
+}
+.us-note {
+  margin: 0 0 8px;
+  font: 400 13px/18px var(--font);
+  color: var(--text-muted);
+}
+.us-since {
+  margin: 16px 0 0;
+}
+.us-scroll {
+  overflow-x: auto;
+}
+.us-scroll + .us-scroll {
+  margin-top: 16px;
+}
+.us-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 400 14px/20px var(--font);
+  color: var(--text);
+}
+.us-table th,
+.us-table td {
+  padding: 6px 16px 6px 0;
+  text-align: left;
+  white-space: nowrap;
+}
+.us-table thead th {
+  font: 500 12px/16px var(--font);
+  color: var(--text-faint);
+  border-bottom: 1px solid var(--line-strong);
+}
+.us-table tbody th {
+  font-weight: 500;
+  color: var(--text-strong);
+}
+.us-table tbody tr + tr > * {
+  border-top: 1px solid var(--line);
+}
+.us-table .n {
+  text-align: right;
+}
+.us-table .quiet {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+/* The bar takes what the columns leave. */
+.us-table .bar {
+  width: 45%;
+  min-width: 96px;
+  padding-right: 0;
+}
+.us-table.wide .bar {
+  width: 36%;
+}
+.us-bar {
+  display: flex;
+  height: 8px;
+  border-radius: var(--r-inline);
+  background: var(--fill-hover);
+  overflow: hidden;
+}
+.us-bar i {
+  flex: none;
+  height: 100%;
+  background: var(--accent);
+}
+/* Watched, not in front: the same accent, dimmer. */
+.us-bar i.watched {
+  background: rgb(var(--accent-rgb) / 0.32);
+}
+.us-controls .settings-item + .settings-item {
+  border-top: 1px solid var(--line);
+}
+.us-confirm {
+  margin: 0;
+  color: var(--text);
+}
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .us-table th,
+  .us-table td {
+    padding-right: 12px;
+  }
+  .us-table .bar {
+    width: auto;
+    min-width: 56px;
+  }
+  /* On a phone the widest table keeps its totals: no bars, no per-day columns. */
+  .us-table.wide .bar,
+  .us-table.wide .per {
+    display: none;
+  }
+  .us-table.wide :nth-last-child(2) {
+    padding-right: 0;
+  }
+  .us-controls .settings-item {
+    align-items: flex-start;
+  }
+}

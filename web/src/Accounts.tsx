@@ -6,7 +6,6 @@
 import { useMemo, type ReactNode } from 'react'
 import { accountGroups, accountScope, activate, PAID_KEY, pickerScope, slotScope, useAccountActions } from './account-actions.ts'
 import { Avatar, machinePicture } from './Avatar.tsx'
-import { extensions } from './extensions.tsx'
 import { Icon } from './icons.tsx'
 import { activeOn, byUse, hasRoom, kindLine, lineName, makerOfAccount, makerTitle, modelWord, named, partly, resets, share, shortMoment, slots, stateOf, stateText, tightest, title, usedLeft, type PlanAccount, type PlanLimit, type Slot } from './plans.ts'
 import { ProviderMark } from './providers.tsx'
@@ -109,10 +108,10 @@ export function AccountsHead({ name, count, children }: { name: string; count: n
   return <h3 className="db-list-head">{name} <span className="num">{count}</span>{children && <span className="db-list-says num">{children}</span>}</h3>
 }
 
-// Activity is available to the owner even before any machine has reported limits.
+// The page is there for the owner even before any machine has reported limits.
 export function UsageLink({ onOpen }: { onOpen: (id: string) => void }) {
   const owner = useStore((d) => d.state?.hub_owner === true)
-  if (!owner || !extensions.some((e) => e.id === 'usage' && e.Page)) return null
+  if (!owner) return null
   return (
     <button className="link-button" onClick={() => onOpen('x:usage')}>
       Usage page <Icon name="chevron" size={14} />

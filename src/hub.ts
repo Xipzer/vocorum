@@ -86,6 +86,7 @@ import { WorkspaceItems } from './workspace-items.ts'
 import { PlanUsage } from './plan-usage.ts'
 import { postSpoken } from './talk-post.ts'
 import { extensions, type HubExtension, type HubExtensionFactory } from './extensions.ts'
+import { usage } from './usage/server.ts'
 
 function parseJson<T>(raw: string | null | undefined): T | null {
   try {
@@ -158,7 +159,7 @@ export type HubOptions = {
   host?: string
   // Built PWA (vite build output). Default: hub/web/dist.
   webDir?: string
-  // Built-in extensions (src/extensions.ts by default; tests pass their own).
+  // Built-in extensions (the usage counts and src/extensions.ts by default; tests pass their own).
   extensions?: HubExtensionFactory[]
   // Web Push: VAPID contact and which endpoints may be called (tests use a local one).
   push?: { subject?: string; allowEndpoint?: (url: URL) => boolean; thinkingTtlMs?: number; appleHosts?: Record<AppleService, string>; answerMs?: number }
@@ -452,7 +453,7 @@ export class Hub {
     this.api = new ClientApi(this, webDir)
     this.search = new SearchIndex(this)
     this.extensions = []
-    for (const make of options.extensions ?? extensions) {
+    for (const make of options.extensions ?? [usage(), ...extensions]) {
       try {
         this.extensions.push(make(this))
       } catch (error) {

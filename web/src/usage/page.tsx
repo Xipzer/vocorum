@@ -1,0 +1,263 @@
+// The Usage page (#/x/usage), the hub owner's alone: what the hub has counted over the last
+// 7, 14 or 30 days, the switch that starts and stops the counting, and the button that clears it.
+
+import { useEffect, useState, type ReactNode } from 'react'
+import { call } from '../api.ts'
+import { Dialog } from '../Dialog.tsx'
+import { FormError } from '../ErrorNote.tsx'
+import { because, failureText } from '../failure.ts'
+import { Icon } from '../icons.tsx'
+import { ChannelsButton } from '../ChannelsButton.tsx'
+import { Switch } from '../Switch.tsx'
+import { Waits } from '../WaitRing.tsx'
+import { RANGES, type UsageReport } from '../../../src/usage/allow.ts'
+import { actionName, MINUTES_NOTE, minutes, perDay, share, startedText, surfaceName } from '../../../src/usage/report.ts'
+import { addedSurfaces, flushNow } from './observer.ts'
+import { Plans } from './plans-view.tsx'
+import { setCounting, useUsageState } from './state.ts'
+
+type Range = (typeof RANGES)[number]
+
+// Limits first: what the page is for. What the owner uses of the app itself is its second view.
+const VIEWS = [['plans', 'Limits'], ['activity', 'Activity']] as const
+type View = (typeof VIEWS)[number][0]
+
+// In front as the accent, watched beside it as the same colour, dimmer.
+function Bar({ front, watched = 0, whole }: { front: number; watched?: number; whole: number }) {
+  const width = (part: number) => `${whole > 0 ? Math.max(part > 0 ? 1 : 0, (part / whole) * 100) : 0}%`
+  return (
+    <span className="us-bar" aria-hidden="true">
+      <i style={{ width: width(front) }} />
+      {watched > 0 && <i className="watched" style={{ width: width(watched) }} />}
+    </span>
+  )
+}
+
+// head: a name, then number columns; '' is the bar. A name ending in '/day' is a per-day column
+// (hidden on a phone, where the totals take the room).
+function Table({ label, head, children }: { label: string; head: string[]; children: ReactNode }) {
+  return (
+    <div className="us-scroll">
+      <table className={`us-table${head.length > 5 ? ' wide' : ''}`} aria-label={label}>
+        <thead>
+          <tr>
+            {head.map((h, i) => (
+              <th key={i} scope="col" className={i === 0 ? undefined : !h ? 'bar' : h.endsWith('/day') ? 'n per' : 'n'}>
+                {h.endsWith('/day') ? 'Per day' : h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  )
+}
+
+function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <div className="ov-section">
+      <h3>{title}</h3>
+      {note && <p className="us-note">{note}</p>}
+      {children}
+    </div>
+  )
+}
+
+function Tables({ report }: { report: UsageReport }) {
+  const added = addedSurfaces()
+  const all = report.total.dwell + report.total.watch
+  const most = Math.max(1, ...report.surfaces.map((s) => s.dwell + s.watch))
+  const mostActed = Math.max(1, ...report.actions.map((a) => a.n))
+  const split = (t: { dwell: number; watch: number }) => (
+    <>
+      <td className="n num">{minutes(t.dwell)}</td>
+      <td className="n num quiet">{t.watch ? minutes(t.watch) : ''}</td>
+      <td className="n num">{share(t.dwell + t.watch, all)}%</td>
+      <td className="bar"><Bar front={t.dwell} watched={t.watch} whole={all} /></td>
+    </>
+  )
+  return (
+    <>
+      <Section title="Where the time goes" note={MINUTES_NOTE}>
+        <Table label="Where the time goes" head={['Where', 'Opens', 'Opens/day', 'In front', 'In front/day', 'Watched', '']}>
+          {report.surfaces.map((s) => (
+            <tr key={s.surface}>
+              <th scope="row">{surfaceName(s.surface, added)}</th>
+              <td className="n num">{s.opens}</td>
+              <td className="n num quiet per">{perDay(s.opens, report.counted)}</td>
+              <td className="n num">{s.dwell ? minutes(s.dwell) : ''}</td>
+              <td className="n num quiet per">{s.dwell ? perDay(s.dwell / 60, report.counted) : ''}</td>
+              <td className="n num quiet">{s.watch ? minutes(s.watch) : ''}</td>
+              <td className="bar">{s.dwell + s.watch > 0 && <Bar front={s.dwell} watched={s.watch} whole={most} />}</td>
+            </tr>
+          ))}
+        </Table>
+      </Section>
+      {all > 0 && (
+        <Section title="Window width" note="Share of those minutes, in front and watched together, by the width of the window in CSS pixels.">
+          <Table label="Window width" head={['Width', 'In front', 'Watched', 'Share', '']}>
+            {report.viewports.map((v) => (
+              <tr key={v.viewport}>
+                <th scope="row" className="num">{v.viewport === 'phone' ? 'Phone layout' : v.viewport}</th>
+                {split(v)}
+              </tr>
+            ))}
+          </Table>
+          <Table label="Device" head={['Device', 'In front', 'Watched', 'Share', '']}>
+            {report.devices.map((d) => (
+              <tr key={d.device}>
+                <th scope="row">{d.device[0]!.toUpperCase() + d.device.slice(1)}</th>
+                {split(d)}
+              </tr>
+            ))}
+          </Table>
+        </Section>
+      )}
+      {report.actions.length > 0 && (
+        <Section title="Top actions">
+          <Table label="Top actions" head={['Action', 'Count', 'Per day', '']}>
+            {report.actions.map((a) => (
+              <tr key={`${a.surface} ${a.action}`}>
+                <th scope="row">
+                  {surfaceName(a.surface, added)} <span className="quiet">{actionName(a.action)}</span>
+                </th>
+                <td className="n num">{a.n}</td>
+                <td className="n num quiet">{perDay(a.n, report.counted)}</td>
+                <td className="bar"><Bar front={a.n} whole={mostActed} /></td>
+              </tr>
+            ))}
+          </Table>
+        </Section>
+      )}
+    </>
+  )
+}
+
+export function UsagePage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id: string) => void }) {
+  const state = useUsageState()
+  const [view, setView] = useState<View>('plans')
+  const [days, setDays] = useState<Range>(7)
+  const [report, setReport] = useState<UsageReport | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  // The numbers could not be read: reading again is the way on. A switch or Clear is pressed again itself.
+  const [unread, setUnread] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const [again, setAgain] = useState(0)
+  useEffect(() => {
+    let live = true
+    // What this window has counted and not yet posted is in the answer too.
+    void flushNow()
+      .then(() => call<UsageReport>(`/client/x/usage/report?days=${days}`))
+      .then(
+        (r) => live && (setReport(r), setError(null)),
+        (e: unknown) => live && (setUnread(true), setError(because('Couldn’t load the counts.', e))),
+      )
+    return () => void (live = false)
+  }, [days, again])
+  const on = state?.on ?? report?.on ?? false
+  const toggle = (next: boolean) => {
+    setBusy(true)
+    setCounting(next)
+      // Read again: the line above says since when it counts.
+      .then(() => (setError(null), setAgain((n) => n + 1)), (e: unknown) => (setUnread(false), setError(failureText(e))))
+      .finally(() => setBusy(false))
+  }
+  const clear = (close: () => void) => {
+    setBusy(true)
+    call('/client/x/usage/counts', { method: 'DELETE' })
+      .then(() => (setError(null), setAgain((n) => n + 1), close()), (e: unknown) => (setUnread(false), setError(failureText(e)), close()))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <section className="chat overview usage">
+      <header className="chat-header">
+        <ChannelsButton onMenu={onMenu} />
+        <div className="chat-titles">
+          <span className="chat-title">
+            <Icon name="poll" size={20} className="title-icon" />
+            Usage
+          </span>
+          <span className="chat-sub">{view === 'plans' ? "Your agents' plans and keys" : 'Counted on this hub, for you alone'}</span>
+        </div>
+      </header>
+      <div className="messages">
+        <div className={`ov us${view === 'plans' ? ' plans' : ''}`}>
+          <div className="us-views segmented" role="tablist" aria-label="Usage">
+            {VIEWS.map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={view === id} className="segment" onClick={() => setView(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {view === 'plans' ? (
+            <Plans onOpen={onOpen} />
+          ) : (
+            <>
+              <div className="us-range panel-tabs" role="group" aria-label="Range">
+                {RANGES.map((r) => (
+                  <button key={r} className={`tab${days === r ? ' on' : ''}`} aria-pressed={days === r} onClick={() => setDays(r)}>
+                    {r} days
+                  </button>
+                ))}
+              </div>
+              <FormError retry={unread ? () => setAgain((n) => n + 1) : undefined}>{error}</FormError>
+              {report && report.total.rows === 0 && (
+                <p className="ov-empty" role="status">
+                  {[report.on ? null : 'Counting is off.', report.since && (report.on ? startedText(report.since) : startedText(report.since).replace('Counting started', 'It last started')), report.on ? 'Nothing has been counted yet.' : 'Nothing is stored.'].filter(Boolean).join(' ')}
+                </p>
+              )}
+              {report && report.total.rows > 0 && <Tables report={report} />}
+              {report && report.total.rows > 0 && <p className="us-note us-since">{report.since && startedText(report.since)} Per day is over {report.counted === 1 ? 'the 1 day' : `the ${report.counted} days`} counted in this range.</p>}
+              <div className="ov-section us-controls">
+                <h3>Counting</h3>
+                <div className="settings-item">
+                  <div className="settings-item-text">
+                    <div className="settings-label">Count what I use</div>
+                    <div className="settings-item-note">
+                      Which page, panel or control, on what width of window, added up by day. Never text, names, which conversation or what time of day. It stays on this hub.
+                    </div>
+                  </div>
+                  <div className="settings-item-control">
+                    <Switch label="Count what I use" checked={on} disabled={busy || !state} onChange={toggle} />
+                  </div>
+                </div>
+                <div className="settings-item">
+                  <div className="settings-item-text">
+                    <div className="settings-label">Clear usage data</div>
+                    <div className="settings-item-note">Deletes every count on the hub. Counting carries on from then if it is on.</div>
+                  </div>
+                  <div className="settings-item-control">
+                    <button className="button small soft-danger" disabled={busy || !report || report.total.rows === 0} onClick={() => setClearing(true)}>
+                      Clear usage data
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      {clearing && (
+        <Dialog
+          title="Clear usage data?"
+          onClose={() => setClearing(false)}
+          onSubmit={clear}
+          footer={(close) => (
+            <>
+              <button type="button" className="button medium" onClick={close}>
+                Cancel
+              </button>
+              <button type="submit" className="button medium danger" disabled={busy}>
+                <Waits on={busy} failed={null}>Clear usage data</Waits>
+              </button>
+            </>
+          )}
+        >
+          <p className="us-confirm">Every daily total on the hub is deleted. This cannot be undone.</p>
+        </Dialog>
+      )}
+    </section>
+  )
+}

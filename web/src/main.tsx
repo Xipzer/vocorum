@@ -22,6 +22,7 @@ import { installRegionFocus } from './region-focus.ts'
 import { rendered } from './perf.ts'
 import { store } from './store.ts'
 import { fault, installTelemetry } from './telemetry.ts'
+import { installUsage } from './usage/state.ts'
 import './outbox.ts'
 import './uploads.ts'
 import { TitleBar } from './TitleBar.tsx'
@@ -43,6 +44,7 @@ installTelemetry({
   subscribe: store.subscribe,
   send: (batch, keepalive) => call<{ on: boolean; gen?: number }>('/client/telemetry', { method: 'POST', json: batch, keepalive }),
 })
+installUsage()
 keepFresh((check) => store.onEvent((type) => void ((type === 'RESYNC' || type === 'APP_BUILD') && check())))
 
 // Committed with the rest of the tree, or not at all: the desktop and phone apps keep an interface

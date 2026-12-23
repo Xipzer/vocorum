@@ -4,12 +4,15 @@
 // identity checks every client route gets). Public Vocorum ships none.
 
 import type http from 'node:http'
+import type { Surfaces } from './usage/allow.ts'
 import type { Viewer } from './client-api.ts'
 import type { Hub } from './hub.ts'
 import type { UpdateSource } from './updates.ts'
 
 export type HubExtension = {
   id: string
+  // Surfaces of its own that the owner's usage counts may name (src/usage/allow.ts), beside the app's.
+  counts?: Surfaces
   start?(): Promise<void> | void
   stop?(): Promise<void> | void
   // undefined: not this extension's path. null answers 204, anything else is sent as JSON.

@@ -1,0 +1,205 @@
+// Limits on the Usage page: each login or API key the agents work through, as a ledger on the
+// page's own ground. One row group per account in three fixed columns: who it is and what uses
+// it; a bar per limit with how much is used and left, every bar on the same two edges down the
+// page; when each limit resets. Its state is plain coloured text at the end of its first line.
+// What cannot be used comes first, then the nearest to a limit. No cards.
+
+import { useEffect, useState } from 'react'
+import { call } from '../api.ts'
+import { MachineFace, spendText } from '../Accounts.tsx'
+import { FormError } from '../ErrorNote.tsx'
+import { because } from '../failure.ts'
+import { ProviderMark } from '../providers.tsx'
+import { below, Sheet, type SheetSpec } from '../Sheet.tsx'
+import { store, useMachineName } from '../store.ts'
+import { asOf, balanceText, device as deviceOf, elapsed, headline, inOrder, kindLine, lastLimited, limitState, moment, named, resets, rolling, runsOutAt, share, stateOf, stateText, usedLeft, type PlanAccount, type PlanLimit } from '../plans.ts'
+
+type Answer = { accounts: PlanAccount[] }
+
+function Limit({ limit, now }: { limit: PlanLimit; now: number }) {
+  const used = share(limit)
+  const state = limitState(limit)
+  const text = usedLeft(limit)
+  const when = resets(limit, now)
+  // Used faster than its window passes: when it runs out, where the clock time would be.
+  const out = state === 'stopped' ? null : runsOutAt(limit, now)
+  // On the bar itself: how much is used against how much of its window has passed.
+  const gone = rolling(limit) ? null : elapsed(limit, now)
+  const pace = gone === null ? text.used : `${text.used}, ${Math.round(gone * 100)}% of the window gone`
+  return (
+    <div className={`pl-limit ${state}`} role="listitem">
+      <span className="pl-label" title={limit.label}>
+        {limit.label}
+      </span>
+      <span className="pl-track" title={pace} role="meter" aria-label={`${limit.label} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used)} aria-valuetext={`${text.used}, ${text.left}`}>
+        <i style={{ width: `${used}%` }} />
+      </span>
+      <span className="pl-numbers num">
+        <b>{text.used}</b>
+        <span className="pl-left"> · {text.left}</span>
+      </span>
+      <span className="pl-when">
+        <span className="pl-reset" data-used={limit.limit ? text.used : `${Math.round(used)}%`}>
+          {when?.words}
+        </span>
+        {out ? <span className="pl-at ahead">runs out about {moment(out, now)}</span> : when?.at ? <span className="pl-at num">{when.at}</span> : null}
+      </span>
+    </div>
+  )
+}
+
+// Paid use beyond the plan: off, on, or on with this month's use against its cap as a bar like the limits'.
+function Extra({ extra }: { extra: NonNullable<PlanAccount['extra']> }) {
+  const capped = extra.enabled && extra.limit && extra.used !== undefined
+  if (!capped)
+    return (
+      <div className="pl-limit pl-plain" role="listitem">
+        <span className="pl-label">Extra usage</span>
+        <span className="pl-wide">{extra.enabled ? (extra.used !== undefined ? <><b className="num">{extra.used}</b> used this month</> : 'on') : 'off'}</span>
+      </div>
+    )
+  const limit: PlanLimit = { id: 'extra', label: 'Extra usage', used: extra.used!, limit: extra.limit! }
+  const text = usedLeft(limit)
+  return (
+    <div className={`pl-limit ${limitState(limit)}`} role="listitem">
+      <span className="pl-label">Extra usage</span>
+      <span className="pl-track" title={text.used} role="meter" aria-label="Extra usage used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share(limit))} aria-valuetext={`${text.used}, ${text.left}`}>
+        <i style={{ width: `${share(limit)}%` }} />
+      </span>
+      <span className="pl-numbers num">
+        <b>{text.used}</b>
+        <span className="pl-left"> · {text.left}</span>
+      </span>
+      <span className="pl-when">
+        <span className="pl-reset" data-used={text.used}>
+          this month
+        </span>
+      </span>
+    </div>
+  )
+}
+
+/** The machines a login is saved on, by their pictures, as everywhere else. */
+const Machines = ({ of }: { of: PlanAccount }) => <span className="pl-on db-faces">{of.machines.map((m) => <MachineFace key={m} machine={m} taps />)}</span>
+
+function Account({ account, all, now, onOpen }: { account: PlanAccount; all: PlanAccount[]; now: number; onOpen: (id: string) => void }) {
+  const [menu, setMenu] = useState<SheetSpec | null>(null)
+  const name = named(account, all), device = deviceOf(account, all), machineName = useMachineName()
+  const state = stateOf(account)
+  const n = account.threads.length, spent = account.kind === 'key' ? spendText(account) : ''
+  const on = account.machines.map(machineName).join(', ')
+  return (
+    <li className={`pl-account ${state}`} data-action={account.status === 'credit' || undefined}>
+      <div className="pl-head">
+        <span className="pl-mark" aria-hidden="true">
+          <ProviderMark model={{ id: account.provider.toLowerCase(), provider: account.provider.toLowerCase() }} size={18} />
+        </span>
+        <h3 className="pl-name" title={name}>
+          {name}
+        </h3>
+        {device && <Machines of={account} />}
+        <span className={`pl-state ${state}`}>{stateText(account, now)}</span>
+      </div>
+      <div className="pl-who">
+        <span className="pl-kind" title={on ? `On ${on}` : undefined}>
+          {kindLine(account)}
+        </span>
+        {n > 0 ? (
+          <button
+            className="pl-uses"
+            aria-haspopup="menu"
+            onClick={(e) => setMenu({ title: on ? `In use on ${on}` : 'In use by', at: below(e.currentTarget, 'start'), groups: [account.threads.map((t) => ({ label: t.name, ...(t.working && { sub: 'working' }), icon: 'thread' as const, run: () => onOpen(t.id) }))] })}
+          >
+            {n === 1 ? '1 thread' : `${n} threads`}
+          </button>
+        ) : (
+          <span className="pl-uses none">{account.active ? 'in use' : 'not in use'}</span>
+        )}
+        {account.last_limited && state !== 'stopped' && <span className="pl-last">{lastLimited(account, now)}</span>}
+      </div>
+      <div className="pl-limits" role="list" aria-label={`${name}${device ? ` on ${on}` : ''} limits`}>
+        {account.limits.map((l) => (
+          <Limit key={l.id} limit={l} now={now} />
+        ))}
+        {account.extra && <Extra extra={account.extra} />}
+        {account.balance && (
+          <div className="pl-limit pl-plain" role="listitem">
+            <span className="pl-label">Credit</span>
+            <span className="pl-wide">
+              <b className="num">{balanceText(account.balance)}</b>
+            </span>
+          </div>
+        )}
+        {spent && (
+          <div className="pl-limit pl-plain" role="listitem">
+            <span className="pl-label">Spent</span>
+            <span className="pl-wide" title="Counted from your agents' own runs">
+              <b className="num">{spent}</b>
+            </span>
+          </div>
+        )}
+        {account.limits.length === 0 && !account.extra && !account.balance && !spent && <p className="pl-nothing">{account.kind === 'key' ? 'A key reports no limits. Its state is from the last request made with it.' : 'No limits reported'}</p>}
+      </div>
+      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
+    </li>
+  )
+}
+
+export function Plans({ onOpen }: { onOpen: (id: string) => void }) {
+  const [accounts, setAccounts] = useState<PlanAccount[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [again, setAgain] = useState(0)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    let live = true
+    const read = () =>
+      // A hub from before it kept plans and keys (no plan-usage in its features) is not asked.
+      store.data.state?.features?.includes('plan-usage')
+        ? void call<Answer>('/client/usage/plans').then(
+            (a) => live && (setAccounts(asOf(a.accounts, Date.now())), setError(null), setNow(Date.now())),
+            (e: Error) => live && setError(because('Couldn’t load the limits.', e)),
+          )
+        : setAccounts([])
+    read()
+    // Limits move while agents work: read again each minute the page is in front, and on a reconnect.
+    const timer = window.setInterval(() => document.visibilityState === 'visible' && read(), 60_000)
+    const off = store.onEvent((type) => void ((type === 'RESYNC' || type === 'USAGE_PLANS') && read()))
+    return () => {
+      live = false
+      window.clearInterval(timer)
+      off()
+    }
+  }, [again])
+  if (error) return <FormError retry={() => setAgain((n) => n + 1)}>{error}</FormError>
+  if (!accounts) return null
+  if (accounts.length === 0)
+    return (
+      <p className="ov-empty" role="status">
+        No login or API key has reported its limits yet. They appear here once an agent on one of your machines has answered.
+      </p>
+    )
+  const ordered = inOrder(accounts)
+  const signedOut = ordered.filter((a) => a.status === 'login')
+  return (
+    <div className="pl">
+      <p className="pl-headline" role="status">
+        {headline(accounts, now)}
+      </p>
+      <ul className="pl-list" aria-label="Limits">
+        {ordered.filter((a) => a.status !== 'login').map((a) => (
+          <Account key={a.id} account={a} all={accounts} now={now} onOpen={onOpen} />
+        ))}
+      </ul>
+      {signedOut.length > 0 && <section className="pl-away">
+        <h3>Signed out · {signedOut.length}</h3>
+        {signedOut.map((a) => (
+          <details key={a.id}>
+            <summary><span>{named(a, accounts)}</span>{deviceOf(a, accounts) && <Machines of={a} />}<small>{a.provider}</small></summary>
+            <ul className="pl-list"><Account account={a} all={accounts} now={now} onOpen={onOpen} /></ul>
+          </details>
+        ))}
+      </section>}
+      <p className="us-note pl-foot">As each provider last reported it to your agents. A key is shown by its last characters only.</p>
+    </div>
+  )
+}

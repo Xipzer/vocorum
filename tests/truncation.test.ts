@@ -123,6 +123,7 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'styles/41-tables-block-rhythm.css: .md-table.kv-table tbody .short',
     'styles/41-tables-block-rhythm.css: .md-table .num',
     'styles/41-tables-block-rhythm.css: .md-table thead th.fit',
+    'usage/usage.css: .us-table th, .us-table td',
   ]],
   ['a word inside text that wraps: it stays whole and the paragraph breaks around it', [
     'styles/44-sign-in-welcome.css: .login-help code',
@@ -144,6 +145,8 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
   ['the app\'s own short words or a number, in a grid track sized to it or alone on its line: no flex row to give way in', [
     'styles/66-dashboard.css: .db-meter-detail',
     'hub-update.css: .changelog-date',
+    'usage/plans.css: .pl-numbers',
+    'usage/plans.css: .pl-when',
   ]],
   ['a placeholder: its field clips it, and a pseudo-element takes no min-width', [
     'styles/08-composer.css: .composer textarea::placeholder',

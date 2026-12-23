@@ -1,0 +1,378 @@
+/* Limits on the Usage page: a ledger on the page's own ground, accounts split by
+   hairlines, no cards. Three fixed columns, so every row lines up down the page: who (240px),
+   its limits (the rest), when they reset (150px, right-aligned). Nothing here uses the accent:
+   automatic resets use warning, only an actionable credit problem uses danger. */
+.usage .us.plans {
+  max-width: none;
+}
+.pl-away { margin-top: 24px; color: var(--text-muted); }
+.pl-away > h3 { font: 600 14px/20px var(--font); margin: 0 0 8px; }
+.pl-away summary { display: flex; align-items: center; gap: 12px; min-height: 44px; border-top: 1px solid var(--line-card); cursor: pointer; font-size: 14px; }
+.pl-away summary::before { content: '›'; font-size: 18px; }
+.pl-away details[open] summary::before { transform: rotate(90deg); }
+.pl-away summary > span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-away summary::-webkit-details-marker { display: none; }
+.pl-away .pl-state { color: var(--text-muted); }
+.pl {
+  --pl-who: 240px;
+  --pl-when: 150px;
+  --pl-gap: 24px;
+  --pl-label: 104px;
+  --pl-numbers: 168px;
+  --pl-mark: 28px;
+  --pl-mark-gap: 12px;
+}
+.pl-headline {
+  margin: 20px 0 12px;
+  font: 400 16px/24px var(--font);
+  color: var(--text-strong);
+}
+.pl-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pl-account {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--pl-who) minmax(0, 1fr);
+  column-gap: var(--pl-gap);
+  row-gap: 6px;
+  padding: 16px 0 18px 14px;
+  border-top: 1px solid var(--line-card);
+}
+/* An account that cannot be used: a 2px rule down its left edge, and nothing else. */
+.pl-account[data-action]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 16px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--danger);
+}
+.pl-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--pl-mark-gap);
+  min-width: 0;
+}
+.pl-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--pl-mark);
+  height: var(--pl-mark);
+  border-radius: 50%;
+  background: var(--bg-4);
+  color: var(--text-muted);
+}
+.pl-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: 600 15px/20px var(--font);
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The machines a login is saved on, beside its name, as long as the list spans machines. */
+.pl-on {
+  flex: none;
+  --dashboard-card: var(--bg-2);
+}
+/* Beside the name, not across the row from it: the name gives up its spare room to the tag. */
+.pl-name:has(+ .pl-on) { flex: 0 1 auto; }
+.pl-name + .pl-on { margin-right: auto; }
+.pl-away summary span:has(+ .pl-on) { flex: 0 1 auto; }
+.pl-away summary .pl-on { margin-right: auto; }
+.pl-state {
+  flex: none;
+  font: 500 13px/20px var(--font);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.pl-state.close, .pl-state.stopped {
+  color: var(--warn);
+}
+.pl-account[data-action] .pl-state {
+  color: var(--danger-text);
+}
+.pl-who {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding-left: calc(var(--pl-mark) + var(--pl-mark-gap));
+  font: 400 13px/18px var(--font);
+  color: var(--text-muted);
+}
+.pl-kind {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pl-last,
+.pl-uses.none {
+  color: var(--text-faint);
+}
+.pl-uses {
+  font: inherit;
+  color: var(--text);
+}
+button.pl-uses {
+  text-decoration: underline;
+  text-decoration-color: var(--line-raised);
+  text-underline-offset: 3px;
+}
+button.pl-uses:hover {
+  color: var(--text-strong);
+  text-decoration-color: currentColor;
+}
+.pl-limits {
+  grid-column: 2;
+  display: grid;
+  align-content: start;
+  row-gap: 8px;
+  min-width: 0;
+}
+.pl-limit {
+  display: grid;
+  grid-template-columns: var(--pl-label) minmax(0, 1fr) var(--pl-numbers) var(--pl-when);
+  column-gap: 12px;
+  align-items: start;
+  min-height: 36px;
+}
+.pl-label {
+  min-width: 0;
+  font: 400 13px/20px var(--font);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pl-track {
+  display: block;
+  height: 6px;
+  margin-top: 7px;
+  border-radius: 3px;
+  background: var(--fill-selected);
+  overflow: hidden;
+}
+.pl-track > i {
+  display: block;
+  height: 100%;
+  min-width: 6px;
+  border-radius: inherit;
+  background: var(--text-muted);
+  transform-origin: left;
+  animation: pl-grow var(--move) var(--ease-out) both;
+}
+.pl-track > i[style*='width: 0%'] {
+  min-width: 0;
+}
+.pl-limit.close .pl-track > i {
+  background: var(--warn);
+}
+.pl-limit.stopped .pl-track > i {
+  background: var(--warn);
+}
+/* The bars grow from the left once, as the page opens. */
+@keyframes pl-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+.pl-numbers {
+  font: 400 13px/20px var(--font);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.pl-numbers b {
+  font-weight: 500;
+  color: var(--text-strong);
+}
+.pl-when {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+  font: 400 13px/20px var(--font);
+  color: var(--text);
+  text-align: right;
+  white-space: nowrap;
+}
+.pl-at {
+  font: 400 12px/16px var(--font);
+  color: var(--text-faint);
+}
+.pl-at.ahead {
+  color: var(--warn);
+}
+.pl-limit.stopped .pl-reset {
+  color: var(--text-strong);
+}
+/* A line with no bar (credit, extra usage switched off): its words where the bar and numbers would be. */
+.pl-plain {
+  min-height: 20px;
+}
+.pl-wide {
+  grid-column: 2 / -1;
+  font: 400 13px/20px var(--font);
+  color: var(--text-muted);
+}
+.pl-wide b {
+  font-weight: 500;
+  color: var(--text-strong);
+}
+.pl-nothing {
+  margin: 0;
+  font: 400 13px/20px var(--font);
+  color: var(--text-faint);
+}
+.pl-foot {
+  margin: 4px 0 0;
+  padding: 14px 0 0 14px;
+  border-top: 1px solid var(--line-card);
+  color: var(--text-faint);
+}
+
+/* Limits · Activity: the page's two views, a segmented control at its top. */
+.us-views {
+  display: inline-flex;
+  margin: 12px 0 0;
+  padding: 2px;
+  border-radius: var(--r-control);
+  background: var(--bg-0);
+  box-shadow: inset 0 0 0 1px var(--line-raised);
+}
+.us-views .segment {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font: 500 13px/16px var(--font);
+  color: var(--text-muted);
+}
+@media (hover: hover) {
+  .us-views .segment:hover {
+    color: var(--text-strong);
+  }
+}
+.us-views .segment[aria-selected='true'] {
+  background: var(--fill-control-press);
+  color: var(--text-strong);
+}
+
+:root[data-motion='reduce'] .pl-track > i { animation: none; }
+
+/* A phone: the account stacks. Its name with the state at the line's end, what it is, then each
+   limit at full width: its name and "62% · resets in 2h 10m" on one line above its bar. */
+@container (max-width: 930px) {
+  .pl-account {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+    padding: 14px 0 16px 12px;
+  }
+  /* A long name keeps its line: a state that does not fit beside it goes under it, on the name's own edge. */
+  .pl-head {
+    position: relative;
+    flex-wrap: wrap;
+    column-gap: 12px;
+    row-gap: 0;
+    min-height: var(--pl-mark);
+    align-content: center;
+    padding-left: calc(var(--pl-mark) + var(--pl-mark-gap));
+  }
+  .pl-mark {
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+  .pl-name {
+    flex: 1 1 auto;
+    max-width: 100%;
+  }
+  .pl-who {
+    flex-direction: row;
+    flex-wrap: wrap;
+    column-gap: 6px;
+  }
+  /* What it is and what uses it on one line, a dot between; when it was last limited under them. */
+  .pl-who > .pl-uses::before {
+    content: '·';
+    display: inline-block;
+    margin-right: 6px;
+    color: var(--text-faint);
+  }
+  .pl-last {
+    flex-basis: 100%;
+  }
+  .pl-limits {
+    grid-column: 1;
+    row-gap: 12px;
+    margin-top: 10px;
+    padding-left: calc(var(--pl-mark) + var(--pl-mark-gap));
+  }
+  .pl-limit {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'label when' 'track track' 'at at';
+    column-gap: 8px;
+    row-gap: 6px;
+    min-height: 0;
+  }
+  .pl-limit .pl-label {
+    grid-area: label;
+    color: var(--text);
+  }
+  .pl-limit .pl-track {
+    grid-area: track;
+    margin-top: 0;
+  }
+  /* One line: how much, then when. The clock time gives way; a limit ahead of its pace keeps its warning under the bar. */
+  .pl-limit .pl-numbers {
+    display: none;
+  }
+  .pl-limit .pl-when {
+    grid-area: when;
+    display: contents;
+  }
+  .pl-limit .pl-reset {
+    grid-area: when;
+    text-align: right;
+    color: var(--text-muted);
+  }
+  .pl-limit .pl-reset::before {
+    content: attr(data-used) ' · ';
+    font-weight: 500;
+    color: var(--text-strong);
+  }
+  .pl-limit .pl-at {
+    display: none;
+  }
+  .pl-limit .pl-at.ahead {
+    display: block;
+    grid-area: at;
+  }
+  /* A line with no bar keeps to one line: what it is, and its words at the line's end as the limits' are. */
+  .pl-limit.pl-plain {
+    grid-template-areas: none;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pl-plain .pl-label {
+    grid-area: auto;
+  }
+  .pl-plain .pl-wide {
+    grid-column: auto;
+    text-align: right;
+  }
+  .pl-foot {
+    padding-left: 12px;
+  }
+}

@@ -3,6 +3,7 @@
 // Agents, and a section and a count to the Inbox. Hub events reach them through store.onEvent. Public Vocorum ships none.
 
 import type { ReactNode } from 'react'
+import type { Surfaces } from '../../src/usage/allow.ts'
 import type { Channel, HubState, SessionSummary } from './api.ts'
 import type { IconName } from './icons.tsx'
 
@@ -60,6 +61,10 @@ export type ClientExtension = {
     Column?: (props: { current: string | null; onOpen: (id: string) => void }) => ReactNode
     owns?: (id: string) => boolean
   }
+  // What of its own the owner's usage counts name (src/usage/allow.ts); its hub half gives the same `surfaces`.
+  // `page`: the one its Page is. `pressed`: the one a press belongs to, counted as 'act'. `sent`: the one a
+  // message sent from this box counts as, null to leave it out, undefined for a box that is not its own.
+  counts?: { surfaces: Surfaces; page?: string; pressed?: (at: Element) => string | null; sent?: (box: Element) => string | null | undefined }
   // With it, Rename on a thread opens a dialog with a Suggest button; without, it renames in the header.
   renamer?: RenameSuggester
 }
