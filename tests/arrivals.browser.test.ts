@@ -89,6 +89,11 @@ test.skipIf(!behaviour)('a new step comes up once; steps that come together, and
   try {
     const live = p.locator('.steps-live .step-line').last()
     await live.waitFor()
+    // The long message can be new to him, and the chat then opens where it begins: he goes on to its end.
+    const list = p.locator('.messages.chat-history')
+    await list.hover()
+    await p.mouse.wheel(0, 4000)
+    await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), { timeout: 5000 }).toBeLessThanOrEqual(1)
     await watch(p)
     await p.waitForTimeout(500)
     expect(await seen(p)).toEqual([])
