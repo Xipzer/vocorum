@@ -531,7 +531,7 @@ test('a literal still being written never shows, nor one behind a value that is 
 test.each(ways)('a line that ends open after the name of a secret has its value on the lines below: %s', (_, masked) => {
   const shown: string[] = [], hidden: string[] = []
   for (const name of ['password', 'const token', 'let apiKey', 'client_secret', 'const wallet_seed']) for (const secret of ['hunter2hunter2', 'q7Zx-91kd', 'correcthorsebattery']) {
-    for (const form of ["N = f(\n  '@'\n)", "N = f(a,\n  b,\n  '@',\n)", "N =\n  '@'", 'N =\n  @', 'N:\n  @', 'N:\n  "@"', 'N: |\n  @', 'N: >-\n  @', 'N: |2-\n  other\n\n  @', 'N: !!str\n  @', 'N: &p >\n  two @', 'N: # old\n  @', 'N:\n  - @', 'N:\n  - a.b\n  - @', "N = a.b ||\n  '@'", "N = a.b ??\n  '@'", "N = [\n  '@',\n]", "N = a.b +\n  '@'", "N = f(g(\n  a.b),\n  '@')", "N = f( // of the vault\n  '@')", "N = f(\n\n  '@')", 'N = f(\r\n  `@`\r\n)', "N = f(\n  '@"])
+    for (const form of ["N = f(\n  '@'\n)", "N = f(a,\n  b,\n  '@',\n)", "N =\n  '@'", 'N =\n  @', 'N:\n  @', 'N:\n  "@"', 'N: |\n  @', 'N: |-\n  @', 'N: >\n  @', 'N: >-\n  @', 'N: |2\n  @', 'N: |2-\n  other\n\n  @', 'N: !!str\n  @', 'N: &p >\n  two @', 'N: # old\n  @', 'N:\n  - @', 'N:\n  - a.b\n  - @', "N = a.b ||\n  '@'", "N = a.b ??\n  '@'", "N = [\n  '@',\n]", "N = a.b +\n  '@'", "N = f(g(\n  a.b),\n  '@')", "N = f( // of the vault\n  '@')", "N = f(\n\n  '@')", 'N = f(\r\n  `@`\r\n)', "N = f(\n  '@"])
       if (masked(`## Now\n${form.replace('N', () => name).replace('@', () => secret)}`).includes(secret)) shown.push(form.replace('N', () => name))
   }
   for (const name of ['const password', 'passphrase']) if (masked(`## Now\n${name} = {\n  ...a,\n  b: 'correcthorsebattery',\n}\n`).includes('horse')) shown.push(name)
@@ -567,6 +567,7 @@ test.each(ways)('code and pages of JSON that a log writes as a string lose each 
   for (const line of [`const token = "abc12345" + "${secret}"`, `const token = "" + "${secret}"`, `password = "x" "${secret}"`, 'password = "abc12345" // hunter2hunter2', `{"tokens":1200,\n"password":"${secret}"}`, `{"tokens":[1,2],\n"password":"${secret}"}`])
     for (let text = JSON.stringify({ msg: line }), deep = 0; deep < 3; deep++, text = JSON.stringify({ msg: text })) expect(masked(`## Now\n${text}\n`), text).not.toMatch(/hunter2/)
   expect(masked('## Now\n{"msg":"const token = \\"abc12345\\" + \\"hunter2hunter2\\"","name":"Jane Doe-12"}\n')).toBe('## Now\n{"msg":"const token = [redacted]","name":"Jane Doe-12"}\n')
+  expect(masked('## Now\n{\\"token\\": \\"[redacted]; password=hunter2hunter2\\"}\n')).not.toMatch(/hunter2/)
   for (const plain of ['{"msg":"{\\"token\\": \\"\\", \\"name\\": \\"Jane Doe-12\\"}"}', '{"msg":"token = \\"\\"\\nnext \\"Jane Doe-12\\""}']) expect(masked(`## Now\n${plain}\n`)).toBe(`## Now\n${plain}\n`)
 })
 

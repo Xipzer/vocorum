@@ -333,7 +333,7 @@ function literals(text: string, at: number, name: string, strength: number, show
 const BELOW_LINES = 200, BELOW_LENGTH = 8000
 // Of this many names on one line each reads the line to its end, any further one only its last characters.
 const LINE_NAMES = 40
-const WANTS_MORE = /(?:^|[\s)\]"'`])(?:=>|:?=|:|\+|\|\|?|\?\??|&&?)$/
+const WANTS_MORE = /(?:^|[\s)\]"'`])(?:=>|:?=|:|\+|\|\||\?\??|&&?)$|(?:^|\s)[|>][-+]?\d?$/
 const BODY = /(?:\)|=>)[ \t]*\{$/
 const LOOKS_SECRET = /(?<![\w-])(?=[\w-]{0,40}\d)(?=[\w-]{0,40}[A-Za-z])[\w-]{6,}|[\w+/=-]{20,}/
 const LIST_ITEM = /^[ \t]*-[ \t]+\S/
@@ -469,7 +469,6 @@ function maskAssigned(text: string, page: boolean, going?: (start: number) => vo
         // One that begins on a line another still reads belongs to that one: they are cut apart nowhere.
         if (m.index > reach) chain = m.index
         if (under.end > reach) { const eol = text.indexOf('\n', under.end); reach = eol < 0 ? Infinity : eol }
-        if (reach === Infinity) going?.(chain)
       }
     }
     const held = escaped(text, at)
@@ -478,7 +477,8 @@ function maskAssigned(text: string, page: boolean, going?: (start: number) => vo
       const far = text.startsWith(mark, held[1]) ? beyond(text, held[1] + mark.length, mark, name, strength, !hidden) : 0
       if (far) spans.push([at, far])
       else if (hidden) spans.push(held)
-      ASSIGNED.lastIndex = far || held[1]
+      // Behind a key shape that is masked already other names may stand in the same string.
+      ASSIGNED.lastIndex = far || (text.startsWith(REDACTED, held[0]) ? held[0] + REDACTED.length : held[1])
       continue
     }
     const list = text[at] === '[' ? null : numbers(text, at, name, strength)
@@ -523,6 +523,8 @@ function maskAssigned(text: string, page: boolean, going?: (start: number) => vo
     else if (hidden) spans.push([start, end])
     ASSIGNED.lastIndex = end
   }
+  // Once: from there on no other statement begins a chain of its own.
+  if (reach === Infinity) going?.(chain)
   if (!spans.length) return text
   spans.sort((a, b) => a[0] - b[0] || b[1] - a[1])
   let out = '', from = 0
