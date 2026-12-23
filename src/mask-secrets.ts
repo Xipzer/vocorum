@@ -73,7 +73,7 @@ const labelStrength = (label: unknown) => { const m = typeof label === 'string' 
 const QUOTED: Record<string, RegExp> = { '"': /(?:[^"\\\n]|\\.)*/y, "'": /(?:[^'\\\n]|\\.)*/y, '`': /(?:[^`\\\n]|\\.)*/y }
 const BARE = /[^\s]*/y
 // In JSON written without spaces a number, a state, a list or an object ends at its mark: what follows is the next name.
-const SCALAR = /(?:-?\d[\d.eE+-]{0,30}|true|false|null)(?=[ \t]{0,8}(?:,[ \t]{0,8}(?:\\{0,7}["'`{[]|\n|$)|[}\]]{1,20}(?:[\s,"'`\\]|$)))/y
+const SCALAR = /(?:-?\d[\d.eE+-]{0,30}|true|false|null)(?=[ \t]{0,8}(?:,[ \t]{0,8}(?:\\{1,7}[nrt]|\\{0,7}["'`{[]|\n|$)|[}\]]{1,20}(?:[\s,"'`\\]|$)))/y
 function jsonEnd(text: string, at: number, stop: number) {
   let depth = 0, quote = ''
   for (let i = at, from = at; i < stop; i++) {
@@ -82,7 +82,7 @@ function jsonEnd(text: string, at: number, stop: number) {
     // A quote with the backslashes before it: a string ends at the same.
     if (c === '"') { from = i; while (from > at && text[from - 1] === '\\') from--; const mark = text.slice(from, i + 1); quote = !quote ? mark : quote === mark ? '' : quote }
     else if (!quote && (c === '[' || c === '{')) depth++
-    else if (!quote && (c === ']' || c === '}') && !--depth) return /^(?:,\\{0,7}["{[]|[}\]])/.test(text.slice(i + 1, i + 11)) ? i + 1 : stop
+    else if (!quote && (c === ']' || c === '}') && !--depth) return /^(?:,(?:\\{1,7}[nrt]|\\{0,7}["{[])|[}\]])/.test(text.slice(i + 1, i + 11)) ? i + 1 : stop
   }
   return stop
 }
@@ -183,6 +183,23 @@ function escaped(text: string, at: number): Span | null {
     slashes = 0
   }
   return [at + mark.length, i]
+}
+// What stands behind such a value in its own statement, as in code that a log writes as JSON: \"a\" + \"b\", a second
+// string, a remark. The place where the string it all stands in ends, or its line, when a literal of it could be a secret; else 0.
+function beyond(text: string, end: number, mark: string, name: string, strength: number, shown: boolean) {
+  const near = text.slice(end, end + CODE_LENGTH)
+  if (/^[ \t]{0,8}(?:[,;)\]}]|\\{0,7}["'`]|\n|$)/.test(near) && !near.trimStart().startsWith(mark)) return 0
+  let cut = 0
+  for (let slashes = 0; cut < near.length && near[cut] !== '\n'; cut++) {
+    const c = near[cut]!
+    if (c === '\\') { slashes++; continue }
+    if (slashes ? /[nr]/.test(c) || (/["'`]/.test(c) && slashes < mark.length - 1) : c === '"') { cut -= slashes; break }
+    slashes = 0
+  }
+  if (!literals(`""${near.slice(0, cut).replaceAll(mark, mark.at(-1)!)}`, 0, name, strength, shown)) return 0
+  if (cut < CODE_LENGTH) return end + cut
+  const eol = text.indexOf('\n', end + cut)
+  return eol < 0 ? text.length : eol
 }
 const PLACEHOLDER = /\$\{[A-Za-z_$][\w$.]{0,60}\}/g
 const CODE_LENGTH = 400
@@ -332,8 +349,11 @@ function maskAssigned(text: string, page: boolean) {
     if (sep === ':' && passOutcome(name)) strength = WEAK
     const held = escaped(text, at)
     if (held) {
-      if (secretLike(text.slice(...held), strength, true) && !text.startsWith(REDACTED, held[0])) { out += text.slice(from, held[0]) + REDACTED; from = held[1] }
-      ASSIGNED.lastIndex = held[1]
+      const mark = text.slice(at, held[0]), hidden = secretLike(text.slice(...held), strength, true) && !text.startsWith(REDACTED, held[0])
+      const far = text.startsWith(mark, held[1]) ? beyond(text, held[1] + mark.length, mark, name, strength, !hidden) : 0
+      if (far) { out += text.slice(from, at) + REDACTED; from = far }
+      else if (hidden) { out += text.slice(from, held[0]) + REDACTED; from = held[1] }
+      ASSIGNED.lastIndex = far || held[1]
       continue
     }
     const quote = QUOTED[text[at] ?? '']

@@ -238,7 +238,7 @@ function random(seed: number) {
 const parts = [
   ' ', ' ', ' ', '\n', '\n', '\n', '\n\n', '\t', 'the ', 'next step ', 'reads', 'x', '=', '=', ':', ': ', ' = ', ':=', '"', "'", '`', '-', '--', '\\n', '\\', ',', ';', ')', '(', '|', '@', '/', '.', '#', '?', '+ ',
   'API_KEY', 'export ', 'DB_PASSWORD', 'token', 'seed', 'passphrase', 'mnemonic', 'key', 'KEY', 'pass', 'sort_key', 'apiKey', 'x-api-key', 'secret', 'password', 'string', 'Optional[str]', 'str | None',
-  '\\"', '\\"token\\": \\"', '"tokens":1200,', '"keys":[',
+  '\\"', '\\"token\\": \\"', '\\" + \\"', '\\\\n', '"tokens":1200,', '"keys":[',
   S, 'abc12345', 'abc', '42', 'true', 'none', 'two words here', 'abandon ability able about', 'Authorization', 'Proxy-', 'Bearer ', 'Basic ', 'postgres://app:', '@db.example.test/x', 'https://',
   'sk-', 'proj-', 'ant-', 'a1B2c3D4'.repeat(3), 'a1B2c3D4'.repeat(5), 'ghp_', 'A1b2C3d4E5'.repeat(4), 'github_pat_', 'AKIA', 'ABCDEFGH'.repeat(2), 'AIza', 'a1B2c3D'.repeat(5), 'xoxb-', '1'.repeat(9), ':AA', 'eyJ', '.eyJ', 'M',
   '-----BEGIN ', 'RSA ', 'PRIVATE KEY', '-----', '-----END ', '-----BEGIN PRIVATE KEY-----\n', '-----END PRIVATE KEY-----', '-----BEGIN RSA PRIVATE KEY-----', '-----END RSA PRIVATE KEY-----\n', `${KEY_LINE}\n`, KEY_LINE,

@@ -230,6 +230,8 @@ const hostile: Record<string, Shape> = {
   'half the header name': fill('Proxy-Author'),
   'the word Bearer': fill('Bearer '),
   'escaped quotes that never close': fill('\\\\"token\\\\":\\\\"a'),
+  'escaped literals added up under a name': fill('\\\\"token\\\\"=\\\\"a\\\\"+'),
+  'one escaped literal and a long line': fill('\\\\"token\\\\"=\\\\"\\\\" + b '),
   'long runs of backslashes after a name': fill('\\\\', '"token":'),
   'lists in JSON that never close': fill('"token":['),
   'Bearer and one long token': fill('a', 'Bearer ', '!\n'),
@@ -520,6 +522,14 @@ test.each(ways)('JSON written without spaces, and JSON inside a string, however 
   for (const value of all) for (let text = JSON.stringify(value), deep = 0; deep < 4; deep++, text = JSON.stringify({ msg: text })) expect(masked(`## Now\n${text}\n`), text).not.toMatch(/hunter2|482913/)
   for (let text = JSON.stringify({ tokens: 1200, name: 'Jane Doe-12', steps: ['a', 'b'], ok: true }), deep = 0; deep < 4; deep++, text = JSON.stringify({ msg: text })) expect(masked(`## Now\n${text}\n`)).toBe(`## Now\n${text}\n`)
   expect(masked('## Now\n{"password":482913,"name":"Jane Doe-12"}\n')).toBe('## Now\n{"password":[redacted],"name":"Jane Doe-12"}\n')
+})
+
+test.each(ways)('code and pages of JSON that a log writes as a string lose each literal of a secret\'s statement: %s', (_, masked) => {
+  const secret = 'two hunter2hunter2'
+  for (const line of [`const token = "abc12345" + "${secret}"`, `const token = "" + "${secret}"`, `password = "x" "${secret}"`, 'password = "abc12345" // hunter2hunter2', `{"tokens":1200,\n"password":"${secret}"}`, `{"tokens":[1,2],\n"password":"${secret}"}`])
+    for (let text = JSON.stringify({ msg: line }), deep = 0; deep < 3; deep++, text = JSON.stringify({ msg: text })) expect(masked(`## Now\n${text}\n`), text).not.toMatch(/hunter2/)
+  expect(masked('## Now\n{"msg":"const token = \\"abc12345\\" + \\"hunter2hunter2\\"","name":"Jane Doe-12"}\n')).toBe('## Now\n{"msg":"const token = [redacted]","name":"Jane Doe-12"}\n')
+  for (const plain of ['{"msg":"{\\"token\\": \\"\\", \\"name\\": \\"Jane Doe-12\\"}"}', '{"msg":"token = \\"\\"\\nnext \\"Jane Doe-12\\""}']) expect(masked(`## Now\n${plain}\n`)).toBe(`## Now\n${plain}\n`)
 })
 
 test.each(ways)('a plain setting has its value there and no name, so a word without quotes is hidden: %s', (_, masked) => {
