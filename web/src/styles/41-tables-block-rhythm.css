@@ -4,8 +4,8 @@
    - row labels bold and bright, as Discord's "**Label** value"; headers semibold and muted, on
      one line up to 28 characters; values body text; a hairline under the header and each row;
    - a table wider than its space scrolls sideways and the side with more fades out;
-   - in a narrow message (a phone, a narrow pane) each row becomes a block: the row's label,
-     then "header  value" pairs.
+   - in a narrow message (a phone, a narrow pane) one that does not fit (no data-fits) turns each
+     row into a block: the row's label, then "header  value" pairs.
    A table sent as a container keeps its card (.boxed): Discord's container (raised fill, 1px
    line, radius 8), now as wide as the table needs, up to the lane. A markdown table has no card;
    its rows light up 8px past the text on either side, the text on the message's edge. */
@@ -57,6 +57,19 @@
 }
 .md-table.kv-table tbody tr {
   border-top: 1px solid var(--card-line, var(--line-raised));
+}
+/* Without a pointer no row lights up: the lines begin and end with the message's words. */
+@media (hover: none) {
+  .md-table-card:not(.boxed) {
+    margin-inline: 0;
+    max-width: 100%;
+  }
+  .md-table-card:not(.boxed) .md-table tr > :first-child {
+    padding-left: 0;
+  }
+  .md-table-card:not(.boxed) .md-table tr > :last-child {
+    padding-right: 0;
+  }
 }
 /* A table wider than its card scrolls sideways; the side with more fades out (data-more). */
 .md-table-wrap[data-more] {
@@ -124,63 +137,86 @@
   margin-top: 8px;
   margin-bottom: 4px;
 }
-.message-body:has(> .markdown > .md-table-card) {
+/* How wide the words around it are: its message's, also from inside a quote or a spoiler; a file's or a
+   page's own. */
+.message-body:has(.md-table-card),
+:is(.text-file-body, .look-doc, .pin-text, .cm-text) > .markdown:has(.md-table-card) {
   container: message / inline-size;
 }
 @container message (max-width: 560px) {
-  .md-table-card:has(> .md-table-wrap[data-cards]) {
+  .md-table.kv-table :is(th, td) + :is(th, td) {
+    padding-left: 16px;
+  }
+  /* Two columns of sentences share a phone's width. */
+  .md-table-wrap:not([data-cards]) .prose {
+    min-width: min(14em, 40cqi);
+  }
+  /* More columns fit when their headers break between words, and no words are squeezed to do it. */
+  .md-table-wrap[data-cards] thead th.fit {
+    white-space: normal;
+    word-break: keep-all;
+    text-wrap: balance;
+  }
+  .md-table-wrap[data-cards] tbody :is(th, td):not(.short, .num, .prose),
+  .md-table-wrap[data-cards] tbody .num.long {
+    min-width: 7em;
+  }
+  .md-table-wrap[data-cards] tbody th.prose {
+    min-width: 10em;
+  }
+  .md-table-card:has(> .md-table-wrap[data-cards]:not([data-fits])) {
     width: auto;
     margin-inline: 0;
     max-width: 100%;
   }
-  .md-table-card.boxed:has(> .md-table-wrap[data-cards]) {
+  .md-table-card.boxed:has(> .md-table-wrap[data-cards]:not([data-fits])) {
     padding: 0;
   }
-  .md-table-wrap[data-cards] {
+  .md-table-wrap[data-cards]:not([data-fits]) {
     overflow: visible;
     -webkit-mask-image: none;
     mask-image: none;
   }
-  .md-table-wrap[data-cards] :is(.md-table, tbody) {
+  .md-table-wrap[data-cards]:not([data-fits]) :is(.md-table, tbody) {
     display: block;
   }
-  .md-table-wrap[data-cards] thead {
+  .md-table-wrap[data-cards]:not([data-fits]) thead {
     display: none;
   }
-  .md-table-wrap[data-cards] tbody tr {
+  .md-table-wrap[data-cards]:not([data-fits]) tbody tr {
     display: grid;
     grid-template-columns: fit-content(45%) minmax(0, 1fr);
     align-items: baseline;
     gap: 2px 12px;
     padding: 8px 0;
   }
-  .md-table-card.boxed .md-table-wrap[data-cards] tbody tr {
+  .md-table-card.boxed .md-table-wrap[data-cards]:not([data-fits]) tbody tr {
     padding: 10px 12px;
   }
-  .md-table-card.boxed .md-table-wrap[data-cards] tbody tr:first-child {
+  .md-table-card.boxed .md-table-wrap[data-cards]:not([data-fits]) tbody tr:first-child {
     border-top: 0;
   }
-  .md-table-wrap[data-cards] tbody :is(th, td) {
+  .md-table-wrap[data-cards]:not([data-fits]) tbody :is(th, td) {
     display: contents;
     white-space: normal;
   }
-  .md-table-wrap[data-cards] th > .md-cell {
+  .md-table-wrap[data-cards]:not([data-fits]) th > .md-cell {
     grid-column: 1 / -1;
     margin-bottom: 2px;
   }
-  .md-table-wrap[data-cards] td::before {
+  .md-table-wrap[data-cards]:not([data-fits]) td::before {
     content: attr(data-label);
     text-align: left;
     font-size: 13px;
     color: var(--text-muted);
     overflow-wrap: break-word;
   }
-  .md-table-wrap[data-cards] .md-cell {
+  .md-table-wrap[data-cards]:not([data-fits]) .md-cell {
     min-width: 0;
     text-align: left;
     overflow-wrap: break-word;
   }
-  .md-table-wrap[data-cards] td:has(> .md-cell:empty) {
+  .md-table-wrap[data-cards]:not([data-fits]) td:has(> .md-cell:empty) {
     display: none;
   }
 }

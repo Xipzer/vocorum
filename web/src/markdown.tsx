@@ -863,49 +863,62 @@ function KeyValues({ block, ctx, id }: { block: Block & { kind: 'kv' }; ctx: Mar
 
 // A table wider than its block scrolls sideways; data-more names the edges with more beyond them,
 // which fade out. One observer for every table, as for relays.
+// data-fits says that it fits as a table: only one that does not turns to cards in a narrow message.
+// Asked again only for another width or other words, as it takes a layout; and while words come, at one
+// width, one that turned to cards stays cards: an answer being written never goes back and forth.
 const edgeChecks = new WeakMap<Element, () => void>()
 let edgeSizes: ResizeObserver | undefined
-function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>) {
+function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>, table: string) {
+  const measured = useRef(-1)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
+    const lane = el.parentElement!.parentElement!
+    const fit = () => {
+      measured.current = lane.clientWidth
+      el.dataset['fits'] = ''
+      if (el.scrollWidth > el.clientWidth + 1) delete el.dataset['fits']
+    }
     const check = () => {
+      if (lane.clientWidth !== measured.current) fit()
       const max = el.scrollWidth - el.clientWidth
       const more = max > 1 ? [el.scrollLeft > 1 && 'left', el.scrollLeft < max - 1 && 'right'].filter(Boolean).join(' ') : ''
       if (more) el.dataset['more'] = more
       else delete el.dataset['more']
     }
+    if (el.dataset['fits'] !== undefined) fit()
     check()
     edgeSizes ??= new ResizeObserver((entries) => { for (const e of entries) edgeChecks.get(e.target)?.() })
     edgeChecks.set(el, check)
     edgeSizes.observe(el)
     const offCheck = listen(el, 'scroll', check, { passive: true })
-    void document.fonts.ready.then(() => { if (edgeChecks.get(el) === check) check() })
+    if (document.fonts.status !== 'loaded') void document.fonts.ready.then(() => { if (edgeChecks.get(el) === check) { fit(); check() } })
     return () => {
       edgeSizes?.unobserve(el)
       edgeChecks.delete(el)
       offCheck()
     }
-  }, [ref])
+  }, [ref, table])
 }
 
 // GitHub pipe tables, sized to their contents within the lane. Columns that mostly hold numbers
 // sit on the right in even figures, unless the author aligned the column; numbers and short
 // values stay on one line and long text wraps at a readable width. Tables of three or more
-// columns turn into a card per row when their message is narrow (a phone, a narrow pane).
+// columns that do not fit a narrow message (a phone, a narrow pane) turn into a card per row there.
 // Also draws tables that reach us another way (a Kimaki table sent as a Discord container).
 // boxed: drawn in Discord's container card, as a table sent as a container always was.
 export function MdTable({ block, ctx, id, boxed = false }: { block: { head: string[]; align: Array<'left' | 'right' | 'center' | null>; rows: string[][] }; ctx: MarkdownContext; id: string; boxed?: boolean }) {
   const scroller = useRef<HTMLDivElement>(null)
-  useScrollEdges(scroller)
+  useScrollEdges(scroller, [block.head, ...block.rows].join('\n'))
   const kinds = columnKinds(block.head, block.rows)
-  // In a narrow message each row becomes a card: "header: value" pairs under the row's label.
+  // As a card, a row is "header: value" pairs under its label. One still to be filled in has only headers to show.
+  const cards = block.head.length >= 3 && block.rows.some((r) => r.some((cell) => cell.trim()))
   const labels = block.head.map((h) => cellText(hideSpoilers(h)))
   const align = (j: number) => block.align[j] ?? (kinds[j] === 'num' ? 'right' : undefined)
   const cellClass = (j: number, cell: string) => (kinds[j] === 'num' && cellText(cell).length > PROSE_CELL ? 'num long' : kinds[j] === 'text' ? undefined : kinds[j])
   return (
     <div className={`md-table-card${boxed ? ' boxed' : ''}`}>
-      <div ref={scroller} className="kv-table-wrap md-table-wrap" data-cards={block.head.length >= 3 ? '' : undefined}>
+      <div ref={scroller} className="kv-table-wrap md-table-wrap" data-cards={cards ? '' : undefined}>
         <table className="kv-table md-table">
           <thead>
             <tr>

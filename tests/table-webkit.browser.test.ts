@@ -38,6 +38,10 @@ const KWH = {
   components: [{ type: 17, components: [['Occupied, 11 Apr to 27 Nov (231 days)', '45'], ['Empty, since 28 Nov', '10'], ['Difference (most you two can have used)', '34']].flatMap(([title, value], i) => [...(i ? [{ type: 14 }] : []), { type: 10, content: `${title}\n**kWh a day** ${value}` }]) }],
 }
 
+// As wide as a phone's message; and one far wider, in a file.
+const DAYS = ['| December | Hours | One | Two |', '|---|---|---|---|', ...[24, 26, 27, 28].map((d) => `| Day ${d} | 09:00 to 22:00 | €1${d} | €2${d} |`)].join('\n')
+const FILE = { content: 'The plan', files: [{ name: 'plan.md', attachment: Buffer.from(`${DAYS}\n\n${MARKDOWN}`) }] }
+
 let t: Awaited<ReturnType<typeof startTestHub>>
 let hub: Hub
 let demo: Awaited<ReturnType<typeof startDemoBot>>
@@ -51,7 +55,7 @@ beforeAll(async () => {
   hub = new Hub({ paths: t.paths, config: initHub(t.paths, { localAccess: 'open' }), port: 0, webDir })
   await hub.start()
   demo = await startDemoBot(hub)
-  for (const [name, message] of Object.entries({ markdown: MARKDOWN, container: CONTAINER, kwh: KWH })) {
+  for (const [name, message] of Object.entries({ markdown: MARKDOWN, container: CONTAINER, kwh: KWH, days: DAYS, file: FILE })) {
     const thread = await demo.kimaki.threads.create({ name: `Table ${name}` })
     await thread.send(message as never)
     threads[name] = thread.id
@@ -155,6 +159,20 @@ test.skipIf(!ready)('WebKit on a phone: a short header over a number column stay
     expect(m.lines).toBe(1)
     expect(m.cell).toBeGreaterThanOrEqual(m.text_w)
     expect(m.scroll).toBe(0)
+  } finally {
+    await ctx.close()
+  }
+}, 60_000)
+
+test.skipIf(!ready)('WebKit on a phone: a table that fits stays a table, one that does not is cards, in a file too', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })
+  try {
+    const p = await ctx.newPage()
+    p.setDefaultTimeout(15_000)
+    for (const [thread, want] of [['days', [['table-row', 0]]], ['file', [['table-row', 0], ['grid', 0]]]] as const) {
+      await visit(p, `http://localhost:${hub.port}/#/c/${threads[thread]}`)
+      await expect.poll(() => p.locator('.md-table-wrap').evaluateAll((all) => all.map((el) => [getComputedStyle(el.querySelector('tbody tr')!).display, el.scrollWidth - el.clientWidth])), { timeout: 10_000, message: thread }).toEqual(want)
+    }
   } finally {
     await ctx.close()
   }

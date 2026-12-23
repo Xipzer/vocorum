@@ -1,6 +1,6 @@
 // Message tables in the built PWA: headers and numbers on one line, number columns on the right,
 // a table wider than its message scrolls sideways with its hidden edges fading out, and in a
-// narrow message (by the message's width, not the screen's) each row becomes a card.
+// narrow message (by the message's width, not the screen's) each row of one that does not fit becomes a card.
 // Needs `pnpm build:web` and a Playwright Chromium.
 
 import fs from 'node:fs'
@@ -60,6 +60,13 @@ const KWH = {
 
 const PAIR = ['| Bucket | Alerts |', '|---|---|', '| 2 or more | 697 |', '| None | 8,018 |'].join('\n')
 
+// Short values in four columns: as wide as a phone's message, not wider.
+const DAYS = ['| December | Hours | One | Two |', '|---|---|---|---|', ...[24, 26, 27, 28, 29, 30].map((d) => `| Day ${d} | 09:00 to 22:00 | €1${d} | €2${d} |`)].join('\n')
+const SENTENCES = ['| What was asked for there | What was done about it |', '|---|---|', '| The list keeps its place when a new message arrives below | It holds the first row he sees, and counts what came |', '| A long name does not push the time off the row | The name is cut with dots, the time stays |'].join('\n')
+
+const EMPTY = '| Checked at | Date | Option | Fare |\n|---|---|---|---|\n|  |  |  |  |'
+const HEADERS = ['| Computer | Typical ping to the hub | Longest time offline |', '|---|---|---|', '| Upstairs | 3 ms | 9 s |', '| Downstairs | 8 ms | 88 s |'].join('\n')
+
 let t: Awaited<ReturnType<typeof startTestHub>>
 let hub: Hub
 let demo: Awaited<ReturnType<typeof startDemoBot>>
@@ -68,8 +75,8 @@ let origin: string
 let cookie: string
 const threads: Record<string, string> = {}
 
-const open = async (width: number, height: number, thread: string) => {
-  const ctx = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width, height }, serviceWorkers: 'block', reducedMotion: 'reduce' })
+const open = async (width: number, height: number, thread: string, touch = false) => {
+  const ctx = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width, height }, serviceWorkers: 'block', reducedMotion: 'reduce', hasTouch: touch, isMobile: touch })
   const i = cookie.indexOf('=')
   await ctx.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const p = await ctx.newPage()
@@ -98,7 +105,7 @@ beforeAll(async () => {
   demo = await startDemoBot(hub)
   origin = `http://localhost:${hub.port}`
   cookie = (await pairedDevice(hub, 'Table layout')).cookie!
-  for (const [name, text] of Object.entries({ network: NETWORK, wide: WIDE, pair: PAIR, container: CONTAINER, kwh: KWH })) {
+  for (const [name, text] of Object.entries({ network: NETWORK, wide: WIDE, pair: PAIR, container: CONTAINER, kwh: KWH, days: DAYS, after: `What it costs:\n\n${DAYS}`, sentences: SENTENCES, empty: EMPTY, headers: HEADERS, quoted: NETWORK.replace(/^/gm, '> '), file: { content: 'The plan', files: [{ name: 'plan.md', attachment: Buffer.from(`${DAYS}\n\n${NETWORK}`) }] } })) {
     const thread = await demo.kimaki.threads.create({ name: `Table ${name}` })
     await thread.send(text as never)
     threads[name] = thread.id
@@ -228,6 +235,52 @@ test.skipIf(!ready)('in a narrow message on a wide screen, each row of a table i
     }
   }
 })
+
+// Each table on screen: how its rows are drawn, and how much of it lies past its edge.
+const shapes = (p: Page) => p.locator('.md-table-wrap').evaluateAll((all) => all.map((el) => [getComputedStyle(el.querySelector('tbody tr')!).display, el.scrollWidth - el.clientWidth]))
+
+test.skipIf(!ready)('on a phone a table that fits stays a table, and one that does not is cards, in a message, a quote and a file', async () => {
+  for (const [thread, want] of [['days', [['table-row', 0]]], ['sentences', [['table-row', 0]]], ['headers', [['table-row', 0]]], ['empty', [['table-row', 0]]], ['network', [['grid', 0]]], ['quoted', [['grid', 0]]], ['file', [['table-row', 0], ['grid', 0]]]] as const) {
+    const p = await open(390, 844, thread)
+    try { expect(await shapes(p), thread).toEqual(want) } finally { await p.context().close() }
+  }
+}, 60_000)
+
+test.skipIf(!ready)('on a touch screen a table and its lines begin where the words of its message do', async () => {
+  for (const [width, thread] of [[390, 'days'], [390, 'after'], [1024, 'after']] as const) {
+    const p = await open(width, 844, thread, true)
+    try {
+      const m = await p.locator('.md-table-card').first().evaluate((card) => {
+        const body = card.closest('.message-body')!.getBoundingClientRect(), box = card.querySelector('tbody tr')!.getBoundingClientRect()
+        const words = document.createRange(); words.selectNodeContents(card.querySelector('.md-cell')!)
+        return { line: Math.round(box.left - body.left), words: Math.round(words.getBoundingClientRect().left - body.left), over: Math.max(0, Math.round(card.getBoundingClientRect().right - body.right)) }
+      })
+      expect(m, `${thread} at ${width}`).toEqual({ line: 0, words: 0, over: 0 })
+    } finally { await p.context().close() }
+  }
+}, 60_000)
+
+test.skipIf(!ready)('a table is asked again whether it fits when the screen turns; while its words come it turns to cards once and stays so', async () => {
+  const p = await open(390, 844, 'days')
+  try {
+    await p.setViewportSize({ width: 300, height: 844 })
+    await expect.poll(() => shapes(p)).toEqual([['grid', 0]])
+    await p.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(() => shapes(p)).toEqual([['table-row', 0]])
+    const sent = (await demo.kimaki.threads.fetch(threads['days']!))!
+    const message = (await sent.messages.fetch({ limit: 5 })).find((m) => m.content.includes('December'))!
+    await message.edit(DAYS.replace('09:00 to 22:00', 'From nine in the morning until it closes at ten in the evening'))
+    await expect.poll(() => shapes(p)).toEqual([['grid', 0]])
+    await message.edit(`${DAYS}\n\nAnd that is all of them.`)
+    await p.getByText('And that is all of them.').waitFor()
+    expect(await shapes(p)).toEqual([['grid', 0]])
+    await message.edit(DAYS)
+    await p.getByText('And that is all of them.').waitFor({ state: 'detached' })
+    // Another width asks again.
+    await p.setViewportSize({ width: 420, height: 844 })
+    await expect.poll(() => shapes(p)).toEqual([['table-row', 0]])
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!ready)('on a phone a short header over a number column stays on one line, the column as wide as it', async () => {
   const p = await open(390, 844, 'kwh')
