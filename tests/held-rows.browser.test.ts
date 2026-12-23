@@ -21,7 +21,21 @@ const look = (p: Page) => p.locator('.chat-history').evaluate((el) => {
   }
 })
 
-for (const device of ['desktop', 'phone'] as const) test.skipIf(!behaviour || (device === 'phone' && process.env['FOLD_ENGINE'] === 'webkit'))(`${device}: rows he has not seen are not all drawn, and are there as he comes down`, async () => {
+// His wheel. WebKit's phone takes none from the test's mouse: there it is the event and the move it makes.
+const wheel = async (p: Page, by: number) => {
+  const list = p.locator('.chat-history'), box = (await list.boundingBox())!
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await p.mouse.wheel(0, by).catch((e: Error) => {
+    if (!/not supported in mobile WebKit/.test(e.message)) throw e
+    return list.evaluate((el, by) => {
+      const { WheelEvent } = globalThis as unknown as { WheelEvent: new (type: string, init: object) => Event }
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: by, bubbles: true, cancelable: true }))
+      el.scrollTop += by
+    }, by)
+  })
+}
+
+for (const device of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`${device}: rows he has not seen are not all drawn, and are there as he comes down`, async () => {
   const th: ThreadChannel = await f.demo.kimaki.threads.create({ name: `Long stay ${device}` })
   let n = 0
   const write = async (many: number) => { for (let i = 0; i < many; i++, n++) await th.send(`No ${n}. What the agent did.${n % 3 ? '\nA second line of it.' : ''}`) }
@@ -30,9 +44,7 @@ for (const device of ['desktop', 'phone'] as const) test.skipIf(!behaviour || (d
   await f.go(p, `#/c/${th.id}`)
   await p.locator('.chat-history [id^="m-"]').first().waitFor()
   await p.waitForTimeout(1200)
-  const box = (await p.locator('.chat-history').boundingBox())!
-  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await p.mouse.wheel(0, -700)
+  await wheel(p, -700)
   await p.waitForTimeout(700)
   const was = await look(p)
   await write(1000)
@@ -47,7 +59,7 @@ for (const device of ['desktop', 'phone'] as const) test.skipIf(!behaviour || (d
   // Down through them by the wheel: in each step the rows in view are full, and follow each other.
   let last = now.said[0]!
   for (let i = 0; i < 400; i++) {
-    await p.mouse.wheel(0, 900)
+    await wheel(p, 900)
     await p.waitForTimeout(30)
     const at = await look(p)
     expect(at.said.every((s, k) => !k || s === at.said[k - 1]! + 1), `step ${i}: ${at.said}`).toBe(true)
@@ -64,7 +76,7 @@ for (const device of ['desktop', 'phone'] as const) test.skipIf(!behaviour || (d
 
   // Again, and straight into the middle by the bar, then to the newest.
   await p.waitForTimeout(500)
-  await p.mouse.wheel(0, -700)
+  await wheel(p, -700)
   await p.waitForTimeout(700)
   await write(700)
   await p.waitForTimeout(800)
@@ -89,9 +101,7 @@ test.skipIf(!behaviour)('phone: the count, a jump to a message and the V work ov
   await p.locator(`#m-${ids.at(-1)}`).waitFor()
   await p.waitForTimeout(1200)
   const up = async () => {
-    const box = (await p.locator('.chat-history').boundingBox())!
-    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-    await p.mouse.wheel(0, -900)
+    await wheel(p, -900)
     await p.waitForTimeout(700)
   }
   await up()
