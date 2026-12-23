@@ -204,6 +204,10 @@ const hostile: Record<string, Shape> = {
   'functions named as keys': fill('key: (a, b, c) => a, '),
   'a function whose arguments never end': fill('a, ', 'key: (', '\n'),
   'placeholders in a declared key': fill('const key = `${a.b}`; '),
+  'an object of numbers under a seed': fill('seed: { value: 0 } '),
+  'an object of numbers that never closes': fill('a: 1, ', 'seed: { ', '\n'),
+  'words with something between them under a key': fill('key: `a:${b.c}` '),
+  'a key that asks for names again and again': fill("const key = a.closest('b') "),
   'camelCase words': fill('aKey'),
   'camelCase names assigned': fill('aKeyPassSeed='),
   'capital words': fill('KeyPassSeedPwd'),
@@ -433,6 +437,13 @@ test('a line of code that works a value out is no secret, whatever it is called'
   for (const line of ['seed = seed + 0x6D2B79F5 | 0;', 'seed = (seed + 0x6D2B79F5) | 0', '  seed = (seed * 16807) % 2147483647; // Lehmer', 'seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);', 'let seed = hash(name);', 'seed = mix(title);', 'const seed = Math.floor(Math.random() * 1e9)',
     'function rand(seed = Date.now()) {', '<button onclick="seed = seed + 1">', "const key = names.join(',')", 'const key = event.key.toLowerCase()', 'const key = btn.dataset.date;', 'var key = iso(year, month, d);', 'const key = `${a.id}:${b}`', 'return { key: input.key, size: input.size }',
     'onKeyDown: (e) => drag.onKeyDown(id, e),', 'password: function (v) {', 'const token = this.cookieToken(req)', 'const apiKey = config.apiKey', 'token = process.env.TOKEN', 'const seeds = rows.map((r) => r.seed)', "const key = a + '|' + b;", "const token = cookie!.split('=')[1]!", 'const token = (page: Page) =>', 'const key = names.map((n) => {', 'key=key+1;', 'password = opts.password']) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
+})
+
+test('the lines of a real page: an object of numbers, an element asked for by name, a member, words with something between them', () => {
+  for (const line of ['sat: G.sat, seed: { value: 0 } })', 'rows.map((row, i) => ({ row, key: keys[i] }))', "const key = document.createElement('span')", "const token = localStorage.getItem('access-token')", "const key = page.querySelector('.play-button')",
+    'draft.turn.tokens = tokens.input + tokens.cache.read;', 'draft.cached = { tokens: tokens.cache.read + tokens.cache.write, at: event.created };', "emit({ type: 'show', key: `agent:${prompt.id}`, replyTo: null })"]) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
+  for (const [line, secret] of [['seed: { value: abandon }', 'abandon'], ['seed: { value: hunter2 }', 'hunter2'], ['seed: [abandon, ability, able]', 'able'], ['key: agent[hunter2]', 'hunter2'], ["const token = localStorage.getItem('hunter2')", 'hunter2'], ["const token = decode('correct-horse')", 'horse'],
+    ["const key = f('hunter2')", 'hunter2'], ['key: `hunter2hunter:${id}`', 'hunter2'], ['dbPass: `hunter:${id}`', 'hunter'], ['KEYS=keys.abcdefghij', 'abcdef']] as const) expect(masked(`## Now\n${line}\n`), line).not.toContain(secret)
 })
 
 test('what only looks like code is judged as any value', () => {

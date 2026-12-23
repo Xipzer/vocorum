@@ -147,7 +147,13 @@ const CODE_KEYWORDS = new Set(['new', 'typeof', 'await', 'async', 'function', 'r
 const DECLARED = /(?:^|[^\w$.])(?:const|let|var)[ \t]{1,8}$/
 const FUNCTION = /^(?:async[ \t]{1,8})?(?:function[ \t]{0,8}[\w$]{0,40}[ \t]{0,8}\(|(?:\([\w$ \t,]{0,120}\)|[A-Za-z_$][\w$]{0,40})[ \t]{0,8}=>)/
 const LANGUAGE = /^(?:(?:this|window|document|crypto|performance|localStorage|sessionStorage|Math|Date|JSON|Object|Array|Number|String)\.[\w$.]{1,60}|new[ \t]{1,8}[A-Z][A-Za-z0-9]{2,30}|Date|Object|Array|Number|String|Symbol|parseInt|parseFloat)\(/
-const CALL = /^[A-Za-z_$][\w$.]{0,60}\(/
+const CALL = /^[A-Za-z_$][\w$.]{0,60}[([]/
+// Under a name that is no credential: words with something put between them, and an object that holds numbers and states.
+const TEMPLATE = /^`[^`\\\n]{0,100}\$\{/
+const OBJECT = /^\{(?:[ \t]{0,8}[A-Za-z_$][\w$]{0,40}[ \t]{0,8}:[ \t]{0,8}(?:-?\d{1,6}(?:\.\d{1,6})?|true|false|null)[ \t]{0,8},?){1,8}[ \t]{0,8}\}/
+// What a page asks for by its name in the page: the name of an element, a selector, a kept entry.
+const ASKED = /\.(?:getElementById|querySelector(?:All)?|createElement|closest|matches|getItem|getAttribute|hasAttribute)\([ \t]{0,8}$/
+const ASKED_NAME = /^[A-Za-z.#>:_ -]{1,40}$/
 const PLACEHOLDER = /\$\{[A-Za-z_$][\w$.]{0,60}\}/g
 const CODE_LENGTH = 400
 const codeWord = (word: string) => /^[A-Za-z_$]{1,32}\d{0,2}$/.test(word) && (word.length <= 8 || word.length >= 2 * words(word).length)
@@ -171,7 +177,7 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
       operand = true
       // The thing it names, worked with; or a member of something, called as the name's last word is.
       const same = word.toLowerCase() === own, after = near.slice(i, i + 10)
-      if (!close && ((same && (/^[ \t]{1,8}[-+*/%&|^<>?]/.test(after) || (!pass && /^[+*%&|^<>?]/.test(after)))) || (near[from - 1] === '.' && (same || word.toLowerCase() === last)))) uses = true
+      if (!close && ((same && (/^[ \t]{1,8}[-+*/%&|^<>?]/.test(after) || (!pass && /^[+*%&|^<>?]/.test(after)) || (strength === WEAK && text[at - 1] !== '=' && /^\.[A-Za-z_$]/.test(after)))) || (near[from - 1] === '.' && (same || word.toLowerCase() === last)))) uses = true
       continue
     }
     const number = CODE_NUMBER.exec(near)?.[0]
@@ -185,7 +191,8 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
     const string = CODE_STRING.exec(near)?.[0]
     if (string) {
       const holds = string[0] === '`' ? string.slice(1, -1).replace(PLACEHOLDER, '') : string.slice(1, -1)
-      if (operand || (holds && !NO_TEXT.test(holds) && holds.toLowerCase() !== own)) return false
+      if (operand || (holds && !NO_TEXT.test(holds) && holds.toLowerCase() !== own
+        && !(strength === WEAK && !secretLike(holds, WEAK, true)) && !(ASKED_NAME.test(holds) && ASKED.test(near.slice(Math.max(0, i - 40), i))))) return false
       operand = true
       if (string[0] === '`' && holds.length < string.length - 2) marks++
       i += string.length
@@ -208,6 +215,7 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
   const remark = end ? /^[;,)\]}]+[ \t]*(?:\/\/|\/\*|#)([^\n]*)/.exec(near.slice(i))?.[1]?.trim().split(/\s+/) : undefined
   if (remark && (remark.length >= 12 || at + CODE_LENGTH < text.length && !near.includes('\n', i) || remark.some((word) => secretLike(word, WEAK, false)))) return false
   return uses || DECLARED.test(text.slice(Math.max(0, before - 16), before)) || FUNCTION.test(near) || LANGUAGE.test(near)
+    || (strength !== STRONG && (TEMPLATE.test(near) || OBJECT.test(near)))
     || (strength !== STRONG && CALL.test(near) && (sep === '=' ? end === ';' : strength === WEAK && end !== ''))
 }
 // An Authorization header's credential (after its scheme, if it names one), a bearer token
@@ -264,7 +272,10 @@ function maskAssigned(text: string) {
         if (envLine || /\s/.test(line)) end = Math.max(end, start + line.length)
       }
     }
-    if (secretLike(text.slice(start, end), strength, Boolean(quote) || sep !== ':')) { out += text.slice(from, start) + REDACTED; from = end }
+    if (secretLike(text.slice(start, end), strength, Boolean(quote) || sep !== ':')) {
+      out += text.slice(from, start) + REDACTED
+      from = end
+    }
     ASSIGNED.lastIndex = end
   }
   return from ? out + text.slice(from) : text
