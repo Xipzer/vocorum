@@ -123,12 +123,13 @@ export class Vault {
     return out
   }
 
-  private async machinesOf(v: Viewer, raw: unknown): Promise<string[]> {
+  // `had`: what the secret allows already. A machine that is gone may stay in its list or leave it, never come in.
+  private async machinesOf(v: Viewer, raw: unknown, had: string[] = []): Promise<string[]> {
     if (raw === undefined) return []
     if (!Array.isArray(raw) || raw.some((m) => typeof m !== 'string')) throw new HttpError(400, 'machines must be a list of machine names')
     const visible = await this.hub.visibleMachines(v.userId)
     const machines = [...new Set((raw as string[]).map((m) => m.toLowerCase()))]
-    const unknown = machines.filter((m) => !visible.has(m))
+    const unknown = machines.filter((m) => !visible.has(m) && !had.includes(m))
     if (unknown.length) throw new HttpError(400, `Unknown machine: ${unknown.join(', ')}`)
     return machines.sort()
   }
@@ -184,7 +185,8 @@ export class Vault {
       const body = await readJson(req)
       await this.hub.stepUp.confirmed(v, `vault-change:${name}`, body, origin)
       const row = await this.row(v.userId, name)
-      const machines = body['machines'] === undefined ? (JSON.parse(String(row['machines'])) as string[]) : await this.machinesOf(v, body['machines'])
+      const had = JSON.parse(String(row['machines'])) as string[]
+      const machines = body['machines'] === undefined ? had : await this.machinesOf(v, body['machines'], had)
       const value = typeof body['value'] === 'string' && body['value'] ? body['value'] : null
       const sealed = value === null ? null : this.seal(v.userId, name, value)
       await this.db.execute({

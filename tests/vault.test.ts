@@ -97,6 +97,12 @@ test('a changed value or machine list applies at once; a removed secret is gone'
   const change = await confirmed(owner, 'GITHUB_TOKEN', 'change')
   await owner.json('/client/secrets/GITHUB_TOKEN', { method: 'PUT', json: { ...change, value: 'new-value' } })
   expect(await (await use('GITHUB_TOKEN')).json()).toEqual({ name: 'GITHUB_TOKEN', value: 'new-value' })
+  // A computer that is gone: whatever else is changed can be saved, it can be taken off, and never be let in again.
+  await t.hub.store.db.execute(`UPDATE vault_secrets SET machines = '["fixture-runner","gone"]' WHERE name = 'GITHUB_TOKEN'`)
+  const save = async (machines: string[]) => owner.fetch('/client/secrets/GITHUB_TOKEN', { method: 'PUT', json: { ...(await confirmed(owner, 'GITHUB_TOKEN', 'change')), machines } })
+  expect(await (await save(['fixture-runner', 'gone'])).json()).toMatchObject({ machines: ['fixture-runner', 'gone'] })
+  expect(await (await save(['fixture-runner'])).json()).toMatchObject({ machines: ['fixture-runner'] })
+  expect((await save(['fixture-runner', 'gone'])).status).toBe(400)
   const narrow = await confirmed(owner, 'GITHUB_TOKEN', 'change')
   expect(await owner.json('/client/secrets/GITHUB_TOKEN', { method: 'PUT', json: { ...narrow, machines: [] } })).toMatchObject({ machines: [] })
   expect((await use('GITHUB_TOKEN')).status).toBe(404)

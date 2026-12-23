@@ -27,13 +27,15 @@ async function confirmed<T>(name: string, action: 'reveal' | 'change', body: Rec
   return stepUp<T>(`${route}/confirm`, { action }, action === 'reveal' ? { route: `${route}/reveal`, method: 'POST' } : { route, method: 'PUT', body })
 }
 
-function Machines({ all, picked, onChange }: { all: string[]; picked: string[]; onChange: (machines: string[]) => void }) {
-  if (all.length === 0) return <div className="settings-item-note">No machines yet: add one, then allow it here.</div>
+// `had`: what the secret allows already, so that one that is gone can be taken off.
+function Machines({ all, had = [], picked, onChange }: { all: string[]; had?: string[]; picked: string[]; onChange: (machines: string[]) => void }) {
+  const gone = had.filter((m) => !all.some((a) => a.toLowerCase() === m))
+  if (all.length + gone.length === 0) return <div className="settings-item-note">No machines yet: add one, then allow it here.</div>
   return (
     <>
-      {all.map((m) => {
+      {[...all, ...gone].map((m) => {
         const label = `Agents on ${machineName(m)} may use it`
-        return <Item key={m} label={label}>
+        return <Item key={m} label={label} note={gone.includes(m) ? 'No longer connected to this hub' : undefined}>
           <Switch label={label} checked={picked.includes(m.toLowerCase())} onChange={(on) => onChange(on ? [...picked, m.toLowerCase()] : picked.filter((p) => p !== m.toLowerCase()))} />
         </Item>
       })}
@@ -74,7 +76,7 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
         {editing && (
           <div className="settings-secret-edit">
             <input className="settings-input" type="password" autoComplete="off" placeholder="New value (leave empty to keep it)" aria-label={`New value for ${secret.name}`} value={value} onChange={(e) => setValue(e.target.value)} />
-            <Machines all={machines} picked={allowed} onChange={setAllowed} />
+            <Machines all={machines} had={secret.machines} picked={allowed} onChange={setAllowed} />
             <div className="settings-actions">
               <button className="button small" onClick={() => setEditing(false)}>
                 Cancel
