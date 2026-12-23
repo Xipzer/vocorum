@@ -7,6 +7,7 @@
 .share-person { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; height: 44px; padding: 0 14px 0 6px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--line-raised); font: 500 14px/20px var(--font); color: var(--text); cursor: pointer; }
 .share-person > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .share-person .avatar { flex: none; width: 32px; height: 32px; font-size: 14px; }
+.share-person > svg { flex: none; margin-left: 7px; color: var(--text-muted); }
 .share-person:has(:checked) { box-shadow: inset 0 0 0 2px var(--accent-mark); color: var(--text-strong); }
 :is(.share-person, .share-from .segment, .share-row, .share-row.settings-radio) > input { pointer-events: auto; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; z-index: 1; cursor: pointer; }
 :is(.share-person, .share-from .segment, .share-row):has(> input:focus-visible) { outline: 2px solid var(--focus, var(--accent-mark)); outline-offset: 2px; }

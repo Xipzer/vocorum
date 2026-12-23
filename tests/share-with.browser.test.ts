@@ -45,7 +45,7 @@ async function open(size: Size, { people = [SAM, ALEX], feature = true, owner = 
     const ids: string[] = body?.kind === 'category' ? [benchmarks.id, accounts.id] : body?.ids ?? []
     if (what === '/look') return r.fulfill({ json: { people, refused: refused ? ids.map((id) => ({ id, why: 'private' })) : [], items: refused ? [] : ids.map((id, i) => ({ id, name: names[id] ?? 'x', threads: body.kind === 'thread' ? null : 41 - 38 * i, messages: 48, files: 9 })) } })
     if (what === '/found') return say.found ? r.fulfill({ json: { items: ids.map((id, i) => ({ id, ...(i ? { keys: 1, places: 0, friends: 0, names: [] } : say.found) })) } }) : r.fulfill({ status: 500, json: {} })
-    return say.fails ? r.fulfill({ status: 500, json: { message: 'words of an error' } }) : r.fulfill({ json: { shares: ['s1'] } })
+    return say.fails ? r.fulfill({ status: 500, json: { message: 'words of an error' } }) : r.fulfill({ json: { shares: ['s1'], ...(body.new_name && { person: { id: '900000000000000009', name: body.new_name, code: 'ABCD-EFGH', expires_at: Date.now() + 86_400_000 } }) } })
   })
   await f.go(p, `#/c/${f.demo.thread.id}`)
   return { p, asked, say, of: (what: string) => asked.filter(([a]) => a === what).map(([, b]) => b) }
@@ -98,6 +98,37 @@ check('everything so far: looked through first, once, and what was found stands 
   expect(of('POST /found')).toHaveLength(2)
   expect(of('POST ')).toEqual([{ user_id: SAM.id, kind: 'thread', ids: [f.demo.thread.id], from: 'start', files: true }])
   await p.context().close()
+})
+
+check('someone new: made in the same press as the share, and the code stands there to send', async () => {
+  const { p, of, say } = await open('desktop', { fails: true })
+  await ofThread(p)
+  const d = dialog(p), send = d.locator('button[type="submit"]'), name = d.getByLabel('Name')
+  await d.getByRole('radio', { name: 'Someone new' }).check()
+  expect(await send.isDisabled()).toBe(true)
+  // The name of somebody who is here would make a second one of him.
+  await name.fill('sam')
+  await d.getByText('sam is here already.').waitFor()
+  expect(await send.isDisabled()).toBe(true)
+  await name.fill(' Robin ')
+  expect(await send.innerText()).toBe('Share with Robin')
+  await send.click()
+  await d.getByText('Not shared. Try again.').waitFor()
+  expect(await name.inputValue()).toBe(' Robin ')
+  say.fails = false
+  await d.getByRole('button', { name: 'Share with Robin' }).click()
+  const code = p.getByRole('dialog', { name: 'Code for Robin' })
+  await code.getByLabel('Pairing code').waitFor()
+  expect(await code.getByLabel('Pairing code').innerText()).toBe('ABCD-EFGH')
+  await code.getByRole('button', { name: 'Done' }).click()
+  await code.waitFor({ state: 'detached' })
+  expect(of('POST ').at(-1)).toEqual({ new_name: 'Robin', kind: 'thread', ids: [f.demo.thread.id], from: 'now', files: false })
+  await p.context().close()
+  // Nobody is here yet: then it is somebody new.
+  const none = await open('desktop', { people: [] })
+  await ofThread(none.p)
+  expect(await dialog(none.p).getByRole('radio', { name: 'Someone new' }).isChecked()).toBe(true)
+  await none.p.context().close()
 })
 
 check('a whole category: a private channel in it is not ticked, and only what is ticked is shared', async () => {
@@ -246,6 +277,9 @@ test.skipIf(!stills)('pictures', async () => {
     const d = dialog(p)
     await d.locator('.share-people').waitFor()
     await still(p, `share-who-${size}`)
+    await d.getByRole('radio', { name: 'Someone new' }).check()
+    await d.getByLabel('Name').fill('Robin')
+    await still(p, `share-new-${size}`)
     await d.getByRole('radio', { name: 'Sam' }).check()
     await still(p, `share-now-${size}`)
     await d.getByRole('radio', { name: 'Everything so far' }).check()
@@ -261,7 +295,12 @@ test.skipIf(!stills)('pictures', async () => {
     await p.getByText('Share with…', { exact: true }).click()
     await d.getByRole('radio', { name: 'Sam' }).check()
     await still(p, `share-area-${size}`)
-    await p.keyboard.press('Escape')
+    await d.getByRole('radio', { name: 'Someone new' }).check()
+    await d.getByLabel('Name').fill('Robin')
+    await d.locator('button[type="submit"]').click()
+    await p.getByRole('dialog', { name: 'Code for Robin' }).waitFor()
+    await still(p, `share-code-${size}`)
+    await p.getByRole('button', { name: 'Done' }).click()
     if (size === 'desktop') {
       await memberDevice(f.hub, 'Robin').catch(() => {})
       await p.reload()

@@ -2,7 +2,7 @@
 // and told (char-access/share-contract.md). Everything here is the owner's, and only while his hub has it switched on.
 
 import { useSyncExternalStore } from 'react'
-import { call } from '../api.ts'
+import { call, type SignInCode } from '../api.ts'
 import { store } from '../store.ts'
 import { GUESTS } from './frames.ts'
 
@@ -13,14 +13,16 @@ export type ShareItem = { id: string; name: string; threads: number | null; mess
 export type ShareLook = { people: SharePerson[]; items: ShareItem[]; refused: { id: string; why: 'private' }[] }
 /** Counts alone, never what was found. `names`: friends who are named in it. */
 export type Found = { id: string; keys: number; places: number; friends: number; names: string[] }
-export type ShareAsk = { user_id: string; kind: ShareKind; ids: string[]; category_id?: string; from: 'now' | 'start'; files: boolean }
+/** `new_name`: a guest made in the same act, so nobody is left without a share. */
+export type ShareAsk = ({ user_id: string } | { new_name: string }) & { kind: ShareKind; ids: string[]; category_id?: string; from: 'now' | 'start'; files: boolean }
+export type NewGuest = SignInCode & { id: string; name: string }
 export type Reader = { user_id: string; name: string; share: string }
 
 const post = <T>(path: string, json: unknown, signal?: AbortSignal) => call<T>(path, { method: 'POST', json, ...(signal && { signal }) })
 export const shareApi = {
   look: ({ kind, ids }: ShareTarget, signal: AbortSignal) => post<ShareLook>('/client/shares/look', { kind, ids }, signal),
   found: ({ kind, ids }: ShareTarget, signal: AbortSignal) => post<{ items: Found[] }>('/client/shares/found', { kind, ids }, signal),
-  share: (ask: ShareAsk) => post<{ shares: string[] }>('/client/shares', ask),
+  share: (ask: ShareAsk) => post<{ shares: string[]; person?: NewGuest }>('/client/shares', ask),
   readers: () => call<Record<string, Reader[]>>('/client/shares/readers'),
   /** Out of this thread alone, also when more came with it. */
   stop: (share: string, only: string) => call<{ undo: string; undo_ms: number }>(`/client/shares/${share}?only=${only}`, { method: 'DELETE' }),

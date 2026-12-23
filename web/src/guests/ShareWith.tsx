@@ -13,7 +13,8 @@ import { isPrivate } from '../perms.ts'
 import { store } from '../store.ts'
 import { Switch } from '../Switch.tsx'
 import { Waits } from '../WaitRing.tsx'
-import { mayShare, shareApi, shareHost, type Found, type ShareLook, type SharePerson, type ShareTarget } from './guests.ts'
+import { GuestCode } from './GuestCode.tsx'
+import { mayShare, shareApi, shareHost, type Found, type NewGuest, type ShareLook, type SharePerson, type ShareTarget } from './guests.ts'
 
 const count = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`
 const both = (parts: Array<string | false>, last = 'and') => {
@@ -21,6 +22,8 @@ const both = (parts: Array<string | false>, last = 'and') => {
   return said.length < 2 ? said.join('') : `${said.slice(0, -1).join(', ')} ${last} ${said.at(-1)}`
 }
 const sum = <T,>(rows: T[], of: (row: T) => number) => rows.reduce((n, row) => n + of(row), 0)
+/** Among the people: somebody who is not here yet. */
+const NEW = 'new'
 const total = (found: Found[]) => ({ keys: sum(found, (f) => f.keys), places: sum(found, (f) => f.places), friends: sum(found, (f) => f.friends), names: [...new Set(found.flatMap((f) => f.names))] })
 
 /** Mounted once. */
@@ -65,7 +68,9 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
   // Whoever sees all of it anyway, as a member with full access, is no choice. The hub names the guest he shared with
   // last first: with him it is two presses.
   const people = look.people.filter((p) => p.guest || !p.sees)
-  const [who, setWho] = useState<string | null>(() => (people.find((p) => p.id === userId) ?? people.find((p) => !p.sees) ?? people[0])?.id ?? null)
+  const [who, setWho] = useState<string>(() => (people.find((p) => p.id === userId) ?? people.find((p) => !p.sees) ?? people[0])?.id ?? NEW)
+  const [name, setName] = useState('')
+  const [made, setMade] = useState<NewGuest | null>(null)
   // Not ticked at first: what is private among the channels of a category.
   const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set(target.kind !== 'category' ? [] : look.items.filter((i) => { const c = store.channel(i.id); return c && isPrivate(c) }).map((i) => i.id)))
   const [from, setFrom] = useState<'now' | 'start'>('now')
@@ -77,25 +82,29 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
   const past = useRef(false)
   past.current ||= from === 'start'
   const [found, search] = useAnswer(past.current ? (signal) => shareApi.found(target, signal) : null)
-  const person = people.find((p) => p.id === who)
+  const typed = name.trim(), fresh = who === NEW
+  const taken = fresh && look.people.some((p) => p.name.toLowerCase() === typed.toLowerCase())
+  const person = fresh ? { id: NEW, name: typed || 'Someone new', guest: true, sees: false } : people.find((p) => p.id === who)
   const items = look.items.filter((i) => !left.has(i.id))
   const messages = sum(items, (i) => i.messages), attached = sum(items, (i) => i.files)
   const inIt = found && total(found.items.filter((f) => !left.has(f.id)))
   const sees = person?.sees === true
-  const ready = Boolean(person) && !sees && items.length > 0 && !busy && (from === 'now' || found !== null)
+  const ready = Boolean(person) && (!fresh || (typed !== '' && !taken)) && !sees && items.length > 0 && !busy && (from === 'now' || found !== null)
   const share = async (close: () => void) => {
     if (!person || !ready) return
     setBusy(true)
     setError(null)
     const done = await shareApi.share({
-      user_id: person.id, kind: target.kind === 'category' ? 'channel' : target.kind, ids: items.map((i) => i.id), from, files,
+      ...(fresh ? { new_name: typed } : { user_id: person.id }), kind: target.kind === 'category' ? 'channel' : target.kind, ids: items.map((i) => i.id), from, files,
       ...(target.kind === 'category' && { category_id: target.ids[0]! }),
-    }).then(() => true, () => false)
+    }).catch(() => null)
     setBusy(false)
     if (!done) return setError('Not shared. Try again.')
+    if (done.person) return setMade(done.person)
     store.notice(`Shared with ${person.name}`)
     close()
   }
+  if (made) return <GuestCode {...made} onClose={onClose} />
   const things = target.kind === 'category' ? count(items.length, 'channel') : null
   return (
     <>
@@ -105,7 +114,14 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
       </>}>
         <People people={people} who={who} onPick={setWho} />
         {look.refused.length > 0 && <p>{count(look.refused.length, 'private thread')} left out: {look.refused.length > 1 ? 'they cannot' : 'it cannot'} be shared.</p>}
-        {!person ? !people.length && <p>There is no guest yet.</p> : sees ? <p>{person.name} sees {things ? 'these' : 'this'} already.</p> : <>
+        {fresh && (
+          <label className="field">
+            <span className="field-label">Name</span>
+            <input value={name} maxLength={32} autoFocus autoComplete="off" onChange={(e) => setName(e.target.value)} />
+            {taken && <span className="field-description" role="status">{typed} is here already.</span>}
+          </label>
+        )}
+        {!person ? null : sees ? <p>{person.name} sees {things ? 'these' : 'this'} already.</p> : <>
           {target.kind === 'category' && (
             <div className="share-part" role="group" aria-label={`Channels in ${target.name}`}>
               <h3>Channels in {target.name}</h3>
@@ -141,7 +157,7 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
   )
 }
 
-function People({ people, who, onPick }: { people: SharePerson[]; who: string | null; onPick: (id: string) => void }) {
+function People({ people, who, onPick }: { people: SharePerson[]; who: string; onPick: (id: string) => void }) {
   return (
     <div className="share-people" role="radiogroup" aria-label="Share with">
       {people.map((p) => (
@@ -151,6 +167,11 @@ function People({ people, who, onPick }: { people: SharePerson[]; who: string | 
           <span>{p.name}</span>
         </label>
       ))}
+      <label className="share-person">
+        <input type="radio" name="share-who" value={NEW} checked={who === NEW} onChange={() => { haptic('selection'); onPick(NEW) }} />
+        <Icon name="plus" size={18} />
+        <span>Someone new</span>
+      </label>
     </div>
   )
 }
