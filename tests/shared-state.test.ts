@@ -5,7 +5,9 @@ import { SharedReads } from '../src/shared-reads.ts'
 import { StateCheckpoints } from '../src/state-checkpoints.ts'
 import { memberDevice, pairedDevice, startTestHub } from './helpers.ts'
 
-
+// No Kimaki or OpenCode of this computer is found, so none is started to ask its version: on a busy machine that takes
+// longer than a state waits for (localMachineAtOnce), which then says nothing of this computer.
+vi.stubEnv('PATH', '')
 test('a read joins the build that waits, never the one that runs, and nothing is kept', async () => {
   const reads = new SharedReads<number>()
   const builds: Array<ReturnType<typeof Promise.withResolvers<number>>> = []
