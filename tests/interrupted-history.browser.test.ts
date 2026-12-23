@@ -61,7 +61,7 @@ async function held(kind: 'link' | 'earlier' | 'unread' | 'gap', fail: boolean) 
   else if (kind === 'gap') await pane.dispatchEvent('wheel', { deltaY: 12 })
   else await askOlder(pane)
   await expect.poll(() => paused, { timeout: 3000 }).toBe(true)
-  const errors = p.getByText(/Could not load (?:that message|history|messages)|Could not reach the first new message/)
+  const errors = p.getByText(/(?:Could not|Couldn't) (?:load|reach|open|show|read) .*(?:message|history)/)
   const cleanup = async () => { gate.resolve(); await p.context().close() }
   return { p, channel, pane, menu, release, errors, calls: () => calls, cleanup }
 }
