@@ -10,8 +10,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { LoadingMark } from './LoadingRows.tsx'
+import { useFades } from './LineParts.tsx'
 import type { HubState, Message, SessionSummary } from './api.ts'
-import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type QueueAction, type QueueItem, type QueueMerge, type QueuePart } from './busy-contract.ts'
+import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type Sleep, type QueueAction, type QueueItem, type QueueMerge, type QueuePart } from './busy-contract.ts'
 import { ACTION_FAILED_MS } from '../../src/board-blocks.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { JobLines } from './JobCard.tsx'
@@ -105,19 +106,42 @@ const UNVOUCHED = { offline: 'The machine is offline.', restarted: 'The agent ru
 // as it always was, and the count of what waits at its right end. With no agent working, the same
 // line holds the count or the sleep. With neither to say, the caller's own line (`otherwise`).
 // Jobs and queued messages share the count, the panel and its motion.
-export function SendStrip({ channelId, left, otherwise, jobs = [], onJump, onEdit }: { channelId: string; left?: ReactNode; otherwise: ReactNode; jobs?: Job[]; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void }) {
+/** The agent's sleep while it stands: not while it works, and gone when its time has passed. */
+export function useSleep(channelId: string, busy: boolean) {
+  const session = useStore((d) => d.sessions[channelId])
+  const sleep = stripOf(useStore((d) => d.state), session, Date.now(), busy)?.sleep ?? null
+  useSecond(Boolean(sleep))
+  return sleep
+}
+export function AsleepPart({ channelId, sleep }: { channelId: string; sleep: Sleep }) {
+  const name = useAgentName(channelId) ?? 'The agent'
+  // The reason takes the room the line has and is cut only at its end; where it is cut, or not
+  // shown at all (a phone, a narrow chat), the whole of it is one hover, one focus or one tap away
+  // (Tooltips; a tap asks for it where there is no hover).
+  const whole = sleep.reason
+    ? { title: `Asleep until ${untilTime(sleep.until)} · ${sleep.reason}`, 'data-tip-wide': '', tabIndex: 0, onClick: (e: React.MouseEvent<HTMLElement>) => { if (window.matchMedia('(hover: none)').matches) explain(e.currentTarget) } }
+    : {}
+  return <>
+    <Icon name="moon" size={14} className="strip-moon" />
+    <span className="strip-status num" {...whole}><strong>Asleep</strong> until {untilTime(sleep.until)}</span>
+    {sleep.reason && <span className="strip-step" {...whole}>· {sleep.reason}</span>}
+    <span className="visually-hidden">{name} is asleep</span>
+  </>
+}
+
+export function SendStrip({ channelId, busy, children, jobs = [], onJump, onEdit }: { channelId: string; busy: boolean; children: ReactNode; jobs?: Job[]; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void }) {
   const session = useStore((d) => d.sessions[channelId])
   const hub = useStore((d) => d.state)
-  const name = useAgentName(channelId) ?? 'The agent'
-  const strip = stripOf(hub, session, Date.now(), useAgentBusy(channelId)) ?? { busy: false, sleep: null, queued: 0 }
+  const strip = stripOf(hub, session, Date.now(), busy)
   const queue = useThreadQueue(channelId, threadTakesDelivery(hub, session))
-  useSecond(Boolean(strip?.sleep))
   const root = useRef<HTMLDivElement>(null)
   const isPhone = useMediaQuery(PHONE)
-  const count = queue?.total ?? strip.queued
+  const count = queue?.total ?? strip?.queued ?? 0
   const running = jobs.filter(live)
   const n = running.length
   const label = [n && `${n} ${n === 1 ? 'job' : 'jobs'}`, count && `${count} waiting`].filter(Boolean).join(' · ')
+  const said = useRef(label)
+  if (label) said.current = label
   // The list opens as one container grown out of the count, upward, with the count inside it
   // (send-way.css, .wait-panel). `open` is where it is going, `shown` whether it is drawn: it stays
   // drawn while it closes, and a press while it moves turns it back from where it is.
@@ -125,6 +149,7 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump, onEdi
   const [shown, setShown] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const countButton = useRef<HTMLButtonElement>(null)
+  const tally = useFades(Boolean(label), countButton)
   const want = useRef(false)
   want.current = open
   // The ease of its height under way, if one is (below).
@@ -278,34 +303,20 @@ export function SendStrip({ channelId, left, otherwise, jobs = [], onJump, onEdi
     if (!label && shown) { setOpen(false); setShown(false) }
     else if (shown) place()
   }, [label, shown])
-  if (!strip.sleep && !label) return <>{otherwise}</>
+  if (!children && !tally) return null
   const jump = onJump && ((id: string) => { setOpen(false); onJump(id) })
-  // The reason takes the room the line has and is cut only at its end; where it is cut, or not
-  // shown at all (a phone, a narrow chat), the whole of it is one hover, one focus or one tap away
-  // (Tooltips; a tap asks for it where there is no hover).
-  const whole = strip.sleep?.reason
-    ? { title: `Asleep until ${untilTime(strip.sleep.until)} · ${strip.sleep.reason}`, 'data-tip-wide': '', tabIndex: 0, onClick: (e: React.MouseEvent<HTMLElement>) => { if (window.matchMedia('(hover: none)').matches) explain(e.currentTarget) } }
-    : {}
   return (
     <>
-      <div ref={root} className="footer-line send-strip" data-state={strip.busy ? 'busy' : strip.sleep ? 'asleep' : 'idle'} data-queued={count > 0 || undefined} data-free={!left && !strip.sleep || undefined}>
-        {left}
-        {!left && strip.sleep && (
-          <>
-            <Icon name="moon" size={14} className="strip-moon" />
-            <span className="strip-status num" {...whole}><strong>Asleep</strong> until {untilTime(strip.sleep.until)}</span>
-            {strip.sleep.reason && <span className="strip-step" {...whole}>· {strip.sleep.reason}</span>}
-          </>
-        )}
+      <div ref={root} className={tally || strip?.sleep ? 'footer-line send-strip' : 'footer-line'} data-state={strip?.busy ? 'busy' : strip?.sleep ? 'asleep' : 'idle'} data-queued={count > 0 || undefined}>
+        {children}
         <span className="strip-gap" />
-        {label && (
-          <button ref={countButton} type="button" className="strip-count num" aria-label={label} aria-expanded={open} aria-controls={shown ? `wait-${channelId}` : undefined} onClick={toggle}>
+        {tally && (
+          <button ref={countButton} type="button" className="strip-count num fades" data-gone={!label || undefined} inert={!label} aria-label={said.current} aria-expanded={open} aria-controls={shown ? `wait-${channelId}` : undefined} onClick={toggle}>
             <Icon name="down" size={14} />
-            <span>{label}</span>
+            <span>{said.current}</span>
             {count > 0 && queue && !queue.vouched && <span className="strip-asof"> · as of {clock(new Date(queue.reportedAt).toISOString())}</span>}
           </button>
         )}
-        {!strip.busy && strip.sleep && <span className="visually-hidden">{name} is asleep</span>}
         {shown && (
           <div className="wait-lift">
             <div ref={panel} id={`wait-${channelId}`} className="wait-panel" {...liveRows} data-phone={isPhone || undefined} role="dialog" aria-label={count ? 'Prompt Queue' : 'Jobs'}>

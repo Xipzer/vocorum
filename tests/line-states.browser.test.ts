@@ -1,0 +1,250 @@
+// The line over the message box: every change from one thing it says to another is a move. Nothing on it is there, or gone,
+// from one frame to the next, and how a run ended is seen before what comes after it.
+import fs from 'node:fs'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import { behaviour, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+let alex: string
+beforeAll(async () => {
+  if (!behaviour) return
+  f = await startFold()
+  const token = fs.readFileSync(f.hub.options.paths.adminToken, 'utf8').trim()
+  const res = await fetch(`${f.hub.localUrl}/admin/people`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ username: 'alex', guilds: [f.demo.website.guildId] }) })
+  alex = ((await res.json()) as { user: { id: string } }).user.id
+}, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+type Says = { working?: boolean; state?: string; typing?: boolean; sleep?: boolean; queued?: number; scheduled?: boolean }
+const STATES: Record<string, Says> = {
+  nothing: {},
+  working: { working: true },
+  typing: { typing: true },
+  both: { working: true, typing: true },
+  queued: { queued: 2 },
+  'working, queued': { working: true, queued: 2 },
+  tick: { state: 'done' },
+  cross: { state: 'failed' },
+  asleep: { state: 'done', sleep: true },
+  asks: { state: 'waiting' },
+  scheduled: { scheduled: true },
+}
+const ended = (name: string) => name === 'tick' || name === 'cross'
+// What stands on the line once it has settled.
+const SHOWS: Record<string, string[]> = {
+  nothing: [], working: ['dots', 'work'], typing: ['typing'], both: ['dots', 'typing', 'work'], queued: ['count'], 'working, queued': ['count', 'dots', 'work'],
+  tick: [], cross: [], asleep: ['sleep'], asks: [], scheduled: ['scheduled'],
+}
+
+// Reads, at each change of the line and in each frame, how much of each thing on it is to be seen (0 to 1), with the page's
+// whole time, its clock, its timers and the line's moves, going four times slower than it does: a frame of a busy computer
+// is then a small step of a move, and a snap is none.
+const SLOW = 4
+const watch = (slow: number) => {
+  const clock = performance.now.bind(performance), from = clock(), later = window.setTimeout.bind(window), every = window.setInterval.bind(window)
+  performance.now = () => from + (clock() - from) / slow
+  window.setTimeout = ((run: () => void, ms = 0, ...rest: unknown[]) => later(run, ms * slow, ...rest)) as typeof window.setTimeout
+  window.setInterval = ((run: () => void, ms = 0, ...rest: unknown[]) => every(run, ms * slow, ...rest)) as typeof window.setInterval
+  const slot = document.querySelector('.footer .status-line')!
+  const slowed = new WeakSet<Animation>()
+  type Seen = Record<string, number>
+  const line = { snaps: [] as string[], now: {} as Seen, marks: [] as { mark: string; ms: number }[] }
+  Object.assign(window, { line })
+  let marked: { mark: string; from: number } | null = null
+  const deepest = (says: RegExp) => [...slot.querySelectorAll('*')].filter((el) => says.test(el.textContent!) && ![...el.children].some((c) => says.test(c.textContent!)))
+  const PARTS: Record<string, () => Element[]> = {
+    dots: () => [...slot.querySelectorAll('.working-dots')],
+    tick: () => [...slot.querySelectorAll('.run-end')],
+    work: () => [...slot.querySelectorAll('.working-for')],
+    typing: () => deepest(/typing/),
+    sleep: () => [...slot.querySelectorAll('.strip-status')],
+    scheduled: () => [...slot.querySelectorAll('.scheduled-link')],
+    count: () => [...slot.querySelectorAll('.strip-count')],
+  }
+  const seen = (el: Element) => {
+    // The mark is drawn: as much of it as its stroke is long.
+    let v = el.classList.contains('run-end') ? 1 - parseFloat(getComputedStyle(el.firstElementChild!).strokeDashoffset) : 1
+    for (let at: Element | null = el; at && at !== slot; at = at.parentElement) {
+      const style = getComputedStyle(at)
+      if (style.display === 'none' || style.visibility === 'hidden') return 0
+      v *= Number(style.opacity)
+    }
+    // What has gone down behind the box is not seen.
+    const box = el.getBoundingClientRect(), edge = slot.getBoundingClientRect().bottom
+    return v * Math.max(0, Math.min(1, (edge + 2 - box.top) / (box.height || 1)))
+  }
+  // A move that waits for its first frame stands at its start until that has been drawn, and is then as far as it has got.
+  const waits = (el: Element) => { for (let at: Element | null = el; at && at !== slot; at = at.parentElement) if (at.getAnimations().some((a) => a.pending)) return true; return false }
+  let waited = new Set<string>()
+  // A frame a very busy computer held back this long says nothing of how a thing moved.
+  const HELD_MS = 120
+  let looked = clock()
+  const look = () => {
+    const judged = clock() - looked < HELD_MS
+    looked = clock()
+    for (const a of slot.getAnimations({ subtree: true })) if (!slowed.has(a) && Number.isFinite(a.effect?.getComputedTiming().endTime)) { slowed.add(a); a.playbackRate = 1 / slow }
+    const now: Seen = {}
+    for (const [name, all] of Object.entries(PARTS)) now[name] = Math.max(0, ...all().map(seen))
+    for (const name of Object.keys(PARTS)) {
+      const was = line.now[name] ?? 0, is = now[name]!
+      if (judged && Math.abs(is - was) > 0.6 && !(waited.has(name) && is > 0)) line.snaps.push(`${name} ${was.toFixed(2)} to ${is.toFixed(2)}`)
+    }
+    const mark = slot.querySelector('.run-end')?.classList[1]
+    if (mark && now['tick']! > 0.9) marked ??= { mark, from: performance.now() }
+    else if (marked) { line.marks.push({ mark: marked.mark, ms: performance.now() - marked.from }); marked = null }
+    line.now = now
+    waited = new Set(Object.entries(PARTS).filter(([, all]) => all().some(waits)).map(([name]) => name))
+  }
+  look()
+  line.snaps = []
+  new MutationObserver(look).observe(slot, { childList: true, characterData: true, attributes: true, subtree: true })
+  const frame = () => { look(); requestAnimationFrame(frame) }
+  requestAnimationFrame(frame)
+}
+type Line = { snaps: string[]; now: Record<string, number>; marks: { mark: string; ms: number }[] }
+
+async function lineOf(p: Page) {
+  const id = f.demo.website.id
+  let now: Says = {}, run = 0
+  let seq = 0, emit!: (t: string, d: object) => void
+  await p.routeWebSocket('**/client/events', (ws) => {
+    emit = (t, d) => ws.send(JSON.stringify({ t, s: seq++, d }))
+    emit('HELLO', {})
+  })
+  await p.route('**/client/threads/*/queue', (route) => route.fulfill({ json: list(now.queued ?? 0) }))
+  await f.go(p, `#/c/${id}`)
+  await p.locator('.footer .status-line').waitFor({ state: 'attached' })
+  const until = Date.now() + 5 * 3_600_000
+  const type = () => { if (now.typing) emit('TYPING_START', { channel_id: id, user_id: alex, expires_in_ms: 300 }) }
+  const beat = setInterval(type, 250)
+  const list = (n: number) => ({ items: Array.from({ length: n }, (_, i) => ({ id: `q${i}`, from: { kind: 'person', name: 'alex' }, text: `Then this ${i}`, queuedAt: Date.now() })), total: n, reportedAt: Date.now(), vouched: true })
+  const queue = (n: number) => emit('THREAD_QUEUE', { channel_id: id, ...list(n) })
+  return {
+    say: (next: Says) => {
+      if (next.working && !now.working) run = Date.now()
+      if ((next.queued ?? 0) !== (now.queued ?? 0)) queue(next.queued ?? 0)
+      if (Boolean(next.scheduled) !== Boolean(now.scheduled)) emit('SCHEDULE_UPDATE', { id: '10001', kind: 'message', channel_id: id, status: next.scheduled ? 'pending' : 'cancelled' })
+      emit('SESSION_STATE', { id, state: next.working ? 'busy' : next.state ?? 'idle', sendChoice: true, ...(next.working && { runStartedAt: run }), ...(next.sleep && { sleep: { until, reason: 'the build ends' } }), activity: { source: 'agent', working: Boolean(next.working), workers: false } })
+      now = next
+      type()
+    },
+    emit,
+    read: () => p.evaluate(() => { const { snaps, now, marks } = (window as unknown as { line: Line }).line; return { snaps: [...snaps], marks: [...marks], shows: Object.keys(now).filter((k) => now[k]! > 0.98).sort(), gone: Object.values(now).every((v) => v > 0.98 || v < 0.02) } }),
+    clear: () => p.evaluate(() => { const l = (window as unknown as { line: Line }).line; l.snaps = []; l.marks = [] }),
+    stop: () => clearInterval(beat),
+  }
+}
+
+// Each state once as what was and what comes, and those a run goes through. LINE_ALL=1 takes every one into every other
+// (a quarter of an hour for each size); LINE_FROM names what was, with semicolons.
+const PAIRS = [
+  ['nothing', 'working'], ['working', 'asleep'], ['asleep', 'working'], ['working', 'both'], ['both', 'typing'], ['typing', 'asleep'], ['asleep', 'nothing'],
+  ['queued', 'working, queued'], ['working, queued', 'working'], ['tick', 'working'], ['cross', 'typing'], ['working', 'asks'], ['asks', 'scheduled'], ['scheduled', 'queued'], ['typing', 'working'],
+] as const
+const pairs = (size: string): (readonly [string, string])[] => {
+  const all = Object.keys(STATES)
+  if (!process.env['LINE_ALL'] && !process.env['LINE_FROM']) return size === 'phone' ? [...PAIRS] : PAIRS.slice(0, 5)
+  return (process.env['LINE_FROM']?.split(';') ?? all).flatMap((from) => all.map((to) => [from, to] as const))
+    // How a run ended comes only after a run.
+    .filter(([from, to]) => from !== to && !(ended(to) && !STATES[from]!.working))
+}
+
+for (const size of ['phone', 'desktop'] as const) {
+  test.skipIf(!behaviour)(`every change of the line is a move: ${size}`, async () => {
+    const p = await f.page(size, {}, { ios: size === 'phone' })
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    const line = await lineOf(p)
+    const faults: string[] = []
+    try {
+      await p.evaluate(watch, SLOW)
+      const settled = (name: string) => expect.poll(async () => { const r = await line.read(); return r.gone ? r.shows.join() : 'moving' }, { timeout: 30_000, message: `at ${name}` }).toBe(SHOWS[name]!.join())
+      for (const [from, to] of pairs(size)) {
+        line.say(ended(from) ? STATES['working']! : STATES[from]!)
+        await settled(ended(from) ? 'working' : from)
+        await line.clear()
+        if (ended(from)) {
+          line.say(STATES[from]!)
+          await p.locator('.run-end').first().waitFor()
+          await p.waitForTimeout(150 * SLOW)
+        }
+        line.say(STATES[to]!)
+        try { await settled(to) } catch { faults.push(`${from} > ${to}: never came to rest ${JSON.stringify(await line.read())}`) }
+        const { snaps, marks } = await line.read()
+        if (snaps.length) faults.push(`${from} > ${to}: ${[...new Set(snaps)].join(', ')}`)
+        const mark = ended(from) ? from : ended(to) ? to : STATES[from]!.working && STATES[to]!.state === 'done' ? 'tick' : null
+        const shown = marks.find((m) => m.mark === (mark === 'cross' ? 'failed' : 'done'))
+        if (mark && !(shown && shown.ms >= 250)) faults.push(`${from} > ${to}: the ${mark} was seen ${Math.round(shown?.ms ?? 0)} ms`)
+      }
+      expect(faults).toEqual([])
+    } finally { line.stop(); await p.context().close() }
+  }, 2_400_000)
+}
+
+test.skipIf(!behaviour)('an interrupt does not take the line away, and a run shorter than its own entrance is still seen to end', async () => {
+  const p = await f.page('phone', {}, { ios: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  const line = await lineOf(p)
+  try {
+    await p.evaluate(watch, SLOW)
+    const shows = () => line.read().then((r) => (r.gone ? r.shows.join() : 'moving'))
+    line.say({ working: true })
+    await expect.poll(shows, { timeout: 30_000 }).toBe('dots,work')
+    await line.clear()
+    await p.evaluate(() => {
+      const least = { dots: 1, work: 1 }, l = (window as unknown as { line: Line }).line
+      Object.assign(window, { least })
+      const frame = () => { for (const k of ['dots', 'work'] as const) least[k] = Math.min(least[k], l.now[k]!); requestAnimationFrame(frame) }
+      frame()
+    })
+    line.say({})
+    await p.waitForTimeout(150 * SLOW)
+    line.say({ working: true })
+    await p.waitForTimeout(400 * SLOW)
+    const least = await p.evaluate(() => (window as unknown as { least: Record<string, number> }).least)
+    expect(least['dots']).toBeGreaterThan(0.9)
+    expect(least['work']).toBeGreaterThan(0.9)
+    line.say({})
+    await expect.poll(shows, { timeout: 30_000 }).toBe('')
+    await line.clear()
+    line.say({ working: true })
+    await p.waitForTimeout(40 * SLOW)
+    line.say({ state: 'done', sleep: true })
+    await expect.poll(shows, { timeout: 30_000 }).toBe('sleep')
+    const { snaps, marks } = await line.read()
+    expect(snaps).toEqual([])
+    expect(marks.map((m) => m.mark)).toEqual(['done'])
+    // What goes says what it said: on a phone the reason of a sleep is not on the line, and not on its last look.
+    line.say({})
+    const last = p.locator('.activity-out .strip-step')
+    await last.waitFor({ state: 'attached' })
+    expect(await last.isVisible()).toBe(false)
+  } finally { line.stop(); await p.context().close() }
+}, 120_000)
+
+test.skipIf(!behaviour)('in a chat opened during a run the line stands there; one that begins comes by moves the page need not draw', async () => {
+  const p = await f.page('phone', {}, { ios: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  const line = await lineOf(p)
+  try {
+    // Every move of the line, and what it changes.
+    await p.evaluate(() => {
+      const moves: string[] = []
+      Object.assign(window, { moves })
+      const animate = Element.prototype.animate
+      Element.prototype.animate = function (frames, how) {
+        if (this.closest('.status-line')) moves.push([...new Set((frames as Keyframe[]).flatMap((k) => Object.keys(k)).filter((k) => k !== 'offset' && k !== 'easing'))].sort().join())
+        return animate.call(this, frames, how)
+      }
+    })
+    const moves = () => p.evaluate(() => (window as unknown as { moves: string[] }).moves)
+    line.say({ working: true })
+    await p.locator('.status-line .working-for').waitFor()
+    expect(await moves()).toEqual(['opacity,transform'])
+    await p.evaluate((other) => { location.hash = `#/c/${other}` }, f.demo.kimaki.id)
+    await expect.poll(() => p.locator('.status-line .working-for').count()).toBe(0)
+    await p.evaluate((id) => { location.hash = `#/c/${id}` }, f.demo.website.id)
+    await p.locator('.status-line .working-for').waitFor()
+    expect(await moves()).toEqual(['opacity,transform'])
+  } finally { line.stop(); await p.context().close() }
+}, 60_000)

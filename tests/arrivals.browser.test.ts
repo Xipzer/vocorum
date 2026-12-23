@@ -140,7 +140,7 @@ test.skipIf(!behaviour)('a run that ends draws its dots into a tick or a cross; 
     const marks = () => p.evaluate(() => (window as unknown as { marks: string[] }).marks)
     const say = (working: boolean, state: string) => emit('SESSION_STATE', { id, state, activity: { source: 'agent', working, workers: false } })
     const run = async () => { say(true, 'busy'); await slot.locator('.working-for').waitFor() }
-    const gone = () => tail.waitFor({ state: 'detached' })
+    const gone = async () => { await slot.locator('.footer-line:not([inert])').waitFor({ state: 'detached' }); await tail.waitFor({ state: 'detached' }) }
 
     await run()
     // Where they stand once the line itself has come in.
@@ -160,26 +160,26 @@ test.skipIf(!behaviour)('a run that ends draws its dots into a tick or a cross; 
       probe.remove()
       return same
     })).toBe(true)
-    const hop = await tail.evaluate((el) => el.getAnimations().flatMap((a) => {
+    await tail.waitFor({ state: 'attached' })
+    const hop = await tail.evaluate((el) => el.getAnimations({ subtree: true }).flatMap((a) => {
       const steps = (a.effect as KeyframeEffect).getKeyframes()
       return steps.length === 3 ? [steps.map((k) => new DOMMatrix(String(k['transform'])).m42)] : []
     }))
     expect(hop).toHaveLength(1)
     expect(hop[0]![1]).toBeLessThan(0)
-    expect(hop[0]![2]).toBeGreaterThanOrEqual((await tail.evaluate((el) => (el as HTMLElement).offsetHeight)))
+    expect(hop[0]![2]).toBeGreaterThanOrEqual(await tail.locator('.line-part').evaluate((el) => (el as HTMLElement).offsetHeight))
     await gone()
     // How it ended comes after the end.
     await run()
     say(false, 'busy')
-    await tail.waitFor({ state: 'attached' })
+    await slot.locator('.line-part[data-says=ending]').waitFor()
     say(false, 'failed')
     await mark.waitFor()
-    // The next run does not wait for the mark.
-    await run()
-    expect(await tail.count()).toBe(0)
+    // The next run waits only until the mark was seen.
+    say(true, 'busy')
+    await slot.locator('.line-part[data-says=work]').waitFor()
     expect(await marks()).toEqual(['done', 'failed'])
     say(false, 'waiting')
-    await slot.locator('.footer-line:not([inert])').waitFor({ state: 'detached' })
     await gone()
     // Stopped, and never said how.
     await run()

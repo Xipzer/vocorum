@@ -68,7 +68,7 @@ const layout = (p: Page) =>
     const footer = document.querySelector<HTMLElement>('.app .footer')!
     const innerEdge = rect(footer).right - parseFloat(getComputedStyle(footer).borderRightWidth)
     const pad = parseFloat(getComputedStyle(line).paddingRight)
-    const words = [...line.children].find((el) => el.classList.contains('num') && /is (working|typing)/.test(el.textContent ?? '')) as HTMLElement | undefined
+    const words = [...line.querySelectorAll('.line-part .num')].find((el) => /is (working|typing)/.test(el.textContent ?? '')) as HTMLElement | undefined
     const count = line.querySelector('.strip-count')
     return {
       // On desktop the count's own inset sits inside the input edge. Touch

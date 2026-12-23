@@ -607,7 +607,7 @@ const fits = (page: Page) => page.evaluate(() => {
   const line = document.querySelector('.send-strip')
   if (!line) return 'no strip'
   const edge = line.getBoundingClientRect(), box = line.closest('.footer')?.getBoundingClientRect() ?? edge
-  const out = [...line.querySelectorAll<HTMLElement>(':scope > .num, .strip-status, .strip-count')].filter((el) => el.offsetParent && (el.getBoundingClientRect().right > (el.matches('.strip-count') ? box : edge).right + 0.5 || el.getBoundingClientRect().left < edge.left - 0.5 || el.scrollWidth > el.clientWidth + 1))
+  const out = [...line.querySelectorAll<HTMLElement>('.line-part .num, .strip-status, .strip-count')].filter((el) => el.offsetParent && (el.getBoundingClientRect().right > (el.matches('.strip-count') ? box : edge).right + 0.5 || el.getBoundingClientRect().left < edge.left - 0.5 || el.scrollWidth > el.clientWidth + 1))
   return document.documentElement.scrollWidth <= innerWidth && out.length === 0 ? true : out.map((el) => el.className).join(', ') || 'page scrolls sideways'
 })
 const WORKING = '2m 14s'
@@ -670,7 +670,7 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
               line: line ? { top: footer.y - line.top, bottom: line.bottom - footer.y } : null,
               left: first ? first.left - footer.left : null,
               tally: tally && line ? { right: footer.right - tally.right, below: line.bottom - tally.bottom, height: tally.height } : null,
-              text: [...document.querySelectorAll<HTMLElement>('.footer > .status-line > .footer-line > :is(.num, .strip-status, .strip-step):not(.strip-count)')].map((el) => el.innerText).join(' ').replace(/\s+/g, ' ').trim(),
+              text: [...document.querySelectorAll<HTMLElement>('.footer > .status-line > .footer-line .line-part :is(.num, .strip-step)')].map((el) => el.innerText).join(' ').replace(/\s+/g, ' ').trim(),
               wide: document.documentElement.scrollWidth <= innerWidth,
             }
           })
@@ -847,7 +847,7 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
       // taller than in a thread that cannot queue, and the box is that thread's box: the same
       // sides, top and bottom. Nothing of the choice is on the line.
       const line = working(page)
-      expect((await line.locator(':scope > .num').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^Studio is working · (\d+m )?\d+s$/)
+      expect((await line.locator('.line-part .num').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^Studio is working · (\d+m )?\d+s$/)
       expect(await page.locator('.send-strip, .segmented, [role=radiogroup]').count()).toBe(0)
       const [offer, busyBox] = [await box(line), await box(page.locator(phone ? '.composer-box' : '.footer'))]
       expect({ line: [offer.x, offer.y, offer.height], box: [busyBox.x, busyBox.y, busyBox.right, busyBox.bottom] }).toEqual({ line: [legacyLine.x, legacyLine.y, legacyLine.height], box: [legacyBox.x, legacyBox.y, legacyBox.right, legacyBox.bottom] })
@@ -2228,7 +2228,7 @@ test.skipIf(!after)('the working line: steady through typing gaps, timed from th
   try {
     const line = () => working(page)
     const secs = async () => {
-      const m = /· (?:(\d+)m )?(\d+)s$/.exec((await line().locator(':scope > .num:not(.strip-count)').innerText()).replace(/\s+/g, ' ').trim())
+      const m = /· (?:(\d+)m )?(\d+)s$/.exec((await line().locator('.line-part .num').innerText()).replace(/\s+/g, ' ').trim())
       return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : -1
     }
     // A run the hub has a clock for: its time from the run's start (2m 14s ago), not from its last step.

@@ -15,7 +15,7 @@
   from, to { opacity: 0; }
   22% { opacity: 1; }
 }
-/* What a run's dots become as it ends (Chat.tsx, useActivityMotion): as wide as they were, so nothing
+/* What a run's dots become as it ends (Chat.tsx, RunPart): as wide as they were, so nothing
    beside them moves. */
 .run-end {
   width: 21px;

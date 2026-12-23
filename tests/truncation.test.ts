@@ -107,6 +107,7 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
     'styles/56-notifications.css: .notice-head', // .notice-head b, .notice-where
     'settings.css: .settings-nav-item', // .settings-nav-item > span
     'settings.css: .settings-subnav-item', // .settings-subnav-item > span
+    'send-way.css: .activity-out', // the last look of what stood on the line, as it was cut there
     'send-way.css: .footer-line.send-strip', // .strip-step; the agent's words wrap instead (item 89)
     'calm-lists.css: .cm-where', // .cm-place
     'media.css: .present-bar', // .present-bar span

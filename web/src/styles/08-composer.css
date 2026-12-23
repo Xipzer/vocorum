@@ -45,8 +45,6 @@
   inset: auto 0 0;
   pointer-events: none;
 }
-/* A scheduled link or a sleep takes the slot immediately; a count stands at its far end, clear of it. */
-.status-line:has(> .footer-line:not(.activity-out, [data-free])) > .activity-out { display: none; }
 /* A desktop, as Discord's (measured on his 1:1 capture): the line has no fill of its own and
    floats on the chat, which runs on under it and fades out in a straight ramp, 68px from untouched
    to the chat's own colour 10px above the box; the text under the line is all but gone. The ramp

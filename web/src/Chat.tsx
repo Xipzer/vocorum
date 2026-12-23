@@ -23,11 +23,13 @@ import { jobMessage } from './JobCard.tsx'
 import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { RunLine } from './run-line.ts'
+import { isMark, type Says } from './line-state.ts'
+import { LinePart, useFades, useLineMotion, useLineState } from './LineParts.tsx'
 import { cameUp, goingUp, upSince } from './sent-files.ts'
 import { shownFileName } from './spoiler-file.ts'
 import { cancelSend, retryFile, useSendingFiles } from './uploads.ts'
 import { useWork, type Work } from './working.ts'
-import { AddedState, QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
+import { AddedState, AsleepPart, QueueTag, ROW_PLACE, SendStrip, useSleep } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
 import { deliveryOf } from './busy-contract.ts'
 import { Markdown, StepTitle, isRunFooter, toolKind, type MarkdownContext } from './markdown.tsx'
@@ -2308,19 +2310,21 @@ function Thinking({ name, since }: { name: string; since: string }) {
 
 // How long the run has gone, from its own start (working.ts), never from its last message or
 // typing. It sits on the line above the message box, which keeps its place: nothing joins or
-// leaves the end of the chat while the agent runs.
-function WorkingFor({ work, line }: { work: Work; line: RunLine }) {
+// leaves the end of the chat while the agent runs. Once the run is over it stands still.
+function WorkingFor({ work, line, going }: { work: Work; line: RunLine; going: boolean }) {
   const [, tick] = useState(0)
   const now = useRef(work)
   now.current = work
   useEffect(() => {
+    if (!going) return
     const say = () => line.says(now.current.began(), now.current.elapsed())
     say()
     const id = window.setInterval(() => { tick((n) => n + 1); say() }, 1000)
     return () => { window.clearInterval(id); line.goes() }
-  }, [line])
-  const s = Math.floor(work.elapsed() / 1000)
-  return <span className="working-for"> · {s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`}</span>
+  }, [line, going])
+  const s = useRef(0)
+  if (going) s.current = Math.floor(work.elapsed() / 1000)
+  return <span className="working-for"> · {s.current < 60 ? `${s.current}s` : `${Math.floor(s.current / 60)}m ${String(s.current % 60).padStart(2, '0')}s`}</span>
 }
 
 // "● 3 Online" under a channel's name (a phone's header): counted as its member list counts.
@@ -2335,83 +2339,6 @@ function OnlineHere({ channel }: { channel: Channel }) {
   return <span className="chat-sub sub-online"><i className="presence online" aria-hidden />{n} Online</span>
 }
 
-// Only crossing the empty/occupied edge moves the dots and words. Their contents
-// (including the clock) and the controls beside them can change independently.
-// A run that ends draws its dots into a tick, or a cross, where they stood. How it ended can come a
-// moment after the end itself: the dots wait END_MS for it, their words already gone. The mark then
-// hops up and drops behind the message box.
-const END_MS = 500, END_SHOWN_MS = 1100, END_HOP_MS = 460, END_HOP_PX = 9
-const END = { done: 'M3.5 7.5 7.3 11.2 14.5 3', failed: 'M4.5 2.5 13.5 11.5M13.5 2.5 4.5 11.5' }
-type RunEnd = keyof typeof END | 'asks' | undefined
-function useActivityMotion(active: boolean, end: RunEnd) {
-  const ending = useRef<((end: RunEnd) => void) | null>(null)
-  const slot = useRef<HTMLDivElement>(null)
-  const parts = useRef<Element[]>([])
-  // Refresh the pair even when just the indicator changes (typing to work).
-  const words = (el: HTMLSpanElement | null) => {
-    if (el) parts.current = [el.previousElementSibling!, el]
-  }
-  useLayoutEffect(() => {
-    const root = slot.current!, pair = parts.current
-    if (!active) parts.current = []
-    // Another line in their place leaves no exit; a count at the line's far end does (SendStrip).
-    if (!pair.length || (!active && root.querySelector(':scope > .footer-line:not([data-free])')) || reducedMotion()) return
-
-    // The live row goes away immediately. Keep only its last painted words
-    // and dots for the exit, never a timer, button or extra layout space.
-    const tail = active ? null : document.createElement('div')
-    if (tail) {
-      tail.className = 'footer-line activity-out'
-      tail.inert = true
-      tail.setAttribute('aria-hidden', 'true')
-      tail.append(...pair.map(part => part.cloneNode(true)))
-      root.append(tail)
-    }
-    const dots = tail?.querySelector('.working-dots')
-    if (tail && dots && end !== 'asks' && !document.hidden) {
-      const { ms, ease: easing } = motionAt(root, '--fast', '--ease-out'), runs: Animation[] = []
-      const leave = () => {
-        const out = tail.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing, fill: 'forwards' })
-        out.onfinish = () => tail.remove()
-        runs.push(out)
-      }
-      runs.push(tail.lastElementChild!.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing, fill: 'forwards' }))
-      const late = window.setTimeout(() => ending.current?.(undefined), END_MS)
-      ending.current = (how) => {
-        clearTimeout(late)
-        ending.current = null
-        if (!how || how === 'asks') return leave()
-        dots.outerHTML = `<svg class="run-end ${how}" viewBox="0 0 18 14"><path pathLength="1" d="${END[how]}"/></svg>`
-        const gap = root.getBoundingClientRect().bottom - tail.getBoundingClientRect().bottom
-        // Cut at the box's edge all the way, so it goes behind it.
-        const at = (y: number) => ({ transform: `translateY(${y}px)`, clipPath: `inset(-24px -6px ${y - gap}px)` })
-        const hop = tail.animate([
-          { ...at(0), easing: 'cubic-bezier(0.2, 0.8, 0.4, 1)' },
-          { ...at(-END_HOP_PX), offset: 0.42, easing: 'cubic-bezier(0.6, 0, 0.9, 0.4)' },
-          at(tail.offsetHeight + gap),
-        ], { duration: END_HOP_MS, delay: END_SHOWN_MS, fill: 'forwards' })
-        hop.onfinish = () => tail.remove()
-        runs.push(hop)
-      }
-      if (end) ending.current(end)
-      return () => { clearTimeout(late); ending.current = null; runs.forEach(a => a.cancel()); tail.remove() }
-    }
-    // Both parts rise through the same edge, despite their different heights.
-    // Keep the moving pixels and their hit area above the box.
-    const edge = root.getBoundingClientRect().bottom
-    const targets = tail ? [tail] : pair
-    const gaps = targets.map(el => edge - el.getBoundingClientRect().bottom)
-    const animations = targets.map((el, i) => el.animate([
-      { transform: 'translateY(12px)', clipPath: `inset(-6px -6px ${12 - gaps[i]!}px)`, opacity: 0 },
-      { transform: 'translateY(0)', clipPath: `inset(-6px -6px ${-gaps[i]!}px)`, opacity: 1 },
-    ], { duration: motionAt(root, '--fast', '--ease-out').ms, easing: 'ease-in-out', direction: active ? 'normal' : 'reverse', fill: tail ? 'both' : 'none' }))
-    if (tail) animations[0]!.onfinish = animations[0]!.oncancel = () => tail.remove()
-    return () => { animations.forEach(a => a.cancel()); tail?.remove() }
-  }, [active])
-  useLayoutEffect(() => { if (!active && end) ending.current?.(end) }, [active, end])
-  return { slot, words }
-}
-
 // Job cards change independently of the message list, even in a chat without a footer.
 // Keep the end in the same commit as the cards. Subscribing here lets progress tick
 // without redrawing the whole chat or running the new-message and read logic.
@@ -2422,46 +2349,60 @@ function JobHistory({ channelId, follow }: { channelId: string; follow: Followin
   return null
 }
 
-// Above the message box: who is working or typing, else what is scheduled here. The line lies
-// over room the chat keeps for it at its end (.status-room), so it never changes the chat's height.
-// In a thread whose agent takes it, the same line also says what waits in its queue and when it
-// sleeps (SendWay.tsx). On a desktop as on a phone the line is above the message box, never inside
-// its panel.
+// A run on the line: the agent's dots, his words and its time, and beside them who else types. When it is over the dots
+// draw into a tick or a cross where they stood, and the words go (send-way.css, .line-part).
+const RUN_END = { done: 'M3.5 7.5 7.3 11.2 14.5 3', failed: 'M4.5 2.5 13.5 11.5M13.5 2.5 4.5 11.5' }
+function RunPart({ work, says, watch }: { work: Work; says: Says; watch: RunLine }) {
+  const going = says === 'work'
+  const names = useRef(work.names), also = useRef<HTMLSpanElement>(null), typed = useRef<ReactNode>(null)
+  if (going) names.current = work.names
+  const typing = work.typing.length > 0
+  if (typing) typed.current = whoTypes(work.typing)
+  const drawn = useFades(typing, also)
+  return <>
+    <span className="run-mark"><WorkingDots />{isMark(says) && <svg className={`run-end ${says}`} viewBox="0 0 18 14"><path pathLength="1" d={RUN_END[says]} /></svg>}</span>
+    <span className="num">
+      <strong>{together(names.current)}</strong> {are(names.current)} working<WorkingFor work={work} line={watch} going={going} />
+      {drawn && <span ref={also} className="fades" data-gone={!typing || undefined}> · {typed.current}</span>}
+    </span>
+  </>
+}
+const are = (names: string[]) => (names.length > 1 ? 'are' : 'is')
+const whoTypes = (names: string[]) => (names.length > 3 ? 'Several people are typing' : <><strong>{together(names)}</strong> {are(names)} typing</>)
+
+// Above the message box: who is working or typing, else when the agent sleeps until, else what is
+// scheduled here. The line lies over room the chat keeps for it at its end (.status-room), so it
+// never changes the chat's height. In a thread whose agent takes it, the same line also says at its
+// far end what waits in its queue (SendWay.tsx). On a desktop as on a phone the line is above the
+// message box, never inside its panel. What it says goes through one place (line-state.ts) and
+// moves in one way (LineParts.tsx).
 function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; scheduled: number; onJump?: (messageId: string) => void }) {
   const work = useWork(channelId)
   const watch = useMemo(() => new RunLine(), [channelId])
-  const offered = useDeliveryOffered(channelId)
   // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
   const jobs = useJobs(channelId)
-  const some = work.busy || work.typing.length > 0
+  const sleep = useSleep(channelId, work.busy)
   const state = useStore((d) => d.sessions[channelId]?.state)
-  const { slot, words } = useActivityMotion(some, state === 'waiting' ? 'asks' : state === 'done' || state === 'failed' ? state : undefined)
-  const are = (names: string[]) => (names.length > 1 ? 'are' : 'is')
-  // Beside an agent at work a person who types has a part of his own: both go on at once.
-  const typing = work.typing.length > 3 ? 'Several people are typing' : <><strong>{together(work.typing)}</strong> {are(work.typing)} typing</>
-  const said = some && (
-    <>
-      {work.busy ? <WorkingDots /> : <span className="busy-dot" />}
-      <span className="num" ref={words}>
-        {work.busy && <><strong>{together(work.names)}</strong> {are(work.names)} working<WorkingFor work={work} line={watch} /></>}
-        {work.busy && work.typing.length > 0 && ' · '}
-        {work.typing.length > 0 && typing}
-      </span>
-    </>
-  )
-  const running = jobs.some(live)
-  const line = said ? (
-    <div className="footer-line">{said}</div>
-  ) : scheduled > 0 ? (
-    <div className="footer-line">
-      <button className="link-button scheduled-link num" onClick={() => sessionActions.scheduled?.(channelId)}>
-        <Icon name="clock" size={14} />
-        {scheduled} scheduled {scheduled === 1 ? 'message' : 'messages'}
-      </button>
-    </div>
-  ) : null
+  const slot = useRef<HTMLDivElement>(null)
+  const { says, thing } = useLineState({
+    work: work.busy,
+    end: state === 'waiting' ? 'asks' : state === 'done' || state === 'failed' ? state : undefined,
+    rest: work.typing.length ? 'typing' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : null,
+  })
+  const part = useLineMotion(slot, thing, says)
   return <div ref={slot} className="status-line" data-place={ROW_PLACE}>
-    {offered || running ? <SendStrip channelId={channelId} left={said || undefined} otherwise={line} jobs={jobs} onJump={onJump} onEdit={id => editors.get(id)?.()} /> : line}
+    <SendStrip channelId={channelId} busy={work.busy} jobs={jobs} onJump={onJump} onEdit={id => editors.get(id)?.()}>
+      {thing && <LinePart key={thing} part={part} says={says}>
+        {says === 'typing' ? <><span className="busy-dot" /><span className="num">{whoTypes(work.typing)}</span></>
+          : says === 'sleep' ? sleep && <AsleepPart channelId={channelId} sleep={sleep} />
+          : says === 'scheduled' ? (
+            <button className="link-button scheduled-link num" onClick={() => sessionActions.scheduled?.(channelId)}>
+              <Icon name="clock" size={14} />
+              {scheduled} scheduled {scheduled === 1 ? 'message' : 'messages'}
+            </button>
+          ) : <RunPart work={work} says={says} watch={watch} />}
+      </LinePart>}
+    </SendStrip>
   </div>
 }
 
