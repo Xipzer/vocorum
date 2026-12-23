@@ -23,7 +23,7 @@ import { jobMessage } from './JobCard.tsx'
 import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { RunLine } from './run-line.ts'
-import { isMark, type Says } from './line-state.ts'
+import { isMark, runEnd, type Says } from './line-state.ts'
 import { duration } from '../../src/duration.ts'
 import { LinePart, useFades, useLineMotion, useLineState } from './LineParts.tsx'
 import { cameUp, goingUp, upSince } from './sent-files.ts'
@@ -2442,11 +2442,11 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
   const jobs = useJobs(channelId)
   const sleep = useSleep(channelId, work.busy)
-  const state = useStore((d) => d.sessions[channelId]?.state)
+  const end = useStore((d) => runEnd(d.sessions[channelId]))
   const slot = useRef<HTMLDivElement>(null)
   const { says, thing } = useLineState({
     work: work.busy,
-    end: state === 'waiting' ? 'asks' : state === 'done' || state === 'failed' ? state : undefined,
+    end,
     rest: work.typing.length ? 'typing' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : null,
   })
   const part = useLineMotion(slot, thing, says)

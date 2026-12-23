@@ -1,7 +1,7 @@
 // What the line over the message box says next (web/src/line-state.ts): whatever becomes true, in any order, a run is seen
 // to end before what comes after it.
 import { expect, test } from 'vitest'
-import { ENDING_MS, MARK_LEAST_MS, MARK_MS, nextLine, type LineState, type Now, type Rest, type Says } from '../web/src/line-state.ts'
+import { ENDING_MS, MARK_LEAST_MS, MARK_MS, nextLine, runEnd, type LineState, type Now, type Rest, type Says } from '../web/src/line-state.ts'
 
 const idle = (rest: Rest = null): Now => ({ work: false, end: undefined, rest })
 const RESTS: Rest[] = [null, 'typing', 'sleep', 'scheduled']
@@ -34,7 +34,7 @@ test('how it ended may be known a moment after the end, with the agent asleep al
     // Never told: stopped by him, or its machine is gone.
     expect(play([[0, idle(rest)]])).toEqual([['ending', 0], [rest, ENDING_MS]])
     // It asks him something: no mark, and no wait.
-    expect(play([[0, { work: false, end: 'asks', rest }]])).toEqual([[rest, 0]])
+    expect(play([[0, { work: false, end: 'unmarked', rest }]])).toEqual([[rest, 0]])
   }
 })
 test('an interrupt is one run after another with nothing between; the next run waits for the least of a mark', () => {
@@ -56,4 +56,13 @@ test('beside a run it says at once what is true, and work before all else', () =
 })
 test('with nobody looking it is where it would have come to', () => {
   for (const rest of RESTS) for (const says of ['work', 'ending', 'done'] as const) expect(nextLine({ says, at: 0 }, { work: false, end: 'done', rest, hidden: true }, 10)).toEqual({ says: rest, at: 10 })
+})
+test('how a run ended is what its machine says, in the event that ends it; without that, what the last message tells', () => {
+  const told = (how: string | undefined, state: 'done' | 'failed' | 'waiting' | 'idle') => runEnd({ state, activity: { ...(how && { ended: { how: how as 'finished' } }) } })
+  for (const state of ['done', 'failed', 'waiting', 'idle'] as const) {
+    expect(['finished', 'failed', 'stopped', 'waiting'].map((how) => told(how, state))).toEqual(['done', 'failed', 'unmarked', 'unmarked'])
+    // Nobody knows, or a word of a newer hub: never a guess of its own.
+    for (const how of [undefined, 'napping']) expect(told(how, state)).toBe({ done: 'done', failed: 'failed', waiting: 'unmarked', idle: undefined }[state])
+  }
+  expect(runEnd(undefined)).toBeUndefined()
 })

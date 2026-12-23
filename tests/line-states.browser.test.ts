@@ -16,7 +16,7 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-type Says = { working?: boolean; state?: string; typing?: boolean; sleep?: boolean; queued?: number; scheduled?: boolean }
+type Says = { working?: boolean; state?: string; typing?: boolean; sleep?: boolean; queued?: number; scheduled?: boolean; told?: 'finished' | 'failed' | 'stopped' }
 const STATES: Record<string, Says> = {
   nothing: {},
   working: { working: true },
@@ -29,12 +29,17 @@ const STATES: Record<string, Says> = {
   asleep: { state: 'done', sleep: true },
   asks: { state: 'waiting' },
   scheduled: { scheduled: true },
+  // The machine says how it ended, whatever the last message looks like.
+  'told tick': { told: 'finished' },
+  'told cross': { told: 'failed' },
+  stopped: { told: 'stopped', state: 'done' },
 }
-const ended = (name: string) => name === 'tick' || name === 'cross'
+const ended = (name: string) => /tick|cross/.test(name)
 // What stands on the line once it has settled.
 const SHOWS: Record<string, string[]> = {
   nothing: [], working: ['dots', 'work'], typing: ['typing'], both: ['dots', 'typing', 'work'], queued: ['count'], 'working, queued': ['count', 'dots', 'work'],
   tick: [], cross: [], asleep: ['sleep'], asks: [], scheduled: ['scheduled'],
+  'told tick': [], 'told cross': [], stopped: [],
 }
 
 // Reads, at each change of the line and in each frame, how much of each thing on it is to be seen (0 to 1), with the page's
@@ -125,7 +130,7 @@ async function lineOf(p: Page) {
       if (next.working && !now.working) run = Date.now()
       if ((next.queued ?? 0) !== (now.queued ?? 0)) queue(next.queued ?? 0)
       if (Boolean(next.scheduled) !== Boolean(now.scheduled)) emit('SCHEDULE_UPDATE', { id: '10001', kind: 'message', channel_id: id, status: next.scheduled ? 'pending' : 'cancelled' })
-      emit('SESSION_STATE', { id, state: next.working ? 'busy' : next.state ?? 'idle', sendChoice: true, ...(next.working && { runStartedAt: run }), ...(next.sleep && { sleep: { until, reason: 'the build ends' } }), activity: { source: 'agent', working: Boolean(next.working), workers: false } })
+      emit('SESSION_STATE', { id, state: next.working ? 'busy' : next.state ?? 'idle', sendChoice: true, ...(next.working && { runStartedAt: run }), ...(next.sleep && { sleep: { until, reason: 'the build ends' } }), activity: { source: 'agent', working: Boolean(next.working), workers: false, ...(next.told && { ended: { how: next.told, at: Date.now() } }) } })
       now = next
       type()
     },
@@ -141,6 +146,7 @@ async function lineOf(p: Page) {
 const PAIRS = [
   ['nothing', 'working'], ['working', 'asleep'], ['asleep', 'working'], ['working', 'both'], ['both', 'typing'], ['typing', 'asleep'], ['asleep', 'nothing'],
   ['queued', 'working, queued'], ['working, queued', 'working'], ['tick', 'working'], ['cross', 'typing'], ['working', 'asks'], ['asks', 'scheduled'], ['scheduled', 'queued'], ['typing', 'working'],
+  ['working', 'stopped'], ['told tick', 'asleep'], ['told cross', 'working'],
 ] as const
 const pairs = (size: string): (readonly [string, string])[] => {
   const all = Object.keys(STATES)
@@ -172,9 +178,10 @@ for (const size of ['phone', 'desktop'] as const) {
         try { await settled(to) } catch { faults.push(`${from} > ${to}: never came to rest ${JSON.stringify(await line.read())}`) }
         const { snaps, marks } = await line.read()
         if (snaps.length) faults.push(`${from} > ${to}: ${[...new Set(snaps)].join(', ')}`)
-        const mark = ended(from) ? from : ended(to) ? to : STATES[from]!.working && STATES[to]!.state === 'done' ? 'tick' : null
-        const shown = marks.find((m) => m.mark === (mark === 'cross' ? 'failed' : 'done'))
+        const mark = ended(from) ? from : ended(to) ? to : STATES[from]!.working && to !== 'stopped' && STATES[to]!.state === 'done' ? 'tick' : null
+        const shown = marks.find((m) => m.mark === (mark?.endsWith('cross') ? 'failed' : 'done'))
         if (mark && !(shown && shown.ms >= 250)) faults.push(`${from} > ${to}: the ${mark} was seen ${Math.round(shown?.ms ?? 0)} ms`)
+        if (!mark && marks.length) faults.push(`${from} > ${to}: a mark nobody told of`)
       }
       expect(faults).toEqual([])
     } finally { line.stop(); await p.context().close() }
