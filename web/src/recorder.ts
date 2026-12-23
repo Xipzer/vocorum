@@ -28,6 +28,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
+import type { Packed } from './idb-blobs.ts'
 import { appRecords, appTake, type AppTake, type Ended } from './app-mic.ts'
 import { layerOpen } from './layers.ts'
 import { listen, mark, timed } from './perf.ts'
@@ -78,7 +79,7 @@ type Hold = { id: number; el: Element; at: number; from: Point; last: Point; lin
 // An open microphone, its level meter with it. The app's is open for one take, whose journal it has from the start.
 type Mic = { stream?: MediaStream; audio: AudioContext | null; source: MediaStreamAudioSourceNode | null; level: (() => number) | null; dead: boolean; app?: { rec: AppTake; journal: ReturnType<typeof recordVoice>; take?: Take } }
 type Take = {
-  mic: Mic; mime: string; chunks: BlobPart[]; /** Bytes heard, also of a piece that cannot be read any more. */ size: number; media?: MediaRecorder; started: number
+  mic: Mic; mime: string; /** What it gave, where no journal has it. */ chunks: BlobPart[]; /** Bytes heard. */ size: number; media?: MediaRecorder; started: number
   end?: 'send' | 'cancel' | 'lost'; reason?: string; settled?: boolean; wait?: number; whole?: boolean
   journal?: ReturnType<typeof recordVoice>; events: RecorderEvents; going?: Going
   /** Where its sound goes when it is recorded from the sound graph (offGraph). */
@@ -487,8 +488,8 @@ export class Recorder {
     if (this.take === take) this.release()
     if (take.end === 'cancel') return
     this.show(IDLE)
-    const audio = new Blob(take.chunks, { type: take.media?.mimeType || take.mime || 'audio/webm' })
     const { events, journal } = take
+    const audio = new Blob([...journal?.pieces ?? take.chunks], { type: take.media?.mimeType || take.mime || 'audio/webm' })
     // The app has more of it than came here: it is not sent without its end. With next to nothing here, the
     // app's copy brings it back at the next start.
     if (take.mic.app && !take.whole) {
@@ -642,14 +643,12 @@ export class Recorder {
   }
 
   // A piece of the sound. Anything after the end belongs to nobody.
-  private heard(take: Take, sound: Blob) {
-    if (!sound.size || take.end === 'cancel' || take.settled) return
-    // Its bytes, as soon as they are read: the page loses every Blob it holds when iOS ends the process that has them
-    // (device-db.ts), and a take went without its beginning, or as an empty one, and nothing said so.
-    const at = take.chunks.push(sound) - 1, { size } = sound
+  private heard(take: Take, sound: Blob | Packed) {
+    const size = sound instanceof Blob ? sound.size : sound.bytes.byteLength
+    if (!size || take.end === 'cancel' || take.settled) return
     take.size += size
-    void sound.arrayBuffer().then((bytes) => { if (bytes.byteLength === size) take.chunks[at] = bytes }, () => {})
-    take.journal?.append(sound)
+    if (take.journal) take.journal.append(sound)
+    else take.chunks.push(sound instanceof Blob ? sound : sound.bytes)
   }
 
   private startMeter(take: Take) {

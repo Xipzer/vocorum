@@ -4,6 +4,7 @@
 // what the page missed, or was ended before it had, is read from that copy.
 //
 // Everywhere else, and when the app's way is not to be had, recorder.ts records by itself as it always did.
+import type { Packed } from './idb-blobs.ts'
 import { appCan, appReady, invoke, invokeNews } from './native.ts'
 import { timed } from './perf.ts'
 
@@ -31,8 +32,9 @@ const read = (nonce: string, from: number) => invoke<{ bytes: string }>('mic_rea
 // Takes this page has whole. Of every other the app keeps its copy, for the next start if need be.
 const whole = new Set<string>()
 
-/** Records under `nonce`. `box`: the message box it is for, kept with it by the app. */
-export function appTake(nonce: string, box: string, on: { live: () => void; piece: (sound: Blob) => void; ended: (why: Ended) => void }): AppTake {
+/** Records under `nonce`. `box`: the message box it is for, kept with it by the app. A piece is handed on as its bytes:
+ *  a Blob made while storage's process is away (device-db.ts) is empty from the start, and nothing says so. */
+export function appTake(nonce: string, box: string, on: { live: () => void; piece: (sound: Packed) => void; ended: (why: Ended) => void }): AppTake {
   let level = 0, have = 0, over = false, closed = false, filling: Promise<boolean> | undefined
   const put = (at: number, bytes: Uint8Array) => {
     const known = have - at
@@ -40,7 +42,7 @@ export function appTake(nonce: string, box: string, on: { live: () => void; piec
     if (known < 0) return void fill()
     if (closed || known >= bytes.length) return
     have += bytes.length - known
-    on.piece(new Blob([bytes.slice(known)], { type: 'audio/mp4' }))
+    on.piece({ bytes: bytes.slice(known).buffer, type: 'audio/mp4' })
   }
   const fill = () => (filling ??= (async () => {
     const from = have

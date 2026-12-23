@@ -4,7 +4,7 @@ import type { Going } from './busy-contract.ts'
 import type { KeptFile } from './draft.ts'
 import { keptDb, onBytesLost, onceRead, opens } from './device-db.ts'
 import { currentInput, inputGeneration, writer } from './input-owner.ts'
-import { storable, unpack, withBlobs } from './idb-blobs.ts'
+import { storable, unpack, withBlobs, type Packed } from './idb-blobs.ts'
 import { damagedHere } from './unreadable-file.ts'
 
 /** `reason`: the microphone cut the recording short, so it was never sent. `delivery`: queue or fork, as chosen when it was recorded; none is an interrupt or a plain send.
@@ -147,25 +147,41 @@ export async function readable(d: VoiceDraft): Promise<VoiceDraft> {
   })
   return kept ? { ...d, blob: kept.blob } : d
 }
+/** All of its bytes, or null where they are not to be had. */
+const bytesOf = async (blob: Blob) => {
+  const bytes = await blob.arrayBuffer().catch(() => null)
+  return bytes?.byteLength && bytes.byteLength === blob.size ? bytes : null
+}
 /**
- * A take as it left the microphone, before its pieces on this device go with its first write. Where the page cannot
- * read it any more, or has less of it than was recorded (onBytesLost), it is put together from those. Throws where
- * they cannot be read either: the take is not written then, so what the device has of it stays and comes back at the
- * next start.
+ * A take as it left the microphone, before its pieces on this device go with its first write. Each piece the page
+ * cannot read (onBytesLost) is taken from the device. One that is nowhere is lost for good: the rest comes back with a
+ * `reason`, and is his to send. Throws where the device has it and cannot give it yet: the take is not written then, so
+ * what the device has of it stays and comes back at the next start.
  */
 export async function wholeTake(d: VoiceDraft): Promise<VoiceDraft> {
-  const reads = async (blob: Blob) => blob.size > 0 && (await blob.arrayBuffer().catch(() => null))?.byteLength === blob.size
-  const here = await reads(d.blob), size = Math.max(d.blob.size, d.nonce && recorded.get(d.nonce) || 0)
-  if (here && d.blob.size === size) return d
-  const blob = d.nonce && await onceRead(async () => {
-    const pieces = new Blob(await piecesOf(await database(), voiceBox(d.key), d.nonce!), { type: d.blob.type })
-    // A piece the device could not take either: the more of the two goes.
-    if (!pieces.size || pieces.size < (here ? d.blob.size + 1 : size)) return null
-    return await reads(pieces) ? whole(pieces) : undefined
-  })
-  if (blob === null && here) return d
-  if (!blob) throw damagedHere('voice note')
-  return { ...d, blob }
+  const pieces = (d.nonce && recorded.get(d.nonce)) || []
+  const size = pieces.reduce((n, p) => n + (p instanceof Blob ? p.size : p.byteLength), 0) || d.blob.size
+  if (d.blob.size === size && await bytesOf(d.blob)) return d
+  // A Blob made of a dead one leaves it out and says nothing: only bytes go together.
+  let later = true
+  const joined = () => new Blob(pieces.filter((p) => !(p instanceof Blob)), { type: d.blob.type })
+  const blob = pieces.length ? await onceRead(async () => {
+    const left = pieces.flatMap((piece, at) => (piece instanceof Blob ? [{ piece, at }] : []))
+    const kept = left.length ? await database().then((db) => piecesOf(db, voiceBox(d.key), d.nonce!)).catch(() => null) : null
+    later = !left.length
+    for (const { piece, at } of left) {
+      const copy = kept?.get(at), there = copy?.size === piece.size
+      const bytes = await bytesOf(piece) ?? (there ? await bytesOf(copy!) : null)
+      if (bytes) pieces[at] = bytes
+      else later ||= there || !kept
+    }
+    const blob = joined()
+    return blob.size === size && await bytesOf(blob) ? blob : undefined
+  }) : undefined
+  if (blob) return { ...d, blob }
+  const rest = joined()
+  if (later || !await bytesOf(rest)) throw damagedHere('voice note')
+  return { ...d, blob: rest, reason: 'This voice note was damaged on this device.' }
 }
 // A revision names the bytes it was stamped for, so an older writer copying the revision but
 // replacing the Blob is caught. Chromium gives back one Blob for a Blob stored twice in a record;
@@ -292,15 +308,22 @@ export async function saveVoice(key: string, d?: VoiceDraft, from?: string, frag
 
 // Compound keys keep the original encoder order without rewriting earlier audio.
 const parts = (box: string, nonce: string) => IDBKeyRange.bound([box, nonce], [box, nonce, Infinity])
-const piecesOf = (db: IDBDatabase, box: string, nonce: string) => new Promise<Blob[]>((resolve, reject) => {
-  const r = db.transaction('audio').objectStore('audio').getAll(parts(box, nonce))
-  r.onsuccess = () => resolve((r.result as unknown[]).map(unpack).filter((b): b is Blob => Boolean(b))); r.onerror = () => reject(r.error)
+/** Its pieces on this device, by their place in it. */
+const piecesOf = (db: IDBDatabase, box: string, nonce: string) => new Promise<Map<number, Blob>>((resolve, reject) => {
+  const tx = db.transaction('audio'), audio = tx.objectStore('audio')
+  const keys = audio.getAllKeys(parts(box, nonce)), all = audio.getAll(parts(box, nonce))
+  tx.oncomplete = () => resolve(new Map(keys.result.flatMap((key, i) => {
+    const piece = unpack(all.result[i])
+    return piece ? [[(key as [string, string, number])[2], piece]] : []
+  })))
+  tx.onabort = () => reject(tx.error)
 })
 const lockName = (box: string, nonce: string) => `vocorum-recording:${box}:${nonce}`
 let generation = 0
 const active = new Set<string>()
-/** By a take's nonce, for as long as its pieces are kept: how many bytes the microphone gave. */
-const recorded = new Map<string, number>()
+/** By a take's nonce, until it is stored: what the microphone gave, in its order. Each piece as its bytes, as soon as
+ *  they are read: the page loses every Blob it holds when iOS ends the process that has them (device-db.ts). */
+const recorded = new Map<string, (ArrayBuffer | Blob)[]>()
 export function recordVoice(box: string, nonce: string, warn: () => void) {
   const session = generation, name = lockName(box, nonce)
   active.add(name)
@@ -308,8 +331,11 @@ export function recordVoice(box: string, nonce: string, warn: () => void) {
   const closed = new Promise<void>((resolve) => { unlock = resolve })
   // A second window may recover only after the recorder goes away. Web Locks
   // are also released when a window dies without running any cleanup.
-  let failed = false, index = 0
-  const failure = () => { if (!failed && session === generation) warn(); failed = true }
+  let failed = false, warned = false
+  const pieces: (ArrayBuffer | Blob)[] = []
+  recorded.set(nonce, pieces)
+  const say = () => { if (!warned && session === generation) warn(); warned = true }
+  const failure = () => { say(); failed = true }
   if (navigator.locks) void navigator.locks.request(name, () => closed).catch(failure)
   const write = async (chunk?: Blob, at = 0, again = false) => {
     if (session !== generation) return
@@ -326,15 +352,25 @@ export function recordVoice(box: string, nonce: string, warn: () => void) {
   return {
     nonce,
     box,
-    append(chunk: Blob) {
-      recorded.set(nonce, (recorded.get(nonce) ?? 0) + chunk.size)
-      // Its bytes and not the Blob, which goes with storage's process (device-db.ts). The piece that is being written
-      // as that ends is refused; the next connection takes it.
-      const bytes = chunk.arrayBuffer().then((bytes) => unpack({ bytes, type: chunk.type }), () => chunk)
+    pieces: pieces as readonly (ArrayBuffer | Blob)[],
+    append(chunk: Blob | Packed) {
+      const at = pieces.push(chunk instanceof Blob ? chunk : chunk.bytes) - 1
+      const read = async (blob: Blob) => {
+        const bytes = await bytesOf(blob)
+        if (!bytes) return blob
+        pieces[at] = bytes
+        return unpack({ bytes, type: blob.type })
+      }
+      const written = chunk instanceof Blob ? read(chunk) : unpack(chunk)
       pending = pending.then(async () => {
         if (failed) return
-        const piece = await bytes, at = index++
-        await write(piece, at).catch(() => new Promise((go) => setTimeout(go, 300)).then(() => write(piece, at, true)))
+        const piece = await written
+        // The one that is being written as storage's process ends is refused; the next connection takes it.
+        await write(piece, at).catch(() => new Promise((go) => setTimeout(go, 300)).then(() => write(piece, at, true))).catch((e) => {
+          // A Blob that cannot be read either: that piece is lost (wholeTake says so), the ones after it are not.
+          if (piece !== chunk) throw e
+          say()
+        })
       }).catch(failure)
     },
     async finish(save?: () => Promise<unknown>) {
@@ -418,7 +454,7 @@ export async function recoverVoice(box: string) {
     const name = lockName(box, nonce)
     if (active.has(name)) continue
     const recover = async () => {
-      const chunks = await piecesOf(db, box, nonce)
+      const chunks = [...(await piecesOf(db, box, nonce)).values()]
       if (!chunks.length || session !== generation || !current()) return
       // Read whole (own): the pieces go as the recording is saved.
       const blob = await whole(new Blob(chunks, { type: chunks[0]!.type || 'audio/webm' }))
@@ -604,6 +640,7 @@ export async function moveFiles(from: string, to: string, keys: readonly string[
 export async function forgetVoice() {
   generation++
   memory.clear()
+  recorded.clear()
   void appForget()
   await drop()
 }

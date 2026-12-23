@@ -160,6 +160,27 @@ test.skipIf(!runs)('pieces that did not come are read from the app: the note has
   } finally { await s.p.context().close() }
 }, 60_000)
 
+// On iOS the process that has the page's Blobs can end while he speaks, and be away for seconds: a Blob made meanwhile
+// has no bytes and no size, and says nothing (seen in WebKit 26.4; the iOS Simulator lost 15 seconds of a note, 23 Dec).
+test.skipIf(!runs)('no Blob can be made for a while as he speaks: the note has no gap', async () => {
+  const s = await scene()
+  try {
+    await s.hold()
+    await live(s.p)
+    await s.p.waitForTimeout(500)
+    await s.p.evaluate(() => {
+      const real = window.Blob
+      window.Blob = new Proxy(real, { construct: () => new real([]) })
+      setTimeout(() => { window.Blob = real }, 900)
+    })
+    await s.p.waitForTimeout(1500)
+    const had = await s.app((a) => Object.values(a.takes())[0]!.bytes)
+    await s.let()
+    await expect.poll(() => s.ups.length, { timeout: 10_000 }).toBe(1)
+    expect(s.ups[0]!.includes(sound.subarray(0, had))).toBe(true)
+  } finally { await s.p.context().close() }
+}, 60_000)
+
 test.skipIf(!runs)('the bin, and a finger lifted before any sound: nothing is sent or kept, here or in the app', async () => {
   const s = await scene()
   try {

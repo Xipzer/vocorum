@@ -369,6 +369,15 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       set(key, previous?.draft && d.posted ? { ...previous, draft: { ...previous.draft, posted: d.posted } } : previous ?? NONE)
       return 'unsent' as const
     }
+    // The recording still belongs to the box. Keep Save audio available. A row shown as it was
+    // sent (showSending) goes: the note is not on its way.
+    const unsent = (draft: VoiceDraft, durable: boolean) => {
+      store.dropNonce(channelId, nonce)
+      set(key, NONE)
+      set(from, { ...NONE, draft })
+      tell(from, { kind: 'unsent', draft, durable, waiting: false, inChat: false })
+      return 'unsent' as const
+    }
     if (!quiet) {
       pressed.add(key)
       fresh.add(key)
@@ -377,7 +386,16 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       if (seen.has(key)) return done()
       try {
         // The first write of a new take carries its own encoder fragments with it.
-        if (!retry) d = { ...d, blob: (await wholeTake(d)).blob }
+        if (!retry) {
+          const take = await wholeTake(d)
+          // Part of it is lost: it waits in the box, and he sends what there is or not.
+          if (take.reason && take.reason !== d.reason) {
+            const cut = { ...given, nonce, blob: take.blob, reason: take.reason }
+            await saveVoice(from, cut, undefined, nonce)
+            return unsent(cut, true)
+          }
+          d = { ...d, blob: take.blob }
+        }
         if (!await persist(retry ? undefined : nonce)) return superseded()
         durable = true
         if (!quiet) sendFeedback(nonce, 'sending')
@@ -392,13 +410,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
           tell(key, { kind: 'unsent', draft: given, durable: true, waiting: quiet, inChat: quiet })
           return quiet ? 'waiting' : 'unsent'
         }
-        // The recording still belongs to the box. Keep Save audio available. A row shown as it was
-        // sent (showSending) goes: the note is not on its way.
-        store.dropNonce(channelId, nonce)
-        set(key, NONE)
-        set(from, { ...NONE, draft: given })
-        tell(from, { kind: 'unsent', draft: given, durable: false, waiting: false, inChat: false })
-        return 'unsent'
+        return unsent(given, false)
       }
       if (from !== key) set(from, NONE)
       if (!d.meta) d = { ...d, meta: await analyse(d.blob).catch(() => ({ durationSecs: 0, waveform: '' })) }

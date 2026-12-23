@@ -121,15 +121,24 @@ beforeAll(async () => {
           return recorder.read().phase
         },
         async speak(n) {
-          while (n--) window.mic.ondataavailable({ data: new Blob([new Uint8Array(5_000)], { type: 'audio/mp4' }) })
+          while (n--) window.mic.ondataavailable({ data: window.lost?.pop() ?? new Blob([new Uint8Array(5_000)], { type: 'audio/mp4' }) })
           await new Promise((go) => setTimeout(go, 300))
+        },
+        // The next pieces he speaks are of now: ended before they come, they have their size and no bytes.
+        lose: async (n) => { window.lost = Array.from({ length: n }, () => new Blob([new Uint8Array(5_000)], { type: 'audio/mp4' })); window.lost.map((b) => b.size) },
+        box: async () => (await listVoice()).map((d) => ({ size: d.blob.size, reason: d.reason })),
+        // His Retry on what waits in the box.
+        async again() {
+          const [{ reason, ...d }] = await listVoice()
+          window.ends = [await deliverVoice({ ...d, meta: { durationSecs: 4, waveform: '' } })]
+          return this.told()
         },
         // held: what it recorded is not stored before told(true). 'lost': the microphone goes, he sends nothing.
         async send(held) {
           if (held) window.beforeNote = () => new Promise((go) => { window.go = go })
           if (held === 'lost') window.recorder.leave()
           else window.recorder.send()
-          while (held ? !window.go : !window.ends.length) await new Promise((go) => setTimeout(go, 20))
+          while (held ? !window.go : !window.ends.some((e) => e !== 'warned')) await new Promise((go) => setTimeout(go, 20))
           return this.told()
         },
         async told(go) {
@@ -158,7 +167,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { phone: { blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ end: string; kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { phone: { blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; lose: (n: number) => Promise<void>; box: () => Promise<{ size: number; reason?: string }[]>; again: () => Promise<{ ends: string[]; took: string[] }>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ end: string; kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -357,6 +366,22 @@ for (const [more, what] of [[0, 'nothing'], [2, 'only its end']] as const) test.
     if (more) await run('speak', more)
     expect(await run('send')).toEqual({ ends: ['sent'], took: [`voice-message.m4a ${15_000 + more * 5_000}`] })
     expect((await run('read')).notes).toEqual([])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a piece of the recording is lost for good: the note is not sent with the gap, it waits in the box and says so', async () => {
+  const { context, end, run } = await start()
+  try {
+    await run('read')
+    expect(await run('record')).toBe('locked')
+    await run('lose', 2)
+    await end()
+    await run('speak', 4)
+    expect(await run('send')).toEqual({ ends: ['warned', 'unsent'], took: [] })
+    // The three before, and the two after it.
+    expect(await run('box')).toEqual([{ size: 25_000, reason: 'This voice note was damaged on this device.' }])
+    expect(await run('again')).toEqual({ ends: ['sent'], took: ['voice-message.m4a 25000'] })
+    expect(await run('box')).toEqual([])
   } finally { await context.close() }
 }, 60_000)
 
