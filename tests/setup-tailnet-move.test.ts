@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { hubPaths, initHub } from '../src/config.ts'
-import { setup } from '../src/setup.ts'
+import { setup, stillPaired } from '../src/setup.ts'
 
 const fake = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-bin-'))
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-moving-'))
@@ -39,4 +39,12 @@ test('plain setup moves the device listener to the Tailscale address it now find
   expect(said).toMatch(/moves? .*100\.64\.0\.9/)
   expect(said).toMatch(/pairs? again/)
   expect(said).toMatch(/vocorum pair .*--here/)
+})
+
+test('after new names, setup names the devices that stay signed in from before', () => {
+  const at = (address: string, names: string[]) => ({ address, port: 47443, httpPort: 47080, names, allowedCidrs: [] })
+  const devices = [{ id: 'a1', name: 'iPhone' }, { id: 'b2', name: 'Laptop' }]
+  expect(stillPaired(devices, at('100.64.0.9', ['old.example']), at('100.64.0.9', ['new.example']))).toMatch(/iPhone \(a1\), Laptop \(b2\)/)
+  expect(stillPaired(devices, at('100.64.0.9', ['old.example']), at('100.64.0.9', ['old.example']))).toBeNull()
+  expect(stillPaired([], at('100.64.0.9', ['old.example']), at('100.64.0.9', ['new.example']))).toBeNull()
 })

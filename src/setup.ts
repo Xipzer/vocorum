@@ -274,6 +274,12 @@ function devicePaired(paths: HubPaths): boolean {
   }
 }
 
+// A device paired again under new names cannot sign its old self out: that one stays listed until it is removed.
+export function stillPaired(devices: Array<{ id: string; name: string }>, before: PrivateListenerConfig | null, now: PrivateListenerConfig | null): string | null {
+  if (!devices.length || !before || !now || (before.address === now.address && before.names.join() === now.names.join())) return null
+  return `still signed in from before the change: ${devices.map((d) => `${d.name} (${d.id})`).join(', ')}. One that you pair again is a new device`
+}
+
 export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ steps: Step[]; checks: Check[]; network: Network; listener: PrivateListenerConfig | null; pairing: { code: string; ttlMinutes: number } | null; open: string | null; devices: string | null }> {
   // It would build in the folder the update is switching, and restart the hub under it.
   if (!asked.dryRun && (await import('./updates.ts')).updating(paths)) throw new Error('An update is being installed on this hub right now. Try again in a few minutes.')
@@ -529,8 +535,11 @@ export async function setup(paths: HubPaths, asked: SetupOptions): Promise<{ ste
   const store = outsideStore(paths)
   await store.migrate()
   try {
+    const paired = (await store.listDevices()).filter((d) => !d.revokedAt && !d.local)
+    const older = stillPaired(paired, existing?.privateListener ?? null, listener)
+    if (older) log({ step: 'devices', status: 'already', detail: older, fix: 'then remove the old one: vocorum devices revoke <id>' })
     // A first code only where a device can use one.
-    if (forDevices && (await store.listDevices()).filter((d) => !d.revokedAt && !d.local).length === 0) pairing = { code: await store.createPairing('first device', { ttlMs: 30 * 60_000 }), ttlMinutes: 30 }
+    if (forDevices && paired.length === 0) pairing = { code: await store.createPairing('first device', { ttlMs: 30 * 60_000 }), ttlMinutes: 30 }
   } finally {
     store.close()
   }
