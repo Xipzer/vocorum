@@ -29,7 +29,8 @@ function give(set: Owner['set'], source: Source) {
   if (owner?.set !== set) { owner?.set(false); set(true) }
   owner = { set, source }
 }
-if (typeof document !== 'undefined') {
+// An iPad's trackpad raises nothing in a message (last-input.ts): its list is left alone while it moves.
+if (typeof document !== 'undefined' && matchMedia('(hover: hover)').matches) {
   const heard = { capture: true, passive: true }
   listen(document, 'wheel', (e) => {
     if (!e.ctrlKey && e.deltaY) wheeled = { list: e.target instanceof Element ? e.target.closest('.chat-history') : null, at: performance.now() }

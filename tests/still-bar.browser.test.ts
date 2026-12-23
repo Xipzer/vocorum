@@ -111,3 +111,22 @@ test.skipIf(!behaviour)('a message that mentions him and one he is replying to k
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('an iPad: its trackpad moves the list with no mark put on it', async () => {
+  const chat = await f.demo.kimaki.threads.create({ name: 'Under the trackpad' })
+  for (let i = 0; i < 60; i++) await chat.send(`Line ${i}: checked, and the totals match.`)
+  const p = await f.page({ width: 1376, height: 1032 }, { theme: 'dark' }, { touch: true, ios: true })
+  try {
+    await f.go(p, `#/c/${chat.id}`)
+    await p.getByText('Line 59:').waitFor()
+    const list = p.locator('.chat-history')
+    await list.evaluate((el) => { (window as any).marks = 0; new MutationObserver((all) => { (window as any).marks += all.length }).observe(el, { attributeFilter: ['data-wheeling'] }) })
+    const moved = await list.evaluate(async (el) => {
+      const from = el.scrollTop
+      for (let i = 0; i < 10; i++) { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true })); el.scrollTop -= 40; await new Promise(requestAnimationFrame) }
+      return from - el.scrollTop
+    })
+    expect(moved).toBeGreaterThan(300)
+    expect(await p.evaluate(() => (window as any).marks)).toBe(0)
+  } finally { await p.context().close() }
+})
