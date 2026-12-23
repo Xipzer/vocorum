@@ -96,7 +96,11 @@ for (const way of ['the Download button', 'Save Image', 'a file\u2019s name'] as
     await p.addInitScript(() => {
       // What the app's shell is asked for: a click on a made link to a new window. Nothing opens here.
       const click = HTMLAnchorElement.prototype.click
-      HTMLAnchorElement.prototype.click = function () { if (this.target === '_blank') (window as unknown as { handed: string[] }).handed.push(this.pathname); else click.call(this) }
+      // Windows: a request made in the moment a new window opens fails.
+      let opened = -1000
+      HTMLAnchorElement.prototype.click = function () { if (this.target === '_blank') { opened = performance.now(); (window as unknown as { handed: string[] }).handed.push(this.pathname) } else click.call(this) }
+      const get = window.fetch
+      window.fetch = (...a) => performance.now() - opened < 50 ? Promise.reject(new TypeError('Failed to fetch')) : get(...a)
       ;(window as unknown as { handed: string[] }).handed = []
     })
     p.on('download', (d) => void downloads.push(d.suggestedFilename()))
@@ -112,7 +116,7 @@ for (const way of ['the Download button', 'Save Image', 'a file\u2019s name'] as
     await act()
     const asked = () => p.evaluate(() => (window as unknown as { handed: string[] }).handed)
     await expect.poll(asked).toEqual([expect.stringMatching(new RegExp(`^/attachments/\\d+/${name}$`))])
-    await p.waitForTimeout(400)
+    await p.waitForTimeout(900)
     expect(await p.locator('.copy-notice[role=alert]').count()).toBe(0)
     await p.route('**/attachments/**', (r) => r.fulfill({ status: 410, body: '' }))
     await act()

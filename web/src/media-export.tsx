@@ -141,12 +141,13 @@ export function saveInApp(url: string, name: string, source?: HTMLElement) {
   const path = attachmentPath(url)
   if (!path) return false
   handToApp(path)
-  // The app says nothing of a file it could not get, so the page asks for its first byte and says it.
-  void fetch(path, { headers: { range: 'bytes=0-0' } }).then((r) => {
+  // The app says nothing of a file it could not get, so the page asks for its first byte and says it. Not in the moment of
+  // the press: on Windows every request made with a new window fails, and a file that was saved was said not to be.
+  window.setTimeout(() => void fetch(path, { headers: { range: 'bytes=0-0' } }).then((r) => {
     void r.body?.cancel()
     // An empty file has no first byte.
     if (!r.ok && r.status !== 416) showCopyResult(false, `The file was not saved. ${originalProblem(r)}`)
-  }, () => showCopyResult(false, 'The file was not saved. Could not load this file. Try again.'))
+  }, () => showCopyResult(false, 'The file was not saved. Could not load this file. Try again.')), 300)
   return true
 }
 
