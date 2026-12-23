@@ -128,7 +128,9 @@ export class Community {
       const channels = await this.prisma.channel.findMany({ where: { guildId }, select: { id: true, type: true } })
       const here = new Set(channels.map((c) => c.id))
       for (const [channel, list] of await this.hub.store.overwrites()) {
-        if (here.has(channel) && list.some((o) => o.type === 1 && o.id === userId)) await this.hub.store.setOverwrite(channel, { id: userId, remove: true })
+        const own = here.has(channel) && list.find((o) => o.type === 1 && o.id === userId)
+        // What was shut to them alone stays shut: gone, they would see more than before.
+        if (own) await this.hub.store.setOverwrite(channel, own.deny === '0' ? { id: userId, remove: true } : { ...own, allow: '0' })
       }
       await this.prisma.threadMember.deleteMany({ where: { userId, channelId: { in: channels.filter((c) => c.type === 12).map((c) => c.id) } } })
       this.hub.access.invalidate()

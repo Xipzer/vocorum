@@ -199,7 +199,8 @@ export class FullAccess {
     }
     await step('servers', async () => {
       for (const m of had.members) await this.hub.community.removedHere(m.guildId, id)
-      for (const r of had.rights) await this.hub.store.setOverwrite(r.channel, { id, remove: true })
+      // What was shut to them alone stays shut, should they ever be invited again.
+      for (const r of had.rights) await this.hub.store.setOverwrite(r.channel, r.deny === '0' ? { id, remove: true } : { id, type: 1, allow: '0', deny: r.deny })
       await this.prisma.threadMember.deleteMany({ where: { userId: id, channelId: { in: had.threads } } })
       return had.members.length
     })
@@ -215,7 +216,7 @@ export class FullAccess {
     // A code used at the very moment was no code any more and no device yet.
     if (steps[0]!.ok) steps[0] = await signOut().then((n) => ({ ...steps[0]!, count: steps[0]!.count! + n }), () => ({ step: 'sign-out' as const, ok: false }))
     await this.hub.voice.settled()
-    const nothing = !codes && !had.rights.length && !had.threads.length && steps.every((s) => s.ok && !s.count)
+    const nothing = !codes && !had.rights.some((r) => r.allow !== '0') && !had.threads.length && steps.every((s) => s.ok && !s.count)
     const left = this.left.get(id)
     if (left && had.members.length) {
       left.until = Date.now() + UNDO_MS

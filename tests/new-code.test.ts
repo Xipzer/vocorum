@@ -74,9 +74,15 @@ for (const how of ['ended', 'removed'] as const) test(`whoever is ${how} and inv
   await hub.store.setOverwrite(channel, { id: G, type: 0, allow: '0', deny: String(P.VIEW_CHANNEL) })
   await hub.store.setOverwrite(channel, { id: userId, type: 1, allow: String(P.VIEW_CHANNEL), deny: '0' })
   hub.access.invalidate()
-  const sees = async (d: TestDevice) => (await d.json('/client/state')).channels.some((c: any) => c.id === channel)
-  expect([await roles(), await sees(device)]).toEqual([[role.id], true])
-  if (how === 'ended') await owner.json(`/client/people/${userId}/end`, { method: 'POST', json: {} })
+  const kept = (await owner.json(`/client/guilds/${G}/channels`, { method: 'POST', json: { name: `not-for-them-${how}`, type: 0 } })).id
+  await hub.store.setOverwrite(kept, { id: userId, type: 1, allow: String(P.MANAGE_CHANNELS), deny: String(P.VIEW_CHANNEL) })
+  hub.access.invalidate()
+  const sees = async (d: TestDevice) => (await d.json('/client/state')).channels.filter((c: any) => [channel, kept].includes(c.id)).map((c: any) => c.id)
+  expect([await roles(), await sees(device)]).toEqual([[role.id], [channel]])
+  if (how === 'ended') {
+    await owner.json(`/client/people/${userId}/end`, { method: 'POST', json: {} })
+    expect((await owner.json(`/client/people/${userId}/end`, { method: 'POST', json: {} })).already).toBe(true)
+  }
   else await owner.json(`/client/guilds/${G}/members/${userId}`, { method: 'DELETE' })
   const typed = await (await post(owner, `/client/guilds/${G}/invites`, { username: name })).json() as any
   expect(typed).toMatchObject({ reason: 'known', user: { id: userId } })
@@ -88,7 +94,7 @@ for (const how of ['ended', 'removed'] as const) test(`whoever is ${how} and inv
   await expect(device.login()).rejects.toThrow()
   const next = new TestDevice(hub, { 'tailscale-user-login': `${name}@example.test` })
   await next.pair(code)
-  expect([(await next.json('/client/state')).me.id, await roles(), await sees(next)]).toEqual([userId, [], false])
+  expect([(await next.json('/client/state')).me.id, await roles(), await sees(next)]).toEqual([userId, [], []])
 })
 
 test('a code that ran out: the name typed again finds the person; not while the code is open, nor a bot or the owner', async () => {
