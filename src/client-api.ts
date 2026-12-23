@@ -133,6 +133,8 @@ const SOUND_WAVES_FEATURE = 'sound-waves'
 const VIDEO_COPIES_FEATURE = 'video-copies'
 // /client/uploads/parts: an upload goes on where it stopped (upload-parts.ts).
 const UPLOAD_PARTS_FEATURE = 'upload-parts'
+// A message can come before its files, and the hub sends it when they are here (waiting-sends.ts).
+const SEND_WHEN_UPLOADED_FEATURE = 'send-when-uploaded'
 const SEARCH_TOOLS_FEATURE = 'search-tools'
 
 // What the headers of a raw upload say of its file.
@@ -475,6 +477,24 @@ export class ClientApi {
     // Forum posts and welcoming imported people (community.ts).
     if ((params = match('/client/channels/:id/threads', pathname)) && method === 'POST') return send(200, await this.hub.community.forumPost(v, params['id']!, await readJson(req, TEXT_LIMIT)))
     if ((params = match('/client/users/:id/welcome', pathname)) && method === 'POST') return send(200, await this.hub.community.welcome(v, params['id']!))
+    if (method === 'GET' && pathname === '/client/messages/when-uploaded') return send(200, { waiting: await this.hub.waitingSends.list(v) })
+    if (method === 'POST' && (params = match('/client/channels/:id/messages/when-uploaded', pathname))) {
+      const body = await readJson(req, TEXT_LIMIT)
+      try {
+        checkForSecrets(body)
+      } catch (error) {
+        if (error instanceof SecretRefused) return send(409, { error: error.message, reason: 'looks_secret', spans: error.spans })
+        throw error
+      }
+      const nonce = nonceOf(body['nonce'])
+      if (nonce === null || body['enforce_nonce'] !== true) throw new HttpError(400, 'nonce and enforce_nonce: true are required')
+      const { message, waiting } = await this.hub.waitingSends.accept(v, params['id']!, nonce, body)
+      return message ? send(200, await this.hub.inbox.withInbox(v.userId, message)) : send(202, { waiting: true, ...waiting })
+    }
+    if (method === 'DELETE' && (params = match('/client/channels/:id/messages/when-uploaded/:nonce', pathname))) {
+      const sent = await this.hub.waitingSends.cancel(v, params['id']!, params['nonce']!)
+      return sent ? send(409, { error: 'It is sent already', message_id: sent }) : send(204, undefined)
+    }
     if ((params = match('/client/channels/:id/messages', pathname))) {
       if (method === 'GET') return send(200, await this.messages(v, params['id']!, new URL(req.url ?? '/', 'http://x').searchParams))
       if (method === 'POST') {
@@ -845,9 +865,9 @@ export class ClientApi {
       return send(200, await this.hub.attachments.parts.begin({ device: device.id, key: asked.get('key') ?? String(req.headers['x-upload-key'] ?? ''), size: typeof size === 'string' && /^\d{1,15}$/.test(size) ? Number(size) : -1, ...namedFile(req) }))
     }
     if ((params = match('/client/uploads/parts/:id', pathname)) && method === 'PUT') {
-      const at = new URL(req.url ?? '/', 'http://x').searchParams.get('at') ?? ''
+      const asked = new URL(req.url ?? '/', 'http://x').searchParams, at = asked.get('at') ?? ''
       if (!/^\d{1,15}$/.test(at)) throw new HttpError(400, 'at must be where this part begins')
-      const { ok, have } = await this.hub.attachments.parts.part(params['id']!, device.id, Number(at), req)
+      const { ok, have } = await this.hub.attachments.parts.part(params['id']!, device.id, Number(at), req, asked.get('again') === '1')
       return send(ok ? 200 : 409, { have })
     }
     if (params && method === 'DELETE') {
@@ -1042,7 +1062,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [FULL_ACCESS_FEATURE, MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
+      features: [FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [FULL_ACCESS_FEATURE, MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -1605,6 +1625,7 @@ export class ClientApi {
       await this.hub.store.saveNonce(channelId, v.userId, nonce, message.id).catch((error) => console.error('[hub] receipt for an older version not kept:', error))
       return message
     })
+    await this.hub.waitingSends.sent(channelId, v.userId, nonce).catch((error) => console.error('[waiting sends]', error))
     return { message, replay }
   }
 
@@ -1625,8 +1646,8 @@ export class ClientApi {
     return messageToAPI(row, author, channel.guildId ?? undefined)
   }
 
-  private async post(v: Viewer, channelId: string, body: Body, nonce: string | null, once: boolean, spoken = false) {
-    const grant = this.hub.access.generation
+  // The channel, where this person may write in it now.
+  async writable(v: Viewer, channelId: string) {
     const channel = await this.channel(v, channelId)
     // A voice channel has its own chat, as on Discord; Send Messages decides, as in a text channel.
     if (channel.type === ChannelType.GuildCategory) throw new HttpError(400, 'Cannot post here')
@@ -1635,6 +1656,13 @@ export class ClientApi {
     if (closed) throw new HttpError(409, closed)
     if (!(await this.hub.access.can(v.userId, channelId, thread ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot send messages here')
     if (thread) await this.notLocked(v, channel)
+    return channel
+  }
+
+  private async post(v: Viewer, channelId: string, body: Body, nonce: string | null, once: boolean, spoken = false) {
+    const grant = this.hub.access.generation
+    const channel = await this.writable(v, channelId)
+    const thread = THREAD_TYPES.has(channel.type)
     // Queue, fork or add instead of interrupting: only where the thread's agent takes it now, never
     // turned into an interrupt. A forward carries none.
     const chosen = body['delivery'] === undefined || body['delivery'] === null ? null : isDelivery(body['delivery']) ? body['delivery'] : badDelivery()

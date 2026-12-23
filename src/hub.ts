@@ -25,6 +25,7 @@ import { Attempts } from './attempts.ts'
 import { ClientApi, type Viewer } from './client-api.ts'
 import { reopenOnMessage } from './thread-touched.ts'
 import { ThreadCounts } from './thread-counts.ts'
+import { WaitingSends } from './waiting-sends.ts'
 import { ClientEvents, type Audience } from './events.ts'
 import { RESUME, Sessions, withoutWords, type SessionSummary } from './sessions.ts'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
@@ -198,6 +199,7 @@ export class Hub {
   readonly dmCalls: DmCalls
   readonly voice: VoiceRooms
   readonly schedules: Schedules
+  readonly waitingSends: WaitingSends
   readonly vault: Vault
   readonly discordCopy: DiscordCopySwitch
   readonly fixtures: Fixtures
@@ -415,6 +417,7 @@ export class Hub {
     this.dmCalls = new DmCalls(this)
     this.voice = new VoiceRooms(this)
     this.schedules = new Schedules(this)
+    this.waitingSends = new WaitingSends(this)
     this.vault = new Vault(this)
     this.discordCopy = new DiscordCopySwitch(this)
     this.fixtures = new Fixtures(this)
@@ -623,6 +626,7 @@ export class Hub {
     await timed('jobs', () => this.jobs.start())
     await timed('copy alarm', () => this.copyAlarm.start())
     await timed('terminal', () => this.terminal.start())
+    await timed('waiting sends', () => this.waitingSends.start())
     this.attachments.parts.start()
     // One that fails to start is left out; the hub runs without it.
     for (const extension of [...this.extensions]) {
@@ -664,6 +668,7 @@ export class Hub {
       }
     }
     this.schedules.stop()
+    this.waitingSends.stop()
     this.uiBundles.stop()
     this.liveRuns.stop()
     this.jobs.stop()

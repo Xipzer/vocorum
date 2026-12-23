@@ -25,6 +25,10 @@ export class UploadParts {
   private swept = 0
   private timer: NodeJS.Timeout | null = null
 
+  // One has all its bytes; and the uploads a message still waits for, which stay longer than a day (waiting-sends.ts).
+  onWhole: (id: string) => void = () => undefined
+  awaited: () => Promise<Set<string>> = async () => new Set()
+
   constructor(private readonly dir: string, private readonly attachments: AttachmentStore) {}
 
   // What was left behind goes also where nobody sends anything more.
@@ -98,32 +102,44 @@ export class UploadParts {
     })
   }
 
-  // What arrived of a part that was cut short stays.
-  async part(id: string, device: string, at: number, req: http.IncomingMessage): Promise<{ ok: boolean; have: number }> {
+  async state(id: string, device: string) {
+    const { size, attachment } = await this.about(id, device)
+    return { have: await this.attachments.known(attachment) ? size : await this.have(id), size }
+  }
+
+  // What arrived of a part that was cut short stays. `again`: a phone sends a request that was cut once more by itself,
+  // the same bytes from the same place, though part of them is here by now: those are passed over.
+  async part(id: string, device: string, at: number, req: http.IncomingMessage, again = false): Promise<{ ok: boolean; have: number }> {
     await this.about(id, device)
     this.writing.get(id)?.destroy()
     this.writing.set(id, req)
     return this.alone(id, async () => {
       const { size, attachment } = await this.about(id, device)
-      if (await this.attachments.known(attachment)) return { ok: at === size, have: size }
+      if (await this.attachments.known(attachment)) return { ok: again || at === size, have: size }
       const have = await this.have(id)
-      if (at !== have) return { ok: false, have }
-      if (Number(req.headers['content-length'] ?? 0) > size - have) throw new HttpError(400, `This part is longer than what is missing (${size - have} bytes)`)
+      if (again ? at > have : at !== have) return { ok: false, have }
+      if (Number(req.headers['content-length'] ?? 0) > size - at) throw new HttpError(400, `This part is longer than what is missing (${size - at} bytes)`)
       if (req.destroyed) return { ok: false, have }
-      const whole = await this.write(id, req, size - have).then(() => true, (error: unknown) => {
+      const whole = await this.write(id, req, size - have, have - at).then(() => true, (error: unknown) => {
         if (error instanceof HttpError || !req.destroyed || req.complete) throw error
         return false
       })
-      return { ok: whole, have: await this.have(id) }
+      return { ok: whole, have: await this.have(id), whole: await this.have(id) === size }
     }).finally(() => {
       if (this.writing.get(id) === req) this.writing.delete(id)
+    }).then(({ ok, have, whole }: { ok: boolean; have: number; whole?: boolean }) => {
+      if (whole) this.onWhole(id)
+      return { ok, have }
     })
   }
 
-  private async write(id: string, req: http.IncomingMessage, room: number) {
+  private async write(id: string, req: http.IncomingMessage, room: number, known: number) {
     const file = await fs.promises.open(this.file(id), 'a', 0o600)
     try {
-      for await (const chunk of req as AsyncIterable<Buffer>) {
+      for await (const brought of req as AsyncIterable<Buffer>) {
+        const chunk = brought.subarray(Math.min(known, brought.length))
+        known -= brought.length - chunk.length
+        if (!chunk.length) continue
         if (chunk.length > room) throw new HttpError(400, 'This part is longer than what is missing')
         await file.writeFile(chunk)
         room -= chunk.length
@@ -165,8 +181,10 @@ export class UploadParts {
   async sweep(now = Date.now()) {
     if (now - this.swept < SWEEP_MS) return
     this.swept = now
+    const awaited = await this.awaited()
     for (const name of await fs.promises.readdir(this.dir).catch(() => [] as string[])) {
       const id = name.split('.')[0]!
+      if (awaited.has(id)) continue
       const times = await Promise.all([this.file(id), `${this.file(id)}.json`].map((file) => fs.promises.stat(file).then((stat) => stat.mtimeMs, () => 0)))
       if (Math.max(...times) < now - KEPT_MS && !this.writing.has(id)) await this.alone(id, () => this.remove(id))
     }

@@ -299,8 +299,29 @@ export function knownSender(req: http.IncomingMessage) {
 
 // An upload that sends nothing for this long is not waited for: its sender has gone.
 export const UPLOAD_STALL_MS = 10_000
-export function trackRequests(server: { on(event: 'request', listener: (req: http.IncomingMessage, res: http.ServerResponse) => void): unknown }): RequestsInFlight {
+// Node ends any request 5 minutes after it began, also a file that still arrives over a slow line. Here it ends one that
+// is not whole by then only when nothing new of it came for a minute, or when nobody knows who sends it.
+export const REQUEST_MS = 300_000
+const REQUEST_LOOK_MS = 60_000
+function endWhenDead(req: http.IncomingMessage, res: http.ServerResponse, afterMs: number, lookMs: number) {
+  if (bodyArrived(req)) return
+  let bytes = -1
+  const look = () => {
+    if (bodyArrived(req)) return
+    const now = senders.get(req)?.bytes ?? -1
+    if (now === bytes) return void req.destroy()
+    bytes = now
+    arm(lookMs)
+  }
+  let timer: NodeJS.Timeout
+  const arm = (ms: number) => { timer = setTimeout(look, ms); timer.unref() }
+  arm(afterMs)
+  res.once('close', () => clearTimeout(timer))
+}
+
+export function trackRequests(server: { on(event: 'request', listener: (req: http.IncomingMessage, res: http.ServerResponse) => void): unknown }, { requestMs = REQUEST_MS, lookMs = REQUEST_LOOK_MS } = {}): RequestsInFlight {
   let active = 0
+  if ('requestTimeout' in server) server.requestTimeout = 0
   const waiting: Array<() => void> = []
   // Every request being answered. Whether its body has all arrived is asked of the request, never
   // read from it, so its handler misses nothing.
@@ -309,6 +330,7 @@ export function trackRequests(server: { on(event: 'request', listener: (req: htt
   server.on('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
     active++
     open.add(req)
+    endWhenDead(req, res, requestMs, lookMs)
     // 'close': the answer was sent, or its connection went away.
     res.once('close', () => {
       open.delete(req)

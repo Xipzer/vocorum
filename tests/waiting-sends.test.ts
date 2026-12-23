@@ -1,0 +1,162 @@
+// He presses Send and puts the phone away: the message is at the hub before its files, and goes out when they are whole.
+import crypto from 'node:crypto'
+import http from 'node:http'
+import net from 'node:net'
+import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import { knownSender, trackRequests } from 'discord-digital-twin/src'
+import { UploadParts } from '../src/upload-parts.ts'
+import { WaitingSends } from '../src/waiting-sends.ts'
+import { pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let phone: TestDevice, other: TestDevice
+let general = ''
+let n = 0
+const file = crypto.randomBytes(600_000)
+const json = { 'content-type': 'application/json' }
+const begin = async (who = phone) => (await (await who.fetch('/client/uploads/parts', { method: 'POST', headers: { 'content-type': 'image/jpeg', 'x-filename': 'photo.jpg', 'x-size': String(file.length), 'x-upload-key': `photo:number-${n++}` } })).json() as { id: string }).id
+const put = async (id: string, at: number, bytes: Buffer, again = false) => {
+  const res = await phone.fetch(`/client/uploads/parts/${id}?at=${at}${again ? '&again=1' : ''}`, { method: 'PUT', body: new Uint8Array(bytes) })
+  return { status: res.status, ...(await res.json() as { have: number }) }
+}
+const body = (nonce: string, ids: string[], content = 'from the bus') => JSON.stringify({ content, nonce, enforce_nonce: true, attachmentIds: ids })
+const early = async (nonce: string, ids: string[], content?: string, who = phone, channel = general) => {
+  const res = await who.fetch(`/client/channels/${channel}/messages/when-uploaded`, { method: 'POST', headers: json, body: body(nonce, ids, content) })
+  return { status: res.status, ...(await res.json() as Record<string, any>) }
+}
+const waiting = async (who = phone) => (await (await who.fetch('/client/messages/when-uploaded')).json() as { waiting: Array<Record<string, any>> }).waiting
+const sent = (content: string) => t.hub.twin.prisma.message.findMany({ where: { channelId: general, content } })
+
+beforeAll(async () => {
+  t = await startTestHub()
+  phone = await pairedDevice(t.hub)
+  other = await pairedDevice(t.hub)
+  general = (await phone.json('/client/state')).channels.find((c: { type: number }) => c.type === 0).id
+})
+beforeEach(async () => void (await t.hub.store.db.execute('DELETE FROM waiting_sends')))
+afterAll(async () => void (await t?.cleanup()))
+
+test('the message goes out by itself with its files in his order, once, and the page\'s own later try finds it', async () => {
+  const [one, two] = [await begin(), await begin()]
+  expect(await early('n-1', [`upload:${one}`, `upload:${two}`], 'two from the bus')).toMatchObject({ status: 202, waiting: true, nonce: 'n-1', uploads: [{ id: one, have: 0, size: file.length }, { id: two, have: 0 }], error: null })
+  await put(two, 0, file)
+  expect(await sent('two from the bus')).toEqual([])
+  expect(await waiting()).toMatchObject([{ channel_id: general, nonce: 'n-1', uploads: [{ have: 0 }, { have: file.length }] }])
+  expect(await waiting(other)).toEqual([])
+  await put(one, 0, file)
+  await waitFor(async () => (await sent('two from the bus')).length === 1)
+  const [message] = await sent('two from the bus')
+  const attached = JSON.parse(message!.attachments) as Array<{ id: string; size: number }>
+  const ids = await Promise.all([one, two].map(async (id) => (await (await phone.fetch(`/client/uploads/parts/${id}/done`, { method: 'POST' })).json() as { id: string }).id))
+  expect(attached.map((a) => a.id)).toEqual(ids)
+  await waitFor(async () => (await waiting()).length === 0)
+  expect(await early('n-1', [`upload:${one}`, `upload:${two}`], 'two from the bus')).toMatchObject({ status: 200, id: message!.id })
+  const usual = await phone.fetch(`/client/channels/${general}/messages`, { method: 'POST', headers: json, body: body('n-1', ids, 'two from the bus') })
+  expect(await usual.json()).toMatchObject({ id: message!.id })
+  expect(await sent('two from the bus')).toHaveLength(1)
+})
+
+test('all is here before the message comes: it is sent at once; and the page that is quicker sends it once', async () => {
+  const id = await begin()
+  await put(id, 0, file)
+  expect(await early('n-2', [`upload:${id}`], 'at once')).toMatchObject({ status: 200, content: 'at once' })
+  const slow = await begin()
+  expect((await early('n-3', [`upload:${slow}`], 'the page first')).status).toBe(202)
+  const usual = await phone.fetch(`/client/channels/${general}/messages`, { method: 'POST', headers: json, body: body('n-3', [], 'the page first') })
+  expect(usual.status).toBe(200)
+  expect(await waiting()).toEqual([])
+  await put(slow, 0, file)
+  expect(await sent('the page first')).toHaveLength(1)
+})
+
+test('it outlives a restart of the hub, and is not swept away with its files after a day', async () => {
+  const id = await begin(), alone = await begin()
+  await put(id, 0, file.subarray(0, 100_000))
+  await put(alone, 0, file.subarray(0, 100_000))
+  expect((await early('n-4', [`upload:${id}`], 'after a restart')).status).toBe(202)
+  const before = t.hub.attachments.parts, dir = (before as unknown as { dir: string }).dir
+  t.hub.waitingSends.stop()
+  Object.assign(t.hub.attachments, { parts: new UploadParts(dir, t.hub.attachments) })
+  Object.assign(t.hub, { waitingSends: new WaitingSends(t.hub) })
+  await t.hub.waitingSends.start()
+  await t.hub.attachments.parts.sweep(Date.now() + 2 * 24 * 3600_000)
+  expect((await put(alone, 100_000, file.subarray(100_000))).status).toBe(404)
+  // The bytes came, and the hub stopped before it posted: its next look does.
+  t.hub.attachments.parts.onWhole = () => undefined
+  expect(await put(id, 100_000, file.subarray(100_000))).toEqual({ status: 200, have: file.length })
+  expect(await sent('after a restart')).toEqual([])
+  await t.hub.waitingSends.start()
+  await waitFor(async () => (await sent('after a restart')).length === 1)
+})
+
+test('a request the phone repeats from the same place goes on after what is here, and loses nothing', async () => {
+  const id = await begin()
+  await put(id, 0, file.subarray(0, 250_000))
+  expect(await put(id, 100_000, file.subarray(100_000))).toEqual({ status: 409, have: 250_000 })
+  expect(await put(id, 300_000, file.subarray(300_000), true)).toEqual({ status: 409, have: 250_000 })
+  // One that brings only what is here already.
+  expect(await put(id, 100_000, file.subarray(100_000, 200_000), true)).toEqual({ status: 200, have: 250_000 })
+  expect((await put(id, 100_000, Buffer.concat([file.subarray(100_000), Buffer.from('x')]), true)).status).toBe(400)
+  expect(await put(id, 100_000, file.subarray(100_000), true)).toEqual({ status: 200, have: file.length })
+  const saved = await (await phone.fetch(`/client/uploads/parts/${id}/done`, { method: 'POST' })).json() as { url: string }
+  expect(Buffer.from(await (await phone.fetch(saved.url)).arrayBuffer()).equals(file)).toBe(true)
+  expect(await put(id, 100_000, file.subarray(100_000), true)).toEqual({ status: 200, have: file.length })
+})
+
+test('he can take it back; what may not be posted says why; and a device that is signed out sends nothing', async () => {
+  const id = await begin()
+  await early('n-5', [`upload:${id}`], 'taken back')
+  const cancel = (nonce: string) => phone.fetch(`/client/channels/${general}/messages/when-uploaded/${nonce}`, { method: 'DELETE' })
+  expect((await cancel('n-5')).status).toBe(204)
+  await put(id, 0, file)
+  expect((await early('n-6', [`upload:${id}`], 'sent')).status).toBe(200)
+  const late = await cancel('n-6')
+  expect([late.status, await late.json()]).toEqual([409, { error: expect.any(String), message_id: (await sent('sent'))[0]!.id }])
+  expect(await sent('taken back')).toEqual([])
+  // Wrong from the start.
+  expect((await early('n-7', [`upload:${'f'.repeat(32)}`])).status).toBe(404)
+  expect((await early('n-7', [`upload:${await begin(other)}`])).status).toBe(404)
+  expect((await early('n-7', [`upload:${id}`], 'x', phone, '1234567890')).status).toBe(404)
+  expect((await phone.fetch(`/client/channels/${general}/messages/when-uploaded`, { method: 'POST', headers: json, body: JSON.stringify({ content: 'x', attachmentIds: [] }) })).status).toBe(400)
+  // The file is let go while the message waits.
+  const dropped = await begin(), there = await begin()
+  await early('n-8', [`upload:${dropped}`, `upload:${there}`], 'half of it')
+  await phone.fetch(`/client/uploads/parts/${dropped}`, { method: 'DELETE' })
+  await put(there, 0, file)
+  await waitFor(async () => (await waiting())[0]?.['error'] !== null)
+  expect(await waiting()).toMatchObject([{ nonce: 'n-8', error: expect.stringContaining('not on the hub any more') }])
+  // Signed out in between.
+  const gone = await pairedDevice(t.hub)
+  const theirs = await begin(gone)
+  expect((await early('n-9', [`upload:${theirs}`], 'from a lost phone', gone)).status).toBe(202)
+  const device = (await t.hub.store.db.execute("SELECT device_id FROM waiting_sends WHERE nonce = 'n-9'")).rows[0]!['device_id'] as string
+  await t.hub.store.db.execute({ sql: 'UPDATE devices SET revoked_at = ? WHERE id = ?', args: [Date.now(), device] })
+  await t.hub.waitingSends.start()
+  await waitFor(async () => (await t.hub.store.db.execute("SELECT 1 FROM waiting_sends WHERE nonce = 'n-9'")).rows.length === 0)
+  expect(await sent('from a lost phone')).toEqual([])
+})
+
+test('a file that still arrives is not ended by the clock, one that brings nothing is, and so is a stranger\'s', async () => {
+  const server = http.createServer((req, res) => {
+    if (req.url !== '/stranger') knownSender(req)
+    req.resume().on('end', () => res.end('whole'))
+  })
+  trackRequests(server, { requestMs: 200, lookMs: 150 })
+  expect(server.requestTimeout).toBe(0)
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const go = async (path: string, each: number, times: number) => {
+    const socket = net.connect((server.address() as net.AddressInfo).port, '127.0.0.1').on('error', () => undefined)
+    let answer = '', closed = false
+    socket.on('data', (chunk) => (answer += chunk)).on('close', () => (closed = true))
+    socket.write(`PUT ${path} HTTP/1.1\r\nhost: x\r\ncontent-length: ${times}\r\n\r\n`)
+    for (let i = 0; i < times && !closed; i++) { socket.write('x'); await new Promise((r) => setTimeout(r, each)) }
+    await waitFor(() => closed || answer.includes('whole'))
+    socket.destroy()
+    return answer.includes('whole')
+  }
+  try {
+    expect(await Promise.all([go('/slow', 50, 20), go('/silent', 1_500, 2), go('/stranger', 50, 20)])).toEqual([true, false, false])
+  } finally {
+    server.close()
+  }
+})

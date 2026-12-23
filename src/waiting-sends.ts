@@ -1,0 +1,169 @@
+// A message that goes out when its files are here (R156). The page that would send it stands still while the phone is
+// away, so the message comes first, with the uploads (upload-parts.ts) it waits for, and the hub posts it itself:
+//
+//   app: POST .../messages/when-uploaded ─▶ a row here ─┐
+//   app (or the phone itself, app away): PUT the bytes ─┴▶ all whole ─▶ ClientApi.postMessage ─▶ the row goes
+//
+// Exactly once is the nonce's work (ClientApi.submitMessage): the page's own later try, a second look here and a stop of
+// the hub in between all find the one message. One the hub may not post (no right to write there any more) stays with the
+// reason until its sender looks, for a week at most.
+import type { Hub } from './hub.ts'
+import { HttpError } from './auth.ts'
+import type { Viewer } from './client-api.ts'
+import { schedulesRun } from './rehearsal.ts'
+
+const KEPT_MS = 7 * 24 * 3600_000
+const LOOK_MS = 60_000
+const MOST = 100
+const UPLOAD = 'upload:'
+
+type Body = Record<string, unknown>
+type Row = { channel_id: string; user_id: string; nonce: string; device_id: string; body: string; created_at: number; error: string | null }
+type Key = Pick<Row, 'channel_id' | 'user_id' | 'nonce'>
+
+const idsOf = (body: Body) => (Array.isArray(body['attachmentIds']) ? body['attachmentIds'] : []).filter((id): id is string => typeof id === 'string')
+const uploadsOf = (body: Body) => [...new Set(idsOf(body).filter((id) => id.startsWith(UPLOAD)).map((id) => id.slice(UPLOAD.length)))]
+const THIS = 'channel_id = ? AND user_id = ? AND nonce = ?'
+const args = (key: Key) => [key.channel_id, key.user_id, key.nonce]
+
+export class WaitingSends {
+  private timer: NodeJS.Timeout | null = null
+  private readonly turn = new Map<string, Promise<unknown>>()
+
+  constructor(private readonly hub: Hub) {}
+
+  private get db() {
+    return this.hub.store.db
+  }
+
+  private get parts() {
+    return this.hub.attachments.parts
+  }
+
+  async start() {
+    this.parts.onWhole = (id) => void this.arrived(id).catch((error) => console.error('[waiting sends]', error))
+    this.parts.awaited = async () => new Set((await this.rows('error IS NULL')).flatMap((row) => uploadsOf(JSON.parse(row.body) as Body)))
+    const look = () => void this.look().catch((error) => console.error('[waiting sends]', error))
+    look()
+    this.timer = setInterval(look, LOOK_MS)
+    this.timer.unref()
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+  }
+
+  private async rows(where: string, values: Array<string | number> = []): Promise<Row[]> {
+    return (await this.db.execute({ sql: `SELECT channel_id, user_id, nonce, device_id, body, created_at, error FROM waiting_sends WHERE ${where} ORDER BY created_at`, args: values })).rows as unknown as Row[]
+  }
+
+  private async forget(key: Key) {
+    await this.db.execute({ sql: `DELETE FROM waiting_sends WHERE ${THIS}`, args: args(key) })
+  }
+
+  // One step at a time for each message.
+  private async alone<T>(key: Key, work: () => Promise<T>): Promise<T> {
+    const name = args(key).join(':')
+    const mine = (this.turn.get(name) ?? Promise.resolve()).then(work, work)
+    this.turn.set(name, mine)
+    try {
+      return await mine
+    } finally {
+      if (this.turn.get(name) === mine) this.turn.delete(name)
+    }
+  }
+
+  // The message once it is sent, else what it still waits for. The first text of a nonce stays.
+  async accept(v: Viewer, channelId: string, nonce: string, body: Body) {
+    const key: Key = { channel_id: channelId, user_id: v.userId, nonce }
+    if (await this.hub.twin.sentBefore({ channelId, authorId: v.userId, nonce })) return { message: await this.hub.api.postMessage(v, channelId, body) }
+    if (!(await this.rows(THIS, args(key))).length) {
+      await this.hub.api.writable(v, channelId)
+      for (const id of uploadsOf(body)) await this.parts.state(id, v.device.id)
+      if ((await this.rows('device_id = ?', [v.device.id])).length >= MOST) throw new HttpError(429, 'Too many messages wait for their files')
+      await this.db.execute({ sql: 'INSERT OR IGNORE INTO waiting_sends (channel_id, user_id, nonce, device_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?)', args: [...args(key), v.device.id, JSON.stringify(body), Date.now()] })
+    } else await this.db.execute({ sql: `UPDATE waiting_sends SET error = NULL WHERE ${THIS} AND device_id = ?`, args: [...args(key), v.device.id] })
+    const message = await this.send(key)
+    if (message) return { message }
+    const [row] = await this.rows(THIS, args(key))
+    // Sent by the page's own try in this moment.
+    if (!row) return { message: await this.hub.api.postMessage(v, channelId, body) }
+    return { waiting: await this.told(row) }
+  }
+
+  private async told(row: Row) {
+    const uploads = await Promise.all(uploadsOf(JSON.parse(row.body) as Body).map(async (id) => {
+      const state = await this.parts.state(id, row.device_id).catch(() => null)
+      return { id, have: state?.have ?? 0, size: state?.size ?? null }
+    }))
+    return { channel_id: row.channel_id, nonce: row.nonce, created_at: Number(row.created_at), uploads, error: row.error }
+  }
+
+  async list(v: Viewer) {
+    return Promise.all((await this.rows('device_id = ? AND user_id = ?', [v.device.id, v.userId])).map((row) => this.told(row)))
+  }
+
+  // Null: it is not sent and will not be. Else the message that went out before.
+  async cancel(v: Viewer, channelId: string, nonce: string): Promise<string | null> {
+    const key: Key = { channel_id: channelId, user_id: v.userId, nonce }
+    return this.alone(key, async () => {
+      await this.forget(key)
+      return this.hub.twin.sentBefore({ channelId, authorId: v.userId, nonce })
+    })
+  }
+
+  // Its sender's own try went through (ClientApi.submitMessage).
+  async sent(channelId: string, userId: string, nonce: string) {
+    await this.forget({ channel_id: channelId, user_id: userId, nonce })
+  }
+
+  private async arrived(upload: string) {
+    for (const row of await this.rows('error IS NULL')) if (uploadsOf(JSON.parse(row.body) as Body).includes(upload)) await this.send(row)
+  }
+
+  private async look() {
+    // A copy of the hub for a trial sends nothing of its own accord.
+    if (!schedulesRun()) return
+    await this.db.execute({ sql: 'DELETE FROM waiting_sends WHERE created_at < ?', args: [Date.now() - KEPT_MS] })
+    for (const row of await this.rows('error IS NULL')) await this.send(row)
+  }
+
+  private async send(key: Key) {
+    return this.alone(key, async () => {
+      const [row] = await this.rows(`${THIS} AND error IS NULL`, args(key))
+      if (!row) return null
+      const device = await this.hub.store.getDevice(row.device_id)
+      if (!device || device.revokedAt || this.hub.userOf(device) !== row.user_id) {
+        await this.forget(row)
+        return null
+      }
+      const body = JSON.parse(row.body) as Body
+      try {
+        const states = await Promise.all(uploadsOf(body).map(async (id) => ({ id, ...(await this.parts.state(id, row.device_id).catch(() => { throw new HttpError(409, 'A file of this message is not on the hub any more. Send it again.') })) })))
+        if (states.some((state) => state.have !== state.size)) return null
+        const files = new Map<string, string>()
+        for (const { id } of states) {
+          const { saved } = await this.parts.done(id, row.device_id)
+          if (!saved) return null
+          files.set(UPLOAD + id, saved.id)
+        }
+        const said = body['descriptions'] && typeof body['descriptions'] === 'object' ? Object.entries(body['descriptions']) : []
+        const message = await this.hub.api.postMessage({ userId: row.user_id, device }, row.channel_id, {
+          ...body,
+          attachmentIds: idsOf(body).map((id) => files.get(id) ?? id),
+          descriptions: Object.fromEntries(said.map(([id, text]) => [files.get(id) ?? id, text])),
+        })
+        await this.forget(row)
+        return message
+      } catch (error) {
+        // Sent, and deleted since.
+        if (error instanceof HttpError && error.status === 410) await this.forget(row)
+        else if (error instanceof HttpError && error.status < 500) await this.db.execute({ sql: `UPDATE waiting_sends SET error = ? WHERE ${THIS}`, args: [error.message, ...args(row)] })
+        // The hub's own trouble: the next look tries again.
+        else console.error('[waiting sends] not posted this time:', error)
+        return null
+      }
+    })
+  }
+}

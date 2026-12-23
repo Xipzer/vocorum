@@ -151,6 +151,17 @@ const SCHEMA = [
     left_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, thread_id)
   )`,
+  // Messages that go out once their files are here (waiting-sends.ts); a row goes when its message does.
+  `CREATE TABLE IF NOT EXISTS waiting_sends (
+    channel_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    nonce TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    error TEXT,
+    PRIMARY KEY (channel_id, user_id, nonce)
+  )`,
   // Receipts of sends that happen once (Discord's nonce with enforce_nonce). The receipt that
   // decides is written with the message, in the twin's database (send-once.ts); this table holds
   // those from before that, and a copy of each new one for a version of the hub from before it.
@@ -1501,7 +1512,7 @@ const REMOVED_WITH_CHATS: Array<[string, string]> = [
   ['read_state', 'channel_id'], ['user_read_state', 'channel_id'], ['user_bookmarks', 'channel_id'],
   ['favourites', 'channel_id'], ['user_favourites', 'channel_id'], ['channel_overwrites', 'channel_id'],
   ['schedules', 'channel_id'], ['hub_made', 'channel_id'], ['poll_ballots', 'channel_id'],
-  ['message_nonces', 'channel_id'], ['opened_modals', 'channel_id'], ['output_views', 'channel_id'],
+  ['message_nonces', 'channel_id'], ['waiting_sends', 'channel_id'], ['opened_modals', 'channel_id'], ['output_views', 'channel_id'],
   ['user_output_views', 'channel_id'], ['jobs', 'thread_id'], ['retired_job_runs', 'thread_id'],
   ['user_left_threads', 'thread_id'], ['owed_alerts', 'channel_id'],
 ]
