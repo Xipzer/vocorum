@@ -3,6 +3,7 @@
 // decides everything; the page adds up what he has ticked.
 
 import { useEffect, useRef, useState } from 'react'
+import { api } from '../api.ts'
 import { Avatar } from '../Avatar.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
@@ -67,7 +68,8 @@ function ShareWith({ target, userId, onClose }: { target: ShareTarget; userId?: 
 function Choices({ target, title, look, userId, onClose }: { target: ShareTarget; title: string; look: ShareLook; userId?: string; onClose: () => void }) {
   // Whoever sees all of it anyway, as a member with full access, is no choice. The hub names the guest he shared with
   // last first: with him it is two presses.
-  const people = look.people.filter((p) => p.guest || !p.sees)
+  const [known, setKnown] = useState(look.people)
+  const people = known.filter((p) => p.guest || !p.sees)
   const [who, setWho] = useState<string>(() => (people.find((p) => p.id === userId) ?? people.find((p) => !p.sees) ?? people[0])?.id ?? NEW)
   const [name, setName] = useState('')
   const [made, setMade] = useState<NewGuest | null>(null)
@@ -83,13 +85,23 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
   past.current ||= from === 'start'
   const [found, search] = useAnswer(past.current ? (signal) => shareApi.found(target, signal) : null)
   const typed = name.trim(), fresh = who === NEW
-  const taken = fresh && look.people.some((p) => p.name.toLowerCase() === typed.toLowerCase())
+  const taken = fresh && known.some((p) => p.name.toLowerCase() === typed.toLowerCase())
   const person = fresh ? { id: NEW, name: typed || 'Someone new', guest: true, sees: false } : people.find((p) => p.id === who)
   const items = look.items.filter((i) => !left.has(i.id))
   const messages = sum(items, (i) => i.messages), attached = sum(items, (i) => i.files)
   const inIt = found && total(found.items.filter((f) => !left.has(f.id)))
   const sees = person?.sees === true
   const ready = Boolean(person) && (!fresh || (typed !== '' && !taken)) && !sees && items.length > 0 && !busy && (from === 'now' || found !== null)
+  // Made and shared, and only the answer was lost: another press would make a second one of him. He is asked for again,
+  // with a new code.
+  const madeStill = async () => {
+    const now = await shareApi.look(target, AbortSignal.timeout(10_000)).catch(() => null)
+    const one = now?.people.find((p) => p.guest && p.sees && p.name === typed && !known.some((k) => k.id === p.id))
+    const code = one && await api.welcome(one.id).catch(() => null)
+    // Without a code he stands among the people, and the name says that he is here.
+    if (one && !code) return setKnown(now!.people), 'here' as const
+    return one && code ? { person: { ...code, id: one.id, name: one.name } } : null
+  }
   const share = async (close: () => void) => {
     if (!person || !ready) return
     setBusy(true)
@@ -97,8 +109,9 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
     const done = await shareApi.share({
       ...(fresh ? { new_name: typed } : { user_id: person.id }), kind: target.kind === 'category' ? 'channel' : target.kind, ids: items.map((i) => i.id), from, files,
       ...(target.kind === 'category' && { category_id: target.ids[0]! }),
-    }).catch(() => null)
+    }).catch(() => null) ?? (fresh ? await madeStill() : null)
     setBusy(false)
+    if (done === 'here') return
     if (!done) return setError('Not shared. Try again.')
     if (done.person) return setMade(done.person)
     store.notice(`Shared with ${person.name}`)

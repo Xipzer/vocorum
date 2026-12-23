@@ -27,7 +27,7 @@ const SAM = { id: '900000000000000001', name: 'Sam', guest: true, sees: false },
 type Hub = { people?: object[]; feature?: boolean; owner?: boolean; refused?: boolean; found?: object | null; fails?: boolean; readers?: string[] }
 async function open(size: Size, { people = [SAM, ALEX], feature = true, owner = true, refused = false, found = { keys: 2, places: 3, friends: 2, names: ['Robin'] }, fails = false, readers = [] }: Hub = {}) {
   const p = await f.page(size)
-  const asked: Array<[string, any]> = [], say = { fails, found, readers }
+  const asked: Array<[string, any]> = [], say = { fails, found, readers, people, lost: false }
   await p.route('**/client/state*', async (r) => {
     const headers = { ...r.request().headers() }
     delete headers['x-vocorum-state']; delete headers['if-none-match']
@@ -43,8 +43,10 @@ async function open(size: Size, { people = [SAM, ALEX], feature = true, owner = 
     if (what.startsWith('/undo/')) return r.fulfill({ status: 204 })
     const names: Record<string, string> = { [benchmarks.id]: 'benchmarks', [accounts.id]: 'accounts' }
     const ids: string[] = body?.kind === 'category' ? [benchmarks.id, accounts.id] : body?.ids ?? []
-    if (what === '/look') return r.fulfill({ json: { people, refused: refused ? ids.map((id) => ({ id, why: 'private' })) : [], items: refused ? [] : ids.map((id, i) => ({ id, name: names[id] ?? 'x', threads: body.kind === 'thread' ? null : 41 - 38 * i, messages: 48, files: 9 })) } })
+    if (what === '/look') return r.fulfill({ json: { people: say.people, refused: refused ? ids.map((id) => ({ id, why: 'private' })) : [], items: refused ? [] : ids.map((id, i) => ({ id, name: names[id] ?? 'x', threads: body.kind === 'thread' ? null : 41 - 38 * i, messages: 48, files: 9 })) } })
     if (what === '/found') return say.found ? r.fulfill({ json: { items: ids.map((id, i) => ({ id, ...(i ? { keys: 1, places: 0, friends: 0, names: [] } : say.found) })) } }) : r.fulfill({ status: 500, json: {} })
+    // The hub did it, and its answer never came.
+    if (say.lost) { say.people = [...say.people, { id: '900000000000000009', name: body.new_name, guest: true, sees: true }]; return r.abort() }
     return say.fails ? r.fulfill({ status: 500, json: { message: 'words of an error' } }) : r.fulfill({ json: { shares: ['s1'], ...(body.new_name && { person: { id: '900000000000000009', name: body.new_name, code: 'ABCD-EFGH', expires_at: Date.now() + 86_400_000 } }) } })
   })
   await f.go(p, `#/c/${f.demo.thread.id}`)
@@ -129,6 +131,26 @@ check('someone new: made in the same press as the share, and the code stands the
   await ofThread(none.p)
   expect(await dialog(none.p).getByRole('radio', { name: 'Someone new' }).isChecked()).toBe(true)
   await none.p.context().close()
+})
+
+check('someone new whose answer was lost is not made a second time: he is there, and gets a new code', async () => {
+  for (const works of [true, false]) {
+    const { p, of, say } = await open('desktop', { people: [] })
+    await p.route('**/client/users/900000000000000009/welcome', (r) => works ? r.fulfill({ json: { code: 'WXYZ-1234', expires_at: Date.now() + 86_400_000 } }) : r.abort())
+    await ofThread(p)
+    const d = dialog(p)
+    await d.getByLabel('Name').fill('Robin')
+    say.lost = true
+    await d.getByRole('button', { name: 'Share with Robin' }).click()
+    if (works) expect(await p.getByRole('dialog', { name: 'Code for Robin' }).getByLabel('Pairing code').innerText()).toBe('WXYZ-1234')
+    else {
+      await d.getByText('Robin is here already.').waitFor()
+      expect(await d.locator('button[type="submit"]').isDisabled()).toBe(true)
+      expect(await d.getByText('Not shared').count()).toBe(0)
+    }
+    expect(of('POST ')).toHaveLength(1)
+    await p.context().close()
+  }
 })
 
 check('a whole category: a private channel in it is not ticked, and only what is ticked is shared', async () => {
