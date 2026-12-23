@@ -743,6 +743,8 @@ function unsentWords(message: Message, actions: UnsentActions) {
     why: known ?? (actions.retry ? undefined : raw),
   }
 }
+// The hub does not have this row and it is not on its way: what can be done with it, or null.
+const unsentOf = (message: Message, waits: boolean) => message.local && (message.local_failed !== undefined || waits) ? unsentActions(message) : null
 /** What an unsent row offers, as a sheet: Retry where it can work, what its sender adds (Save audio), Copy Text, and Delete. */
 function unsentSheet(message: Message, actions: UnsentActions, at?: SheetAt): SheetSpec {
   const { title, why } = unsentWords(message, actions)
@@ -1465,17 +1467,17 @@ const MessageItem = memo(function MessageItem({
         reads ? [] : [
           ...(mine && message.content ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
           replyRow,
-          ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, leads: true, run: () => setDialog('forward') }]),
-          ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, leads: true, run: () => setDialog('thread') }] : []),
+          { label: 'Forward', icon: 'forward', leads: true, run: () => setDialog('forward') },
+          ...(canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, leads: true, run: () => setDialog('thread') }] : []),
         ],
         [
           ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
           { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(channelId, message.id) },
           ...pinAction(at),
-          ...(!reads && bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
+          ...(!reads && bookmarks ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
           ...(!reads && store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, chevron: true, run: () => remind(at), more: () => reminder(at) }] : []),
           ...(person ? [{ label: 'Message', icon: 'chat' as const, run: () => void store.openDm({ recipient_id: message.author.id }).then((c) => goTo(`#/c/${c.id}`)).catch(() => {}) }] : []),
-          ...(reads || message.local || closed ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
+          ...(reads || closed ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
           { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
           ...idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
@@ -1484,9 +1486,16 @@ const MessageItem = memo(function MessageItem({
       ],
     }
   }
-  const openMenu = (at: SheetAt) =>
+  const openMenu = (at: SheetAt) => {
+    // A row the hub does not have is not a message yet: its menu is what can be done with the send. On its way, its words are all there is.
+    if (message.local) {
+      const unsent = unsentOf(message, waits)
+      if (unsent) onSheet(unsentSheet(message, unsent, at))
+      else if (message.content) onSheet({ at, title: 'Sending', groups: [[{ label: W.copyText, icon: 'copy', run: () => void copyText(message.content) }]] })
+      return
+    }
     // A touch tablet's long press opens the phone's sheet, centred there (Sheet.tsx), with the phone's rows.
-    !isDesktop() ? onSheet(phoneMenu(at)) : onSheet({
+    return !isDesktop() ? onSheet(phoneMenu(at)) : onSheet({
       at,
       title: name,
       lead: reads ? undefined : (finish) => menuQuick().map((emoji) => (
@@ -1502,13 +1511,13 @@ const MessageItem = memo(function MessageItem({
         reads ? [] : [
           ...(mine && message.content ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
           replyRow,
-          ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, leads: true, run: () => setDialog('forward') }]),
-          ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, leads: true, run: () => setDialog('thread') }] : []),
+          { label: 'Forward', icon: 'forward', leads: true, run: () => setDialog('forward') },
+          ...(canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, leads: true, run: () => setDialog('thread') }] : []),
         ],
         [
           ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
           ...pinAction(at),
-          ...(!reads && bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
+          ...(!reads && bookmarks ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
           ...(!reads && store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindSaid(r.at)}.`))), more: () => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindSaid(r.at)}.`)) }] : []),
           { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(channelId, message.id) },
           { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
@@ -1521,6 +1530,7 @@ const MessageItem = memo(function MessageItem({
         idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
       ],
     })
+  }
   // As in Discord, deleting asks first: there is no undo.
   const confirmDelete = (at: SheetAt) =>
     onSheet({
@@ -1531,11 +1541,7 @@ const MessageItem = memo(function MessageItem({
       groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => void orNotDone(api.remove(channelId, message.id), 'The message was not deleted.').catch(onError) }]],
     })
   const showReactions = (emoji: string) => message.reactions_summary?.length && onSheet(reactionsSheet(channelId, message.id, emoji))
-  // A row the hub does not have is not a message yet: its menu is what can be done with the send.
-  const held = usePress((at) => {
-    const unsent = message.local && (message.local_failed !== undefined || waits) ? unsentActions(message) : null
-    return unsent ? onSheet(unsentSheet(message, unsent, at)) : openMenu(at)
-  }, actionSignal)
+  const held = usePress(openMenu, actionSignal)
   // A picture's own menu (image-menu.tsx), and anything drawn outside the row (the viewer), are not the row's.
   const press = { ...held, onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
     if (!e.currentTarget.contains(e.target as Node) || (e.target as Element).closest?.('[data-media-menu], video[controls]')) return
@@ -1561,7 +1567,7 @@ const MessageItem = memo(function MessageItem({
     if ((e.target as Element).closest('.spoiler')) return
     // A row of his own the hub does not have (waiting, or refused), on a phone: a tap on it offers
     // what its sender can do with it (Retry, Copy Text or Save audio, Delete), as Discord's.
-    const unsent = isPhone() && message.local && (message.local_failed !== undefined || waits) && !(e.target as Element).closest('button, a') ? unsentActions(message) : null
+    const unsent = isPhone() && !(e.target as Element).closest('button, a') ? unsentOf(message, waits) : null
     if (unsent) return onSheet(unsentSheet(message, unsent))
     if (!isPhone() || reads || message.local || (e.target as Element).closest('button, a, input, textarea, video, audio, img, pre, [role=button], .sheet-layer')) return
     const now = performance.now(), last = lastTap.current
@@ -1598,6 +1604,8 @@ const MessageItem = memo(function MessageItem({
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
     if (key === 'ArrowUp' || key === 'ArrowDown') go(all()[all().indexOf(el) + (key === 'ArrowUp' ? -1 : 1)])
     else if (reads) return
+    // Not a message yet: what these would do, its own menu does or nothing can.
+    else if (message.local && ['r', 'e', 'p', '+', '=', 'Delete', 'Backspace'].includes(key)) openMenu(below(el))
     else if (closed && (key === 'r' || (key === 'q' && !e.shiftKey && message.content))) store.fail(`${closed}.`)
     else if (key === 'r') onReply(message)
     else if (key === 'q' && !e.shiftKey && message.content) {
@@ -1770,7 +1778,7 @@ const MessageItem = memo(function MessageItem({
       {/* What a long press opens, for VoiceOver (and the iPhone's other ways in): not shown, out of the Tab order. */}
       {!privateReply && <button className="visually-hidden" tabIndex={-1} aria-label="More actions" onClick={(e) => openMenu(below(e.currentTarget))} />}
       {/* Not over the box he is editing in, whose corner it would lie on. */}
-      {hot && !privateReply && editing === null && shiftBar && !message.local ? <div className="message-actions shift" role="toolbar" aria-label="Message actions">
+      {hot && !privateReply && !message.local && editing === null && shiftBar ? <div className="message-actions shift" role="toolbar" aria-label="Message actions">
         {/* Discord's with Shift held (MES0093): what the menu has, one press each; Pin and Delete do not ask (Delete offers Undo). */}
         {developerMode() && <button onClick={() => void copyText(message.id)} aria-label={W.copyMessageId} title={W.copyMessageId}><Icon name="copyId" size={20} /></button>}
         <button onClick={() => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`)} aria-label={W.copyMessageLink} title={W.copyMessageLink}><Icon name="link" size={20} /></button>
@@ -1783,7 +1791,7 @@ const MessageItem = memo(function MessageItem({
           <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward"><Icon name="forward" size={20} /></button>
         </>}
         {(mine || canManage) && <button className="danger" onClick={() => deleteAfterUndo(channelId, message)} aria-label={W.deleteMessage} title={W.deleteMessage}><Icon name="trash" size={20} /></button>}
-      </div> : hot && !privateReply && editing === null && <div className="message-actions" role="toolbar" aria-label="Message actions">
+      </div> : hot && !privateReply && !message.local && editing === null && <div className="message-actions" role="toolbar" aria-label="Message actions">
         {!reads && quickEmoji(3).map((emoji) => (
           <button key={emoji} className={`quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => toggle(emoji)} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
             <Emoji emoji={emoji} />
@@ -1803,7 +1811,7 @@ const MessageItem = memo(function MessageItem({
             <Icon name="reply" size={20} />
           </button>
         )}
-        {!reads && !message.local && (
+        {!reads && (
           <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward">
             <Icon name="forward" size={20} />
           </button>
@@ -2747,7 +2755,7 @@ export function Chat({
   // A thread opened beside its channel is the pane last used, as Discord focuses the thread it opens.
   usePane(selection.pane, Boolean(split && !split.headless))
   const manageMessages = can(P.MANAGE_MESSAGES, channel)
-  const selectable = (m: Message) => m.channel_id === channel.id && !m.private_reply && (m.author.id === state.me.id || manageMessages)
+  const selectable = (m: Message) => m.channel_id === channel.id && !m.private_reply && !m.local && (m.author.id === state.me.id || manageMessages)
   // Read up to here when the thread was opened: the "New messages" line goes after it.
   // Marking a message unread moves the line to it.
   const heldAt = useStore((d) => d.held[channel.id])
