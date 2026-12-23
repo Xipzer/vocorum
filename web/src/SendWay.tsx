@@ -25,7 +25,7 @@ import { ago } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { explain } from './Tooltip.tsx'
 import { onLayer, useLayer } from './layers.ts'
-import { authorName, machineOf, store, useAgentName, useStore } from './store.ts'
+import { authorName, machineOf, store, useAgentName, useGrant, useStore } from './store.ts'
 import { failureText } from './failure.ts'
 import { clock, plain, untilTime } from './text.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
@@ -332,7 +332,7 @@ const STARTED_MS = 4000
 function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: string; width?: number; onJump?: (messageId: string) => void; onEdit?: (messageId: string) => void; phone: boolean }) {
   const queue = useThreadQueue(channelId, true)
   const desktop = useDesktop()
-  const access = useStore(d => d.accessVersion)
+  const grant = useGrant(channelId)
   const pending = useStore(d => Boolean(d.pendingAccess))
   const messages = useStore((d) => d.messages[channelId]?.list)
   const me = useStore((d) => d.state?.me.id)
@@ -527,9 +527,10 @@ function QueueList({ channelId, width, onJump, onEdit, phone }: { channelId: str
                 <span className="queue-pos num" aria-hidden="true">{i + 1}</span>
                 <div className="queue-cell">
                   {/* The report can reuse an item id or move it to another slot.
-                      Don't let an open menu silently take the new revision. */}
+                      Don't let an open menu silently take the new revision. What it offers now
+                      (a check under way, a report gone stale) it reads from `held`. */}
                   {desktop ? <div className="queue-top">{main}{actions}</div>
-                    : <HoldRow key={JSON.stringify([channelId, me, access, queue?.revision, i, item, off, pending])} className="queue-top" label={`queued message ${i + 1} from ${who}`} title="Queued Message" actions={held}>{main}</HoldRow>}
+                    : <HoldRow key={JSON.stringify([channelId, me, grant, queue?.revision, i, item])} className="queue-top" label={`queued message ${i + 1} from ${who}`} title="Queued Message" actions={held}>{main}</HoldRow>}
                   {item.parts && item.parts.length > 0 && <QueueParts parts={item.parts} me={me} />}
                 </div>
               </div>

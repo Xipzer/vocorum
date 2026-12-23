@@ -3625,9 +3625,10 @@ class Store {
   // Cancel, Done and Later share one outstanding write across both panels.
   // The outcome follows identical refreshed copies of the row, success or
   // refusal. The hub refuses an occurrence another device changed first.
-  async changeReminder(row: Reminder, at?: number) {
-    const { id } = row
-    if (this.data.changingReminders?.[id] || !this.data.reminders?.includes(row)) return
+  async changeReminder(asked: Reminder, at?: number) {
+    const { id } = asked
+    const row = this.data.reminders?.find(r => sameThing(r, asked))
+    if (this.data.changingReminders?.[id] || !row || !this.data.reminders) return
     if (this.data.reminders.some(r => r !== row && r.id === id)) return
     const viewer = this.viewerGuard()
     const { [id]: _note, ...notes } = this.data.reminderNotes ?? {}
@@ -4109,6 +4110,21 @@ export function useConfirmed<T>(settled: boolean, read: () => T, empty: T): T {
 
 // The chat a message row belongs to, for the media inside it (Chat.tsx MessageItem).
 export const ScopeChannel = createContext<string | null>(null)
+
+/** The same thing, though read again since: another object, of which nothing need have changed. */
+export const sameThing = (a: object | undefined, b: object) => a === b || JSON.stringify(a) === JSON.stringify(b)
+
+// What an open menu or picker stands on: this account, the access it was last told of and, in the chat or
+// server `id`, his rights there. A lost connection and the check after it change none of it (accessVersion
+// counts both, and retires what was asked before them): a menu stays open under his finger, and closes only
+// once the answer is another. What it runs asks `grantGuard`, taken as it opens.
+const grantOf = ({ viewerVersion, state }: Data, id?: string) =>
+  `${viewerVersion ?? 0}:${(id && (store.channel(id) ?? (state?.guilds ?? []).find((g) => g.id === id))?.permissions) ?? ''}`
+export const useGrant = (id?: string) => useStore((d) => grantOf(d, id))
+export function grantGuard(id?: string) {
+  const viewer = store.viewerGuard(), grant = grantOf(store.data, id)
+  return () => viewer() && grant === grantOf(store.data, id)
+}
 
 // The mount key of a view holding what was fetched under the viewer's access (an open lightbox,
 // a player, a poll's results), or null while it must not show. An access check in flight keeps

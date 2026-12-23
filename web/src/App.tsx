@@ -55,7 +55,7 @@ import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { signOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
-import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
+import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -883,6 +883,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     const [alerts, membership] = store.data.state ? threadActions(store.data.state, thread, at, onSheet) : []
     const models = modelActions(thread.id, session?.model, (spec) => onSheet({ ...spec, at }))
     onSheet({
+      of: thread.id,
       at,
       title,
       subtitle: [session?.project, session?.machine && machineName(session.machine), state && state !== 'idle' ? (retrying ? 'waiting to retry' : STATE_LABEL[state]) : null].filter(Boolean).join(' · '),
@@ -1138,16 +1139,15 @@ function moveToActions(channel: Channel, at: SheetAt, show: (spec: SheetSpec) =>
   const parent = channelParent(channel, guild)
   const targets = () => state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild && c.id !== parent).sort(byChannelOrder)
   if (!targets().length) return []
-  const viewer = store.viewerGuard()
-  const access = store.data.accessVersion
+  const granted = grantGuard(channel.id)
   const move = (category: Channel) => {
     // A sheet can finish its callback after its rows or grant have changed.
-    if (!viewer() || access !== store.data.accessVersion) return
-    if (store.channel(channel.id) !== channel || store.channel(category.id) !== category ||
-        channelParent(channel, guild) !== parent) return store.fail('The channel list changed. Choose a category again.')
-    moveChannel(channel, guild, category.id)
+    if (!granted()) return
+    const live = store.channel(channel.id)
+    if (!live || !sameThing(live, channel) || !sameThing(store.channel(category.id), category) || channelParent(live, guild) !== parent) return store.fail('The channel list changed. Choose a category again.')
+    moveChannel(live, guild, category.id)
   }
-  const list = (): SheetSpec => ({ at, plain: true, title: W.moveTo, groups: [targets().map((c) => ({ label: c.name ?? '', icon: 'menu' as const, run: () => move(c) }))] })
+  const list = (): SheetSpec => ({ at, of: channel.id, plain: true, title: W.moveTo, groups: [targets().map((c) => ({ label: c.name ?? '', icon: 'menu' as const, run: () => move(c) }))] })
   return [{ label: W.moveTo, icon: 'forward', run: () => show(list()), more: list }]
 }
 
@@ -1169,6 +1169,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
   const press = usePress((at) =>
     onSheet({
       at,
+      of: channel.id,
       title: `#${channel.name}`,
       subtitle: topicText(channel.topic) || undefined,
       badge: <GuildBadge channel={channel} />,
@@ -1823,7 +1824,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   latestOpen.current = openLatest
   const onOpen = useCallback((id: string) => latestOpen.current(id), [])
   const scope = railPick ? `extension:${railPick}` : guild
-  const menuAccess = useStore(d => d.accessVersion)
+  const menuGrant = useGrant(guild)
   const columns = useColumns()
   const narrow = useMediaQuery(PHONE)
   const railFolded = !narrow && columns.rail.collapsed
@@ -1836,7 +1837,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       menuOwner.current?.controller.abort()
       menuOwner.current = null
     }
-  }, [scope, menuAccess, state.me.id])
+  }, [scope, menuGrant, state.me.id])
   const searchState = useListSearch(desktop && scope === DM_GUILD ? 'desktop:dms' : scope)
   const { listRef, query, setQuery, q, composing, composition } = searchState
   useLayoutEffect(() => {
@@ -1948,7 +1949,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   }, [railFolded, sideFolded, guilds, state.channels, sheet])
   const openMenu = (gid: string, column: ColumnId, build: (show: (spec: SheetSpec) => void) => SheetSpec, category?: string) => {
     const pending = store.data.pendingAccess
-    if (pending?.has('*') || pending?.has(gid) || menuAccess !== store.data.accessVersion) return
+    if (pending?.has('*') || pending?.has(gid)) return
     if (column === 'rail' ? railFolded : sideFolded) return
     // A quick reopen on the very same target keeps the chosen write, but an
     // old child menu must never reopen over the new one.
@@ -1958,7 +1959,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     const controller = same ? previous.controller : new AbortController()
     const owner = menuOwner.current = { column, guild: gid, category, controller }
     const show = (spec: SheetSpec) => {
-      if (menuOwner.current === owner && !controller.signal.aborted) setSheet({ ...spec, signal: controller.signal })
+      if (menuOwner.current === owner && !controller.signal.aborted) setSheet({ of: category ?? gid, ...spec, signal: controller.signal })
     }
     show(build(show))
     return controller.signal
@@ -2075,7 +2076,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const [drag, setDrag] = useState<{ id: string; category: boolean } | null>(null)
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
   const ended = () => (setDrag(null), setDrop(null))
-  useLayoutEffect(() => { ended() }, [scope, arrange, menuAccess])
+  useLayoutEffect(() => { ended() }, [scope, arrange, menuGrant])
   const source = (c: Channel): React.HTMLAttributes<HTMLElement> => arrange ? {
     draggable: true,
     onDragStart: (e) => {
@@ -2443,10 +2444,11 @@ function DmRow({ channel, user, name, pin, onSheet, ...rest }: React.ComponentPr
   const press = usePress((at) => {
     const state = store.data.state
     if (!state) return
-    const viewer = store.viewerGuard(), access = store.data.accessVersion
-    const current = () => viewer() && access === store.data.accessVersion && !!store.channel(channel.id)
+    const granted = grantGuard(channel.id)
+    const current = () => granted() && !!store.channel(channel.id)
     const [mute] = alertActions(state, channel, at, onSheet)
     onSheet({
+      of: channel.id,
       at,
       title: name,
       groups: [
@@ -2535,8 +2537,8 @@ function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { stat
   useLayoutEffect(() => () => leaving.current(), [])
   // A closed DM stays out of the list until a message newer than its closing, or until it is
   // opened again (then it is open: the closing is undone).
-  const access = useStore(d => d.accessVersion)
-  useLayoutEffect(() => setSheet(null), [access, me, current])
+  const grant = useGrant()
+  useLayoutEffect(() => setSheet(null), [grant, me, current])
   const shut = (c: Channel) => c.id !== current && dmClosed(c.id, closed, lasts)
   const pins = usePinnedRows(favourites, DM_GUILD, !q)
   // Only an actual visit reopens a DM. A close notification is not a visit.

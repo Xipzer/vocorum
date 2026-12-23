@@ -34,7 +34,7 @@ import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
-import { authorName, type ListedChats, DM_GUILD, dmName, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, readable, rolesHere, sameButCounts, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
+import { authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, readable, rolesHere, sameButCounts, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { failureText, because } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
 import { onBack, orNotDone } from './hub-away.ts'
@@ -1927,13 +1927,14 @@ function useSavedRow(target: Bookmark | Reminder) {
   const row = useRef<HTMLDivElement>(null)
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const grant = useStore(d => d.accessVersion)
-  const viewer = store.viewerGuard()
-  const current = () => viewer() && grant === store.data.accessVersion && Boolean('saved_at' in target
-    ? store.data.bookmarks?.includes(target) : store.data.reminders?.includes(target))
+  const chat = 'saved_at' in target ? target.channel.id : target.channel_id
+  const grant = useGrant(chat), granted = grantGuard(chat)
+  // By what it says: read again after a lost connection it is another object.
+  const says = useMemo(() => JSON.stringify(target), [target])
+  const current = () => granted() && Boolean(('saved_at' in target ? store.data.bookmarks : store.data.reminders)?.some((t) => sameThing(t, target)))
   // A row that goes while it holds the keyboard gives the focus to its list (live-rows.ts), never to
   // the next row's control: a key still down would open that one.
-  useLayoutEffect(() => { setSheet(null); setError(null) }, [target, grant])
+  useLayoutEffect(() => { setSheet(null); setError(null) }, [says, grant])
   return { row, current, sheet, setSheet, error, setError }
 }
 

@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, type DragEvent, type HTMLAttributes }
 import type { Channel } from './api.ts'
 import { Icon } from './icons.tsx'
 import type { SheetAction } from './Sheet.tsx'
-import { isDm, store, THREAD_TYPES, useStore } from './store.ts'
+import { grantGuard, isDm, store, THREAD_TYPES, useGrant, useStore } from './store.ts'
 import { useDesktop } from './viewport.ts'
 import { W } from './menu-words.ts'
 
@@ -20,9 +20,9 @@ export function pinItem(place: Pick<Channel, 'type'>, on: boolean): Pick<SheetAc
 }
 
 export function favouriteActions(place: Channel, pin?: Pin): SheetAction[] {
-  const viewer = store.viewerGuard(), access = store.data.accessVersion, id = place.id
+  const granted = grantGuard(), id = place.id
   return [{ ...pinItem(place, Boolean(pin)), run: () => {
-    if (viewer() && access === store.data.accessVersion && store.data.favourites.includes(id) === Boolean(pin)) void store.toggleFavourite(id).catch(store.failed)
+    if (granted() && store.data.favourites.includes(id) === Boolean(pin)) void store.toggleFavourite(id).catch(store.failed)
   } }, ...(pin?.moves ?? [])]
 }
 
@@ -40,7 +40,7 @@ function move(previous: string[], peers: string[], id: string, target: string, a
 
 export function usePinnedRows(previous: string[], scope: string, editable: boolean) {
   const desktop = useDesktop()
-  const access = useStore(d => d.accessVersion)
+  const grant = useGrant()
   const viewerVersion = useStore(d => d.viewerVersion)
   useLayoutEffect(store.watchFavourites, [viewerVersion])
   const rank = useMemo(() => new Map(previous.map((id, i) => [id, i])), [previous])
@@ -49,7 +49,7 @@ export function usePinnedRows(previous: string[], scope: string, editable: boole
     if (drag.current?.line) delete drag.current.line.dataset.pinDrop
     drag.current = null
   }
-  useLayoutEffect(() => clear, [previous, scope, access, editable, desktop])
+  useLayoutEffect(() => clear, [previous.join(), scope, grant, editable, desktop])
 
   // Ordinary siblings retain their own order. Use this after the list's
   // visibility and folding rules, never as an independent source of rows.
@@ -66,8 +66,8 @@ export function usePinnedRows(previous: string[], scope: string, editable: boole
     if (!rank.size) return () => undefined
     const pinned = items.filter(c => rank.has(c.id))
     const peers = pinned.map(c => c.id)
-    const viewer = store.viewerGuard()
-    const current = () => viewer() && access === store.data.accessVersion && previous === store.data.favourites && pinned.every(c => {
+    const granted = grantGuard()
+    const current = () => granted() && previous.join() === store.data.favourites.join() && pinned.every(c => {
       const live = store.channel(c.id)
       return live && live.parent_id === c.parent_id && live.guild_id === c.guild_id && live.type === c.type
     })
@@ -79,7 +79,7 @@ export function usePinnedRows(previous: string[], scope: string, editable: boole
       if (!editable || at < 0 || peers.length < 2) return { props, moves }
       const step = (dir: number) => {
         const target = peers[at + dir]
-        if (target && current()) move(previous, peers, id, target, dir > 0)
+        if (target && current()) move(store.data.favourites, peers, id, target, dir > 0)
       }
       if (at) moves.push({ label: 'Move pin up', icon: 'arrowUp', run: () => step(-1) })
       if (at < peers.length - 1) moves.push({ label: 'Move pin down', icon: 'arrowDown', run: () => step(1) })
@@ -123,7 +123,7 @@ export function usePinnedRows(previous: string[], scope: string, editable: boole
           e.stopPropagation()
           const from = drag.current!
           clear()
-          if (from.current() && current() && e.dataTransfer.getData('application/x-vocorum-pin') === from.id) move(previous, peers, from.id, id, after(e))
+          if (from.current() && current() && e.dataTransfer.getData('application/x-vocorum-pin') === from.id) move(store.data.favourites, peers, from.id, id, after(e))
         }
       }
       return { props, moves }
