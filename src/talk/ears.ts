@@ -34,6 +34,7 @@ export class Ears {
   private busy = false
   private quiet = 0
   private word = ''
+  private spelled = false
   private speakingMs = 0
 
   constructor(hearing: Hearing, on: EarsEvents) {
@@ -77,6 +78,7 @@ export class Ears {
       this.recognizer = new Recognizer(this.hearing.words)
       this.turn = new Turn(this.hearing.turn)
       this.endWord()
+      this.spelled = false
     }
     if (!this.busy) void this.listen()
   }
@@ -97,8 +99,11 @@ export class Ears {
     const p = await turn.step(frame)
     this.speakingMs = turn.speaking ? this.speakingMs + FRAME_MS : 0
     this.on.speaking(this.speakingMs)
-    const pieces = await recognizer.read(frame)
+    const pieces = await recognizer.read(frame, turn.silence > 0 && !this.spelled)
     if (turn !== this.turn) return
+    // Without his voice there is no word: after a turn is forgotten its last one is sometimes spelled again.
+    if (!turn.spoke) pieces.length = 0
+    if (pieces.length) this.spelled = true
     for (const piece of pieces) {
       if (piece.startsWith(' ')) this.endWord()
       this.word += piece.trimStart()
@@ -111,6 +116,7 @@ export class Ears {
     if (turn.silence >= NEW_TURN_AFTER_S && whole) {
       turn.reset()
       recognizer.reset()
+      this.spelled = false
     }
   }
 

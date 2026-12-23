@@ -13,6 +13,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Ears, type EarsEvents } from '../src/talk/ears.ts'
 import { loadFrom } from '../src/talk/libs.ts'
 import { TalkLoop, type LoopParts } from '../src/talk/loop.ts'
+import { Recognizer } from '../src/talk/recognizer.ts'
 import { waitFor } from './helpers.ts'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -116,3 +117,34 @@ test('two short replies before his first sound are both heard', async () => {
   await waitFor(() => ms > 4000, { timeout: 12_000 })
   loop.stop()
 }, 30_000)
+
+// Of a "no" on its own the hearing stays in doubt: "nothing" (the last score) is a little likelier than the word.
+const doubtful = (nothing: number) => {
+  let spelled = 0
+  const tensor = { data: new Float32Array(1), dims: [1] }
+  const encoder = { run: async () => ({ outputs: { data: new Float32Array(1024), dims: [1, 1024, 1] }, cache_last_channel_next: tensor, cache_last_time_next: tensor, cache_last_channel_len_next: tensor }) }
+  const decoder = { run: async (f: Record<string, { data: Int32Array }>) => ((spelled = f['targets']!.data[0]!), { outputs: tensor, states: tensor, '162': tensor }) }
+  const joiner = { run: async () => ({ outputs: { data: Float32Array.of(spelled === 0 ? -20 : 0, nothing), dims: [1, 1, 1, 2] } }) }
+  return { encoder, decoder, joiner, pieces: ['\u2581No', '<blk>'] } as never
+}
+
+test('a word he said on its own is heard, also when the hearing is in doubt; in silence nothing is', async () => {
+  const second = new Float32Array(16_000)
+  expect(await new Recognizer(doubtful(2)).read(second)).toEqual([])
+  expect(await new Recognizer(doubtful(2)).read(second, true)).toEqual([' No'])
+  expect(await new Recognizer(doubtful(6)).read(second, true)).toEqual([])
+})
+
+test('a word spelled again after his turn is forgotten does not begin his next one', async () => {
+  const heard: string[] = []
+  const vad = { run: async (f: Record<string, { data: Float32Array }>) => ({ output: { data: Float32Array.of(Math.abs(f['input']!.data[100]!) > 0.1 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256), dims: [2, 1, 128] } }) }
+  const ears = new Ears({ words: { encoder: null, decoder: null, joiner: null, pieces: [] } as never, turn: { vad: vad as never, finished: async () => 1 } }, { word: (w) => void heard.push(w), finished() {}, speaking() {} })
+  ears.close()
+  // Voice until 0.8 s, silence until 6 s, voice again. "No" is spelled at 1.6 s, and once more at 5.6 s.
+  const spells: Record<number, string[]> = { 20: [' No'], 70: [' No'], 85: [' Go'], 88: [' on'] }
+  let frame = 0
+  Object.assign(ears, { recognizer: { at: 0, reset() {}, read: async function (this: { at: number }) { return (this.at += 0.08), spells[frame] ?? [] } } })
+  const step = (ears as unknown as { step(f: Float32Array): Promise<void> }).step.bind(ears)
+  for (; frame < 120; frame++) await step(new Float32Array(1280).fill(frame < 10 || (frame >= 75 && frame < 90) ? 0.5 : 0))
+  expect(heard).toEqual(['No', 'Go', 'on'])
+})

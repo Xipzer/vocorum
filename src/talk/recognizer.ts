@@ -21,6 +21,8 @@ const REMEMBERS = 70
 const WIDTH = 1024
 const DECODER = 640
 const MOST_PER_FRAME = 10
+/** How much less sure than "nothing" a word may be where one must be. */
+const DOUBT = 3
 
 type Data = { data: Float32Array | BigInt64Array | Int32Array; dims: number[] }
 export type RecognizerModels = { encoder: Model; decoder: Model; joiner: Model; pieces: string[] }
@@ -66,8 +68,10 @@ export class Recognizer {
     this.fresh = true
   }
 
-  /** 16 kHz sound; the pieces of words heard since. One that begins a word begins with a space. */
-  async read(sound: Float32Array): Promise<string[]> {
+  /** 16 kHz sound; the pieces of words heard since. One that begins a word begins with a space. `must`: he spoke
+   *  and is silent, and no word of it is spelled yet. Of a "no" on its own the model is long in doubt, and of
+   *  some it never says a thing. */
+  async read(sound: Float32Array, must = false): Promise<string[]> {
     const all = new Float32Array(this.sound.length + sound.length)
     all.set(this.sound)
     all.set(sound, this.sound.length)
@@ -76,14 +80,14 @@ export class Recognizer {
     this.sound = all.slice(from)
     const out: string[] = []
     while (this.frames.length >= READS) {
-      await this.step(this.frames.slice(0, READS), out)
+      await this.step(this.frames.slice(0, READS), out, must)
       this.frames.splice(0, STEP)
       this.at += (STEP * HOP) / RATE
     }
     return out
   }
 
-  private async step(frames: Float32Array[], out: string[]) {
+  private async step(frames: Float32Array[], out: string[], must: boolean) {
     const { Tensor } = onnx()
     const { encoder, joiner, pieces } = this.models
     const input = new Float32Array(MELS * READS)
@@ -106,6 +110,7 @@ export class Recognizer {
       const encoded = new Tensor('float32', at, [1, WIDTH, 1])
       for (let n = 0; n < MOST_PER_FRAME; n++) {
         const scores = (await joiner.run({ encoder_outputs: encoded, decoder_outputs: this.state.out }))['outputs']!.data as Float32Array
+        if (must && !out.length) scores[blank]! -= DOUBT
         let best = 0
         for (let i = 1; i < scores.length; i++) if (scores[i]! > scores[best]!) best = i
         if (best === blank) break

@@ -217,9 +217,11 @@ test('a loud "mhm" may end the answer, but is not posted', async () => {
   await answers('One thing. Another thing. A third thing.')
   await waitFor(() => room.heard.frames > 25)
   await room.loud(450)
-  says('Mhm.')
+  // A short word on its own is known late, and spelled in many ways.
+  await wait(1700)
+  says('MMHum')
   await wait(1200)
-  expect((await messages()).some((m) => m.content === 'Mhm.')).toBe(false)
+  expect((await messages()).some((m) => m.content === 'MMHum')).toBe(false)
   // Said on its own it is an answer.
   await wait(800)
   says('Yes.')

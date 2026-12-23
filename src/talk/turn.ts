@@ -115,6 +115,8 @@ export function features(sound: Float32Array): Float32Array {
 const VAD_STEP = 512
 const VAD_BEFORE = 64
 const HOLD = RATE / 10
+/** In silence it remembers what was before, and then misses every third short word: it begins anew this often. */
+const ANEW = RATE
 
 class Speech {
   speaking = false
@@ -123,6 +125,7 @@ class Speech {
   private at = 0
   private began = 0
   private ended = 0
+  private quiet = 0
   private vad: Model
 
   constructor(vad: Model) {
@@ -141,6 +144,11 @@ class Speech {
     this.state = out['stateN']!.data as Float32Array
     this.at += VAD_STEP
     const p = out['output']!.data[0] as number
+    this.quiet = this.speaking || p > 0.35 ? 0 : this.quiet + VAD_STEP
+    if (this.quiet >= ANEW) {
+      this.state = new Float32Array(2 * 128)
+      this.quiet = 0
+    }
     if (p > 0.5) {
       this.ended = 0
       this.began ||= this.at

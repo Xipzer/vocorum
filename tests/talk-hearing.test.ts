@@ -48,6 +48,21 @@ test('silence alone is no turn', async () => {
   for (let i = 0; i < 40; i++) expect(await turn.step(silence())).toBe(0)
 })
 
+test('what was said before is forgotten by the voice detector after a second of silence', async () => {
+  // This one hears a word only when it remembers little, as the real one does.
+  const vad: TurnModels['vad'] = {
+    run: async (feeds) => {
+      const remembers = (feeds['state'] as { data: Float32Array }).data[0]!
+      const loud = Math.abs((feeds['input'] as { data: Float32Array }).data[100]!) > 0.1
+      return { output: { data: Float32Array.of(loud && remembers < 50 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256).fill(remembers + 1), dims: [2, 1, 128] } }
+    },
+  }
+  const turn = new Turn({ vad, finished: async () => 1 })
+  for (let i = 0; i < 75; i++) await turn.step(silence())
+  for (let i = 0; i < 4; i++) await turn.step(speech())
+  expect(turn.speaking).toBe(true)
+})
+
 test('the spectrum is the Fourier transform', () => {
   const n = 64
   const x = Array.from({ length: n }, (_, i) => Math.sin(i * 0.7) + Math.cos(i * i))

@@ -12,9 +12,9 @@ import { voiceLib } from './libs.ts'
 import { Mouth, type Voice } from './mouth.ts'
 
 // Said along with the reply, not over it. "No" is not among them: it is meant to stop the agent.
-const ALONG = /^(yeah|yep|yes|ok(ay)?|mhm+|uh-?huh|right|true|sure|lol|haha+|nice|cool|got it|go on|i see|wow)[.!,\s]*$/i
+const ALONG = /^(yeah|yep|yes|ok(ay)?|m*[-\s]?h+u?m+|mm+|uh-?huh|right|true|sure|lol|haha+|nice|cool|got it|go on|i see|wow)[.!,\s]*$/i
 // Of these, what says nothing even when it was so loud that it ended the reply. "Yes" does.
-const NOTHING_SAID = /^(yeah|mhm+|uh-?huh|right|lol|haha+|nice|cool|i see|wow)[.!,\s]*$/i
+const NOTHING_SAID = /^(yeah|m*[-\s]?h+u?m+|mm+|uh-?huh|right|lol|haha+|nice|cool|i see|wow)[.!,\s]*$/i
 // Ends on a word or a comma that asks for more: the sentence is not finished.
 const UNFINISHED = /(,|\b(so|and|but|or|because|cause|like|um|uh|er|in|on|at|to|of|for|with|from|into|about|the|a|an|my|your|our|their|this|that|these|those|is|are|was|were|be|which|who|if|when|then|than|basically|actually|just|also|maybe|i|we|you|it's|i'm|i've|i'd))\s*$/i
 
@@ -27,8 +27,8 @@ const UNFINISHED_MS = 1500
  *  one in the background is not this loud (rms of 16 bit samples). */
 const CUT_IN_MS = 320
 const LOUD = 600
-/** A word is known this long after its sound, at most. */
-const WORD_AFTER_MS = 1500
+/** A word is known this long after its sound, at most: a short one on its own takes the longest. */
+const WORD_AFTER_MS = 2500
 // Right after joining, his page is busiest and his phone still changes its sound: a first sentence played
 // then arrives as a burst. It waits for his sound, which shows his side is there, or this long.
 const JOIN_HOLD_MS = 3000
