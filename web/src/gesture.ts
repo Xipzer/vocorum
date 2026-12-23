@@ -103,6 +103,7 @@ export function longPress(fire: () => void, options: { ms?: number; when?: () =>
 // and a double tap there reacted to a message (his film of 12 Dec, 17:16:50 to 17:16:54, item
 // 110). What is drawn of such a layer still holds that touch, and does nothing with it: no press,
 // no click, no scroll and no long press behind it. Where it no longer is, the touch is the page's.
+// The same for a press of the mouse.
 const going = new Set<Element>()
 let unguard: (() => void) | undefined
 function guard(e: TouchEvent) {
@@ -520,7 +521,13 @@ if (typeof window !== 'undefined') {
     if (!won) win('move')
   }, { capture: true, passive: true })
   window.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' || !going.size || !onGoing(e)) return
+    if (!going.size || !onGoing(e)) return
+    // A finger's click is held with its touch (guard); the mouse's comes on its own: the second press of a
+    // double click on what closes a layer went to what is behind it.
+    if (e.pointerType === 'mouse') {
+      if (e.button !== 0) return
+      swallowRelease()
+    }
     e.preventDefault()
     e.stopImmediatePropagation()
   }, true)

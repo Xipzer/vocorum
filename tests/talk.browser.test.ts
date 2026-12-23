@@ -573,6 +573,14 @@ for (const [view, engine] of engines) {
     expect(goes).toEqual({ both: [], end: 200, moves: 6 })
     await hold.evaluate((s: HTMLElement) => s.remove())
     await face.waitFor()
+    // Pressed twice at once, the second press is not the app's behind it (Home, or the list, is under Minimise).
+    await opened()
+    await expect.poll(() => screen.getAttribute('data-flying')).toBeNull()
+    const here = page.url()
+    const minimise = (await screen.getByRole('button', { name: 'Minimise' }).boundingBox())!
+    await page.mouse.dblclick(minimise.x + minimise.width / 2, minimise.y + minimise.height / 2)
+    await face.waitFor()
+    expect(page.url()).toBe(here)
     // Closed while it still flies in: from where it is, to the same circle.
     await opened()
     const early = await page.evaluate(() => {
