@@ -867,36 +867,57 @@ function KeyValues({ block, ctx, id }: { block: Block & { kind: 'kv' }; ctx: Mar
 // data-fits says that it fits as a table: only one that does not turns to cards in a narrow message.
 // Asked again only for another width or other words, as it takes a layout; and while words come, at one
 // width, one that turned to cards stays cards: an answer being written never goes back and forth.
-const edgeChecks = new WeakMap<Element, () => void>()
+// Every write before a read is one more layout of the whole message, so tables that come or change size
+// together are asked together: a report of 200 000 characters holds hundreds.
+const laneWidths = new WeakMap<Element, number>()
 let edgeSizes: ResizeObserver | undefined
-const edgeWatch = () => (edgeSizes ??= new ResizeObserver(entries => { for (const e of entries) edgeChecks.get(e.target)?.() }))
+const edgeWatch = () => (edgeSizes ??= new ResizeObserver((entries) => askTables(entries.map((e) => e.target as HTMLElement))))
+function askTables(tables: HTMLElement[], again = false) {
+  const ask: HTMLElement[] = []
+  for (const el of tables) {
+    const width = el.parentElement!.parentElement!.clientWidth
+    if (!again && laneWidths.get(el) === width) continue
+    laneWidths.set(el, width)
+    ask.push(el)
+  }
+  for (const el of ask) el.dataset['fits'] = ''
+  for (const el of ask.filter((el) => el.scrollWidth > el.clientWidth + 1)) delete el.dataset['fits']
+  const edges = tables.map((el) => {
+    const max = el.scrollWidth - el.clientWidth
+    return max > 1 ? [el.scrollLeft > 1 && 'left', el.scrollLeft < max - 1 && 'right'].filter(Boolean).join(' ') : ''
+  })
+  tables.forEach((el, k) => {
+    if (edges[k]) el.dataset['more'] = edges[k]
+    else delete el.dataset['more']
+  })
+}
+// Tables drawn before the fonts were there, asked once more when they are.
+let beforeFonts: Set<HTMLElement> | undefined
+function askWithFonts(el: HTMLElement) {
+  if (document.fonts.status === 'loaded') return
+  if (!beforeFonts) {
+    beforeFonts = new Set()
+    void document.fonts.ready.then(() => {
+      const tables = [...beforeFonts!]
+      beforeFonts = undefined
+      askTables(tables, true)
+    })
+  }
+  beforeFonts.add(el)
+}
 function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>, table: string) {
-  const measured = useRef(-1)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const lane = el.parentElement!.parentElement!
-    const fit = () => {
-      measured.current = lane.clientWidth
-      el.dataset['fits'] = ''
-      if (el.scrollWidth > el.clientWidth + 1) delete el.dataset['fits']
-    }
-    const check = () => {
-      if (lane.clientWidth !== measured.current) fit()
-      const max = el.scrollWidth - el.clientWidth
-      const more = max > 1 ? [el.scrollLeft > 1 && 'left', el.scrollLeft < max - 1 && 'right'].filter(Boolean).join(' ') : ''
-      if (more) el.dataset['more'] = more
-      else delete el.dataset['more']
-    }
-    if (el.dataset['fits'] !== undefined) fit()
-    check()
-    edgeChecks.set(el, check)
+    // The first of those drawn together asks for all: they are in the page by now.
+    if (!laneWidths.has(el)) askTables([el, ...[...document.querySelectorAll<HTMLElement>('.md-table-wrap')].filter((t) => t !== el && !laneWidths.has(t))])
+    else askTables([el], el.dataset['fits'] !== undefined)
     edgeWatch().observe(el)
-    const offCheck = listen(el, 'scroll', check, { passive: true })
-    if (document.fonts.status !== 'loaded') void document.fonts.ready.then(() => { if (edgeChecks.get(el) === check) { fit(); check() } })
+    const offCheck = listen(el, 'scroll', () => askTables([el]), { passive: true })
+    askWithFonts(el)
     return () => {
       edgeSizes?.unobserve(el)
-      edgeChecks.delete(el)
+      beforeFonts?.delete(el)
       offCheck()
     }
   }, [ref, table])

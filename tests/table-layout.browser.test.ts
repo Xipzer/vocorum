@@ -66,6 +66,7 @@ const SENTENCES = ['| What was asked for there | What was done about it |', '|--
 
 const EMPTY = '| Checked at | Date | Option | Fare |\n|---|---|---|---|\n|  |  |  |  |'
 const HEADERS = ['| Computer | Typical ping to the hub | Longest time offline |', '|---|---|---|', '| Upstairs | 3 ms | 9 s |', '| Downstairs | 8 ms | 88 s |'].join('\n')
+const MANY = Array.from({ length: 150 }, (_, n) => `Step ${n}\n\n| step | ms |\n|---|---|\n| build | ${n} |`).join('\n\n')
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let hub: Hub
@@ -105,7 +106,7 @@ beforeAll(async () => {
   demo = await startDemoBot(hub)
   origin = `http://localhost:${hub.port}`
   cookie = (await pairedDevice(hub, 'Table layout')).cookie!
-  for (const [name, text] of Object.entries({ network: NETWORK, wide: WIDE, pair: PAIR, container: CONTAINER, kwh: KWH, days: DAYS, after: `What it costs:\n\n${DAYS}`, sentences: SENTENCES, empty: EMPTY, headers: HEADERS, quoted: NETWORK.replace(/^/gm, '> '), file: { content: 'The plan', files: [{ name: 'plan.md', attachment: Buffer.from(`${DAYS}\n\n${NETWORK}`) }] } })) {
+  for (const [name, text] of Object.entries({ network: NETWORK, wide: WIDE, pair: PAIR, container: CONTAINER, kwh: KWH, days: DAYS, after: `What it costs:\n\n${DAYS}`, sentences: SENTENCES, empty: EMPTY, headers: HEADERS, many: MANY, quoted: NETWORK.replace(/^/gm, '> '), file: { content: 'The plan', files: [{ name: 'plan.md', attachment: Buffer.from(`${DAYS}\n\n${NETWORK}`) }] } })) {
     const thread = await demo.kimaki.threads.create({ name: `Table ${name}` })
     await thread.send(text as never)
     threads[name] = thread.id
@@ -281,6 +282,21 @@ test.skipIf(!ready)('a table is asked again whether it fits when the screen turn
     await expect.poll(() => shapes(p)).toEqual([['table-row', 0]])
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('a message with 150 tables is styled a few times as it opens, not anew for every table', async () => {
+  const p = await open(1440, 900, 'days')
+  try {
+    const cdp = await p.context().newCDPSession(p)
+    await cdp.send('Performance.enable')
+    const styled = async () => (await cdp.send('Performance.getMetrics')).metrics.find((m) => m.name === 'RecalcStyleCount')!.value
+    const before = await styled()
+    await p.evaluate((hash) => { location.hash = hash }, `#/c/${threads['many']}`)
+    await expect.poll(() => p.locator('.md-table-wrap[data-fits]').count()).toBe(150)
+    expect(await styled() - before).toBeLessThan(100)
+  } finally {
+    await p.context().close()
+  }
+})
 
 test.skipIf(!ready)('on a phone a short header over a number column stays on one line, the column as wide as it', async () => {
   const p = await open(390, 844, 'kwh')
