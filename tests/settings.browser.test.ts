@@ -309,22 +309,26 @@ test.skipIf(!ready)('settings: user settings are a centred dialog, server settin
 test.skipIf(!ready)("settings: with the hub out of reach its pill waits at the foot of full-screen settings, clear of the page's title", async () => {
   // A window of the same device whose events socket never holds.
   const q = await context.newPage()
-  await q.routeWebSocket(/client\/events/, (ws) => ws.close())
-  await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
-  await q.locator('.message').last().waitFor()
-  const pill = q.locator('.offline-notice', { hasText: 'Couldn’t connect to the hub.' })
-  await pill.waitFor({ timeout: 8000 })
-  // In the chat it sits 8px under the 49px header.
-  expect(Math.round((await pill.boundingBox())!.y)).toBe(57)
-  await openServerSettings(q)
-  await dialog(q, 'Server settings').getByRole('button', { name: 'Notification settings', exact: true }).click()
-  const title = dialog(q, 'Server settings').locator('.settings-title')
-  await title.waitFor()
-  const heading = await title.boundingBox()
-  // The title's line runs under where the pill would be; the pill is 24px above the window's foot instead.
-  expect(heading!.y).toBeLessThan(56 + 32)
-  await expect.poll(async () => { const at = (await pill.boundingBox())!; return Math.round(at.y + at.height) }).toBe(800 - 24)
-  await q.close()
+  try {
+    await q.routeWebSocket(/client\/events/, (ws) => ws.close())
+    await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
+    await q.locator('.message').last().waitFor()
+    const pill = q.locator('.offline-notice', { hasText: 'Couldn’t connect to the hub.' })
+    await pill.waitFor({ timeout: 8000 })
+    // In the chat it sits 8px under the 49px header, once it has come in.
+    await expect.poll(async () => Math.round((await pill.boundingBox())!.y)).toBe(57)
+    await openServerSettings(q)
+    await dialog(q, 'Server settings').getByRole('button', { name: 'Notification settings', exact: true }).click()
+    const title = dialog(q, 'Server settings').locator('.settings-title')
+    await title.waitFor()
+    const heading = await title.boundingBox()
+    // The title's line runs under where the pill would be; the pill is 24px above the window's foot instead.
+    expect(heading!.y).toBeLessThan(56 + 32)
+    await expect.poll(async () => { const at = (await pill.boundingBox())!; return Math.round(at.y + at.height) }).toBe(800 - 24)
+  } finally {
+    // Left open it stays in front, and every later test waits behind it.
+    await q.close()
+  }
 }, 60_000)
 
 test.skipIf(!ready)('settings: search keeps the sections whose name or settings match, Enter opens the first', async () => {
