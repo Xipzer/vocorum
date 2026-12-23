@@ -240,6 +240,18 @@ const hostile: Record<string, Shape> = {
   'stars after a name': fill('*', 'token'),
   'rows of a table': fill('| token | a1b2 |\n'),
   'one row of many cells': fill('| token '),
+  'strings open over lines': fill('password="a\n'),
+  'one string open over all lines': fill('a1 b2\n', 'password="'),
+  'fences below a name': fill('password:\n```\n'),
+  'one fence never closed': fill('a1b2\n', 'password:\n```\n'),
+  'a map of values': fill('  a: b1\n', 'password:\n'),
+  'maps in maps': fill('password:\n '),
+  'quotes in a chat': fill('> password:\n'),
+  'lines that begin with a mark': fill('  || a\n', 'const token = a\n'),
+  'backslashes at the end': fill('--token \\\n'),
+  'fields without a value': fill('{"name":"password","type":"a","kind":"b"},'),
+  'names that could be cut into fields': fill('name: tokenabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde'),
+  'fields with nothing between them': fill('x-api-key:AA'),
   'pairs without a value': fill('name: token\n'),
   'pairs on one line': fill('{"name":"token","value":'),
   'a pair and one long name': fill('a', 'name: '),
@@ -606,9 +618,19 @@ test.each(ways)('a name in bold, as a chat writes it, and a row of a table lose 
   for (const line of ['**Token**', '**Tokens:** 1200', '| password | Meaning |', '| token | name | count |', '| token | `$TOKEN` |', '**Name:** Jane-Doe-12', '| name | Jane-Doe-12 |', 'a ** token ** b-12345', '**Password:**', '2 * key * a1b2c3d4']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
 })
 
+test.each(ways)('a value that goes on or begins on a line below goes, by the mark it begins with, an open string, a fence, a quote in a chat: %s', (_, masked) => {
+  const shown: string[] = []
+  for (const text of ["const token = ok\n  ? a\n  : '@'", "const token = opts.token\n  || '@'", "const token = a\n  ?? '@'\nnext", "const token = a\n  + '@'", "const token = a\n  .concat('@')", 'DB_PASSWORD="line one\n@"\nNEXT=1', "password: 'one\n  @'", 'token = """\n@\n"""', 'const token = `one\n@`', '> password:\n> @', '**Password:**\n@', 'Password: `@`', 'Password:\n```\n@\n```', 'Password:\n\n```\n@\n```', 'password:\n  prod: @\n  dev: @', 'login --password \\\n  @', 'export TOKEN=\\\n@', '{"name":"DB_PASSWORD","type":"string","value":"@"}', '{\n  "name": "DB_PASSWORD",\n  "type": "string",\n  "sealed": true,\n  "value": "@"\n}', '- name: DB_PASSWORD\n  type: string\n  value: @', '> **Password:**\n> `@`', 'Password: "@', '*Password:* @', '__Password:__ @', '<b>Password:</b> @', 'password = \\\n  "@"'])
+    for (const secret of ['hunter2hunter2', 'hunter']) if (masked(`## Now\n${text.replaceAll('@', () => secret)}\n`).includes('hunter')) shown.push(text)
+  expect(shown).toEqual([])
+  for (const text of ["+const token = read()\n+ const name = 'Jane-Doe-12'", 'const token = read()\nconst name = "Jane-Doe-12"', '> token:\n\n> Jane-Doe-12', 'const token = read()\n  .then((x) => x)', 'password:\n  required: true\n  length: 12', 'const token = ok ? a : b\nsay("Jane-Doe-12")', '{"name":"password","type":"string","value":""}', '{"name":"DB_PASSWORD","type":"string"},{"name":"USER","value":"Jane-Doe-12"}', '**Token:**\n\nJane-Doe-12 has it', '| password | string |', '- name: DB_PASSWORD\n  type: string\n- name: x\n  value: Jane-Doe-12', 'secrets:\n  file: ./x-1.txt', 'password:\n  title: Too short', "say('TOKEN=')\nconst name = 'Jane-Doe-12'", 'mkdir \\\n  Jane-Doe-12']) expect(masked(`## Now\n${text}\n`)).toBe(`## Now\n${text}\n`)
+  // A quote that closes one of its line opens nothing below.
+  expect(masked('## Now\n// ("PRIVATE_KEY=") is read\nJane-Doe-12 "x"\n')).toContain('\nJane-Doe-12 "x"\n')
+})
+
 test.each(ways)('a pair of a name and a value loses the value when the name is a secret\'s: %s', (_, masked) => {
   for (const line of ['{"name":"DB_PASSWORD","value":"@"}', '{"key":"apiKey","value":"@","x":1}', '{"name":"DB_PASSWORD","value":482913}', '{"m":"{\\"name\\":\\"DB_PASSWORD\\",\\"value\\":\\"@\\"}"}', '- name: DB_PASSWORD\n  value: @', '- name: DB_PASSWORD\n  value: two @', '- name: "DB_PASSWORD"\n  value: "two @" # old', '{\n  "name": "DB_PASSWORD",\n  "value": "@"\n}', "{ name: 'X-Api-Key', value: '@' }", '- key: token\n  default: @', '- name: a\n  value: b\n- name: DB_PASSWORD\n  value: @\n- name: c']) for (const secret of ['hunter2hunter2', 'hunter']) expect(masked(`## Now\n${line.replace('@', () => secret)}\n`), line).not.toMatch(/hunter|482913/)
-  for (const line of ['{"name":"USER","value":"Jane-Doe-12"}', '- name: DB_PASSWORD\n  valueFrom:\n    ref: x', '- name: DB_PASSWORD\n  value: $(cat x)', '- name: DB_PASSWORD\n  value: ${PW}', "{ name: 'password', value: 'Password' }", '- name: DB_PASSWORD\n- name: x\n  value: Jane-Doe-12', '{"name":"password","type":"string","value":"x"}', '- name: DB_PASSWORD\n\n  value: x', 'name: token\nvalue: string', 'The name: Jane-Doe-12, value: 3']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
+  for (const line of ['{"name":"USER","value":"Jane-Doe-12"}', '- name: DB_PASSWORD\n  valueFrom:\n    ref: x', '- name: DB_PASSWORD\n  value: $(cat x)', '- name: DB_PASSWORD\n  value: ${PW}', "{ name: 'password', value: 'Password' }", '- name: DB_PASSWORD\n- name: x\n  value: Jane-Doe-12', '- name: DB_PASSWORD\n\n  value: x', 'name: token\nvalue: string', 'The name: Jane-Doe-12, value: 3']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
 })
 
 test.each(ways)('a command line loses the secret behind its flag, and a call the one behind the name: %s', (way, masked) => {

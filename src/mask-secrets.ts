@@ -334,9 +334,12 @@ function literals(text: string, at: number, name: string, strength: number, show
 const BELOW_LINES = 200, BELOW_LENGTH = 8000
 // Of this many names on one line each reads the line to its end, any further one only its last characters.
 const LINE_NAMES = 40
-const WANTS_MORE = /(?:^|[\s)\]"'`])(?:=>|:?=|:|\+|\|\||\?\??|&&?)$|(?:^|\s)[|>][-+]?\d?$/
+const WANTS_MORE = /(?:^|[\s)\]"'`])(?:=>|:?=|:|\+|\|\||\?\??|&&?)$|(?:^|\s)[|>][-+]?\d?$|\\$/
 const BODY = /(?:\)|=>)[ \t]*\{$/
 const LOOKS_SECRET = /(?<![\w-])(?=[\w-]{0,40}\d)(?=[\w-]{0,40}[A-Za-z])[\w-]{6,}|[\w+/=-]{20,}/
+// A line that begins with the mark goes on with the one above: ? a, : b, || c, .concat(d). Also when only its beginning is written.
+const GOES_ON = /^[+-]?(?:[ \t]{0,40}(?:\?\??=?|:|\|\||&&)(?=\s)|[ \t]{1,40}\+(?=\s)|[ \t]{0,40}\.[A-Za-z_]\w{0,40}\()/
+const MAY_GO_ON = /^[+-]?[ \t]{0,40}(?:\?{0,2}=?|:|\|{1,2}|&{1,2}|\+|\.(?:[A-Za-z_]\w{0,40})?)$/
 const LIST_ITEM = /^[ \t]*-[ \t]+\S/
 const SEED_PHRASE = /^[a-z]{3,8}(?:[ ,\t]+[a-z]{3,8}){3,}[ ,\t]*$/
 type Below = { hide: Span[]; end: number }
@@ -358,19 +361,78 @@ function yamlBlock(text: string, at: number, lineEnd: number, strength: number):
   }
   return { hide, end }
 }
+// What stands on the line before a place, its last part when it is long: a search for the beginning, made for each name of a
+// very long line, would read all of it each time.
+const lineTo = (text: string, at: number) => { const near = text.slice(Math.max(0, at - CODE_LENGTH), at); return near.slice(near.lastIndexOf('\n') + 1) }
+// A string that its line leaves open (DB_PASSWORD="line one, three quotes, a template) is the value to where it closes, and
+// while that has not come to the end of what is written. One that closes nowhere near is a stray mark.
+function openString(text: string, at: number, lineEnd: number, strength: number): Below | null {
+  const c = text[at] ?? '', triple = c !== '' && text.startsWith(c.repeat(3), at), from = at + (triple ? 3 : 1)
+  if (!QUOTED[c] || text[lineEnd] !== '\n' || (triple && c === '`')) return null
+  // A mark of the same kind that stands open on this line is closed by this one: 'TOKEN='.
+  const lineLead = lineTo(text, at).replace(/\\.|(?<=\w)'(?=\w)/g, '')
+  if (!triple && lineLead.split(c).length % 2 === 0) return null
+  const near = text.slice(from, at + BELOW_LENGTH)
+  let end = -1
+  for (let i = 0; i < near.length && end < 0; i++) if (near[i] === '\\') i++; else if (near[i] === c && (!triple || near.startsWith(c.repeat(3), i))) end = from + i
+  if (end >= 0 && end <= lineEnd) return null
+  if (end < 0 && text.length > at + BELOW_LENGTH) return null
+  const value = text.slice(from, end < 0 ? text.length : end)
+  // A template of code or of a page is no value.
+  if (value.split('\n').length > BELOW_LINES || (c === '`' && /[<{;]/.test(value.replace(PLACEHOLDER, ''))) || !(strength === WEAK ? RANDOM.test(value.trim()) : secretLike(value.trim(), strength, true))) return end < 0 ? { hide: [], end: text.length } : null
+  return { hide: [[from, end < 0 ? text.length : end]], end: end < 0 ? text.length : end }
+}
+const FENCE = /^[ \t>]{0,8}(?:```|~~~)/
+// Password: and the value in a fenced block of its own below, also after an empty line.
+function fenced(text: string, lineEnd: number, name: string, strength: number): Below | null {
+  const hide: Span[] = []
+  let end = lineEnd, i = lineEnd + 1, line = 0
+  for (let inside = false; line < BELOW_LINES; line++) {
+    const newline = text.indexOf('\n', i), eol = newline < 0 ? text.length : newline, said = text.slice(i, eol)
+    if (!inside) {
+      // Nothing yet, or the beginning of a fence.
+      if (newline < 0 && /^[ \t>]{0,8}(?:`{0,2}|~{0,2})$/.test(said)) return line < 2 ? { hide: [], end: text.length } : null
+      if (FENCE.test(said)) { inside = true; hide.length = 0 }
+      else if (line || !/^[ \t>]*$/.test(said)) return null
+    } else if (FENCE.test(said)) return { hide, end: eol }
+    else {
+      const start = i + /^[ \t>]*/.exec(said)![0].length, value = text.slice(start, eol).trimEnd(), alone = !/\s/.test(value)
+      if (value !== REDACTED && (alone ? secretLike(value, strength, strength !== WEAK) : phraseName(name) && SEED_PHRASE.test(value))) hide.push([start, start + value.length])
+    }
+    end = eol
+    if (newline < 0) return { hide, end }
+    i = eol + 1
+  }
+  return { hide, end }
+}
+// YAML's values one deeper: password: and under it prod: x. Where the value stands in such a line (nowhere, when it is only a
+// setting of the secret: its name, a short number); null when it is none.
+const MAP_LINE = /^([ \t]*)["']?([\w.-]{1,60})["']?:(?:[ \t]+(.*))?$/
+const SETTING = /^(?:name|key|type|kind|path|file|ref|namespace|description|version|title|label|color|url|required|min|max|length)$/i
+function mapValue(line: string, set: number): Span | null {
+  const said = line.trimEnd(), m = MAP_LINE.exec(said)
+  if (!m || m[1]!.length <= set) return null
+  const rest = m[3] ?? '', value = rest.replace(/[ \t]+#.*$/, ''), start = said.length - rest.length
+  const plain = !value || /\s/.test(value) || /^["'`{[|>&*!]/.test(value) || value.startsWith(REDACTED) || STAND_IN.test(value) || SETTING.test(m[2]!) || /^\d{1,3}$/.test(value) || !secretLike(value, STRONG, false)
+  return [start, plain ? start : start + value.length]
+}
 // Whether what stands in the brackets is taken for the secret itself, and not only what looks like one.
 const sureOf = (text: string, at: number, name: string) => text[at] !== '{' || CREDENTIAL.test(name) || words(name).some((part) => part.startsWith('pass') || part === 'pwd')
+
 function below(text: string, lead: number, at: number, name: string, strength: number, page: boolean, covered: boolean, lineEnd: number, tail: boolean): Below | null {
-  const block = yamlBlock(text, at, lineEnd, strength)
+  const bare = text[lineEnd] === '\n' && lineEnd - at < 40 && /^[*_`\\]{0,3}\s*$/.test(text.slice(at, lineEnd))
+  const block = yamlBlock(text, at, lineEnd, strength) ?? openString(text, at, lineEnd, strength) ?? (bare ? fenced(text, lineEnd, name, strength) : null)
   if (block) return block
   const sure = sureOf(text, at, name)
   const could = (value: string) => value !== REDACTED && (strength === WEAK && inside ? RANDOM.test(value) : sure ? secretLike(value, strength, true) : secretLike(value, WEAK, false))
   const hide: Span[] = [], stop = Math.min(text.length, at + BELOW_LENGTH), near = text.slice(0, stop)
   // The brackets open so far.
-  let i = tail ? Math.max(at, Math.min(lineEnd, stop) - CODE_LENGTH) : at, inside = ''
+  let i = tail ? Math.max(at, Math.min(lineEnd, stop) - CODE_LENGTH) : at, inside = '', set = -1, chat = false, map = false
   for (let line = 0; line < BELOW_LINES; line++) {
     const newline = line ? text.indexOf('\n', i) : lineEnd < text.length ? lineEnd : -1, eol = newline < 0 || newline > stop ? stop : newline, from = i
     let last = from, over = false
+    const entry = map && line ? mapValue(text.slice(from, Math.min(eol, from + CODE_LENGTH)), set) : null
+    if (chat && line) i += /^[ \t]*(?:>[ \t]?)*/.exec(text.slice(i, Math.min(eol, i + 40)))![0].length
     // A list of numbers, each on a line or many. An argument that stands alone on its line may be a small one.
     if (line && inside && (inside.endsWith('[') || /\d\s*,\s*\d/.test(text.slice(i, Math.min(eol, i + CODE_LENGTH)))) && /^[\s,]*(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10})(?:\s*,\s*(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10}))*[\s,]*$/.test(text.slice(i, Math.min(eol, i + CODE_LENGTH)))) {
       hide.push([i + /^[\s,]*/.exec(text.slice(i, eol))![0].length, eol - /[\s,]*$/.exec(text.slice(i, eol))![0].length])
@@ -397,7 +459,7 @@ function below(text: string, lead: number, at: number, name: string, strength: n
       } else if ('([{'.includes(c)) inside += c
       else if (')]}'.includes(c)) { if (!inside) { over = true; break } inside = inside.slice(0, -1) }
       else if (!inside && (c === ';' || c === ',')) { over = true; break }
-      else if (line && c >= '0' && c <= '9' && !/[\w$.]/.test(before)) {
+      else if (line && !entry && c >= '0' && c <= '9' && !/[\w$.]/.test(before)) {
         CODE_DIGITS.lastIndex = i
         const digits = CODE_DIGITS.exec(text)![0]
         if (digits.length > 3 && strength === STRONG) hide.push([i, i + digits.length])
@@ -407,19 +469,29 @@ function below(text: string, lead: number, at: number, name: string, strength: n
     }
     const said = text.slice(Math.max(from, last - 40), last).trimEnd(), end = newline < 0 || newline > stop ? stop : newline
     // One item of a list of values, and another below it, or a line that may still become one.
-    const more = line && !inside && LIST_ITEM.test(text.slice(from, from + 40)) && (LIST_ITEM.test(text.slice(end + 1, end + 41)) || (text.length < end + 41 && /^[ \t]*-?[ \t]*$/.test(text.slice(end + 1))))
+    const more = line && !inside && (entry ? mapValue(text.slice(end + 1, end + CODE_LENGTH).split('\n')[0]!, set) !== null || (text.length < end + 90 && /^[ \t]*["']?[\w.-]*["']?:?[ \t]*$/.test(text.slice(end + 1))) : LIST_ITEM.test(text.slice(from, from + 40)) && (LIST_ITEM.test(text.slice(end + 1, end + 41)) || (text.length < end + 41 && /^[ \t]*-?[ \t]*$/.test(text.slice(end + 1)))))
+    const below = text.slice(end + 1, end + 90), goes = Boolean(said) && !over && !inside && newline >= 0 && (GOES_ON.test(below) || (text.length < end + 90 && MAY_GO_ON.test(below)))
+    if (goes) { i = end + 1; if (i >= text.length || (covered && line > 0)) return { hide, end: i >= text.length ? text.length : last }; continue }
     if (over || BODY.test(said) || !more && (said ? !inside && !WANTS_MORE.test(said) : line > 0 && !inside)) return line ? { hide, end: last } : null
     i = end + 1
     if (i > stop || i > text.length) return { hide, end }
     // Inside a statement that was read already only the word straight below is still to judge.
     if (covered && (inside || line > 0)) return { hide, end: last }
     // Straight after "=", ":" or a mark: the value may stand below without quotes.
+    if (!line) {
+      const begins = lineTo(text, at)
+      chat = /^[ \t]*>/.test(begins)
+      set = /^[ \t]*(?:-[ \t]+)?/.exec(begins)![0].length
+      map = !said && strength === STRONG && begins.trimEnd().endsWith(':')
+    }
     if (!inside && !/=>$/.test(said)) {
-      const next = text.indexOf('\n', i), whole = text.slice(i, Math.min(next < 0 ? text.length : next, i + CODE_LENGTH)), lead2 = /^[ \t]*(?:[-|][ \t]+)?/.exec(whole)![0].length
+      const next = text.indexOf('\n', i), whole = text.slice(i, Math.min(next < 0 ? text.length : next, i + CODE_LENGTH)), lead2 = /^[ \t]*(?:[-|][ \t]+|(?:>[ \t]?)+)?/.exec(whole)![0].length
       const value = whole.slice(lead2).trimEnd().replace(/[;,]$/, ''), first = value.split(/\s/)[0]!, alone = first === value
       const phrase = SEED_PHRASE.test(value) && phraseName(name)
       const list = value ? numbers(text, i + lead2, name, strength) : null
+      const deeper = map ? mapValue(whole, set) : null
       if (list) hide.push(list)
+      else if (deeper) { if (deeper[1] > deeper[0]) hide.push([i + deeper[0], i + deeper[1]]) }
       else if (value && !/^["'`([{]/.test(value) && !/[:=]$/.test(first) && !isCode(text, lead, name, i + lead2, '=', strength, page) && (phrase || secretLike(first, alone ? strength : WEAK, alone && strength !== WEAK)))
         hide.push([i + lead2, i + lead2 + (phrase ? value : first).length])
     }
@@ -453,39 +525,52 @@ const maskRows = (text: string) => text.replace(ROW, (all, name: string, code: s
   return all.slice(0, at) + REDACTED + all.slice(at + value.length)
 })
 const PAIR_NAME = /^(?:name|key|label|variable|var|field|header)$/i
-const PAIR = /(\\{0,7}["'`])?([A-Za-z_][\w-]{0,80})\1?[ \t]{0,8},?[ \t]{0,8}(\r?\n[ \t]{0,40})?(?:\\{0,7}["'`])?(?:value|val|default|content)(?:\\{0,7}["'`])?[ \t]{0,8}:[ \t]{0,8}/iy
-const PAIR_OPEN = /(\\{0,7}["'`])?([A-Za-z_][\w-]{0,80})\1?[ \t\r]{0,8},?[ \t\r]{0,8}(?:\n|$)/y
+const MARK = `(?:\\\\{0,7}["'\`])?`
+// Two fields always stand apart by a comma or a line: with nothing between them a long word could be cut into fields in countless ways.
+const APART = '[ \\t]{0,8}(?:,[ \\t]{0,8}(?:\\r?\\n[ \\t]{0,40})?|\\r?\\n[ \\t]{0,40})'
+// Up to four other fields may stand between the two: a type, a description.
+const BETWEEN = `(?:${APART}${MARK}(?!(?:name|value|val|default|content)\\b)[A-Za-z_][\\w-]{0,40}${MARK}[ \\t]{0,8}:[ \\t]{0,8}(?:\\\\{0,7}["'][^"'\\\\\\n]{0,200}\\\\{0,7}["']|[^\\s,{}\\[\\]"'\\\\]{1,80})){0,4}`
+const PAIR_LEAD = `(\\\\{0,7}["'\`])?([A-Za-z_][\\w-]{0,80})(?![\\w-])\\1?${BETWEEN}`
+const PAIR = new RegExp(`${PAIR_LEAD}(?:${APART}|[ \\t]{1,8})${MARK}(?:value|val|default|content)${MARK}[ \\t]{0,8}:[ \\t]{0,8}`, 'iy')
+const PAIR_OPEN = new RegExp(`${PAIR_LEAD}(?:${APART})?`, 'iy')
 function pair(text: string, at: number): Below | null {
   PAIR.lastIndex = PAIR_OPEN.lastIndex = at
   const m = PAIR.exec(text), open = PAIR_OPEN.exec(text), strength = nameStrength((m ?? open)?.[2]?.replace(/-/g, '_') ?? '')
   if (!strength) return null
   // Its value may still come on the line below.
-  if (!m) return open && open[0].endsWith('\n') && !text.includes('\n', PAIR_OPEN.lastIndex) ? { hide: [], end: text.length } : null
+  if (!m) return open && open[0].includes('\n') && !text.includes('\n', PAIR_OPEN.lastIndex) ? { hide: [], end: text.length } : null
+  // In YAML the rest of its line is the value.
+  const own = /\n[^\n]*$/.test(m[0])
   let [start, end] = argument(text, PAIR.lastIndex, true)
   if (start === PAIR.lastIndex) {
     SCALAR.lastIndex = start
     if (SCALAR.test(text)) end = SCALAR.lastIndex
-    else if (m[3]) { const eol = text.indexOf('\n', start); end = start + text.slice(start, eol < 0 ? text.length : eol).replace(/[ \t]#.*$/, '').trimEnd().length }
+    else if (own) { const eol = text.indexOf('\n', start); end = start + text.slice(start, eol < 0 ? text.length : eol).replace(/[ \t]#.*$/, '').trimEnd().length }
   }
   const value = text.slice(start, end)
   TYPE.lastIndex = start
   const hidden = !value.startsWith(REDACTED) && !STAND_IN.test(value) && value.toLowerCase() !== m[2]!.toLowerCase() && !(TYPE.test(text) && TYPE.lastIndex === end) && secretLike(value, strength, start > PAIR.lastIndex)
-  return hidden || m[3] ? { hide: hidden ? [[start, end]] : [], end } : null
+  return hidden || own ? { hide: hidden ? [[start, end]] : [], end } : null
+}
+
+type Reads = (start: number, end: number) => void
+// Where the statements that hang together to the end of the text began, or -1. One that begins on a line another still
+// reads belongs to that one: they are cut apart nowhere.
+function stillOpen(text: string, read: Span[]) {
+  let chain = 0, reach = -1
+  for (const [start, end] of read.sort((a, b) => a[0] - b[0])) {
+    if (start > reach) chain = start
+    if (end > reach) { const eol = text.indexOf('\n', end); if (eol < 0) return chain; reach = eol }
+  }
+  return -1
 }
 
 // name=value, name: value and "name": "value": the name stays, a value that could be a secret
 // goes. The scan moves on from the end of each value it has judged, so nothing is read twice.
-function assigned(text: string, page: boolean, going?: (start: number) => void): Span[] {
+function assigned(text: string, page: boolean, reads: Reads): Span[] {
   const spans: Span[] = []
   // How far the lines below were read, for names of each strength, so none is read over and over.
   const read = new Map<string, number>()
-  // Where the statements that hang together began, and the end of the last line they read.
-  let chain = 0, reach = -1
-  const reads = (start: number, end: number) => {
-    // One that begins on a line another still reads belongs to that one: they are cut apart nowhere.
-    if (start > reach) chain = start
-    if (end > reach) { const eol = text.indexOf('\n', end); reach = eol < 0 ? Infinity : eol }
-  }
   // The end of the line the names stand on, and how many it had.
   let lineEnd = -1, names = 0
   ASSIGNED.lastIndex = 0
@@ -570,14 +655,12 @@ function assigned(text: string, page: boolean, going?: (start: number) => void):
     else if (hidden) spans.push([start, end])
     ASSIGNED.lastIndex = end
   }
-  // Once: from there on no other statement begins a chain of its own.
-  if (reach === Infinity) going?.(chain)
   return spans
 }
 
 // A command line gives a secret without "=" or ":": --password x, --token "x y", also as a list of arguments ("--token", "x").
 // And a call with a secret's name as its first argument: setItem('token', 'x').
-const FLAG = /(?<![\w-])(?:(?<=^|[\s"'`(\[])--?([A-Za-z]\w{0,40}(?:-\w{1,40}){0,8})(?:[ \t]{1,8}(?!:?=|[ \t])|\\{0,7}["'][ \t]{0,8},[ \t]{0,8}(?=\\{0,7}["']))|(?<=\((\\{0,7}["']))([A-Za-z][\w-]{1,80})\2[ \t]{0,8},[ \t]{0,8}(?=\2))/g
+const FLAG = /(?<![\w-])(?:(?<=^|[\s"'`(\[])--?([A-Za-z]\w{0,40}(?:-\w{1,40}){0,8})(?:[ \t]{1,8}(?:\\\r?\n[ \t]{0,40})?(?!:?=|[ \t])|\\{0,7}["'][ \t]{0,8},[ \t]{0,8}(?=\\{0,7}["']))|(?<=\((\\{0,7}["']))([A-Za-z][\w-]{1,80})\2[ \t]{0,8},[ \t]{0,8}(?=\2))/g
 // A flag that says where the secret is, or that there is none.
 const ELSEWHERE = /(?:^no|[_-](?:file|path|dir|env|stdin|fd))(?=$|[_-])/i
 // What stands in its place: a variable, a command's output, a placeholder.
@@ -632,12 +715,14 @@ function argument(text: string, at: number, alone = false): Span {
   } while (!alone && closed && MORE.test(text))
   return parts === 1 && QUOTED[text[at]!] ? [at + 1, closed ? end - 1 : end] : [at, end]
 }
-function argued(text: string, page: boolean): Span[] {
+function argued(text: string, page: boolean, reads: Reads): Span[] {
   const spans: Span[] = []
   FLAG.lastIndex = 0
   for (let m = FLAG.exec(text); m; m = FLAG.exec(text)) {
     const at = FLAG.lastIndex, call = m[3] !== undefined, name = (m[1] ?? m[3]!).replace(/-/g, '_'), strength = nameStrength(name)
     if (!strength || (!call && ELSEWHERE.test(name))) continue
+    // A backslash carries the command on to the next line.
+    if (m[0].includes('\n')) reads(m.index, at)
     const [start, end] = argument(text, at, call || m[0].includes(',')), value = text.slice(start, end), quoted = /["'`\\]/.test(text[at]!)
     if (!value || value.startsWith(REDACTED) || STAND_IN.test(value) || (!quoted && (/^--?[A-Za-z]/.test(value) || SENTENCE.test(value)))) continue
     if (strength === WEAK && /[/\\]|\.\w{1,5}$/.test(value)) continue
@@ -703,15 +788,21 @@ function maskPlain(text: string, at = 0, blocks?: Span[], page = false) {
   safe = safe.replace(AUTHORIZATION, (all, lead: string, value: string) => (secretLike(value, WEAK, false) ? lead + REDACTED : all))
   safe = safe.replace(BEARER, `$1${REDACTED}`).replace(URL_PASSWORD, `$1${REDACTED}`)
   safe = maskRows(safe).replace(URL_USER, (all, user: string) => all.slice(0, -user.length) + REDACTED)
+  // From where to where each statement was read that is longer than its line.
+  const read: Span[] = [], reads: Reads = (start, end) => { read.push([start, end]) }
   // Both read the same text and what either hides is hidden: a mark of the one, put in first, would change what the other finds.
-  return hideSpans(safe, [...argued(safe, page), ...assigned(safe, page, blocks && ((start) => {
-    // A value that goes on below is not over at the end of the text. The same line in the text as it came: only a key
-    // block takes lines away, and with one in it the whole part is read again.
-    if (blocks.some(([from]) => from >= at)) { blocks.push([at, at + text.length]); return }
-    let line = text.length
-    for (let i = safe.indexOf('\n', start); i >= 0; i = safe.indexOf('\n', i + 1)) line = text.lastIndexOf('\n', line - 1)
-    blocks.push([Math.max(at, at + line - 1), at + text.length])
-  }))])
+  const spans = [...argued(safe, page, reads), ...assigned(safe, page, reads)], start = blocks ? stillOpen(safe, read) : -1
+  // A value that goes on below is not over at the end of the text. The same line in the text as it came: only a key
+  // block takes lines away, and with one in it the whole part is read again.
+  if (blocks && start >= 0) {
+    if (blocks.some(([from]) => from >= at)) blocks.push([at, at + text.length])
+    else {
+      let line = text.length
+      for (let i = safe.indexOf('\n', start); i >= 0; i = safe.indexOf('\n', i + 1)) line = text.lastIndexOf('\n', line - 1)
+      blocks.push([Math.max(at, at + line - 1), at + text.length])
+    }
+  }
+  return hideSpans(safe, spans)
 }
 
 export const maskSecrets = (text: string, page = false) => mask(text, undefined, page)
