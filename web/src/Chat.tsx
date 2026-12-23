@@ -64,6 +64,7 @@ import { useInboxAlerts } from './inbox-alerts.ts'
 import { dropUnsavedName, editUnsavedName, nameHeader, nameOffered, offeredName, renamer, renameThread, saveName, unsavedName } from './RenameThread.tsx'
 import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji } from './emoji.tsx'
 import { clock, fullStamp, headDay, headTime, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
+import { footGrows } from './foot-grows.ts'
 import { Following, fromEnd, isEnd, listTop, wheelOn } from './follow.ts'
 import { useLateRows } from './late-rows.ts'
 import { useHeldRows } from './held-rows.ts'
@@ -2481,6 +2482,8 @@ const UNDER_PX = 54
 const PAGE = 50
 // What was written longer ago than this was missed, and is there at once.
 const NEWS_MS = 5000
+// So long a chat he has opened comes to rest: a picture that finds its size meanwhile takes it at once.
+const OPENING_MS = 1000
 
 // `done` once `pane` stands still where it is shown: no scroll of it for 160 ms (a glide to a row is a
 // scroll on each frame, with a `scrollend` after each), nothing moves it (a slide of the chat around it, a ghost of the chat it replaces), and the page is in
@@ -2965,14 +2968,22 @@ export function Chat({
   }, [entry, jumpTo, checking])
   // Where the last rows stand on the screen with the list at its end, and whether their page was whole: how far what comes
   // under them moves them up. The last may be the outline of what comes, and go as it does.
-  const lastRows = useRef<{ whole: boolean; rows: Array<{ row: HTMLElement; y: number }> }>({ whole: false, rows: [] })
+  const lastRows = useRef<{ whole: boolean; width: number; height: number; rows: Array<{ row: HTMLElement; y: number }> }>({ whole: false, width: 0, height: 0, rows: [] })
   const standsAt = (el: HTMLElement, row: HTMLElement) => row.offsetTop - Math.max(0, el.scrollHeight - el.clientHeight)
   const noteLast = (el: HTMLElement, whole = lastRows.current.whole) => {
     const rows: Array<{ row: HTMLElement; y: number }> = []
     let row = follow.state === 'end' ? content.current?.lastElementChild : null
     for (; row && rows.length < 3; row = row.previousElementSibling) if (row instanceof HTMLElement) rows.push({ row, y: standsAt(el, row) })
-    lastRows.current = { whole, rows }
+    lastRows.current = { whole, width: el.clientWidth, height: el.clientHeight, rows }
   }
+  // The end of the chat has moved, by something that came or went whole: the rows go there. Not while an agent's words
+  // come in line by line in the last one. What the foot takes or gives is the foot's own way (foot-grows.ts).
+  const goes = (el: HTMLElement) => {
+    const last = lastRows.current.whole && lastRows.current.rows.find(({ row }) => row.isConnected)
+    if (last && !last.row.querySelector('.steps-live, .live')) follow.rise(el, last.y - standsAt(el, last.row) - (lastRows.current.height - el.clientHeight), fadeUnder(el))
+  }
+  const lastWords = useRef<{ id: string; text: string } | undefined>(undefined)
+  const openedAt = useRef(0)
   useLayoutEffect(() => {
     const before = renderedTail.current
     renderedTail.current = entry?.list.findLast((m) => !m.local && !m.board_carrier)
@@ -3020,10 +3031,17 @@ export function Chat({
     }
     if (!placeholder && entry?.list.length) drawn.current = true
     follow.keep(el)
-    // What others and agents write glides in, in a chat he has before him; what he sends stands there at once.
-    const now = renderedTail.current, last = lastRows.current.rows.find(({ row }) => row.isConnected)
-    if (atNewest && page && lastRows.current.whole && last && before && now && before.channel_id === channel.id && snowflakeGt(now.id, before.id) &&
-      now.author.id !== state.me.id && !startsQueued(now) && Date.now() - new Date(snowflakeDate(now.id)).getTime() < NEWS_MS) follow.rise(el, last.y - standsAt(el, last.row), fadeUnder(el))
+    // What others and agents write glides in, in a chat he has before him, and so does what then changes there whole: a
+    // reaction, a thread's card, a message that is taken away. What he sends stands there at once, and what is written on
+    // in a message.
+    const now = renderedTail.current, words = lastWords.current, newest = entry?.list.findLast((m) => !m.board_carrier)
+    lastWords.current = newest && { id: newest.id, text: newest.content }
+    if (atNewest && page && before && now && before.channel_id === channel.id) {
+      const wrote = now.author.id === state.me.id && [0, 19].includes(now.type)
+      const news = snowflakeGt(now.id, before.id)
+      if (news ? !wrote && !startsQueued(now) && Date.now() - new Date(snowflakeDate(now.id)).getTime() < NEWS_MS
+        : now.id !== before.id || (newest?.id === words?.id && newest?.content === words?.text)) goes(el)
+    }
     noteLast(el, page)
     measure(el)
     readVisibleEnd()
@@ -3309,6 +3327,9 @@ export function Chat({
     const inner = content.current
     if (!el || !inner) return
     const unbind = follow.bind(el)
+    openedAt.current = performance.now()
+    const foot = el.parentElement!.querySelector<HTMLElement>(':scope > .chat-foot')
+    const grown = foot && footGrows(foot, () => follow.state === 'end' && performance.now() - openedAt.current > OPENING_MS && !document.hidden && !el.closest('[aria-hidden="true"], [data-covered]'), () => follow.keep(el))
     heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
     underLine(el)
     noteReader(el)
@@ -3335,16 +3356,18 @@ export function Chat({
         noteLast(el)
         return
       }
-      const was = stood.current
+      const was = stood.current, before = lastRows.current
+      const whole = before.width === el.clientWidth && before.height === el.clientHeight && performance.now() - openedAt.current > OPENING_MS
       if (!rewrapped(el) && !resized(el, was) && !steady.current(el, was)) follow.keep(el)
       heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
+      if (whole) goes(el)
       noteLast(el)
       underLine(el)
     }
     const observer = new ResizeObserver(fitted)
     observer.observe(inner)
     observer.observe(el)
-    return () => { folds(); unbind(); observer.disconnect() }
+    return () => { folds(); grown?.(); unbind(); observer.disconnect() }
   }, [])
   // The pane's height changed (the keyboard or the + sheet came or went, the box grew): what he was
   // reading stays in view, as on Discord. At the end it stays at the end; scrolled up, the same
@@ -3549,7 +3572,7 @@ export function Chat({
   // What glides in passes under the line too, though the list is at its end.
   const fadeUnder = (el: HTMLElement) => (by: number, clock: KeyframeAnimationOptions) => {
     const line = lineOver(el)
-    if (!line || getComputedStyle(line, '::before').opacity !== '0') return undefined
+    if (by < 1 || !line || getComputedStyle(line, '::before').opacity !== '0') return undefined
     const most = Math.min(1, by / UNDER_PX)
     return line.animate([{ opacity: most }, { opacity: most, offset: Math.max(0, 1 - UNDER_PX / by) }, { opacity: 0 }], { ...clock, pseudoElement: '::before' })
   }

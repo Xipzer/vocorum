@@ -384,18 +384,20 @@ export class Following {
     const r = this.rising
     return r ? r.by * (1 - (r.runs[0]!.effect!.getComputedTiming().progress ?? 1)) : 0
   }
-  /** The list has just been kept at its end, and that moved what he sees up by `by`. `beside`: what else goes with it. */
+  /** The list has just been kept at its end, and that moved what he sees up by `by`, or down where something went.
+   *  `beside`: what else goes with it. */
   rise(el: HTMLElement, by: number, beside?: (by: number, clock: KeyframeAnimationOptions) => Animation | undefined) {
     const rows = el.firstElementChild
-    if (by < 1 || this.state !== 'end' || fromEnd(el) > 1 || this.handOn() || this.reading(el) || !(rows instanceof HTMLElement)) return
+    if (Math.abs(by) < 1 || this.state !== 'end' || fromEnd(el) > 1 || this.handOn() || this.reading(el) || !(rows instanceof HTMLElement)) return
     if (reducedMotion() || document.visibilityState !== 'visible' || el.closest('[aria-hidden="true"], [data-covered]') || unfolding(el)) return
     const left = this.lowered
     this.risen()
-    const way = Math.min(left + by, el.clientHeight / 2), view = el.getBoundingClientRect()
+    const most = el.clientHeight / 2, way = Math.max(-most, Math.min(left + by, most)), view = el.getBoundingClientRect()
+    if (Math.abs(way) < 1) return
     const moves: Element[] = []
     for (let row = rows.lastElementChild; row; row = row.previousElementSibling) {
       const box = row.getBoundingClientRect()
-      if (box.bottom < view.top - way) break
+      if (box.bottom < view.top - Math.max(way, 0)) break
       moves.push(row)
     }
     if (!moves.length) return
