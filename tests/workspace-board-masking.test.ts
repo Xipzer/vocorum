@@ -250,6 +250,16 @@ const hostile: Record<string, Shape> = {
   'lines that begin with a mark': fill('  || a\n', 'const token = a\n'),
   'backslashes at the end': fill('--token \\\n'),
   'fields without a value': fill('{"name":"password","type":"a","kind":"b"},'),
+  'names in brackets': fill('env["TOKEN"] = a.b; '),
+  'lists of two': fill('["token", "x-1"], '),
+  'lists that never close': fill('["token", "x-1", '),
+  'tools as lists': fill('"curl", "-u", '),
+  'a list of one tool and many flags': fill('"-u", ', '"curl", '),
+  'settings without a value': fill('git config --global token '),
+  'values fed to a tool': fill('--password-stdin <<< '),
+  'sudo and spaces': fill('sudo '),
+  'curl and cookies': fill('curl -b a1=b2 '),
+  'symbols of Ruby': fill(':password => a.b, '),
   'names that could be cut into fields': fill('name: tokenabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde'),
   'fields with nothing between them': fill('x-api-key:AA'),
   'pairs without a value': fill('name: token\n'),
@@ -626,6 +636,14 @@ test.each(ways)('a value that goes on or begins on a line below goes, by the mar
   for (const text of ["+const token = read()\n+ const name = 'Jane-Doe-12'", 'const token = read()\nconst name = "Jane-Doe-12"', '> token:\n\n> Jane-Doe-12', 'const token = read()\n  .then((x) => x)', 'password:\n  required: true\n  length: 12', 'const token = ok ? a : b\nsay("Jane-Doe-12")', '{"name":"password","type":"string","value":""}', '{"name":"DB_PASSWORD","type":"string"},{"name":"USER","value":"Jane-Doe-12"}', '**Token:**\n\nJane-Doe-12 has it', '| password | string |', '- name: DB_PASSWORD\n  type: string\n- name: x\n  value: Jane-Doe-12', 'secrets:\n  file: ./x-1.txt', 'password:\n  title: Too short', "say('TOKEN=')\nconst name = 'Jane-Doe-12'", 'mkdir \\\n  Jane-Doe-12']) expect(masked(`## Now\n${text}\n`)).toBe(`## Now\n${text}\n`)
   // A quote that closes one of its line opens nothing below.
   expect(masked('## Now\n// ("PRIVATE_KEY=") is read\nJane-Doe-12 "x"\n')).toContain('\nJane-Doe-12 "x"\n')
+})
+
+test.each(ways)('a name in brackets, a tool written as a list, a setting and a value given on the input lose the secret: %s', (_, masked) => {
+  const shown: string[] = []
+  for (const line of ['os.environ["TOKEN"] = "@"', "env['API_KEY'] = '@'", 'headers["X-Api-Key"] = "@"', 'process.env["DB_PASSWORD"] ??= "@"', 'os.environ["TOKEN"] = @1', 'new Map([["token", "@9"]])', '[["password", "@9"], ["user", "me"]]', "h.set(['X-Api-Key', '@9'])", 'ENV["TOKEN"]="@"', '$env["TOKEN"] = "@"', '$_ENV["TOKEN"] = \'@\'', 'config[:password] = "@"', '{ :password => "@" }', '"password" => "@"', "'token' => '@',", '["curl","-u","me:@"]', '["mysql","-p@"]', '["sshpass","-p","@"]', "curl -u 'me':'@'", "mysql '-p@'", 'git config user.token @', 'npm config set //registry.npmjs.org/:_authToken @', 'aws configure set aws_secret_access_key @', 'setenv TOKEN @', 'launchctl setenv TOKEN @', 'docker login --password-stdin <<< "@"', 'echo @ | gh auth login --with-token', 'echo @ | sudo -S ls', "echo '@' | sudo -S ls", 'echo root:@ | chpasswd', 'echo "root:@" | sudo chpasswd', 'REDISCLI_AUTH=@', 'SSHPASS=@', 'PGPASSWORD=@', 'MYSQL_PWD=@', 'curl -H "apikey: @" x', 'curl -b "sid=@" x', 'curl --oauth2-bearer @ x', 'keytool -storepass @', 'keytool -keypass @ -x', 'zip -P @ a.zip b', '7z a -p@ x.7z y', 'ldapsearch -x -w @ -b dc', 'security add-generic-password -a me -s x -w @', 'login --password \\\n  @'])
+    for (const secret of ['hunter2hunter2', 'hunter']) { const text = line.replaceAll('@', () => secret); if (masked(`## Now\n${text}\n`).includes('hunter')) shown.push(text) }
+  expect(shown).toEqual([])
+  for (const line of ['login --key-id ab12', 'x --key-name abc-1', 'gen --password-length 32', 'x --token-type jwt2', 'x --session-token-ttl 3600s', 'os.environ["TOKEN"]', 'if (row["token"] === "Jane-Doe-12") x', 'env["TOKEN"] = env.OTHER', 'os.environ["USER"] = "Jane-Doe-12"', '[["name", "Jane-Doe-12"]]', '["token", "tokens"]', "['password', 'text', 'email']", 'git config user.name Jane-Doe-12', 'git config user.email a1@b.test', 'aws configure set region eu-west-2', 'setenv EDITOR vim-9', '7z a x.7z y', 'zip -r a-1.zip b-2', 'sudo -S ls', 'echo hello-12 | cat', 'grep -w Jane-Doe-12 x', 'npm config set registry https://r.example-1.test', 'cat <<< Jane-Doe-12', 'curl -b jar-1.txt x', "row['token'] = await read()", 'git config --get user.token', 'The token of a user is long', "for (const k of ['name-12', 'token']: ['Jane-Doe-12'])", "const kinds = a ? ['open-1', 'token'] : ['Jane-Doe-12']"]) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
 })
 
 test.each(ways)('a pair of a name and a value loses the value when the name is a secret\'s: %s', (_, masked) => {

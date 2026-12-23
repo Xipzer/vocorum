@@ -12,8 +12,9 @@ export const PEM = /-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\s\S]*?(?:-----END \
 // any character that is not part of a name (an indent, a diff mark, a list or quote marker, a
 // prompt, a timestamp, a table pipe, a backtick, a quote), or after an escaped line end or tab
 // in raw JSON. The quote behind it may be escaped, as in JSON that stands in a string.
+// A name in brackets is one too: env["TOKEN"] = x, config[:password] = x; and "token" => x, as PHP and Ruby write it.
 // Markdown and HTML close what makes the name bold before the colon or behind it: **Password:** x, **Password**: x. Not "==", "=>", "=~" or "::". An optional field's "?" may stand before the colon.
-const ASSIGNED = /(?:(?<![A-Za-z0-9_])|(?<=\\[ntr]))([A-Za-z_][A-Za-z0-9_]{0,159})(?:\\{0,7}["'`]|<\/\w{1,10}>)?(?:\*{1,3})?\??[ \t]*(:=|[=:])(?![=>~:])(?:(?<=:)(?:\*{1,2}|_{1,2}|<\/\w{1,10}>){1,2}(?=\s|$))?[ \t]*/g
+const ASSIGNED = /(?:(?<![A-Za-z0-9_])|(?<=\\[ntr]))([A-Za-z_][A-Za-z0-9_]{0,159})(?:\\{0,7}["'`](?:\](?=[ \t]*[?|:]{0,2}=))?|(?<=\[:\w{1,80})\](?=[ \t]*[?|:]{0,2}=)|<\/\w{1,10}>)?(?:\*{1,3})?\??[ \t]*(?:\?\?|\|\|)?(?:(:=|[=:])(?![=>~:])|(?<=(?:["'`]|(?<![\w:]):\w{1,80})[ \t]{0,8})(=)>)(?:(?<=:)(?:\*{1,2}|_{1,2}|<\/\w{1,10}>){1,2}(?=\s|$))?[ \t]*/g
 const HYPHENATED = /[A-Za-z0-9_-]/
 // The name rule shared with the import scanner, in any letter case, and its short words
 // (KEY, PASS, PWD, SEED) as the last or a middle word of a camelCase name: apiKey, sshKeyFile.
@@ -38,7 +39,10 @@ const CREDENTIAL_WORDS = new Set(['passwd', 'passwds', 'pwd', 'passcode', 'passp
 const HARMLESS_KEYS = new Set(['sort', 'primary', 'foreign', 'partition', 'cache', 'public', 'index', 'group', 'row', 'map', 'lookup', 'shortcut', 'hot'])
 const HARMLESS_TOKENS = new Set(['count', 'counts', 'limit', 'limits', 'usage', 'budget', 'total'])
 const HARMLESS_SEEDS = new Set(['random', 'rand', 'rng', 'np', 'numpy', 'torch', 'manual', 'shuffle', 'sample', 'noise'])
+// Written as one word, or without one of the words above.
+const KNOWN_NAME = /^(?:rediscli_auth|sshpass|(?:x_)?apikey|storepass|keypass|oauth2_bearer)$/i
 function nameStrength(name: string) {
+  if (KNOWN_NAME.test(name)) return STRONG
   if (!SECRET_WORD.test(name) && !SECRET_CAMEL.test(name)) return NOT_SECRET
   const parts = words(name), besides = (...own: string[]) => parts.filter(part => !own.includes(part))
   const only = (others: string[], harmless: Set<string>) => others.length > 0 && others.every(part => harmless.has(part))
@@ -223,6 +227,8 @@ function notes(near: string, i: number, strength: number) {
   const said = remark.trim().split(/\s+/)
   return (near.length >= CODE_LENGTH && !near.includes('\n', i)) || said.length >= 12 || said.some((word) => (strength === WEAK ? secretLike(word, WEAK, false) : !PLAIN_WORD.test(word)))
 }
+// env["TOKEN"] = value: only a program writes that.
+const INDEXED = /[\w)\]]\[["'`:]$/
 function isCode(text: string, before: number, name: string, at: number, sep: string, strength: number, page: boolean) {
   const near = text.slice(at, at + CODE_LENGTH), own = name.toLowerCase(), last = words(name).at(-1)
   // Under such a name a value written close to its "=" or its marks is a password of that shape, not a sum.
@@ -278,7 +284,7 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
   }
   if (!marks || (!end && (depth > 0 || !operand) && !/(?:[{;]|=>)[ \t]*$/.test(near.slice(0, i)))) return false
   if (end && (page ? notes(near, i, strength) : REMARK.test(near.slice(i)))) return false
-  return uses || DECLARED.test(text.slice(Math.max(0, before - 16), before)) || FUNCTION.test(near) || LANGUAGE.test(near)
+  return uses || DECLARED.test(text.slice(Math.max(0, before - 16), before)) || INDEXED.test(text.slice(Math.max(0, before - 4), before)) || FUNCTION.test(near) || LANGUAGE.test(near)
     || (strength !== STRONG && (TEMPLATE.test(near) || OBJECT.test(near)))
     || (strength !== STRONG && CALL.test(near) && (sep === '=' ? end === ';' : strength === WEAK && end !== ''))
 }
@@ -580,7 +586,7 @@ function assigned(text: string, page: boolean, reads: Reads): Span[] {
     if (text[lead - 1] === '-') while (lead > 0 && m.index - lead < 64 && HYPHENATED.test(text[lead - 1]!)) lead--
     const name = lead < m.index ? text.slice(lead, m.index).replace(/-/g, '_') + m[1]! : m[1]!
     let strength = nameStrength(name) || nameStrength(m[1]!)
-    let at = ASSIGNED.lastIndex, sep = m[2]!
+    let at = ASSIGNED.lastIndex, sep = m[2] ?? m[3]!
     const two = sep === ':' && PAIR_NAME.test(m[1]!) ? pair(text, at) : null
     if (two) { spans.push(...two.hide); reads(m.index, two.end) }
     if (!strength) continue
@@ -660,30 +666,39 @@ function assigned(text: string, page: boolean, reads: Reads): Span[] {
 
 // A command line gives a secret without "=" or ":": --password x, --token "x y", also as a list of arguments ("--token", "x").
 // And a call with a secret's name as its first argument: setItem('token', 'x').
-const FLAG = /(?<![\w-])(?:(?<=^|[\s"'`(\[])--?([A-Za-z]\w{0,40}(?:-\w{1,40}){0,8})(?:[ \t]{1,8}(?:\\\r?\n[ \t]{0,40})?(?!:?=|[ \t])|\\{0,7}["'][ \t]{0,8},[ \t]{0,8}(?=\\{0,7}["']))|(?<=\((\\{0,7}["']))([A-Za-z][\w-]{1,80})\2[ \t]{0,8},[ \t]{0,8}(?=\2))/g
+const FLAG = /(?<![\w-])(?:(?<=^|[\s"'`(\[])--?([A-Za-z]\w{0,40}(?:-\w{1,40}){0,8})(?:[ \t]{1,8}(?:\\\r?\n[ \t]{0,40})?(?!:?=|[ \t])|\\{0,7}["'][ \t]{0,8},[ \t]{0,8}(?=\\{0,7}["']))|(?<=[(\[](\\{0,7}["']))([A-Za-z][\w-]{1,80})\2[ \t]{0,8},[ \t]{0,8}(?=\2))/g
 // A flag that says where the secret is, or that there is none.
-const ELSEWHERE = /(?:^no|[_-](?:file|path|dir|env|stdin|fd))(?=$|[_-])/i
+const ELSEWHERE = /(?:^no|[_-](?:file|path|dir|env|stdin|fd))(?=$|[_-])|(?:^|_)key_(?:id|name)$|_(?:length|type|ttl)$/i
 // What stands in its place: a variable, a command's output, a placeholder.
 const STAND_IN = /^(?:\$[A-Za-z_]\w{0,60}|\$\{[^}\s]{1,80}\}|\$\([^\n]{0,300}|%\w{1,60}%|<[^>\n]{0,80}>?|\[[^\]\n]{0,80}\]?|\{\{[^}\n]{0,80}\}\}|\.{2,3}|…|\*+)$/
 // The words that follow a flag in a sentence about it.
 const SENTENCE = /^(?:a|an|and|are|as|at|be|but|by|can|does|flag|flags|for|from|goes|has|if|in|into|is|it|its|must|needs|not|of|on|option|options|or|shows|so|takes|that|the|then|to|was|when|which|will|with|without)[.,:]?$/i
 const ARGUMENT = /(?:[^\s"'`;|<>()\\]|\\ |\\(?!["'`\\nrt])[^\s]?)+/y
 // The tools that take a secret behind a flag whose name does not say so, or with none: each up to where the secret begins.
-const USER = `\\\\{0,7}["']?[^\\s:"'\\\\]{1,80}:`, GAP = '[^\\n]{0,400}?[ \\t]'
+const USER = `\\\\{0,7}["']?[^\\s:"'\\\\]{1,80}["']?:`, GAP = '[^\\n]{0,400}?[ \\t]'
+const LIST_GAP = `[ \\t]{0,8},[^\\n\\]]{0,400}?\\1`
 const LOGIN = new RegExp(`(?:${[
   `\\bcurl\\b${GAP}(?:-u|--(?:proxy-)?user)[ \\t=]{0,8}${USER}`, `\\b(?:https?|xh)[ \\t](?:${GAP})?(?:-a|--auth)[ \\t=]{1,8}${USER}`, `\\bsshpass[ \\t]{1,8}-p[ \\t]{0,8}(?=\\S)`,
-  `\\b(?:mysql|mariadb)(?:dump|admin|import|check)?[ \\t](?:${GAP})?-p(?=[^\\s])`, `\\b(?:docker|podman|helm|skopeo|buildah|oras)(?:[ \\t][\\w-]{1,40}){0,3}[ \\t]login\\b${GAP}-p[ \\t]{1,8}(?=\\S)`,
+  `\\b(?:mysql|mariadb)(?:dump|admin|import|check)?[ \\t](?:${GAP})?["']?-p(?=[^\\s])`, `\\b7z[ar]?[ \\t]${GAP}["']?-p(?=[^\\s])`,
+  `\\bzip[ \\t](?:${GAP})?-P[ \\t]{0,8}(?=\\S)`, `\\bldap\\w{3,10}[ \\t](?:${GAP})?-w[ \\t]{0,8}(?=\\S)`, `\\bsecurity[ \\t][\\w-]{0,40}(?:password|keychain)\\b${GAP}-[wp][ \\t]{1,8}(?=\\S)`, `\\b(?:docker|podman|helm|skopeo|buildah|oras)(?:[ \\t][\\w-]{1,40}){0,3}[ \\t]login\\b${GAP}-p[ \\t]{1,8}(?=\\S)`,
   `\\bmongo(?:sh|dump|restore|export|import)?[ \\t](?:${GAP})?-p[ \\t]{0,8}(?=\\S)`, `\\bredis-cli[ \\t](?:${GAP})?-a[ \\t]{1,8}(?=\\S)`, `\\bssh-keygen[ \\t](?:${GAP})?-[NP][ \\t]{1,8}(?=\\S)`,
   `\\bopenssl[ \\t]${GAP}-(?:k|K)[ \\t]{1,8}(?=\\S)`, `\\bgh[ \\t]secret[ \\t]set[ \\t]${GAP}(?:-b|--body)[ \\t=]{1,8}(?=\\S)`,
 ].join('|')})`, 'g')
 // echo x | docker login --password-stdin.
-const PIPED = /\b(?:echo[ \t]{1,8}(?:-n[ \t]{1,8})?|printf[ \t]{1,8}(?:(["']?)%[^\s"']{1,8}\1[ \t]{1,8})?)(?=[^\n|]{1,400}\|[^\n]{0,200}--(?:[\w-]{1,40}-)?stdin\b)/g
+const PIPED = /\b(?:echo[ \t]{1,8}(?:-n[ \t]{1,8})?|printf[ \t]{1,8}(?:(["']?)%[^\s"']{1,8}\1[ \t]{1,8})?)(?=[^\n|]{1,400}\|[^\n]{0,200}(?:--(?:[\w-]{1,40}-)?stdin|--with-token|\bsudo[ \t](?:[^\n|]{0,80}[ \t])?-S|\bchpasswd)\b)/g
+// docker login --password-stdin <<< x.
+const FED = /(?:--(?:[\w-]{1,40}-)?stdin|--with-token|\bsudo[ \t][^\n|<]{0,80}-S|\bchpasswd)\b[^\n|<]{0,200}<<<[ \t]{0,8}(?=\S)/g
+// The same tools as a list of arguments: ["curl", "-u", "me:x"], ["mysql", "-px"].
+const LISTED = new RegExp(`(\\\\{0,7}["'])(?:[^\\s"']{0,200}/)?(?:${[
+  `curl\\1${LIST_GAP}(?:-u|--(?:proxy-)?user)\\1[ \\t]{0,8},[ \\t]{0,8}\\1[^\\s:"'\\\\]{1,80}:`, `(?:mysql|mariadb)(?:dump|admin|import|check)?\\1${LIST_GAP}-p(?=[^"'\\\\])`, `7z[ar]?\\1${LIST_GAP}-p(?=[^"'\\\\])`,
+  `(?:sshpass|docker|podman|mongo\\w{0,8}|redis-cli|zip|ldap\\w{3,10})\\1${LIST_GAP}-[paPw]\\1[ \\t]{0,8},[ \\t]{0,8}\\1(?=[^\\d"'][^"']|\\d[^"':]*\\1)`,
+].join('|')})`, 'g')
 // fish and Windows set a variable without "=": set -x API_TOKEN x.
-const SETS = /\b(?:set[ \t]{1,8}-\w{0,4}x\w{0,4}|setx)[ \t]{1,8}([A-Za-z_]\w{0,80})[ \t]{1,8}(?=\S)/g
+const SETS = /\b(?:set[ \t]{1,8}-\w{0,4}x\w{0,4}|setx|setenv|git[ \t]{1,8}config(?:[ \t]{1,8}--(?:global|local|system|worktree|add|replace-all)){0,3}|(?:npm|pnpm|yarn)[ \t]{1,8}config[ \t]{1,8}set|aws[ \t]{1,8}configure[ \t]{1,8}set)[ \t]{1,8}([A-Za-z_/@][\w./:@-]{0,200})[ \t]{1,8}(?=\S)/g
 // A header in quotes ends with them, whatever it holds: -H "X-Auth-Token: two words".
 const HEADER = /(?:-H|--header)[ \t=]{0,8}(\\{0,7}["'])([A-Za-z][\w-]{0,60}):[ \t]{0,8}(?:(?:Basic|Bearer|Token|Digest)[ \t]{1,8})?/gi
 // Cookie: a=x; b=y, and curl's own flag for it.
-const COOKIE = /(?:\b(?:Set-)?Cookie(?:\\{0,7}["'`])?[ \t]{0,8}:|--cookie\b)[ \t=]{0,8}(?:\\{0,7}["'`])?(?=[\w.-]{1,80}=)/gi
+const COOKIE = /(?:\b(?:Set-)?Cookie(?:\\{0,7}["'`])?[ \t]{0,8}:|--cookie\b|\bcurl\b[^\n]{0,400}?[ \t]-b(?=[ \t]))[ \t=]{0,8}(?:\\{0,7}["'`])?(?=[\w.-]{1,80}=)/gi
 const COOKIE_VALUE = /([\w.-]{1,80})=([^;\s"'`\\]{0,4096})(?:;[ \t]{0,8})?/y
 const COOKIE_RULE = /^(?:domain|path|expires|max-age|samesite|priority)$/i
 const COOKIE_NAME = /^(?:.*[_.-])?(?:s?sid|sess|session|sessionid|auth|jwt|csrf|xsrf|remember|login)(?:[_.-].*)?$/i
@@ -715,6 +730,11 @@ function argument(text: string, at: number, alone = false): Span {
   } while (!alone && closed && MORE.test(text))
   return parts === 1 && QUOTED[text[at]!] ? [at + 1, closed ? end - 1 : end] : [at, end]
 }
+// A list of two in a list, or whose second is no plain word and no name of its own: [["token", "x"]], ["token", "x-1"].
+function inPairs(text: string, open: number, end: number, value: string) {
+  if (!/^[ \t]*\]/.test(text.slice(end, end + 20))) return false
+  return /[[,][ \t]*$/.test(text.slice(Math.max(0, open - 20), open)) || !(/^[A-Za-z]+$/.test(value) || nameStrength(value.replace(/-/g, '_')))
+}
 function argued(text: string, page: boolean, reads: Reads): Span[] {
   const spans: Span[] = []
   FLAG.lastIndex = 0
@@ -728,6 +748,7 @@ function argued(text: string, page: boolean, reads: Reads): Span[] {
     if (strength === WEAK && /[/\\]|\.\w{1,5}$/.test(value)) continue
     TYPE.lastIndex = start
     if (call && ((TYPE.test(text) && TYPE.lastIndex === end) || value.toLowerCase() === m[3]!.toLowerCase())) continue
+    if (call && text[at - m[0].length - m[2]!.length - 1] === '[' && !inPairs(text, at - m[0].length - m[2]!.length - 1, end + m[2]!.length, value)) continue
     if (secretLike(value, page && call ? WEAK : strength, quoted && !(page && call))) spans.push([start, end])
     FLAG.lastIndex = Math.max(at, end)
   }
@@ -736,9 +757,16 @@ function argued(text: string, page: boolean, reads: Reads): Span[] {
     if (value && !value.startsWith(REDACTED) && !STAND_IN.test(value) && secretLike(value, strength, true)) spans.push([start, end])
     return Math.max(at, end)
   }
-  for (const rule of [LOGIN, PIPED]) for (rule.lastIndex = 0; rule.exec(text); ) rule.lastIndex = given(rule.lastIndex)
+  // In a list the value ends with its quote.
+  LISTED.lastIndex = 0
+  for (let m = LISTED.exec(text); m; m = LISTED.exec(text)) {
+    const start = LISTED.lastIndex, end = start + /^[^"'\\\n]{0,4096}/.exec(text.slice(start, start + 4096))![0].length, value = text.slice(start, end)
+    if (value && value !== REDACTED && !STAND_IN.test(value)) spans.push([start, end])
+    LISTED.lastIndex = end
+  }
+  for (const rule of [LOGIN, PIPED, FED]) for (rule.lastIndex = 0; rule.exec(text); ) rule.lastIndex = given(rule.lastIndex)
   SETS.lastIndex = 0
-  for (let m = SETS.exec(text); m; m = SETS.exec(text)) { const strength = nameStrength(m[1]!); if (strength) SETS.lastIndex = given(SETS.lastIndex, strength) }
+  for (let m = SETS.exec(text); m; m = SETS.exec(text)) { if (nameStrength(m[1]!.replace(/\W+/g, '_'))) SETS.lastIndex = given(SETS.lastIndex) }
   HEADER.lastIndex = 0
   for (let m = HEADER.exec(text); m; m = HEADER.exec(text)) {
     if (!/^(?:proxy-)?authorization$/i.test(m[2]!) && nameStrength(m[2]!.replace(/-/g, '_')) !== STRONG) continue
