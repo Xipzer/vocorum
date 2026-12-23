@@ -13,7 +13,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { hubPaths } from '../src/config.ts'
 import { updateSources } from '../src/extensions.ts'
 import { backstage } from '../src/git.ts'
-import { apply, AUTO_APART, check, installsNow, staleBuild, waitsFor, type UpdateSource } from '../src/updates.ts'
+import { PutOff, apply, AUTO_APART, check, installsNow, staleBuild, waitsFor, type UpdateSource } from '../src/updates.ts'
 import { claimFolder, releaseFolder } from '../src/folder-owner.ts'
 import { portOpening } from '../src/switch-fence.ts'
 import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
@@ -481,6 +481,62 @@ test('only an install that will come by itself is announced, and switching it of
   }
 })
 
+test('an update waits for a call: by itself, after his own press in any mode, and one put off is not a failed one', async () => {
+  const t = await startTestHub()
+  const release = (commit: string, title: string) => ({ commit, date: '2026-12-01T11:00:00+00:00', title, notes: [] })
+  const target = 'b'.repeat(40)
+  let onlyApp = false
+  updateSources.push({
+    runs: () => true, commit: async () => 'a'.repeat(40), appOf: async () => (onlyApp ? '/next' : null), ownBackup: true,
+    look: async () => ({ current: release('a'.repeat(40), 'Old'), source: 'test', target, available: [release(target, 'New')], blocked: null }), install: async () => { throw new PutOff() },
+  })
+  const begin = vi.spyOn(t.hub.updates as unknown as { begin(): Promise<void> }, 'begin').mockResolvedValue()
+  let people = 2
+  vi.spyOn(t.hub.voice, 'holding').mockImplementation(() => people)
+  const looked = async () => { await t.hub.updates.check(); await new Promise((r) => setTimeout(r, 50)); return begin.mock.calls.length }
+  try {
+    const owner = await pairedDevice(t.hub, 'owner-laptop')
+    await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'auto', whileBusy: true } })
+    expect(await looked()).toBe(0)
+    // Only the app is new: nothing restarts, so no call is cut.
+    onlyApp = true
+    expect(await looked()).toBeGreaterThan(0)
+    onlyApp = false
+    people = 0
+    begin.mockClear()
+    expect(await looked()).toBeGreaterThan(0)
+
+    // His own press, with automatic updates off: told why, and it goes in after the call.
+    await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'notify' } })
+    people = 1
+    begin.mockClear()
+    const pressed = await owner.fetch('/client/hub/update', { method: 'POST' })
+    expect([pressed.status, ((await pressed.json()) as { error: string }).error]).toEqual([409, 'Somebody is in a call. The update goes in by itself when it has ended.'])
+    expect(await looked()).toBe(0)
+    people = 0
+    expect(await looked()).toBeGreaterThan(0)
+    // Nobody in a call as he presses, and one begins while the version is tried: his press still stands.
+    const updates = t.hub.updates as unknown as { wanted: unknown; follow(since: number): void }
+    updates.wanted = null
+    expect((await owner.fetch('/client/hub/update', { method: 'POST' })).status).toBe(200)
+    begin.mockClear()
+    const state = path.join(t.paths.root, 'update.json')
+    const noted = (run: object | null) => fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state, 'utf8')), run }))
+    noted({ from: 'a'.repeat(40), to: target, started_at: Date.now(), finished_at: null, status: 'running', step: 'build', error: null, pid: process.pid, beat_at: Date.now() })
+    updates.follow(Date.now())
+    noted(null)
+    await waitFor(() => begin.mock.calls.length > 0)
+
+    // A call that began while the new version was tried: nothing changed, and this version may be tried again.
+    expect(await apply(t.paths, t.paths.root, { log: () => {} })).toMatchObject({ status: 'failed', error: expect.stringMatching(/in a call/) })
+    expect(t.hub.updates.summary().run).toBeNull()
+  } finally {
+    updateSources.pop()
+    vi.restoreAllMocks()
+    await t.cleanup()
+  }
+})
+
 test('a git checkout keeps its distance from the moment it moved, whoever moved it', async () => {
   const from = path.join(work, 'apart-upstream')
   const repo = path.join(work, 'apart-hub')
@@ -745,7 +801,8 @@ test('a failed install keeps everything the hub took in: the previous version co
     // has its own web build, never after the new one is in place: it would serve the new app
     // against its old self for that minute. The restart then goes at once. Going back waits ten
     // seconds at most for uploads to the version being given up.
-    expect(machine.asked).toEqual(['last call whole, the old web in place', 'restart, last call 0', 'restart, last call 10000'])
+    // The first of the two asks for calls alone, before anything of the checkout has moved.
+    expect(machine.asked).toEqual(['last call whole, the old web in place', 'last call whole, the old web in place', 'restart, last call 0', 'restart, last call 10000'])
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(before)
     const everything = ['before the update', 'sent during the build', 'taken in by the version that failed']
     expect(held()).toEqual([everything, everything])
@@ -825,14 +882,14 @@ test('a hub installed with git takes a version in which only the app is new and 
     git(source, 'push', '-q', 'origin', 'main')
     startedFrom('The hub before')
     expect(await apply(t.paths, repo)).toMatchObject({ status: 'done', step: 'restart' })
-    expect(machine.asked).toHaveLength(2)
+    expect(machine.asked).toHaveLength(3)
 
     startedFrom('First hub')
     machine.asked = []
     release('Second hub', 'hub')
     git(source, 'push', '-q', 'origin', 'main')
     expect(await apply(t.paths, repo)).toMatchObject({ status: 'done', step: 'restart' })
-    expect(machine.asked).toHaveLength(2)
+    expect(machine.asked).toHaveLength(3)
 
     // What it installed is known as published, also when the remote's branch no longer says so.
     git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD~1')

@@ -45,6 +45,16 @@ const FRAME_MS = 20
 // drains: a stalled link loses what was said meanwhile instead of playing it late in one burst.
 // Counted in time, not bytes, because frames differ in size (a byte bound was seconds of Opus).
 const MAX_WAITING_AUDIO_MS = 500
+// A room holds an update's restart (Hub.lastCall) while anyone in it hears another, person or bot. One in which nobody
+// has for this long (he was left alone, all are silent, its end was lost) does no more: the update goes, and whoever is
+// still there has his page join the room again by itself.
+export const ALONE_MS = 2 * 3_600_000
+// A forgotten talk can keep getting sound for ever. An update that has waited this long for calls goes at the next
+// PAUSE_MS in which nobody heard another, and after twice as long in any case.
+const WAITED_MS = 24 * 3_600_000
+const PAUSE_MS = 5 * 60_000
+// Not asked for so long: that update waits no more (it went in another way, or was called off).
+const ASKED_MS = 3_600_000
 
 type Connection = {
   ws: WebSocket
@@ -57,6 +67,8 @@ type Connection = {
   selfDeaf: boolean
   canSpeak: boolean
   talk: boolean
+  // When he last heard another here, or somebody came or went, himself too (the monotonic clock).
+  company: number
   encoder: { encode(pcm: Buffer, frameSize: number): Buffer; delete(): void } | null
   toldNoSpeak: boolean
   // Audio frames sent to this listener since its socket was last empty, and their bytes.
@@ -151,6 +163,30 @@ export class VoiceRooms {
     return out
   }
 
+  // Since when an update waits for calls, and when it last asked (the monotonic clock).
+  private waits: { since: number; asked: number } | null = null
+
+  /** How many are in a call, a voice room or a talk that a restart would cut. Asked by an update, again and again
+   *  while it waits: it waits for ALONE_MS after the last word, and not without end (WAITED_MS). */
+  holding(now = performance.now()): number {
+    const within = (ms: number) => {
+      const rooms = new Set([...this.connections].filter((c) => now - c.company < ms).map((c) => c.channelId))
+      return [...this.connections].filter((c) => rooms.has(c.channelId)).length
+    }
+    const held = within(ALONE_MS)
+    if (!held) this.waits = null
+    else if (!this.waits || now - this.waits.asked > ASKED_MS) this.waits = { since: now, asked: now }
+    if (!held || !this.waits) return 0
+    this.waits.asked = now
+    const waited = now - this.waits.since
+    return waited >= 2 * WAITED_MS ? 0 : waited >= WAITED_MS ? within(PAUSE_MS) : held
+  }
+
+  private companyIn(channelId: string) {
+    const now = performance.now()
+    for (const c of this.connections) if (c.channelId === channelId) c.company = now
+  }
+
   peopleIn(channelId: string) {
     return [...this.connections].filter((c) => c.channelId === channelId && this.byUser.get(c.userId) === c).map((c) => ({ user_id: c.userId, self_mute: c.selfMute, self_deaf: c.selfDeaf }))
   }
@@ -181,7 +217,7 @@ export class VoiceRooms {
         canSpeak = await this.hub.access.can(userId, channelId, P.SPEAK)
       }
       const guildId = channel.guildId
-      this.wss.handleUpgrade(req, socket, head, (ws) => this.join({ ws, userId, deviceId: device.id, guildId, channelId, selfMute: false, selfDeaf: false, canSpeak, talk, encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null }))
+      this.wss.handleUpgrade(req, socket, head, (ws) => this.join({ ws, userId, deviceId: device.id, guildId, channelId, selfMute: false, selfDeaf: false, canSpeak, talk, company: performance.now(), encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null }))
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500
       socket.end(`HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 404 ? 'Not Found' : status === 400 ? 'Bad Request' : status === 409 ? 'Conflict' : 'Forbidden'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
@@ -194,10 +230,12 @@ export class VoiceRooms {
     if (previous) {
       this.byUser.delete(c.userId)
       this.connections.delete(previous)
+      this.companyIn(previous.channelId)
       previous.encoder?.delete()
       previous.ws.close(4000, 'Moved to another voice connection')
     }
     this.connections.add(c)
+    this.companyIn(c.channelId)
     this.byUser.set(c.userId, c)
     // The room he moved out of is told, when his new place does not say it by itself: a voice state
     // is one per guild, and a direct message has none.
@@ -221,6 +259,7 @@ export class VoiceRooms {
 
   private leave(c: Connection) {
     if (this.connections.delete(c)) {
+      this.companyIn(c.channelId)
       this.resumed(c)
       debug(c, `left channel ${c.channelId}`)
     }
@@ -322,12 +361,15 @@ export class VoiceRooms {
 
   // One frame from a speaker to everyone else in that channel.
   private relay(userId: string, guildId: string | null, channelId: string, opus: Buffer, { fromBot }: { fromBot: boolean }) {
+    const now = performance.now()
     const id = Buffer.from(userId, 'ascii')
     const out = Buffer.concat([Buffer.from([id.length]), id, opus])
     // What the frame takes in a socket: the hub's WebSocket header is 2 bytes, or 4 from 126 bytes.
     const size = out.length + (out.length < 126 ? 2 : 4)
     for (const c of this.connections) {
-      if (c.channelId !== channelId || c.userId === userId || c.selfDeaf || this.byUser.get(c.userId) !== c) continue
+      if (c.channelId !== channelId || c.userId === userId) continue
+      c.company = now
+      if (c.selfDeaf || this.byUser.get(c.userId) !== c) continue
       if (!this.keepsUp(c, size)) continue
       c.ws.send(out)
     }

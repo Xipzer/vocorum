@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import http2 from 'node:http2'
 import net from 'node:net'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { knownSender, trackRequests } from 'discord-digital-twin/src'
 import { lastCall } from '../src/setup.ts'
 import type { Hub } from '../src/hub.ts'
@@ -228,6 +228,22 @@ test('a body sent to a sign-in route by nobody the hub knows does not hold a res
     fs.rmSync(t.paths.root, { recursive: true, force: true })
   }
 }, 90_000)
+
+test('somebody in a call and an upload that goes on: both share the one time, and who asks hears of the call', async () => {
+  const t = await startTestHub()
+  try {
+    vi.spyOn(t.hub.voice, 'holding').mockReturnValue(2)
+    const given: number[] = []
+    vi.spyOn(t.hub.twin, 'uploadsDone').mockImplementation(async (ms = 0) => { given.push(ms); await sleep(ms); return 1 })
+    const started = performance.now()
+    expect(await t.hub.lastCall(1000, true)).toMatchObject({ calls: 2, left: 1 })
+    expect(given[0]).toBeLessThan(500)
+    expect(performance.now() - started).toBeLessThan(1900)
+  } finally {
+    vi.restoreAllMocks()
+    await t.cleanup()
+  }
+})
 
 test('with no upload in flight the last call costs nothing, and a hub that is not there is no error', async () => {
   const t = await startTestHub()

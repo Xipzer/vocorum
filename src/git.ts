@@ -8,7 +8,7 @@ export type Release = { commit: string; date: string; title: string; notes: stri
 
 // A failed command's whole output, for the update log.
 export class CommandError extends Error {
-  constructor(message: string, readonly output: string) {
+  constructor(message: string, readonly output: string, readonly exit: number | null = null) {
     super(message)
   }
 }
@@ -20,7 +20,7 @@ export function run(cmd: string, args: string[], cwd: string, timeout = 600_000,
       if (!error) return resolve(stdout)
       const what = `${path.basename(cmd).replace(/\.cmd$/, '')} ${args.find((a) => !a.startsWith('-')) ?? ''}`.trim()
       const said = (stderr || '').trim().split('\n').filter(Boolean)
-      reject(new CommandError(`${what} failed${(error as NodeJS.ErrnoException).code === 'ENOENT' ? ': not found (ENOENT)' : said.length === 1 ? `: ${said[0]}` : ''}`, `$ ${cmd} ${args.join(' ')}\n${stdout}\n${stderr}`))
+      reject(new CommandError(`${what} failed${(error as NodeJS.ErrnoException).code === 'ENOENT' ? ': not found (ENOENT)' : said.length === 1 ? `: ${said[0]}` : ''}`, `$ ${cmd} ${args.join(' ')}\n${stdout}\n${stderr}`, typeof error.code === 'number' ? error.code : null))
     }),
   )
 }

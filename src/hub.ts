@@ -689,11 +689,17 @@ export class Hub {
   // upload is a body from a sender the hub has checked (knownSender); anyone else's holds nothing. A stop
   // cuts a request after two seconds, which is enough for an answer and not for a video from a
   // phone. Bounded: an upload that takes longer is cut by the stop, and its sender sends again.
-  async lastCall(withinMs = LAST_CALL_MS): Promise<{ waited_ms: number; left: number }> {
+  // `calls`: an update asks whether anyone is in a call, a voice room or a talk (VoiceRooms.holding), which a
+  // restart cuts; that is waited for as well, and whoever is still in one is told in the answer.
+  async lastCall(withinMs = LAST_CALL_MS, calls = false): Promise<{ waited_ms: number; left: number; calls: number }> {
     const started = performance.now()
     const ms = Math.max(0, Math.min(withinMs, LAST_CALL_MS))
-    const left = (await Promise.all([this.twin.uploadsDone(ms), this.privateListener?.uploadsDone(ms) ?? 0])).reduce((sum, n) => sum + n, 0)
-    return { waited_ms: Math.round(performance.now() - started), left }
+    // Both waits share the one time: who asks waits no longer, and takes no answer for "no calls".
+    const rest = () => Math.max(0, ms - (performance.now() - started))
+    while (calls && this.voice.holding() && rest() > 0) await new Promise((r) => setTimeout(r, 500))
+    const last = rest()
+    const left = (await Promise.all([this.twin.uploadsDone(last), this.privateListener?.uploadsDone(last) ?? 0])).reduce((sum, n) => sum + n, 0)
+    return { waited_ms: Math.round(performance.now() - started), left, calls: calls ? this.voice.holding() : 0 }
   }
 
   async stop() {
@@ -1346,8 +1352,8 @@ export class Hub {
     }
     if (pathname === '/admin/app' && req.method === 'POST') return sendJson(res, 200, await this.updates.serveApp((await readJson(req))['version']))
     if (pathname === '/admin/last-call' && req.method === 'POST') {
-      const { within_ms } = await readJson<{ within_ms?: unknown }>(req).catch(() => ({ within_ms: undefined }))
-      return sendJson(res, 200, await this.lastCall(typeof within_ms === 'number' && Number.isFinite(within_ms) ? within_ms : undefined))
+      const { within_ms, calls } = await readJson<{ within_ms?: unknown; calls?: unknown }>(req).catch((): { within_ms?: unknown; calls?: unknown } => ({}))
+      return sendJson(res, 200, await this.lastCall(typeof within_ms === 'number' && Number.isFinite(within_ms) ? within_ms : undefined, calls === true))
     }
     // Memory and CPU of this process, for the resource budget (vocorum doctor, tests).
     if (pathname === '/admin/stats' && req.method === 'GET') {

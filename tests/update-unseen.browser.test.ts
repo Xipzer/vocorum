@@ -7,7 +7,7 @@ import type { ThreadChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { createClient } from '@libsql/client'
 import { Hub } from '../src/hub.ts'
-import { behaviour, startFold, webDir, type Fold } from './fold-kit.ts'
+import { behaviour, engine, startFold, webDir, type Fold } from './fold-kit.ts'
 import { NO_CHAT, pairedDevice, waitFor } from './helpers.ts'
 import { openDashboardTab } from './dashboard-tab.ts'
 
@@ -36,7 +36,7 @@ const reports = async (runs = true) => {
 }
 beforeAll(async () => {
   if (!behaviour) return
-  f = await startFold({ motion: true })
+  f = await startFold({ motion: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
   hub = f.hub
   for (const [key, name] of Object.entries({ works: 'Trim the wick', sleeps: 'Wait for the build', waits: 'Pick a lens', job: 'Copy the charts', types: 'Paint the door', finished: 'Oil the hinge', other: 'Sweep the stairs' })) t[key as keyof typeof t] = await f.demo.kimaki.threads.create({ name })
   for (const thread of Object.values(t)) await thread.send('On it.')
@@ -166,3 +166,28 @@ test.skipIf(!behaviour)('a computer that does not come back is shown gone, and i
   expect(fs.existsSync(path.join(hub.options.paths.root, 'carried.json'))).toBe(false)
   await p.close()
 }, 90_000)
+
+// Alone in a room for two hours, he no longer holds the update (VoiceRooms.holding).
+test.skipIf(!behaviour || engine !== 'chromium')('a voice room he was alone in is open again after the restart, by itself, with its clock and his choice', async () => {
+  const me = await pairedDevice(hub, 'maker')
+  const room = await me.json(`/client/guilds/${hub.options.config.guildId}/channels`, { method: 'POST', json: { name: 'Lounge', type: 2 } })
+  const p = await f.page('desktop', {})
+  await f.go(p, `#/c/${room.id}`)
+  await p.getByRole('button', { name: 'Join voice' }).click()
+  const clock = p.locator('.voice-strip [role=timer]')
+  await clock.waitFor()
+  await expect.poll(() => clock.textContent()).toBe('0:04')
+  expect(hub.voice.peopleIn(room.id)).toHaveLength(1)
+  await p.evaluate(() => {
+    const w = window as any
+    w.gone = 0
+    new MutationObserver(() => { if (!document.querySelector('.voice-strip [role=timer]')) w.gone++ }).observe(document.body, { subtree: true, childList: true })
+  })
+  await restart()
+  await waitFor(() => hub.voice.peopleIn(room.id).length === 1, { timeout: 20_000 })
+  expect(await p.evaluate(() => (window as any).gone)).toBe(0)
+  await expect.poll(async () => Number((await clock.textContent())!.split(':')[1])).toBeGreaterThan(5)
+  await p.getByRole('button', { name: /^(Leave|Disconnect)/ }).first().click()
+  await waitFor(() => hub.voice.peopleIn(room.id).length === 0)
+  await p.close()
+}, 100_000)

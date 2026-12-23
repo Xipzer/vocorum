@@ -9,6 +9,7 @@ import { because } from './failure.ts'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError, call, onAnswered, RESTART_MS, within } from './api.ts'
 import { store } from './store.ts'
+import { hubIsBack, hubRestarts } from './voice.ts'
 import { calledOff, holdWrites, hubAway, isCalledOff, WAIT_MS, type Held } from './writes.ts'
 
 // A planned restart: before it closes the sockets the hub says HUB_RESTARTING ({update}: an update
@@ -19,9 +20,13 @@ let restart: { update: boolean; until: number } | null = null
 const restartListeners = new Set<() => void>()
 const tellRestart = () => void restartListeners.forEach((tell) => tell())
 store.onEvent((type, d: { update?: boolean } | null) => {
-  if (type === 'HUB_RESTARTING') restart = { update: d?.update === true, until: performance.now() + RESTART_MS }
-  else if (type === 'RESYNC' && restart) restart = null
-  else return
+  if (type === 'HUB_RESTARTING') {
+    restart = { update: d?.update === true, until: performance.now() + RESTART_MS }
+    hubRestarts(RESTART_MS)
+  } else if (type === 'RESYNC' && restart) {
+    restart = null
+    hubIsBack()
+  } else return
   tellRestart()
 })
 

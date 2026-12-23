@@ -254,6 +254,8 @@ const gitCheckout: UpdateSource = {
       } finally {
         fs.rmSync(signatures, { recursive: true, force: true })
       }
+      const config = loadConfig(paths)
+      if (config && (await lastCall(paths, config, undefined, true))?.calls) throw new PutOff()
       step('restart', 'Switching the hub to it')
       // The running hub's build is kept until the new one answers.
       fs.rmSync(kept, { recursive: true, force: true })
@@ -263,9 +265,10 @@ const gitCheckout: UpdateSource = {
       await install(repo)
       // The last call before the new build is put in place, not after: the running hub reads its
       // web files from there, and would hand out the new app against its old self for as long as
-      // the call takes. The restart below then goes at once.
-      const config = loadConfig(paths)
-      if (config) await lastCall(paths, config)
+      // the call takes. The restart below then goes at once. A call that began since the look above gets its
+      // time as well, within the half hour an update may take.
+      const calls = performance.now()
+      while (config && (await lastCall(paths, config, undefined, true))?.calls && performance.now() - calls < 15 * 60_000);
       for (const out of outputs) {
         fs.rmSync(path.join(repo, out), { recursive: true, force: true })
         fs.cpSync(path.join(stage, out), path.join(repo, out), { recursive: true })
@@ -476,6 +479,7 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {}, uns
 
 async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Checked, { supported: true }> & { target: string }, log: (line: string) => void): Promise<Run> {
   const state: Run = { from: checked.current.commit, to: checked.target, started_at: Date.now(), finished_at: null, status: 'running', step: 'backup', error: null, pid: process.pid, beat_at: Date.now() }
+  const before = load(paths).run
   const step = (name: string, line: string) => {
     state.step = name
     state.beat_at = Date.now()
@@ -511,6 +515,12 @@ async function applyLocked(paths: HubPaths, repo: string, checked: Extract<Check
     save(paths, { checked: { ...checked, current: { ...checked.available[0]!, commit: checked.target }, target: null, available: [] } })
     log(`Updated. ${recent ? 'The last whole backup is' : 'A backup from before is'} in ${kept}`)
   } catch (error) {
+    if (error instanceof PutOff) {
+      clearInterval(beat)
+      save(paths, { run: before })
+      log(error.message)
+      return { ...state, status: 'failed', error: error.message, finished_at: Date.now() }
+    }
     const details = path.join(paths.root, 'update.log')
     fs.appendFileSync(details, `\n${new Date().toISOString()} updating ${state.from.slice(0, 7)} to ${state.to.slice(0, 7)}: ${(error as Error).message}\n${error instanceof CommandError ? error.output : ''}\n`, { mode: 0o600 })
     state.error = `${(error as Error).message.replace(/\.$/, '')}. Details: ${details}`
@@ -608,6 +618,16 @@ export class UpdateRefused extends HttpError {
   }
 }
 
+// What install() throws when it changed nothing because somebody is in a call: no failure of this version, so it is
+// not noted as one, and is installed when the call has ended.
+export class PutOff extends Error {
+  constructor() {
+    super('Somebody is in a call. The update goes in by itself when it has ended.')
+  }
+}
+// How often a hub that waits for a call to end looks.
+const CALLS_EVERY = 15_000
+
 // Inside the running hub: checks on a timer, tells the owner's devices, and starts an update
 // when the owner asks or by itself in auto mode (installsNow says when).
 export class Updates {
@@ -618,6 +638,10 @@ export class Updates {
   private readonly program = programIn(this.repo)
   private checking: Promise<Checked> | null = null
   private quiet: NodeJS.Timeout | null = null
+  // The version the owner pressed Update for during a call: it goes in when that has ended, in any mode.
+  private wanted: { target: string; at: number } | null = null
+  // His last press. A call can begin while that version is tried and put it off: then it is wanted as well.
+  private pressed: { target: string; at: number } | null = null
   // When this hub last started an updater: begun as a wall stamp, to know the run it wrote (stored
   // stamps are wall time); begunTick on the monotonic clock, for the waits.
   private begun = 0
@@ -735,8 +759,10 @@ export class Updates {
   // What the hub installs next by itself, if anything. A version that failed is not tried again by
   // itself: the owner can, by hand.
   private next({ checked, run }: ReturnType<typeof load>) {
-    if (this.mode !== 'auto' || !checked?.supported || !checked.target || checked.blocked) return null
-    return run?.status === 'failed' && run.to === checked.target ? null : checked
+    if (!checked?.supported || !checked.target || checked.blocked) return null
+    const wanted = checked.target === this.wanted?.target ? this.wanted : null
+    if (this.mode !== 'auto' && !wanted) return null
+    return run?.status === 'failed' && run.to === checked.target && !(wanted && run.started_at < wanted.at) ? null : checked
   }
 
   // Automatic mode: installs what the last check found as soon as it may (waitsFor: three hours after
@@ -751,7 +777,12 @@ export class Updates {
       .then(async () => {
         const from = source(this.repo)
         if (await this.onlyApp(checked.target!)) return (await from.holdOff?.(this.repo, true).catch(() => null)) ? 60_000 : 0
-        return waitsFor(this.hub.options.config, this.hub.sessions.list(), from, this.repo, this.kept)
+        if (checked.target !== this.wanted?.target) {
+          const ms = await waitsFor(this.hub.options.config, this.hub.sessions.list(), from, this.repo, this.kept)
+          if (ms) return ms
+        }
+        // A restart cuts a call, a voice room and a talk.
+        return this.hub.voice.holding() ? CALLS_EVERY : 0
       })
       .then((ms) => {
         if (ms) this.quiet = setTimeout(() => this.installWhenQuiet(), ms).unref()
@@ -793,7 +824,12 @@ export class Updates {
         told = status
         this.hub.events.send('HUB_UPDATE', this.summary(), { hubOwner: true })
       }
-      // The updater writes its run within moments; one that never does is let go.
+      // The updater writes its run within moments; one that never does is let go. One that ended with nothing
+      // done (PutOff) took its run back: this hub looks again.
+      if (!status && told) {
+        this.wanted = this.pressed ?? this.wanted
+        return this.installWhenQuiet()
+      }
       if (status ? status !== 'running' : performance.now() - began > 60_000) return
       this.following = setTimeout(tick, 1000).unref()
     }
@@ -819,6 +855,12 @@ export class Updates {
       if (!checked?.supported || !checked.target) checked = await this.check().catch(() => checked)
       if (!checked?.supported || !checked.target) throw new UpdateRefused('There is no update to install: this hub already runs the newest version', this.summary())
       if (checked.blocked) throw new HttpError(409, checked.blocked)
+      this.pressed = { target: checked.target, at: Date.now() }
+      if (this.hub.voice.holding() && !(await this.onlyApp(checked.target))) {
+        this.wanted = this.pressed
+        this.installWhenQuiet()
+        throw new UpdateRefused(new PutOff().message, this.summary())
+      }
       await this.begin()
       return { started: true }
     }

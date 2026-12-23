@@ -86,6 +86,7 @@ const SPEAKING_LEVEL = 0.02
 
 type Peer = { decoder: AudioDecoder | null; playout: Playout; out: GainNode; analyser: AnalyserNode | null }
 type Session = {
+  // Replaced when the room is opened again on a hub that restarted.
   ws: WebSocket
   ctx: AudioContext
   mix: GainNode
@@ -268,7 +269,21 @@ function stopOutput({ player, ctx, audio }: Output) {
   void ctx.close()
 }
 
+// The hub said it restarts: it is expected back by then (hub-away.ts). What opens the room again when it is.
+let hubBackBy = 0
+let awaited: (() => void) | null = null
+export function hubRestarts(backWithin: number) {
+  hubBackBy = performance.now() + backWithin
+}
+export function hubIsBack() {
+  hubBackBy = 0
+  const again = awaited
+  awaited = null
+  again?.()
+}
+
 export function leave() {
+  awaited = null
   if (pending) { stopOutput(pending); pending = null }
   const s = session
   session = null
@@ -457,9 +472,14 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   // In the Vocorum app the app holds the socket (its page cannot reach the hub itself).
   const query = `channel=${encodeURIComponent(channelId)}${talk ? '&talk=1' : ''}${hasDecoder ? '' : '&format=pcm'}`
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  const reach = () => {
+    const ws = native ? nativeVoiceSocket(query, leaveOther) : new WebSocket(`${proto}//${location.host}/client/voice?${query}`)
+    ws.binaryType = 'arraybuffer'
+    return ws
+  }
   let ws: WebSocket
   try {
-    ws = native ? nativeVoiceSocket(query, leaveOther) : new WebSocket(`${proto}//${location.host}/client/voice?${query}`)
+    ws = reach()
   } catch {
     stream?.getTracks().forEach((t) => t.stop())
     stopOutput(attempt)
@@ -468,36 +488,53 @@ export async function join(channelId: string, meId: string, live?: { title: stri
     set({ channelId: null, status: 'idle', talk: false, person: false, ...(live ? { talkEnded: why, mute: savedMute() } : { error: why }) })
     return
   }
-  ws.binaryType = 'arraybuffer'
   const s: Session = { ws, ctx, mix, player, audio, stream, source: null, capture: null, encoder: null, peers: new Map(), timestamp: 0, quietFrames: 0, meId }
   session = s
 
-  ws.onopen = () => {
-    if (session !== s) return
-    set({ status: 'connected', since: Date.now(), elapsedSince: performance.now() })
-    sendState()
-  }
-  ws.onclose = (e) => {
-    if (session !== s) return
-    const opened = ui.status === 'connected'
-    leave()
+  const ended = (e: CloseEvent, opened: boolean) => {
     if (live) set({ talkEnded: (person ? callClosed : talkClosed)(e, opened) })
     else set({ error: CLOSED[e.code] ?? (e.code === 1000 ? null : e.reason || 'Voice disconnected. Join again to reconnect.') })
   }
-  ws.onmessage = (e) => {
-    if (session !== s) return
-    if (typeof e.data === 'string') {
-      const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; usual?: number }
-      if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: msg.hold === true, usual: msg.usual ?? 1 } })
-      if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
-      if (msg.op === 'error') set({ error: msg.message ?? 'Voice error' })
-      // From the iPhone and iPad app: it let go of a speaker's audio that came too late (once per
-      // speaker per burst). Counted with that speaker's playout; there is no audio in it.
-      if (msg.__voice === 'late' && msg.user_id) droppedInApp(peerFor(s, msg.user_id).playout, Number(msg.dropped) || 0)
-      return
+  const listen = (ws: WebSocket) => {
+    ws.onopen = () => {
+      if (session !== s || s.ws !== ws) return
+      if (ui.status !== 'connected') set({ status: 'connected', since: Date.now(), elapsedSince: performance.now() })
+      sendState()
     }
-    receive(s, new Uint8Array(e.data as ArrayBuffer))
+    ws.onclose = (e) => {
+      if (session !== s || s.ws !== ws) return
+      const opened = ui.status === 'connected'
+      // An update restarted the hub under a room nobody else was in (one with people in it holds the update): the
+      // microphone and the sound stay, and the room is opened again on the new hub. A call to a person would ring him.
+      if (opened && !person && performance.now() < hubBackBy) {
+        set({ speaking: {} })
+        const end = () => { if (session !== s) return; leave(); ended(e, opened) }
+        const timer = window.setTimeout(end, hubBackBy - performance.now())
+        awaited = () => {
+          window.clearTimeout(timer)
+          try { listen(s.ws = reach()) } catch { end() }
+        }
+        return
+      }
+      leave()
+      ended(e, opened)
+    }
+    ws.onmessage = (e) => {
+      if (session !== s || s.ws !== ws) return
+      if (typeof e.data === 'string') {
+        const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number; rate?: number; hold_rate?: number; hold?: boolean; usual?: number }
+        if (msg.op === 'speed' && typeof msg.rate === 'number' && typeof msg.hold_rate === 'number') set({ speed: { rate: msg.rate, holdRate: msg.hold_rate, hold: msg.hold === true, usual: msg.usual ?? 1 } })
+        if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
+        if (msg.op === 'error') set({ error: msg.message ?? 'Voice error' })
+        // From the iPhone and iPad app: it let go of a speaker's audio that came too late (once per
+        // speaker per burst). Counted with that speaker's playout; there is no audio in it.
+        if (msg.__voice === 'late' && msg.user_id) droppedInApp(peerFor(s, msg.user_id).playout, Number(msg.dropped) || 0)
+        return
+      }
+      receive(s, new Uint8Array(e.data as ArrayBuffer))
+    }
   }
+  listen(ws)
 
   if (stream) {
     try { await startCapture(s, stream) } catch { if (s.stream === stream) captureFailed(s) }

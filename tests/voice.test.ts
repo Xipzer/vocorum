@@ -325,3 +325,56 @@ test('a listener whose link keeps up hears every frame, in order', async () => {
   a.ws.close()
   b.ws.close()
 })
+
+test('people who talk hold an update; a room in which nobody has heard another for two hours does not', async () => {
+  const hour = 3_600_000, holding = (later = 0) => t.hub.voice.holding(performance.now() + later)
+  const asked = () => t.hub.lastCall(700, true)
+  // Those the tests above left in a room.
+  for (const { id } of await t.hub.store.listDevices()) t.hub.voice.disconnectDevice(id)
+  expect(holding()).toBe(0)
+  expect(await asked()).toMatchObject({ calls: 0 })
+  const a = await join(owner, room), b = await join(sam, room, 'sam@example.com')
+  expect([holding(), holding(2.1 * hour)]).toEqual([2, 0])
+  // Each word one hears keeps the room, however long ago they came.
+  const all = [...(t.hub.voice as unknown as { connections: Set<{ company: number }> }).connections]
+  for (const c of all) c.company -= 30 * hour
+  expect(holding()).toBe(0)
+  a.ws.send(opusFrame(packets[0]!))
+  await waitFor(() => holding() === 2)
+  // An upload's last call does not ask for calls (going back to the version before).
+  expect(await t.hub.lastCall(700)).toMatchObject({ calls: 0 })
+  expect(await asked()).toMatchObject({ calls: 2 })
+  b.ws.close()
+  await waitFor(() => t.hub.voice.holding() === 1)
+  expect([holding(1.9 * hour), holding(2.1 * hour)]).toEqual([1, 0])
+  // The last call answers as soon as the room is empty.
+  const call = t.hub.lastCall(20_000, true)
+  a.ws.close()
+  expect(await call).toMatchObject({ calls: 0 })
+  expect((await call).waited_ms).toBeLessThan(10_000)
+})
+
+test('an update does not wait for a call without end: a day, then for the next pause, two days in any case', async () => {
+  for (const { id } of await t.hub.store.listDevices()) t.hub.voice.disconnectDevice(id)
+  const a = await join(owner, room), b = await join(sam, room, 'sam@example.com')
+  const minute = 60_000, hour = 60 * minute, start = performance.now()
+  const all = [...(t.hub.voice as unknown as { connections: Set<{ company: number }> }).connections]
+  // The hub asks every half hour; the last word was `quiet` before.
+  const asks = (from: number, to: number, quiet: number) => {
+    const said: number[] = []
+    for (let at = from; at <= to; at += hour / 2) {
+      for (const c of all) c.company = start + at - quiet
+      said.push(t.hub.voice.holding(start + at))
+    }
+    return said
+  }
+  expect(new Set(asks(0, 23.5 * hour, 10 * minute))).toEqual(new Set([2]))
+  // A day over: they still speak, then they pause. The switch asks once more, and hears the same.
+  expect(asks(24 * hour, 25 * hour, minute)).toEqual([2, 2, 2])
+  expect(asks(25.5 * hour, 26 * hour, 6 * minute)).toEqual([0, 0])
+  expect(new Set(asks(26.5 * hour, 47.5 * hour, minute))).toEqual(new Set([2]))
+  expect(asks(48 * hour, 48.5 * hour, 0)).toEqual([0, 0])
+  // Another update, days later, begins its own wait.
+  expect(asks(90 * hour, 90 * hour, 0)).toEqual([2])
+  a.ws.close(); b.ws.close()
+})
