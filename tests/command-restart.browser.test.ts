@@ -158,6 +158,44 @@ test.skipIf(!executablePath)('a reference from an unacknowledged answer survives
   } finally { await context.close() }
 })
 
+// What stands in the way is the page's own timings (keep-text.ts): they go, as for a message.
+test.skipIf(!executablePath)('no room because of the page\'s own timings: they go, and the command runs', async () => {
+  const { context, open, review, state } = await profile()
+  try {
+    const p = await open(true)
+    await review(p)
+    await p.evaluate(() => {
+      const set = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (key.startsWith('outbox:') && this.getItem('perf') !== null) throw new DOMException('Full', 'QuotaExceededError')
+        set.call(this, key, value)
+      }
+      localStorage.setItem('perf', '{}')
+    })
+    await p.evaluate('scene.run()')
+    expect(await state(p)).toMatchObject({ calls: [{ words: 'first' }], keys: [] })
+  } finally { await context.close() }
+})
+
+test.skipIf(!executablePath)('no room on the device: the command does not run, says why, and its form stays', async () => {
+  const { context, open, review, state } = await profile()
+  try {
+    const p = await open(true)
+    await review(p)
+    const before = (await state(p)).keys
+    await p.evaluate(() => {
+      const set = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (key.startsWith('outbox:')) throw new DOMException('Full', 'QuotaExceededError')
+        set.call(this, key, value)
+      }
+    })
+    await p.evaluate('scene.run()')
+    await p.getByRole('alert').filter({ hasText: 'Could not save this command on this device. Free some space and try again.' }).waitFor({ timeout: 1800 })
+    expect(await state(p)).toMatchObject({ calls: [], keys: before })
+  } finally { await context.close() }
+})
+
 for (const phase of ['upload', 'reply'] as const) test.skipIf(!executablePath)(`owner changes during ${phase}, then returns`, async () => {
   const { context, open, review, held, state } = await profile()
   try {

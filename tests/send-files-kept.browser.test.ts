@@ -141,7 +141,9 @@ test.skipIf(!behaviour)('a file the hub refuses holds only its own message: what
     s.gate.refuse = () => false
     await note.getByRole('button', { name: 'Retry' }).click()
     await expect.poll(s.hub).toEqual([['Follow-up'], ['Two files', 'good.txt', 'bad.txt']])
-    expect(s.uploads).toEqual(['good.txt', 'bad.txt', 'bad.txt'])
+    // The two go up side by side: either may come to the door first.
+    expect(s.uploads.slice(0, 2).sort()).toEqual(['bad.txt', 'good.txt'])
+    expect(s.uploads.slice(2)).toEqual(['bad.txt'])
     expect(s.posts).toHaveLength(2)
   } finally { await s.end() }
 }, 60_000)
@@ -208,6 +210,28 @@ test.skipIf(!behaviour)('no room because of the page\'s own timings: they go, an
     await fill(p, 'perf')
     await say(p, 'In their place')
     await expect.poll(s.hub).toEqual([['In their place']])
+  } finally { await s.end() }
+}, 60_000)
+
+test.skipIf(!behaviour)('no room because of the page\'s own timings: an edit and a reaction are kept and sent too', async () => {
+  const s = await scene('Timings make room for a change')
+  const { p } = s
+  try {
+    await say(p, 'As first written')
+    await expect.poll(s.hub).toEqual([['As first written']])
+    await expect.poll(() => p.locator('.message:is(.uploading, .sending)').count()).toBe(0)
+    await box(p).press('ArrowUp')
+    await p.locator('.edit-box textarea').fill('As written since')
+    await fill(p, 'perf')
+    await p.locator('.edit-box textarea').press('Enter')
+    await expect.poll(s.hub).toEqual([['As written since']])
+    await p.locator('.edit-box').waitFor({ state: 'detached' })
+    await fill(p, 'perf')
+    const sent = row(p, 'As written since')
+    await sent.hover()
+    await sent.locator('.message-actions button').first().click()
+    await sent.locator('.reaction[aria-pressed=true]').waitFor()
+    await expect.poll(() => p.evaluate((id) => fetch(`/client/channels/${id}/messages`).then((r) => r.json()).then((r) => (r.messages as Array<{ content: string; reactions_summary?: unknown[] }>).find((m) => m.content === 'As written since')?.reactions_summary?.length), s.id)).toBe(1)
   } finally { await s.end() }
 }, 60_000)
 

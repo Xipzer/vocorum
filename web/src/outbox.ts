@@ -279,7 +279,7 @@ export function editDraft(channel: string, id: string) {
     if (accepted && !current && !next) return
     if (!sameEdit(current, was)) throw new Error('This edit changed in another window. Keep your words and check the other window.')
     if (next === null) localStorage.removeItem(key)
-    else localStorage.setItem(key, packEdit(next))
+    else keepText(key, packEdit(next))
   })
   return { read, change, typing, unfinished }
 }
@@ -325,7 +325,7 @@ export function reactionDrafts(channel: string, id: string) {
   }
   const read = () => active() ? load().pending.filter(r => !reacting.has(r.nonce)) : []
   const write = (target: string, rows: ReactionChange[]) => {
-    if (rows.length) localStorage.setItem(target, JSON.stringify(rows))
+    if (rows.length) keepText(target, JSON.stringify(rows))
     else localStorage.removeItem(target)
   }
   const change = (choose: (rows: ReactionChange[]) => { emoji: string; next?: ReactionChange } | undefined) => {
@@ -501,13 +501,15 @@ export function commandDrafts(channel: string) {
     }
     const commit = async () => {
       await verify()
+      let full = false
       const publish = () => {
         if (!current()) return false
-        localStorage.setItem(key, raw)
-        return true
+        try { keepText(key, raw) } catch { full = true }
+        return !full
       }
-      if (previous) await forget(previous, publish, refusal)
-      else if (!publish()) throw refusal()
+      const why = () => full ? new Error('Could not save this command on this device. Free some space and try again.') : refusal()
+      if (previous) await forget(previous, publish, why)
+      else if (!publish()) throw why()
       published = true
     }
     // Stopped before commit: only the unpublished staging goes.
@@ -523,7 +525,7 @@ export function commandDrafts(channel: string) {
     if (ref !== undefined) {
       if (!mine()) return
       const raw = JSON.stringify({ ...JSON.parse(saved.raw), ref })
-      localStorage.setItem(saved.key, raw)
+      keepText(saved.key, raw)
       saved.raw = raw
       return
     }
