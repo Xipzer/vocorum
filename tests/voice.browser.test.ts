@@ -1333,7 +1333,8 @@ test.skipIf(!ready)('the hub is away: the note waits in the chat as a message, t
       // The box is free: a second note is recorded while the first waits, and waits after it.
       await record()
       await expect.poll(() => waiting.count(), LONG).toBe(2)
-      expect(await kept()).toBe(2)
+      // Its row is drawn a moment before the device has written it down.
+      await expect.poll(kept, LONG).toBe(2)
       // The hub is back: nobody presses anything.
       hub = 'up'
       line.hears = true
