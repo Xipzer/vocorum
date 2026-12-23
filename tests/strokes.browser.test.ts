@@ -92,8 +92,9 @@ test('a write of the app names the place in its own scripts that wrote', async (
     await p.waitForTimeout(400)
     await f.hub.telemetry.erase()
     await list.hover({ position: { x: 300, y: 300 } })
+    // Pressed by the page as the wheel arrives: on a busy computer a press sent from here comes after the stroke has ended.
+    await jump.evaluate((el: HTMLElement) => document.addEventListener('wheel', () => el.click(), { once: true, passive: true }))
     await p.mouse.wheel(0, -20)
-    await jump.evaluate((el: HTMLElement) => el.click())
     const s = (await told(1)).find((e) => e.by?.some((b) => b.w === 'write'))
     const at = s?.by?.find((b) => b.w === 'write')?.at?.[0]
     expect(at?.f).toMatch(/\.js$/)
