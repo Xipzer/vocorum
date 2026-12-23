@@ -210,6 +210,36 @@ test.skipIf(!behaviour)('the hub away, or saying no: the order he made stays sho
   } finally { await p.context().close() }
 }, 90_000)
 
+test.skipIf(!behaviour)('a picture of the hub taken before his move, that comes after it, takes nothing back', async () => {
+  await order('Alpha', 'Bravo', 'Cedar', 'Delta')
+  const p = await f.page('desktop')
+  const { away, back } = await hubGap(f, p)
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await tile(p, 'Delta').waitFor()
+  try {
+    let read = () => {}, give = () => {}
+    const taken = new Promise<void>((r) => { read = r }), given = new Promise<void>((r) => { give = r })
+    await away()
+    // The page comes back and reads the state; its answer is still on the way as he moves a server.
+    await p.route((url) => url.pathname === '/client/state', async (route) => { const answer = await route.fetch(); read(); await given; await route.fulfill({ response: answer }) })
+    await back()
+    await taken
+    await atRest(p, '.rail-ghost, .rail [data-server]')
+    const from = await middle(p, 'Delta'), to = await middle(p, 'Alpha')
+    await p.mouse.move(from.x, from.y)
+    await p.mouse.down()
+    await p.mouse.move(to.x, to.y - 14, { steps: 4 })
+    await p.mouse.up()
+    await expect.poll(kept).toBe('Delta Alpha Bravo Cedar')
+    await p.waitForTimeout(500)
+    const here = p.waitForResponse((r) => new URL(r.url()).pathname === '/client/state')
+    give()
+    await here
+    await p.waitForTimeout(500)
+    expect(await shown(p)).toBe('Delta Alpha Bravo Cedar')
+  } finally { await p.context().close() }
+}, 90_000)
+
 test.skipIf(!behaviour)('a rail longer than the window scrolls as a server is held near its end', async () => {
   await order('Alpha', 'Bravo', 'Cedar', 'Delta')
   for (let i = 0; i < 8; i++) await f.hub.store.addGuild(`More ${i}`)

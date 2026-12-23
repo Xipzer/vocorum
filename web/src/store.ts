@@ -956,6 +956,9 @@ class Store {
       if (current?.me.id === state.me.id && current.bot.id === state.bot.id && current.inbox_alerts && state.inbox_alerts && current.inbox_alerts.revision > state.inbox_alerts.revision) {
         state.inbox_alerts = current.inbox_alerts
       }
+      // Nor does a read begun before he moved a server put it back.
+      const order = this.data.serverOrder?.kept
+      if (!switched && order && state.server_order && order.revision > state.server_order.revision) state.server_order = order
       if (!kept) {
         this.acceptedStateRead = asked
         this.heardAt = Date.now()
