@@ -7,6 +7,9 @@
 // Exactly once is the nonce's work (ClientApi.submitMessage): the page's own later try, a second look here and a stop of
 // the hub in between all find the one message. One the hub may not post (no right to write there any more) stays with the
 // reason until its sender looks, for a week at most.
+//
+// `after` keeps his order: a small picture whose files are whole first stays behind the video he sent before it, until that
+// one is sent, refused or taken back. Only an older row holds one back, so two can never wait for each other.
 import type { Hub } from './hub.ts'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
@@ -63,7 +66,22 @@ export class WaitingSends {
   }
 
   private async forget(key: Key) {
-    await this.db.execute({ sql: `DELETE FROM waiting_sends WHERE ${THIS}`, args: args(key) })
+    if ((await this.db.execute({ sql: `DELETE FROM waiting_sends WHERE ${THIS}`, args: args(key) })).rowsAffected) this.letGo(key)
+  }
+
+  // Those that stood behind this one. Not awaited: each takes its own turn.
+  private letGo(key: Key) {
+    void (async () => {
+      for (const row of await this.rows('channel_id = ? AND user_id = ? AND error IS NULL', [key.channel_id, key.user_id])) if ((JSON.parse(row.body) as Body)['after'] === key.nonce) await this.send(row)
+    })().catch((error) => console.error('[waiting sends]', error))
+  }
+
+  // The nonce of the message this one still stands behind.
+  private async behind(row: Row): Promise<string | null> {
+    const after = (JSON.parse(row.body) as Body)['after']
+    if (typeof after !== 'string') return null
+    const older = await this.rows(`${THIS} AND error IS NULL AND rowid < (SELECT rowid FROM waiting_sends WHERE ${THIS})`, [row.channel_id, row.user_id, after, ...args(row)])
+    return older.length ? after : null
   }
 
   // One step at a time for each message.
@@ -108,7 +126,7 @@ export class WaitingSends {
       const state = await this.parts.state(id, row.device_id).catch(() => null)
       return { id, have: state?.have ?? 0, size: state?.size ?? null }
     }))
-    return { channel_id: row.channel_id, nonce: row.nonce, created_at: Number(row.created_at), uploads, error: row.error }
+    return { channel_id: row.channel_id, nonce: row.nonce, created_at: Number(row.created_at), uploads, after: await this.behind(row), error: row.error }
   }
 
   async list(v: Viewer) {
@@ -154,7 +172,8 @@ export class WaitingSends {
         await this.forget(row)
         return null
       }
-      const body = JSON.parse(row.body) as Body
+      const { after: _, ...body } = JSON.parse(row.body) as Body
+      if (await this.behind(row)) return null
       try {
         const states = await Promise.all(uploadsOf(body).map(async (id) => ({ id, ...(await this.parts.state(id, row.device_id).catch(() => { throw new HttpError(409, 'A file of this message is not on the hub any more. Send it again.') })) })))
         if (states.some((state) => state.have !== state.size)) return null
@@ -175,7 +194,10 @@ export class WaitingSends {
       } catch (error) {
         // Sent, and deleted since.
         if (error instanceof HttpError && error.status === 410) await this.forget(row)
-        else if (error instanceof HttpError && error.status < 500) await this.db.execute({ sql: `UPDATE waiting_sends SET error = ? WHERE ${THIS}`, args: [error.message, ...args(row)] })
+        else if (error instanceof HttpError && error.status < 500) {
+          await this.db.execute({ sql: `UPDATE waiting_sends SET error = ? WHERE ${THIS}`, args: [error.message, ...args(row)] })
+          this.letGo(row)
+        }
         // The hub's own trouble: the next look tries again.
         else console.error('[waiting sends] not posted this time:', error)
         return null

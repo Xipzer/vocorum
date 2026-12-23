@@ -175,3 +175,59 @@ test('a file that still arrives is not ended by the clock, one that brings nothi
     server.close()
   }
 })
+
+test('what he sends after a big video stays behind it, and goes on when that one is sent, taken back or refused', async () => {
+  const behind = async (nonce: string, after: unknown, ids: string[], content: string) => {
+    const res = await phone.fetch(`/client/channels/${general}/messages/when-uploaded`, { method: 'POST', headers: json, body: JSON.stringify({ ...JSON.parse(body(nonce, ids, content)), after }) })
+    return { status: res.status, ...(await res.json() as Record<string, any>) }
+  }
+  const order = async (text: string) => (await t.hub.twin.prisma.message.findMany({ where: { channelId: general, content: { startsWith: text } } })).sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).map((m) => m.content)
+  expect((await phone.json('/client/state')).features).toContain('send-in-order')
+
+  const [video, small] = [await begin(), await begin()]
+  expect(await early('o-1', [`upload:${video}`], 'order 1')).toMatchObject({ status: 202, after: null })
+  expect(await behind('o-2', 'o-1', [`upload:${small}`], 'order 2')).toMatchObject({ status: 202, after: 'o-1' })
+  expect(await behind('o-3', 'o-2', [], 'order 3')).toMatchObject({ status: 202, after: 'o-2' })
+  await put(small, 0, file)
+  await (t.hub.waitingSends as unknown as { look(): Promise<void> }).look()
+  expect(await order('order')).toEqual([])
+  await put(video, 0, file)
+  await waitFor(async () => (await order('order')).length === 3)
+  expect(await order('order')).toEqual(['order 1', 'order 2', 'order 3'])
+  await waitFor(async () => (await waiting()).length === 0)
+
+  const gone = await begin()
+  await early('o-4', [`upload:${gone}`], 'back 1')
+  expect((await behind('o-5', 'o-4', [], 'back 2')).status).toBe(202)
+  expect((await phone.fetch(`/client/channels/${general}/messages/when-uploaded/o-4`, { method: 'DELETE' })).status).toBe(204)
+  await waitFor(async () => (await order('back')).length === 1)
+
+  const dropped = await begin(), there = await begin()
+  await early('o-6', [`upload:${dropped}`, `upload:${there}`], 'refused 1')
+  expect((await behind('o-7', 'o-6', [], 'refused 2')).status).toBe(202)
+  await phone.fetch(`/client/uploads/parts/${dropped}`, { method: 'DELETE' })
+  await put(there, 0, file)
+  await waitFor(async () => (await order('refused')).length === 1 && (await waiting()).length === 1)
+  expect(await order('refused')).toEqual(['refused 2'])
+  expect(await waiting()).toMatchObject([{ nonce: 'o-6', error: expect.any(String) }])
+
+  // One nobody knows, itself, and two that name each other hold nothing back.
+  expect((await behind('o-8', 'nobody', [], 'free 1')).status).toBe(200)
+  expect((await behind('o-9', 'o-9', [], 'free 2')).status).toBe(200)
+  const ring = await begin()
+  await behind('o-10', 'o-11', [`upload:${ring}`], 'ring 1')
+  expect((await behind('o-11', 'o-10', [], 'ring 2')).status).toBe(202)
+  await put(ring, 0, file)
+  await waitFor(async () => (await order('ring')).length === 2)
+  expect(await order('ring')).toEqual(['ring 1', 'ring 2'])
+  expect((await behind('o-12', {}, [], 'no')).status).toBe(400)
+})
+
+test('the page\'s own send of the first lets the second go', async () => {
+  const id = await begin()
+  await early('p-1', [`upload:${id}`], 'own 1')
+  await phone.fetch(`/client/channels/${general}/messages/when-uploaded`, { method: 'POST', headers: json, body: JSON.stringify({ ...JSON.parse(body('p-2', [], 'own 2')), after: 'p-1' }) })
+  expect(await sent('own 2')).toEqual([])
+  await phone.fetch(`/client/channels/${general}/messages`, { method: 'POST', headers: json, body: body('p-1', [], 'own 1') })
+  await waitFor(async () => (await sent('own 2')).length === 1)
+})
