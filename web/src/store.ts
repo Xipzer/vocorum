@@ -4412,7 +4412,12 @@ export function machineNamed(state: HubState, category: string): string | null {
 }
 
 // How a machine's agent is named: its Discord bot's name ("Desk PC"), else the machine's.
-export const agentName = (bots: HubState['machine_bots'], machine: string) => bots?.[machine]?.name ?? machineLabel(machine)
+// Some lists keep a machine in small letters ("home pc"): it is shown as the hub names it.
+const asNamed = (machine: string) => {
+  const machines = store.data.state?.machines
+  return !machines || machines.includes(machine) ? machine : (machines.find((m) => m.toLowerCase() === machine.toLowerCase()) ?? machine)
+}
+export const agentName = (bots: HubState['machine_bots'], machine: string) => { const own = asNamed(machine); return bots?.[own]?.name ?? machineLabel(own) }
 // Who wrote something, as shown: a bot by the name of the machine it posts for, anyone else by their own.
 // The caller knows the machine: a message row has its chat's, a list resolves it from the channel (machineOf).
 export const authorName = (bots: HubState['machine_bots'] | undefined, user: { bot?: boolean; username: string; global_name?: string | null } | undefined, machine: string | null | undefined) => (user?.bot && machine ? agentName(bots, machine) : displayName(user))
@@ -4423,5 +4428,6 @@ export const shownAuthor = (state: HubState | null | undefined, channelId: strin
 export const machineName = (machine: string) => agentName(store.data.state?.machine_bots, machine)
 export function useMachineName() {
   const bots = useStore((d) => d.state?.machine_bots)
+  useStore((d) => d.state?.machines)
   return (machine: string) => agentName(bots, machine)
 }

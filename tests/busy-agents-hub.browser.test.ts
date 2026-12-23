@@ -388,7 +388,7 @@ test.skipIf(!ready)('Add reaches the bot as one, and what follows his message wi
     const photo = await arrived('This one')
     expect(photo.delivery).toBe('add')
     const added = page.locator(`#m-${photo.id} .send-waiting`)
-    await added.filter({ hasText: `Received by ${machine}, waits for this step to end` }).waitFor()
+    await added.filter({ hasText: `Received by ${machine[0]!.toUpperCase()}${machine.slice(1)}, waits for this step to end` }).waitFor()
     // He picks the way himself.
     await input.fill('And check the footer')
     await ways.getByRole('button', { name: 'Add' }).click()

@@ -41,7 +41,7 @@ import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
-import { authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useMachineName, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
 import { useWorkspaceWaiting } from './Workspace.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
@@ -765,10 +765,10 @@ function InboxState({ message }: { message: Message }) {
     const session = d.sessions[message.channel_id]
     return (session && threadTakesDelivery(d.state, session) ? session.machine : d.messages[message.channel_id]?.list.findLast((m) => m.inbox)?.inbox?.machine) || undefined
   })
-  const behind = useBehind(message)
+  const behind = useBehind(message), machineName = useMachineName()
   const inbox = message.inbox ?? (expected && !behind ? { state: 'committed', machine: expected, reason: undefined } as const : undefined)
   if (!enabled || !inbox) return null
-  const machine = inbox.machine || 'the agent'
+  const machine = inbox.machine ? machineName(inbox.machine) : 'the agent'
   if (inbox.state === 'failed') return (
     <div className="interaction-failed" role="alert">
       <i className="failed-mark" aria-hidden="true">!</i>

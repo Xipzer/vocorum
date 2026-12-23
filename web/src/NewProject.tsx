@@ -17,7 +17,8 @@ import { WaitLine, Waits } from './WaitRing.tsx'
 import { projectSlug } from '../../src/project-slug.ts'
 
 // The hub's refusals in his words.
-function why(error: unknown, machine: string, name: string) {
+function why(error: unknown, on: string, name: string) {
+  const machine = machineName(on)
   const status = error instanceof ApiError ? error.status : 0
   const said = status === 400 || status === 409 ? (error as ApiError).message : ''
   // Kimaki was asked and failed: only it knows why.
@@ -201,7 +202,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
         const status = e instanceof ApiError ? e.status : 0
         if (!status || status === 408 || (status >= 500 && status !== 503)) {
           if (accessChanged()) return
-          return check({ directory, reason: status === 504 ? `${machine} did not answer.` : 'The hub did not confirm the project.' })
+          return check({ directory, reason: status === 504 ? `${machineName(machine)} did not answer.` : 'The hub did not confirm the project.' })
         }
         setError(why(e, machine, slug))
         setBusy(false)
@@ -214,7 +215,7 @@ function NewProjectDialog({ machine, selection, onClose, onExisting }: ProjectPr
   return (
     <Dialog
       title="New project"
-      sub={`on ${machine}`}
+      sub={`on ${machineName(machine)}`}
       className="new-project"
       onClose={onClose}
       onSubmit={create}
@@ -314,7 +315,7 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
     }}>Open</button>
   }
   return (
-    <Dialog title="Add existing folders" sub={`on ${machine}`} className="new-project" onClose={onClose} footer={(close) => (
+    <Dialog title="Add existing folders" sub={`on ${machineName(machine)}`} className="new-project" onClose={onClose} footer={(close) => (
       <>
         {target && failed && <button type="button" className="button medium" disabled={!available} onClick={retry}>Check again</button>}
         <button type="button" className="button medium" onClick={close}>Done</button>
@@ -322,8 +323,8 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
     )}>
       {!target && <FormError>{changedComputer}</FormError>}
       {target && <FormError>{failed}</FormError>}
-      {target && !failed && (!list || list.candidates === null) && <p className="new-project-where" role="status"><WaitLine>Looking for folders on {machine}</WaitLine></p>}
-      {target && available && list?.candidates && !folders.length && <p className="new-project-where">No other project folders on {machine}.</p>}
+      {target && !failed && (!list || list.candidates === null) && <p className="new-project-where" role="status"><WaitLine>Looking for folders on {machineName(machine)}</WaitLine></p>}
+      {target && available && list?.candidates && !folders.length && <p className="new-project-where">No other project folders on {machineName(machine)}.</p>}
       {folders.map((folder) => (
         <div key={folder.path} className="project-folder">
           <div className="project-folder-text">

@@ -12,7 +12,7 @@ import { changeDays, firstLines, type ChangeDay } from './changelog.ts'
 import { deviceStatus, deviceUiRows } from './device-ui.ts'
 import { ago, Group, Item, message, Page, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
-import { store, useStore } from './store.ts'
+import { machineName, store, useStore } from './store.ts'
 import { clock, dateTime } from './text.ts'
 import { appInfo, invoke, native } from './native.ts'
 import { changeHub, checkUpdates, desktopUpdates, holdsApp, hubAsks, installDesktop, installingNow, runHolds, installHub, pending, useInterruption, useUpdates } from './updates.ts'
@@ -91,7 +91,7 @@ function AgentVersion({ agent }: { agent: NonNullable<HubUpdate['agent']> }) {
     : since ? `Its new version has been ready since ${dateTime(since)}. It goes in when the agent has no work and no open question. Update now ends what it is doing.`
     : 'Getting its new version.'
   return <>
-    <Item label={`Agent on ${agent.machine}`} note={<span role="status">{note}</span>}>
+    <Item label={`Agent on ${machineName(agent.machine)}`} note={<span role="status">{note}</span>}>
       {!asked && (state === 'failed' || (state === 'waiting' && since)) && <button className="button medium" onClick={now}>{state === 'failed' ? 'Try again' : 'Update now'}</button>}
     </Item>
     {error && <ErrorNote className="settings-feedback bad">{error}</ErrorNote>}

@@ -56,7 +56,7 @@ test.skipIf(!behaviour)('a machine\'s "+" makes a new project: its folder shown 
     if (process.env['PROJECT_SHOTS']) await dialog.screenshot({ path: `${process.env['PROJECT_SHOTS']}/new-project.png` })
     await dialog.getByRole('button', { name: 'Create project' }).click()
     // Already there: said in his words, and nothing opens.
-    await expect.poll(() => dialog.getByRole('alert').textContent()).toBe('There is already a project called my-app on workstation.')
+    await expect.poll(() => dialog.getByRole('alert').textContent()).toBe('There is already a project called my-app on Workstation.')
     refuse = false
     await dialog.getByRole('button', { name: 'Create project' }).click()
     await expect.poll(() => new URL(p.url()).hash).toBe(`#/c/${f.demo.website.id}`)
@@ -78,11 +78,12 @@ test.skipIf(!behaviour)('an offline machine, or one that does not answer, is sai
     const dialog = p.getByRole('dialog', { name: 'New project' })
     await dialog.getByLabel('Project name').fill('notes2')
     await dialog.getByRole('button', { name: 'Create project' }).click()
-    await expect.poll(() => dialog.getByRole('alert').textContent()).toBe('workstation is offline. Start it, then try again.')
+    await expect.poll(() => dialog.getByRole('alert').textContent()).toBe('Workstation is offline. Start it, then try again.')
     status = 504
     await dialog.getByRole('button', { name: 'Create project' }).click()
-    await expect.poll(() => dialog.getByRole('alert').textContent()).toContain('workstation did not answer')
-    expect(await dialog.locator('button[type=submit]').innerText()).toBe('Check again')
+    await expect.poll(() => dialog.getByRole('alert').textContent()).toContain('Workstation did not answer')
+    // The words come back once the button's ring has shown its cross.
+    await expect.poll(() => dialog.locator('button[type=submit]').innerText()).toBe('Check again')
     expect(await dialog.getByLabel('Project name').inputValue()).toBe('notes2')
   } finally {
     await p.context().close()
@@ -144,13 +145,13 @@ test.skipIf(!behaviour)('a folder that is refused says why; one that was connect
     }
     const alert = () => dialog.getByRole('alert').textContent()
     await press(409, 'Kimaki could not add it: no space left')
-    await expect.poll(alert).toBe('workstation could not add it. Kimaki could not add it: no space left')
+    await expect.poll(alert).toBe('Workstation could not add it. Kimaki could not add it: no space left')
     await press(409, 'A folder named site is in ~/Projects already', 'Move into ~/Projects')
     await expect.poll(alert).toBe('A folder with that name is in the projects folder already. Connect this one where it is.')
     await press(409, '~/code/site is inside another git repository (~/code); move that one instead', 'Move into ~/Projects')
     await expect.poll(alert).toContain('inside another project')
     await press(400, '~/code/site is not a folder on this computer')
-    await expect.poll(alert).toBe('That folder is not on workstation any more.')
+    await expect.poll(alert).toBe('That folder is not on Workstation any more.')
     // The answer was lost, or it was connected from elsewhere: the list knows.
     list = { ...LIST, projects: [...LIST.projects, { channel_id: f.demo.website.id, name: 'site', directory: '~/code/site' }] }
     await press(409, '~/code/site has a channel already')

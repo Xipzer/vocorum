@@ -112,7 +112,7 @@ for (const mode of ['Home', 'category', 'unlabelled', 'Setup', 'late answer', 'a
         await change(other)
         if (phone) {
           await entry.click()
-          await form.getByText('on other', { exact: true }).waitFor()
+          await form.getByText('on Studio', { exact: true }).waitFor()
           expect(await field.inputValue()).toBe('')
           await change(null)
           await form.waitFor({ state: 'detached' })

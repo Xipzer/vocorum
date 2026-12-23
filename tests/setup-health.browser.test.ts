@@ -155,7 +155,7 @@ test.skipIf(!behaviour)('a machine\'s projects row opens Add folders, or New pro
     if (process.env['PROJECT_SHOTS']) await content.locator('.settings-list').filter({ has: p.locator('[data-check="projects desk"]') }).screenshot({ path: `${process.env['PROJECT_SHOTS']}/health-projects.png` })
     await content.locator('[data-check="projects desk"]').getByRole('button', { name: 'Add folders' }).click()
     const existing = p.getByRole('dialog', { name: 'Add existing folders' })
-    await existing.getByText('on desk', { exact: true }).waitFor()
+    await existing.getByText('on Desk', { exact: true }).waitFor()
     await existing.locator('.project-folder', { hasText: 'tool' }).waitFor()
     const before = reads
     await existing.getByRole('button', { name: 'Done' }).click()
