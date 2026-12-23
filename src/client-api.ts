@@ -31,6 +31,7 @@ import { ATTEMPTS_FEATURE, attemptOf } from './attempts.ts'
 import { COPY_TYPE, type VideoCopy } from './video-copies.ts'
 import { hasCopy } from './mirror-files.ts'
 import type { MirrorFile } from './mirror-voice.ts'
+import { FULL_ACCESS_FEATURE } from './full-access.ts'
 import { HttpError } from './auth.ts'
 import { initHub, loadConfig } from './config.ts'
 import { sendDownload } from './app-releases.ts'
@@ -729,6 +730,10 @@ export class ClientApi {
     if (icon !== undefined) return send(200, icon)
     const direct = await this.hub.dms.handleClient(req, pathname, v)
     if (direct !== undefined) return send(200, direct)
+    if (pathname.startsWith('/client/people/')) {
+      const ended = await this.hub.fullAccess.handle(req, pathname, v)
+      if (ended !== undefined) return ended === null ? send(204, undefined) : send(200, ended)
+    }
     if (method === 'GET' && pathname === '/client/routines') return send(200, await this.hub.routines.list(v.userId))
     let scheduled: unknown
     try {
@@ -1019,7 +1024,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
+      features: [FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [FULL_ACCESS_FEATURE, MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -1066,6 +1071,7 @@ export class ClientApi {
       // Threads this person left (hidden from their sidebar until they join again).
       left_threads: (await this.hub.store.leftThreads(userId)).filter((id) => visible.has(id)),
       presence: await this.hub.presence.snapshotFor(userId),
+      ...(this.hub.access.isHubOwner(userId) && { full_access: await this.hub.fullAccess.list() }),
       // Who is in which voice channel (people and bots), where the viewer can see it.
       voice_states: await this.hub.voice.statesFor(userId),
       // The Talk bot's user while one is live: a thread can be talked to aloud (voice.ts talk rooms).
@@ -2033,6 +2039,18 @@ export class ClientApi {
       await click.back?.()
       throw error
     }
+  }
+
+  /** Stops the run in a thread for the owner, as /abort of his would (full-access.ts). */
+  async stopRun(threadId: string) {
+    const answer = await this.command(this.hub.byHand, { channelId: threadId, name: 'abort', options: [] })
+    if (!answer.acknowledged) throw new HttpError(504, `The run in ${threadId} did not stop`)
+  }
+
+  /** Takes a waiting message out of a thread's list for the owner. */
+  async unqueue(threadId: string, item: string) {
+    const { result } = await this.queueAction(this.hub.byHand, threadId, { action: 'remove', item })
+    if (result === 'unanswered') throw new HttpError(504, `The list of ${threadId} was not answered for`)
   }
 
   async queueAction(v: Viewer, threadId: string, body: Body, revision?: string) {

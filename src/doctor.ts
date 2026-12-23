@@ -12,16 +12,13 @@ import { promisify } from 'node:util'
 import { createClient } from '@libsql/client'
 import { openSqlite } from './sqlite.ts'
 import { deviceListener, loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
+import { drivers } from './full-access.ts'
 import { folderOwner } from './folder-owner.ts'
 import { launchdLabel, launchdState, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tool, WINDOWS } from './platform.ts'
 
 const run = promisify(execFile)
 
 export type Check = { id: string; status: 'ok' | 'warn' | 'fail' | 'skip'; detail: string; fix?: string }
-
-const KIMAKI_ROLE = /^kimaki$/i
-const ADMINISTRATOR = 1n << 3n
-const MANAGE_GUILD = 1n << 5n
 
 async function quiet(cmd: string, args: string[]) {
   try {
@@ -241,18 +238,15 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
       else add('devices', devices ? 'ok' : 'warn', `${devices} paired`, devices ? undefined : 'vocorum pair phone')
       if (twin) {
         // Who can drive agents (and so gets a shell on the machines): Kimaki role, Administrator, Manage Server.
-        const roles = new Map((await twin.execute('SELECT id, name, permissions FROM Role')).rows.map((r) => [String(r['id']), { name: String(r['name']), perms: BigInt(String(r['permissions'] ?? '0')) }]))
-        const members = (await twin.execute({ sql: 'SELECT m.userId, m.roles, u.username FROM GuildMember m JOIN User u ON u.id = m.userId WHERE u.bot = 0 AND m.userId != ?', args: [config.ownerUserId] })).rows
+        const rows = async (sql: string) => (await twin.execute(sql)).rows as unknown as Array<Record<string, string>>
+        const members = await rows('SELECT m.guildId, m.userId, m.roles, u.username FROM GuildMember m JOIN User u ON u.id = m.userId WHERE u.bot = 0')
+        const can = drivers({ guilds: await rows('SELECT id, ownerId FROM Guild') as never, roles: await rows('SELECT id, guildId, name, permissions FROM Role') as never, members: members as never })
+        can.delete(config.ownerUserId)
         // Only someone with a device gets in at all: a member brought from Discord has none until they pair.
         const paired = new Set((await hubDb.execute('SELECT DISTINCT user_id FROM devices WHERE revoked_at IS NULL AND user_id IS NOT NULL').catch(() => ({ rows: [] }))).rows.map((r) => String(r['user_id'])))
         const shell = new Set<string>()
         const later = new Set<string>()
-        for (const m of members) {
-          for (const id of JSON.parse(String(m['roles'] ?? '[]')) as string[]) {
-            const role = roles.get(id)
-            if (role && (KIMAKI_ROLE.test(role.name) || role.perms & ADMINISTRATOR || role.perms & MANAGE_GUILD)) (paired.has(String(m['userId'])) ? shell : later).add(String(m['username']))
-          }
-        }
+        for (const m of members) if (can.has(m['userId']!)) (paired.has(m['userId']!) ? shell : later).add(m['username']!)
         const fix = 'Remove the Kimaki role, Administrator or Manage Server from anyone who should not have a shell'
         if (shell.size) add('agent-access', 'warn', `besides you, these people can drive agents (a shell on your machines): ${[...shell].join(', ')}`, fix)
         else add('agent-access', 'ok', `only you can drive agents${later.size ? `; ${[...later].join(', ')} could too once they pair a device (their role allows it)` : ''}`)

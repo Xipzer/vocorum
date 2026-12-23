@@ -52,6 +52,12 @@ export class Community {
     return this.ready
   }
 
+  /** Whether this person's place in one of these servers came with an import, so Discord has it too. */
+  async cameFromDiscord(userId: string, guildIds: string[]) {
+    await this.init()
+    return (await this.imported('member', guildIds.map((g) => `${g}:${userId}`))).size > 0
+  }
+
   private async imported(kind: string, ids: string[]) {
     if (!ids.length) return new Set<string>()
     const rows = await this.db.execute({ sql: 'SELECT id FROM discord_imported WHERE kind = ? AND id IN (SELECT value FROM json_each(?))', args: [kind, JSON.stringify(ids)] })

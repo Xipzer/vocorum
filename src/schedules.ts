@@ -346,6 +346,13 @@ export class Schedules {
     })
   }
 
+  /** Everything this person had planned to send, taken back. How many. */
+  async cancelAll(userId: string): Promise<number> {
+    const due = await this.rows("user_id = ? AND kind = 'message' AND status = 'pending'", [userId])
+    for (const s of due) await this.inOrder(userId, s.id, () => this.cancel(userId, s.id)).catch((error) => { if ((error as HttpError).status !== 404) throw error })
+    return due.length
+  }
+
   private async cancel(userId: string, id: string, expect: Occurrence | null = null) {
     const [s] = await this.rows("id = ? AND user_id = ? AND kind = 'message'", [id, userId])
     // A restart can leave a committed send whose schedule still looks pending.

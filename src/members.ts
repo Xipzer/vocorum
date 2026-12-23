@@ -271,7 +271,7 @@ export class Members {
     }
   }
 
-  private async deleteRole(v: Viewer, guildId: string, roleId: string) {
+  async deleteRole(v: Viewer, guildId: string, roleId: string) {
     const actor = await this.me(v, guildId, P.MANAGE_ROLES)
     if (roleId === guildId) throw new HttpError(400, '@everyone cannot be deleted')
     const role = await this.role(guildId, roleId)

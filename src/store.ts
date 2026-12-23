@@ -459,6 +459,7 @@ export class HubStore {
     await this.addColumn('pairings', 'device_id', 'TEXT')
     // Add a device: a 6-character code to type beside the full code, which the QR and app link carry.
     await this.addColumn('pairings', 'short_hash', 'TEXT')
+    await this.addColumn('pairings', 'created_at', 'INTEGER')
     await this.addColumn('profiles', 'show_presence', 'INTEGER NOT NULL DEFAULT 1')
     await this.addColumn('profiles', 'show_activity', 'INTEGER NOT NULL DEFAULT 1')
     await this.addColumn('profiles', 'tailscale_login', 'TEXT')
@@ -1171,8 +1172,10 @@ export class HubStore {
     // 10 characters of Crockford-ish base32: ~50 bits, single use.
     for (;;) {
       const code = randomCode(10)
-      const added = await this.db.execute({ sql: 'INSERT OR IGNORE INTO pairings (code_hash, device_name, expires_at, user_id) VALUES (?, ?, ?, ?)', args: [sha256(code), deviceName, Date.now() + ttlMs, userId] })
-      if (added.rowsAffected) return code
+      const added = await this.db.execute({ sql: 'INSERT OR IGNORE INTO pairings (code_hash, device_name, expires_at, user_id, created_at) VALUES (?, ?, ?, ?, ?)', args: [sha256(code), deviceName, Date.now() + ttlMs, userId, Date.now()] })
+      if (!added.rowsAffected) continue
+      this.onDevices()
+      return code
     }
   }
 
@@ -1225,9 +1228,39 @@ export class HubStore {
     return result.rowsAffected > 0
   }
 
+  // Called when a person's way in may have changed: a device or a pairing code made or gone.
+  onDevices: () => void = () => {}
+
+  // Who can sign in: people with a device, or with a code to make one. With how many devices.
+  async waysIn(): Promise<Map<string, number>> {
+    const rows = await this.rows(`SELECT user_id, 1 AS n FROM devices WHERE revoked_at IS NULL AND user_id IS NOT NULL
+      UNION ALL SELECT user_id, 0 FROM pairings WHERE used_at IS NULL AND expires_at > ? AND user_id IS NOT NULL`, [Date.now()])
+    const out = new Map<string, number>()
+    for (const r of rows) out.set(String(r['user_id']), (out.get(String(r['user_id'])) ?? 0) + Number(r['n']))
+    return out
+  }
+
+  // Codes of a person that were not used yet: none of them makes a device any more.
+  async dropPairings(userId: string): Promise<number> {
+    const { rowsAffected } = await this.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE user_id = ? AND used_at IS NULL AND expires_at > ?', args: [userId, Date.now()] })
+    return rowsAffected
+  }
+
+  // The owner's codes that still make a device (a code without a person is the owner's). The id names a code, it opens nothing.
+  async openPairings(ownerId: string): Promise<Array<{ id: string; name: string; createdAt: number | null }>> {
+    return (await this.rows('SELECT code_hash, device_name, created_at FROM pairings WHERE (user_id IS NULL OR user_id = ?) AND used_at IS NULL AND expires_at > ?', [ownerId, Date.now()]))
+      .map((r) => ({ id: sha256(String(r['code_hash'])).slice(0, 32), name: String(r['device_name'] ?? ''), createdAt: r['created_at'] == null ? null : Number(r['created_at']) }))
+  }
+
+  async dropPairing(id: string) {
+    const hashes = (await this.rows('SELECT code_hash FROM pairings WHERE used_at IS NULL')).map((r) => String(r['code_hash'])).filter((h) => sha256(h).slice(0, 32) === id)
+    for (const hash of hashes) await this.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE code_hash = ?', args: [hash] })
+  }
+
   async createDevice(name: string, userId: string | null = null, kind: DeviceKind = 'web', local = false): Promise<DeviceRow> {
     const row: DeviceRow = { id: crypto.randomUUID(), name, userId, kind, createdAt: Date.now(), lastSeenAt: null, revokedAt: null, local }
     await this.db.execute({ sql: 'INSERT INTO devices (id, name, created_at, user_id, kind, local) VALUES (?, ?, ?, ?, ?, ?)', args: [row.id, row.name, row.createdAt, userId, kind, local ? 1 : 0] })
+    this.onDevices()
     return row
   }
 
@@ -1273,6 +1306,7 @@ export class HubStore {
       await this.db.execute({ sql: 'DELETE FROM push_subscriptions WHERE device_id = ?', args: [device.id] })
       await this.db.execute({ sql: 'DELETE FROM owed_alerts WHERE device_id = ?', args: [device.id] })
     }
+    this.onDevices()
     return devices.map((device) => device.id)
   }
 

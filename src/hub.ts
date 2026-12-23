@@ -22,7 +22,7 @@ import { AttachmentStore } from './attachments.ts'
 import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
 import { HttpError, HubAuth } from './auth.ts'
 import { Attempts } from './attempts.ts'
-import { ClientApi } from './client-api.ts'
+import { ClientApi, type Viewer } from './client-api.ts'
 import { reopenOnMessage } from './thread-touched.ts'
 import { ThreadCounts } from './thread-counts.ts'
 import { ClientEvents, type Audience } from './events.ts'
@@ -76,6 +76,7 @@ import { LinkPreviews, PREVIEW_UPLOAD } from './link-previews.ts'
 import { Telemetry } from './telemetry.ts'
 import { AppReleases, sendDownload } from './app-releases.ts'
 import { Routines } from './routines.ts'
+import { FullAccess, drivesAgents } from './full-access.ts'
 import { ThreadNames } from './thread-names.ts'
 import { ThreadStepsReader } from './thread-steps.ts'
 import { WorkspaceItems } from './workspace-items.ts'
@@ -200,6 +201,7 @@ export class Hub {
   readonly telemetry: Telemetry
   readonly apps: AppReleases
   readonly routines: Routines
+  readonly fullAccess: FullAccess
   extensions: HubExtension[]
   readonly machineIcons: MachineIconStore
   readonly discordServers: DiscordServers
@@ -410,6 +412,7 @@ export class Hub {
     this.telemetry = new Telemetry(this)
     this.apps = new AppReleases(paths.apps)
     this.routines = new Routines(this)
+    this.fullAccess = new FullAccess(this)
     this.machineIcons = new MachineIconStore(this)
     this.discordServers = new DiscordServers(this)
     this.modelCatalogues = new ModelCatalogues(this)
@@ -560,6 +563,7 @@ export class Hub {
       await this.syncGuilds()
       await this.syncBots()
       await this.refreshLogins()
+      await this.fullAccess.start()
     })
     this.events.start()
     // Counts stored before their writes and removals kept them exact are set from rows, once each.
@@ -666,6 +670,7 @@ export class Hub {
     this.updates.close()
     this.agentUpdate.close()
     this.presence.stop()
+    this.fullAccess.stop()
     this.sessions.stop()
     this.queues.stop()
     this.voice.stop()
@@ -1274,8 +1279,7 @@ export class Hub {
         name: this.guilds.find((x) => x.id === id)?.name ?? id,
         owner: g.owner,
         roles: names,
-        // Kimaki takes orders from these: a shell on the machines.
-        drives_agents: g.owner || (perms & P.ADMINISTRATOR) !== 0n || (perms & P.MANAGE_GUILD) !== 0n || names.some((n) => /^kimaki$/i.test(n)),
+        drives_agents: drivesAgents({ owner: g.owner, perms, roles: names }),
         manages_people: (perms & (P.ADMINISTRATOR | P.MANAGE_GUILD | P.MANAGE_ROLES)) !== 0n,
         channels: channels.filter((c) => c.guildId === id && c.type !== 4).map((c) => ({ id: c.id, name: c.name, category: channels.find((x) => x.id === c.parentId)?.name ?? null, send: ((view.channels.get(c.id) ?? 0n) & P.SEND_MESSAGES) !== 0n })),
       }
@@ -1326,12 +1330,16 @@ export class Hub {
     return { removed: id, channels: all.length, messages }
   }
 
+  // The owner, where the hub acts for him without a device of his.
+  get byHand(): Viewer {
+    return { userId: this.options.config.ownerUserId, device: { id: 'cli', name: 'cli', userId: null, kind: 'web', createdAt: 0, lastSeenAt: null, revokedAt: null, local: false } }
+  }
+
   private async invitePerson(body: Record<string, unknown>) {
     const guildIds = Array.isArray(body['guilds']) && body['guilds'].length ? (body['guilds'] as string[]) : [this.options.config.guildId]
     for (const id of guildIds) if (!this.guildIds.has(id)) throw new HttpError(404, `Unknown guild ${id}`)
     if (this.options.config.adminGuildId && guildIds.includes(this.options.config.adminGuildId)) throw new HttpError(400, 'The Admin server is only for you and your admin agent')
-    const owner = { userId: this.options.config.ownerUserId, device: { id: 'cli', name: 'cli', userId: null, kind: 'web' as const, createdAt: 0, lastSeenAt: null, revokedAt: null, local: false } }
-    const invite = (await this.members.invite(owner, guildIds[0]!, { username: body['username'], global_name: body['global_name'] })) as { user: { id: string } }
+    const invite = (await this.members.invite(this.byHand, guildIds[0]!, { username: body['username'], global_name: body['global_name'] })) as { user: { id: string } }
     for (const id of guildIds.slice(1)) await this.twin.addGuildMember({ guildId: id, userId: invite.user.id })
     if (typeof body['tailscale_login'] === 'string' && body['tailscale_login']) {
       await this.store.setProfile(invite.user.id, { tailscaleLogin: body['tailscale_login'] })
@@ -1347,23 +1355,12 @@ export class Hub {
     this.voice.disconnectDevice(deviceId)
   }
 
-  // CLI: signs every device of the person out and takes them out of every guild. Their messages stay.
+  // CLI: the same as End access in the owner's app.
   private async removePerson(name: string) {
-    const user = await this.twin.prisma.user.findFirst({ where: { OR: [{ id: name }, { username: name }], bot: false } })
-    if (!user) throw new HttpError(404, `No person "${name}"`)
-    if (user.id === this.options.config.ownerUserId) throw new HttpError(400, 'The owner cannot be removed')
-    for (const device of (await this.store.listDevices()).filter((d) => !d.revokedAt && this.userOf(d) === user.id)) {
-      await this.store.revokeDevice(device.id)
-      await this.leaveDocks(device.id)
-      this.disconnectDevice(device.id)
-    }
-    for (const member of await this.twin.prisma.guildMember.findMany({ where: { userId: user.id } })) await this.twin.removeGuildMember({ guildId: member.guildId, userId: user.id })
-    await this.store.setProfile(user.id, { tailscaleLogin: null })
-    this.modelCatalogues.forget(user.id)
-    await this.refreshLogins()
-    this.access.invalidate()
-    await this.voice.settled()
-    return { removed: user.username }
+    const { name: _shown, ...ended } = await this.fullAccess.end(name)
+    const failed = ended.steps.filter((s) => !s.ok).map((s) => s.step)
+    if (failed.length) throw new HttpError(500, `Not everything was done (${failed.join(', ')}). Run it again.`)
+    return { removed: name, ...ended }
   }
 
   private upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): boolean {

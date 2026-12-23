@@ -251,6 +251,14 @@ export class AgentQueues {
     }
   }
 
+  /** The messages of this person that wait in any thread. */
+  from(userId: string): Array<[thread: string, items: string[]]> {
+    return [...this.rows.keys()].flatMap((thread): Array<[string, string[]]> => {
+      const items = this.read(thread).items.filter((i) => i.from?.userId === userId).map((i) => i.id)
+      return items.length ? [[thread, items]] : []
+    })
+  }
+
   /** The thread's list as the machine running its session last reported it. */
   read(thread: string) {
     const machine = this.hub.sessions.summaryOf(thread)?.machine?.toLowerCase() ?? null
