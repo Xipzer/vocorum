@@ -276,6 +276,67 @@ for (const size of ['desktop', 'phone'] as const) {
     } finally { await p.context().close() }
   }, 60_000)
 
+  test.skipIf(!behaviour)(`${size}: a chat the hub refuses to read, with no word that access changed, is asked about, and what the device kept of it goes`, async () => {
+    const thread = await asking(`what nobody told on a ${size}?`)
+    const p = await f.page(size)
+    const said = p.locator('.app > .chat .message').getByText(`what nobody told on a ${size}`)
+    const to = async (id: string) => { await p.evaluate((h) => { location.hash = h }, `#/c/${id}`); await p.waitForTimeout(800) }
+    try {
+      await f.go(p, `#/c/${thread.id}`)
+      await said.waitFor()
+      await p.waitForTimeout(2500)
+      // The app starts anew elsewhere: only the device holds what was said.
+      await to(f.demo.kimaki.id)
+      await p.reload()
+      await p.locator('.app > .chat .message').first().waitFor()
+      await p.waitForTimeout(1500)
+      wordless.add(thread.id)
+      let states = 0, refused = 0
+      p.on('request', (r) => { if (new URL(r.url()).pathname === '/client/state') states++ })
+      p.on('response', (r) => { if (r.url().includes(`/channels/${thread.id}/messages`) && r.status() === 403) refused++ })
+      await to(thread.id)
+      await p.locator('.app > .chat textarea').waitFor({ state: 'detached' })
+      expect(refused).toBeGreaterThan(0)
+      await p.waitForTimeout(3000)
+      expect(await said.count()).toBe(0)
+      await p.locator('.app > .chat').getByText("Couldn't load the messages.").waitFor()
+      await to(f.demo.kimaki.id)
+      await to(thread.id)
+      expect(await said.count()).toBe(0)
+      expect(states).toBeLessThanOrEqual(2)
+      // Given back, and heard of: it is read again by itself.
+      wordless.clear()
+      f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId }, { guildId: f.demo.website.guildId })
+      await said.waitFor()
+    } finally { await p.context().close() }
+  }, 60_000)
+
+  test.skipIf(!behaviour)(`${size}: a chat refused in passing keeps what the device kept of it`, async () => {
+    const thread = await asking(`what a slip refused on a ${size}?`)
+    const p = await f.page(size)
+    const said = p.locator('.app > .chat .message').getByText(`what a slip refused on a ${size}`)
+    try {
+      await f.go(p, `#/c/${thread.id}`)
+      await said.waitFor()
+      await p.waitForTimeout(2500)
+      await p.evaluate((h) => { location.hash = h }, `#/c/${f.demo.kimaki.id}`)
+      await p.waitForTimeout(800)
+      await p.reload()
+      await p.locator('.app > .chat .message').first().waitFor()
+      await p.waitForTimeout(1500)
+      let refused = 0, states = 0
+      await p.route(`**/channels/${thread.id}/messages*`, (r) => { refused++; return r.fulfill({ status: 403, json: { error: 'Not now' } }) })
+      p.on('request', (r) => { if (new URL(r.url()).pathname === '/client/state') states++ })
+      await p.evaluate((h) => { location.hash = h }, `#/c/${thread.id}`)
+      await said.waitFor()
+      await p.waitForTimeout(3500)
+      expect(refused).toBeGreaterThan(0)
+      expect(states).toBe(1)
+      expect(await said.count()).toBe(1)
+      expect(await p.locator('.app > .chat textarea').count()).toBe(1)
+    } finally { await p.context().close() }
+  }, 60_000)
+
   test.skipIf(!behaviour)(`${size}: pins and links that arrive after the chat was taken are not shown, and not kept`, async () => {
     const thread = await asking('is this the closed door?')
     await (await thread.send('Behind it: https://example.com/behind')).pin()

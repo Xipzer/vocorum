@@ -37,7 +37,7 @@ import { useThreadAge } from './message-age.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
-import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
 import { useWorkspaceWaiting } from './Workspace.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
@@ -2518,7 +2518,9 @@ export function Chat({
 }) {
   // Not in memory yet: what this device kept of the chat (message-cache.ts) draws it from the first
   // frame, and the store takes the same page over as the chat loads.
-  const keptEntry = useMemo(() => { const list = keptPage(channel.id); return list?.length ? { list, hasMore: true, loading: true, kept: true as const } : undefined }, [channel.id])
+  // Never once the hub said he may not read it.
+  const mayRead = historyGiven(channel)
+  const keptEntry = useMemo(() => { const list = mayRead ? keptPage(channel.id) : undefined; return list?.length ? { list, hasMore: true, loading: true, kept: true as const } : undefined }, [channel.id, mayRead])
   const entry = useStore((d) => d.messages[channel.id]) ?? keptEntry
   const { asked, waiting } = useWorkspaceWaiting(channel.id, entry?.list, state.me.id)
   const { replyTo, replyPing } = useReply(channel.id, entry?.list, Boolean(entry && !entry.loading && !entry.initialPending))

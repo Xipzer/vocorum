@@ -1826,6 +1826,7 @@ class Store {
       // hub out of reach said "Could not load messages" and showed nothing he had written.
       if (!older) this.showWaiting(channelId)
       if (!older && now?.staleFrom) this.catchUpFailed(channelId)
+      if (refused) this.askAccess(channelId)
       throw error
     } finally {
       if (earlier && !earlier.waiting && this.pendingEarlier.get(channelId) === earlier) this.cancelEarlier(channelId)
@@ -1979,9 +1980,10 @@ class Store {
     return true
   }
 
-  /** No pane shows this chat, and he may see it but not its history: opening it again would show him none of it. */
+  /** He may see this chat but not its history, and no pane shows it (opened again it would show him none of it) or it shows
+   *  only what the device kept, which the hub has not given him this time. */
   private closedToHim(channelId: string) {
-    const channel = this.shown.has(channelId) ? undefined : this.channel(channelId)
+    const channel = this.shown.has(channelId) && !this.data.messages[channelId]?.kept ? undefined : this.channel(channelId)
     return !!channel && !givenBack(channel)
   }
   // What he had read stays while he is in the chat, and goes with it. A read under way keeps its page, empty, until it
@@ -1991,12 +1993,24 @@ class Store {
     if (loading || initialPending || initialFailed) return { list, hasMore: value.hasMore, loading, initialPending, initialFailed }
     return list.length ? { list, hasMore: true, loading, staleFrom: '0' } : undefined
   }
+  /** A chat the hub refuses, with no word that access changed. The refusal takes nothing away: a hub can refuse in passing.
+   *  The state is read anew and decides, once for each connection and access. */
+  private askAccess(channelId: string) {
+    const asked = `${this.connection}:${this.data.accessVersion ?? 0}`
+    if (this.data.pendingAccess || this.accessAsked.get(channelId) === asked) return
+    this.accessAsked.set(channelId, asked)
+    const answered = this.stateReadAfterNow()
+    void this.loadState(true).catch(() => { if (!answered()) this.retryState() })
+  }
+  private accessAsked = new Map<string, string>()
   /** The right to read a chat's history can go while he is elsewhere, or be heard of late: each new state is asked. */
   private forgetHistory(channelId: string) {
     const page = this.data.messages[channelId]
     if (!page || !this.closedToHim(channelId)) return
     this.catchUpOver(channelId)
-    this.setMessages(channelId, page, false)
+    // A pane that shows it says so and offers Retry, as one opened on it does.
+    if (this.shown.has(channelId) && !page.loading) this.set({ messages: { ...this.data.messages, [channelId]: { list: page.list.filter(unfinished), hasMore: false, loading: false, initialFailed: true } } })
+    else this.setMessages(channelId, page, false)
   }
 
   private setMessages(channelId: string, value: ChannelMessages, save = true) {
