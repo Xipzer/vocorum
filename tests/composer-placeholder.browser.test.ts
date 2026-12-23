@@ -6,7 +6,7 @@
 // the model pills over its box), before and after a recording, each in a browser and as the app.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { engine, MODES, ready, startFold, type Fold } from './fold-kit.ts'
+import { atRest, engine, MODES, ready, startFold, type Fold } from './fold-kit.ts'
 import { kimakiModel } from './kimaki-model-bot.ts'
 
 let f: Fold
@@ -14,7 +14,7 @@ let f: Fold
 const runnable = ready && engine === 'chromium'
 beforeAll(async () => {
   if (!runnable) return
-  f = await startFold({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
+  f = await startFold({ motion: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
   await kimakiModel(f.demo)
   const guild = f.demo.kimaki.guild
   const kept = [...(await guild.commands.fetch()).values()].filter((c) => c.name !== 'new-session').map((c) => ({ name: c.name, description: c.description, options: c.options as never }))
@@ -41,13 +41,16 @@ const shown = (p: Page) => p.locator('.composer textarea').first().evaluate((el:
 
 async function recordAndDiscard(p: Page) {
   const mic = p.getByRole('button', { name: 'Record a voice message' })
+  await atRest(p, '.composer')
   const b = (await mic.boundingBox())!
   const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
   const cdp = await p.context().newCDPSession(p)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
   await p.locator('.recording-label').waitFor()
+  const discard = p.getByRole('button', { name: 'Discard voice message' })
+  await discard.waitFor()
   await p.waitForTimeout(400)
-  const bin = (await p.getByRole('button', { name: 'Discard voice message' }).boundingBox())!
+  const bin = (await discard.boundingBox())!
   const to = { x: bin.x + bin.width / 2, y: bin.y + bin.height / 2 }
   for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x + ((to.x - at.x) * i) / 8, y: at.y }] })
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
