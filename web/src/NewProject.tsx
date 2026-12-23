@@ -8,7 +8,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { api, ApiError, type MachineProjects, type ProjectFolder, type ProjectMachine } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { goTo } from './layers.ts'
-import { store, useStore } from './store.ts'
+import { CreateChannelDialog } from './CreateChannel.tsx'
+import { plansAgents } from './home-machine.ts'
+import { machineNamed, store, useStore } from './store.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { projectSlug } from '../../src/project-slug.ts'
@@ -350,6 +352,19 @@ function ExistingFoldersDialog({ machine, selection, onClose }: ProjectProps) {
 
 // One of the two at a time, for one machine: New project, or the folders already there.
 export function ProjectDialogs({ machine, existing: first = false, onClose }: { machine: string; existing?: boolean; onClose: () => void }) {
+  // Where the hub makes the channel with its agent, a new project is a new channel in that computer's category.
+  const [place] = useState(() => {
+    const { state, machines } = store.data
+    const row = machines.find((m) => m.name === machine)
+    if (first || !state || !plansAgents(state, row)) return null
+    const its = state.channels.filter((c) => c.type === 4 && row!.agent_guilds!.includes(c.guild_id ?? state.guild.id) && machineNamed(state, c.name ?? '') === machine)
+    const parent = its.find((c) => (c.guild_id ?? state.guild.id) === state.guild.id) ?? its[0]
+    return { guildId: parent?.guild_id ?? (parent || row!.agent_guilds!.includes(state.guild.id) ? state.guild.id : row!.agent_guilds![0]!), parent }
+  })
+  return place ? <CreateChannelDialog {...place} machine={machine} onClose={onClose} /> : <OlderProjectDialogs machine={machine} first={first} onClose={onClose} />
+}
+
+function OlderProjectDialogs({ machine, first, onClose }: { machine: string; first: boolean; onClose: () => void }) {
   const selection = useProjectMachine(machine)
   const [existing, setExisting] = useState(first)
   const props = { machine, selection, onClose }

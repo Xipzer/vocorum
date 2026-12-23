@@ -19,6 +19,11 @@ export function onlineHome(d: typeof store.data) {
   return home && liveFleet(d) && d.machines.some(m => m.name === home.machine && m.online === true) ? home : null
 }
 
+/** Whether Create Channel makes this computer's new folder and its agent too (channel-agent.ts); in this server, or in any it works in. */
+export function plansAgents(state: HubState | null, machine: MachineSummary | undefined, guildId?: string) {
+  return state?.features?.includes('channel-agent') === true && (guildId ? machine?.agent_guilds?.includes(guildId) : !!machine?.agent_guilds?.length) === true
+}
+
 export function offersProjects(machine: MachineSummary | undefined) {
   return machine?.online === true && machine.features?.includes('projects') === true
 }

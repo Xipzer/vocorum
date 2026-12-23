@@ -8,17 +8,19 @@ import { useKept } from './kept.ts'
 import { P } from './perms.ts'
 import { Item, Radios } from './SettingsKit.tsx'
 import { Switch } from './Switch.tsx'
-import { store } from './store.ts'
+import { store, useStore } from './store.ts'
 import { goTo } from './layers.ts'
 import type { Channel } from './api.ts'
 import { newChannelsIn } from './api.ts'
+import { ChannelAgent, STEPS } from './ChannelAgent.tsx'
+import { notMade, shares, taken, useChannelAgent, type AgentPlan } from './channel-agent.ts'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { Waits } from './WaitRing.tsx'
 
 /** What a create dialog is opened for. `copy`: Discord's Duplicate Channel, a new channel with the
  *  name, type, topic and permissions of this one (never its threads, messages or project folder). */
-export type Creating = { guildId: string; category: boolean; parent?: Channel; copy?: Channel }
+export type Creating = { guildId: string; category: boolean; parent?: Channel; copy?: Channel; /** Opened for a new project on this computer. */ machine?: string }
 
 // Discord's words for each type.
 const TYPES = [
@@ -29,9 +31,9 @@ const TYPES = [
 ] as const
 type TypeId = (typeof TYPES)[number]['id']
 
-export function CreateChannelDialog({ guildId, category = false, parent, copy, onClose }: { guildId: string; category?: boolean; /** The category the new channel goes in: its "+" opened this. */ parent?: { id: string; name?: string | null }; copy?: Channel; onClose: () => void }) {
-  const { value: { name, type, secret }, change, send, cancel, waiting } = useKept(`${category ? 'category' : 'channel'}:${guildId}:${parent?.id ?? ''}:${copy?.id ?? ''}`, () => ({
-    name: copy?.name ?? '', type: TYPES.find((t) => Number(t.id) === copy?.type)?.id ?? ('0' as TypeId), secret: false,
+export function CreateChannelDialog({ guildId, category = false, parent, copy, machine, onClose }: { guildId: string; category?: boolean; /** The category the new channel goes in: its "+" opened this. */ parent?: { id: string; name?: string | null }; copy?: Channel; machine?: string; onClose: () => void }) {
+  const { value: { name, type, secret, plan }, change, send, cancel, waiting } = useKept(`${category ? 'category' : 'channel'}:${guildId}:${parent?.id ?? ''}:${copy?.id ?? ''}${machine ? `:${machine}` : ''}`, () => ({
+    name: copy?.name ?? '', type: TYPES.find((t) => Number(t.id) === copy?.type)?.id ?? ('0' as TypeId), secret: false, plan: null as AgentPlan,
   }), newChannelsIn(guildId))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -39,15 +41,37 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, o
   const open = useRef(true)
   useEffect(() => () => void (open.current = false), [])
   const what = category ? 'Category' : 'Channel'
-  const ready = name.trim().length > 0 && !busy
+  const me = useStore((d) => d.state?.me.id ?? '')
+  // Private: @everyone can't view it, you can; roles and members are added in its Permissions.
+  const permission_overwrites = copy ? copy.permission_overwrites : secret ? [{ id: guildId, type: 0 as const, allow: '0', deny: String(P.VIEW_CHANNEL) }, { id: me, type: 1 as const, allow: String(P.VIEW_CHANNEL), deny: '0' }] : undefined
+  const agent = useChannelAgent({ on: !category && type === '0', guildId, parent, copy, name, overwrites: permission_overwrites?.length ? permission_overwrites : undefined, plan, wanted: machine })
+  // How many of its steps are done, while it is made with its agent.
+  const [done, setDone] = useState<number | null>(null)
+  const ready = name.trim().length > 0 && !busy && agent.ready
   const create = (close: () => void) => {
     if (!ready) return
     setBusy(true)
     setError(null)
-    const me = store.data.state?.me.id ?? ''
-    // Private: @everyone can't view it, you can; roles and members are added in its Permissions.
-    const permission_overwrites = copy ? copy.permission_overwrites : secret ? [{ id: guildId, type: 0 as const, allow: '0', deny: String(P.VIEW_CHANNEL) }, { id: me, type: 1 as const, allow: String(P.VIEW_CHANNEL), deny: '0' }] : undefined
-    send(api.createChannel(guildId, { name: name.trim(), type: category ? 4 : (Number(type) as 0 | 2 | 5 | 15), ...(parent && !category && { parent_id: parent.id }), ...(copy && { topic: copy.topic ?? null }), permission_overwrites }), `The ${what.toLowerCase()} was not created.`).then(
+    void make(close)
+  }
+  const make = async (close: () => void) => {
+    const { machine: works, folder, target } = agent
+    let look = agent.look
+    if (works && folder && target) {
+      if (!look) {
+        // Pressed before the hub had looked at the folder. What there is to know of it is read first.
+        const said = await agent.ask()
+        look = said && 'look' in said ? said.look : undefined
+        if (!open.current) return
+        if (!look || taken(folder, look) || shares(folder, look, guildId, agent.hidden)) return setBusy(false)
+      }
+      setDone(0)
+    }
+    let attempt = ''
+    const off = store.onEvent((t, d) => { if (t === 'CHANNEL_AGENT' && d.attempt === attempt) setDone(STEPS.length - 1) })
+    const ids = (list: Array<{ channel_id: string }>) => list.map((c) => c.channel_id)
+    const given = works && folder && target && look ? { agent: { ...target, folder, seen: { people: look.people, readers: look.readers, channels: ids(look.channels), holds: ids(look.holds), copied: look.copied?.readers ?? [] } } } : {}
+    await send(api.createChannel(guildId, { name: name.trim(), type: category ? 4 : (Number(type) as 0 | 2 | 5 | 15), ...(parent && !category && { parent_id: parent.id }), ...(copy && { topic: copy.topic ?? null }), permission_overwrites, ...given }, (id) => { attempt = id }), `The ${what.toLowerCase()} was not created.`).then(
       (channel) => {
         store.apply('CHANNEL_CREATE', channel)
         if (!open.current) return
@@ -55,10 +79,13 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, o
         if (!category && channel.type !== 2) goTo(`#/c/${channel.id}`)
       },
       (e: Error) => {
-        setError(failureText(e, `The ${what.toLowerCase()} was not created.`))
+        const why = works ? notMade(e, works.name) : ''
+        setError(why === null ? null : why || failureText(e, `The ${what.toLowerCase()} was not created.`))
         setBusy(false)
+        setDone(null)
+        if (works) void agent.ask(true)
       },
-    )
+    ).finally(off)
   }
   return (
     <Dialog
@@ -88,6 +115,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, o
         <span className="field-label">{what} Name</span>
         <input value={name} maxLength={100} autoFocus placeholder={category ? 'New Category' : 'new-channel'} onChange={(e) => change({ name: e.target.value })} />
       </label>
+      {!category && type === '0' && <ChannelAgent agent={agent} guildId={guildId} onChange={(plan) => { setError(null); change({ plan }) }} done={done} />}
       {!copy && <Item label={`Private ${what}`} note={`Only selected members and roles will be able to view this ${what.toLowerCase()}.`}>
         <Switch label={`Private ${what}`} checked={secret} onChange={(secret) => change({ secret })} />
       </Item>}

@@ -328,7 +328,12 @@ export type ThreadLive =
   | { thread_id: string; run: string; seq: number; reasoning: { block: string; offset: number; text: string } | null; tools: Array<{ id: string; name: string; title: string | null; status: 'running' | 'done' | 'failed'; progress: string | null }> }
   | { thread_id: string; run: null }
 // features: what its machine side can do ('projects': New project and Add existing folders).
-export type MachineSummary = { name: string; registration_id?: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[] }
+export type MachineSummary = { name: string; registration_id?: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; /** Where it can be a new channel's agent, also while it is away: to the hub's owner alone. */ agent_guilds?: string[] }
+// A new channel's agent (channel-agent.ts): the folder it works in, and what the hub saw of it.
+export type AgentFolder = { new: string } | { path: string }
+type Opens = { channel_id: string; guild_id: string | null; how?: 'around' | 'in' }
+export type FolderLook = { directory: string; state: 'free' | 'there' | 'file'; inside: string | null; free?: string; people: string[]; readers: string[]; channels: Opens[]; holds: Opens[]; copied: { channel_id: string; name: string | null; readers: string[] } | null }
+export type NewAgent = { machine: string; registration: string | undefined; folder: AgentFolder; seen: { people: string[]; readers: string[]; channels: string[]; holds: string[]; copied: string[] } }
 // A machine's projects folder, its connected projects, and its project-like folders not yet connected
 // (null while the machine is still looking). Paths with ~ for home.
 export type ProjectFolder = { path: string; name: string; kind: 'git' | 'package' | 'other'; under_root: boolean }
@@ -736,7 +741,8 @@ export const api = {
   patchGuild: (id: string, body: { name: string }) => call<Guild>(`/client/guilds/${id}`, { method: 'PATCH', json: body }),
   setGuildIcon: (id: string, image: Blob | null) => call<Guild>(`/client/guilds/${id}/icon`, image ? { method: 'PUT', body: image, limit: 180_000 } : { method: 'DELETE' }),
   createServer: (name: string) => attempted<Guild>(newServers, { name }),
-  createChannel: (guildId: string, body: { name: string; type?: 0 | 2 | 4 | 5 | 15; topic?: string | null; parent_id?: string | null; position?: number; permission_overwrites?: Overwrite[] }) => attempted<Channel>(newChannelsIn(guildId), body),
+  createChannel: (guildId: string, body: { name: string; type?: 0 | 2 | 4 | 5 | 15; topic?: string | null; parent_id?: string | null; position?: number; permission_overwrites?: Overwrite[]; agent?: NewAgent }, begun?: (attempt: string) => void) => attempted<Channel>(newChannelsIn(guildId), body, { begun }),
+  checkFolder: ({ machine, registration }: ProjectMachine, body: { guild_id: string; parent_id: string | null; permission_overwrites?: Overwrite[]; folder: AgentFolder }) => call<FolderLook>(`/client/machines/${encodeURIComponent(machine)}/projects/check`, { method: 'POST', json: { ...body, expected_registration: registration }, limit: 60_000 }),
   patchChannel: (id: string, body: { name?: string; topic?: string | null; parent_id?: string | null; position?: number; available_tags?: Array<Partial<ForumTag> & { name: string }>; applied_tags?: string[] }) => call<Channel>(`/client/channels/${id}/settings`, { method: 'PATCH', json: body }),
   reorderChannels: (guildId: string, moves: Array<{ id: string; position?: number; parent_id?: string | null }>) => call<{ channels: Channel[] }>(`/client/guilds/${guildId}/channels`, { method: 'PATCH', json: moves }),
   deleteChannel: (id: string) => call<{ deleted: string }>(`/client/channels/${id}`, { method: 'DELETE' }),

@@ -6,7 +6,7 @@ import { Client, GatewayIntentBits } from 'discord.js'
 import type { Hub } from '../src/hub.ts'
 
 type Asked = Record<string, string>
-export async function folderKimaki(hub: Hub, machine: string, root = '/srv/work') {
+export async function folderKimaki(hub: Hub, machine: string, root = '/srv/work', features = ['projects', 'projects-bind']) {
   const minted = await hub.store.addBot(machine)
   const token = `${minted.clientId}:${minted.secret}`
   await hub.reload()
@@ -83,6 +83,6 @@ export async function folderKimaki(hub: Hub, machine: string, root = '/srv/work'
   const ready = once(bot, 'clientReady')
   await bot.login(token)
   await ready
-  await it.hello(['projects', 'projects-bind'])
+  await it.hello(features)
   return it
 }

@@ -46,6 +46,8 @@ type Asked = {
   gone?: () => string | undefined
   /** Sent along by one that waited: what he saw as he pressed, for the hub to compare. */
   late?: () => object
+  /** Told the id it goes under. */
+  begun?: ((attempt: string) => void) | undefined
 }
 export type Held = { again: Again; until: number; off: AbortSignal; gone?: () => string | undefined; waits: (on: boolean) => void; unsure: () => void }
 type Hold = <T>(send: () => Promise<T>, held: Held) => Promise<T>
@@ -152,6 +154,7 @@ export async function attempted<T>(path: string, json: object, asked: Partial<As
   const kept = unanswered.get(what)
   const id = kept && Date.now() < kept.until ? kept.id : crypto.randomUUID()
   unanswered.set(what, { id, until: Infinity })
+  asked.begun?.(id)
   try {
     const answer = await write<T>('attempt', path, { method: 'POST', json: { ...json, attempt: id } }, { thing: path, ...asked })
     unanswered.delete(what)

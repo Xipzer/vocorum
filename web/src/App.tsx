@@ -86,7 +86,7 @@ import { ManageThreads } from './ManageThreads.tsx'
 import { canManageMany, MANY, type Scope } from './pick-threads.ts'
 import { CreateChannelDialog, type Creating } from './CreateChannel.tsx'
 import { ProjectDialogs } from './NewProject.tsx'
-import { liveFleet, offersProjects } from './home-machine.ts'
+import { liveFleet, offersProjects, plansAgents } from './home-machine.ts'
 import { matchesTitle, wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { inputOwner } from './input-owner.ts'
@@ -2434,8 +2434,8 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
               {/* Discord's "+" on a category: a new channel in it, for who may manage its channels. A
                   phone's and an iPad's list has none, as Discord's there: it is in the category's own
                   menu (a long press) and in the server's. */}
-              {/* A machine that makes projects: its "+" is a new project there (a folder and its channel). */}
-              {category && !drag && desktop && state.hub_owner === true && machineOf(category)?.projects ? (
+              {/* On a hub from before Create Channel made the agent too, a machine's "+" is a new project there. */}
+              {category && !drag && desktop && state.hub_owner === true && machineOf(category)?.projects && !plansAgents(state, store.data.machines.find((m) => m.name === machineOf(category)!.name), guild) ? (
                 <button className="icon-button category-add" onClick={() => setProject(machineOf(category)!.name)} aria-label={`New project on ${machineOf(category)!.name}`} title="New project">
                   <Icon name="plus" size={16} />
                 </button>
