@@ -32,7 +32,7 @@ export type RenameSuggester = {
 // hold to talk); a short press is still a click.
 export type CallBubbleAction = { label: string; icon: IconName; run: () => void; tone?: 'off' | 'leave'; disabled?: boolean; hold?: { down: () => void; up: () => void } }
 // `actions`: in place of mute, deafen and hang up. `openLabel`: what a second tap opens.
-export type CallBubbleSpec = { image: string; label: string; level?: () => number; around?: ReactNode; actions?: CallBubbleAction[]; openLabel?: string }
+export type CallBubbleSpec = { image: string; onImageError?: () => void; label: string; level?: () => number; around?: ReactNode; actions?: CallBubbleAction[]; openLabel?: string }
 
 export type ClientExtension = {
   id: string

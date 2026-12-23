@@ -351,7 +351,7 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
           aria-label={open ? (spec.openLabel ?? `Return to ${spec.label} call`) : `${spec.label} call controls`}
         >
           {spec.around ? <span className="call-bubble-around" aria-hidden="true">{spec.around}</span> : <span ref={ring} className="call-bubble-ring" aria-hidden="true" />}
-          <img src={spec.image} alt="" draggable={false} />
+          <img src={spec.image} alt="" draggable={false} onError={spec.onImageError} />
           {(micOff || voice.deaf) && (
             <span className="call-bubble-badge" aria-hidden="true">
               <Icon name={voice.deaf ? 'headphones-off' : 'mic-off'} size={14} />

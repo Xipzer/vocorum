@@ -9,12 +9,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Channel, HubState, Message } from './api.ts'
-import { avatarSrc } from './Avatar.tsx'
+import { avatarSrc, machinePicture } from './Avatar.tsx'
 import { CallBubble, useHoldPress } from './CallBubble.tsx'
 import type { CallBubbleAction, CallBubbleSpec } from './extensions.tsx'
 import { Icon } from './icons.tsx'
 import { useBackEntry, useModal } from './layers.ts'
-import { store, useStore } from './store.ts'
+import { agentName, authorName, machineOf, store, useStore } from './store.ts'
+import { moved } from './motion.ts'
+import { usePicture } from './picture.ts'
+import { leave as leaveLayer } from './text.ts'
 import { talkView, type TalkView } from './talk-view.ts'
 import { Tail, VoiceFigure } from './VoiceFigure.tsx'
 import { endedTalk, holdTalk, join, leave, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
@@ -65,12 +68,14 @@ function useTalkCall(state: HubState) {
   const voice = useVoice()
   const id = voice.talk && voice.status !== 'idle' ? voice.channelId : null
   const messages = useStore((d) => (id ? d.messages[id]?.list : undefined) ?? NONE)
+  const thread = id ? (state.threads.find((c) => c.id === id) ?? state.channels.find((c) => c.id === id)) : undefined
+  // Whom he called: a machine's agent by the machine's name and picture, as its messages show it.
+  const machine = useStore((d) => machineOf(d.state, thread))
   if (id && began?.id !== id) began = { id, after: messages.at(-1)?.id ?? null }
   if (!id) {
     began = null
     return null
   }
-  const thread = state.threads.find((c) => c.id === id) ?? state.channels.find((c) => c.id === id)
   const name = thread?.name ?? 'Thread'
   const botId = state.talk ?? null
   const view = talkView({
@@ -86,13 +91,13 @@ function useTalkCall(state: HubState) {
     after: began?.after,
   })
   const agent = view.agentId ? state.users.find((u) => u.id === view.agentId) : undefined
-  // As its messages name it.
-  const agentName = view.agentName ?? (agent ? (agent.global_name ?? agent.username) : 'Agent')
-  const face = agent?.avatar ? avatarSrc(agent.id, agent.avatar) : initial(agentName)
-  return { id, name, voice, view, botId, agentName, face }
+  // A bot no longer listed goes by the name its messages carry.
+  const caller = agent ? authorName(state.machine_bots, agent, machine) : machine ? agentName(state.machine_bots, machine) : (view.agentName ?? 'Agent')
+  const picture = machinePicture(state, machine) ?? (agent?.avatar ? avatarSrc(agent.id, agent.avatar) : null)
+  return { id, name, voice, view, botId, agentName: caller, picture }
 }
 
-type Call = NonNullable<ReturnType<typeof useTalkCall>>
+type Call = NonNullable<ReturnType<typeof useTalkCall>> & { face: string; faceFailed: () => void }
 
 function micAction(voice: VoiceUi): CallBubbleAction {
   const off = voice.mute || voice.listenOnly
@@ -107,11 +112,17 @@ function speakerAction(voice: VoiceUi): CallBubbleAction {
  * phone and a desktop; `onOpen` opens the thread.
  */
 export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: string) => void }) {
-  const call = useTalkCall(state)
+  const now = useTalkCall(state)
+  const [picture, faceFailed] = usePicture(now?.picture)
+  const call: Call | null = now && { ...now, face: picture ?? initial(now.agentName), faceFailed }
   const [full, setFull] = useState(false)
   const id = call?.id ?? null
-  // A new talk starts as the circle.
-  useEffect(() => setFull(false), [id])
+  // A new talk starts as the circle. One that ends takes its screen away with it: drawn as it last was until it is gone.
+  useEffect(() => { if (id) setFull(false) }, [id])
+  const last = useRef(call)
+  if (call) last.current = call
+  // Where the circle stood: the screen comes out of it and goes back into it.
+  const circle = useRef<DOMRect | null>(null)
   // Minimised, focus goes back to the circle's face, which opened the screen.
   const back = useRef(false)
   useLayoutEffect(() => {
@@ -120,10 +131,15 @@ export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: stri
     const active = document.activeElement
     if (!active || active === document.body) document.querySelector<HTMLElement>('.call-bubble-face')?.focus({ preventScroll: true })
   }, [full])
-  if (!call) return <TalkEnded />
-  if (full) return <TalkScreen call={call} onClose={() => { back.current = true; setFull(false) }} onThread={() => { setFull(false); onOpen(call.id) }} />
+  const shown = call ?? last.current
+  const screen = full && shown && (
+    <TalkScreen key={shown.id} call={shown} ended={!call} circle={circle.current} onClose={() => { back.current = Boolean(call); setFull(false) }} onThread={() => { setFull(false); onOpen(shown.id) }} />
+  )
+  if (!call) return <>{screen}<TalkEnded /></>
+  if (screen) return screen
   const spec: CallBubbleSpec = {
     image: call.face,
+    onImageError: call.faceFailed,
     label: call.name,
     openLabel: `Open the talk with ${call.name}`,
     around: (
@@ -138,7 +154,10 @@ export function TalkCall({ state, onOpen }: { state: HubState; onOpen: (id: stri
       { label: 'Stop talking', icon: 'stop', tone: 'leave', run: leave },
     ],
   }
-  return <CallBubble key={call.id} spec={spec} onOpen={() => setFull(true)} />
+  return <CallBubble key={call.id} spec={spec} onOpen={() => {
+    circle.current = document.querySelector('.call-bubble-face img')?.getBoundingClientRect() ?? null
+    setFull(true)
+  }} />
 }
 
 // Why the talk ended, when the hub or the network ended it: until he dismisses it or calls again.
@@ -162,11 +181,47 @@ const dismissEnded = () => endedTalk(null)
 
 // The call screen: a voice room's stage, for a thread. A modal layer like any other: Escape and Back
 // minimise it, focus comes in (Minimise) and goes back to the circle, and the app behind takes no
-// focus, touch or reading while it is open.
-function TalkScreen({ call, onClose, onThread }: { call: Call; onClose: () => void; onThread: () => void }) {
+// focus, touch or reading while it is open. It comes out of the circle: the face flies from there to its
+// place, the ground covers the app and only then the words come, and it flies back when he minimises it (talk.css; still with reduced motion).
+function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: Call; ended: boolean; circle: DOMRect | null; onClose: () => void; onThread: () => void }) {
   const { view, voice } = call
   const root = useRef<HTMLDivElement>(null)
   const first = useRef<HTMLButtonElement>(null)
+  // On its way out: what he held on it is let go at once, not when it is gone.
+  const [going, setGoing] = useState(false)
+  // The figure moved and sized so that its face lies on the circle's; false where there is no way there to draw.
+  const [window0] = useState(() => `${innerWidth} ${innerHeight}`)
+  const fromCircle = () => {
+    const figure = root.current?.querySelector<HTMLElement>('.voice-figure'), stage = figure?.parentElement
+    if (!circle?.width || !figure || !stage || stage.scrollTop || window0 !== `${innerWidth} ${innerHeight}`) return false
+    // Closed while it still flies in: back the way it came, from where it is.
+    figure.style.setProperty('--from', getComputedStyle(figure).transform)
+    if (root.current!.dataset['flying'] !== undefined) return true
+    const at = figure.getBoundingClientRect(), face = figure.querySelector('.voice-figure-face')!.getBoundingClientRect()
+    if (!face.width) return false
+    const x = circle.left + circle.width / 2 - at.left - at.width / 2, y = circle.top + circle.height / 2 - at.top - at.height / 2
+    figure.style.setProperty('--circle', `translate(${x}px, ${y}px) scale(${circle.width / face.width})`)
+    root.current!.dataset['circle'] = root.current!.dataset['flying'] = ''
+    return true
+  }
+  useLayoutEffect(() => {
+    const el = root.current!
+    if (fromCircle()) void moved(el).then(() => { if (el.dataset['leaving'] === undefined) delete el.dataset['flying'] })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as it opens
+  }, [])
+  const go = (home: boolean, then = closed) => {
+    const el = root.current
+    if (!el || el.dataset['leaving'] !== undefined) return
+    setGoing(true)
+    // Closed while it still comes: its ground and its words go from what shows of them.
+    el.style.setProperty('--ground', getComputedStyle(el, '::before').opacity)
+    el.style.setProperty('--words', getComputedStyle(el.querySelector('.talk-stage-words')!).opacity)
+    if (!home || !fromCircle()) delete el.dataset['circle']
+    leaveLayer(el, then, 200, true)
+  }
+  const onClose = () => go(true)
+  // Stop, or the hub: there is no circle to go back to.
+  useLayoutEffect(() => { if (ended) go(false) }, [ended])
   useModal(root, onClose, { hold: true })
   useBackEntry(true, onClose)
   useLayoutEffect(() => first.current?.focus({ preventScroll: true }), [])
@@ -179,12 +234,12 @@ function TalkScreen({ call, onClose, onThread }: { call: Call; onClose: () => vo
           <Icon name="down" />
         </button>
         <span className="talk-screen-title">{call.name}</span>
-        <button className="icon-button" onClick={onThread} aria-label={`Open ${call.name}`} title="Open the thread">
+        <button className="icon-button" onClick={() => go(true, onThread)} aria-label={`Open ${call.name}`} title="Open the thread">
           <Icon name="threads" />
         </button>
       </div>
       <div className="talk-stage figure-tone" data-phase={view.phase}>
-        <VoiceFigure phase={view.phase} voiceOf={call.botId} steps={view.steps} face={<img className="voice-figure-face" src={call.face} alt="" />} />
+        <VoiceFigure phase={view.phase} voiceOf={call.botId} steps={view.steps} face={<img className="voice-figure-face" src={call.face} alt="" onError={call.faceFailed} />} />
         <div className="talk-stage-state">
           <b>{view.label}</b>
           {view.sub && <span>{view.sub}</span>}
@@ -194,7 +249,7 @@ function TalkScreen({ call, onClose, onThread }: { call: Call; onClose: () => vo
         <Spoken view={view} agent={call.agentName} />
       </div>
       <div className="talk-screen-controls">
-        <HoldButton action={mic} />
+        <HoldButton key={going ? 'gone' : 'mic'} action={mic} />
         <HoldButton action={speaker} />
         <button className="talk-screen-stop" onClick={leave}>
           <Icon name="stop" size={22} />

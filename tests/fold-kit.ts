@@ -234,8 +234,8 @@ function carrySession(target: Page | BrowserContext, cookie: string, origin: str
 // windows are: for a test that opens its own context on the kit's browser (another person, a second
 // device). On WebKit, which keeps the Secure cookie off plain http, the session rides on its requests,
 // its sockets to the hub and its own routes, and on every page it opens.
-export async function signedContext(context: BrowserContext, cookie: string, origin: string, login = LOGIN) {
-  if (engine === 'webkit') {
+export async function signedContext(context: BrowserContext, cookie: string, origin: string, login = LOGIN, on = engine) {
+  if (on === 'webkit') {
     // A page or window closed while its request was on its way has nothing left to answer: that
     // request is dropped quietly, not raised as an error of whichever test runs next.
     await context.route((url) => url.protocol === 'http:', async (route) => {

@@ -18,8 +18,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
+import { webkit } from 'playwright-webkit'
 import { generateSnowflake } from 'discord-digital-twin/src'
-import { LOGIN, startTestHub, visit, waitFor } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, visit, waitFor } from './helpers.ts'
+import { signedContext, webkitRun } from './fold-kit.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -33,6 +35,7 @@ let t: Awaited<ReturnType<typeof startTestHub>>
 let hub: Hub
 let demo: Awaited<ReturnType<typeof startDemoBot>>
 let browser: Browser
+let safari: Browser | undefined
 let origin: string
 let talkBot: { clientId: string; secret: string }
 
@@ -55,6 +58,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!ready) return
   await browser?.close()
+  await safari?.close()
   await demo?.stop()
   await hub?.stop()
   fs.rmSync(t.paths.root, { recursive: true, force: true })
@@ -84,6 +88,42 @@ async function open(view: 'phone' | 'desktop') {
   await page.getByLabel('Pairing code').fill(await hub.store.createPairing(`chromium-${Math.random()}`))
   await page.getByText('Pair this device').click()
   await page.locator('.channel').first().waitFor()
+  return { context, page }
+}
+
+// The same in WebKit, which has no passkey to pair with here and no sound (its page crashes on the call's audio
+// where there is no sound card): the session of a device already paired, and silence. What is seen is the engine's own.
+async function openWebkit(view: 'phone' | 'desktop') {
+  safari ??= (await webkit.launch({ executablePath: webkitRun })) as unknown as Browser
+  const phone = view === 'phone'
+  const context = await safari.newContext({ serviceWorkers: 'block', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: phone ? { width: 402, height: 874 } : { width: 1440, height: 900 }, hasTouch: phone, isMobile: phone })
+  await signedContext(context, (await pairedDevice(hub, `webkit-${view}`)).cookie!, origin, LOGIN, 'webkit')
+  await context.addInitScript(() => {
+    const node = () => ({ connect() {}, disconnect() {}, gain: { value: 1 }, port: { onmessage: null, postMessage() {}, close() {} }, fftSize: 2048, frequencyBinCount: 1024, getFloatTimeDomainData() {}, getByteTimeDomainData() {}, getByteFrequencyData() {} })
+    class Silent extends EventTarget {
+      state = 'running'
+      currentTime = 0
+      sampleRate = 48000
+      destination = node()
+      audioWorklet = { addModule: async () => {} }
+      createGain = node
+      createAnalyser = node
+      createMediaStreamSource = node
+      createMediaStreamDestination = () => ({ ...node(), stream: new MediaStream() })
+      resume = async () => {}
+      close = async () => {}
+    }
+    Object.assign(window, { AudioContext: Silent, AudioWorkletNode: class { constructor() { return node() } } })
+    HTMLMediaElement.prototype.play = async () => {}
+    Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', { configurable: true, writable: true, value: null })
+    const track = Object.assign(new EventTarget(), { kind: 'audio', readyState: 'live', enabled: true, stop() {}, getSettings: () => ({}) })
+    const getUserMedia = async () => ({ getTracks: () => [track], getAudioTracks: () => [track] })
+    const devices = navigator.mediaDevices ?? new EventTarget()
+    Object.assign(devices, { getUserMedia, enumerateDevices: async () => [] })
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: devices })
+  })
+  const page = await context.newPage()
+  page.setDefaultTimeout(15_000)
   return { context, page }
 }
 
@@ -440,7 +480,7 @@ test.skipIf(!ready)('the word for what the call is doing reads on every theme', 
       document.documentElement.dataset['theme'] = theme
       const stage = document.querySelector<HTMLElement>('.talk-stage')!
       stage.dataset['phase'] = phase
-      const word = light(getComputedStyle(stage.querySelector('.talk-stage-state b')!).color), under = light(getComputedStyle(document.querySelector('.talk-screen')!).backgroundColor)
+      const word = light(getComputedStyle(stage.querySelector('.talk-stage-state b')!).color), under = light(getComputedStyle(document.querySelector('.talk-screen')!, '::before').backgroundColor)
       const ratio = (Math.max(word, under) + 0.05) / (Math.min(word, under) + 0.05)
       if (ratio < 4.5) found.push(`${theme} ${phase} ${ratio.toFixed(1)}`)
     }
@@ -449,6 +489,128 @@ test.skipIf(!ready)('the word for what the call is doing reads on every theme', 
   expect(faint).toEqual([])
   await context.close()
 }, 60_000)
+
+// The call shows whom he called as the chat does: the machine's picture and name, not the bot's own. Its screen
+// comes out of the circle and goes back into it; with reduced motion it is simply there.
+// In WebKit too, the engine of his iPhone and iPad.
+const engines = [['desktop', 'chromium'], ['phone', 'chromium'], ['desktop', 'webkit'], ['phone', 'webkit']] as const
+for (const [view, engine] of engines) {
+  test.skipIf(!ready || (engine === 'webkit' && !fs.existsSync(webkitRun)))(`${view}, ${engine}: a call has its machine's picture and name, and its screen comes out of the circle and goes back`, async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    await hub.machineIcons.set('workstation', 'avatar', png)
+    const { context, page } = await (engine === 'webkit' ? openWebkit(view) : open(view))
+    const { bubble, face } = await talkTo(page)
+    const icon = /\/client\/machine-icons\/workstation\/avatar/
+    await expect.poll(() => face.locator('img').getAttribute('src')).toMatch(icon)
+    const res = await fetch(`${hub.localUrl}/hub/talk/messages`, { method: 'POST', headers: { authorization: `Bot ${talkBot.clientId}:${talkBot.secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ channel_id: demo.thread.id, user_id: await me(), content: `Who is this, on the ${view} in ${engine}?` }) })
+    expect(res.status).toBe(200)
+    const named = await page.locator('.message', { hasText: 'Found it' }).first().locator('.author').first().innerText()
+    const screen = page.locator('.talk-screen')
+    const opened = async () => {
+      if ((await bubble.getAttribute('data-open')) !== 'true') await face.click()
+      await expect.poll(() => bubble.getAttribute('data-open')).toBe('true')
+      await page.waitForTimeout(400)
+      const at = (await face.locator('img').boundingBox())!
+      // The motions held at their first moment, in the frame they begin.
+      await page.evaluate(() => {
+        const w = window as unknown as { began: string[]; start: DOMRect | null }
+        w.began = []
+        w.start = null
+        const seen = new MutationObserver(() => {
+          const el = document.querySelector('.talk-screen')
+          if (!el) return
+          seen.disconnect()
+          const moves = el.getAnimations({ subtree: true }) as CSSAnimation[]
+          w.began = moves.map((a) => a.animationName).filter(Boolean)
+          for (const a of moves) { a.pause(); a.currentTime = 0 }
+          w.start = el.querySelector('.voice-figure-face')!.getBoundingClientRect().toJSON()
+          if (getComputedStyle(el).animationPlayState !== 'paused') for (const a of moves) a.play()
+        })
+        seen.observe(document.body, { childList: true })
+      })
+      await face.click()
+      await screen.waitFor()
+      return { at, ...(await page.evaluate(() => { const w = window as unknown as { began: string[]; start: { x: number; y: number; width: number } }; return { began: w.began, start: w.start } })) }
+    }
+    const { at, began, start } = await opened()
+    expect(await screen.locator('.voice-figure-face').getAttribute('src')).toMatch(icon)
+    expect(await screen.locator('.figure-words').innerText()).toContain(named)
+    expect(began).toContain('from-circle')
+    for (const k of ['x', 'y', 'width'] as const) expect(Math.abs(start[k] - at[k]), k).toBeLessThan(5)
+    // The app's words and the call's never show at once: the ground covers first, and opens last.
+    const smear = () => page.evaluate(() => {
+      const el = document.querySelector('.talk-screen')!
+      const moves = (el.getAnimations({ subtree: true }) as CSSAnimation[]).filter((a) => /^(fade|talk-|from-circle|to-circle)/.test(a.animationName))
+      const end = Math.max(...moves.map((a) => Number(a.effect!.getComputedTiming().endTime)))
+      const both: number[] = []
+      for (const a of moves) a.pause()
+      for (let t = 0; t < end; t += 1000 / 60) {
+        for (const a of moves) a.currentTime = t
+        const ground = Number(getComputedStyle(el, '::before').opacity)
+        const words = ['.talk-screen-top', '.talk-stage-state', '.talk-stage-words', '.talk-screen-controls'].map((w) => Number(getComputedStyle(el.querySelector(w)!).opacity))
+        if (ground < 0.99 && Math.max(...words) > 0.01) both.push(Math.round(t))
+      }
+      for (const a of moves) { a.currentTime = 0; a.play() }
+      return { both, end, moves: moves.length }
+    })
+    // At rest it has no trace of the flight, and what is long still scrolls.
+    await expect.poll(() => screen.getAttribute('data-flying')).toBeNull()
+    expect(await screen.locator('.talk-stage').evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto')
+    const leaving = page.evaluate(() => new Promise<string[]>((done) => {
+      new MutationObserver((_, o) => { o.disconnect(); done((document.querySelector('.talk-screen')?.getAnimations({ subtree: true }) as CSSAnimation[]).map((a) => a.animationName)) }).observe(document.querySelector('.talk-screen')!, { attributeFilter: ['data-leaving'] })
+    }))
+    await screen.getByRole('button', { name: 'Minimise' }).click()
+    expect(await leaving).toContain('to-circle')
+    await face.waitFor()
+    expect(await screen.count()).toBe(0)
+    // Held from its first frame, so that a slow machine cannot miss it.
+    const hold = await page.addStyleTag({ content: '.talk-screen, .talk-screen *, .talk-screen::before { animation-play-state: paused !important }' })
+    await opened()
+    const comes = await smear()
+    expect(comes).toEqual({ both: [], end: 370, moves: 6 })
+    await screen.getByRole('button', { name: 'Minimise' }).evaluate((b: HTMLElement) => b.click())
+    const goes = await smear()
+    expect(goes).toEqual({ both: [], end: 200, moves: 6 })
+    await hold.evaluate((s: HTMLElement) => s.remove())
+    await face.waitFor()
+    // Closed while it still flies in: from where it is, to the same circle.
+    await opened()
+    const early = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('.talk-screen')!, figure = el.querySelector<HTMLElement>('.voice-figure')!
+      const fly = (figure.getAnimations() as CSSAnimation[]).find((a) => a.animationName === 'from-circle')
+      if (!fly) return null
+      fly.pause()
+      fly.currentTime = 60
+      const x = () => el.querySelector('.voice-figure-face')!.getBoundingClientRect().x
+      const was = x(), way = figure.style.getPropertyValue('--circle')
+      el.querySelector<HTMLElement>('[aria-label="Minimise"]')!.click()
+      const back = (figure.getAnimations() as CSSAnimation[]).find((a) => a.animationName === 'to-circle')!
+      back.pause()
+      back.currentTime = 0
+      const now = x()
+      back.play()
+      return { jump: Math.abs(now - was), same: way === figure.style.getPropertyValue('--circle') }
+    })
+    if (early) { expect(early.same).toBe(true); expect(early.jump).toBeLessThan(2) } else await screen.getByRole('button', { name: 'Minimise' }).click()
+    await face.waitFor()
+    // Stop ends the talk at once; its screen fades, with no circle to go to.
+    await opened()
+    await screen.getByRole('button', { name: 'Stop', exact: true }).click()
+    await waitFor(() => (hub.voice.talkOwner(demo.thread.id) === undefined ? true : undefined))
+    await expect.poll(() => page.locator('.call-bubble, .talk-screen').count()).toBe(0)
+    // Reduced motion: there and gone, nothing moves.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.getByRole('button', { name: `Talk to ${demo.thread.name}` }).click()
+    await face.waitFor()
+    expect((await opened()).began).toEqual([])
+    await page.keyboard.press('Escape')
+    await face.waitFor()
+    expect(await screen.count()).toBe(0)
+    await leaveTalk(page)
+    await context.close()
+    await hub.machineIcons.set('workstation', 'avatar', null)
+  }, 90_000)
+}
 
 test.skipIf(!ready)('no Talk bot, no Talk', async () => {
   await hub.store.revokeBot('talk')

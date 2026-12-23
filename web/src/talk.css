@@ -11,8 +11,58 @@
   display: flex;
   flex-direction: column;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  background: var(--bg-1, #111214);
   color: var(--text);
+}
+/* Its ground, a piece of its own: the app shows through as it comes and goes, the face stands whole over both. */
+.talk-screen::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--bg-1, #111214);
+}
+/* Out of the circle and back into it (Talk.tsx): the face flies. The ground comes first and the words once it
+   covers, and going the words are gone before it opens: the call's words never stand on the chat's. With no
+   circle to go to, the face fades. */
+:where(html:not([data-motion='reduce'])) .talk-screen {
+  &::before {
+    animation: fade var(--fast) var(--pop-ease);
+  }
+  .talk-screen-top {
+    animation: fade var(--move) var(--pop-ease) var(--fast) backwards;
+  }
+  .talk-stage-state,
+  .talk-stage-words,
+  .talk-screen-controls {
+    animation: talk-rise var(--move) var(--pop-ease) var(--fast) backwards;
+  }
+  &:not([data-circle]) .voice-figure {
+    animation: fade var(--move) var(--pop-ease);
+  }
+  &[data-circle] .voice-figure {
+    animation: from-circle var(--page) var(--page-ease);
+  }
+  &[data-leaving]::before {
+    animation: talk-ground-out var(--fast) var(--pop-ease) calc(var(--panel-out) - var(--fast)) both;
+  }
+  &[data-leaving] :is(.talk-screen-top, .talk-stage-state, .talk-stage-words, .talk-screen-controls) {
+    animation: talk-words-out calc(var(--panel-out) - var(--fast)) var(--pop-ease) forwards;
+  }
+  &[data-leaving]:not([data-circle]) .voice-figure {
+    animation: fade-out var(--panel-out) var(--pop-ease) forwards;
+  }
+  &[data-leaving][data-circle] .voice-figure {
+    animation: to-circle var(--panel-out) var(--panel-out-ease) forwards;
+  }
+}
+@keyframes talk-rise { from { opacity: 0; translate: 0 16px; } }
+@keyframes talk-ground-out { from { opacity: var(--ground, 1); } to { opacity: 0; } }
+@keyframes talk-words-out { from { opacity: var(--words, 1); } to { opacity: 0; } }
+@keyframes from-circle { from { transform: var(--circle); } }
+@keyframes to-circle { from { transform: var(--from); } to { transform: var(--circle); } }
+/* The face on its way is outside the stage. */
+.talk-screen[data-flying] .talk-stage {
+  overflow: visible;
 }
 .talk-screen-top {
   display: flex;
