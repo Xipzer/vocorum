@@ -33,12 +33,18 @@ for (const theme of ['vocorum', 'dark']) {
         await expect.poll(() => box.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBeLessThanOrEqual(height - keyboard)
         expect(await box.inputValue()).toBe('Keep this draft')
         const header = (await p.locator('.chat-header').boundingBox())!
-        const side = (await p.locator('.sidebar').boundingBox())!
         if (width < 768) {
-          expect(side.x + side.width).toBeLessThanOrEqual(0)
+          // The list lies beneath the chat, where a swipe back uncovers it: the chat covers all of it, and no press reaches it.
+          expect(await p.locator('.app > .chat').evaluate((el) => { const b = el.getBoundingClientRect(); return [b.left, b.right] })).toEqual([0, width])
+          expect(await p.evaluate(({ width, height }) => {
+            const reached: string[] = []
+            for (let x = 1; x < width; x += 20) for (let y = 1; y < height; y += 20) if (document.elementFromPoint(x, y)?.closest('.sidebar')) reached.push(`${x},${y}`)
+            return reached
+          }, { width, height })).toEqual([])
           expect(header.width).toBe(width)
           continue
         }
+        const side = (await p.locator('.sidebar').boundingBox())!
         expect(header.x, 'beside the line that ends the list').toBe(side.x + side.width + 1)
         expect.soft((await p.locator('.sidebar .rail').boundingBox())!.y, 'scrolling servers stay below the clock').toBeGreaterThanOrEqual(top)
         expect(await title.locator('.title-text').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
