@@ -2,13 +2,15 @@
 // hub's own ones. The rest of the page runs against the test's real hub.
 import type { Page } from 'playwright-core'
 
+const FRIENDS = new Set(['full-access-v1', 'dm-call-v1'])
+/** Of the friends' words the hub says exactly `features`. */
 export async function friendly(page: Page, features: string[], state: Record<string, unknown> = {}) {
   const line: { tell?: (t: string, d: unknown) => void } = {}
   const now = { ...state }
   await page.route((url) => url.pathname === '/client/state', async (route) => {
     const response = await route.fetch({ headers: { ...(await route.request().allHeaders()), 'x-vocorum-state': '' } })
     const json = await response.json()
-    await route.fulfill({ response, json: { ...json, features: [...(json.features ?? []), ...features], ...now } })
+    await route.fulfill({ response, json: { ...json, features: [...(json.features ?? []).filter((f: string) => !FRIENDS.has(f)), ...features], ...now } })
   })
   await page.routeWebSocket(/\/client\/events/, (client) => {
     // One count over the hub's events and the made-up ones: a hole in it would be read as a missed event.
