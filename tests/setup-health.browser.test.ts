@@ -173,6 +173,25 @@ test.skipIf(!behaviour)('a machine\'s projects row opens Add folders, or New pro
   }
 }, 60_000)
 
+test.skipIf(!behaviour)('phone: a row\u2019s sign stands beside its words, and its buttons start under them', async () => {
+  const p = await f.page('phone')
+  try {
+    const row = { id: 'tailnet workshop', group: 'machines', state: 'todo', title: 'workshop', line: 'On your network, not connected to Vocorum.', ignorable: true }
+    await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, rows: [row, ...HEALTH.rows] } }))
+    const at = (await open(p, 'phone')).locator('[data-check="tailnet workshop"]')
+    await at.waitFor()
+    const box = async (s: string) => (await at.locator(s).first().boundingBox())!
+    const sign = await box('svg'), words = await box('.settings-item-text'), button = await box('.button')
+    expect(sign.x + sign.width).toBeLessThan(words.x)
+    expect(sign.y).toBeGreaterThanOrEqual(words.y)
+    expect(sign.y + sign.height).toBeLessThanOrEqual(words.y + words.height)
+    expect(button.y).toBeGreaterThanOrEqual(words.y + words.height)
+    expect(Math.abs(button.x - words.x)).toBeLessThanOrEqual(1)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 test.skipIf(!behaviour)('a computer that is no machine can be ignored; ignored rows are counted at the end and can come back', async () => {
   const p = await f.page('desktop')
   try {

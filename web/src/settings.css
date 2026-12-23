@@ -1027,13 +1027,17 @@ select.settings-input {
   row-gap: 8px;
 }
 .settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions, > .button) > .settings-item-text {
-  flex-basis: 100%;
+  flex-basis: calc(100% - var(--lead, 0px));
 }
-.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions, > .button) > .settings-online + .settings-item-text {
-  flex-basis: calc(100% - 22px);
+.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions, > .button) > .settings-item-text + * {
+  margin-left: var(--lead, 0px);
 }
-.settings-layer.phone .settings-list-row > .settings-online ~ .settings-actions {
-  margin-left: 22px;
+/* What stands before the words, with the gap after it: it keeps its place beside them. */
+.settings-list-row > .settings-online ~ * {
+  --lead: 22px;
+}
+.settings-list-row > svg:first-child ~ * {
+  --lead: 32px;
 }
 .settings-list-edit {
   flex: 1;

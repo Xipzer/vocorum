@@ -178,6 +178,8 @@ test.skipIf(!behaviour)('computer: the devices under Updates and the mentions of
     // One left and right edge with the card above it.
     const [a, b] = [await note.boundingBox(), await p.locator('.update-auto').boundingBox()]
     expect(Math.abs(a!.width - b!.width)).toBeLessThanOrEqual(1)
+    const card = (await p.locator('.update-devices').boundingBox())!
+    expect(card.y - a!.y - a!.height, 'room between the note and the card').toBeGreaterThanOrEqual(8)
     down = false
     await note.getByRole('button', { name: 'Retry' }).click()
     await note.waitFor({ state: 'detached' })

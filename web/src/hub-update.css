@@ -26,6 +26,7 @@
   border-radius: var(--r-card);
 }
 .updates-page .update-auto { margin-top: 16px; }
+.error-note + .update-devices { margin-top: 12px; }
 .updates-page summary {
   list-style: none;
   display: grid;
