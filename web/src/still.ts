@@ -14,9 +14,15 @@
 // the clock stops and the root carries data-still, which holds endless motion the browser paces as
 // well (styles/52-accessibility.css, --ambient): a still page draws nothing. It moves again the
 // moment the window is used, from where it held.
+//
+// Nor does it run where it is out of view: the outlines above nearly every chat, which stand for the page before the
+// one that is loaded, a busy thread further down the list. Its element carries data-unseen meanwhile.
 
 export const AMBIENT_HZ = 60
 export const FAST_HZ = 120
+
+// So it moves already as it comes into view.
+const NEAR = '200px'
 
 const endless = (a: Animation) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity
 
@@ -28,6 +34,26 @@ export function installStill(root: HTMLElement = document.documentElement) {
   let measuring = 0
   const now = () => performance.now()
   const still = () => 'still' in root.dataset
+  const away = new WeakSet<Element>(), watched = new WeakSet<Element>()
+  const seen = (a: Animation) => { const el = (a.effect as KeyframeEffect | null)?.target; return !el || !away.has(el) }
+  const view = new IntersectionObserver((entries) => {
+    const t = now()
+    for (const { target, isIntersecting } of entries) {
+      target.toggleAttribute('data-unseen', !isIntersecting)
+      if (!isIntersecting) { away.add(target); continue }
+      away.delete(target)
+      for (const [a, last] of held) if ((a.effect as KeyframeEffect | null)?.target === target) last.at = t
+    }
+    startClock()
+  }, { rootMargin: NEAR, scrollMargin: NEAR } as IntersectionObserverInit)
+  const watch = (animations: Animation[]) => {
+    for (const a of animations) {
+      const el = endless(a) ? (a.effect as KeyframeEffect | null)?.target : undefined
+      if (!el || watched.has(el)) continue
+      watched.add(el)
+      view.observe(el)
+    }
+  }
   const step = () => {
     const t = now()
     // First every state is read, then every time is set: reading one after a time was set would
@@ -35,15 +61,18 @@ export function installStill(root: HTMLElement = document.documentElement) {
     // step. One that CSS took away (its element left, or lost the rule) is let go: stepped on, it
     // would come back.
     for (const a of held.keys()) if (a.playState === 'idle') held.delete(a)
+    let moved = false
     for (const [a, last] of held) {
+      if (!seen(a)) continue
+      moved = true
       last.time += t - last.at
       last.at = t
       a.currentTime = last.time
     }
-    if (!held.size) stopClock()
+    if (!moved) stopClock()
   }
   const startClock = () => {
-    if (!clock && held.size && !still()) clock = window.setInterval(step, 1000 / AMBIENT_HZ)
+    if (!clock && !still() && [...held.keys()].some(seen)) clock = window.setInterval(step, 1000 / AMBIENT_HZ)
   }
   const stopClock = () => {
     if (clock) window.clearInterval(clock)
@@ -51,6 +80,8 @@ export function installStill(root: HTMLElement = document.documentElement) {
   }
   const take = (animations: Animation[]) => {
     if (!fast) return
+    // What left while the clock stood: nothing holds its element.
+    for (const a of held.keys()) if (a.playState === 'idle') held.delete(a)
     const t = now()
     for (const a of animations) {
       if (held.has(a) || !endless(a) || a.playState === 'idle') continue
@@ -69,7 +100,10 @@ export function installStill(root: HTMLElement = document.documentElement) {
   // and its pseudo-elements' are taken then.
   const started = (e: Event) => {
     const el = e.target
-    if (el instanceof Element) take(el.getAnimations({ subtree: true }))
+    if (!(el instanceof Element)) return
+    const animations = el.getAnimations({ subtree: true })
+    watch(animations)
+    take(animations)
   }
   // The display's rate, from the gaps between a few frames: the third shortest, since a frame that
   // comes late spans two or more of the display's own, and none comes early. Read again each time
@@ -110,6 +144,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
     measure()
   }
   update()
+  watch(document.getAnimations())
   document.addEventListener('animationstart', started, true)
   window.addEventListener('focus', update)
   window.addEventListener('blur', update)
@@ -117,6 +152,7 @@ export function installStill(root: HTMLElement = document.documentElement) {
   return () => {
     if (measuring) cancelAnimationFrame(measuring)
     release()
+    view.disconnect()
     document.removeEventListener('animationstart', started, true)
     window.removeEventListener('focus', update)
     window.removeEventListener('blur', update)

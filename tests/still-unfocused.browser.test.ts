@@ -121,3 +121,30 @@ test.skipIf(!behaviour)('on a display faster than 120 Hz endless motion moves at
   expect(await probe()).toEqual([])
   await p.context().close()
 })
+
+// The outlines above a chat stand for the page before the loaded one: always there, and out of view while he reads the
+// newest. (A display of any rate; `fast` is the one whose motion the clock moves.)
+test.skipIf(!behaviour).each(['60 Hz', 'fast'])('endless motion out of view holds still, and moves as it comes into view (%s)', async (rate) => {
+  const own = rate === 'fast' ? fast : f, p = await own.page('desktop')
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  await own.go(p, `#/c/${own.demo.thread.id}`)
+  await focus(p, true)
+  await p.addStyleTag({ content: '@keyframes probe-pulse { 50% { opacity: 0.4 } } #probe > i { position: absolute; top: 3000px; display: block; height: 40px; width: 40px; background: red; animation: probe-pulse 1s linear infinite; animation-play-state: var(--ambient, running); }' })
+  await p.evaluate(() => { const el = document.createElement('div'); el.id = 'probe'; el.style.cssText = 'position: fixed; inset: 0 auto auto 0; width: 80px; height: 300px; overflow: auto'; el.innerHTML = '<i></i>'; document.body.append(el) })
+  const time = () => p.evaluate(() => Number(document.querySelector('#probe > i')!.getAnimations()[0]!.currentTime))
+  const runs = async () => { const was = await time(); await p.waitForTimeout(300); return (await time()) - was }
+  await expect.poll(runs).toBe(0)
+  await p.evaluate(() => { document.getElementById('probe')!.scrollTop = 5000 })
+  await expect.poll(runs).toBeGreaterThan(150)
+  const on = await time()
+  await p.evaluate(() => { document.getElementById('probe')!.scrollTop = 0 })
+  await expect.poll(runs).toBe(0)
+  // On from where it held, not ahead by the time it was away.
+  const held = await time()
+  expect(held).toBeGreaterThanOrEqual(on)
+  await p.waitForTimeout(1500)
+  await p.evaluate(() => { document.getElementById('probe')!.scrollTop = 5000 })
+  await p.waitForTimeout(200)
+  expect(await time()).toBeLessThan(held + 1200)
+  await p.context().close()
+})
