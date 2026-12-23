@@ -165,6 +165,52 @@ for (const size of ['desktop', 'phone'] as const) {
     } finally { held?.release(); await p.context().close() }
   }, 60_000)
 
+  for (const heard of ['at once', 'after a lost connection'] as const) test.skipIf(!behaviour)(`${size}: what he had read in a chat goes as he leaves it once he may no longer read back, heard of ${heard}, and his draft stays`, async () => {
+    const thread = await asking(`what was said on a ${size} ${heard}?`), guildId = f.demo.website.guildId
+    const said = () => p.locator('.app > .chat .message').getByText(`what was said on a ${size} ${heard}`)
+    const to = async (id: string) => { await p.evaluate((h) => { location.hash = h }, `#/c/${id}`); await p.waitForTimeout(800) }
+    const told = async () => {
+      const state = p.waitForResponse((r) => new URL(r.url()).pathname === '/client/state')
+      f.hub.events.send('ACCESS_CHANGED', { guild_id: guildId }, { guildId })
+      await (await state).finished()
+    }
+    const p = await f.page(size)
+    try {
+      const hub = await hubGap(f, p)
+      await f.go(p, `#/c/${thread.id}`)
+      await said().waitFor()
+      await p.locator('.app > .chat textarea').first().fill('A draft of mine')
+      if (heard === 'at once') { wordless.add(thread.id); await told() }
+      else {
+        await hub.away()
+        await p.locator('.offline-notice').first().waitFor({ state: 'attached' })
+        wordless.add(thread.id)
+        await hub.back()
+        await p.locator('.offline-notice').first().waitFor({ state: 'detached' })
+      }
+      await p.locator('.app > .chat textarea').waitFor({ state: 'detached' })
+      expect(await said().count()).toBe(1)
+      await to(f.demo.kimaki.id)
+      await thread.send('Said while he was elsewhere')
+      await f.hub.events.flush()
+      await to(thread.id)
+      expect(await said().count()).toBe(0)
+      expect(await text(p)).not.toContain('Said while he was elsewhere')
+      // Nor from what the device kept of it.
+      await p.reload()
+      await p.locator('.app > .chat .chat-header').waitFor()
+      await p.waitForTimeout(1200)
+      expect(await said().count()).toBe(0)
+      await to(f.demo.kimaki.id)
+      wordless.clear()
+      await told()
+      await to(thread.id)
+      await said().waitFor()
+      await p.locator('.app > .chat .message').getByText('Said while he was elsewhere').waitFor()
+      expect(await p.locator('.app > .chat textarea').first().inputValue()).toBe('A draft of mine')
+    } finally { await p.context().close() }
+  }, 60_000)
+
   test.skipIf(!behaviour)(`${size}: pins and links that arrive after the chat was taken are not shown, and not kept`, async () => {
     const thread = await asking('is this the closed door?')
     await (await thread.send('Behind it: https://example.com/behind')).pin()

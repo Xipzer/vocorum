@@ -7,7 +7,7 @@
 // user changed (their picture arrived) asks again.
 
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { dmName, dmUser, machineOf, sameButCounts, store, usePresence, userById, useStore, useTyping } from './store.ts'
+import { dmName, dmUser, givenBack, machineOf, sameButCounts, store, usePresence, userById, useStore, useTyping } from './store.ts'
 import type { Channel, HubState, Presence, User } from './api.ts'
 import { machineBotId } from './scope.ts'
 import { LETTER_MS, usePicture } from './picture.ts'
@@ -291,7 +291,7 @@ export function useNamedFaces() {
   }, [state?.users, state?.machine_icons, state?.bot.id, state?.me.id, guilds])
   // And the chats he may read, no others.
   useEffect(() => {
-    if (state) keepOnly(`${state.bot.id}:${state.me.id}`, (id) => !!store.channel(id))
+    if (state) keepOnly(`${state.bot.id}:${state.me.id}`, (id) => givenBack(store.channel(id)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state?.channels, state?.threads])
 }

@@ -80,6 +80,9 @@ export function readable(channel: Channel | undefined) {
   return !!(have & P.ADMINISTRATOR) || (have & want) === want
 }
 
+/** Listed for him, and what was said there may be shown him again. A chat whose rights are not known yet counts. */
+export const givenBack = (channel: Channel | undefined) => !!channel && (channel.permissions === undefined || readable(channel))
+
 // Where a chat nobody shows may be cut: at its last hole. Not at the one a catch-up still has to look at (staleFrom):
 // what he sent meanwhile stands behind it, and cut there the chat came back as that one message until the hub answered.
 const lastHole = (page: ChannelMessages) => page.gaps?.findLast((g) => g.after !== page.staleFrom)?.before
@@ -982,6 +985,7 @@ class Store {
       // now. Against the state with what landed during the check put back (a thread made while it
       // was on its way is in no answer to it), and only in the servers it checked.
       if (previous && !handoff && pending && this.data.state) this.withdraw(previous, this.data.state, pending)
+      for (const id of Object.keys(this.data.messages)) this.forgetHistory(id)
       // What agents do in a chat goes with the chat: their own list is read apart, and can be long in coming.
       if (previous && this.data.state) {
         const was = new Map([...previous.channels, ...previous.threads].map((c) => [c.id, readable(c)]))
@@ -1940,7 +1944,35 @@ class Store {
     return true
   }
 
+  /** No pane shows this chat, and he may see it but not its history: opening it again would show him none of it. */
+  private closedToHim(channelId: string) {
+    const channel = this.shown.has(channelId) ? undefined : this.channel(channelId)
+    return !!channel && !givenBack(channel)
+  }
+  // What he had read stays while he is in the chat, and goes with it. A read under way keeps its page, empty, until it
+  // ends. What he wrote and has not gone stands over a page still to be read (staleFrom), so opening the chat asks for it.
+  private withoutHistory(value: ChannelMessages): ChannelMessages | undefined {
+    const list = value.list.filter(unfinished), { loading, initialPending, initialFailed } = value
+    if (loading || initialPending || initialFailed) return { list, hasMore: value.hasMore, loading, initialPending, initialFailed }
+    return list.length ? { list, hasMore: true, loading, staleFrom: '0' } : undefined
+  }
+  /** The right to read a chat's history can go while he is elsewhere, or be heard of late: each new state is asked. */
+  private forgetHistory(channelId: string) {
+    const page = this.data.messages[channelId]
+    if (!page || !this.closedToHim(channelId)) return
+    this.catchUpOver(channelId)
+    this.setMessages(channelId, page, false)
+  }
+
   private setMessages(channelId: string, value: ChannelMessages, save = true) {
+    if (this.closedToHim(channelId)) {
+      const left = this.withoutHistory(value)
+      if (left) value = left
+      else {
+        const { [channelId]: _closed, ...messages } = this.data.messages
+        return this.set({ messages })
+      }
+    }
     // A page (including a failed read) may finish after the final pane closed.
     // Reopening removes the channel from hidden before it needs the older rows.
     if (!this.shown.has(channelId)) {
@@ -1949,7 +1981,7 @@ class Store {
     }
     this.set({ messages: { ...this.data.messages, [channelId]: value } })
     // What an open chat shows, once whole, is kept on the device for the next time it opens.
-    if (save && !this.data.pendingAccess && !value.loading && !value.initialFailed && !value.staleFrom && !value.filling && this.shown.has(channelId)) keepPage(channelId, value.list)
+    if (save && !this.data.pendingAccess && !value.loading && !value.initialFailed && !value.staleFrom && !value.filling && this.shown.has(channelId) && givenBack(this.channel(channelId))) keepPage(channelId, value.list)
   }
 
   // The owner's message shows as soon as they press Enter, as on Discord; the hub's copy
@@ -2101,6 +2133,8 @@ class Store {
     // An HTTP confirmation has already removed its own local row. Only the nonce says which one this is:
     // the same words, files and reply can be another send.
     let local = !known && !sent && m.nonce && m.author.id === this.data.state?.me.id ? page.list.find(row => row.local && row.nonce === m.nonce) : undefined
+    // It would be a page for him to find when he opens the chat again.
+    if (!local && this.closedToHim(m.channel_id)) return
     // Back from a sleep, other people's messages wait for the newest page: shown now, one
     // would stand right under what was loaded, as if nothing had been missed in between.
     // For a bounded time: once the catch-up is overdue they are shown, behind a gap.
@@ -2276,6 +2310,8 @@ class Store {
       }
       this.catchUpOver(channelId)
       this.rememberClosed(channelId)
+      // Not at once: a pane that is only drawn anew (Split View) shows it again in the same breath.
+      queueMicrotask(() => this.forgetHistory(channelId))
     }
   }
 
