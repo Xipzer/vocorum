@@ -30,6 +30,7 @@ test.skipIf(!ready)('given, seen at once, ended with one press; the friend’s w
   await line.getByRole('button', { name: 'End access' }).click()
   const sheet = me.getByRole('dialog', { name: 'Sam is out' })
   await sheet.getByText('Signed out on 1 device, taken out of 1 server.').waitFor()
+  await sheet.getByRole('button', { name: 'Undo' }).waitFor()
   await still(me, 'friend-ended')
   await line.waitFor({ state: 'detached' })
   // His open window leaves by itself, and the hub gives a browser that asks for the app one line: no data and no app.
@@ -38,3 +39,18 @@ test.skipIf(!ready)('given, seen at once, ended with one press; the friend’s w
   await still(his, 'friend-out')
   for (const p of [me, his]) { await p.unrouteAll({ behavior: 'ignoreErrors' }); await p.context().close() }
 }, 90_000)
+
+test.skipIf(!ready)('undone within its time: he is in the servers again, and his devices are not', async () => {
+  const guildId = f.hub.options.config.guildId
+  const kim = await memberDevice(f.hub, 'Kim')
+  const role = (await f.hub.twin.prisma.role.findMany({ where: { guildId } })).find((r) => r.name === 'Helpers')!
+  const me = await f.page('desktop')
+  await f.go(me, `#/c/${f.demo.website.id}`)
+  await me.evaluate(([path, roles]) => fetch(path as string, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roles }) }), [`/client/guilds/${guildId}/members/${kim.userId}/roles`, [role.id]] as const)
+  await me.locator('.access-line').getByRole('button', { name: 'End access' }).click()
+  await me.getByRole('dialog', { name: 'Kim is out' }).getByRole('button', { name: 'Undo' }).click()
+  await me.getByRole('dialog', { name: 'Kim is back in your servers' }).waitFor()
+  expect((await kim.device.fetch('/client/state')).status).toBeGreaterThanOrEqual(401)
+  expect(await f.hub.twin.prisma.guildMember.count({ where: { guildId, userId: kim.userId } })).toBe(1)
+  await me.context().close()
+}, 60_000)
