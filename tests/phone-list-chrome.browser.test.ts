@@ -3,7 +3,7 @@
 // - the You bar has Discord's form: a card tucked inside the screen (24pt each side, 56pt tall,
 //   16pt corners), his 60pt picture on its left end standing 2pt over it, his name with a chevron
 //   and a line under it. The bar carries Agents, Machines, Inbox, Scheduled and Services;
-// - the head of the list is the server's name in 20pt bold with a chevron that leads on, and one
+// - the head of the list is the server's name in 20pt semibold with a chevron that leads on, and one
 //   row under it from 16pt in to 16pt in: Search, then two 32pt squares 12pt apart (Invite, as
 //   Discord's, and our thread filter);
 // - a category has no "+" and no picture before its name on a phone and an iPad; Create Channel
@@ -129,7 +129,7 @@ inBoth("the list's panel is one card beside the rail: one edge, a 24pt corner un
 inBoth("the list's head: the name with a chevron that leads on; Search, Invite and the filter in one row", async (app) => {
   const p = await list(app)
   const main = await box(p, '.side-main')
-  expect(await style(p, '.side-title', 'font-size', 'font-weight')).toEqual(['20px', '700'])
+  expect(await style(p, '.side-title', 'font-size', 'font-weight')).toEqual(['20px', '600'])
   const title = await box(p, '.side-title-pill > span')
   expect(title.left - main.left).toBe(17)
   // The chevron points on (a right chevron's path), not down.

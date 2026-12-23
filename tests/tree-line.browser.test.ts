@@ -35,8 +35,8 @@ for (const kind of ['desktop', 'phone'] as const) for (const last of ['plain', '
       }
       const at = await past(p)
       console.log('TREE', JSON.stringify({ engine, kind, row: last, ...at }))
-      expect(at.past).toBeLessThanOrEqual(0)
-      expect(at.past).toBeGreaterThanOrEqual(-6)
+      // A phone's bend is 12 tall, a computer's 6: the line stops inside it, never beside the curve.
+      expect(at.past).toBe(kind === 'phone' ? -10 : -4)
     } finally { await p.context().close() }
   }, 60_000)
 
@@ -59,7 +59,6 @@ test.skipIf(!behaviour)('two threads change places with the tree as tall as befo
     expect(heights[1]).toBe(heights[0])
     const at = await past(p)
     expect(at.last).toContain('Tree upper')
-    expect(at.past).toBeLessThanOrEqual(0)
-    expect(at.past).toBeGreaterThanOrEqual(-6)
+    expect(at.past).toBe(-4)
   } finally { await p.context().close() }
 }, 60_000)

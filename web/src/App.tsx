@@ -368,7 +368,10 @@ function Tree({ children }: { children: React.ReactNode }) {
       // To the last row's own elbow, wherever its styles put that (a role line makes a row taller). The
       // sessions linked to it, open or folded, hang below.
       const last = [...el.querySelectorAll<HTMLElement>('.channel:not(.linked-row)')].at(-1)
-      const height = last ? last.getBoundingClientRect().top - el.getBoundingClientRect().top + parseFloat(getComputedStyle(last, '::before').height) - 4 || 0 : 0
+      const elbow = last && getComputedStyle(last, '::before')
+      // Two into the bend, where the two lines are still one: further down the trunk would stand out of the curve.
+      const bend = Math.max(4, parseFloat(elbow?.borderBottomLeftRadius.split(' ').at(-1) ?? '') - 2 || 0)
+      const height = last && elbow ? last.getBoundingClientRect().top - el.getBoundingClientRect().top + parseFloat(elbow.height) - bend || 0 : 0
       // Written here, not drawn: the line is right in the frame its rows change in.
       trunk.current!.style.height = `${height}px`
     }
@@ -876,7 +879,8 @@ const DraftMark = memo(function DraftMark({ channelId }: { channelId: string }) 
 })
 
 /** Menus are ordered for the hand that opens them: a finger's sheet stands at half height. */
-const byFinger = () => window.matchMedia('(pointer: coarse)').matches
+const finger = window.matchMedia('(pointer: coarse)')
+const byFinger = () => finger.matches
 
 // Memoised: a message anywhere replaces the workspace state and redraws the sidebar, and
 // each row should redraw only when its own thread, session, unread or mention count does.
@@ -1238,8 +1242,8 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
   const glyph = channelIcon(channel)
   return (
     <button data-nav={channel.id} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...(pin ? pin.props : drag)}>
-      {/* The plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
-        <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private channel (locked)' : undefined}>{glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
+      {/* A computer's plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
+        <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private channel (locked)' : undefined}>{byFinger() && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'voiceChannel') ? <Icon name={glyph} className="list-mark" touch /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
       <span className="channel-name"><E>{channel.name}</E></span>
       {pin && <PinMark />}
       <DraftMark channelId={channel.id} />
@@ -2278,7 +2282,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
             {guild === state.admin_guild_id && <Icon name="shield" size={16} className="admin-mark" />}
             <span>{guildName}</span>
             {/* Discord's iOS chevron leads on; a computer's opens a menu under the name. */}
-            <Icon name={desktop ? 'down' : 'chevron'} size={desktop ? 16 : 14} />
+            <Icon name={desktop ? 'down' : 'chevron'} size={desktop ? 16 : 13} />
           </span>
         </button>
         {guild === state.admin_guild_id && (
@@ -2303,7 +2307,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
           {/* Beside Search, as Discord's iOS list has it: Invite, for who may invite. */}
           {!desktop && canInvite(guild) && (
             <button className="icon-button side-tool field-box" onClick={() => sessionActions.settings?.('invite')} aria-label="Invite people" title="Invite people">
-              <Icon name="invite" size={20} />
+              <Icon name="invite" size={20} touch />
             </button>
           )}
           {/* The thread filter, ours, takes the place Discord gives Events: there it is a square like Invite. */}

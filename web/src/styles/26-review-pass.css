@@ -97,9 +97,11 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] :is(.chat, .chat > 
     left: -11px;
     width: 8px;
   }
-  /* Discord's ticks are straight; only the last thread's turns the corner. */
-  .tree > div > .channel:not(:last-child)::before {
-    border-bottom-left-radius: 0;
+  /* A computer's ticks are straight on Discord; only the last thread's turns the corner. Its phone and iPad turn each. */
+  @media (pointer: fine), (pointer: none) {
+    .tree > div > .channel:not(:last-child)::before {
+      border-bottom-left-radius: 0;
+    }
   }
 }
 /* Members in the side panel: Discord's 42px rows, with or without a note line, 8px insets. */

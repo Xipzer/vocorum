@@ -36,3 +36,31 @@ test.skipIf(!behaviour)('a computer at an iPad\'s width keeps the desktop\'s 32p
     expect([...new Set((await rows(p)).map(([h]) => h))]).toEqual([32])
   } finally { await p.context().close() }
 }, 60_000)
+
+// The rows' own drawing, the same on an iPhone and an iPad (Discord's captures of 5 and 12 Dec): the marks 15.4 of ink
+// in a 20 box, a grey step under the names; a category's head over them; threads in the channels' type, every branch
+// round and the trunk ending inside the last bend. An iPad wore a computer's.
+for (const [name, size] of [['an iPhone', 'phone'], ['an iPad', { width: 1180, height: 820 }]] as const)
+  test.skipIf(!behaviour)(`${name}: marks, names, heads and branches are Discord's`, async () => {
+    const p = await f.page(size, { theme: 'dark' }, { touch: true, ios: true })
+    try {
+      await f.go(p, name === 'an iPhone' ? '' : `#/c/${f.demo.kimaki.id}`)
+      await p.locator('.sidebar .tree .channel').first().waitFor()
+      const seen = await p.evaluate(() => {
+        const css = (el: Element | null, ...keys: string[]) => { const s = getComputedStyle(el!); return keys.map((k) => s.getPropertyValue(k)) }
+        const quiet = (at: string) => [...document.querySelectorAll(`.sidebar ${at}:not(.active, .unread, .muted, .older)`)].filter((el) => el.getBoundingClientRect().height)
+        const channel = quiet('.channel:has(.list-mark)')[0]!, thread = quiet('.tree .channel')[0]!, head = document.querySelector('.sidebar .category-name')!
+        const mark = channel.querySelector('.list-mark')!.getBoundingClientRect()
+        const branches = [...document.querySelectorAll('.sidebar .tree .channel')].map((el) => getComputedStyle(el, '::before').borderBottomLeftRadius)
+        const search = document.querySelector('.thread-search-tools > .search')!.getBoundingClientRect(), list = document.querySelector('.sidebar .channel-list')!
+        return {
+          mark: [mark.width, mark.height], ink: css(channel.querySelector('.hash'), 'color')[0], name: css(channel, 'color', 'font-size', 'font-weight'), thread: css(thread, 'color', 'font-size', 'font-weight'),
+          head: css(head, 'color', 'font-size', 'font-weight'), branches: [...new Set(branches)], room: [list.getBoundingClientRect().top - search.bottom, parseFloat(getComputedStyle(list).paddingTop)],
+        }
+      })
+      expect(seen).toEqual({
+        mark: [20, 20], ink: 'rgb(129, 130, 138)', name: ['rgb(150, 151, 158)', '16px', '500'], thread: ['rgb(150, 151, 158)', '16px', '500'],
+        head: ['rgb(171, 172, 178)', '14px', '600'], branches: ['8px 12px'], room: [16, 8],
+      })
+    } finally { await p.context().close() }
+  }, 60_000)

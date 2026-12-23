@@ -97,6 +97,7 @@
   --list-panel-r: 12px;
   --list-selected: var(--fill-selected);
   --list-text: var(--text-quiet);
+  --list-glyph: var(--text-quiet);
   --category-text: var(--text-quiet);
   --page-bg: var(--bg-1);
   --menu-rule: var(--line-raised);
@@ -255,8 +256,8 @@
      whose page is the whole screen; none in the wide layout, where the whole card starts under it. */
   --bar-room: env(safe-area-inset-top);
   --card-line: var(--frame-line, var(--line-strong));
-  --list-head-foot: 8px;
-  --list-rule: var(--line);
+  --list-head-foot: 16px;
+  --list-rule: var(--line-strong);
   --dock-edge: 8px;
   --dock-r: var(--r-control);
   /* One card padding: callouts, code, files, embeds. */
@@ -734,8 +735,6 @@ html:root[data-accent] {
     --card-line: var(--line-strong);
     --list-panel: var(--bg-2);
     --list-panel-r: 24px;
-    --list-head-foot: 16px;
-    --list-rule: var(--card-line);
     --float-start: 12px;
     --float-edge: 16px;
     --float-r: 16px;

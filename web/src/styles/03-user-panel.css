@@ -44,11 +44,11 @@
 }
 /* An iPad's list runs on beneath the card to the screen's foot, as Discord's, and is gone by the card's
    foot; its last row still scrolls up clear of the card. Under Search its rows end softly too: the
-   first ten px are the list's own room above its first row, so nothing is dimmed at rest. */
+   first eight px are the list's own room above its first row, so nothing is dimmed at rest. */
 @media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
   .side-main:not(:has(> .bulk-bar)) > .channel-list {
     --list-reveal: var(--dock-space);
-    --list-head-room: 10px;
+    --list-head-room: 8px;
     margin-bottom: calc(-1 * var(--list-reveal));
     padding-top: var(--list-head-room);
     scroll-padding-block: var(--list-head-room) var(--list-reveal);

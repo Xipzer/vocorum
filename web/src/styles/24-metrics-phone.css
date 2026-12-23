@@ -45,22 +45,61 @@
   :root {
     --dock-h: 56px;
   }
+  .sidebar .channel-list {
+    padding-top: 8px;
+  }
+  /* Its words start under the server's name and the search field. */
+  .sidebar .channel-list:not(.dm-list) .category-name {
+    padding-left: 4px;
+  }
+  .chat-sub {
+    font: var(--chat-sub-font);
+  }
+}
+/* The channel list on a phone and an iPad alike: Discord's iPad app draws its iPhone's (captures of 5 and 12 Dec).
+   Threads in the channels' type, each branch turning the corner, the glyph 15.4 across and a step under its name's
+   ink. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) and (min-height: 600px) {
   .category {
     margin-top: 17px;
   }
   .category-name {
-    padding: 0 8px 11px;
+    padding-bottom: 11px;
     font: 600 14px/18px var(--font);
   }
   .category-name > svg {
-    width: 11px;
-    height: 11px;
+    width: 13px;
+    height: 13px;
+    margin-left: -1px;
+    stroke-width: 1.15px;
   }
-  .channel .hash {
-    font: 400 20px/22px var(--font-glyph);
+  .sidebar .side-main {
+    --fill-selected: var(--list-selected);
+    --text-quiet: var(--list-text);
   }
-  .chat-sub {
-    font: var(--chat-sub-font);
+  .sidebar .category-name {
+    color: var(--category-text);
+  }
+  .sidebar .channel .hash > .list-mark {
+    width: 20px;
+    height: 20px;
+    margin-inline: -3px;
+    stroke-width: 1.55px;
+  }
+  .sidebar .channel:not(.active, .unread, .muted) .hash {
+    color: var(--list-glyph);
+  }
+  .sidebar .tree .channel:not(.older) {
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .sidebar .tree .channel:not(.older, .unread) {
+    font-weight: var(--fw-medium);
+  }
+  .sidebar .tree .channel::before {
+    width: 10px;
+    border-bottom-left-radius: 8px 12px;
+    border-bottom-right-radius: 1px;
   }
 }
 
@@ -258,11 +297,6 @@ html:not([data-desktop]) {
     margin-top: env(safe-area-inset-top);
     padding-top: 0;
     background: var(--list-panel);
-    --fill-selected: var(--list-selected);
-    --text-quiet: var(--list-text);
-  }
-  .sidebar .category-name {
-    color: var(--category-text);
   }
   .side-panel {
     background: var(--page-bg);

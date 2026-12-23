@@ -104,7 +104,7 @@ html:not([data-desktop]) {
     padding: 8px 0 5px;
     border-bottom: 0;
     font-size: var(--fs-title);
-    font-weight: var(--fw-bold);
+    font-weight: var(--fw-semibold);
     line-height: 24px;
   }
   .sidebar .side-title-pill {
@@ -115,6 +115,7 @@ html:not([data-desktop]) {
   }
   .sidebar .side-title-pill > svg {
     flex: none;
+    stroke-width: 1.15px;
     color: var(--text-muted);
   }
   /* Beside Search, 12pt apart (the squares themselves are below, for an iPad too). */
@@ -136,6 +137,7 @@ html:not([data-desktop]) {
   }
   .sidebar .thread-search-tools > .search:has(input:placeholder-shown):not(:focus-within) {
     justify-content: center;
+    gap: 4px;
     color: var(--text-strong);
   }
   .sidebar .thread-search-tools > .search:not(:focus-within) input:placeholder-shown {
@@ -169,7 +171,6 @@ html:not([data-desktop]) {
   .sidebar .channel-list .tree {
     --tree-inset: 11px;
     --branch-inset: 13px;
-    --thread-font: 16px;
   }
   .sidebar .channel-list .tree .channel::before { left: calc(-1 * var(--branch-inset)); }
 
@@ -213,7 +214,7 @@ html:not([data-desktop]) {
   min-width: 0;
   padding: 0;
   border-radius: var(--r-control);
-  color: var(--text-muted);
+  color: var(--text-strong);
 }
 .side-tool .mark-trigger {
   width: calc(var(--phone-tool) - 2px);

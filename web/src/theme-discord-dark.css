@@ -225,6 +225,9 @@
     --list-panel: #1a1a1e;
     --list-search-bg: #29292e;
     --list-search-line: #2d2d32;
+    --list-selected: rgb(151 151 159 / 0.2);
+    --list-text: #96979e;
+    --category-text: var(--text-muted);
   }
 }
 /* An iPad's own: the line of his panel and the message box (Discord's iPad app, 22 Dec). */
@@ -241,9 +244,6 @@
     --search-text: #fbfbfb;
     --composer-line: #29292e;
     --list-panel-line: #222225;
-    --list-selected: rgb(151 151 159 / 0.2);
-    --list-text: #96979e;
-    --category-text: var(--text-muted);
     --page-bg: #202024;
   }
 }
