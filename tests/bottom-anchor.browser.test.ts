@@ -277,7 +277,8 @@ test.skipIf(!behaviour || engine === 'webkit')('app: wrapped text after steps ca
       const cdp = await p.context().newCDPSession(p)
       const at = await p.locator('.chat-history').first().evaluate(el => {
         const bounds = el.getBoundingClientRect(), y = bounds.top + bounds.height / 2
-        const row = [...el.querySelectorAll('.message')].find(r => r.getBoundingClientRect().bottom >= y)!
+        // The first row there that can be found again: folded steps have no id of their own.
+        const row = [...el.querySelectorAll('.message[id]')].find(r => r.getBoundingClientRect().bottom >= y)!
         return { point: { x: bounds.right - 8, y }, top: row.getBoundingClientRect().top, id: row.id }
       })
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at.point] })
