@@ -17,7 +17,8 @@ export type UserPresence = {
   status: PresenceStatus
   // A person's custom status; expires_at in ms, null: until cleared.
   custom_status?: { text: string; expires_at: number | null }
-  // People: each connected app window.
+  // People: each connected app window. For anyone else only the chats they have open in front of them (`id` is the
+  // chat's, `name` empty): which devices they have is theirs.
   devices?: Array<{ id: string; name: string; channel_id: string | null; visible: boolean }>
   // Bots: each machine that logs in as this bot user, with what it says it is doing.
   machines?: Array<{ machine: string; online: boolean; activity: string | null; activity_at?: number }>
@@ -192,7 +193,8 @@ export class Presence {
     if (presence.status === 'invisible' || (profile && !profile.showPresence)) return { user_id: presence.user_id, status: 'offline' }
     if (profile && !profile.showActivity) return { user_id: presence.user_id, status: presence.status, ...(presence.custom_status && { custom_status: presence.custom_status }), ...(presence.discord_status && { discord_status: presence.discord_status }) }
     const visible = await this.hub.access.listedChannels(viewer)
-    return { ...presence, devices: presence.devices?.map((d) => ({ ...d, channel_id: d.channel_id && visible.has(d.channel_id) ? d.channel_id : null })) }
+    const places = new Set(presence.devices?.flatMap((d) => (d.visible && d.channel_id && visible.has(d.channel_id) ? [d.channel_id] : [])))
+    return { ...presence, ...(presence.devices && { devices: [...places].map((id) => ({ id, name: '', channel_id: id, visible: true })) }) }
   }
 
   // Presence of the people `viewer` shares a guild with, and the bot.
