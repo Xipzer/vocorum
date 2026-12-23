@@ -108,7 +108,8 @@
   max-width: none;
   border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
   padding: 8px 16px max(24px, env(safe-area-inset-bottom));
-  box-shadow: none;
+  /* It passes its place on the way up (--popsheet-in-ease): its colour goes on below its foot. */
+  box-shadow: 0 32px 0 var(--sheet);
   /* A sheet taller than the screen scrolls under the finger; pulled down from its top it
      follows the finger instead (Sheet.tsx holds the scroll for that). */
   touch-action: pan-y;
@@ -217,6 +218,7 @@
   max-height: none;
   border-radius: var(--r-sheet-top);
   padding-bottom: 0;
+  box-shadow: none;
   overflow-y: auto;
   overscroll-behavior: contain;
 }

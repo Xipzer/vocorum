@@ -238,6 +238,42 @@ test.skipIf(!ready)('Ask agent holds what is wrong and where its log is, for the
   } finally { await p.context().close() }
 }, 60_000)
 
+// A phone's sheet passes its place by a fortieth of its height and settles back, as Discord's: its colour goes on under it.
+test.skipIf(!ready)('phone: nothing shows under a sheet as it passes its place on the way up', async () => {
+  const { p } = await open({ size: 'phone' })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.evaluate(() => new MutationObserver(() => { for (const a of document.querySelector('.sheet-layer')?.getAnimations({ subtree: true }) ?? []) a.pause() }).observe(document.body, { childList: true, subtree: true }))
+    await broken(p, 'price-feed').getByRole('button', { name: 'Ask agent' }).click()
+    const sheet = p.locator('.sheet-layer.phone .ask-sheet')
+    await sheet.waitFor()
+    // Held where it stands highest.
+    const over = await sheet.evaluate((el) => {
+      const all = el.closest('.sheet-layer')!.getAnimations({ subtree: true })
+      let best = 0, high = 0
+      for (let t = 150; t < 350; t += 5) {
+        for (const a of all) a.currentTime = t
+        const gap = innerHeight - el.getBoundingClientRect().bottom
+        if (gap > high) [best, high] = [t, gap]
+      }
+      for (const a of all) a.currentTime = best
+      return high
+    })
+    expect(over).toBeGreaterThan(4)
+    const { width, height } = p.viewportSize()!
+    const foot = (await p.screenshot({ clip: { x: width / 2, y: height - 40, width: 1, height: 40 } })).toString('base64')
+    const colours = await p.evaluate(async (png) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${png}`
+      await img.decode()
+      const canvas = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }), c = canvas.getContext('2d')!
+      c.drawImage(img, 0, 0)
+      return [...new Set(Array.from({ length: img.height }, (_, y) => [...c.getImageData(0, y, 1, 1).data].join()))]
+    }, foot)
+    expect(colours, `${over} px over the foot of the screen`).toHaveLength(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!ready)('one service: what it takes, how often it crashed, how old its version is', async () => {
   const { p } = await open()
   try {
