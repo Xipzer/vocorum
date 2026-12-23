@@ -7,7 +7,11 @@ import { lastRead } from './last-read.ts'
 import { readable, sameButCounts, store, useStore } from './store.ts'
 
 const machinesRead = lastRead<MachineSummary[]>('machines', () => (store.data.sessionsRead ? store.data.machines : undefined), true)
-const sessionsRead = lastRead<Record<string, SessionSummary>>('sessions', () => (store.data.sessionsRead ? Object.fromEntries(Object.entries(store.data.sessions).filter(([, s]) => s.state !== 'idle')) : undefined), true)
+const sessionsNow = () => (store.data.sessionsRead ? Object.fromEntries(Object.entries(store.data.sessions).filter(([, s]) => s.state !== 'idle')) : undefined)
+const sessionsRead = lastRead<Record<string, SessionSummary>>('sessions', sessionsNow, true)
+// While who may see what is asked again, an open list stands as it was a moment ago, not as the app was last put away.
+// Only the sessions, which go one by one with the hub's word (useMayRead): a machine's counts tell of all its chats.
+store.onEmptying(() => { const now = sessionsNow(); if (now) sessionsRead.set(now) })
 
 const NONE: Record<string, SessionSummary> = {}
 /** Those of chats he may read by the hub's word. While there is none they stay as they were; while it is asked again its

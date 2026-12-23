@@ -443,6 +443,9 @@ class Store {
   }
   private privacyWrites = new Map<string, symbol>()
   onViewerChange(reset: () => void) { this.viewerCaches.add(reset) }
+  // Before a change of access empties what the hub said, for the same person: what stood there is still in `data`.
+  private emptying = new Set<() => void>()
+  onEmptying(keep: () => void) { this.emptying.add(keep) }
 
   // Caches must see each accepted snapshot after replay, even if a phone
   // slide holds render subscriptions across a loss and restoration of access.
@@ -2937,6 +2940,7 @@ class Store {
         }, 150)
         this.servicesHeard++
         this.replicasHeard++
+        for (const keep of this.emptying) keep()
         this.set({ viewerVersion: (this.data.viewerVersion ?? 0) + 1, links: {}, sessions: {}, sessionsRead: false, machines: [], routines: [], services: null, servicesHost: undefined, replicas: undefined })
       }
     }

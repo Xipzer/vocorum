@@ -163,6 +163,38 @@ test.skipIf(!ready)('an outline is quiet among messages, clear over a wallpaper 
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!ready)('when who may see what changes, an open list stands as it was last shown until the hub says it anew', async () => {
+  const it = await app('desktop')
+  const { p } = it
+  const thread = await f.demo.website.threads.create({ name: 'Water the plants' })
+  const holds: Array<() => void> = []
+  let held = false, title = 'Water the plants'
+  try {
+    await rewriteState(p, (s) => ({ ...s, machines: ['studio'] }))
+    await p.route('**/client/overview', async (r) => {
+      if (held) await new Promise<void>((done) => holds.push(done))
+      await r.fulfill({ json: { machines: [{ name: 'studio', online: true, waiting: 0, running: 1, failed: 0 }], sessions: [{ id: thread.id, title, state: 'busy', since: new Date(Date.now() - 300_000).toISOString(), machine: 'studio', project: 'garden', projectId: null, lastMessageId: null }] } }).catch(() => {})
+    })
+    await it.start()
+    await it.show('Services')
+    await panel(p).getByText('shop-web').first().waitFor()
+    await it.show('Running')
+    await panel(p).getByText('Water the plants').waitFor()
+    held = true
+    title = 'Feed the birds'
+    const state = p.waitForResponse('**/client/state')
+    f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId })
+    await (await state).finished()
+    await expect.poll(() => holds.length).toBeGreaterThan(0)
+    // Not empty, not an outline: the row of a moment ago, not to be pressed.
+    await panel(p).locator('.earlier[inert]').getByText('Water the plants').waitFor()
+    held = false
+    for (const go of holds) go()
+    await panel(p).getByText('Feed the birds').waitFor()
+    expect(await panel(p).locator('.earlier').count()).toBe(0)
+  } finally { held = false; for (const go of holds) go(); it.release(); await p.context().close() }
+}, 60_000)
+
 test.skipIf(!ready)('what was kept and cannot be drawn is let go: one Reload, and the panel opens again', async () => {
   const it = await app('desktop')
   const { p } = it
