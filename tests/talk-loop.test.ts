@@ -130,9 +130,10 @@ const doubtful = (nothing: number) => {
 
 test('a word he said on its own is heard, also when the hearing is in doubt; in silence nothing is', async () => {
   const second = new Float32Array(16_000)
-  expect(await new Recognizer(doubtful(2)).read(second)).toEqual([])
-  expect(await new Recognizer(doubtful(2)).read(second, true)).toEqual([' No'])
-  expect(await new Recognizer(doubtful(6)).read(second, true)).toEqual([])
+  expect(await new Recognizer(doubtful(0.5)).read(second)).toEqual([])
+  expect(await new Recognizer(doubtful(0.5)).read(second, true)).toEqual([' No'])
+  // As unsure as this it is of coughs and laughs.
+  expect(await new Recognizer(doubtful(2)).read(second, true)).toEqual([])
 })
 
 test('a word spelled again after his turn is forgotten does not begin his next one', async () => {

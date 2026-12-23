@@ -22,7 +22,7 @@ const WIDTH = 1024
 const DECODER = 640
 const MOST_PER_FRAME = 10
 /** How much less sure than "nothing" a word may be where one must be. */
-const DOUBT = 3
+const DOUBT = 1
 
 type Data = { data: Float32Array | BigInt64Array | Int32Array; dims: number[] }
 export type RecognizerModels = { encoder: Model; decoder: Model; joiner: Model; pieces: string[] }
