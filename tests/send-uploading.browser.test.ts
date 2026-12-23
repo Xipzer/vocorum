@@ -181,14 +181,15 @@ test.skipIf(!behaviour)('desktop: a file that fails is marked on its tile and na
     expect(posts).toEqual([])
     const before = new Map(tries)
     await note.getByRole('button', { name: 'Retry' }).click()
-    await expect.poll(() => posts.length, { timeout: 30_000 }).toBe(1)
-    // Only that file went again.
-    for (const [name, n] of tries) expect(n - (before.get(name) ?? 0), name).toBe(name === 'screenshot-7.png' ? 1 : 0)
     // The hub's copy: the message whole, its 13 files.
     await expect.poll(() => p.evaluate((text) => {
       const row = [...document.querySelectorAll('.message:not(.uploading):not(.sending)')].find((m) => m.querySelector('.markdown')?.textContent?.includes(text))
       return row?.querySelectorAll('.media-cell').length ?? 0
     }, text), { timeout: 30_000 }).toBe(13)
+    // Only that file went again, and the message is there once, whether the page or the hub was first to send it.
+    for (const [name, n] of tries) expect(n - (before.get(name) ?? 0), name).toBe(name === 'screenshot-7.png' ? 1 : 0)
+    expect(posts.length).toBeLessThanOrEqual(1)
+    expect(await row.count()).toBe(1)
   } finally { await p.context().close() }
 }, 90_000)
 

@@ -319,3 +319,24 @@ test.skipIf(!behaviour)('refused when its files are up, and deleted by him: the 
     await expect.poll(() => keptHere(s.p)).toBe(0)
   } finally { await s.end() }
 }, 60_000)
+
+test.skipIf(!behaviour)('the page ended in his Cancel, and the hub had sent it by then: the next one is done with it in any chat, and what waited behind it goes', async () => {
+  const s = await scene('Ended too late')
+  try {
+    await s.add(s.p, ['late.bin', 800_000])
+    await s.say(s.p, 'Sent by then')
+    await expect.poll(s.waiting).toEqual(['Sent by then'])
+    await s.say(s.p, 'Behind it')
+    await s.p.evaluate(() => {
+      const o = Object.keys(localStorage).filter((k) => k.startsWith('outbox:send:')).map((k) => JSON.parse(localStorage.getItem(k)!)).find((o) => o.files)!
+      localStorage.setItem(`outbox:let-go:${o.nonce}`, JSON.stringify({ owner: o.owner, nonce: o.nonce, channelId: o.channelId, keys: o.files.map((f: { key: string }) => f.key) }))
+    })
+    await s.p.close()
+    await s.bring('late.bin')
+    await expect.poll(s.hub).toEqual([['Sent by then', 'late.bin']])
+    const p = await s.context.newPage()
+    await visit(p, f.demo.thread.id)
+    await expect.poll(s.hub, { timeout: 15_000 }).toEqual([['Sent by then', 'late.bin'], ['Behind it']])
+    await expect.poll(() => keptHere(p)).toBe(0)
+  } finally { await s.end() }
+}, 60_000)
