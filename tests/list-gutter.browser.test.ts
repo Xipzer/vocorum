@@ -36,7 +36,10 @@ for (const [mode, app] of MODES)
       await t.send('-# ┣ shell _pnpm test_')
       await expect.poll(() => row(p, busy).getAttribute('data-thread-activity')).toBe('busy')
       // Once read, activity is still visible in the gutter.
+      // The thread has to have been on the screen: gone again before it was drawn, it stays unread, and rightly.
+      const read = p.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/client/read') && (r.postData() ?? '').includes(busy))
       await f.go(p, `#/c/${busy}`)
+      await read
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       await expect.poll(() => row(p, busy).getAttribute('class')).not.toContain('unread')
       const active = await gutter(p, busy)
