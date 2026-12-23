@@ -18,6 +18,7 @@ import { BOARD_AUTO_OPEN } from './board-route.ts'
 import { facesRead } from './kept-faces.ts'
 import { forgetMissingImages, forgetPicture, retryForbiddenPictures } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
+import { forgetRuns, watchRun } from './run-watch.ts'
 import { because, failureText } from './failure.ts'
 import { previewText } from '../../src/preview-text.ts'
 import { runWords } from '../../src/run-words.ts'
@@ -965,7 +966,10 @@ class Store {
       if (held) for (const key of Object.keys(state) as Array<keyof HubState>) if (key !== 'history' && key !== 'user_status') Object.assign(state, { [key]: keepSame(held[key], state[key]) })
       // A hub that has just started leaves the links out and sends them when it knows them.
       this.set({ state, keptAt: kept?.at, seen, favourites: state.favourites ?? [], serverOrder: state.server_order ? { kept: state.server_order, steps: switched ? [] : this.data.serverOrder?.steps ?? [] } : null, closedDms: state.closed_dms ?? {}, mentions, links: state.links ?? (switched ? {} : this.data.links), output: state.output ?? {} })
-      if (handoff) for (const reset of this.viewerCaches) reset()
+      if (handoff) {
+        forgetRuns()
+        for (const reset of this.viewerCaches) reset()
+      }
       // The chats this device kept for this person on this hub (message-cache.ts): its bot is the hub's own.
       void openMessages(`${state.bot.id}:${state.me.id}`)
       // Repair the snapshot before telling any readers. Compare each arrival
@@ -1151,6 +1155,7 @@ class Store {
       if (current) sessions[id] = current
       else delete sessions[id]
     }
+    for (const s of Object.values(sessions)) watchRun(s.id, s)
     // Keep the authorised snapshot unless live rows crossed it. An owner's
     // fleet update also carries newer connection status for idle machines.
     const machines = this.data.state?.hub_owner === false
@@ -1163,6 +1168,7 @@ class Store {
     this.loadingOverview?.add(id)
     const prior = this.data.sessions[id]
     if (!session && !prior) return
+    watchRun(id, session)
     const sessions = { ...this.data.sessions }
     if (session) sessions[id] = session
     else delete sessions[id]
