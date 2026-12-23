@@ -226,7 +226,10 @@
 .sheet-layer.phone .sheet.sheet.footed {
   overflow: hidden;
 }
+/* What is placed in the card (a profile's picture and its status bubble) is placed in here and scrolls with
+   it: placed by the sheet around it, both stood still over the rows that scrolled under them (R167). */
 .sheet-scroll {
+  position: relative;
   height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
