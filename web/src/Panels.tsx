@@ -698,7 +698,7 @@ function useMentions(guildId?: string, channelId?: string) {
     const current = () => live && access === store.data.accessVersion
     api.inbox(channelId ? { channelId } : guildId ? { guildId } : undefined).then(r => {
       if (current()) setMentions(r.mentions.filter(m => !dismissed.has(m.message.id)))
-    }, (e: Error) => { if (current()) setError(failureText(e)) }).finally(() => {
+    }, (e: Error) => { if (current()) setError(because("Couldn't load your mentions.", e)) }).finally(() => {
       if (dismissedDuringRead.current === dismissed) dismissedDuringRead.current = null
     })
     return () => { live = false }
@@ -916,7 +916,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
 export function ChatMentions({ channelId, onClose, onJump }: { channelId: string; onClose: () => void; onJump: Jump }) {
   const { list, error, unread, retry } = useMentions(undefined, channelId)
   return <Panel title="Mentions here" icon="at" count={list?.length} onClose={onClose}>
-    <div className="panel-body">{error ? <PanelError retry={retry}>{error}</PanelError> : !list ? <Outlines of="card" label="Loading mentions" /> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
+    <div className="panel-body">{error && <PanelError retry={retry}>{error}</PanelError>}{!list ? !error && <Outlines of="card" label="Loading mentions" /> : !list.length ? <Empty icon="at" title="No mentions in this chat"/> : list.map(m => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump}/>)}</div>
   </Panel>
 }
 

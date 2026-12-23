@@ -2,8 +2,9 @@
 // so there is only one next step, even when both updaters have something to install.
 import { Fragment, useEffect, useState } from 'react'
 import { api, type DeviceInfo, type HubUpdate } from './api.ts'
-import { ErrorNote } from './ErrorNote.tsx'
+import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { deviceIcon } from './device-icon.ts'
+import { because } from './failure.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { knownDevices, useKnown, useWhenBack } from './known.ts'
 import { Outlines } from './LoadingRows.tsx'
@@ -246,15 +247,16 @@ function Devices({ status }: { status: Status }) {
       if (!live || !viewer()) return
       setDevices(r.devices)
       setError(null)
-    }, e => { if (live) setError(message(e)) })
+    }, e => { if (live) setError(because("Couldn't load your devices.", e)) })
     return () => { live = false }
   }, [hub?.checked, latest?.seq, retry])
   const apps = devices?.filter(d => d.kind === 'app').sort((a, b) => Number(b.current) - Number(a.current))
   if (!error && !apps) return <Group title="Devices"><Outlines of="setting" label="Loading your devices" /></Group>
   if (!error && !apps?.length) return null
   return <Group title="Devices">
-    {error ? <ErrorNote className="settings-feedback bad" retry={() => setRetry(n => n + 1)}>{error}</ErrorNote> : <div className="update-devices">
-      {apps?.map(d => {
+    {error && <FormError className="settings-feedback bad" retry={() => setRetry(n => n + 1)}>{error}</FormError>}
+    {!!apps?.length && <div className="update-devices">
+      {apps.map(d => {
         const here = d.current ? local : null
         const label = deviceStatus(d, latest, here, ready, Boolean(app) && !pending(hub).length && !status.installing)
         return <details key={d.id}>

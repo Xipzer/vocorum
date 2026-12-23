@@ -136,3 +136,50 @@ test.skipIf(!behaviour)('computer: unread cards that could not be read say so on
     await note.waitFor({ state: 'detached' })
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('computer: the devices under Updates and the mentions of a chat stay when they cannot be read again, under a note that says what was not read', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'Three buoys' })
+  await thread.send(`<@${f.owner}> the third buoy is loose.`)
+  const p = await f.page('desktop')
+  try {
+    let down = false
+    await p.route(/\/client\/(devices|inbox)(\?|$)/, (r) => (down && r.request().method() === 'GET' ? r.abort('internetdisconnected') : r.fallback()))
+    // The demo's own devices are browsers; the card lists apps.
+    await p.route(/\/client\/devices$/, async (r) => {
+      if (down || r.request().method() !== 'GET') return r.fallback()
+      const { devices } = await (await r.fetch()).json() as { devices: Array<Record<string, unknown>> }
+      await r.fulfill({ json: { devices: devices.map((d) => ({ ...d, kind: 'app' })) } })
+    })
+    await f.go(p, `#/c/${thread.id}`)
+    const mentions = async () => {
+      await p.getByRole('button', { name: 'Notification settings', exact: true }).click()
+      await p.getByRole('menuitem', { name: 'Mentions in this chat' }).click()
+    }
+    await mentions()
+    const row = p.locator('.mention-row', { hasText: 'the third buoy is loose' })
+    await row.waitFor()
+    await p.keyboard.press('Escape')
+    await row.waitFor({ state: 'detached' })
+    down = true
+    await mentions()
+    await p.locator('.error-note', { hasText: "Couldn't load your mentions." }).waitFor()
+    expect(await row.count()).toBe(1)
+    down = false
+    await p.getByRole('button', { name: 'Open settings' }).click()
+    await page(p, 'Updates')
+    const device = p.locator('.update-devices summary')
+    await device.first().waitFor()
+    await page(p, 'My Account')
+    down = true
+    await page(p, 'Updates')
+    const note = p.locator('.updates-page .error-note', { hasText: "Couldn't load your devices." })
+    await note.waitFor()
+    expect(await device.count()).toBeGreaterThan(0)
+    // One left and right edge with the card above it.
+    const [a, b] = [await note.boundingBox(), await p.locator('.update-auto').boundingBox()]
+    expect(Math.abs(a!.width - b!.width)).toBeLessThanOrEqual(1)
+    down = false
+    await note.getByRole('button', { name: 'Retry' }).click()
+    await note.waitFor({ state: 'detached' })
+  } finally { await p.context().close() }
+}, 60_000)
