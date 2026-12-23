@@ -5,7 +5,7 @@
 .pick-row, .pick-row .message .markdown { -webkit-user-select: none; user-select: none; }
 .pick-row.picked { background: var(--fill-picked); }
 .pick-row.unavailable .message { opacity: .62; }
-.pick-row:not(.unavailable) :is(.message-head .avatar.inline, .message.system > svg),
+.pick-row:not(.unavailable) :is(.message-head .avatar.inline, .message.system > svg, .reply-spine),
 .pick-row .message-actions { visibility: hidden; }
 .message-choice {
   position: absolute;
