@@ -92,6 +92,8 @@ export function anchorScroll(el: HTMLElement): () => void {
       for (const row of parent.children) {
         if (anchors.length === 3) return
         const box = row.getBoundingClientRect()
+        // A box that is only its rows (a group of threads) has no place of its own: they stand in the list themselves.
+        if (!box.height && getComputedStyle(row).display === 'contents') walk(row)
         if (!box.height || box.bottom <= view + 1) continue
         const position = getComputedStyle(row).position
         if (position === 'sticky' || position === 'fixed') continue
