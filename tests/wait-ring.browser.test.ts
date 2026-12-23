@@ -1,6 +1,6 @@
 // Everything that waits has one ring. In a button it comes in from the left edge and shoves the words out at the right
 // (Xipz, 23 Dec); in the middle it becomes the tick, or the red cross, and the words come back the opposite way. The button
-// keeps its width, and what is over at once shows no ring at all.
+// keeps its width, and what is over at once shows no ring at all. Where it failed the button flashes red.
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -77,19 +77,20 @@ for (const [size, theme] of [['desktop', 'dark'], ['phone', 'light']] as const)
       expect(await go.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
       await still(p, `wait-ring-${size}`)
       await go.locator('.send-mark.failed').waitFor()
-      expect(await box(go)).toEqual(before)
+      // It shakes, and is where it was again.
+      await expect.poll(() => box(go)).toEqual(before)
       await still(p, `wait-cross-${size}`)
       await expect.poll(() => marks(p), { timeout: 4000 }).toEqual(['', 'waiting', 'failed', ''])
       // The words are back, in their place, with nothing left of the way.
       await go.locator('.waits-ring').waitFor({ state: 'detached' })
       expect(await box(go)).toEqual(before)
       expect(await go.evaluate((el) => [el.getAnimations({ subtree: true }).length, getComputedStyle(el).overflowX])).toEqual([0, 'visible'])
-      // Over at once: nothing is shown.
+      // Refused at once: no ring, the words stay and the button flashes.
       hold = 0
       await watch(go)
       await go.click()
-      await p.waitForTimeout(500)
-      expect(await marks(p)).toEqual([''])
+      await expect.poll(() => marks(p), { timeout: 4000 }).toEqual(['', 'refused', ''])
+      expect(await go.locator('.waits-ring').count()).toBe(0)
     } finally { await p.context().close() }
   }, 60_000)
 
@@ -129,12 +130,12 @@ for (const size of ['desktop', 'phone'] as const)
       const go = p.locator(`#m-${asked.id} .action-row .button`).first(), other = p.locator(`#m-${asked.id} .action-row .button`).nth(1)
       await go.waitFor()
       // Ten times slower than it is, so the cross's time is over while it is still coming in.
-      await p.addStyleTag({ content: ':root { --draw: 3000ms !important; }' })
+      await p.addStyleTag({ content: ':root { --draw: 2000ms !important; }' })
       await p.route('**/client/interactions', async (r) => { await new Promise((go) => setTimeout(go, 250)); await r.fulfill({ status: 409, json: { message: 'The bot is not connected.' } }) })
       const way = follow(go), beside = other.evaluate((el) => el.querySelector('[data-shoved], .waits-ring') !== null)
       // Answered as soon as most agents do: no ring at all, nothing half shoved.
       await go.click()
-      expect((await way).every((x) => x.ring === null && x.words === 12)).toBe(true)
+      expect((await way).every((x) => x.ring === null && Math.abs(x.words - 12) <= 4)).toBe(true)
       expect(await beside).toBe(false)
       await p.unroute('**/client/interactions')
       await p.route('**/client/interactions', async (r) => { await new Promise((go) => setTimeout(go, 700)); await r.fulfill({ status: 409, json: { message: 'The bot is not connected.' } }) })
@@ -151,13 +152,64 @@ for (const size of ['desktop', 'phone'] as const)
       expect(turn).toBeLessThan(on.length - 5)
       // No step anywhere, the turn least of all: never faster than the way itself, twice its length in its time.
       for (let i = 1; i < on.length; i++) {
-        const most = (2.4 * on[0]!.right / 3000) * (on[i]!.t - on[i - 1]!.t) + 1
+        const most = (2.4 * on[0]!.right / 2000) * (on[i]!.t - on[i - 1]!.t) + 1
         expect(Math.abs(on[i]!.ring - on[i - 1]!.ring)).toBeLessThanOrEqual(most)
         expect(Math.abs(on[i]!.words - on[i - 1]!.words)).toBeLessThanOrEqual(most)
         // The ring never runs into the words.
         expect(on[i]!.words - on[i]!.ring - 18).toBeGreaterThan(3)
       }
       expect(seen.at(-1)!.words).toBe(seen[0]!.words)
+    } finally { await p.context().close() }
+  }, 60_000)
+
+for (const [size, motion] of [['desktop', true], ['phone', true], ['phone', 'reduced']] as const)
+  test.skipIf(!behaviour)(`a refusal flashes the pressed button red, and nothing beside it, on a ${size}${motion === true ? '' : ', with reduced motion'}`, async () => {
+    const id = `${size}-${motion}`
+    const asked = await f.demo.kimaki.send({ content: `Which one, ${id}?`, components: [{ type: 1, components: [['First', 1], ['Second', 2], ['Third', 3], ['Fourth', 4]].map(([label, style]) => ({ type: 2, style, label, custom_id: `${label}:${id}` })) }] } as never)
+    const p = await f.page(size, {}, { motion, touch: size === 'phone' })
+    try {
+      await p.addInitScript(() => { const taps: unknown[] = []; Object.assign(window, { taps }); Object.defineProperty(navigator, 'vibrate', { configurable: true, value: (k: unknown) => taps.push(k) }) })
+      let hold = 700
+      await p.route('**/client/interactions', async (r) => { await new Promise((go) => setTimeout(go, hold)); await r.fulfill({ status: 409, json: { message: 'The bot is not connected.' } }) })
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      const all = p.locator(`#m-${asked.id} .action-row .button`)
+      await all.first().waitFor()
+      /** The red of `n`, how it stands and what its neighbours do, from now until it is gone. */
+      const flash = (n: number) => all.evaluateAll(async (els, n) => {
+        const go = els[n]!, rest = els.filter((_, i) => i !== n), at = () => rest.map((el) => { const r = el.getBoundingClientRect(), row = el.parentElement!.getBoundingClientRect(); return [r.left - row.left, r.top - row.top, r.width, r.height].map((x) => Math.round(x * 10) / 10).join(' ') }).join(' | ')
+        const first = at(), seen = { red: 0, moved: false, beside: 0, cross: '', shake: 0, layer: '' }, from = performance.now()
+        for (let gone = 0; gone < 15 && performance.now() - from < 6000;) {
+          await new Promise(requestAnimationFrame)
+          const red = go.querySelector<HTMLElement>('.waits-red'), cross = go.querySelector('.waits-ring > .send-mark.failed')
+          const o = red ? Number(getComputedStyle(red).opacity) : 0
+          if (o > seen.red) { seen.red = o; seen.layer = getComputedStyle(red!).backgroundColor }
+          if (cross && o > 0.9) seen.cross = getComputedStyle(cross).color
+          seen.shake = Math.max(seen.shake, Math.abs(parseFloat(getComputedStyle(go).translate) || 0))
+          seen.moved ||= at() !== first
+          seen.beside += rest.filter((el) => el.querySelector('.waits-ring, [data-bad]')).length
+          gone = seen.red && !o ? gone + 1 : 0
+        }
+        return seen
+      }, n)
+      const danger = await p.evaluate(() => { const d = document.createElement('i'); d.style.background = 'var(--danger-fill)'; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c })
+      for (const [n, quick] of [[1, false], [0, true], [3, false]] as const) {
+        hold = quick ? 0 : 700
+        const seen = flash(n)
+        await all.nth(n).click()
+        const got = await seen
+        expect(got.red, `button ${n}`).toBeGreaterThan(0.9)
+        expect({ moved: got.moved, beside: got.beside }).toEqual({ moved: false, beside: 0 })
+        // One that is red already takes a deeper red.
+        if (n === 3) expect(got.layer).not.toBe(danger)
+        else expect(got.layer).toBe(danger)
+        if (!quick) expect(got.cross).toBe('rgb(255, 255, 255)')
+        expect(got.shake).toBeLessThanOrEqual(3)
+        if (motion === true) expect(got.shake).toBeGreaterThan(0.5)
+        else expect(got.shake).toBe(0)
+      }
+      expect(await p.evaluate(() => (window as unknown as { taps: unknown[] }).taps)).toEqual(Array(3).fill([16, 50, 16, 50, 16]))
+      // Why it failed stays there to read.
+      expect(await p.locator(`#m-${asked.id} .interaction-failed`).innerText()).toMatch(/The bot is not connected\.$/)
     } finally { await p.context().close() }
   }, 60_000)
 
