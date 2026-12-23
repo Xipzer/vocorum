@@ -251,10 +251,10 @@ export class AgentQueues {
     }
   }
 
-  /** The messages of this person that wait in any thread. */
-  from(userId: string): Array<[thread: string, items: string[]]> {
-    return [...this.rows.keys()].flatMap((thread): Array<[string, string[]]> => {
-      const items = this.read(thread).items.filter((i) => i.from?.userId === userId).map((i) => i.id)
+  /** What waits in any thread and has words of this person in it, merged with others' or not. */
+  from(userId: string): Array<[thread: string, items: QueueItem[]]> {
+    return [...this.rows.keys()].flatMap((thread): Array<[string, QueueItem[]]> => {
+      const items = this.read(thread).items.filter((i) => [i, ...(i.parts ?? [])].some((x) => x.from?.userId === userId))
       return items.length ? [[thread, items]] : []
     })
   }

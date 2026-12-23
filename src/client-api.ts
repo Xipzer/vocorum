@@ -2047,10 +2047,21 @@ export class ClientApi {
     if (!answer.acknowledged) throw new HttpError(504, `The run in ${threadId} did not stop`)
   }
 
-  /** Takes a waiting message out of a thread's list for the owner. */
-  async unqueue(threadId: string, item: string) {
-    const { result } = await this.queueAction(this.hub.byHand, threadId, { action: 'remove', item })
-    if (result === 'unanswered') throw new HttpError(504, `The list of ${threadId} was not answered for`)
+  /** Takes a waiting message out of a thread's list for the owner. False: it waits no more, so it may have begun. */
+  async unqueue(threadId: string, item: string): Promise<boolean> {
+    for (let tries = 1; ; tries++) {
+      try {
+        const { result } = await this.queueAction(this.hub.byHand, threadId, { action: 'remove', item })
+        if (result === 'unanswered') throw new HttpError(504, `The list of ${threadId} was not answered for`)
+        return result === 'done'
+      } catch (error) {
+        if (!(error instanceof QueueRefused)) throw error
+        if (error.reason === 'gone') return false
+        // The list is told again after each one taken from it, also while the next is asked for.
+        if (tries === 5) throw error
+        await new Promise((resolve) => setTimeout(resolve, 200))
+      }
+    }
   }
 
   async queueAction(v: Viewer, threadId: string, body: Body, revision?: string) {

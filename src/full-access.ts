@@ -43,7 +43,7 @@ export type FullAccessPerson = { id: string; name: string; devices: number }
 type StepName = 'sign-out' | 'servers' | 'account' | 'runs'
 type Added = { kind: 'device' | 'code' | 'person' | 'role' | 'bot'; id: string; name: string; guild_id: string | null; at: number }
 type Step = { step: StepName; ok: boolean; count?: number; failed?: string[] }
-export type Ended = { id: string; name: string; already: boolean; steps: Step[]; undo_until: number | null; from_discord: boolean; since: number | null; added: Added[]; missing: string[] }
+export type Ended = { id: string; name: string; already: boolean; steps: Step[]; undo_ms: number | null; from_discord: boolean; since: number | null; added: Added[]; missing: string[] }
 // A person's places: servers with their roles, rights on single channels, private threads.
 type Places = { members: Array<{ guildId: string; roles: string }>; rights: Array<{ channel: string; allow: string; deny: string }>; threads: string[] }
 
@@ -58,7 +58,7 @@ export class FullAccess {
   private last: FullAccessPerson[] | null = null
   private unlisten: (() => void) | null = null
   // What Undo gives back, for its few seconds.
-  private left = new Map<string, Places & { timer: NodeJS.Timeout; until: number }>()
+  private left = new Map<string, Places & { timer?: NodeJS.Timeout; until: number }>()
   // The last answer about each person: since when, and what Remove may take.
   private told = new Map<string, { since: number | null; added: Added[] }>()
 
@@ -166,7 +166,7 @@ export class FullAccess {
       }
     }
     let codes = 0
-    await step('sign-out', async () => {
+    const signOut = async () => {
       let out = 0
       // A device can make a code for itself, and a code a device: again until neither is left.
       for (let round = 0; round < 5; round++) {
@@ -182,14 +182,13 @@ export class FullAccess {
         if (!devices.length && !dropped) return out
       }
       throw new Error('devices or codes are still being made')
-    })
-    // Noted before anything is taken, so Undo has it also when a step fails half way.
-    const until = Date.now() + UNDO_MS
+    }
+    await step('sign-out', signOut)
+    // Noted before anything is taken, so Undo has it also when a step fails half way. Its seconds begin with the answer:
+    // stopping the runs can take longer than they last.
     if (had.members.length) {
-      if (kept) clearTimeout(kept.timer)
-      const timer = setTimeout(() => this.left.delete(id), UNDO_MS)
-      timer.unref()
-      this.left.set(id, { members: [...had.members, ...(kept?.members ?? []).filter((k) => !had.members.some((m) => m.guildId === k.guildId))], rights: [...had.rights, ...(kept?.rights ?? [])], threads: [...had.threads, ...(kept?.threads ?? [])], timer, until })
+      clearTimeout(kept?.timer)
+      this.left.set(id, { members: [...had.members, ...(kept?.members ?? []).filter((k) => !had.members.some((m) => m.guildId === k.guildId))], rights: [...had.rights, ...(kept?.rights ?? [])], threads: [...had.threads, ...(kept?.threads ?? [])], until: Infinity })
     }
     await step('servers', async () => {
       for (const m of had.members) await this.hub.twin.removeGuildMember({ guildId: m.guildId, userId: id })
@@ -206,10 +205,18 @@ export class FullAccess {
     this.hub.modelCatalogues.forget(id)
     this.hub.access.invalidate()
     await step('runs', () => this.stopRuns(id))
+    // A code used at the very moment was no code any more and no device yet.
+    if (steps[0]!.ok) steps[0] = await signOut().then((n) => ({ ...steps[0]!, count: steps[0]!.count! + n }), () => ({ step: 'sign-out' as const, ok: false }))
     await this.hub.voice.settled()
     const nothing = !codes && !had.rights.length && !had.threads.length && steps.every((s) => s.ok && !s.count)
+    const left = this.left.get(id)
+    if (left && had.members.length) {
+      left.until = Date.now() + UNDO_MS
+      left.timer = setTimeout(() => this.left.delete(id), UNDO_MS)
+      left.timer.unref()
+    }
     // Routines are Kimaki's, and it does not say when each was made.
-    return { id, name: user.globalName ?? user.username, already: nothing, steps, undo_until: this.left.get(id)?.until ?? null, from_discord: fromDiscord, since, added, missing: ['routine'] }
+    return { id, name: user.globalName ?? user.username, already: nothing, steps, undo_ms: left ? Math.max(0, left.until - Date.now()) : null, from_discord: fromDiscord, since, added, missing: ['routine'] }
   }
 
   private async places(userId: string): Promise<Places> {
@@ -232,14 +239,20 @@ export class FullAccess {
         failed.add(this.hub.sessions.summaryOf(thread)?.machine ?? thread)
       }
     }
-    const busy = this.hub.sessions.list().filter((s) => s.state === 'busy' || s.activity?.working)
-    // A message that waits is no order yet, whoever wrote it.
-    const queued = new Set(busy.flatMap((s) => this.hub.queues.read(s.id).items.flatMap((i) => i.messageId ?? [])))
     // The waiting ones first: a run that stops would start the next of them.
     const waiting = this.hub.queues.from(userId)
+    // A message that waits, or was taken back, is no order, whoever wrote it. One that began meanwhile is.
+    const queued = new Set<string>()
+    let taken = 0
     await Promise.all(waiting.map(([thread, items]) => ask(thread, async () => {
-      for (const item of items) await this.hub.api.unqueue(thread, item)
+      for (const item of items) {
+        if (!(await this.hub.api.unqueue(thread, item.id))) continue
+        taken++
+        for (const m of [item, ...(item.parts ?? [])]) if (m.messageId) queued.add(m.messageId)
+      }
     })))
+    const busy = this.hub.sessions.list().filter((s) => s.state === 'busy' || s.activity?.working)
+    for (const s of busy) for (const item of this.hub.queues.read(s.id).items) for (const m of [item, ...(item.parts ?? [])]) if (m.messageId) queued.add(m.messageId)
     const bots = new Set((await this.prisma.user.findMany({ where: { bot: true }, select: { id: true } })).map((u) => u.id))
     let runs = 0
     await Promise.all(busy.map(async ({ id: thread }) => {
@@ -249,13 +262,12 @@ export class FullAccess {
       await ask(thread, () => this.hub.api.stopRun(thread))
     }))
     if (failed.size) throw new StepFailed([...failed])
-    return scheduled + waiting.reduce((n, [, items]) => n + items.length, 0) + runs
+    return scheduled + taken + runs
   }
 
   private async undo(id: string) {
     const left = this.left.get(id)
     if (!left || left.until < Date.now()) throw new HttpError(410, 'It is too late to undo this')
-    this.left.delete(id)
     clearTimeout(left.timer)
     for (const m of left.members) {
       if (!this.hub.guildIds.has(m.guildId)) continue
@@ -266,6 +278,8 @@ export class FullAccess {
     const channels = new Set((await this.prisma.channel.findMany({ where: { id: { in: [...left.rights.map((r) => r.channel), ...left.threads] } }, select: { id: true } })).map((c) => c.id))
     for (const r of left.rights) if (channels.has(r.channel)) await this.hub.store.setOverwrite(r.channel, { id, type: 1, allow: r.allow, deny: r.deny })
     for (const channelId of left.threads) if (channels.has(channelId)) await this.prisma.threadMember.upsert({ where: { channelId_userId: { channelId, userId: id } }, create: { channelId, userId: id }, update: {} })
+    // Not before: one that fails half way can be asked for again.
+    this.left.delete(id)
     this.hub.access.invalidate()
     return null
   }
@@ -301,7 +315,9 @@ export class FullAccess {
       await this.hub.leaveDocks(item.id)
       this.hub.disconnectDevice(item.id)
     } else if (item.kind === 'code') await this.hub.store.dropPairing(item.id)
-    else if (item.kind === 'person') await this.end(item.id)
+    else if (item.kind === 'person') {
+      if ((await this.end(item.id)).steps.some((s) => !s.ok)) throw new HttpError(500, 'Not everything was done. Try again.')
+    }
     else if (item.kind === 'role') {
       if (await this.prisma.role.findUnique({ where: { id: item.id }, select: { id: true } })) await this.hub.members.deleteRole(v, item.guild_id!, item.id)
     } else if (await this.hub.store.revokeBot(item.id)) await this.hub.reload()

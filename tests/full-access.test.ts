@@ -139,7 +139,7 @@ test('one press: devices, codes, servers, rights on channels, private threads an
   expect(await places()).toEqual([0, 0, 0])
   expect(await line()).toEqual([])
   expect(await ended(kim.id)).toMatchObject({ already: true, since: answer.since })
-  expect(answer.undo_until! - Date.now()).toBeGreaterThan(5_000)
+  expect(answer.undo_ms).toBeGreaterThan(9_900)
   expect((await end(kim.id, '/undo')).status).toBe(204)
   expect(await places()).toEqual([1, 1, 1])
   expect(JSON.parse((await t.hub.twin.prisma.guildMember.findFirstOrThrow({ where: { userId: kim.id } })).roles)).toEqual([kimaki])
@@ -192,9 +192,10 @@ test('a run on their word stops, their waiting and planned messages go, the owne
   expect((await bots(`/hub/queues/${mine}`, 'PUT', { seq: 1, items: [item('q-his', his2, pat.id)] })).status).toBe(200)
   await pat.device.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: project.id, content: 'later', at: Date.now() + 86_400_000 } })
   const list = t.hub.sessions.list.bind(t.hub.sessions)
-  vi.spyOn(t.hub.sessions, 'list').mockImplementation(() => list().map((s) => ({ ...s, state: 'busy' as const })).filter((s) => [his, mine].includes(s.id)))
+  const busy = vi.spyOn(t.hub.sessions, 'list').mockImplementation(() => list().map((s) => ({ ...s, state: 'busy' as const })).filter((s) => [his, mine].includes(s.id)))
   pressed.length = 0
   expect((await ended(pat.id)).steps[3]).toEqual({ step: 'runs', ok: true, count: 3 })
+  busy.mockRestore()
   expect(pressed.sort()).toEqual([`abort ${his}`, 'queue:remove:q-his'].sort())
   expect((await t.hub.store.db.execute({ sql: "SELECT status FROM schedules WHERE user_id = ?", args: [pat.id] })).rows.map((r) => r['status'])).toEqual(['cancelled'])
 })
@@ -210,6 +211,54 @@ test('a step that fails is said, the others are done, and asking again finishes 
   expect(second.steps.map((s) => [s.ok, s.count])).toEqual([[true, 0], [true, 1], [true, 0], [true, 0]])
   expect(second.already).toBe(false)
   expect((await ended(lee.id)).already).toBe(true)
+})
+
+test('while the runs are stopped: Undo keeps its seconds, and a device from a code used at that moment is signed out too', async () => {
+  const kai = await person('kai')
+  await give(kai.id, [await role('Kimaki')])
+  const all = t.hub.fullAccess as unknown as { stopRuns(id: string): Promise<number>; left: Map<string, { until: number }> }
+  let until = 0
+  vi.spyOn(all, 'stopRuns').mockImplementationOnce(async () => {
+    until = all.left.get(kai.id)!.until
+    await t.hub.store.createDevice('late', kai.id)
+    return 0
+  })
+  const answer = await ended(kai.id)
+  expect(until).toBe(Infinity)
+  expect(answer.undo_ms).toBeGreaterThan(9_900)
+  expect(answer.steps[0]).toEqual({ step: 'sign-out', ok: true, count: 2 })
+  expect((await t.hub.store.listDevices()).filter((d) => d.userId === kai.id && !d.revokedAt)).toEqual([])
+})
+
+test('a waiting message that began as it was taken back is an order: that run stops', async () => {
+  const max = await person('max')
+  await give(max.id, [await role('Kimaki')])
+  const th = (await project.threads.create({ name: 'began' })) as ThreadChannel
+  await th.send('Working on it')
+  await waitFor(() => t.hub.sessions.summaryOf(th.id)?.machine === machine)
+  const say = async (d: TestDevice, content: string) => (await d.json(`/client/channels/${th.id}/messages`, { method: 'POST', json: { content } })).id as string
+  await say(owner, 'mine runs')
+  const messageId = await say(max.device, 'his, waiting')
+  const list = (seq: number, items: unknown[]) => fetch(`${t.hub.localUrl}/hub/queues/${th.id}`, { method: 'PUT', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ seq, items }) })
+  expect((await list(1, [{ id: 'q-max', messageId, queuedAt: Date.now() }])).status).toBe(200)
+  const sessions = t.hub.sessions.list.bind(t.hub.sessions)
+  const busy = vi.spyOn(t.hub.sessions, 'list').mockImplementation(() => sessions().map((s) => ({ ...s, state: 'busy' as const })).filter((s) => s.id === th.id))
+  vi.spyOn(t.hub.api, 'queueAction').mockImplementationOnce(async () => { await list(2, []); return { custom_id: '', result: 'started' } })
+  pressed.length = 0
+  expect((await ended(max.id)).steps[3]).toEqual({ step: 'runs', ok: true, count: 1 })
+  busy.mockRestore()
+  expect(pressed).toEqual([`abort ${th.id}`])
+})
+
+test('somebody added in that time who could not be taken out is not said to be', async () => {
+  const una = await person('una')
+  await give(una.id, [await role('Kimaki')])
+  await waitFor(async () => (await t.hub.store.db.execute({ sql: 'SELECT 1 FROM full_access_since WHERE user_id = ?', args: [una.id] })).rows.length)
+  const guest = await person('unasguest')
+  await ended(una.id)
+  vi.spyOn(t.hub.twin, 'removeGuildMember').mockRejectedValueOnce(new Error('disk full'))
+  expect((await end(una.id, '/remove', { kind: 'person', id: guest.id })).status).toBe(500)
+  expect((await end(una.id, '/remove', { kind: 'person', id: guest.id })).status).toBe(204)
 })
 
 test('an import run again after the End does not bring them back', async () => {
