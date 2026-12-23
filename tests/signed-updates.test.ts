@@ -219,3 +219,39 @@ test('30 days without a word from the publisher is said, and nothing is refused 
   expect(publisherSilent(paths(), Date.now() + 2 * 86_400_000)).toBe(true)
   expect(await check(paths(), hub)).toMatchObject({ target: two })
 })
+
+test('the way out: one commit named in full goes in with the signatures broken, and only one that continues from here', async () => {
+  const two = publish('Second')
+  put(version(two, thief))
+  // The reading of signatures itself is what is broken: nothing of it may be asked.
+  trust.keys = new Proxy(pair0, { get() { throw new Error('signatures were asked') } })
+  await expect(apply(paths(), hub)).rejects.toThrow('signatures were asked')
+  const refused = async (commit: string, why: RegExp) => expect(apply(paths(), hub, { unsigned: commit })).rejects.toThrow(why)
+  await refused(two.slice(0, 12), /full commit id/)
+  await refused('main', /full commit id/)
+  await refused(git(hub, 'rev-parse', 'HEAD'), /runs that version already/)
+  git(writer, 'checkout', '-q', '--orphan', 'other')
+  git(writer, 'commit', '-q', '-m', 'Elsewhere')
+  git(writer, 'push', '-q', 'origin', 'other')
+  git(hub, 'fetch', '-q', 'origin', 'other')
+  await refused(git(writer, 'rev-parse', 'HEAD'), /does not continue/)
+  // It gets as far as every update does: the backup, then the new version beside the old one. This page has no program to build.
+  const lines: string[] = []
+  const run = await apply(paths(), hub, { unsigned: two, log: (line) => lines.push(line) }).catch((error: Error) => error)
+  expect(String(run instanceof Error ? run.message : JSON.stringify(run))).not.toContain('signatures were asked')
+  expect(lines[0]).toMatch(/Backing up/)
+})
+
+test('every package a version brings is fixed by a hash in its lock file, so the signed commit fixes them too', () => {
+  const root = path.resolve(import.meta.dirname, '..')
+  const locks = fs.globSync('src/*/package-lock.json', { cwd: root })
+  expect(locks).toContain(path.join('src', 'agent-programs', 'package-lock.json'))
+  for (const lock of locks) {
+    const { packages } = JSON.parse(fs.readFileSync(path.join(root, lock), 'utf8')) as { packages: Record<string, { integrity?: string; link?: boolean }> }
+    expect(Object.entries(packages).filter(([name, p]) => name && !p.link && !/^sha(256|512)-/.test(p.integrity ?? '')).map(([name]) => name), lock).toEqual([])
+  }
+  const pnpm = fs.readFileSync(path.join(root, 'pnpm-lock.yaml'), 'utf8')
+  const entries = pnpm.slice(pnpm.indexOf('\npackages:\n') + 1).split(/\n\n(?=\S)/)[0]!.split(/\n(?= {2}\S)/).slice(1)
+  expect(entries.length).toBeGreaterThan(100)
+  expect(entries.filter((e) => !/resolution: \{integrity: sha(256|512)-/.test(e)).map((e) => e.split('\n')[0])).toEqual([])
+})
