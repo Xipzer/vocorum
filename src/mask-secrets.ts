@@ -1028,6 +1028,8 @@ export class MaskedText {
   private constructor(private readonly kept: string, private readonly keptShown: string, private readonly open: string, private readonly openShown: string) {}
   get length() { return this.kept.length + this.open.length }
   get shown() { return this.keptShown + this.openShown }
+  /** Nothing in it was masked. */
+  get clear() { return this.kept === this.keptShown && this.open === this.openShown }
 
   // The text with `text` in place of what it holds from `offset` on. `from` is where what is
   // shown first differs from what was shown before, and `rest` is what is shown from there on.

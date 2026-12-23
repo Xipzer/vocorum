@@ -66,6 +66,7 @@ type Row = { seq: number; items: QueueItem[]; total: number; sleep: Sleep | null
 type Publication = { order: number; digest: string; answer?: unknown }
 type Hello = { features: Set<string>; connection: symbol; key: string; queueEpoch?: string; lane?: { latest?: Publication } }
 const JOB_CANCEL_HOOK = 'job-cancel-hook'
+const SPOKEN_MS = 10_000
 // One thread's report, read from a bot.
 type Report = { seq: number; items: unknown[]; left: unknown[]; sleep: unknown; mergeAuto?: boolean }
 
@@ -118,6 +119,9 @@ export class AgentQueues {
   // The computer each machine's bot runs on, as its hello says (machineNodes). Kept in memory: every
   // connected machine says hello again after a restart.
   private nodes = new Map<string, Omit<MachineNode, 'machine' | 'last_seen'> & { at: string }>()
+  // Machine (lower case) -> what its bot had said to the hub before this one, and the threads whose list it vouched for
+  // (carried.ts). Drawn as it was until it says it again; no feature is used and no action taken by it.
+  private drawn = new Map<string, { features: Set<string>; threads: Set<string> }>()
   // A queue click on its way: `${thread}\0${customId}` -> the machine it goes to (interactionAudience).
   private clicks = new Map<string, string>()
   // Clicks waiting for the bot's answer, by the same key.
@@ -159,6 +163,47 @@ export class AgentQueues {
     this.unobserve?.()
     this.unobserve = null
     this.hellos.clear()
+    this.drawn.clear()
+    this.heard()
+  }
+
+  leave() {
+    const nodes = [...this.nodes]
+    return { nodes, machines: [...this.hellos].map(([machine, hello]) => ({ machine, features: [...hello.features], threads: [...this.rows].flatMap(([thread, rows]) => { const row = rows.get(machine); return row && this.vouched(machine, row) ? [thread] : [] }) })) }
+  }
+  hold({ nodes, machines }: ReturnType<AgentQueues['leave']>) {
+    this.nodes = new Map(nodes)
+    for (const { machine, features, threads } of machines) this.drawn.set(machine, { features: new Set(features), threads: new Set(threads) })
+  }
+  /** Who has not spoken by now is as he is. */
+  over() {
+    const threads = [...this.drawn.keys()].flatMap((machine) => this.threadsOf(machine))
+    this.drawn.clear()
+    this.heard()
+    if (threads.length) this.changed(threads)
+  }
+  private listening = new Set<() => void>()
+  private heard() {
+    for (const look of [...this.listening]) look()
+  }
+  // An action offered while its bot is on its way back waits for the bot, and is then judged by what it says.
+  private spoken(machine: string | null | undefined, has: (machine: string) => boolean): Promise<void> {
+    const m = machine?.toLowerCase()
+    return new Promise((done) => {
+      const end = () => { clearTimeout(timer); this.listening.delete(look); done() }
+      const look = () => { if (!m || !this.drawn.has(m) || has(m)) end() }
+      const timer = setTimeout(end, SPOKEN_MS)
+      this.listening.add(look)
+      look()
+    })
+  }
+  // Shown as offered: what its bot said on this connection, or before the restart until it has.
+  private shows(machine: string, feature: string) {
+    const hello = this.hellos.get(machine)
+    return (hello ? hello.features : this.drawn.get(machine)?.features)?.has(feature) ?? false
+  }
+  private stands(machine: string, thread: string, row: Row) {
+    return this.vouched(machine, row) || (this.drawn.get(machine)?.threads.has(thread) ?? false)
   }
 
   private put(thread: string, machine: string, row: Row) {
@@ -234,7 +279,7 @@ export class AgentQueues {
 
   /** The one machine that reports a list for this thread on its current connection, if just one does. */
   reporter(thread: string) {
-    const machines = [...(this.rows.get(thread)?.keys() ?? [])].filter((m) => this.hellos.has(m))
+    const machines = [...(this.rows.get(thread)?.keys() ?? [])].filter((m) => this.hellos.has(m) || this.drawn.has(m))
     return machines.length === 1 ? machines[0]! : null
   }
 
@@ -243,9 +288,9 @@ export class AgentQueues {
     if (!machine) return {}
     const m = machine.toLowerCase()
     const row = this.rows.get(thread)?.get(m)
-    const vouched = row && this.vouched(m, row)
+    const vouched = row && this.stands(m, thread, row)
     return {
-      ...(!viaDiscord && this.takes(m) && { sendChoice: true as const, ...(this.hasFeature(m, ADD_FEATURE) && { sendAdd: true as const }) }),
+      ...(!viaDiscord && this.shows(m, FEATURE) && { sendChoice: true as const, ...(this.shows(m, ADD_FEATURE) && { sendAdd: true as const }) }),
       ...(vouched && row.total > 0 && { queued: row.total }),
       ...(vouched && row.sleep && row.sleep.until > Date.now() && { sleep: row.sleep }),
     }
@@ -273,23 +318,27 @@ export class AgentQueues {
       merge_auto: row?.mergeAuto ?? null,
       reportedAt: row?.reportedAt ?? null,
       revision: row?.revision,
-      vouched: Boolean(machine && row && this.vouched(machine, row)),
+      vouched: Boolean(machine && row && this.stands(machine, thread, row)),
       // Why not: its bot is not connected (offline), or connected and not reported since (restarted).
-      ...(machine && row && !this.vouched(machine, row) && { why: this.hellos.has(machine) ? ('restarted' as const) : ('offline' as const) }),
+      ...(machine && row && !this.stands(machine, thread, row) && { why: this.hellos.has(machine) ? ('restarted' as const) : ('offline' as const) }),
     }
   }
 
   // Readers of the threads get their lists; the summaries' fields follow.
-  private changed(threads: Iterable<string>) {
+  private changed(threads: Iterable<string>, read: (id: string) => boolean = () => true) {
     const ids = [...new Set(threads)]
-    for (const id of ids) this.hub.events.send('THREAD_QUEUE', this.read(id), { channelId: id, history: true })
+    for (const id of ids) if (read(id)) this.hub.events.send('THREAD_QUEUE', this.read(id), { channelId: id, history: true })
     this.hub.sessions.queueChanged(ids)
   }
 
   /** May a person's send in this thread ask for this delivery now: what the summary offers. */
   async offered(thread: string, delivery: Delivery) {
     if (!this.hub.sessions.summaryOf(thread)) await this.hub.sessions.recompute(thread)
-    return this.hub.sessions.summaryOf(thread)?.[delivery === 'add' ? 'sendAdd' : 'sendChoice'] === true
+    await this.spoken(this.hub.sessions.summaryOf(thread)?.machine, (m) => this.hellos.has(m))
+    const now = this.hub.sessions.summaryOf(thread), machine = now?.machine?.toLowerCase()
+    if (now?.[delivery === 'add' ? 'sendAdd' : 'sendChoice'] !== true) return false
+    // Back already: by what it says now, the summary may still be drawn from before. Not back yet: the message waits for it.
+    return !machine || !this.hellos.has(machine) || (this.takes(machine) && (delivery !== 'add' || this.hasFeature(machine, ADD_FEATURE)))
   }
 
   // --- the bot's side
@@ -365,6 +414,8 @@ export class AgentQueues {
       return this.publish(m, thread, body, lane, async () => {
         await this.thread(m, thread)
         const changed = await this.serial(thread, () => this.report(m, thread, reportOf(body), connection))
+        this.drawn.get(m)?.threads.delete(thread)
+        this.heard()
         this.changed([thread])
         return changed
       })
@@ -378,7 +429,7 @@ export class AgentQueues {
   // Whether the machine's Kimaki said hello since the hub started.
   helloed(machine: string): boolean {
     const name = machine.toLowerCase()
-    return [...this.hellos.keys()].some((m) => m.toLowerCase() === name)
+    return [...this.hellos.keys(), ...this.drawn.keys()].some((m) => m.toLowerCase() === name)
   }
 
   machineNodes(): MachineNode[] {
@@ -407,11 +458,14 @@ export class AgentQueues {
     const lane = ordered ? previous?.lane ?? {} : undefined
     const queueEpoch = previous?.lane === lane && previous?.queueEpoch ? previous.queueEpoch : features.includes(QUEUE_EPOCH) ? randomUUID() : undefined
     const connection = previous && previous.queueEpoch === queueEpoch ? previous.connection : Symbol()
+    const threads = this.threadsOf(machine), was = new Map(threads.map((id) => [id, JSON.stringify(this.read(id))]))
     this.hellos.set(machine, { features: new Set(features), connection, key, queueEpoch, lane })
+    this.heard()
     const node = nodeOf(body['node'])
     const known = this.nodes.get(machine)
     if (node || known) this.nodes.set(machine, { ...(node ?? known!), at: new Date().toISOString() })
-    this.changed(this.threadsOf(machine))
+    // Only the lists that read otherwise now: it was all its threads, thousands, at every hello.
+    this.changed(threads, (id) => JSON.stringify(this.read(id)) !== was.get(id))
     this.hub.machineLive.helloed(machine)
     this.hub.events.send('TERMINAL_UPDATE', { machine: machine.toLowerCase() }, { hubOwner: true })
     // What the machine's bot still owes an answer for is given to this connection now.
@@ -421,6 +475,8 @@ export class AgentQueues {
     // reply goes whole instead of in Discord-sized pieces.
     const activityEpoch = features.includes(ACTIVITY_FEATURE) ? this.hub.sessions.activity.hello(machine) : undefined
     if (!activityEpoch) this.hub.sessions.activity.forget(machine, true)
+    this.hub.carried.spoke(machine)
+    this.hub.sessions.checkMachines()
     const mentionLinks = features.includes(MENTION_LINKS_FEATURE) ? await this.mentionLinks() : undefined
     return { features: [FEATURE, ADD_FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, RELAY_FEATURE, MENTION_LINKS_FEATURE, QUEUE_EPOCH, QUEUE_ORDER].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, queueEpoch, ...(mentionLinks && { mentionLinks }) }
   }
@@ -480,7 +536,12 @@ export class AgentQueues {
       }
       return { threads, emptied: committed.length - threads, refused }
     } finally {
-      if (committed.length) this.changed(committed)
+      // The whole list: what it leaves out is no longer as it was drawn.
+      const drawn = this.drawn.get(machine)?.threads ?? []
+      this.drawn.delete(machine)
+      this.heard()
+      const told = new Set([...committed, ...drawn])
+      if (told.size) this.changed(told)
     }
   }
 
@@ -637,6 +698,7 @@ export class AgentQueues {
     const action = QUEUE_ACTIONS.find((a) => a === body['action']) ?? bad(`action must be one of ${QUEUE_ACTIONS.join(', ')}`)
     const id = action === 'merge' ? (MERGE_ITEMS.find((m) => m === body['item']) ?? bad(`a merge is for item ${MERGE_ITEMS.join(', ')}`)) : itemId(body['item'], 'item')
     const machine = this.hub.sessions.summaryOf(thread)?.machine?.toLowerCase()
+    await this.spoken(machine, (m) => { const row = this.rows.get(thread)?.get(m); return Boolean(row && this.vouched(m, row)) })
     const row = machine ? this.rows.get(thread)?.get(machine) : undefined
     if (!machine || !row || !this.vouched(machine, row)) throw new QueueRefused(409, 'The list is not current: its machine is offline or has not reported since it connected', 'not-current')
     if (revision !== undefined && revision !== row.revision) throw new QueueRefused(409, 'The list changed. Check it and try again.', 'not-current')

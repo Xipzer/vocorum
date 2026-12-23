@@ -135,6 +135,9 @@ type Data = {
   eventsClosed?: boolean
   // A greeting confirms transport, not the presence snapshot for that connection.
   presencePending?: boolean
+  // The connection went a moment ago (hub-away.ts says for how long that is a moment): what was known stays shown as it
+  // was, until the hub has said it again or the moment is over. An update restarts the hub so.
+  quiet?: boolean
   seen: Record<string, string>
   sessions: Record<string, SessionSummary>
   /** Whether the hub's list of sessions has been read since the app opened (it is empty until then). */
@@ -944,10 +947,10 @@ class Store {
       // first greeting must be its own, not the former viewer's.
       if (previous && (switched || previous.device.id !== state.device.id)) {
         this.connection++
-        this.set({ online: false, eventsClosed: false, presencePending: true })
+        this.set({ online: false, eventsClosed: false, presencePending: true, quiet: false })
       } else if (connection === this.connection && this.data.online) {
         this.settled = { connection, snapshot: this.snapshots }
-        this.set({ presencePending: false })
+        this.set({ presencePending: false, quiet: false })
       }
       if (pending && pending === this.data.pendingAccess) this.set({ pendingAccess: undefined })
       this.notificationWrites.clear()
@@ -1449,14 +1452,26 @@ class Store {
     this.set({ state: { ...state, left_threads: joined ? left : [...left, threadId] } })
   }
 
+  /** The hub has been away for more than a moment: what it said last is no longer shown as so. */
+  quietOver() {
+    if (!this.data.quiet) return
+    this.set({ quiet: false })
+    if (!this.data.online) this.forgetRuns()
+  }
+
+  // Nobody knows whether they still run.
+  private forgetRuns() {
+    forgetRunClocks()
+    if (!Object.values(this.data.sessions).some((s) => s.runStartedAt != null)) return
+    this.set({ sessions: Object.fromEntries(Object.entries(this.data.sessions).map(([id, s]) => [id, s.runStartedAt == null ? s : { ...s, runStartedAt: null, runWas: s.runStartedAt }])) })
+  }
+
   setOnline(online: boolean) {
     this.connection++
     if (online) return this.set({ online, presencePending: true })
     this.generalRead?.abort()
     this.replicasHeard++ // A pending services read predates this disconnect.
     this.loadingOverview = null
-    forgetRunClocks()
-    const sessions = Object.fromEntries(Object.entries(this.data.sessions).map(([id, s]) => [id, s.runStartedAt == null ? s : { ...s, runStartedAt: null, runWas: s.runStartedAt }]))
     // From here on messages can be missed. The first close counts: a later one must not move the mark past a hole.
     const messages = Object.fromEntries(Object.entries(this.data.messages).map(([id, m]) => {
       const staleFrom = m.staleFrom ?? m.list.findLast((x) => !x.local)?.id
@@ -1467,7 +1482,9 @@ class Store {
     // none (still connecting, or a retry while out of reach) changes nothing: counted, it closed an
     // open menu at every try (batch390 N1). The next connection's catch-up reads access again.
     const lost = this.data.online
-    this.set({ online, sessions, messages, eventsClosed: true, presencePending: true, ...(lost && { accessVersion: (this.data.accessVersion ?? 0) + 1 }) })
+    const quiet = this.data.quiet || (lost && !this.data.presencePending)
+    this.set({ online, messages, eventsClosed: true, presencePending: true, quiet, ...(lost && { accessVersion: (this.data.accessVersion ?? 0) + 1 }) })
+    if (!quiet) this.forgetRuns()
     // No catch-up is tried while the hub is out of reach: the next connection starts one.
     for (const tries of this.catchUps.values()) {
       window.clearTimeout(tries.retry)

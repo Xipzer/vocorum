@@ -74,7 +74,7 @@ export function VoicePeople({ state, channel }: { state: HubState; channel: Chan
 // takes over (the ring says it); a person never shows one.
 function Activity({ state, id, speaking, tile }: { state: HubState; id: string; speaking: boolean; tile?: boolean }) {
   const text = usePresence(id)?.activity
-  const pending = useStore(d => d.presencePending)
+  const pending = useStore(d => !d.quiet && d.presencePending)
   if (!text || speaking || pending || !state.users.some(u => u.id === id && u.bot)) return null
   return (
     <span className={tile ? 'voice-activity tile' : 'voice-activity'} role="status">

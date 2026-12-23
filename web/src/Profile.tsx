@@ -91,7 +91,7 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const [tab, setTab] = useState<'main' | 'activity'>('main')
   const state = useStore((d) => d.state)
   const typing = useTyping(channelId)?.[of.user.id]
-  const pending = useStore(d => !d.online || d.presencePending)
+  const pending = useStore(d => !d.quiet && (!d.online || d.presencePending))
   const latest = usePresence(of.user.id)
   const p = pending ? undefined : latest
   const removed = current && !current()

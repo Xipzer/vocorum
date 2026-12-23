@@ -44,6 +44,18 @@ export class ThreadActivity {
     this.changed(machine, new Set(source?.active.keys()), true)
   }
 
+  // Over a restart of the hub (carried.ts): the last report stands until the next one, or its lease is over.
+  leave() {
+    return { stale: [...this.stale], sources: [...this.sources].flatMap(([machine, s]) => (s.ready ? [{ machine, active: [...s.active], ends: [...s.ends] }] : [])) }
+  }
+  hold({ stale, sources }: ReturnType<ThreadActivity['leave']>, ms = LEASE_MS) {
+    for (const machine of stale) this.stale.add(machine)
+    for (const { machine, active, ends } of sources) {
+      const expires = setTimeout(() => this.forget(machine), ms).unref()
+      this.sources.set(machine, { epoch: randomUUID(), seq: -1, active: new Map(active), ends: new Map(ends), ready: true, expires })
+    }
+  }
+
   stop() {
     for (const source of this.sources.values()) clearTimeout(source.expires)
     this.sources.clear()

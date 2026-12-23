@@ -475,7 +475,7 @@ function UserPanel({ state }: { state: HubState }) {
   const me = state.users.find((u) => u.id === state.me.id)
   const name = me?.global_name ?? me?.username ?? 'You'
   const status = ownStatus(state, usePresence(state.me.id))
-  const pending = useStore(d => !d.online || d.presencePending)
+  const pending = useStore(d => !d.quiet && (!d.online || d.presencePending))
   const custom = liveCustom(state.user_status?.custom_status)
   // A phone's bar has the form of Discord's You Bar (phone-list.css): there his name has its chevron.
   const phone = useMediaQuery(PHONE)
@@ -618,12 +618,12 @@ const NO_STATES: Record<string, SessionSummary['state']> = {}
 // machine is up, amber when a machine is offline, red when the hub can't be reached.
 // Service alerts show on Machines. Hover or focus shows the detail.
 function SystemLight({ status }: { status: PresenceStatus }) {
-  const online = useStore((d) => d.online)
+  const online = useStore((d) => d.online || d.quiet)
   const connecting = useStore(d => !d.eventsClosed)
-  const pending = useStore(d => d.presencePending)
+  const pending = useStore(d => !d.quiet && d.presencePending)
   const restarting = useHubRestarting()
   // Machine and service health are the hub owner's; others see the hub and this device.
-  const machines = useStore((d) => (!d.online || d.presencePending || d.state?.hub_owner === false ? NO_MACHINES : d.machines))
+  const machines = useStore((d) => ((!d.quiet && (!d.online || d.presencePending)) || d.state?.hub_owner === false ? NO_MACHINES : d.machines))
   const push = useStore((d) => d.state?.notifications?.push_subscribed)
   const icons = useStore((d) => d.state?.machine_icons)
   const named = useMachineName()

@@ -18,7 +18,7 @@ const ID = /^[A-Za-z0-9_.:-]{1,128}$/
 
 type Tool = { id: string; name: string; title: string | null; status: string; progress: string | null }
 // `toolTexts`: the titles and progress of the tools as the bot last sent them, and each as it was masked.
-type Live = { machine: string; seq: number; run: string; block: string | null; text: MaskedText; tools: Tool[]; toolTexts: Map<string, string>; at: number; answer: Answer }
+type Live = { machine: string; seq: number; run: string; block: string | null; text: MaskedText; tools: Tool[]; toolTexts: Map<string, string>; at: number; answer: Answer; held?: true }
 // The reply the agent is writing (talk rooms speak it as it grows). `told`: the block the Talk bot has
 // had from its start, so a room that opens mid-reply is sent the whole text first.
 type Answer = { block: string | null; text: MaskedText; told: string | null }
@@ -61,6 +61,21 @@ export class LiveRuns {
     return { thread_id: thread, run: entry.run, seq: entry.seq, reasoning: entry.block === null ? null : { block: entry.block, offset: 0, text: entry.text.shown }, tools: entry.tools }
   }
 
+  // Over a restart of the hub (carried.ts): the masked text alone goes to the disk. Where nothing in it was masked it is
+  // the bot's own, and its next words follow it; else the block gets another name, so the bot sends it whole.
+  leave() {
+    return [...this.live].map(([thread, e]) => ({ thread, machine: e.machine, run: e.run, seq: e.seq, block: e.block, text: e.text.shown, whole: e.text.clear, tools: e.tools }))
+  }
+  hold(runs: ReturnType<LiveRuns['leave']>) {
+    for (const { thread, whole, block, text, ...e } of runs) {
+      this.live.set(thread, { ...e, block: block !== null && !whole ? `${block}~` : block, text: MaskedText.empty.write(0, text).text, toolTexts: new Map(), at: performance.now(), answer: NO_ANSWER, held: true })
+    }
+  }
+  /** What nobody spoke of since: gone, unless its machine says that it runs. */
+  over() {
+    for (const [thread, e] of this.live) if (e.held && !this.hub.sessions.activity.get(e.machine, thread)?.running) this.clear(thread)
+  }
+
   // A machine's bot lost its connection: its runs are no longer live.
   machineGone(machine: string) {
     for (const [thread, entry] of this.live) if (entry.machine === machine) this.clear(thread)
@@ -99,7 +114,7 @@ export class LiveRuns {
     if (before && before.machine !== machine) throw new HttpError(409, 'Another machine runs this thread')
     // The bot sequences across runs, not just within one. A delayed update
     // must not replace the successor or revive a run after its own end.
-    if (before && seq <= before.seq) return { seq: before.seq, length: before.run === run ? before.text.length : 0, stale: true }
+    if (before && !before.held && seq <= before.seq) return { seq: before.seq, length: before.run === run ? before.text.length : 0, stale: true }
     const ended = this.ended.get(thread)
     if (ended?.machine === machine && seq <= ended.seq) return { seq: ended.seq, length: 0, stale: true }
 

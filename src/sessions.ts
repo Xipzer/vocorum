@@ -25,6 +25,7 @@ import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export const RETRYING_FEATURE = 'session-retrying'
 export type Choice = { customId: string; label: string; style: number }
+// Left to the next hub, which may be a newer version (carried.ts): another form of it needs another VERSION there.
 export type SessionSummary = {
   activity?: { working: boolean; workers: boolean; source: 'agent' | 'signals' | 'stale'; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
   id: string
@@ -464,16 +465,40 @@ export class Sessions {
       this.services.observe(event, data)
       const channelId: string | undefined = event.startsWith('THREAD_') || event.startsWith('CHANNEL_') ? data?.id : data?.channel_id
       if (!channelId) return
-      if (event === 'TYPING_START') {
-        this.typing.set(channelId, performance.now() + TYPING_MS)
-        clearTimeout(this.timers.get(channelId))
-        this.timers.set(channelId, setTimeout(() => void this.recompute(channelId), TYPING_MS + 50).unref())
-      }
+      if (event === 'TYPING_START') this.types(channelId, TYPING_MS)
       if (event === 'MESSAGE_CREATE' && data?.author?.bot) this.typing.delete(channelId)
       if (/^(MESSAGE_(CREATE|UPDATE|DELETE)|TYPING_START|THREAD_(CREATE|UPDATE|DELETE))$/.test(event)) void this.recompute(channelId)
     })
     this.health = setInterval(() => this.checkMachines(), 10_000)
     this.health.unref()
+  }
+
+  // Over a restart of the hub (carried.ts): the states as they were, until each is worked out again (warm).
+  leave() {
+    const now = performance.now()
+    return {
+      summaries: [...this.summaries.values()],
+      viaDiscord: [...this.viaDiscord],
+      typing: [...this.typing].flatMap(([id, until]): Array<[string, number]> => (until > now ? [[id, until - now]] : [])),
+      machines: this.lastMachines ? (JSON.parse(this.lastMachines) as MachineSummary[]) : [],
+    }
+  }
+  hold({ summaries, viaDiscord, typing, machines }: ReturnType<Sessions['leave']>) {
+    this.machinesThen = machines
+    this.viaDiscord = new Set(viaDiscord)
+    for (const [id, left] of typing) this.types(id, left)
+    for (const s of summaries) {
+      this.summaries.set(s.id, s)
+      this.published.set(s.id, this.project(s))
+      if (s.model) this.models.set(s.id, s.model)
+    }
+  }
+  private machinesThen: MachineSummary[] = []
+
+  private types(channelId: string, ms: number) {
+    this.typing.set(channelId, performance.now() + ms)
+    clearTimeout(this.timers.get(channelId))
+    this.timers.set(channelId, setTimeout(() => void this.recompute(channelId), ms + 50).unref())
   }
 
   // Every open thread's state, worked out once the hub is up: with a large
@@ -483,9 +508,10 @@ export class Sessions {
     // Threads active in the last 30 days; an older one joins when something happens in it.
     const since = String((BigInt(Date.now() - WARM_DAYS * 86_400_000) - 1420070400000n) << 22n)
     const threads = (await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, type: { in: [...THREAD_TYPES] }, archived: false }, select: { id: true, lastMessageId: true } })).filter((t) => t.lastMessageId && compareSnowflakes(t.lastMessageId, since) >= 0).sort((a, b) => compareSnowflakes(b.lastMessageId!, a.lastMessageId!))
-    for (const thread of threads) {
+    const ids = new Set([...threads.map((t) => t.id), ...this.summaries.keys()])
+    for (const id of ids) {
       if (this.stopped) return
-      await this.recompute(thread.id, { quiet: true }).catch((error) => console.error('[sessions]', error))
+      await this.recompute(id, { quiet: true }).catch((error) => console.error('[sessions]', error))
       await new Promise((resolve) => setImmediate(resolve))
     }
   }
@@ -770,11 +796,15 @@ export class Sessions {
     const summary = (name: string): MachineSummary => {
       const bot = bots.find((b) => b.machine.toLowerCase() === name.toLowerCase())
       const key = bot && `${bot.clientId}:${bot.secretHash}`
+      // On its way back after a restart of the hub: what it can do is as it was.
+      const then = this.hub.carried.holds(name) ? this.machinesThen.find((m) => m.name === name) : undefined
       return {
         name,
-        online: key ? connected.has(key) : null,
+        online: key ? connected.has(key) || this.hub.carried.holds(name) : null,
         ...(bot && { registration_id: projectRegistrationId(bot.clientId) }),
         ...(counts.get(name.toLowerCase()) ?? { waiting: 0, running: 0, failed: 0 }),
+        ...(then?.features && { features: then.features }),
+        ...(then?.agent_guilds && { agent_guilds: then.agent_guilds }),
         ...(key && this.hub.machineProjects.available(name, key) && { features: [PROJECTS_FEATURE] }),
         ...(agentGuilds.has(name.toLowerCase()) && { agent_guilds: agentGuilds.get(name.toLowerCase())! }),
       }

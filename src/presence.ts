@@ -40,6 +40,8 @@ function newestActivity(machines: NonNullable<UserPresence['machines']>) {
   return set?.activity ?? null
 }
 
+type Window = { userId: string; deviceId: string; name: string; channelId: string | null; visible: boolean }
+
 export class Presence {
   // Per person: the presence and privacy last sent out, as JSON.
   private last = new Map<string, string>()
@@ -52,7 +54,33 @@ export class Presence {
   // Discord status per machine and guild it came from ("machine guild"), per person.
   private discordLists = new Map<string, Map<string, DiscordStatus>>()
 
+  // As the last hub knew it (carried.ts): the windows open then, until each is back, and what each machine's bot said it does.
+  private windows: Window[] = []
+  private saidThen = new Map<string, { text: string | null; at: number }>()
+
   constructor(private readonly hub: Hub) {}
+
+  private open(): Window[] {
+    return this.hub.events.connections().map(({ userId, deviceId, name, channelId, visible }) => ({ userId, deviceId, name, channelId, visible }))
+  }
+  leave() {
+    const said = this.hub.twin.gatewayActivities()
+    return {
+      windows: this.open(),
+      said: this.bots.flatMap((b): Array<[string, { text: string | null; at: number }]> => { const a = said.get(b.token); return a ? [[b.machine, { text: a.text, at: a.at }]] : [] }),
+      discord: [...this.discordLists].map(([key, list]): [string, Array<[string, DiscordStatus]>] => [key, [...list]]),
+    }
+  }
+  hold({ windows, said, discord }: ReturnType<Presence['leave']>) {
+    this.windows = windows
+    this.saidThen = new Map(said)
+    this.discordLists = new Map(discord.map(([key, list]) => [key, new Map(list)]))
+  }
+  over() {
+    this.windows = []
+    this.saidThen.clear()
+    this.changed()
+  }
 
   // PUT /hub/mirror/presences from a machine's bot, for a guild the hub has and the machine is in.
   // whole: the guild's full list (everyone missing is offline there); else only these changed.
@@ -85,7 +113,7 @@ export class Presence {
   // Only what machines connected now say: one whose bot went away no longer knows (the gateway
   // connection watch calls changed(), so its people drop at once).
   private discordStatuses(connected: ReadonlySet<string>): Map<string, DiscordStatus> {
-    const live = new Set(this.bots.filter((b) => connected.has(b.token)).map((b) => b.machine))
+    const live = new Set(this.bots.filter((b) => connected.has(b.token) || this.hub.carried.holds(b.machine)).map((b) => b.machine))
     const out = new Map<string, DiscordStatus>()
     for (const [key, list] of this.discordLists) {
       if (!live.has(key.slice(0, key.indexOf(' ')))) {
@@ -152,7 +180,9 @@ export class Presence {
   private raw(): Map<string, UserPresence> {
     const { botUserId } = this.hub.options.config
     const out = new Map<string, UserPresence>()
-    for (const c of this.hub.events.connections()) {
+    const open = this.open(), back = new Set(open.map((c) => c.deviceId))
+    this.windows = this.windows.filter((w) => !back.has(w.deviceId))
+    for (const c of [...open, ...this.windows]) {
       const entry = out.get(c.userId) ?? { user_id: c.userId, status: 'offline' as PresenceStatus, devices: [] }
       entry.devices!.push({ id: c.deviceId, name: c.name, channel_id: c.channelId, visible: c.visible })
       out.set(c.userId, entry)
@@ -167,9 +197,10 @@ export class Presence {
     // Each bot user with its machines: the shared bot, and machines that are their own bot user.
     const byUser = new Map<string, NonNullable<UserPresence['machines']>>([[botUserId, []]])
     for (const b of this.bots) {
-      const activity = connected.has(b.token) ? activities.get(b.token) : undefined
+      const held = this.hub.carried.holds(b.machine), online = connected.has(b.token) || held
+      const activity = (connected.has(b.token) ? activities.get(b.token) : undefined) ?? (held ? this.saidThen.get(b.machine) : undefined)
       const userId = b.userId ?? botUserId
-      byUser.set(userId, [...(byUser.get(userId) ?? []), { machine: b.machine, online: connected.has(b.token), activity: activity?.text ?? null, ...(activity && { activity_at: activity.at }) }])
+      byUser.set(userId, [...(byUser.get(userId) ?? []), { machine: b.machine, online, activity: activity?.text ?? null, ...(activity && { activity_at: activity.at }) }])
     }
     for (const [userId, machines] of byUser) out.set(userId, { user_id: userId, status: machines.some((m) => m.online) ? 'online' : 'offline', machines, activity: newestActivity(machines) })
     for (const [userId, status] of this.discordStatuses(connected)) {

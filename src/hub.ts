@@ -61,6 +61,7 @@ import { Updates } from './updates.ts'
 import { AgentUpdate } from './agent-update.ts'
 import { UiBundles } from './ui-bundles.ts'
 import { CopyAlarm } from './copy-alarm.ts'
+import { Carried } from './carried.ts'
 import { Jobs } from './jobs.ts'
 import { StepUp } from './step-up.ts'
 import { MachineLive } from './machine-live.ts'
@@ -159,6 +160,8 @@ export function assertLoopback(host: string) {
 export type HubOptions = {
   paths: HubPaths
   config: HubConfig
+  /** How long what the last hub knew stands for a bot that does not come back (tests). */
+  holdMs?: number
   // Defaults to config.port. Tests pass 0.
   port?: number
   host?: string
@@ -230,6 +233,7 @@ export class Hub {
   readonly uiBundles: UiBundles
   readonly liveRuns: LiveRuns
   readonly jobs: Jobs
+  readonly carried: Carried
   readonly copyAlarm = new CopyAlarm(this)
   readonly stepUp: StepUp
   readonly terminal: Terminal
@@ -460,6 +464,7 @@ export class Hub {
     this.agentUpdate = new AgentUpdate(this)
     this.liveRuns = new LiveRuns(this)
     this.jobs = new Jobs(this)
+    this.carried = new Carried(this, options.holdMs)
     this.stepUp = new StepUp(this)
     this.terminal = new Terminal(this)
     this.machineLive = new MachineLive(this)
@@ -619,6 +624,7 @@ export class Hub {
     // said, the port stays closed and the start fails.
     const charge = this.charge = Charge.of(this.options.paths)
     this.unguard = charge?.guard() ?? null
+    this.carried.take()
     await timed('port', () => (portOpening(this.options.paths), this.twin.listen()))
     this.listeningAt = Date.now()
     // Without it the rest would write, and tell others. He can read meanwhile.
@@ -687,6 +693,7 @@ export class Hub {
     // it), all before anything a request uses is taken down. With nothing in flight this is a few
     // milliseconds. (Sockets that are cut, and requests cut half-way, read as a fault on the other
     // side: a bot drops what it was sending, an app waits its longest retry delay.)
+    this.carried.leave()
     await Promise.all([this.privateListener?.pause(DRAIN_MS), this.twin.closeDoors({ drainMs: DRAIN_MS })])
     await Promise.all([this.events.close(GRACE_MS, { update: this.updates.installing() }), this.twin.closeDoors({ graceMs: GRACE_MS })])
     for (const extension of [...this.extensions].reverse()) {
@@ -696,6 +703,7 @@ export class Hub {
         console.error(`[extension ${extension.id}] did not stop cleanly:`, error)
       }
     }
+    this.carried.stop()
     this.schedules.stop()
     this.waitingSends.stop()
     this.uiBundles.stop()

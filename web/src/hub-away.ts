@@ -42,20 +42,28 @@ export function useHubRestarting(): { update: boolean } | null {
 }
 
 // Out of reach for longer than a quick reconnect takes, or opened on what the device kept. One clock for the whole app,
-// so the note at the top and a message he sends meanwhile say it together.
-const AWAY_SAID_MS = 3000
+// so the note at the top and a message he sends meanwhile say it together. Until then nothing shows that the hub is away
+// (`quiet` in the store). A restart the hub announced gets longer: it comes with every update, and is over by then.
+const AWAY_SAID_MS = 3000, RESTART_SAID_MS = 10_000
 let awaySaid = false, awayTimer: number | undefined
 const awayListeners = new Set<() => void>()
 const sayAway = (said: boolean) => {
   if (said !== awaySaid) (awaySaid = said, awayListeners.forEach((tell) => tell()))
 }
 const watchAway = () => {
-  const { online, keptAt, state } = store.data
-  if (online || !state || keptAt !== undefined) {
+  const { online, keptAt, state, quiet } = store.data
+  // Back, and still quiet: what the hub knows is on its way. If it does not come, the quiet ends all the same.
+  if ((online && !quiet) || !state || keptAt !== undefined) {
     window.clearTimeout(awayTimer)
     awayTimer = undefined
-    sayAway(keptAt !== undefined)
-  } else if (!awaySaid) awayTimer ??= window.setTimeout(() => sayAway(true), AWAY_SAID_MS)
+    return sayAway(keptAt !== undefined)
+  }
+  if (online) sayAway(false)
+  if (!awaySaid) awayTimer ??= window.setTimeout(() => {
+    awayTimer = undefined
+    sayAway(!store.data.online)
+    store.quietOver()
+  }, restart ? RESTART_SAID_MS : AWAY_SAID_MS)
 }
 store.subscribe(watchAway)
 const onAwaySaid = (tell: () => void) => {
