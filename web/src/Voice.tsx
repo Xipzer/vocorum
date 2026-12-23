@@ -158,7 +158,7 @@ export function UserAudioControls() {
 
 // The controls: mute, deafen, settings, leave; or mute, Join and the chat before joining. On phones the
 // chat is in the dock before joining and in the header's chips during the call.
-export function Controls({ state, channel, here, chat }: { state: HubState; channel: Channel; here: boolean; chat?: { open: boolean; toggle: () => void } }) {
+function Controls({ state, channel, here, chat }: { state: HubState; channel: Channel; here: boolean; chat?: { open: boolean; toggle: () => void } }) {
   const voice = useVoice()
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const dm = isDm(channel)
@@ -453,3 +453,5 @@ function Pill({ id, name, dm, onOpen }: { id: string; name: string; dm?: boolean
     </div>
   )
 }
+
+export { Controls }
