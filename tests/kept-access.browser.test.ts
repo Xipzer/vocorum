@@ -193,6 +193,8 @@ for (const size of ['desktop', 'phone'] as const) {
       await to(f.demo.kimaki.id)
       await thread.send('Said while he was elsewhere')
       await f.hub.events.flush()
+      // Here before he opens the chat: later it would be said to him live, and may show.
+      await p.waitForTimeout(600)
       await to(thread.id)
       expect(await said().count()).toBe(0)
       expect(await text(p)).not.toContain('Said while he was elsewhere')
@@ -208,6 +210,23 @@ for (const size of ['desktop', 'phone'] as const) {
       await said().waitFor()
       await p.locator('.app > .chat .message').getByText('Said while he was elsewhere').waitFor()
       expect(await p.locator('.app > .chat textarea').first().inputValue()).toBe('A draft of mine')
+    } finally { await p.context().close() }
+  }, 60_000)
+
+  test.skipIf(!behaviour)(`${size}: the app opened on a chat whose history was taken while it was closed shows nothing the device kept of it`, async () => {
+    const thread = await asking(`what the closed app kept on a ${size}?`)
+    const p = await f.page(size)
+    try {
+      await f.go(p, `#/c/${thread.id}`)
+      const said = p.locator('.app > .chat .message').getByText(`what the closed app kept on a ${size}`)
+      await said.waitFor()
+      await p.waitForTimeout(2500)
+      wordless.add(thread.id)
+      await p.reload()
+      await p.locator('.app > .chat .chat-header').waitFor()
+      const seen: number[] = []
+      for (let i = 0; i < 25; i++) { seen.push(await said.count()); await p.waitForTimeout(100) }
+      expect(seen).toEqual(seen.map(() => 0))
     } finally { await p.context().close() }
   }, 60_000)
 
