@@ -33,6 +33,8 @@ for (const what of ['photos', 'emoji'] as const)
       await settle(p)
       const half = await top(p), under = await p.locator('.chat-header').evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
       expect(await height(p)).toBe('half')
+      // A finger a little low on the handle is still on it.
+      expect(await p.locator('.attach-grab').evaluate((el) => { const r = el.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + 21) === el })).toBe(true)
       await p.locator('.attach-grab').tap()
       await expect.poll(() => height(p)).toBe('full')
       await settle(p)

@@ -110,6 +110,17 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   border-radius: 2px;
   background: var(--text-faint);
 }
+/* The search field of the emoji stands 16 below the sheet's top, as Discord's: a finger a little low on the handle came down on
+   it and brought the keyboard. */
+.attach-sheet.content .attach-grab::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: calc(50% - 60px);
+  width: 120px;
+  height: 24px;
+}
 .attach-photos {
   flex: 1;
   min-height: 0;
