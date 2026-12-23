@@ -374,7 +374,7 @@ export type NotificationSetting = { level: NotificationLevel | null; muted_until
 export type ChosenStatus = 'online' | 'idle' | 'dnd' | 'invisible'
 // expiresAt: when the custom status clears (ms), null: kept until cleared.
 export type CustomStatus = { text: string; expiresAt: number | null }
-export type Profile = { color: number | null; showPresence: boolean; showActivity: boolean; tailscaleLogin: string | null; status: ChosenStatus; customStatus: CustomStatus | null }
+export type Profile = { color: number | null; showPresence: boolean; showActivity: boolean; tailscaleLogin: string | null; status: ChosenStatus; customStatus: CustomStatus | null; bio: string | null }
 export type Overwrite = { id: string; type: 0 | 1; allow: string; deny: string }
 export type OverwriteChange = Overwrite | { id: string; remove: true }
 const overwriteStatement = (channelId: string, o: OverwriteChange): InStatement => 'remove' in o
@@ -480,6 +480,8 @@ export class HubStore {
     await this.addColumn('profiles', 'status', "TEXT NOT NULL DEFAULT 'online'")
     await this.addColumn('profiles', 'custom_status', 'TEXT')
     await this.addColumn('profiles', 'custom_status_expires', 'INTEGER')
+    // What they say of themselves (bio.ts). A hub before it names the columns it reads and writes, so it leaves this one be.
+    await this.addColumn('profiles', 'bio', 'TEXT')
     // 'web' (passkey, cookie sessions) or 'app' (device key, bearer sessions).
     await this.addColumn('devices', 'kind', "TEXT NOT NULL DEFAULT 'web'")
     await this.addColumn('sessions', 'kind', "TEXT NOT NULL DEFAULT 'cookie'")
@@ -921,7 +923,7 @@ export class HubStore {
 
   async profiles(): Promise<Record<string, Profile>> {
     return Object.fromEntries(
-      (await this.rows('SELECT user_id, color, show_presence, show_activity, tailscale_login, status, custom_status, custom_status_expires FROM profiles')).map((row) => [
+      (await this.rows('SELECT user_id, color, show_presence, show_activity, tailscale_login, status, custom_status, custom_status_expires, bio FROM profiles')).map((row) => [
         String(row['user_id']),
         {
           color: row['color'] == null ? null : Number(row['color']),
@@ -930,6 +932,7 @@ export class HubStore {
           tailscaleLogin: row['tailscale_login'] == null ? null : String(row['tailscale_login']),
           status: String(row['status']) as ChosenStatus,
           customStatus: row['custom_status'] == null ? null : { text: String(row['custom_status']), expiresAt: row['custom_status_expires'] == null ? null : Number(row['custom_status_expires']) },
+          bio: row['bio'] == null ? null : String(row['bio']),
         },
       ]),
     )
@@ -944,6 +947,7 @@ export class HubStore {
     if (update.tailscaleLogin !== undefined) columns.push(['tailscale_login', update.tailscaleLogin])
     if (update.status !== undefined) columns.push(['status', update.status])
     if (update.customStatus !== undefined) columns.push(['custom_status', update.customStatus?.text ?? null], ['custom_status_expires', update.customStatus?.expiresAt ?? null])
+    if (update.bio !== undefined) columns.push(['bio', update.bio])
     if (columns.length === 0) return
     await this.db.execute({ sql: `UPDATE profiles SET ${columns.map(([c]) => `${c} = ?`).join(', ')} WHERE user_id = ?`, args: [...columns.map(([, v]) => v), userId] })
   }

@@ -2,6 +2,7 @@
 // colour, privacy, status), their own devices, server settings (name, icon; Manage
 // Server) and channel settings (create, edit, move, delete; Manage Channels).
 
+import { BIO_MAX, bioText } from './bio.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type http from 'node:http'
@@ -156,8 +157,8 @@ export class Settings {
 
   async profile(userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } })
-    const color = (await this.hub.store.profiles())[userId]?.color ?? null
-    return { id: user.id, username: user.username, global_name: user.globalName, avatar: user.avatar, color }
+    const profile = (await this.hub.store.profiles())[userId]
+    return { id: user.id, username: user.username, global_name: user.globalName, avatar: user.avatar, color: profile?.color ?? null, bio: profile?.bio ?? null }
   }
 
   // Whether others see this person's status and where they are.
@@ -170,7 +171,7 @@ export class Settings {
     return { user: await this.profile(v.userId), privacy: await this.privacy(v.userId), user_status: this.hub.presence.settingsOf(v.userId), device: { id: v.device.id, name: v.device.name } }
   }
 
-  // { global_name?: string | null, color?: 0xRRGGBB | null, show_presence?: boolean, show_activity?: boolean,
+  // { global_name?: string | null, color?: 0xRRGGBB | null, bio?: string | null, show_presence?: boolean, show_activity?: boolean,
   //   status?: 'online' | 'idle' | 'dnd' | 'invisible', custom_status?: { text: string, expires_at: ms | null } | null }
   private async patchMe(body: Record<string, unknown>, v: Viewer) {
     const before = JSON.stringify(await this.profile(v.userId))
@@ -182,6 +183,13 @@ export class Settings {
       const color = body['color']
       if (color !== null && (!Number.isInteger(color) || (color as number) < 0 || (color as number) > 0xffffff)) throw new HttpError(400, 'color must be 0xRRGGBB as a number, or null')
       await this.hub.store.setProfileColor(v.userId, color as number | null)
+    }
+    if (body['bio'] !== undefined) {
+      const bio = body['bio']
+      if (bio !== null && typeof bio !== 'string') throw new HttpError(400, 'bio must be a string, or null')
+      const words = bio === null ? '' : bioText(bio)
+      if (words.length > BIO_MAX) throw new HttpError(400, `bio is longer than ${BIO_MAX} characters`)
+      await this.hub.store.setProfile(v.userId, { bio: words || null })
     }
     for (const [field, key] of [['show_presence', 'showPresence'], ['show_activity', 'showActivity']] as const) {
       if (body[field] === undefined) continue
@@ -199,7 +207,7 @@ export class Settings {
       await this.hub.presence.choose(v.userId, { ...(status !== undefined && { status: status as ChosenStatus }), ...(customStatus !== undefined && { customStatus }) })
       this.hub.events.send('USER_SETTINGS_UPDATE', this.hub.presence.settingsOf(v.userId), { userId: v.userId })
     }
-    // Others are told only when what they see of the person changed (name, colour): a status
+    // Others are told only when what they see of the person changed (name, colour, bio): a status
     // or privacy choice must not be told apart from closing the app by an extra event.
     return this.userChanged(v, before)
   }
