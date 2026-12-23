@@ -78,7 +78,11 @@ const staleEdit = (stored: Date | null | undefined, incoming: Date | null) => !!
 const ownCopy = (before: { channelId: string }, message: { id: string; channel_id: string }, origin: unknown) =>
   origin === 'discord' && (before.channelId === message.channel_id || before.channelId === message.id)
 // A message as another computer sent it: every way in goes through here.
-const received = (m: DiscordMessage): DiscordMessage => (m.attachments ? { ...m, attachments: m.attachments.map(asSent) } : m)
+const received = (m: DiscordMessage): DiscordMessage => {
+  const own = m.attachments ? { ...m, attachments: m.attachments.map(asSent) } : m
+  if (!Array.isArray(m.message_snapshots)) return own
+  return { ...own, message_snapshots: (m.message_snapshots as Array<{ message?: { attachments?: MirrorFile[] } } | null>).map((s) => (Array.isArray(s?.message?.attachments) ? { ...s, message: { ...s.message, attachments: s.message.attachments.map(asSent) } } : s)) }
+}
 const passthrough = (m: DiscordMessage) => Object.fromEntries(PASSTHROUGH.filter((k) => m[k] !== undefined && m[k] !== null).map((k) => [k, m[k]]))
 export type DiscordChannel = { id: string; guild_id?: string; type: number; name?: string | null; topic?: string | null; parent_id?: string | null; position?: number; owner_id?: string | null; last_message_id?: string | null; thread_metadata?: { archived?: boolean; locked?: boolean; auto_archive_duration?: number; archive_timestamp?: string | null }; available_tags?: unknown[]; applied_tags?: unknown[] }
 

@@ -29,6 +29,8 @@ import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/serve
 import { toOggOpus } from './attachments.ts'
 import { ATTEMPTS_FEATURE, attemptOf } from './attempts.ts'
 import { COPY_TYPE, type VideoCopy } from './video-copies.ts'
+import { hasCopy } from './mirror-files.ts'
+import type { MirrorFile } from './mirror-voice.ts'
 import { HttpError } from './auth.ts'
 import { initHub, loadConfig } from './config.ts'
 import { sendDownload } from './app-releases.ts'
@@ -1374,13 +1376,14 @@ export class ClientApi {
     })))
   }
 
-  // Each picture's colours, drawn in its place until it is there (attachments.ts). Never a spoiler's.
+  // Each picture's colours, drawn in its place until it is there (attachments.ts). Never a spoiler's. Nor by the id
+  // of a file the hub has no copy of for this message: that id is its sender's word (mirror-files.ts).
   private async tinted<T extends { attachments: object[]; components?: unknown; message_snapshots?: Array<{ message: { attachments?: object[]; components?: unknown } }> }>(messages: T[]): Promise<T[]> {
     type Holder = { attachments?: Array<FileMark & { tint?: string }>; components?: unknown }
     const holders = messages.flatMap((m) => [m, ...(m.message_snapshots ?? []).flatMap((s) => (s.message ? [s.message] : []))]) as Holder[]
     const files = holders.flatMap((m) => {
       const listed = listedFiles(m)
-      return (m.attachments ?? []).map((a, i) => ({ a, open: !spoilerFile(listed[i]!) }))
+      return (m.attachments ?? []).map((a, i) => ({ a, open: !spoilerFile(listed[i]!) && hasCopy(a as MirrorFile) }))
     })
     const tints = await this.hub.store.tints([...new Set(files.filter((f) => f.open).map((f) => f.a.id))])
     // Only the hub's own: a copied message keeps whatever its sender put beside a file.

@@ -2,7 +2,7 @@
 // the ids its sender gave, so such an id counts only once the hub itself has stored that file for that message.
 import { Readable } from 'node:stream'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { startTestHub } from './helpers.ts'
+import { pairedDevice, startTestHub } from './helpers.ts'
 
 type File = { id: string; filename: string; url: string; size?: number; missing?: boolean }
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -89,4 +89,16 @@ test('an ordinary file fetched later keeps its own id and can be read', async ()
   await upload(m.id, before!.id, 'guest')
   expect((await files(m.id))[0]!.id).toBe(before!.id)
   expect(await (await load(before!.id)).text()).toBe('guest')
+})
+
+test("a file that was not fetched does not show the colours of the hub's file under its id, nor does one in a forward", async () => {
+  const id = await stored(), device = await pairedDevice(t.hub), own = next()
+  await t.hub.store.setTint(id, 'VEhFSVJT')
+  const forward = (url: string) => said({ message_reference: { type: 1, message_id: '1', channel_id: '1' }, message_snapshots: [{ message: { content: 'x', attachments: [{ ...cdn(id), url }] } }] })
+  await t.hub.mirror.bulk([said({ attachments: [cdn(id)] }), forward(cdn(id).url), forward(`${t.hub.localUrl}/attachments/${id}/plan.txt`), said({ id: own, attachments: [cdn(own)] })])
+  await upload(own, own, 'guest')
+  await t.hub.store.setTint(own, 'T1VSUw==')
+  const seen = await (await device.fetch(`/client/channels/${room}/messages?limit=50`)).text()
+  expect(seen).toContain('T1VSUw==')
+  expect(seen).not.toContain('VEhFSVJT')
 })
