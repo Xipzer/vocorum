@@ -211,6 +211,12 @@ const hostile: Record<string, Shape> = {
   'a key of bytes with no spaces': fill('11,', 'secretKey=[', ']\n'),
   'many short keys of bytes': fill('secretKey = [1, 2, 3, 4] '),
   'a key that asks for names again and again': fill("const key = a.closest('b') "),
+  'credentials with a default, again and again': fill("const token = a.b || 'hunter2'; "),
+  'credentials with quotes that never close': fill('const token = a.b || "x '),
+  'a credential and a statement that never ends': fill("f('ab', ", 'const token = ', '\n'),
+  'credentials with a remark on one line': fill('const token = a.b; // word '),
+  'a credential and one very long remark': fill('word ', 'const token = a.b; // ', '\n'),
+  'objects under a credential': fill('dbPass = { a: { b: '),
   'camelCase words': fill('aKey'),
   'camelCase names assigned': fill('aKeyPassSeed='),
   'capital words': fill('KeyPassSeedPwd'),
@@ -443,10 +449,58 @@ test('a line of code that works a value out is no secret, whatever it is called'
 })
 
 test('the lines of a real page: an object of numbers, an element asked for by name, a member, words with something between them', () => {
-  for (const line of ['sat: G.sat, seed: { value: 0 } })', 'rows.map((row, i) => ({ row, key: keys[i] }))', "const key = document.createElement('span')", "const token = localStorage.getItem('access-token')", "const key = page.querySelector('.play-button')",
+  for (const line of ['sat: G.sat, seed: { value: 0 } })', 'rows.map((row, i) => ({ row, key: keys[i] }))', "const key = document.createElement('span')", "const token = localStorage.getItem('token')", "const key = page.querySelector('#play')",
     'draft.turn.tokens = tokens.input + tokens.cache.read;', 'draft.cached = { tokens: tokens.cache.read + tokens.cache.write, at: event.created };', "emit({ type: 'show', key: `agent:${prompt.id}`, replyTo: null })"]) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
   for (const [line, secret] of [['seed: { value: abandon }', 'abandon'], ['seed: { value: hunter2 }', 'hunter2'], ['seed: [abandon, ability, able]', 'able'], ['key: agent[hunter2]', 'hunter2'], ["const token = localStorage.getItem('hunter2')", 'hunter2'], ["const token = decode('correct-horse')", 'horse'],
     ["const key = f('hunter2')", 'hunter2'], ['key: `hunter2hunter:${id}`', 'hunter2'], ['dbPass: `hunter:${id}`', 'hunter'], ['KEYS=keys.abcdefghij', 'abcdef']] as const) expect(masked(`## Now\n${line}\n`), line).not.toContain(secret)
+})
+
+// The rule of the round of 23 Dec: a literal beside a secret's name never shows, wherever in the line it stands; when in
+// doubt it is hidden. Every name, in every line of code below, with every literal in the place of @, and then with what may show there.
+const spots = ['N = @', 'const N = @;', 'let N = opts.N || @', 'N = opts.N ?? @;', 'const N = f(a, @)', 'const N = f(a, @, b).c;', 'const N = await load(@)', 'N: @,', '{ size: 1, N: opts.N || @ }', 'const N = ok ? a.b : @', 'const N = ok ? @ : a.b;', 'const N = a.b + @ + c.d;', 'const N = [a.b, @]',
+  'N = N + @', 'const N = (x) => @', 'N: (x) => f(x, @),', 'const N = function () { return @ }', 'const N = { prod: @ }', 'const N = { a: b.c, prod: { x: @ } }', 'const N = Math.max(a, @)', 'const N = new Map([[a, @]])', 'function f(N = @) {', 'f({ N: g(@) })',
+  "const N = '' || @", "const N = a.b || '' || @", 'const N = `${a.b}` + @', 'if (a) { N = b.c || @ }', '<button onclick="N = N + 1 || @">', 'export const N: string = @', 'this.N = this.N || @;']
+const quoted = ['hunter2hunter2', 'correct-horse', 'Tr0ub4dor&3', 'q7Zx-91kd', 'abc12345']
+const credentials = ['password', 'dbPassword', 'apiKey', 'api_key', 'accessToken', 'token', 'clientSecret', 'dbPass', 'wallet_seed', 'privateKey']
+
+test('a literal beside the name of a credential never shows, wherever in the line it stands', () => {
+  const shown: string[] = []
+  for (const name of credentials) for (const spot of spots) {
+    const line = (value: string) => `## Now\n${spot.replaceAll('N', name).replace('@', () => value)}\n`
+    for (const secret of quoted) for (const quote of ["'", '"', '`']) if (!(spot.includes('"') && quote === '"') && masked(line(quote + secret + quote)).includes(secret)) shown.push(line(quote + secret + quote))
+    // Inside a template, a number, and a list of them.
+    if (!spot.includes('`')) for (const secret of quoted) if (masked(line(`\`\${a.b}:${secret}\``)).includes(secret)) shown.push(line(`\`\${a.b}:${secret}\``))
+    for (const secret of ['1234567890', '482913', '0x6D2B79F5A1']) if (masked(line(secret)).includes(secret)) shown.push(line(secret))
+  }
+  expect(shown.map((line) => line.trim().slice(7))).toEqual([])
+  expect(masked(`## Now\nconst token = f(${'a.b, '.repeat(200)}'hunter2')\n`)).not.toContain('hunter2')
+})
+
+test('nor in a remark after it, nor beside a seed, nor beside a key that is only called key', () => {
+  const shown: string[] = []
+  for (const name of [...credentials, 'seed', 'key']) for (const code of ['N = N + 1;', 'const N = opts.N;', 'const N = f(a.b)', 'N: opts.N,', 'const N = `${a}:${b}`;', "const N = '';", 'let N = null;']) for (const mark of ['//', '/*', '#']) for (const said of ['hunter2hunter2', 'correcthorsebattery', '482913', 'was q7Zx-91kd', "'abc12345'", 'abandon ability able about above absent absorb abstract absurd abuse access accident']) {
+    // Beside a value too short to be a key, one that is only called key looks no further; nor does it mind a word or a number.
+    if (name === 'key' && (/f\(a\.b\)|''|null/.test(code) || /^(?:correcthorse|482913)/.test(said))) continue
+    const line = `${code.replaceAll('N', name)} ${mark} ${said}`, word = said.split(' ').at(-1)!.replaceAll("'", '')
+    if (masked(`## Now\n${line}\n`).includes(word)) shown.push(line)
+  }
+  for (const name of ['seed', 'random_seed']) for (const spot of spots.filter((spot) => !/\{ (?:prod|a):|=> |function \(\)/.test(spot))) for (const secret of quoted) {
+    const line = spot.replaceAll('N', name).replace('@', () => `'${secret}'`)
+    if (masked(`## Now\n${line}\n`).includes(secret)) shown.push(line)
+  }
+  // One that is only called key is asked further from a first value of eight characters on, as it always was: a page is full of it.
+  for (const spot of ['const key = convert(first.value, @)', 'key: convert(@),', 'key = opts.key || @;', 'const key = first.value ? @ : null', 'const key = `${first.value}` + @', 'const tokens = tokens.input + @', 'const key = names.join(@)', 'const key = [first.value, @]']) for (const secret of quoted) {
+    const line = spot.replace('@', () => `'${secret}'`)
+    if (masked(`## Now\n${line}\n`).includes(secret)) shown.push(line)
+  }
+  expect(shown).toEqual([])
+})
+
+test('in the same places a name, a call and a sum stay', () => {
+  const hidden: string[] = []
+  for (const name of ['seed', 'key', 'apiKey', 'token']) for (const spot of ['const N = @;', 'let N = opts.N || @', 'N = opts.N ?? @;', 'const N = f(a, @)', 'const N = await load(@)', '{ size: 1, N: opts.N || @ }', 'const N = ok ? a.b : @', 'const N = [a.b, @]', 'N = N + @', 'const N = (x) => @', 'N: (x) => f(x, @),', 'const N = new Map([[a, @]])', 'this.N = this.N || @;'])
+    for (const value of ['a.b', 'read(a)', 'rows[i]', 'x + 1', "names.join(',')"]) { const line = spot.replaceAll('N', name).replace('@', () => value); if (masked(`## Now\n${line}\n`) !== `## Now\n${line}\n`) hidden.push(line) }
+  expect(hidden).toEqual([])
 })
 
 test("a key's bytes are hidden to the end of their list, however they are spaced", () => {

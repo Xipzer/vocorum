@@ -141,6 +141,7 @@ function cssValue(value: string) {
 // which is how a key's bytes are written; and a password that is only written close: Password-123, my.password.
 const CODE_WORD = /[A-Za-z_$][\w$]*/y
 const CODE_NUMBER = /(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10}(?:\.\d{1,10})?(?:[eE][+-]?\d{1,2})?)n?(?![\w$.])/y
+const CODE_DIGITS = /[\dA-Za-z_.]{1,80}/y
 const CODE_STRING = /'[^'\\\n]{0,40}'|"[^"\\\n]{0,40}"|`[^`\\\n]{0,120}`/y
 const CODE_MARK = /=>|\?\.|[-+*/%&|^~!<>=?:.,;()[\]{}]/y
 const CODE_KEYWORDS = new Set(['new', 'typeof', 'await', 'async', 'function', 'return', 'if', 'else', 'in', 'of', 'instanceof', 'void', 'const', 'let', 'var'])
@@ -151,14 +152,21 @@ const CALL = /^[A-Za-z_$][\w$.]{0,60}[([]/
 // Under a name that is no credential: words with something put between them, and an object that holds numbers and states.
 const TEMPLATE = /^`[^`\\\n]{0,100}\$\{/
 const OBJECT = /^\{(?:[ \t]{0,8}[A-Za-z_$][\w$]{0,40}[ \t]{0,8}:[ \t]{0,8}(?:-?\d{1,6}(?:\.\d{1,6})?|true|false|null)[ \t]{0,8},?){1,8}[ \t]{0,8}\}/
-// What a page asks for by its name in the page: the name of an element, a selector, a kept entry.
-const ASKED = /\.(?:getElementById|querySelector(?:All)?|createElement|closest|matches|getItem|getAttribute|hasAttribute)\([ \t]{0,8}$/
-const ASKED_NAME = /^[A-Za-z.#>:_ -]{1,40}$/
 // A key's bytes, in the marks a wallet writes them with: hidden to the end of the list.
 const BYTES = /(?:(?:new[ \t])?[A-Za-z_][\w.]{0,40}\([ \t]{0,8})?\[(?:[ \t]{0,8}(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10})[ \t]{0,8},){3}(?:[ \t]{0,8}(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10})[ \t]{0,8},?)*\]?/y
 const PLACEHOLDER = /\$\{[A-Za-z_$][\w$.]{0,60}\}/g
 const CODE_LENGTH = 400
 const codeWord = (word: string) => /^[A-Za-z_$]{1,32}\d{0,2}$/.test(word) && (word.length <= 8 || word.length >= 2 * words(word).length)
+// A remark after a statement, by its first characters: could what it says be the value? Beside a credential or a seed only short
+// plain words are not; a key that is only called key asks that one looks like a secret. As many words as a seed phrase has are one.
+const REMARK = /^[;,)\]}]*[ \t]*(?:\/\/|\/\*|#)([^\n]*)/
+const PLAIN_WORD = /^(?:\(?[A-Za-z]{1,12}(?:['’][a-z]{1,2})?[.,;:!?)]*|\d{1,3}[.,;:!?)%]*|[^\p{L}\p{N}]*)$/u
+function notes(near: string, i: number, strength: number) {
+  const remark = REMARK.exec(near.slice(i))?.[1]
+  if (remark === undefined) return false
+  const said = remark.trim().split(/\s+/)
+  return (near.length >= CODE_LENGTH && !near.includes('\n', i)) || said.length >= 12 || said.some((word) => (strength === WEAK ? secretLike(word, WEAK, false) : !PLAIN_WORD.test(word)))
+}
 function isCode(text: string, before: number, name: string, at: number, sep: string, strength: number) {
   const near = text.slice(at, at + CODE_LENGTH), own = name.toLowerCase(), last = words(name).at(-1)
   // Under such a name a value written close to its "=" or its marks is a password of that shape, not a sum.
@@ -184,7 +192,7 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
     }
     const number = CODE_NUMBER.exec(near)?.[0]
     if (number) {
-      if (operand || (strength === STRONG && number.length > 3)) return false
+      if (operand || (strength === STRONG && number.length > 3) || (strength === WEAK && /^0x.{5}/i.test(number))) return false
       operand = true
       i += number.length
       if (/^[ \t]{0,8},/.test(near.slice(i, i + 9)) && ++listed > 2) return false
@@ -193,8 +201,7 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
     const string = CODE_STRING.exec(near)?.[0]
     if (string) {
       const holds = string[0] === '`' ? string.slice(1, -1).replace(PLACEHOLDER, '') : string.slice(1, -1)
-      if (operand || (holds && !NO_TEXT.test(holds) && holds.toLowerCase() !== own
-        && !(strength === WEAK && !secretLike(holds, WEAK, true)) && !(ASKED_NAME.test(holds) && ASKED.test(near.slice(Math.max(0, i - 40), i))))) return false
+      if (operand || (holds && !NO_TEXT.test(holds) && holds.toLowerCase() !== own && !(strength === WEAK && !secretLike(holds, WEAK, true)))) return false
       operand = true
       if (string[0] === '`' && holds.length < string.length - 2) marks++
       i += string.length
@@ -213,12 +220,50 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
     i += mark.length
   }
   if (!marks || (!end && (depth > 0 || !operand) && !/(?:[{;]|=>)[ \t]*$/.test(near.slice(0, i)))) return false
-  // What a remark after it says is not the name's value, but it is where one would be noted.
-  const remark = end ? /^[;,)\]}]+[ \t]*(?:\/\/|\/\*|#)([^\n]*)/.exec(near.slice(i))?.[1]?.trim().split(/\s+/) : undefined
-  if (remark && (remark.length >= 12 || at + CODE_LENGTH < text.length && !near.includes('\n', i) || remark.some((word) => secretLike(word, WEAK, false)))) return false
+  if (end && notes(near, i, strength)) return false
   return uses || DECLARED.test(text.slice(Math.max(0, before - 16), before)) || FUNCTION.test(near) || LANGUAGE.test(near)
     || (strength !== STRONG && (TEMPLATE.test(near) || OBJECT.test(near)))
     || (strength !== STRONG && CALL.test(near) && (sep === '=' ? end === ';' : strength === WEAK && end !== ''))
+}
+// A literal further on in the statement of a secret's name is its value as much as one that stands first: a default
+// (opts.token || 'hunter2'), an argument, a piece of a template, a number, a remark after it. The place past the last one
+// that could be a secret, or 0. Beside a value that shows by itself (`shown`: an object, a state) a bare key looks no further,
+// and any name but a password's asks that a string looks like a secret.
+function literals(text: string, at: number, name: string, strength: number, shown: boolean) {
+  if (shown && strength === WEAK) return 0
+  const sure = !shown || CREDENTIAL.test(name) || words(name).some((part) => part.startsWith('pass') || part === 'pwd')
+  const could = (value: string) => value !== REDACTED && (sure ? secretLike(value, strength, true) : secretLike(value, WEAK, false))
+  const near = text.slice(at, at + CODE_LENGTH)
+  let i = 0, depth = 0, last = 0
+  for (; i < near.length; i++) {
+    const c = near[i]!, before = near[i - 1] ?? ''
+    if (c === '\n' || c === '\r') break
+    if (c === '"' || c === "'" || c === '`') {
+      const inside = QUOTED[c]!
+      inside.lastIndex = i + 1
+      const holds = inside.exec(near)?.[0] ?? ''
+      if (near[i + 1 + holds.length] === c) {
+        i += holds.length + 1
+        if (could(c === '`' ? holds.replace(PLACEHOLDER, '') : holds)) last = i + 1
+      } else if (c !== "'" || !/[a-z]/i.test(near[i + 1] ?? '')) break
+      // (Never closed: the end of what the statement stands in, or an apostrophe.)
+    } else if ('([{'.includes(c)) depth++
+    else if (')]}'.includes(c)) { if (--depth < 0) break }
+    else if (depth === 0 && (c === ';' || c === ',')) break
+    else if (/[\s;,)\]}]/.test(before) && (near.startsWith('//', i) || near.startsWith('/*', i) || c === '#')) break
+    else if (c >= '0' && c <= '9' && !/[\w$.]/.test(before)) {
+      CODE_DIGITS.lastIndex = i
+      const digits = CODE_DIGITS.exec(near)![0]
+      i += digits.length - 1
+      if (digits.length > 3 && strength === STRONG) last = i + 1
+    }
+  }
+  // One too long to be read is hidden to the end of its line, if its value is hidden at all.
+  if (i >= CODE_LENGTH ? !shown : notes(near, i, strength)) {
+    const eol = text.indexOf('\n', at + i)
+    return eol < 0 ? text.length : eol
+  }
+  return last && at + last
 }
 // An Authorization header's credential (after its scheme, if it names one), a bearer token
 // anywhere, and the password in a URL.
@@ -274,12 +319,13 @@ function maskAssigned(text: string) {
         if (envLine || /\s/.test(line)) end = Math.max(end, start + line.length)
       }
     }
-    if (secretLike(text.slice(start, end), strength, Boolean(quote) || sep !== ':')) {
-      BYTES.lastIndex = start
-      if (!quote && BYTES.test(text)) end = Math.max(end, BYTES.lastIndex)
-      out += text.slice(from, start) + REDACTED
-      from = end
-    }
+    const hidden = secretLike(text.slice(start, end), strength, Boolean(quote) || sep !== ':')
+    const far = literals(text, at, name, strength, !hidden)
+    BYTES.lastIndex = start
+    if (hidden && !quote && BYTES.test(text)) end = Math.max(end, BYTES.lastIndex)
+    // Of a value in quotes with nothing after it the quotes stay.
+    if (far > end + (quote ? 1 : 0)) { out += text.slice(from, at) + REDACTED; from = end = far }
+    else if (hidden) { out += text.slice(from, start) + REDACTED; from = end }
     ASSIGNED.lastIndex = end
   }
   return from ? out + text.slice(from) : text
