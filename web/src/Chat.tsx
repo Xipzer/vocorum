@@ -63,6 +63,7 @@ import { customName, customTag, E, Emoji, emojify, emojiSelection, serverEmoji }
 import { clock, fullStamp, headDay, headTime, pageStep, plain, summary, together, topicText, wallHue, motion } from './text.ts'
 import { Following, fromEnd, isEnd, wheelOn } from './follow.ts'
 import { useLateRows } from './late-rows.ts'
+import { useHeldRows } from './held-rows.ts'
 import { CollapseHere } from './CollapseHere.tsx'
 import { followTouch, SLOP } from './gesture.ts'
 import { replyIn, setReply, useReply } from './reply.ts'
@@ -3199,6 +3200,18 @@ export function Chat({
   // list is this chat, the move is his, as a wheel's or a finger's is: a row that grows in the same
   // moment (a live job's card, an image) must not make the list take it for the page's layout and
   // keep him at the newest message.
+  const unseenWhole = useRef(() => {})
+  // Back at the newest after reading far back: let the old pages go, once the list is still. What is left of a wheel or a
+  // fling writes its own offset on, and in the shorter list that was seven hundred px or a whole list further up (WebKit).
+  const trimming = useRef(0)
+  const letGo = useRef(() => {})
+  letGo.current = () => {
+    trimming.current = 0
+    if (!scroller.current || follow.state !== 'end' || selection.picked) return
+    if (follow.handOn()) trimming.current = window.setTimeout(() => letGo.current(), 300)
+    else if (list.length > 2 * KEEP_AT_BOTTOM) store.trimMessages(channel.id, KEEP_AT_BOTTOM)
+  }
+  useEffect(() => () => { window.clearTimeout(trimming.current); trimming.current = 0 }, [channel.id])
   const whole = useRef(late.whole)
   whole.current = late.whole
   useEffect(() => {
@@ -3702,7 +3715,9 @@ export function Chat({
   const lastEditable = list.findLast((m) => m.author.id === state.me.id && !m.local && (m.type === 0 || m.type === 19) && m.content && !isVoiceNote(m))?.id
   useEffect(() => {
     const onEditLast = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === channel.id && lastEditable) editors.get(lastEditable)?.()
+      if ((e as CustomEvent<string>).detail !== channel.id || !lastEditable) return
+      if (!editors.has(lastEditable)) unseenWhole.current()
+      editors.get(lastEditable)?.()
     }
     window.addEventListener('vocorum:edit-last', onEditLast)
     return () => window.removeEventListener('vocorum:edit-last', onEditLast)
@@ -3755,6 +3770,10 @@ export function Chat({
   // On a phone what lies above his place is drawn once the chat has slid in.
   const from = !late.on ? 0 : late.from(rows, rowId, place.current ? place.current.map((p) => rowOf(p.id)).find((at) => at >= 0) ?? 0 : entering.current && newAt >= 0 ? readAt : rows.length)
   late.useRest(!placeholder && rows.length > 0)
+  // Nor is every row an agent wrote below him while he reads further up. A gap keeps the rows round it.
+  const rowIds = useMemo(() => rows.map((item) => item.kind === 'message' ? item.message.id : undefined), [rows])
+  const unseen = useHeldRows(scroller, follow, rowIds, Math.max(lineAt, ...gapBars.keys()), late.on || placeholder || output || hasDestination || Boolean(reveal || selection.picked))
+  unseenWhole.current = unseen.whole
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
     const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
@@ -4005,8 +4024,8 @@ export function Chat({
           else if (drawn.current && was === 'end' && !end) entering.current = false
           if (end && was !== 'end' && document.hasFocus()) setCaughtUp(true)
           readVisibleEnd()
-          // Back at the newest after reading far back: let the old pages go.
-          if (end && !selection.picked && list.length > 2 * KEEP_AT_BOTTOM) store.trimMessages(channel.id, KEEP_AT_BOTTOM)
+          if (end && list.length > 2 * KEEP_AT_BOTTOM) trimming.current ||= window.setTimeout(() => letGo.current(), 300)
+          unseen.scrolled(el)
           measure(el)
           history.scrolled(el)
         })}
@@ -4055,7 +4074,8 @@ export function Chat({
           </>}
           {/* One flat list: a row keeps its key, and so all it holds (an open menu, a sound), as the New line or a gap beside it comes and goes. */}
           {rows.flatMap((item, at) => {
-            if (at < from) return []
+            if (at < from || (unseen.on && at > unseen.start && at < unseen.end)) return []
+            if (unseen.on && at === unseen.start) return <div key="held" ref={unseen.box} aria-hidden="true" style={{ height: unseen.height }} />
             const render = () => {
               const head = item.kind === 'retries' && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} color={facts.nameColor(item.messages[0]!.author.id, item.messages[0]!.author.bot ? botName : null)} /> : undefined
               if (item.kind === 'retries') return <Retries key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} head={head} />

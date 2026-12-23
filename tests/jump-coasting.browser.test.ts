@@ -67,6 +67,9 @@ test.skipIf(!behaviour)('a phone, as the app: the arrow pressed while the list s
     for (let press = 1; press <= 3; press++) {
       // He reads just above where the newest 200 begin (the press cuts the list there), or a little into them.
       const reading = sent.at(press === 3 ? -150 : -200 - 4 * press)!.id
+      // Down in the rows he has not seen, which are drawn only as he comes there (held-rows.ts).
+      await history(p).evaluate((el) => { el.scrollTop = (el.scrollHeight - el.clientHeight) / 2; el.dispatchEvent(new Event('scroll')) })
+      await p.locator(`#m-${reading}`).waitFor({ state: 'attached' })
       await history(p).evaluate((el, id) => { const row = document.getElementById(`m-${id}`)!; el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - 40; el.dispatchEvent(new Event('scroll')) }, reading)
       const arrow = p.locator('.app > .chat .present-button')
       await arrow.waitFor({ timeout: 5000 })
