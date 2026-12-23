@@ -401,6 +401,31 @@ test.skipIf(!ready)('a piece of the recording is lost for good: the note is not 
   } finally { await context.close() }
 }, 60_000)
 
+test.skipIf(!ready)('just after it was ended storage gives the rows of the pieces without their bytes: nothing is taken for lost, the note goes whole', async () => {
+  const { context, p, end, run } = await start()
+  try {
+    await run('read')
+    await run('blind', 1_500)
+    expect(await run('record')).toBe('locked')
+    await p.waitForTimeout(1_500)
+    await end()
+    await run('speak', 2)
+    await p.evaluate(() => {
+      const until = Date.now() + 2_500
+      // Its new connection is of a frame's own classes (device-db.ts): both kinds.
+      for (const w of [window, ...Array.from(document.querySelectorAll('iframe'), (f) => f.contentWindow as unknown as typeof window)]) {
+        const all = w.IDBObjectStore.prototype.getAll
+        w.IDBObjectStore.prototype.getAll = function (this: IDBObjectStore, ...a) {
+          const r = all.apply(this, a)
+          if (this.name === 'audio' && Date.now() < until) Object.defineProperty(r, 'result', { get: () => [] })
+          return r
+        }
+      }
+    })
+    expect(await run('send')).toEqual({ ends: ['sent'], took: ['voice-message.m4a 25000'] })
+  } finally { await context.close() }
+}, 60_000)
+
 test.skipIf(!ready)('it is ended under a recording that waits in the box: his Retry sends it whole', async () => {
   const { context, p, open, end, run } = await start()
   try {

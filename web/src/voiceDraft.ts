@@ -167,24 +167,28 @@ export async function wholeTake(d: VoiceDraft): Promise<VoiceDraft> {
   const size = pieces.reduce((n, p) => n + (p instanceof Blob ? p.size : p.byteLength), 0) || d.blob.size
   if (d.blob.size === size && await bytesOf(d.blob)) return d
   // A Blob made of a dead one leaves it out and says nothing: only bytes go together.
-  let later = true
+  let later = true, asked = 0
   const joined = () => new Blob(pieces.filter((p) => !(p instanceof Blob)), { type: d.blob.type })
   const blob = pieces.length ? await onceRead(async () => {
     const left = pieces.flatMap((piece, at) => (piece instanceof Blob ? [{ piece, at }] : []))
     const kept = left.length ? await database().then((db) => piecesOf(db, voiceBox(d.key), d.nonce!)).catch(() => null) : null
-    let waits = false, gone = false
+    let waits = false, gone = false, row = false
+    asked++
     for (const { piece, at } of left) {
       const copy = kept?.get(at), there = copy?.size === piece.size
       const bytes = await bytesOf(piece) ?? (there ? await bytesOf(copy!) : null)
       if (bytes) pieces[at] = bytes
       else if (there || !kept) waits = true
       else gone = true
+      // Its row is there, and its bytes are not, or not whole: just after a restart storage gives that back too.
+      row ||= !bytes && Boolean(kept?.has(at))
     }
     later = waits || !gone
     const blob = joined(), reads = await bytesOf(blob)
     if (reads && blob.size === size) return blob
-    // The device answered, and has no copy of what is missing: no later try finds one.
-    return reads && !later ? null : undefined
+    // The device answered, and has no row of what is missing: no later try finds one. Said once it was so for a second,
+    // for what is lost here goes with the first write.
+    return reads && !later && !row && asked > 2 ? null : undefined
   }) : undefined
   if (blob) return { ...d, blob }
   const rest = joined()
@@ -316,14 +320,11 @@ export async function saveVoice(key: string, d?: VoiceDraft, from?: string, frag
 
 // Compound keys keep the original encoder order without rewriting earlier audio.
 const parts = (box: string, nonce: string) => IDBKeyRange.bound([box, nonce], [box, nonce, Infinity])
-/** Its pieces on this device, by their place in it. */
-const piecesOf = (db: IDBDatabase, box: string, nonce: string) => new Promise<Map<number, Blob>>((resolve, reject) => {
+/** Its pieces on this device, by their place in it; undefined for a row given back without its bytes. */
+const piecesOf = (db: IDBDatabase, box: string, nonce: string) => new Promise<Map<number, Blob | undefined>>((resolve, reject) => {
   const tx = db.transaction('audio'), audio = tx.objectStore('audio')
   const keys = audio.getAllKeys(parts(box, nonce)), all = audio.getAll(parts(box, nonce))
-  tx.oncomplete = () => resolve(new Map(keys.result.flatMap((key, i) => {
-    const piece = unpack(all.result[i])
-    return piece ? [[(key as [string, string, number])[2], piece]] : []
-  })))
+  tx.oncomplete = () => resolve(new Map(keys.result.map((key, i) => [(key as [string, string, number])[2], unpack(all.result[i])])))
   tx.onabort = () => reject(tx.error)
 })
 const lockName = (box: string, nonce: string) => `vocorum-recording:${box}:${nonce}`
@@ -462,7 +463,7 @@ export async function recoverVoice(box: string) {
     const name = lockName(box, nonce)
     if (active.has(name)) continue
     const recover = async () => {
-      const kept = await piecesOf(db, box, nonce), chunks = [...kept.values()]
+      const kept = new Map([...await piecesOf(db, box, nonce)].filter((row): row is [number, Blob] => Boolean(row[1]))), chunks = [...kept.values()]
       if (!chunks.length || session !== generation || !current()) return
       // Read whole (own): the pieces go as the recording is saved.
       const blob = await whole(new Blob(chunks, { type: chunks[0]!.type || 'audio/webm' }))
