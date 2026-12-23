@@ -827,7 +827,12 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
 .vk-brief-item[data-state='skipped'] .vk-brief-skipped { display: flex; color: var(--vk-text-muted); }
 .vk-brief-item[data-changed='true'] { border-color: rgb(var(--vk-accent-rgb) / 0.5); }
 /* The answers bar, under the section that asks, stays at the foot of the view while he answers. */
-.vk-brief-bar { position: sticky; bottom: 8px; z-index: 2; display: flex; flex-direction: column; gap: 8px; background: var(--vk-raised); border-color: var(--vk-line-raised); box-shadow: var(--vk-shadow-float); }
+/* The page's own colour lies from its corners down to the edge, so no cut-off words show under it or beside them. */
+.vk-brief-bar { position: sticky; bottom: 8px; z-index: 2; display: flex; flex-direction: column; gap: 8px; background: none; border-color: transparent; }
+.vk-brief-bar::before,
+.vk-brief-bar::after { content: ''; position: absolute; z-index: -1; inset: -1px; }
+.vk-brief-bar::before { top: calc(100% - var(--vk-r-card)); bottom: -9px; background: var(--vk-surface); }
+.vk-brief-bar::after { border: 1px solid var(--vk-line-raised); border-radius: var(--vk-r-card); background: var(--vk-raised); box-shadow: var(--vk-shadow-float); }
 .vk-brief-bar .vk-card-head { margin: 0; }
 .vk-brief-bar .vk-card-head > .vk-card-title { flex: none; }
 .vk-brief-summary { margin: 0; padding: 0; list-style: none; max-height: 160px; overflow: auto; color: var(--vk-text-muted); font-size: 13px; line-height: 20px; }

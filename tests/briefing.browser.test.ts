@@ -126,7 +126,7 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
   expect(await inPage(p).locator('.vk-brief-item:not([data-asks]) .vk-badge').allInnerTexts()).toEqual(['live on your hub', 'built, landing', 'not built'])
   // The decision first: the answers bar comes right after Needs you, then the tiles, then the report
   // (tests/briefing-first.browser.test.ts has what the first screen holds).
-  expect(await inPage(p).locator('.vk-brief > *').evaluateAll((nodes) => nodes.map((n) => n.className))).toEqual(['vk-brief-hero', 'vk-callout vk-callout-warn', 'vk-brief-sec', 'vk-brief-grid', 'vk-card vk-brief-bar', 'vk-grid-4 vk-brief-stats', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-card'])
+  expect(await inPage(p).locator('.vk-brief > *').evaluateAll((nodes) => nodes.map((n) => n.className))).toEqual(['vk-brief-hero', 'vk-callout vk-callout-warn', 'vk-brief-sec', 'vk-brief-grid', 'vk-card vk-footbar vk-brief-bar', 'vk-grid-4 vk-brief-stats', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-card'])
   expect(await bar(p).locator('.vk-brief-count').innerText()).toBe('0 of 4 answered')
   expect(await bar(p).getByRole('button', { name: 'Send all answers' }).isDisabled()).toBe(true)
 

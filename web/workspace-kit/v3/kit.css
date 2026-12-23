@@ -810,6 +810,18 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
   margin-block: 0;
 }
 
+/* ===== A bar at the foot of the view (`vk-card vk-footbar`), over a page that goes on under it. It stands a little above
+   the edge, and what went by there was seen under it: a strip of cut-off words, and more of them beside its round corners.
+   So the page's own colour lies from the bar's corners down to the edge, and the card is drawn over that. Where the bar
+   rests in the page, what follows it starts below that ground. */
+.vk { --vk-foot: calc(8px + env(safe-area-inset-bottom, 0px)); }
+.vk-footbar { position: sticky; bottom: var(--vk-foot); z-index: 2; background: none; border-color: transparent; }
+.vk-footbar:not(:last-child) { margin-bottom: max(0px, var(--vk-foot) - 14px); }
+.vk-footbar::before,
+.vk-footbar::after { content: ''; position: absolute; z-index: -1; inset: -1px; }
+.vk-footbar::before { top: calc(100% - var(--vk-r-card)); bottom: calc(-1px - var(--vk-foot)); background: var(--vk-surface); }
+.vk-footbar::after { border: 1px solid var(--vk-line-raised); border-radius: var(--vk-r-card); background: var(--vk-raised); box-shadow: var(--vk-shadow-float); }
+
 /* ===== Briefing: where things stand and what the agent asks, answered in place and sent once
    (kit.js, docs/briefing.md). The look is the briefing skill's baseline. The decision comes first:
    kit.js puts the tiles after the last section that asks while there is something to answer. */
@@ -872,10 +884,9 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
    focused control, a link, what he just answered with: kit.js) stops above the bar, whose height
    kit.js keeps in --vk-brief-bar. A margin on that part and not a padding on what scrolls the
    page: a padding would count for the bar's own buttons too, and focusing Send would move the page. */
-.vk-brief { --vk-brief-foot: calc(8px + env(safe-area-inset-bottom, 0px)); }
 .vk-brief > :has(~ .vk-brief-bar),
-.vk-brief > :has(~ .vk-brief-bar) * { scroll-margin-bottom: calc(var(--vk-brief-bar, 0px) + var(--vk-brief-foot) + 8px); }
-.vk-brief-bar { position: sticky; bottom: var(--vk-brief-foot); z-index: 2; display: flex; flex-direction: column; gap: 8px; background: var(--vk-raised); border-color: var(--vk-line-raised); box-shadow: var(--vk-shadow-float); }
+.vk-brief > :has(~ .vk-brief-bar) * { scroll-margin-bottom: calc(var(--vk-brief-bar, 0px) + var(--vk-foot) + 8px); }
+.vk-brief-bar { display: flex; flex-direction: column; gap: 8px; }
 .vk-brief-bar .vk-card-head { margin: 0; }
 .vk-brief-bar .vk-card-head > .vk-card-title { flex: none; }
 .vk-brief-summary { margin: 0; padding: 0; list-style: none; max-height: 160px; overflow: auto; color: var(--vk-text-muted); font-size: 13px; line-height: 20px; }

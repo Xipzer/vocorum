@@ -641,7 +641,7 @@ function briefing(target, spec) {
     review.setAttribute('aria-expanded', String(open))
     review.textContent = open ? 'Hide' : 'Review'
   } }, 'Review')
-  const bar = h('div', { class: 'vk-card vk-brief-bar', 'data-open': 'false' },
+  const bar = h('div', { class: 'vk-card vk-footbar vk-brief-bar', 'data-open': 'false' },
     h('div', { class: 'vk-card-head' }, h('h3', { class: 'vk-card-title' }, 'Your answers'), count, h('span', { class: 'vk-spacer' }), review),
     summary,
     h('div', { class: 'vk-brief-bar-foot' }, sendButton, newest, hint),
