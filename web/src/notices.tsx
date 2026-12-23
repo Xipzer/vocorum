@@ -115,8 +115,8 @@ export function Notices() {
   if (!said) return null
   const { notice: shown, gone } = said
   return createPortal(isPill(shown) ? (
-    <div ref={el} role={gone ? undefined : shown.bad ? 'alert' : 'status'} className={`copy-notice${shown.bad ? '' : ' ok'}`} data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} onClick={() => store.clearNotice(shown)}>
-      <Icon name={shown.bad ? 'error' : 'check'} size={16} />{shown.text}
+    <div ref={el} role={gone ? undefined : shown.bad ? 'alert' : 'status'} className={`copy-notice${shown.bad ? '' : ' ok'}${shown.going ? ' going' : ''}`} data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} onClick={() => store.clearNotice(shown)}>
+      <Icon name={shown.bad ? 'error' : shown.going ? 'download' : 'check'} size={16} />{shown.text}
     </div>
   ) : <Snackbar bar={el} notice={shown} gone={gone} head />, document.body)
 }

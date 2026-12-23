@@ -126,6 +126,7 @@ html[data-shell][data-voice='on'] .offline-notice { --spot-over: 120px; }
 .copy-notice { top: calc(var(--chrome, 0px) + var(--screen-top) + var(--header) / 2); transform: translate(-50%, -50%); }
 body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
 .copy-notice.ok > svg { color: var(--ok); }
+.copy-notice.going > svg { color: var(--text-muted); }
 
 /* Normal feedback uses a quiet raised pill rather than the alarm. */
 .offline-notice.restarting, .copy-notice.ok {

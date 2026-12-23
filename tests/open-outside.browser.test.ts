@@ -126,6 +126,32 @@ for (const way of ['the Download button', 'Save Image', 'a file\u2019s name'] as
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a computer\u2019s app that says what became of a file: the page asks nothing of its own, and says where it is or why not', async () => {
+  const p = await f.page('desktop', {}, { windows: true })
+  try {
+    await p.context().route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.103', platform: 'windows', paired: true, signedOut: false, origin: 'https://hub.invalid', device: 'desktop', pendingLink: null, features: ['saves'] } }))
+    await p.addInitScript(() => { const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.target !== '_blank') click.call(this) } })
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    const asked: string[] = []
+    p.on('request', (r) => { if (r.url().includes('build.zip')) asked.push(r.url()) })
+    await p.locator(`#m-${files}`).getByRole('link', { name: 'Download a build.zip' }).click()
+    const app = (detail: object) => p.evaluate((d) => { window.dispatchEvent(new CustomEvent('vocorum:save', { detail: d })) }, detail)
+    const said = p.locator('.copy-notice')
+    await app({ id: 1, state: 'saving', name: 'a build.zip' })
+    await app({ id: 1, state: 'saved', name: 'a build (1).zip', folder: 'Downloads' })
+    await expect.poll(() => said.innerText()).toBe('a build (1).zip is in Downloads')
+    await p.waitForTimeout(1200)
+    expect(await p.getByText('Saving a build.zip').count()).toBe(0)
+    await app({ id: 2, state: 'saving', name: 'a film.mov' })
+    await p.getByText('Saving a film.mov…').waitFor()
+    if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/saving.png`, animations: 'disabled' })
+    await app({ id: 2, state: 'failed', name: 'a film.mov', why: 'full' })
+    await p.locator('.copy-notice[role=alert]').getByText('a film.mov was not saved. There is no room left on this computer.').waitFor()
+    if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: `${process.env['HUB_SCREENSHOTS']}/unsaved.png`, animations: 'disabled' })
+    expect(asked).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)
+
 test('only web and mail addresses leave', () => {
   const went: string[] = [], page = globalThis as unknown as { document?: unknown }
   page.document = { createElement: () => ({ href: '', click() { went.push(this.href) } }) }

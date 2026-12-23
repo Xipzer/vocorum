@@ -141,7 +141,8 @@ export function saveInApp(url: string, name: string, source?: HTMLElement) {
   const path = attachmentPath(url)
   if (!path) return false
   handToApp(path)
-  // The app says nothing of a file it could not get, so the page asks for its first byte and says it. Not in the moment of
+  if (appCan('saves')) return true
+  // An older app says nothing of a file it could not get, so the page asks for its first byte and says it. Not in the moment of
   // the press: on Windows every request made with a new window fails, and a file that was saved was said not to be.
   window.setTimeout(() => void fetch(path, { headers: { range: 'bytes=0-0' } }).then((r) => {
     void r.body?.cancel()
@@ -150,6 +151,17 @@ export function saveInApp(url: string, name: string, source?: HTMLElement) {
   }, () => showCopyResult(false, 'The file was not saved. Could not load this file. Try again.')), 300)
   return true
 }
+
+/** What the app says of a file it saves, on a computer. `id` holds the words of one file together. */
+type Save = { id: number; name: string } & ({ state: 'saving' } | { state: 'saved'; folder: string } | { state: 'failed'; why: string })
+const UNSAVED: Record<string, string> = {
+  gone: 'This file is unavailable.',
+  hub: 'The hub could not be reached. Try again.',
+  full: 'There is no room left on this computer.',
+  folder: 'Your Downloads folder cannot be written to.',
+}
+// A file that is there in a moment is said once, where it is; one that takes longer is said to be on its way.
+const SAVING_MS = 1000
 
 export function MediaExport() {
   const [ready, setReady] = useState<Ready | null>(null)
@@ -182,6 +194,20 @@ export function MediaExport() {
       setReady(null)
     }
   }, [scope])
+  useEffect(() => {
+    if (!native) return
+    const going = new Map<number, number>()
+    const hear = (e: Event) => {
+      const save = (e as CustomEvent<Save>).detail
+      window.clearTimeout(going.get(save.id))
+      going.delete(save.id)
+      if (save.state === 'saving') going.set(save.id, window.setTimeout(() => store.notice(`Saving ${save.name}…`, undefined, { pill: true, going: true }), SAVING_MS))
+      else if (save.state === 'saved') showCopyResult(true, `${save.name} is in ${save.folder}`)
+      else showCopyResult(false, `${save.name} was not saved. ${UNSAVED[save.why] ?? 'Try again.'}`)
+    }
+    window.addEventListener('vocorum:save', hear)
+    return () => { window.removeEventListener('vocorum:save', hear); for (const t of going.values()) window.clearTimeout(t) }
+  }, [])
   if (!ready?.valid()) return null
   return <Dialog layer="media-export" title={ready.copy ? 'Copy Image' : 'Save to device'} onClose={() => setReady(null)}
     footer={<button className="button medium" onClick={() => { setReady(null); void share(ready, false) }}>Open Share Sheet</button>}>

@@ -108,8 +108,8 @@ function retained(page: ChannelMessages, keep: number, cut?: string) {
 
 export type NoticeAction = { label: string; run: () => void }
 /** `chat`: whose box it stands over, when that chat is on screen. `here`: it goes when he leaves that chat.
- *  `pill`: a word at the head of the window (Copied), with nothing to press. */
-type NoticeMore = { chat?: string; here?: boolean; pill?: boolean }
+ *  `pill`: a word at the head of the window (Copied), with nothing to press. `going`: it is under way, so nothing is ticked. */
+type NoticeMore = { chat?: string; here?: boolean; pill?: boolean; going?: boolean }
 export type Notice = NoticeMore & { text: string; bad?: boolean; action?: NoticeAction }
 
 type InboxList = 'bookmarks' | 'reminders' | 'requests'
