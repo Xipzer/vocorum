@@ -95,7 +95,6 @@ export class TalkBot {
 
   private async joinOpenRooms(before?: Room) {
     const states = this.client.guilds.cache.flatMap((guild) => guild.voiceStates.cache)
-    // All at once: one that does not open holds up no other.
     const people = [...states.values()].filter((state) => state.id !== this.client.user?.id && !state.member?.user.bot)
     await Promise.all(people.map((state) => this.join(state, before).catch((error: Error) => log('talk: a room could not be opened:', error.message))))
   }
@@ -119,6 +118,10 @@ export class TalkBot {
     await this.join(now)
   }
 
+  // One room opens after the other: discord.js hands the voice news of a server to the room that asked last, so of two
+  // at once the first hears nothing. One that does not open goes to the end of the line and holds up no other for long.
+  private line: Promise<void> = Promise.resolve()
+
   // A voice channel is not a talk room: only a thread can be one, and the hub tells this bot alone of it.
   private async join(now: VoiceState, before?: Room) {
     const threadId = now.channelId
@@ -130,7 +133,9 @@ export class TalkBot {
       const isHere = () => this.isIn(now.guild.id, threadId, now.id)
       if (thread?.isThread() && isHere()) {
         tried = true
-        await this.open(now, threadId, before)
+        const turn = this.line.then(() => (isHere() && !this.stopped ? this.open(now, threadId, before) : undefined))
+        this.line = turn.catch(() => {})
+        await turn
       }
     } finally {
       this.opening.delete(threadId)

@@ -12,7 +12,7 @@ import { Client, GatewayIntentBits, type TextBasedChannel } from 'discord.js'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { TalkBot } from '../src/talk/bot.ts'
 import type { EarsEvents } from '../src/talk/ears.ts'
-import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+import { LOGIN, TestDevice, memberDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
 let owner: TestDevice
@@ -230,8 +230,8 @@ test('a loud "mhm" may end the answer, but is not posted', async () => {
   await answers('Shall I delete the old ones? They are of no use. Nobody reads them.')
   await waitFor(() => room.heard.frames > before + 25)
   await room.loud(450)
-  says('Sure.')
-  await posted('Sure.')
+  says('Yeah.')
+  await posted('Yeah.')
   await room.leave()
 }, 60_000)
 
@@ -353,3 +353,42 @@ test('cut off from the voice and in again: his speed stays, and what he cut off 
   await waitFor(() => inside.paceIn(thread) === 1)
   await room.leave()
 }, 60_000)
+
+test('two people wait in two rooms when it starts: both open at once, and one that does not open holds up no other', async () => {
+  const { device } = await memberDevice(t.hub, 'robin')
+  const general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general').id
+  const m = await owner.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'Another' } })
+  const other = (await owner.json(`/client/channels/${general}/messages/${m.id}/threads`, { method: 'POST', json: { name: 'Other plans' } })).id
+  const Guild = Object.getPrototypeOf(bot.client.guilds.cache.first()!) as object
+  await bot.stop()
+  const rooms = [[owner, thread], [device, other]] as const
+  const sockets = rooms.map(([who, where]) => new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/voice?channel=${where}&talk=1`, { headers: { origin: who.origin, cookie: who.cookie!, 'tailscale-user-login': who.tailscaleLogin } }))
+  await Promise.all(sockets.map((ws) => new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject))))
+  let opened = 0
+  const start = async () => {
+    opened = 0
+    bot = new TalkBot({ ...options, hearing: (on) => { opened++; return options.hearing(on) } })
+    await bot.login()
+  }
+  await start()
+  // Sooner than the ten seconds after which one that heard nothing is tried again.
+  await waitFor(() => opened === 2, { timeout: 5000 })
+  await bot.stop()
+  // The hub's voice does not answer in the first one.
+  const real = Object.getOwnPropertyDescriptor(Guild, 'voiceAdapterCreator')!
+  Object.defineProperty(Guild, 'voiceAdapterCreator', { configurable: true, get() {
+    const make = real.get!.call(this)
+    return (methods: unknown) => {
+      const adapter = make(methods)
+      return { ...adapter, sendPayload: (p: { d: { channel_id: string } }) => p.d.channel_id === thread || adapter.sendPayload(p) }
+    }
+  } })
+  try {
+    await start()
+    await waitFor(() => opened === 1 && bot.openRooms.includes(other), { timeout: 25_000 })
+  } finally {
+    Object.defineProperty(Guild, 'voiceAdapterCreator', real)
+  }
+  for (const ws of sockets) ws.close()
+  await waitFor(() => bot.openRooms.length === 0, { timeout: 15_000 })
+}, 90_000)
