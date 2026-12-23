@@ -26,10 +26,11 @@ async function fixture(ordered: boolean, run: (state: {
       connectedGatewayTokens: () => new Set([botTokenKey('')]),
       prisma: { channel: { findUnique: async () => ({ type: 11, guildId: '1' }) } },
     },
+    guests: { is: () => false },
     access: { can: async (viewer: string, thread: string) => viewer === 'all' || (viewer === 'limited' && thread === '101'), fixture: async () => false },
     relativize: (text: string) => text,
     machineInGuild: async () => true,
-    machineLive: { helloed() {} }, inbox: { async hello() {} },
+    machineLive: { helloed() {} }, inbox: { async hello() {} }, channelAgents: { async hello() {} },
     sessions: { activity: { forget() {} }, list: () => [], summaryOf: () => ({ machine: 'local' }), queueChanged: (threads: string[]) => changes.push(threads) },
   } as unknown as Hub
   const events = new ClientEvents(hub)
