@@ -357,7 +357,8 @@ export function createDraftFiles(deps: {
       void fetched(draft, u.key).then((bytes) => {
         setTimeout(() => asked.delete(u.key), bytes === undefined ? AGAIN_MS[0] : 0)
         const at = home(draft, u.key)
-        if (bytes !== null || !list(at).some((x) => x.key === u.key && x.there === u.there)) return
+        // Sent meanwhile: the hub says it of the message, which comes back with every file it had.
+        if (bytes !== null || at.startsWith('send:') || !list(at).some((x) => x.key === u.key && x.there === u.there)) return
         api.remove(at, [u.key])
         deps.onLost?.(at, u.name)
       })

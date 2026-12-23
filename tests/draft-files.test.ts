@@ -223,6 +223,16 @@ test('the hub is back and has it no more: it goes, and that is said', async () =
   expect([s.files.list('draft:a'), s.lost, s.disk.has('draft:a')]).toEqual([[], ['big.mov'], false])
 })
 
+test('sent while the hub is asked for it: the message keeps the file, also when the hub has it no more', async () => {
+  const s = await atHub(null)
+  s.hub.away = false
+  s.files.resume()
+  void s.files.move('draft:a', 'send:1:n', s.files.list('draft:a'))
+  await new Promise((r) => setTimeout(r, 0))
+  await s.files.flushed()
+  expect(s.files.list('send:1:n').map((u) => [u.name, u.attachment?.id])).toEqual([['big.mov', '9']])
+})
+
 test('a hub that answers everything else is asked for it again, not at every answer', async () => {
   vi.useFakeTimers()
   try {
