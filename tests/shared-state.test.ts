@@ -90,7 +90,8 @@ test('devices that ask together get one build, each with its own name and push',
     expect(state.device.name).toBe(isPhone ? 'phone' : 'ipad')
     expect(state.notifications.push_subscribed).toBe(isPhone)
   }
-  const { device: _, notifications: a, ...left } = more[0], { device: __, notifications: b, ...right } = more[1]
+  // local_machine is each device's own too, and left out where it was not known in time (localMachineAtOnce).
+  const { device: _, notifications: a, local_machine: _here, ...left } = more[0], { device: __, notifications: b, local_machine: _there, ...right } = more[1]
   expect(left).toEqual(right)
   expect({ ...a, push_subscribed: null }).toEqual({ ...b, push_subscribed: null })
 }))
