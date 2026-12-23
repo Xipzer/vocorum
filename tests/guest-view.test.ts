@@ -1,5 +1,6 @@
 // View as (src/guest-view.ts): the owner sees what a guest sees, through the guest's own door, and only reads.
 
+import os from 'node:os'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
@@ -131,7 +132,7 @@ test('it ends with his sign-out, also a window that is open', async () => {
 })
 
 test('its page may draw nothing by an address of this hub but the app\'s own files', async () => {
-  const dir = fs.mkdtempSync('/tmp/view-page-')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'view-page-'))
   fs.writeFileSync(path.join(dir, 'index.html'), '<p>app</p>')
   ;(t.hub.api as any).webDir = dir
   const policy = async (address: string) => Object.fromEntries((await owner.fetch(address)).headers.get('content-security-policy')!.split('; ').map((l) => [l.split(' ')[0]!, l.split(' ').slice(1)]))
