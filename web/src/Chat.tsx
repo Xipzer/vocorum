@@ -31,7 +31,7 @@ import { cancelSend, retryFile, useSendingFiles } from './uploads.ts'
 import { useWork, type Work } from './working.ts'
 import { AddedState, AsleepPart, QueueTag, ROW_PLACE, SendStrip, useSleep } from './SendWay.tsx'
 import { keepsHead, queueEditKey, queueEditLive, startsQueued, useThreadQueue } from './queue.ts'
-import { deliveryOf } from './busy-contract.ts'
+import { deliveryOf, threadTakesDelivery } from './busy-contract.ts'
 import { Markdown, StepTitle, isRunFooter, toolKind, type MarkdownContext } from './markdown.tsx'
 import { useThreadAge } from './message-age.ts'
 import { snowflakeTime } from './thread-list.ts'
@@ -708,9 +708,18 @@ function unsentSheet(message: Message, actions: UnsentActions, at?: SheetAt): Sh
 }
 // A committed message may still be waiting for the agent. Only an explicit
 // refusal ends that wait without a receipt; resending could duplicate work.
-function InboxState({ message, inbox }: { message: Message; inbox: NonNullable<Message['inbox']> }) {
+function InboxState({ message }: { message: Message }) {
   const enabled = useStore(d => d.state?.features?.includes('delivery-state'))
-  if (!enabled) return null
+  // One on its way says it from its first frame where the hub will: the line came with the hub's answer, a
+  // tenth of a second later, and moved the chat a second time.
+  const expected = useStore((d) => {
+    if (!message.local) return undefined
+    const session = d.sessions[message.channel_id]
+    return (session && threadTakesDelivery(d.state, session) ? session.machine : d.messages[message.channel_id]?.list.findLast((m) => m.inbox)?.inbox?.machine) || undefined
+  })
+  const behind = useBehind(message)
+  const inbox = message.inbox ?? (expected && !behind ? { state: 'committed', machine: expected, reason: undefined } as const : undefined)
+  if (!enabled || !inbox) return null
   const machine = inbox.machine || 'the agent'
   if (inbox.state === 'failed') return (
     <div className="interaction-failed" role="alert">
@@ -1679,7 +1688,7 @@ const MessageItem = memo(function MessageItem({
         {goingUp(message) && <UploadingState message={message} />}
         {mine && message.local_failed === undefined && !waits && justUp(message) && <UploadedState message={message} followed={Boolean(message.inbox)} />}
         {message.local && message.local_failed === undefined && !waits && !goingUp(message) && <BehindState message={message} />}
-        {mine && !message.local && message.inbox && <InboxState message={message} inbox={message.inbox} />}
+        {mine && (message.local ? message.local_failed === undefined && !waits && !goingUp(message) && !justUp(message) : message.inbox) && <InboxState message={message} />}
         {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {pressFailed && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
