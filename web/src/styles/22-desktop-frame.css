@@ -65,10 +65,14 @@
     border-top-color: var(--card-line);
     border-left-color: var(--card-line);
   }
-  /* Its words and its menus' rules are the iPhone app's too (24-metrics-phone.css). */
-  .chat .message {
+  /* Its words and its menus' rules are the iPhone app's too (24-metrics-phone.css), a system line's as well. */
+  .chat .message,
+  .chat .message.system {
     --text: var(--message-text);
     color: var(--text);
+  }
+  .chat .message.system > svg {
+    color: var(--text-muted);
   }
   .menu-pop {
     --line-raised: var(--menu-rule);

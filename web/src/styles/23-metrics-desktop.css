@@ -216,13 +216,9 @@
 }
 .message.system > svg {
   position: absolute;
-  left: 28px;
-  width: 16px;
-  height: 16px;
-}
-.message.system.thread-created > svg {
-  top: 4px;
-  margin: 0;
+  left: 26px;
+  width: 20px;
+  height: 20px;
 }
 .channel-start,
 .day-divider,
@@ -259,20 +255,13 @@
 /* Desktop, as measured in Discord: system rows read at 16px with the names at full strength,
    a 20px glyph centred on the avatar column, and the same gap as any new group. The thread
    card is 56px (9px inside its 1px rule, two lines on Discord's 18px line height), 4px under
-   its line, 5px clear below, with the count straight after the title. Phones keep the compact
-   row and card. */
+   its line, 5px clear below, with the count straight after the title. A phone's card is
+   in 24-metrics-phone.css, its lines in phone-chat.css. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .message.system {
     margin-top: var(--group-gap);
     font: var(--fw-regular) var(--fs-body) / 22px var(--font);
-  }
-  .message.system strong {
-    color: var(--text-strong);
-  }
-  .message.system > svg {
-    left: 26px;
-    width: 20px;
-    height: 20px;
+    color: var(--text-quiet);
   }
   .thread-card {
     gap: 0;
@@ -287,42 +276,18 @@
   .message.thread-created .thread-card {
     margin-bottom: 5px;
   }
-  /* "X started a thread" draws the thread glyph with 18px of ink, centred on the avatar column,
-     its top 3px above the words' capitals and its foot 4px under their line. The row reads in
-     Discord's quiet grey, glyph and words alike. */
-  .message.system {
-    color: var(--text-quiet);
-  }
-  .message.system.thread-created > svg {
-    top: calc(var(--row-pad) - 1px);
-    left: 25px;
-    width: 22px;
-    height: 22px;
-  }
-  /* The spine, as Discord's: a 2px line in the reply spine's colour, centred on the avatar (or the
-     glyph), from 4px under it down and round an 8px corner to 3px short of the card, meeting the
-     card's side 31px down it. The card is 56 tall and last in its row, so the line's foot is
-     measured from the row's foot: 25px up the card, past the row's padding (and the notice
-     card's 5px below it). */
+  /* The spine is centred on the avatar (or the glyph), from 4px under it to 3px short of the card,
+     meeting the card's side 31px down it: 25px up the card, past the row's padding (and the
+     notice card's 5px below it). */
   .message .thread-spine {
-    display: block;
-    position: absolute;
     left: 35px;
     width: calc(var(--gutter) - 38px);
     top: calc(var(--avatar-top) + 44px);
     bottom: calc(var(--row-pad) + 25px);
-    border-left: 2px solid var(--spine);
-    border-bottom: 2px solid var(--spine);
-    border-bottom-left-radius: 8px;
-    pointer-events: none;
   }
   .message.thread-created .thread-spine {
     top: calc(var(--row-pad) + 24px);
     bottom: calc(var(--row-pad) + 30px);
-  }
-  /* A follow-up row has no avatar to run from. */
-  .message.compact .thread-spine {
-    display: none;
   }
   .thread-card-count {
     margin-left: 0;

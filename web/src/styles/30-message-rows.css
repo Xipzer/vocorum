@@ -22,7 +22,7 @@
   top: var(--avatar-top);
 }
 .message.system > svg {
-  top: calc(var(--row-pad) + 2px);
+  top: calc(var(--row-pad) + 1px);
 }
 .message-body > :last-child,
 .message-body > :last-child > :last-child,

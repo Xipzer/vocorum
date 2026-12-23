@@ -84,9 +84,35 @@
   color: var(--text-faint);
   margin-top: 8px;
 }
+/* Who, and what it is about, at full strength: the words between them are the quieter ones. */
 .message.system strong {
-  color: var(--text-muted);
+  color: var(--text-strong);
   font-weight: 500;
+}
+/* What a system line leads to is its bold words, as Discord's: no line under them until they are pointed at. */
+.line-link {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+/* A finger gets more than the line's own height. */
+@media (pointer: coarse) {
+  .line-link {
+    position: relative;
+  }
+  .line-link::before {
+    content: '';
+    position: absolute;
+    inset: -8px -6px;
+  }
+}
+.line-link:focus-visible {
+  text-decoration: underline;
+}
+@media (hover: hover) {
+  .line-link:hover {
+    text-decoration: underline;
+  }
 }
 .system-rename {
   min-width: 0;

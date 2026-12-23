@@ -1519,44 +1519,22 @@ const MessageItem = memo(function MessageItem({
   if (message.type === 6) {
     const target = message.message_reference?.message_id
     return (
-      <div id={`m-${message.id}`} className={`message system${lit ? ' highlight' : ''}`}>
-        <Icon name="pin" size={14} />
-        <span className="system-rename"><span>
-          {who} pinned{' '}
-          {target ? (
-            <button className="link-button" onClick={() => onJump(target)}>
-              a message
-            </button>
-          ) : (
-            'a message'
-          )}.{' '}
-          <button className="link-button" onClick={onPins}>See all pinned messages</button>
-        </span><SystemTime timestamp={message.timestamp} /></span>
-      </div>
+      <SystemLine message={message} icon="pin" lit={lit}>
+        {who} pinned{' '}
+        {target ? <button className="line-link" onClick={() => onJump(target)}><strong>a message</strong></button> : 'a message'} to this {inThread ? 'thread' : 'channel'}. See all{' '}
+        <button className="line-link" aria-label="See all pinned messages" onClick={onPins}><strong>pinned messages</strong></button>.
+      </SystemLine>
     )
   }
   if (message.type === 18) return <ThreadCreated message={message} who={who} ctx={ctx} lit={lit} />
   const other = message.mentions?.[0]
   const system = systemLine(message, who, other ? named(other.id, other.global_name ?? other.username) : <strong>someone</strong>, inThread ? 'thread' : 'group', guildName, ctx)
-  if (system)
-    return (
-      <div id={`m-${message.id}`} className={`message system ${system.tone ?? ''}${lit ? ' highlight' : ''}`}>
-        <Icon name={system.icon} size={16} />
-        {message.type === 7
-          ? <span className="system-rename"><span>{system.text}</span><SystemTime timestamp={message.timestamp} /></span>
-          : <><span className="clip">{system.text}</span><SystemTime timestamp={message.timestamp} /></>}
-      </div>
-    )
-  if (message.type === 4) {
-    return (
-      <div id={`m-${message.id}`} className={`message system${lit ? ' highlight' : ''}`}>
-        <Icon name="pencil" size={14} />
-        <span className="system-rename"><span>
-          {who} renamed the {inThread ? 'session' : 'channel'} to <strong dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{message.content}</strong>
-        </span><SystemTime timestamp={message.timestamp} /></span>
-      </div>
-    )
-  }
+  if (system) return <SystemLine message={message} icon={system.icon} tone={system.tone} lit={lit}>{system.text}</SystemLine>
+  if (message.type === 4) return (
+    <SystemLine message={message} icon="pencil" lit={lit}>
+      {who} renamed the {inThread ? 'session' : 'channel'} to <strong dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{message.content}</strong>
+    </SystemLine>
+  )
   // Beside the row, not in it: the row's press and key handlers must not hear the dialog.
   return (
     // Media in the row are kept through an access check while this chat stays listed (useAccessScope).
@@ -1924,6 +1902,16 @@ function SystemTime({ timestamp }: { timestamp: string }) {
   return <time className="message-time" dateTime={timestamp} title={full} aria-label={full}>{headTime(timestamp)}</time>
 }
 
+// A line about the chat (joined, pinned, renamed): its words wrap like a message's, and the time ends them.
+function SystemLine({ message, icon, tone, lit, children }: { message: Message; icon: IconName; tone?: string; lit: boolean; children: ReactNode }) {
+  return (
+    <div id={`m-${message.id}`} className={`message system${tone ? ` ${tone}` : ''}${lit ? ' highlight' : ''}`}>
+      <Icon name={icon} size={20} />
+      <span className="system-rename"><span>{children}</span><SystemTime timestamp={message.timestamp} /></span>
+    </div>
+  )
+}
+
 // "X started a thread": the thread as a card you can open, like Discord's.
 function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: ReactNode; ctx: MarkdownContext; lit: boolean }) {
   const id = message.message_reference?.channel_id
@@ -1937,8 +1925,8 @@ function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: Reac
       <Icon name="threadCrumb" size={14} />
       <div className="clip">
         <span>
-          {who} started a thread: <strong>{threadName}</strong>.{' '}
-          <button className="all-threads" onClick={() => sessionActions.threads?.(message.channel_id)}>See all <strong>threads</strong></button>.
+          {who} started a thread: <strong>{threadName}</strong>. See all{' '}
+          <button className="line-link" aria-label="See all threads" onClick={() => sessionActions.threads?.(message.channel_id)}><strong>threads</strong></button>.
         </span>
         <SystemTime timestamp={message.timestamp} />
         {id && (thread || !known) && <ThreadCard id={id} name={threadName} thread={thread} ctx={ctx} />}

@@ -75,6 +75,24 @@
   .message.mentioned .markdown .mention { font-weight: var(--fw-semibold); }
 }
 
+/* Lines about the chat ("X joined", "X started a thread"; crawls 1032 shot 008 and 2130 shot 013): 16pt on
+   the messages' 21pt line and in their colour, names and titles at full strength, 14pt under the
+   row above and clear of the right edge by 32; the glyph stands on the avatar column in the muted grey. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .message.system {
+    margin-top: 10px;
+    padding-right: 32px;
+    font: var(--fw-regular) var(--fs-body) / 21px var(--font);
+  }
+  .message.system > svg {
+    top: calc(var(--row-pad) + 2px);
+    color: var(--text-muted);
+  }
+  .message.system :is(.system-rename, .clip) > span:first-child {
+    padding-right: 4px;
+  }
+}
+
 /* Replies. The line above a reply runs on to a second line and ends in an ellipsis, on a 19pt
    line of 14pt text; an 18pt picture starts it, its middle 4.8pt above the first baseline, and the
    spine leaves at that height and stops 3pt above the avatar, which sits 4pt under the reply. */

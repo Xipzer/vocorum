@@ -32,10 +32,10 @@ beforeAll(async () => {
     await f.hub.twin.prisma.message.upsert({ where: { id }, create: { ...data, id, channelId: parent.id, authorId: f.owner }, update: data })
   }
   await f.hub.twin.simulateThreadArchive({ channelId: closed, archived: true })
-  for (const type of [6, 7, 4]) {
+  for (const type of [6, 7, 4, 12]) {
     const id = (await parent.send('Notice')).id
     notices.push(id)
-    await f.hub.twin.prisma.message.update({ where: { id }, data: { type, content: type === 4 ? 'Release notes' : '' } })
+    await f.hub.twin.prisma.message.update({ where: { id }, data: { type, content: type === 4 ? 'Release notes' : type === 12 ? 'Announcements' : '', ...(type === 6 && { messageReference: JSON.stringify({ message_id: gone, channel_id: parent.id }) }) } })
   }
 }, 60_000)
 afterAll(async () => { if (f) await f.stop() })
@@ -52,6 +52,30 @@ test.skipIf(!behaviour)('a thread that is not here has its line and no card; a c
     await expect.poll(() => p.locator('.chat-title').allInnerTexts()).toContainEqual(expect.stringContaining('Closed since'))
   } finally { await p.context().close() }
 }, 30_000)
+
+// Who and what stand out, the words between them do not stand over them, and nothing is cut short: on a phone
+// and an iPad the words are a message's own, as in Discord's app there, and on a computer its quiet grey.
+for (const size of ['desktop', 'phone', 'tablet'] as const) test.skipIf(!behaviour)(`${size}: a line's names stand out and its words are whole`, async () => {
+  const touch = size !== 'desktop'
+  const p = await f.page(size === 'tablet' ? { width: 834, height: 1194 } : size, { theme: 'dark' }, { touch, ios: touch })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator(`#m-${notices.at(-1)}`).waitFor()
+    for (const id of [started, ...notices]) {
+      const line = await p.locator(`#m-${id}`).evaluate((row) => {
+        const words = row.querySelector<HTMLElement>('.system-rename, .clip')!, look = (el: Element) => { const c = getComputedStyle(el); return `${c.color} ${c.fontWeight} ${c.fontSize}` }
+        return { words: look(words.querySelector('span')!), bold: [...new Set([...words.querySelectorAll(':scope > span strong')].map(look))], glyph: getComputedStyle(row.querySelector(':scope > svg')!).color, cut: words.scrollWidth > words.clientWidth + 1 || getComputedStyle(words).whiteSpace === 'nowrap', line: getComputedStyle(row).lineHeight }
+      })
+      expect.soft(line, id).toEqual({
+        words: `rgb(${touch ? '251, 251, 251' : '129, 130, 138'}) 400 16px`, bold: ['rgb(251, 251, 251) 500 16px'],
+        glyph: id === notices[1] ? 'rgb(69, 163, 102)' : `rgb(${touch ? '171, 172, 178' : '129, 130, 138'})`, cut: false, line: size === 'phone' ? '21px' : '22px',
+      })
+    }
+    const pin = p.locator(`#m-${notices[0]}`)
+    expect(await pin.locator('.system-rename > span').innerText()).toMatch(/ pinned a message to this channel\. See all pinned messages\.$/)
+    expect(await pin.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.textContent))).toEqual(['a message', 'See all pinned messages'])
+  } finally { await p.context().close() }
+}, 60_000)
 
 const shots = process.env['SYSTEM_LINE_PAIRS']
 for (const theme of shots ? ['vocorum', 'dark'] : ['dark']) {

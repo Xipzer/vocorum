@@ -1547,10 +1547,10 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
 }
 /* A line that may wrap ends in its time: beside the row it would stand at the far edge. The space
    between them belongs to the words, so a time that starts a line starts at its edge. */
-.message.system .system-rename > span {
-  padding-right: 8px;
+.message.system :is(.system-rename, .clip) > span:first-child {
+  padding-right: 6px;
 }
-.message.system .system-rename > .message-time {
+.message.system :is(.system-rename, .clip) > .message-time {
   display: inline-block;
   margin-left: 0;
 }

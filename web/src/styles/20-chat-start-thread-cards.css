@@ -64,20 +64,19 @@
 .message.thread-created .clip > span {
   overflow-wrap: anywhere;
 }
-.message.thread-created .all-threads:focus-visible {
-  text-decoration: underline;
-}
-@media (hover: hover) {
-  .message.thread-created .all-threads:hover {
-    text-decoration: underline;
-  }
-}
-.message.thread-created .message-time {
-  display: inline-block;
-  margin-left: 6px;
-}
-/* The spine into the card is drawn on a computer (23-metrics-desktop.css). */
+/* The spine, as Discord's: a 2px line in the reply spine's colour from under the avatar (or the
+   glyph) down and round an 8px corner towards the card. The card is 56 tall and last in its row, so the
+   line's foot is measured from the row's foot. Where it runs is each layout's own (23-metrics-desktop.css,
+   24-metrics-phone.css). */
 .thread-spine {
+  position: absolute;
+  border-left: 2px solid var(--spine);
+  border-bottom: 2px solid var(--spine);
+  border-bottom-left-radius: 8px;
+  pointer-events: none;
+}
+/* A follow-up row has no avatar to run from. */
+.message.compact .thread-spine {
   display: none;
 }
 .thread-card {

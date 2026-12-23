@@ -98,7 +98,7 @@ test.skipIf(!ready)('on a phone the time of a line that wraps follows its words'
       })
       expect(at.rows).toBeGreaterThan(1)
       if (at.below) expect(Math.abs(at.indent)).toBeLessThanOrEqual(1)
-      else expect(at.after).toBeCloseTo(8, 0)
+      else expect(at.after).toBeCloseTo(4, 0)
     }
   } finally { await p.context().close() }
 }, 60_000)

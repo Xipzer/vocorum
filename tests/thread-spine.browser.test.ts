@@ -6,6 +6,8 @@
 // - "X started a thread" rows draw the thread glyph (the one a thread's header shows), 18px of ink centred
 //   on the avatar column, in the row's quiet grey, and the same spine from 4px under it into the card;
 // - a private channel's header draws the same locked glyph as its row in the channel list.
+// On a phone, against Discord's iPhone app (crawl 1032, shot 008, 440pt at 3x): the card is 56pt with 12pt
+// corners and 16pt inside its sides; the spine is 36 to 38 across, from 3 under the avatar to 27 down the card.
 // FOLD_SHOTS takes the three at 1600x1000 in the Vocorum and Dark themes.
 
 import type { Page } from 'playwright-core'
@@ -98,7 +100,6 @@ test.skipIf(!behaviour)('a computer: "started a thread" draws the thread glyph o
   expect(await p.locator(`${STARTED} > svg path`).first().getAttribute('d')).toBe(header)
   const s = await spine(p, STARTED)
   // 18px of ink centred on the avatar column (Discord's 40px avatar at 16), its colour Discord's quiet grey.
-  // (Our thread glyph runs a little narrower than it is tall: its ink is 17.4 by 18 here.)
   expect(Math.abs(s.glyph!.width - 18)).toBeLessThanOrEqual(1)
   expect(Math.round(s.glyph!.height)).toBe(18)
   expect(s.glyph!.left + s.glyph!.width / 2 - s.row!.left).toBeCloseTo(36, 0)
@@ -106,6 +107,38 @@ test.skipIf(!behaviour)('a computer: "started a thread" draws the thread glyph o
   intoCard(s)
   expect(s.spine!.left - s.row!.left).toBe(35)
   expect(Math.round(s.spine!.top - s.glyph!.bottom)).toBe(4)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a phone: the card and its spine stand where Discord\'s iPhone app has them', async () => {
+  const p = await f.page({ width: 440, height: 956 }, { theme: 'dark' }, { touch: true, ios: true })
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await p.locator(STARTED).first().waitFor()
+  for (const [row, short, sides, above] of [[STARTER, 3, [68, 424], 5], [STARTED, 15, [68, 408], 9]] as const) {
+    const s = await spine(p, row)
+    expect(s.lines).toEqual(['2px', '2px', '0px', '0px', '8px'])
+    expect(s.colour).toEqual([s.token, s.token])
+    expect([s.card!.left, s.card!.right]).toEqual(sides)
+    expect(s.card!.height).toBe(56)
+    expect(s.spine!.left).toBe(36)
+    expect(s.card!.left - s.spine!.right).toBe(short)
+    expect(s.spine!.bottom - s.card!.top).toBe(27)
+    if (s.avatar) expect(s.spine!.top - s.avatar.bottom).toBe(3)
+    else expect(Math.abs(s.spine!.top - s.glyph!.bottom - 3)).toBeLessThanOrEqual(1)
+    const card = await p.locator(`${row} .thread-card`).first().evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const name = el.querySelector('.thread-card-name')!.getBoundingClientRect(), meta = el.querySelector('.thread-card-meta')!.getBoundingClientRect()
+      return { corner: getComputedStyle(el).borderRadius, sides: [name.left - box.left, box.right - name.right], lines: [name.top - box.top, name.height, meta.top - name.bottom, meta.height] }
+    })
+    expect(card).toEqual({ corner: '12px', sides: [16, 16], lines: [8, 19, 2, 19] })
+    // From the foot of the last line of words above it.
+    expect(await p.locator(row).first().evaluate((el) => {
+      const words = document.createRange(); words.selectNodeContents(el.querySelector('.clip > span, .markdown')!)
+      const line = parseFloat(getComputedStyle(el.querySelector('.clip > span, .markdown .paragraph, .markdown p, .markdown')!).lineHeight)
+      const last = [...words.getClientRects()].at(-1)!
+      return Math.round(el.querySelector('.thread-card')!.getBoundingClientRect().top - (last.top + last.height / 2 + line / 2))
+    })).toBe(above)
+  }
   await p.context().close()
 }, 60_000)
 

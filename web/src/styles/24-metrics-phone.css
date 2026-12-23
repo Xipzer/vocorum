@@ -180,6 +180,40 @@ html:not([data-desktop]) {
   }
 }
 
+/* A thread's card on a phone: 56pt with 12pt corners, two 19pt lines 16 in from its sides, 4pt under a
+   message's text and 8 under a "started a thread" line. The spine runs down the reply spine's line, from
+   3pt under the avatar (or the glyph) to 27pt down the card's side: 3 short of it under a message, 15
+   short under a line. */
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .thread-card {
+    margin-top: 5px;
+    padding: 7px 15px;
+    border-radius: var(--r-float);
+  }
+  .thread-card-name,
+  .thread-card-count,
+  .thread-card-meta {
+    line-height: 19px;
+  }
+  .message.thread-created .thread-card {
+    margin-top: 9px;
+  }
+  .message .thread-spine {
+    left: 36px;
+    width: calc(var(--gutter) - 39px);
+    top: calc(var(--row-pad) + 43px);
+    bottom: calc(var(--row-pad) + 29px);
+  }
+  /* A reply is one line or two, and the avatar is under it: from under the lower of the two places. */
+  .message:has(.reply-preview) .thread-spine {
+    top: calc(var(--row-pad) + 85px);
+  }
+  .message.thread-created .thread-spine {
+    width: calc(var(--gutter) - 51px);
+    top: calc(var(--row-pad) + 24px);
+  }
+}
+
 /* A phone's parts read their role tokens (01-tokens-base.css), so a theme sets the phone's colours
    with tokens alone in its phone block, never with selectors of its own. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
