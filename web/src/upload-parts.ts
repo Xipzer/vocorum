@@ -27,13 +27,14 @@ export const partsKey = (key: string, name: string) => `${key.slice(key.lastInde
 /** `moved`: told how far this one request's body has gone, 0 to 1, where the web view can say. */
 type Ask = <T>(path: string, init: RequestInit, moved?: (part: number) => void) => Promise<T>
 
-/** `wait`: starts the caller's limit again (api.ts `within`); `ask` ends with it. `begun`: told the hub's name for this upload, and what makes the hub let go of it. */
-export async function sendParts(file: Blob, key: string, headers: Record<string, string>, ask: Ask, wait: (ms: number) => void, progress?: (part: number) => void, begun?: (upload: string, drop: (ask: Ask) => void) => void): Promise<Attachment> {
+/** `wait`: starts the caller's limit again (api.ts `within`); `ask` ends with it. `hub`: told the hub's name for this upload and how much the hub has, as it begins
+ *  and after each part; the first time also what makes the hub let go of it. */
+export async function sendParts(file: Blob, key: string, headers: Record<string, string>, ask: Ask, wait: (ms: number) => void, progress?: (part: number) => void, hub?: (upload: string, have: number, drop?: (ask: Ask) => void) => void): Promise<Attachment> {
   wait(PART_WAIT)
   // In the address, as an app up to 0.2.97 hands on no headers but those it knows; the headers are for an older hub.
   const known = await ask<{ id: string; have: number }>(`/client/uploads/parts?${new URLSearchParams({ key, size: String(file.size) })}`, { method: 'POST', headers: { ...headers, 'x-size': String(file.size), 'x-upload-key': key } })
   const at = `/client/uploads/parts/${encodeURIComponent(known.id)}`
-  begun?.(known.id, (ask) => void ask(at, { method: 'DELETE' }).catch(() => {}))
+  hub?.(known.id, known.have, (ask) => void ask(at, { method: 'DELETE' }).catch(() => {}))
   let have = known.have, size = SMALLEST
   // The hub can say that it has less, or more, than it said before (an answer got lost); not without an end.
   for (let corrected = 0; ;) {
@@ -50,6 +51,7 @@ export async function sendParts(file: Blob, key: string, headers: Record<string,
         wait(PART_WAIT)
         progress?.(Math.min(1, (from + gone * part.byteLength) / file.size))
       })).have
+      hub?.(known.id, have)
       size = nextPart(size, performance.now() - began)
     } catch (e) {
       const said = e instanceof ApiError && e.status === 409 ? (e.body as { have?: unknown } | undefined)?.have : undefined

@@ -6,6 +6,7 @@
 // What he takes back after that the hub has to let go of, or the last byte sends it all the same. Until the hub has said
 // that it did, that is kept here and on this device, and no byte of those files goes up (`freed`).
 import { ApiError, api, within } from './api.ts'
+import { letGoAside } from './away-files.ts'
 import { keepText } from './keep-text.ts'
 import { store } from './store.ts'
 
@@ -13,13 +14,16 @@ import { store } from './store.ts'
 export const WHEN_UPLOADED = 'send-when-uploaded'
 /** And for one that stays behind another he sent before it (`after`). */
 export const IN_ORDER = 'send-in-order'
+const STILL_UP = 'upload:'
 /** How the hub is told of a file that is still on its way there. */
-export const stillUp = (upload: string) => `upload:${upload}`
+export const stillUp = (upload: string) => STILL_UP + upload
+/** The uploads among such names. */
+export const uploadsOf = (names: string[]) => names.flatMap((name) => (name.startsWith(STILL_UP) ? [name.slice(STILL_UP.length)] : []))
 
 const PREFIX = 'outbox:let-go:'
 const ANSWER_WAIT = 20_000
-/** `keys`: its files, by the message box's name for each (draft.ts). */
-export type TakenBack = { owner: string; nonce: string; channelId: string; keys: string[] }
+/** `keys`: its files, by the message box's name for each (draft.ts); `uploads`: by the hub's, those that were on their way. */
+export type TakenBack = { owner: string; nonce: string; channelId: string; keys: string[]; uploads?: string[] }
 
 // Those a full device had no room for: known for this page's life.
 const unkept = new Map<string, TakenBack>()
@@ -35,19 +39,27 @@ const open = (owner: string | null | undefined): TakenBack[] => {
 
 const asking = new Map<string, Promise<'free' | 'sent'>>()
 function ask(t: TakenBack) {
-  const now = asking.get(t.nonce) ?? within(ANSWER_WAIT, (signal) => api.notWhenUploaded(t.channelId, t.nonce, signal)).then(() => 'free' as const, (e: unknown) => {
+  const now = asking.get(t.nonce) ?? tellBoth(t)
+  asking.set(t.nonce, now)
+  return now
+}
+// The app first: with the hub out of reach and the phone put away, iOS would bring the last byte, and the hub send it.
+function tellBoth(t: TakenBack) {
+  const app = Promise.all((t.uploads ?? []).map(letGoAside)).catch(() => { throw new ApiError(0, 'iOS still has the file.') })
+  app.catch(() => {})
+  return within(ANSWER_WAIT, (signal) => api.notWhenUploaded(t.channelId, t.nonce, signal)).then(() => 'free' as const, (e: unknown) => {
     if (e instanceof ApiError && e.status === 409) return 'sent' as const
     // No such chat for him any more, or a hub that does not know of this: nothing is sent from there.
     if (e instanceof ApiError && [404, 410].includes(e.status)) return 'free' as const
     throw e
-  }).then((said) => {
+  }).then(async (said) => {
+    // Two that send one file would end each other's requests.
+    if (said === 'free') await app
     localStorage.removeItem(PREFIX + t.nonce)
     unkept.delete(t.nonce)
     if (said === 'sent') store.fail('It was already sent.')
     return said
   }).finally(() => asking.delete(t.nonce))
-  asking.set(t.nonce, now)
-  return now
 }
 
 /** The hub is not to send this one. Its answer: it will not, or it has ('sent', which he is told). None yet: it is

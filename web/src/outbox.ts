@@ -40,7 +40,7 @@ import { sendFeedback } from './haptics.ts'
 import { cameUp, keptPicture, pictureIs, uploadId, upSince } from './sent-files.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
 import { UnreadableFile } from './unreadable-file.ts'
-import { IN_ORDER, letGo } from './when-uploaded.ts'
+import { IN_ORDER, letGo, uploadsOf } from './when-uploaded.ts'
 import { HOLD_AFTER, heldChanged, heldCount, holdsSends, holdsUnsent, onHeld, ownsUnsent, sendHeld } from './unsent.ts'
 
 export type Outgoing = Going & {
@@ -762,7 +762,9 @@ export function handed(nonce: string) {
   const o = selected(nonce)
   return o?.handed && goingUp(o) ? ofHub(o) : undefined
 }
-const ofHub = ({ owner, nonce, channelId, files }: Outgoing) => ({ owner, nonce, channelId, keys: files?.map((f) => f.key) ?? [] })
+/** What the hub was told the files of one are called. */
+export const handedAs = (nonce: string) => selected(nonce)?.handed
+const ofHub = ({ owner, nonce, channelId, files, handed }: Outgoing) => ({ owner, nonce, channelId, keys: files?.map((f) => f.key) ?? [], uploads: uploadsOf(handed ?? []) })
 // It leaves the list and was not sent: the hub is not to send it either.
 const notSent = (o: Outgoing) => { if (o.handed) void letGo(ofHub(o)).catch(() => {}) }
 /** A file of it failed (`on`), or goes up again: what he sent after it need not wait for his Retry. */

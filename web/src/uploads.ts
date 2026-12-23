@@ -5,7 +5,8 @@
 // (`fileKey`), go up, and the message goes once all are the hub's. One window sends a message's files up: it
 // holds a lock on it for as long, and a window opened later, or left when that one closes, takes over.
 import { useSyncExternalStore } from 'react'
-import { api, onAnswered, type Message } from './api.ts'
+import { ApiError, api, onAnswered, type Message } from './api.ts'
+import { hubReached, letGoAside, putAside } from './away-files.ts'
 import { hold } from './busy.ts'
 import { onBytesLost } from './device-db.ts'
 import { createDraftFiles, uploadName, type DraftFile, type Fetched } from './draft.ts'
@@ -24,8 +25,11 @@ const inParts = (key: string, name: string) => (store.data.state?.features?.incl
 
 export const draftFiles = createDraftFiles({
   uploaded: () => haptic('soft'),
-  upload: (file, filename, progress, stop, key, begun) => api.upload(file, filename, undefined, progress, stop, inParts(key, filename), begun),
-  freed: (key) => freed(outbox.sender(), key),
+  upload: (file, filename, progress, stop, key, begun) => api.upload(file, filename, undefined, progress, stop, inParts(key, filename), (upload, have) => {
+    hubReached(upload, have)
+    begun(upload)
+  }),
+  freed: (key) => freed(outbox.sender(), key) ?? sentMeanwhile(key),
   fetchBack: async (a, bytes): Promise<Fetched> => {
     try {
       const r = await fetch(`/attachments/${a.id}/${encodeURIComponent(a.filename)}`, { method: bytes ? 'GET' : 'HEAD', credentials: 'same-origin' })
@@ -110,8 +114,10 @@ type Going = { nonce: string; fileKey?: string; files?: outbox.SentFile[] }
 // `leaving`: on the device its files are still in the box. It does not go before they have left it: a page ended in
 // between would find them there again, sent already. Storage that does not answer holds it no longer than LEAVE_WAIT.
 // `back`: he takes it back, and nothing becomes of it until the hub has answered. `told`: the hub sends it once it has
-// its files, or is being told; not again before `tellAt`.
-type Carried = { fileKey: string; files: outbox.SentFile[]; here: boolean; leaving?: boolean; stalled?: boolean; looked?: boolean; back?: boolean; told?: boolean; tellAt?: number; done: () => void }
+// its files, or is being told; not again before `tellAt`. `waits`: when the hub last said that it does (Date.now():
+// the page's own clock stands still while a phone sleeps).
+// `aside`: the uploads the app has put aside.
+type Carried = { fileKey: string; files: outbox.SentFile[]; here: boolean; leaving?: boolean; stalled?: boolean; looked?: boolean; back?: boolean; told?: boolean; tellAt?: number; waits?: number; asking?: Promise<void>; aside?: Set<string>; done: () => void }
 const carried = new Map<string, Carried>()
 const LEAVE_WAIT = 5_000
 const TELL_AGAIN = 3_000
@@ -134,6 +140,7 @@ function carry({ nonce, fileKey, files }: Going, here = false) {
 }
 const SENDER_FIRST = 2_000
 const drop = (nonce: string) => {
+  for (const upload of carried.get(nonce)?.aside ?? []) void letGoAside(upload).catch(() => {})
   carried.get(nonce)?.done()
   carried.delete(nonce)
 }
@@ -149,6 +156,7 @@ async function adopt(nonce: string) {
     if (carried.get(nonce) !== c) return
     if (said === 'sent') return drop(nonce)
     c.told = said === 'waits'
+    if (c.told) c.waits = Date.now()
   }
   await draftFiles.restore(c.fileKey)
   const there = draftFiles.list(c.fileKey)
@@ -187,6 +195,7 @@ function look(nonce: string) {
     return
   }
   tell(nonce, c, now)
+  if (c.waits !== undefined) aside(c, now)
   const stalled = now.some((u) => u.error)
   if (Boolean(c.stalled) === stalled) return
   c.stalled = stalled
@@ -205,10 +214,37 @@ function tell(nonce: string, c: Carried, now: DraftFile[]) {
   if (names.length !== c.files.length) return
   c.told = true
   void outbox.handOver(nonce, names).then((said) => {
+    if (said === 'waits') {
+      c.waits = Date.now()
+      look(nonce)
+    }
     if (said !== 'later') return
     c.told = false
     c.tellAt = performance.now() + TELL_AGAIN
   })
+}
+// What the page sends itself, the app sends on when the page stands still.
+function aside(c: Carried, now: DraftFile[]) {
+  for (const { upload, attachment, file } of now) {
+    if (!upload) continue
+    if (attachment) {
+      if (c.aside?.delete(upload)) void letGoAside(upload).catch(() => {})
+    } else if (file) {
+      (c.aside ??= new Set()).add(upload)
+      putAside(upload, file)
+    }
+  }
+}
+// A file goes up again after the line was lost, perhaps hours later: iOS may have brought it meanwhile, and the hub sent
+// the message. Begun again it would go up for nothing. Asked once for all its files.
+function sentMeanwhile(key: string) {
+  const [nonce, c] = [...carried].find(([, c]) => c.files.some((f) => f.key === key)) ?? []
+  if (!nonce || !c || c.waits === undefined || Date.now() - c.waits < TELL_AGAIN) return
+  return c.asking ??= outbox.handOver(nonce, outbox.handedAs(nonce), ASK_FIRST).then((said) => {
+    if (said === 'waits') c.waits = Date.now()
+    // It waits until this message is let go of here, which is on its way.
+    if (said === 'sent') throw new ApiError(0, 'It is sent.')
+  }).finally(() => { c.asking = undefined })
 }
 // The one before it is out: this one is the next.
 onTurns(() => { for (const [nonce, c] of carried) { c.tellAt = 0; look(nonce) } })

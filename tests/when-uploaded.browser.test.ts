@@ -7,7 +7,7 @@ import type http from 'node:http'
 import type { Page } from 'playwright-core'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
 import { pairedDevice, wholeState, type TestDevice } from './helpers.ts'
 
 let f: Fold, reader: TestDevice
@@ -16,18 +16,20 @@ afterAll(async () => { if (f) await f.stop() })
 
 const box = (p: Page) => p.locator('.composer textarea').first()
 const row = (p: Page, words: string) => p.locator('.message').filter({ hasText: words })
-const tiles = (p: Page) => p.locator('.composer-box .upload-tile').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')))
+// The files in the box: tiles on a computer, small pictures on a phone.
+const tiles = (p: Page) => p.locator('.composer-box .upload-tile, .upload-row > .upload-thumb').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')))
+const busy = (p: Page) => p.locator('.composer-box .upload-tile.busy, .upload-row > .upload-thumb.busy').count()
 const keptHere = (p: Page) => p.evaluate(() => Object.keys(localStorage).filter((k) => /^outbox:(send|let-go):/.test(k)).length)
 // The windows that send files up hold a lock for each message.
 const holding = (p: Page) => p.evaluate(async () => (await navigator.locks.query()).held!.filter((l) => l.name!.startsWith('vocorum-files:')).length)
 const visit = async (p: Page, id: string) => { await f.go(p, `#/c/${id}`); await box(p).waitFor() }
 
 // A thread of its own, and a gate where the bytes of an upload come in: closed until `open`, but for the names it lets by.
-async function scene(name: string) {
+async function scene(name: string, inApp = false) {
   const thread = await f.demo.kimaki.threads.create({ name })
   await thread.send('Ready')
   const parts = f.hub.attachments.parts, take = parts.part, begin = parts.begin
-  const gate = { open: false, by: [] as string[] }, up = new Map<string, { id: string; device: string; bytes: number[] }>(), begun: string[] = []
+  const gate = { open: false, by: [] as string[], parts: 0 }, up = new Map<string, { id: string; device: string; bytes: number[] }>(), begun: string[] = []
   parts.begin = async (input) => {
     const said = await begin.call(parts, input), file = decodeURIComponent(input.filename)
     begun.push(file)
@@ -37,14 +39,45 @@ async function scene(name: string) {
   let over = false
   parts.part = async (id, device, at, req, again) => {
     const [file, one] = [...up].find(([, u]) => u.id === id)!
-    while (!gate.open && !gate.by.includes(file)) {
+    while (!gate.open && !gate.by.includes(file) && !(gate.parts > 0 && gate.parts--)) {
       if (over || req.destroyed) return { ok: false, have: at }
       await new Promise((done) => setTimeout(done, 30))
     }
     one.bytes.push(at)
     return take.call(parts, id, device, at, req, again)
   }
-  const p = await f.page('desktop'), context = p.context()
+  const p = await f.page(inApp ? 'phone' : 'desktop', {}, inApp ? { ios: [...IOS_APP_FEATURES, 'away-files'] } : {}), context = p.context()
+  // The app's half (apps/desktop/src-tauri/src/away.rs), standing in: what it was handed, in the same order and with the
+  // same refusals. `slow`: how long a piece takes to reach it. `stuck`: iOS does not say that it has let go.
+  const app = { kept: new Map<string, { from: number; size: number; bytes: Buffer }>(), said: [] as string[], slow: 0, stuck: false }
+  if (inApp) {
+    await context.exposeFunction('app_', async (cmd: string, upload: string, from: number, at: number, size: number, bytes: string) => {
+      if (cmd === 'away_let_go') {
+        app.said.push('let go')
+        app.kept.delete(upload)
+        return app.stuck ? 'iOS still has the file.' : ''
+      }
+      if (app.slow) await new Promise((done) => setTimeout(done, app.slow))
+      const piece = Buffer.from(bytes, 'base64'), before = at === from ? Buffer.alloc(0) : app.kept.get(upload)?.bytes
+      app.said.push('piece')
+      if (piece.length > 1024 * 1024 || !before || before.length !== at - from) return 'a piece is missing'
+      app.kept.set(upload, { from, size, bytes: Buffer.concat([before, piece]) })
+      return ''
+    })
+    await context.addInitScript(() => {
+      const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (...a: unknown[]) => Promise<unknown> } }).__TAURI_INTERNALS__, invoke = tauri.invoke
+      const app = (window as unknown as { app_: (...a: unknown[]) => Promise<string> }).app_
+      tauri.invoke = async (cmd, args, options) => {
+        if (cmd !== 'away_keep' && cmd !== 'away_let_go') return invoke(cmd, args, options)
+        const h = (options as { headers?: Record<string, string> } | undefined)?.headers ?? {}
+        let bytes = ''
+        if (args instanceof Uint8Array) for (let i = 0; i < args.length; i += 30_000) bytes += btoa(String.fromCharCode(...args.subarray(i, i + 30_000)))
+        const why = await app(cmd, h['x-upload'] ?? (args as { upload?: string }).upload, Number(h['x-from']), Number(h['x-at']), Number(h['x-size']), bytes)
+        if (why) throw why
+        return null
+      }
+    })
+  }
   const asked: string[] = []
   context.on('request', (r) => {
     const path = new URL(r.url()).pathname
@@ -65,10 +98,15 @@ async function scene(name: string) {
     const send = () => take.call(parts, id, device, 0, Object.assign(Readable.from([bytes]), { headers: { 'content-length': String(bytes.length) } }) as unknown as http.IncomingMessage, true)
     while ((await send()).have < bytes.length);
   }
+  // iOS sends what the app had put aside of it, from there to the end.
+  const iosBrings = async (file: string) => {
+    const { id, device } = up.get(file)!, { from, bytes } = app.kept.get(id)!
+    return take.call(parts, id, device, from, Object.assign(Readable.from([bytes]), { headers: { 'content-length': String(bytes.length) } }) as unknown as http.IncomingMessage, true)
+  }
   const waiting = async () => (await f.hub.store.db.execute({ sql: "SELECT body FROM waiting_sends WHERE channel_id = ? AND error IS NOT 'taken back' ORDER BY created_at", args: [thread.id] })).rows.map((r) => (JSON.parse(String(r['body'])) as { content: string }).content)
   const hub = async () => (await reader.json<{ messages: Array<{ content: string; attachments: Array<{ filename: string }> }> }>(`/client/channels/${thread.id}/messages`)).messages
     .filter((m) => m.content !== 'Ready').map((m) => [m.content, ...m.attachments.map((a) => a.filename)])
-  return { p, context, id: thread.id, gate, up, begun, asked, add, say, bring, waiting, hub, end: async () => { over = true; Object.assign(parts, { part: take, begin }); await context.close() } }
+  return { p, context, id: thread.id, gate, up, begun, asked, app, files, add, say, bring, iosBrings, waiting, hub, end: async () => { over = true; Object.assign(parts, { part: take, begin }); await context.close() } }
 }
 
 test.skipIf(!behaviour)('the phone is put away before the file is up: the hub sends the message with it, and the page opened again sends nothing more', async () => {
@@ -258,7 +296,7 @@ test.skipIf(!behaviour)('the first is taken back: what he sent behind it goes, a
     await expect.poll(s.hub).toEqual([['This one goes']])
     await expect.poll(() => box(s.p).inputValue()).toBe('Back to me')
     s.gate.open = true
-    await expect.poll(() => s.p.locator('.composer-box .upload-tile.busy').count()).toBe(0)
+    await expect.poll(() => busy(s.p)).toBe(0)
     await s.p.waitForTimeout(300)
     expect(await s.hub()).toEqual([['This one goes']])
     await expect.poll(() => keptHere(s.p)).toBe(0)
@@ -313,7 +351,7 @@ test.skipIf(!behaviour)('Cancel after the hub was told: words and file are in th
     expect(await s.waiting()).toEqual([])
     const begun = s.begun.length
     s.gate.open = true
-    await expect.poll(() => s.p.locator('.composer-box .upload-tile.busy').count()).toBe(0)
+    await expect.poll(() => busy(s.p)).toBe(0)
     await s.p.waitForTimeout(400)
     expect(await s.hub()).toEqual([])
     expect(s.begun.length).toBe(begun)
@@ -348,7 +386,7 @@ for (const how of ['the page stays', 'the page is loaded again'] as const) {
       expect(await s.hub()).toEqual([])
       away = false
       await expect.poll(s.waiting, { timeout: 20_000 }).toEqual([])
-      await expect.poll(() => s.p.locator('.composer-box .upload-tile.busy').count(), { timeout: 20_000 }).toBe(0)
+      await expect.poll(() => busy(s.p), { timeout: 20_000 }).toBe(0)
       expect(s.up.get('away.bin')!.bytes.some((at) => at > 0)).toBe(true)
       await s.p.waitForTimeout(400)
       expect(await s.hub()).toEqual([])
@@ -373,7 +411,7 @@ test.skipIf(!behaviour)('the page ended before the hub had answered his Cancel: 
     await expect.poll(() => box(s.p).inputValue(), { timeout: 15_000 }).toBe('Take this back')
     await expect.poll(() => tiles(s.p)).toEqual(['late.bin'])
     s.gate.open = true
-    await expect.poll(() => s.p.locator('.composer-box .upload-tile.busy').count(), { timeout: 15_000 }).toBe(0)
+    await expect.poll(() => busy(s.p), { timeout: 15_000 }).toBe(0)
     await s.p.waitForTimeout(400)
     expect(await s.hub()).toEqual([])
     expect(await s.waiting()).toEqual([])
@@ -463,3 +501,128 @@ test.skipIf(!behaviour)('the page ended in his Cancel, and the hub had sent it b
     await expect.poll(() => keptHere(p)).toBe(0)
   } finally { await s.end() }
 }, 60_000)
+
+// In the iPhone and iPad app: iOS sends the file while the page stands still (web/src/away-files.ts).
+const sendInApp = async (p: Page, words: string) => { await box(p).fill(words); await p.getByRole('button', { name: 'Send', exact: true }).click(); await expect.poll(() => box(p).inputValue()).toBe('') }
+
+test.skipIf(!behaviour)('in the app, a file he sent is put aside with it, from what the hub lacks; iOS brings the rest, and the hub sends the message', async () => {
+  const s = await scene('Put aside', true)
+  try {
+    s.gate.parts = 2
+    await s.add(s.p, ['film.bin', 3_000_000])
+    await expect.poll(() => s.up.get('film.bin')?.bytes.length).toBe(2)
+    await s.p.waitForTimeout(400)
+    // It lies in the box: he may still take it out.
+    expect(s.app.said).toEqual([])
+    await sendInApp(s.p, 'From the train')
+    const id = s.up.get('film.bin')!.id, whole = s.files.get('film.bin')!
+    await expect.poll(() => { const k = s.app.kept.get(id); return k && k.from + k.bytes.length }).toBe(whole.length)
+    const { from, bytes, size } = s.app.kept.get(id)!
+    expect(size).toBe(whole.length)
+    // What the hub had by then is not copied.
+    expect(from).toBeGreaterThan(0)
+    expect(bytes.equals(whole.subarray(from))).toBe(true)
+    expect(s.app.said).toEqual(Array(Math.ceil(bytes.length / 1024 / 1024)).fill('piece'))
+    await s.p.close()
+    expect(await s.iosBrings('film.bin')).toMatchObject({ have: whole.length })
+    await expect.poll(s.hub).toEqual([['From the train', 'film.bin']])
+  } finally { await s.end() }
+}, 60_000)
+
+test.skipIf(!behaviour)('in the app, the page sends the files itself: each is let go of as it is up, and a small file is never put aside', async () => {
+  const s = await scene('Let go when up', true)
+  try {
+    await s.add(s.p, ['film.bin', 2_000_000], ['song.bin', 1_500_000], ['small.bin', 20_000])
+    await sendInApp(s.p, 'Here all the time')
+    const names = () => ['film.bin', 'song.bin', 'small.bin'].filter((name) => s.app.kept.has(s.up.get(name)?.id ?? ''))
+    await expect.poll(() => [...s.app.kept.values()].filter((k) => k.from + k.bytes.length === k.size).length).toBe(2)
+    expect(names()).toEqual(['film.bin', 'song.bin'])
+    expect(s.app.said).toEqual(Array(4).fill('piece'))
+    s.gate.by.push('film.bin')
+    await expect.poll(names).toEqual(['song.bin'])
+    expect(await s.hub()).toEqual([])
+    s.gate.open = true
+    await expect.poll(s.hub).toEqual([['Here all the time', 'film.bin', 'song.bin', 'small.bin']])
+    await expect.poll(names).toEqual([])
+    await expect.poll(() => keptHere(s.p)).toBe(0)
+  } finally { await s.end() }
+}, 60_000)
+
+test.skipIf(!behaviour)('in the app, taken back while it is still being put aside: no piece comes after the word to let go, and the file goes on up in the box', async () => {
+  const s = await scene('Taken back there', true)
+  try {
+    s.app.slow = 300
+    await s.add(s.p, ['film.bin', 5_000_000])
+    await sendInApp(s.p, 'Not this one')
+    await expect.poll(() => s.app.said.length).toBeGreaterThan(0)
+    await row(s.p, 'Not this one').getByRole('button', { name: 'Cancel' }).click()
+    await expect.poll(() => box(s.p).inputValue()).toBe('Not this one')
+    await expect.poll(s.waiting).toEqual([])
+    await expect.poll(() => tiles(s.p)).toEqual(['film.bin'])
+    expect(await busy(s.p)).toBe(1)
+    s.gate.open = true
+    await expect.poll(() => busy(s.p), { timeout: 15_000 }).toBe(0)
+    await s.p.waitForTimeout(700)
+    expect(s.app.said.lastIndexOf('piece')).toBeLessThan(s.app.said.indexOf('let go'))
+    expect(s.app.kept.size).toBe(0)
+    expect(await tiles(s.p)).toEqual(['film.bin'])
+    expect(s.up.get('film.bin')!.bytes.length).toBeGreaterThan(1)
+    expect(await s.hub()).toEqual([])
+    await expect.poll(() => keptHere(s.p)).toBe(0)
+  } finally { await s.end() }
+}, 60_000)
+
+test.skipIf(!behaviour)('in the app, taken back and iOS does not say that it let go: he has it back, and the page sends no byte beside it until iOS has', async () => {
+  const s = await scene('iOS keeps it', true)
+  try {
+    await s.add(s.p, ['film.bin', 2_000_000])
+    await sendInApp(s.p, 'Wait for iOS')
+    await expect.poll(s.waiting).toEqual(['Wait for iOS'])
+    s.app.stuck = true
+    await row(s.p, 'Wait for iOS').getByRole('button', { name: 'Cancel' }).click()
+    await expect.poll(() => box(s.p).inputValue()).toBe('Wait for iOS')
+    await expect.poll(() => tiles(s.p)).toEqual(['film.bin'])
+    s.gate.open = true
+    await s.p.waitForTimeout(1_000)
+    expect(s.up.get('film.bin')!.bytes.filter((at) => at > 0)).toEqual([])
+    expect(await tiles(s.p)).toEqual(['film.bin'])
+    s.app.stuck = false
+    await expect.poll(() => busy(s.p), { timeout: 40_000 }).toBe(0)
+    expect(await s.hub()).toEqual([])
+    await expect.poll(() => keptHere(s.p)).toBe(0)
+  } finally { await s.end() }
+}, 90_000)
+
+for (const clock of ['goes on', 'stood still, as on a phone that sleeps']) test.skipIf(!behaviour)(`back after iOS brought the file and the hub sent the message, and the page has not heard (its clock ${clock}): it asks, and begins nothing again`, async () => {
+  const s = await scene('Back again')
+  try {
+    let quiet = false
+    await s.context.routeWebSocket((url) => url.pathname.endsWith('/client/events'), (ws) => {
+      const server = ws.connectToServer()
+      ws.onMessage((m) => server.send(m))
+      server.onMessage((m) => { if (!quiet) ws.send(m) })
+    })
+    await s.p.reload({ waitUntil: 'domcontentloaded' })
+    await box(s.p).waitFor()
+    await s.add(s.p, ['film.bin', 900_000])
+    await s.say(s.p, 'While I was away')
+    await expect.poll(s.waiting).toEqual(['While I was away'])
+    // The line goes, and nothing the hub says arrives.
+    quiet = true
+    if (clock !== 'goes on') await s.p.evaluate(() => { const at = performance.now(); performance.now = () => at })
+    let cut = true
+    await s.context.route('**/client/uploads/parts**', (r) => (cut ? r.abort() : r.fallback()))
+    s.gate.open = true
+    await s.p.waitForTimeout(3_200)
+    await s.bring('film.bin')
+    await expect.poll(s.hub).toEqual([['While I was away', 'film.bin']])
+    const begun = s.begun.length
+    cut = false
+    await expect.poll(() => keptHere(s.p), { timeout: 40_000 }).toBe(0)
+    await s.p.waitForTimeout(500)
+    expect(s.begun.length).toBe(begun)
+    expect(await s.hub()).toEqual([['While I was away', 'film.bin']])
+    await expect.poll(() => s.p.locator('.message:is(.uploading, .sending)').count()).toBe(0)
+    expect(await row(s.p, 'While I was away').count()).toBe(1)
+  } finally { await s.end() }
+}, 90_000)

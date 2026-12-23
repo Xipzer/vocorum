@@ -623,16 +623,18 @@ export const api = {
   },
   /** `progress`: told the part sent so far, 0 to 1, as it goes. `stop`: ends it early. One that has stopped moving
    *  ends by itself, as a hub not reached: never two uploads of one file at once. `parts`: the name this upload goes
-   *  on under where it stopped (upload-parts.ts), for a hub that can; `begun`: told the hub's name for it then. */
-  upload: (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, stop?: AbortController, parts?: string, begun?: (upload: string) => void) => within(unseen(file.size), async (signal, wait) => {
+   *  on under where it stopped (upload-parts.ts), for a hub that can; `hub`: told its name
+   *  there then, and how much of it is there. */
+  upload: (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, stop?: AbortController, parts?: string, hub?: (upload: string, have: number) => void) => within(unseen(file.size), async (signal, wait) => {
     await whole(file, voice ? 'voice note' : 'file')
     const moved = (part: number) => { wait(movedWait(part)); progress?.(part) }
     // Any size: the file is the body, which the hub writes straight to disk. The Mac app's web
     // view drops a Blob body as it drops a form (see call), so the app sends the bytes.
     const headers = { 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(filename) }
     if (!voice && parts && file.size > PARTS_FROM) return sendParts(file, parts, headers, (path, init, going) => going && !native
-      ? post(path, init.headers as Record<string, string>, init.body as ArrayBuffer, going, signal, init.method) : call(path, { ...init, signal }), wait, progress, (upload, drop) => {
-      begun?.(upload)
+      ? post(path, init.headers as Record<string, string>, init.body as ArrayBuffer, going, signal, init.method) : call(path, { ...init, signal }), wait, progress, (upload, have, drop) => {
+      hub?.(upload, have)
+      if (!drop) return
       const now = () => { if (stop?.signal.reason === DROPPED) drop((path, init) => call(path, init)) }
       stop?.signal.aborted ? now() : stop?.signal.addEventListener('abort', now)
     })

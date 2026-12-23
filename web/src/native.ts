@@ -24,6 +24,11 @@ export async function invoke<T = void>(cmd: string, args?: Record<string, unknow
   const { invoke } = await core()
   return invoke<T>(cmd, args)
 }
+/** Bytes as the call's raw body, and what they are in its headers. */
+export async function invokeBytes(cmd: string, bytes: ArrayBuffer, headers: Record<string, string>): Promise<void> {
+  const { invoke } = await core()
+  return invoke(cmd, new Uint8Array(bytes), { headers })
+}
 /** A call whose news come as they happen, in order. */
 export async function invokeNews<T>(cmd: string, args: Record<string, unknown>, heard: (news: T) => void): Promise<void> {
   const { Channel, invoke } = await core()
