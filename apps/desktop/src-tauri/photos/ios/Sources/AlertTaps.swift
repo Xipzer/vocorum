@@ -41,11 +41,15 @@ final class AlertTaps: NSObject, UNUserNotificationCenterDelegate {
     return tap
   }
 
-  // A chat that is in view has no alerts lying about, as Discord does it.
-  func read(_ channel: String) {
+  // A chat that is in view has no alerts lying about, as Discord does it. Two hubs may carry the same chat: `hub` is
+  // the one whose chat it is, "" his own, whose alerts name none.
+  func read(_ channel: String, hub: String) {
     let center = UNUserNotificationCenter.current()
     center.getDeliveredNotifications { there in
-      let its = there.filter { ($0.request.content.userInfo["__EXTRA__"] as? [String: Any])?["channel_id"] as? String == channel }
+      let its = there.filter {
+        let extra = $0.request.content.userInfo["__EXTRA__"] as? [String: Any]
+        return extra?["channel_id"] as? String == channel && extra?["hub"] as? String ?? "" == hub
+      }
       if !its.isEmpty { center.removeDeliveredNotifications(withIdentifiers: its.map { $0.request.identifier }) }
     }
   }
@@ -77,6 +81,7 @@ final class AlertTaps: NSObject, UNUserNotificationCenterDelegate {
     else { return }
     var tap = ["channel": channel]
     if let message = extra["message_id"] as? String { tap["message"] = message }
+    if let hub = extra["hub"] as? String { tap["hub"] = hub }
     lock.lock()
     kept = tap
     lock.unlock()

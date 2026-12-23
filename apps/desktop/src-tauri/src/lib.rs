@@ -8,6 +8,8 @@ mod bundles;
 mod dock;
 #[cfg(target_os = "macos")]
 mod enclave;
+#[cfg(any(all(target_os = "ios", target_abi = "sim"), debug_assertions))]
+mod e2e;
 mod elsewhere;
 mod events;
 mod felt;
@@ -15,6 +17,7 @@ mod films;
 mod ground;
 mod lock;
 mod homes;
+mod hubs;
 mod hub;
 mod page;
 #[cfg(any(target_os = "ios", test))]
@@ -31,6 +34,7 @@ mod sites;
 mod updates;
 mod uploads;
 mod sockets;
+mod stage;
 #[cfg(any(target_os = "ios", test))]
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod stay;
@@ -74,7 +78,9 @@ pub struct State {
   dir: PathBuf,
   hub: RwLock<Option<Arc<Hub>>>,
   events: events::Events,
-  last_alert: Mutex<Option<(String, Option<String>, std::time::Instant)>>,
+  pending_link: Mutex<Option<String>>,
+  // The hub's short name while the app pairs from a handed-over link (/app/info "pairing").
+  pairing: Mutex<Option<String>>,
   // Where a link or a tapped alert takes the page, kept until it has loaded (place.rs).
   place: place::Place,
   bundles: bundles::Bundles,
@@ -90,6 +96,15 @@ pub struct State {
   workspace: Mutex<Option<u16>>,
   // When the hub's connections were last renewed (refresh), so a burst of signals renews once.
   refreshed: Mutex<Option<std::time::Instant>>,
+  // Of more than one hub (hubs.rs): the name he confirmed, its page's last title and number, what keeps the page while
+  // another shows, and since when it does not.
+  name: Mutex<Option<String>>,
+  title: Mutex<Option<String>>,
+  unread: std::sync::atomic::AtomicU32,
+  says_stays: Mutex<Option<hubs::Stays>>,
+  left_at: Mutex<Option<std::time::Instant>>,
+  // The app itself met another certificate where this hub should be.
+  other_cert: std::sync::atomic::AtomicBool,
 }
 
 // The page's origin: hub://localhost, served as https://hub.localhost on Windows and Android.
@@ -219,16 +234,27 @@ pub fn show_main(app: &AppHandle) {
     lock::lift(app);
     return;
   }
+  let front = shell(app).front();
+  // An alert of the last half minute takes the app to its hub, and there to its message (build_main).
+  let alert = shell(app).last_alert.lock().ok().and_then(|mut l| l.take()).filter(|(.., at)| at.elapsed().as_secs() < 30);
+  let front = alert.as_ref().and_then(|(page, ..)| shell(app).of(page)).unwrap_or(front);
+  if let Some((_, channel, message, _)) = alert {
+    front.place.offer(channel, message);
+  }
   if let Err(error) = build_main(&homes::own(app)) {
     eprintln!("[vocorum] could not open the window: {error}");
+  } else if !front.is_own() {
+    if let Err(error) = hubs::show(&front) {
+      eprintln!("[vocorum] the other hub's page could not be opened: {error}");
+    }
   }
   #[cfg(any(target_os = "macos", windows))]
   lock::lift(app);
 }
 
-/// Where the app's web views keep their data, and on Windows the arguments of the one browser they share: a
-/// second window with others is refused by WebView2.
-pub fn own_store<'a, M: Manager<tauri::Wry>>(builder: WebviewWindowBuilder<'a, tauri::Wry, M>) -> WebviewWindowBuilder<'a, tauri::Wry, M> {
+/// On Windows the arguments of the one browser the app's web views share: a second window with others is refused by
+/// WebView2.
+fn browser<'a, M: Manager<tauri::Wry>>(builder: WebviewWindowBuilder<'a, tauri::Wry, M>) -> WebviewWindowBuilder<'a, tauri::Wry, M> {
   // Rasterise page tiles on the CPU, keeping GPU compositing. On a wide window the
   // GPU tile cache alone cost more than the rest of the view. This setter replaces
   // Wry's arguments, so retain its WebView2 defaults (wry 0.57.3, autoplay enabled).
@@ -237,6 +263,12 @@ pub fn own_store<'a, M: Manager<tauri::Wry>>(builder: WebviewWindowBuilder<'a, t
     "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
     "--autoplay-policy=no-user-gesture-required --disable-gpu-rasterization"
   ));
+  builder
+}
+
+/// Where the app's own web views keep their data.
+pub fn own_store<'a, M: Manager<tauri::Wry>>(builder: WebviewWindowBuilder<'a, tauri::Wry, M>) -> WebviewWindowBuilder<'a, tauri::Wry, M> {
+  let builder = browser(builder);
   let Some(dir) = data_dir() else { return builder };
   // Apple's web view ignores that folder, so there a test profile gets its own web
   // store by identifier. Without it a test run shares the person's drafts and sign-in.
@@ -251,31 +283,31 @@ pub fn own_store<'a, M: Manager<tauri::Wry>>(builder: WebviewWindowBuilder<'a, t
   builder.data_directory(dir.join("webview"))
 }
 
-fn build_main(home: &Home) -> tauri::Result<()> {
-  let app = &home.app;
-  // The first window after an update comes back the way the last one was.
-  #[cfg(desktop)]
-  let resume = shell(app).resume.lock().ok().and_then(|mut r| r.take());
+/// A further hub's page keeps what it keeps under an id of the hub's own, never beside another's (hubs.rs).
+fn further_store<'a>(home: &Home, builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>) -> tauri::Result<WebviewWindowBuilder<'a, tauri::Wry, AppHandle>> {
+  let builder = browser(builder);
+  #[cfg(any(target_os = "macos", target_os = "ios"))]
+  let builder = builder.data_store_identifier(hubs::store(home.id()).ok_or(tauri::Error::WindowNotFound)?);
+  Ok(builder.data_directory(home.dir.join("webview")))
+}
+
+/// What every hub's page is made with.
+fn page_of(home: &Home) -> tauri::Result<WebviewWindowBuilder<'_, tauri::Wry, AppHandle>> {
   let mut url = app_url();
   // Opened by a link or a tapped alert (place.rs), or from an alert in the last half minute: go to its
   // message. Nothing is set from outside until this window's page says it is loaded.
-  let alert = home.last_alert.lock().ok().and_then(|mut l| l.take());
-  let kept = home.place.take().map(|(c, m)| (c, m, std::time::Instant::now()));
   home.place.unloaded();
-  if let Some((channel, message, at)) = kept.or(alert) {
-    if at.elapsed().as_secs() < 30 && channel.chars().all(|c| c.is_ascii_digit()) {
-      let message = message.filter(|m| m.chars().all(|c| c.is_ascii_digit()));
-      url.set_query(Some(&match message {
-        Some(m) => format!("channel={channel}&message={m}"),
-        None => format!("channel={channel}"),
-      }));
-    }
+  if let Some((channel, message)) = home.place.take() {
+    url.set_query(Some(&match message {
+      Some(m) => format!("channel={channel}&message={m}"),
+      None => format!("channel={channel}"),
+    }));
   }
   let (handle, opener) = (home.clone(), home.clone());
-  let builder = WebviewWindowBuilder::new(app, &home.label, WebviewUrl::CustomProtocol(url))
+  let builder = WebviewWindowBuilder::new(&home.app, &home.label, WebviewUrl::CustomProtocol(url))
     // Known before any page script runs: this shell's ui_loaded answers with the kept place (place.rs).
     .initialization_script("if (window === window.top) window.vocorumShell = Object.freeze({ place: 1 })")
-    .title(app_name(app))
+    .title(app_name(&home.app))
     .use_https_scheme(true)
     .on_navigation(move |url| {
       // Apple's and Linux's web views ask here for frames too: a Workspace item's frame loads from
@@ -295,7 +327,7 @@ fn build_main(home: &Home) -> tauri::Result<()> {
       PermissionKind::Microphone => PermissionResponse::Allow,
       _ => PermissionResponse::Deny,
     });
-  let builder = own_store(builder);
+  let builder = if home.is_own() { own_store(builder) } else { further_store(home, builder)? };
   // iOS lays a bar with two arrows and a tick over the keyboard for a web page's fields. A chat
   // has one field: the bar took a row and covered the line being typed. No bar, as in Discord.
   #[cfg(target_os = "ios")]
@@ -304,22 +336,74 @@ fn build_main(home: &Home) -> tauri::Result<()> {
   // a script and the page runs it once loaded (tests/apps-e2e/ios-sim.ts), since the Simulator
   // has no WebDriver. It reports through POST /app/e2e/report (protocol.rs).
   #[cfg(all(target_os = "ios", target_abi = "sim"))]
-  let builder = match std::env::var("VOCORUM_E2E_EVAL") {
-    Ok(script) => builder.initialization_script(format!("if (window === window.top) addEventListener('load', () => setTimeout(async () => {{ {script} }}, 500), {{ once: true }})")),
-    Err(_) => builder,
+  let builder = match std::env::var("VOCORUM_E2E_EVAL").ok().filter(|_| home.is_own()) {
+    Some(script) => builder.initialization_script(format!("if (window === window.top) addEventListener('load', () => setTimeout(async () => {{ {script} }}, 500), {{ once: true }})")),
+    None => builder,
   };
   #[cfg(target_os = "linux")]
   let builder = builder.initialization_script(zoom::SCRIPT);
+  #[cfg(desktop)]
+  let builder = builder
+    .background_color(tauri::window::Color(ground::GROUND[0], ground::GROUND[1], ground::GROUND[2], 255))
+    // Windows: its Ctrl and wheel; the keys are the app's own everywhere (zoom.rs).
+    .zoom_hotkeys_enabled(cfg!(windows))
+    .disable_drag_drop_handler();
+  Ok(builder)
+}
+
+/// What every page needs once it is made.
+fn page_made(window: &tauri::WebviewWindow) {
+  #[cfg(target_os = "linux")]
+  linux_media(window);
+  #[cfg(desktop)]
+  zoom::restore(window);
+  #[cfg(any(windows, target_os = "linux"))]
+  page::watch(window);
+  #[cfg(windows)]
+  felt::watch(window);
+  #[cfg(all(target_os = "macos", debug_assertions))]
+  e2e::seen(window);
+  let _ = window;
+}
+
+/// A further hub's page (hubs.rs). Its own window is never seen on a computer: the page goes into the app's (stage.rs).
+pub(crate) fn build_page(home: &Home) -> tauri::Result<tauri::WebviewWindow> {
+  let builder = page_of(home)?;
+  #[cfg(desktop)]
+  let builder = {
+    let room = home.frame().and_then(|w| Some(w.inner_size().ok()?.to_logical::<f64>(w.scale_factor().ok()?)));
+    let room = room.unwrap_or(tauri::LogicalSize::new(1180.0, 780.0));
+    builder.visible(false).focused(false).skip_taskbar(true).inner_size(room.width, room.height)
+  };
+  #[cfg(target_os = "linux")]
+  let builder = {
+    let home = home.clone();
+    builder.on_page_load(move |_, load| {
+      if load.event() == tauri::webview::PageLoadEvent::Finished {
+        hubs::loaded(&home);
+      }
+    })
+  };
+  let window = builder.build()?;
+  page_made(&window);
+  #[cfg(windows)]
+  watch_front(&window);
+  let events = home.events.clone();
+  tauri::async_runtime::spawn(async move { events.set_hidden(false).await });
+  Ok(window)
+}
+
+fn build_main(home: &Home) -> tauri::Result<()> {
+  // The first window after an update comes back the way the last one was.
+  #[cfg(desktop)]
+  let resume = shell(&home.app).resume.lock().ok().and_then(|mut r| r.take());
+  let builder = page_of(home)?;
   // A test profile's window opens behind whatever the person is doing.
   #[cfg(desktop)]
   let builder = builder
     .focused(data_dir().is_none() && resume.as_ref().is_none_or(|r| r.focus))
     .inner_size(1180.0, 780.0)
-    .min_inner_size(380.0, 520.0)
-    .background_color(tauri::window::Color(ground::GROUND[0], ground::GROUND[1], ground::GROUND[2], 255))
-    // Windows: its Ctrl and wheel; the keys are the app's own everywhere (zoom.rs).
-    .zoom_hotkeys_enabled(cfg!(windows))
-    .disable_drag_drop_handler();
+    .min_inner_size(380.0, 520.0);
   // The page draws Discord's 32px title bar (TitleBar.tsx): macOS keeps its traffic
   // lights over it, Windows gets the page's own controls. Linux keeps its frame.
   #[cfg(target_os = "macos")]
@@ -334,72 +418,78 @@ fn build_main(home: &Home) -> tauri::Result<()> {
   let window = builder.build()?;
   // The person's choice of app icon, on each window made (app_icons.rs).
   #[cfg(desktop)]
-  app_icons::restore(app);
+  app_icons::restore(&home.app);
   #[cfg(desktop)]
   if let Some(resume) = &resume {
     resume.apply(&window);
   }
-  #[cfg(target_os = "linux")]
-  linux_media(&window);
+  page_made(&window);
   #[cfg(desktop)]
-  zoom::restore(&window);
-  // "He came back to the app": the page applies a new UI only then (see resumed()).
-  #[cfg(desktop)]
-  {
-    let target = window.clone();
-    let away: Arc<Mutex<Option<std::time::Instant>>> = Default::default();
-    window.on_window_event(move |event| {
-      if let tauri::WindowEvent::Focused(focused) = event {
-        let mut away = away.lock().unwrap();
-        if !focused {
-          away.get_or_insert_with(std::time::Instant::now);
-        } else if let Some(since) = away.take() {
-          resumed(&target, since.elapsed());
-        }
-      }
-    });
-  }
-  #[cfg(any(windows, target_os = "linux"))]
-  page::watch(&window);
-  #[cfg(windows)]
-  felt::watch(&window);
-  #[cfg(windows)]
-  {
-    let target = window.clone();
-    window.on_window_event(move |event| {
-      // Minimising does not always blur the window first.
-      match event {
-        tauri::WindowEvent::Focused(focused) => background_memory(&target, !focused),
-        tauri::WindowEvent::Resized(_) if target.is_minimized().unwrap_or(false) => background_memory(&target, true),
-        _ => {}
-      }
-    });
-  }
+  watch_front(&window);
   let events = home.events.clone();
   tauri::async_runtime::spawn(async move { events.set_hidden(false).await });
   let _ = window;
   Ok(())
 }
 
+/// He comes to the app's window and leaves it. On Windows that is told of the page that has the keyboard, so each page's
+/// window is asked; elsewhere the further ones are never in front.
+#[cfg(desktop)]
+fn watch_front(window: &tauri::WebviewWindow) {
+  // Of all pages together: from one to the other he does not leave.
+  static AWAY: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+  let target = window.clone();
+  window.on_window_event(move |event| {
+    if let tauri::WindowEvent::Focused(focused) = event {
+      let back = {
+        let mut away = AWAY.lock().unwrap();
+        if *focused {
+          away.take()
+        } else {
+          away.get_or_insert_with(std::time::Instant::now);
+          None
+        }
+      };
+      // "He came back to the app": the page applies a new UI only then (see resumed()).
+      if let Some(since) = back {
+        resumed(&shell(target.app_handle()).front(), since.elapsed());
+      }
+    }
+    #[cfg(windows)]
+    match event {
+      tauri::WindowEvent::Focused(focused) => background_memory(&target, !focused),
+      // Minimising does not always blur the window first.
+      tauri::WindowEvent::Resized(_) if target.is_minimized().unwrap_or(false) => background_memory(&target, true),
+      _ => {}
+    }
+  });
+}
+
 // Tells the page the app is in front again after `away` (window event "vocorum:resumed",
 // detail { hiddenMs }). On iOS the Swift side sends the same event (Resumed.swift).
 #[cfg(desktop)]
-fn resumed(window: &tauri::WebviewWindow, away: std::time::Duration) {
-  let _ = window.eval(format!("window.dispatchEvent(new CustomEvent('vocorum:resumed', {{ detail: {{ hiddenMs: {} }} }}))", away.as_millis()));
+fn resumed(home: &Home, away: std::time::Duration) {
+  home.eval(format!("window.dispatchEvent(new CustomEvent('vocorum:resumed', {{ detail: {{ hiddenMs: {} }} }}))", away.as_millis()));
 }
 
 // A window left in the background for half a minute asks WebView2 to give memory
 // back (its "low" memory target); coming to the front restores the normal target.
 #[cfg(windows)]
 fn background_memory(window: &tauri::WebviewWindow, background: bool) {
-  use std::sync::atomic::{AtomicU64, Ordering};
-  static TURN: AtomicU64 = AtomicU64::new(0);
-  let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
+  // By page: the last word about each.
+  static TURNS: Mutex<std::collections::BTreeMap<String, u64>> = Mutex::new(std::collections::BTreeMap::new());
+  let turn_of = |step: u64, label: &str| {
+    let mut turns = TURNS.lock().unwrap();
+    let turn = turns.entry(label.to_string()).or_default();
+    *turn += step;
+    *turn
+  };
+  let turn = turn_of(1, window.label());
   let window = window.clone();
   tauri::async_runtime::spawn(async move {
     if background {
       tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-      if TURN.load(Ordering::SeqCst) != turn {
+      if turn_of(0, window.label()) != turn {
         return;
       }
     }
@@ -449,18 +539,20 @@ async fn pair_with(home: &Home, link: hub::PairLink, short: Option<String>) -> R
 
 // The same with the name he gave this device (Advanced setup); None: the device's own.
 async fn pair_named(home: &Home, link: hub::PairLink, short: Option<String>, name: Option<String>) -> Result<Paired, String> {
+  hubs::may_pair(home, &link.fingerprint)?;
   let device = match name.map(|n| n.trim().chars().take(64).collect::<String>()).filter(|n| !n.is_empty()) {
     Some(n) => Some(n),
     None => pairing::device_name(&home.app).await,
   };
-  let config = hub::pair(&home.dir, &link, device).await?;
+  let config = hub::pair(&home.dir, &link, device, (!home.is_own()).then(|| home.id())).await?;
   if let Some(old) = home.hub() {
     home.let_go(&old).await;
   }
-  if let Ok(mut pending) = shell(&home.app).pending_link.lock() {
+  if let Ok(mut pending) = home.pending_link.lock() {
     *pending = None;
   }
   home.install(config).await?;
+  hubs::changed(&home.app);
   let hub = home.hub().ok_or("not paired")?;
   hub.token().await.map_err(|e| e.message())?;
   Ok(Paired { hub: short.unwrap_or_else(|| link.name.split('.').next().unwrap_or(&link.name).to_string()) })
@@ -644,9 +736,15 @@ async fn events_subscribe(home: Home, channel: Channel<Value>, pieces: Option<bo
 }
 
 #[tauri::command]
-async fn voice_open(home: Home, query: String, channel: Channel<tauri::ipc::InvokeResponseBody>) -> Result<(), String> {
+async fn voice_open(home: Home, query: String, channel: Channel<tauri::ipc::InvokeResponseBody>, leave_other: Option<bool>) -> Result<(), String> {
+  // Two pages that join at once are one after the other.
+  static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+  let _one = ONE.lock().await;
   let hub = home.hub().ok_or("Not signed in")?;
-  home.voice.open(hub, query, channel).await;
+  hubs::one_call(&home, leave_other == Some(true)).await?;
+  let over = home.clone();
+  home.voice.open(hub, query, channel, move || hubs::call_changed(&over)).await;
+  hubs::call_changed(&home);
   Ok(())
 }
 
@@ -709,6 +807,7 @@ fn workspace_origin(home: Home, origin: String) -> Result<(), String> {
 #[tauri::command]
 async fn voice_close(home: Home) -> Result<(), String> {
   home.voice.close().await;
+  hubs::call_changed(&home);
   Ok(())
 }
 
@@ -721,7 +820,9 @@ async fn events_unsubscribe(home: Home) -> Result<(), String> {
 // The page's title bar buttons (Windows) and dragging (both).
 #[cfg(desktop)]
 #[tauri::command]
-fn window_control(window: tauri::WebviewWindow, action: String) -> Result<(), String> {
+fn window_control(home: Home, action: String) -> Result<(), String> {
+  // A page that goes on behind another has no say in the window.
+  let window = home.frame().filter(|_| home.is_front()).ok_or("no window")?;
   match action.as_str() {
     "minimize" => window.minimize(),
     "toggle_maximize" => {
@@ -747,27 +848,35 @@ fn window_control(_window: tauri::WebviewWindow, _action: String) -> Result<(), 
 
 // The window's own title follows the page's ("#channel | Server") for the taskbar and Alt+Tab.
 #[tauri::command]
-fn window_title(window: tauri::WebviewWindow, title: String) -> Result<(), String> {
-  window.set_title(&title.chars().take(200).collect::<String>()).map_err(|e| e.to_string())
+fn window_title(home: Home, title: String) -> Result<(), String> {
+  home.set_title(title.chars().take(200).collect());
+  match home.frame().filter(|_| home.is_front()) {
+    Some(window) => window.set_title(&home.title()).map_err(|e| e.to_string()),
+    None => Ok(()),
+  }
 }
 
 #[tauri::command]
-fn window_maximized(window: tauri::WebviewWindow) -> bool {
-  window.is_maximized().unwrap_or(false)
+fn window_maximized(home: Home) -> bool {
+  home.frame().is_some_and(|w| w.is_maximized().unwrap_or(false))
 }
 
 #[tauri::command]
-async fn set_focus(home: Home, focus: Value) -> Result<(), String> {
+async fn set_focus(home: Home, mut focus: Value) -> Result<(), String> {
+  // A page that goes on behind another believes it is seen.
+  if !home.is_front() {
+    focus["visible"] = Value::Bool(false);
+  }
   #[cfg(target_os = "ios")]
   let chat = home.events.comes_into_view(&focus).await;
   #[cfg(target_os = "ios")]
   if let Some(chat) = &chat {
     stay::chat(&home, chat);
   }
-  home.events.set_focus(focus).await;
+  home.events.set_focus(home.id(), focus).await;
   #[cfg(target_os = "ios")]
   if let Some(chat) = chat {
-    photos::alerts_read(&home.app, &chat).await;
+    photos::alerts_read(&home, &chat).await;
   }
   Ok(())
 }
@@ -920,25 +1029,48 @@ fn snowflake(id: &str) -> bool {
   (1..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()) && !id.starts_with('0') && id.parse::<u64>().is_ok()
 }
 
-/// `vocorum://open/c/<channel>[/<message>]`: the conversation a link opens (and the message in it).
-/// Anything else, an id that is not a snowflake included, opens nothing.
-fn open_link(url: &Url) -> Option<(String, Option<String>)> {
+/// A conversation a link opens, and the message in it.
+#[derive(Debug, PartialEq)]
+struct OpenLink {
+  /// The first 16 characters of its hub's fingerprint; none in the links there were before.
+  hub: Option<String>,
+  channel: String,
+  message: Option<String>,
+}
+
+/// `vocorum://open/c/<channel>[/<message>]`, or with its hub `vocorum://open/h/<hub>/c/...`.
+fn open_link(url: &Url) -> Option<OpenLink> {
   if url.scheme() != "vocorum" || url.host_str() != Some("open") || url.query().is_some() || url.fragment().is_some() {
     return None;
   }
-  match url.path().split('/').collect::<Vec<_>>().as_slice() {
-    ["", "c", channel] if snowflake(channel) => Some((channel.to_string(), None)),
-    ["", "c", channel, message] if snowflake(channel) && snowflake(message) => Some((channel.to_string(), Some(message.to_string()))),
+  let parts = url.path().split('/').collect::<Vec<_>>();
+  let (hub, chat) = match parts.as_slice() {
+    ["", "h", hub, chat @ ..] if hub.len() == 16 && hub.bytes().all(|b| b.is_ascii_hexdigit()) => (Some(hub.to_ascii_lowercase()), chat),
+    ["", chat @ ..] => (None, chat),
+    _ => return None,
+  };
+  match chat {
+    ["c", channel] if snowflake(channel) => Some(OpenLink { hub, channel: channel.to_string(), message: None }),
+    ["c", channel, message] if snowflake(channel) && snowflake(message) => Some(OpenLink { hub, channel: channel.to_string(), message: Some(message.to_string()) }),
     _ => None,
   }
 }
 
-/// Takes the window to a conversation (#/c/<channel>[/<message>]): a link, or a tapped alert on iOS.
+/// Takes the window to a conversation (#/c/<channel>[/<message>]) of `home`: a link, or a tapped alert on iOS.
 /// At once when its page has said it is loaded; else the window opens on it, or its page goes there once
 /// loaded (place.rs: an eval before the first document has loaded was lost on a cold start).
 pub(crate) fn go_to(home: &Home, channel: String, message: Option<String>) {
   if let Some(hash) = home.place.go(channel, message, home.window().is_some()) {
     go_hash(home, &hash);
+  }
+  // Another hub's alert of just now does not lead him away from what he pressed.
+  if let Ok(mut last) = shell(&home.app).last_alert.lock() {
+    if last.as_ref().is_some_and(|(page, ..)| *page != home.label) {
+      *last = None;
+    }
+  }
+  if !home.is_front() || (!home.is_own() && home.window().is_none()) {
+    let _ = hubs::show(home);
   }
   show_main(&home.app);
 }
@@ -950,8 +1082,12 @@ fn go_hash(home: &Home, hash: &str) {
 fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
   let home = homes::own(app);
   for url in urls {
-    if let Some((channel, message)) = open_link(&url) {
-      go_to(&home, channel, message);
+    if let Some(OpenLink { hub, channel, message }) = open_link(&url) {
+      // One without a hub is from his own; one of a hub that is not here opens nothing but the app.
+      match hub.map_or(Some(home.clone()), |hub| hubs::by_short(app, &hub)) {
+        Some(home) => go_to(&home, channel, message),
+        None => show_main(app),
+      }
       continue;
     }
     if url.scheme() == "vocorum" && url.host_str() == Some("pair") {
@@ -959,19 +1095,19 @@ fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
       // With no hub yet, the link pairs at once (the hand-off from a signed-in browser on this device)
       // and the page follows vocorum-pairing / vocorum-paired / vocorum-pair-failed (detail: the hub's
       // short name, or the error as "WORD: sentence"); with a hub, the page shows it and asks.
-      if home.hub().is_none() {
+      if shell(app).all().iter().all(|h| h.hub().is_none()) {
         // The app pairs from it and never puts it in pendingLink, so the page cannot spend the same
         // single-use code a second time.
         if let Ok(link) = hub::parse_link(url.as_str()) {
           let home = home.clone();
           let short = link.name.split('.').next().unwrap_or(&link.name).to_string();
           home.event("vocorum-pairing", &short);
-          if let Ok(mut pairing) = shell(app).pairing.lock() {
+          if let Ok(mut pairing) = home.pairing.lock() {
             *pairing = Some(short.clone());
           }
           tauri::async_runtime::spawn(async move {
             let result = pair_with(&home, link, Some(short)).await;
-            if let Ok(mut pairing) = shell(&home.app).pairing.lock() {
+            if let Ok(mut pairing) = home.pairing.lock() {
               *pairing = None;
             }
             match result {
@@ -982,10 +1118,12 @@ fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
           continue;
         }
       }
-      if let Ok(mut pending) = shell(app).pending_link.lock() {
+      // The page he sees asks him.
+      let front = shell(app).front();
+      if let Ok(mut pending) = front.pending_link.lock() {
         *pending = Some(url.to_string());
       }
-      home.eval("window.dispatchEvent(new Event('vocorum-pair-link'))");
+      front.eval("window.dispatchEvent(new Event('vocorum-pair-link'))");
     }
   }
 }
@@ -1101,6 +1239,13 @@ pub fn run() {
       dock::dock_shut,
       #[cfg(feature = "dock")]
       dock::dock_do,
+      hubs::hubs,
+      hubs::hub_show,
+      hubs::hub_add,
+      hubs::hub_add_cancel,
+      hubs::hub_known,
+      hubs::hub_name,
+      hubs::hub_stays,
       lock::lock_state,
       lock::lock_set,
       lock::lock_look,
@@ -1190,8 +1335,8 @@ pub fn run() {
       // with the real app on the same page. It travels the way an alert's conversation does.
       if PREVIEW {
         if let Some(channel) = argv.iter().position(|a| a == "--open").and_then(|i| argv.get(i + 1)).cloned() {
-          if let Ok(mut last) = home.last_alert.lock() {
-            *last = Some((channel, None, std::time::Instant::now()));
+          if let Ok(mut last) = homes::shell(&handle).last_alert.lock() {
+            *last = Some((home.label.clone(), channel, None, std::time::Instant::now()));
           }
         }
       }
@@ -1201,7 +1346,7 @@ pub fn run() {
         let home = home.clone();
         tauri::async_runtime::spawn(async move {
           let result = match hub::parse_link(&link) {
-            Ok(link) => match hub::pair(&home.dir, &link, pairing::device_name(&home.app).await).await {
+            Ok(link) => match hub::pair(&home.dir, &link, pairing::device_name(&home.app).await, None).await {
               Ok(config) => home.install(config).await,
               Err(error) => Err(error),
             },
@@ -1240,6 +1385,10 @@ pub fn run() {
       if !hidden {
         show_main(&handle);
       }
+      // After his own: it waits for no other.
+      hubs::start(&handle);
+      #[cfg(any(all(target_os = "ios", target_abi = "sim"), debug_assertions))]
+      e2e::start(&handle);
       Ok(())
     })
     .build(tauri::generate_context!())
@@ -1249,6 +1398,9 @@ pub fn run() {
       // so it ends here and the next opening is a start of its own.
       #[cfg(target_os = "ios")]
       RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == MAIN => std::process::exit(0),
+      // The further pages stand in this window: they go first.
+      #[cfg(desktop)]
+      RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { .. }, .. } if label == MAIN => hubs::close_pages(app),
       #[cfg(not(target_os = "ios"))]
       // Closing the window frees it entirely; the tray and the alert socket stay.
       RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == MAIN => {
@@ -1267,16 +1419,16 @@ pub fn run() {
       RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == lock::COVER => lock::in_front(app),
       // He is back at the app: a page that was left after it kept losing its process gets another try.
       // The key store, if it refused the device key (a locked Mac), is asked again at once.
-      RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == MAIN => {
+      RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if shell(app).of(&label).is_some() => {
         for hub in shell(app).all().iter().filter_map(|home| home.hub()) {
           hub.ask_key_again();
         }
-        page::front(&homes::own(app))
+        page::front(&shell(app).front())
       }
       #[cfg(windows)]
       RunEvent::WindowEvent { event: WindowEvent::ScaleFactorChanged { .. }, .. } => app_icons::restore(app),
       #[cfg(mobile)]
-      RunEvent::WindowEvent { label, event: WindowEvent::Resumed, .. } if label == MAIN => page::front(&homes::own(app)),
+      RunEvent::WindowEvent { label, event: WindowEvent::Resumed, .. } if label == MAIN => page::front(&shell(app).front()),
       RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
       #[cfg(target_os = "macos")]
       RunEvent::Reopen { .. } => show_main(app),
@@ -1311,9 +1463,11 @@ mod tests {
 
   #[test]
   fn open_links_take_snowflakes_only() {
-    let open = |s: &str| open_link(&Url::parse(s).unwrap());
-    assert_eq!(open("vocorum://open/c/123"), Some(("123".into(), None)));
-    assert_eq!(open("vocorum://open/c/123/456"), Some(("123".into(), Some("456".into()))));
+    let open = |s: &str| open_link(&Url::parse(s).unwrap()).map(|l| (l.hub, l.channel, l.message));
+    let hub = "0123456789abcdef";
+    assert_eq!(open("vocorum://open/c/123"), Some((None, "123".into(), None)));
+    assert_eq!(open("vocorum://open/c/123/456"), Some((None, "123".into(), Some("456".into()))));
+    assert_eq!(open("vocorum://open/h/0123456789ABCDEF/c/123/456"), Some((Some(hub.into()), "123".into(), Some("456".into()))));
     for bad in [
       "vocorum://open/c/",
       "vocorum://open/c/abc",
@@ -1327,6 +1481,11 @@ mod tests {
       "vocorum://open/c/123#/c/9",
       "vocorum://open/c/%31%32",
       "vocorum://open/x/123",
+      "vocorum://open/h/0123456789abcdef",
+      "vocorum://open/h/0123456789abcde/c/123",
+      "vocorum://open/h/0123456789abcdeg/c/123",
+      "vocorum://open/h/hub.home.arpa/c/123",
+      "vocorum://open/h/0123456789abcdef/h/0123456789abcdef/c/123",
       "vocorum://pair/c/123",
       "https://open/c/123",
       "vocorum://open/c/123/');alert(1)//",

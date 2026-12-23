@@ -69,6 +69,11 @@ final class Moves: NSObject {
     }
   }
 
+  /// Its page is let go: the link holds this object.
+  func end() {
+    link?.invalidate()
+  }
+
   /// The keyboard sets off for `duration` seconds (its announcement); `top` reads where its top is now.
   func keyboardMoves(duration: Double, top: @escaping () -> CGFloat?) {
     guard duration > 0 else { return }

@@ -107,6 +107,8 @@ fn speaker(frame: &[u8]) -> Option<&str> {
 struct Inner {
   call: u64,
   outbox: Option<mpsc::UnboundedSender<Message>>,
+  /// Why the app itself ended it (`give_way`).
+  why: Option<&'static str>,
 }
 
 #[derive(Clone, Default)]
@@ -118,11 +120,13 @@ fn closed(page: &Channel<InvokeResponseBody>, code: u16, reason: &str) {
 
 impl Voice {
   // Opens a call; any call before it ends. `query` is the page's own (channel=...&format=...).
-  pub async fn open(&self, hub: Arc<Hub>, query: String, page: Channel<InvokeResponseBody>) {
+  /// `over`: told when it has ended by itself.
+  pub async fn open(&self, hub: Arc<Hub>, query: String, page: Channel<InvokeResponseBody>, over: impl FnOnce() + Send + 'static) {
     let (tx, rx) = mpsc::unbounded_channel::<Message>();
     let call = {
       let mut inner = self.0.lock().await;
       inner.call += 1;
+      inner.why = None;
       inner.outbox = Some(tx);
       inner.call
     };
@@ -134,14 +138,17 @@ impl Voice {
         return;
       }
       inner.outbox = None;
+      let why = inner.why.take();
       drop(inner);
       match ended {
+        _ if why.is_some() => closed(&page, 1000, why.unwrap_or_default()),
         Ok((code, reason)) => closed(&page, code, &reason),
         Err(error) => {
           eprintln!("[vocorum] voice socket: {error}");
           closed(&page, 1006, "Could not reach the hub for voice. Join again to retry.");
         }
       }
+      over();
     });
   }
 
@@ -149,6 +156,20 @@ impl Voice {
     let inner = self.0.lock().await;
     let outbox = inner.outbox.as_ref().ok_or("Not in a call")?;
     outbox.send(message).map_err(|_| "Not in a call".into())
+  }
+
+  /// Whether a call runs or is being joined.
+  pub fn busy(&self) -> bool {
+    self.0.try_lock().map_or(true, |inner| inner.outbox.is_some())
+  }
+
+  /// He joins a call at another hub: this one ends, and its page hears why.
+  pub async fn give_way(&self) {
+    let mut inner = self.0.lock().await;
+    if let Some(outbox) = inner.outbox.take() {
+      inner.why = Some("You joined a call at another hub.");
+      let _ = outbox.send(Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() })));
+    }
   }
 
   pub async fn close(&self) {

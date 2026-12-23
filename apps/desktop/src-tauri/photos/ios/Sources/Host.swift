@@ -48,10 +48,19 @@ final class Host: UIViewController {
     return host
   }
 
-  @objc private func ready() {
-    guard !Lock.shared.covers, let webview = webview, let window = webview.window, presentedViewController == nil, parent?.presentedViewController == nil else { return }
+  @objc func ready() {
+    guard !Lock.shared.covers, Page.isFront(webview), let webview = webview, let window = webview.window, presentedViewController == nil, parent?.presentedViewController == nil else { return }
     if let scene = window.windowScene, scene.keyWindow == nil { window.makeKey() }
     webview.becomeFirstResponder()
+  }
+
+  /// Its page is let go.
+  func end() {
+    loaded = nil
+    NotificationCenter.default.removeObserver(self)
+    willMove(toParent: nil)
+    view.removeFromSuperview()
+    removeFromParent()
   }
 
   private static func controller(of view: UIView) -> UIViewController? {

@@ -17,6 +17,8 @@ tauri-build = { version = "2.7", features = [] }
 [features]
 # Docked chats between two people (dock.rs, vault.rs): off until its trial.
 dock = ["dep:vocorum-dock", "dep:zeroize", "dep:zbus", "dep:objc2-app-kit", "dep:objc2-ui-kit"]
+# More than one hub in the app (hubs.rs, stage.rs): off until the whole is reviewed.
+two-hubs = []
 
 [dependencies]
 tauri = { version = "2.12", features = ["tray-icon", "image-png"] }
@@ -52,6 +54,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "2", features = ["v2_40"] }
+gtk = "0.18"
 open = "5"
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 # The one the keyring above brings along: hears the screen lock and the computer go to sleep (dock/away.rs).
@@ -72,7 +75,7 @@ security-framework-sys = { version = "2", features = ["OSX_10_15"] }
 objc2 = "0.6"
 block2 = "0.6"
 libc = "0.2"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSNotification", "NSOperation", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSNotification", "NSOperation", "NSGeometry", "NSProcessInfo", "block2"] }
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "LABiometryType", "block2"] }
 core-foundation = "0.10"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace"], optional = true }
@@ -84,7 +87,7 @@ zeroize = "1"
 security-framework = "3"
 security-framework-sys = "2"
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSBundle", "NSNotification", "NSOperation", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSBundle", "NSNotification", "NSOperation", "NSGeometry", "NSProcessInfo", "block2"] }
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext"] }
 core-foundation = "0.10"
 block2 = "0.6"

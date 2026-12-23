@@ -70,6 +70,11 @@ impl Drop for Inner {
         window_id: RootWindowId(self.window.into()),
         event: WindowEvent::Focused(false),
       }));
+      // As on every other system: without it the app above keeps a window that is gone.
+      app_state::handle_nonuser_event(EventWrapper::StaticEvent(Event::WindowEvent {
+        window_id: RootWindowId(self.window.into()),
+        event: WindowEvent::Destroyed,
+      }));
     }
   }
 }

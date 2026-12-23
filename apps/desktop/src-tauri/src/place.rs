@@ -43,6 +43,15 @@ impl Place {
     None
   }
 
+  /// The same for the next page, unless one is kept already: a link he pressed goes before an alert that just came.
+  pub fn offer(&self, channel: String, message: Option<String>) {
+    if let Ok(mut inner) = self.0.lock() {
+      if inner.kept.is_none() && id(&channel) {
+        inner.kept = Some((channel, message.filter(|m| id(m))));
+      }
+    }
+  }
+
   /// The page has said it is loaded: the kept place's hash, once.
   pub fn loaded(&self) -> Option<String> {
     let mut inner = self.0.lock().ok()?;

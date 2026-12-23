@@ -97,6 +97,7 @@ struct AlertArgs: Decodable {
   let on: Bool?
   let id: String?
   let channel: String?
+  let hub: String?
 }
 
 struct AlertIds: Encodable {
@@ -125,18 +126,14 @@ class PhotosPlugin: Plugin {
   private let picker = Picker()
 
   // A file left by an upload that was cut off (the app closed, a cancel that came late).
-  private var host: Host?
-  private var keyboard: Keyboard?
-  private var moves: Moves?
-  private var statusTap: StatusTap?
-  private var resumed: Resumed?
-  private var noZoom: NoZoom?
-  private var feltWrong: FeltWrong?
   private var memory: MemoryWarning?
+  private(set) static weak var shared: PhotosPlugin?
   private lazy var haptics = Haptics()
   private let previews = VideoPreviews()
 
+  /// For each page made (Page.swift), and the app's own parts with the first.
   @objc public override func load(webview: WKWebView) {
+    PhotosPlugin.shared = self
     // A tapped alert (AlertTaps.swift): told to the Rust side, which takes it with takeAlertTap.
     AlertTaps.shared.install()
     AlertTaps.shared.heard = { [weak self] in _ = try? self?.trigger("alert-tap", data: ["tap": true]) }
@@ -146,26 +143,15 @@ class PhotosPlugin: Plugin {
       // The Simulator build can be read by Web Inspector (layers, paints) for measuring; a phone build cannot.
       if #available(iOS 16.4, *) { webview.isInspectable = true }
       #endif
-      let rate = FrameRate.allowFull(webview)
-      NSLog("[vocorum] page drawing limit near 60 fps: \(rate)")
-      FrameRate.report(webview, rate)
-      // First: what follows holds to the web view's superview, which is then the host's view.
-      self.host = Host.adopt(webview)
-      self.keyboard = Keyboard(webview: webview)
-      self.moves = Moves(webview: webview)
-      self.keyboard?.moves = self.moves
-      Glides.shared.webview = webview
-      self.statusTap = StatusTap(webview: webview)
-      self.resumed = Resumed(webview: webview)
-      self.noZoom = NoZoom(webview: webview)
-      self.feltWrong = FeltWrong(webview: webview, host: self.host) { [weak self] in _ = self?.haptics.play("light", intensity: nil) }
+      _ = Page(webview) { [weak self] in _ = self?.haptics.play("light", intensity: nil) }
+      if self.memory != nil { return }
       // Heard by the app's Rust side (Photos::listen), which tells the hub.
       self.memory = MemoryWarning { [weak self] now in _ = try? self?.trigger("memory-warning", data: now) }
         left: { [weak self] now in _ = try? self?.trigger("left-front", data: now) }
       Lock.shared.start()
       _ = self.haptics
     }
-    try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("photo-uploads", isDirectory: true))
+    if memory == nil { try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("photo-uploads", isDirectory: true)) }
   }
 
   // MARK: access
@@ -227,7 +213,8 @@ class PhotosPlugin: Plugin {
   }
 
   @objc public func alertsRead(_ invoke: Invoke) throws {
-    AlertTaps.shared.read(try invoke.parseArgs(AlertArgs.self).channel ?? "")
+    let of = try invoke.parseArgs(AlertArgs.self)
+    AlertTaps.shared.read(of.channel ?? "", hub: of.hub ?? "")
     invoke.resolve()
   }
 

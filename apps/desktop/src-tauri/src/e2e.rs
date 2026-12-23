@@ -1,0 +1,69 @@
+//! Only in a debug build and one for the iOS Simulator, neither of which anyone is given: a test asks a hub's page, by
+//! files. A WebDriver sees his own hub's page only, and there is none for the Mac's and iOS's web views.
+//!
+//! In the folder of `VOCORUM_E2E_DOOR` the test puts `ask-<n>.js`, whose first line names the page ("own", "further");
+//! the page runs it and posts what came out to /app/e2e/answer/<n>, which is `answer-<n>.json` there. Three more words:
+//! "app" shows the window, "link" gives the app the address in the second line, "rested" says that the pages which only
+//! rest have done so for long enough.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use tauri::AppHandle;
+
+use crate::homes::shell;
+
+fn folder() -> Option<PathBuf> {
+  std::env::var_os("VOCORUM_E2E_DOOR").map(PathBuf::from)
+}
+
+pub fn start(app: &AppHandle) {
+  let (Some(dir), app) = (folder(), app.clone()) else { return };
+  std::thread::spawn(move || loop {
+    std::thread::sleep(Duration::from_millis(100));
+    for file in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+      let name = file.file_name().to_string_lossy().into_owned();
+      let Some(n) = name.strip_prefix("ask-").and_then(|n| n.strip_suffix(".js")) else { continue };
+      let ask = std::fs::read_to_string(file.path()).unwrap_or_default();
+      let _ = std::fs::remove_file(file.path());
+      let (page, script) = ask.split_once('\n').unwrap_or_default();
+      if page == "rested" {
+        crate::hubs::give_back(&app);
+        answer(n, b"{}");
+        continue;
+      }
+      // As the tray, the Dock and an alert do it, and the system with a link he presses.
+      if page == "app" || page == "link" {
+        let (app, link) = (app.clone(), tauri::Url::parse(script).ok());
+        let _ = app.clone().run_on_main_thread(move || if let Some(link) = link { crate::take_link(&app, [link]) } else { crate::show_main(&app) });
+        answer(n, b"{}");
+        continue;
+      }
+      let home = shell(&app).all().into_iter().find(|h| h.is_own() == (page == "own") && h.window().is_some());
+      match home {
+        Some(home) => home.eval(script),
+        None => answer(n, b"{\"none\":true}"),
+      }
+    }
+  });
+}
+
+/// Written whole, or the test reads half of it.
+pub fn answer(n: &str, body: &[u8]) {
+  let Some(dir) = folder().filter(|_| n.bytes().all(|b| b.is_ascii_digit())) else { return };
+  let new = dir.join(format!("answer-{n}.new"));
+  if std::fs::write(&new, body).is_ok() {
+    let _ = std::fs::rename(new, dir.join(format!("answer-{n}.json")));
+  }
+}
+
+/// A Mac with its lid closed, or another window over this one, says the page is not seen: here only the app decides it.
+#[cfg(all(target_os = "macos", debug_assertions))]
+pub fn seen(window: &tauri::WebviewWindow) {
+  if folder().is_some() {
+    let _ = window.with_webview(|web| unsafe {
+      let web: *mut objc2::runtime::AnyObject = web.inner().cast();
+      let _: () = objc2::msg_send![web, _setWindowOcclusionDetectionEnabled: false];
+    });
+  }
+}

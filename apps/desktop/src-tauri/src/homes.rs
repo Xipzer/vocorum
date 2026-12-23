@@ -6,22 +6,26 @@
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Instant;
 
 use tauri::ipc::{CommandArg, CommandItem, InvokeError};
 use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 
 use crate::hub::{Hub, HubConfig};
+use crate::hubs::Stays;
 use crate::{elsewhere, secrets, State, MAIN};
 
 /// What belongs to the app and not to one hub.
 pub struct Shell {
   pub dir: PathBuf,
   homes: RwLock<Vec<Home>>,
+  // Left ones, until the app ends. A page's window holds its hub: the last hold would let go of the page's channels in the
+  // middle of the window's end, on the main thread, where Tauri cannot be asked (it panics).
+  gone: Mutex<Vec<Home>>,
   // The label of the page that shows.
   front: Mutex<String>,
-  pub pending_link: Mutex<Option<String>>,
-  /// The hub's short name while the app pairs from a handed-over link (/app/info "pairing").
-  pub pairing: Mutex<Option<String>>,
+  /// The last alert: its hub's page, its chat and message, and when.
+  pub last_alert: Mutex<Option<(String, String, Option<String>, std::time::Instant)>>,
   #[cfg(desktop)]
   pub update: Mutex<Option<tauri_plugin_updater::Update>>,
   #[cfg(desktop)]
@@ -33,9 +37,9 @@ impl Shell {
   pub fn new(app: &AppHandle, dir: PathBuf) -> Shell {
     Shell {
       homes: RwLock::new(vec![Home::new(app, MAIN, dir.clone())]),
+      gone: Default::default(),
       front: Mutex::new(MAIN.into()),
-      pending_link: Mutex::new(None),
-      pairing: Mutex::new(None),
+      last_alert: Mutex::new(None),
       #[cfg(desktop)]
       update: Mutex::new(None),
       #[cfg(desktop)]
@@ -55,6 +59,21 @@ impl Shell {
   pub fn front(&self) -> Home {
     let label = self.front.lock().unwrap_or_else(|e| e.into_inner()).clone();
     self.of(&label).unwrap_or_else(|| self.own())
+  }
+
+  pub fn set_front(&self, home: &Home) {
+    *self.front.lock().unwrap_or_else(|e| e.into_inner()) = home.label.clone();
+  }
+
+  /// One more, behind the others.
+  pub fn add(&self, home: Home) {
+    self.homes.write().unwrap_or_else(|e| e.into_inner()).push(home);
+  }
+
+  /// Never his own.
+  pub fn drop_home(&self, home: &Home) {
+    self.gone.lock().unwrap_or_else(|e| e.into_inner()).push(home.clone());
+    self.homes.write().unwrap_or_else(|e| e.into_inner()).retain(|h| h.is_own() || h.label != home.label);
   }
 
   pub fn all(&self) -> Vec<Home> {
@@ -94,13 +113,14 @@ impl<'de> CommandArg<'de, Wry> for Home {
 }
 
 impl Home {
-  fn new(app: &AppHandle, label: &str, dir: PathBuf) -> Home {
+  pub fn new(app: &AppHandle, label: &str, dir: PathBuf) -> Home {
     Home(Arc::new(State {
       app: app.clone(),
       label: label.to_string(),
       hub: RwLock::new(None),
       events: Default::default(),
-      last_alert: Mutex::new(None),
+      pending_link: Mutex::new(None),
+      pairing: Mutex::new(None),
       place: Default::default(),
       bundles: crate::bundles::Bundles::new(&dir, &app.package_info().version.to_string()),
       page: Default::default(),
@@ -112,12 +132,82 @@ impl Home {
       sockets: Default::default(),
       workspace: Default::default(),
       refreshed: Mutex::new(None),
+      name: Mutex::new(None),
+      title: Mutex::new(None),
+      unread: Default::default(),
+      says_stays: Mutex::new(None),
+      left_at: Mutex::new(None),
+      other_cert: Default::default(),
       dir,
     }))
   }
 
   pub fn is_own(&self) -> bool {
     self.label == MAIN
+  }
+
+  pub fn is_front(&self) -> bool {
+    shell(&self.app).front().label == self.label
+  }
+
+  /// The id the app made for a further hub; "own" for his own.
+  pub fn id(&self) -> &str {
+    self.label.strip_prefix("hub-").unwrap_or("own")
+  }
+
+  /// The name he confirmed.
+  pub fn name(&self) -> Option<String> {
+    self.name.lock().ok().and_then(|n| n.clone())
+  }
+
+  pub fn set_name(&self, name: Option<String>) {
+    if let Ok(mut now) = self.name.lock() {
+      *now = name;
+    }
+  }
+
+  /// What it is called: the name he confirmed, else the short host name it was paired with.
+  pub fn called(&self) -> String {
+    let host = || self.hub().map(|hub| hub.config.name.split('.').next().unwrap_or_default().to_string());
+    self.name().or_else(host).unwrap_or_else(|| "New".into())
+  }
+
+  /// The window's title while this page shows: as the page last said it.
+  pub fn title(&self) -> String {
+    self.title.lock().ok().and_then(|t| t.clone()).unwrap_or_else(|| crate::app_name(&self.app))
+  }
+
+  pub fn set_title(&self, title: String) {
+    if let Ok(mut now) = self.title.lock() {
+      *now = Some(title);
+    }
+  }
+
+  /// What keeps this page: a call (the shell knows it itself), or what the page says.
+  pub fn stays(&self) -> Option<Stays> {
+    if self.voice.busy() { Some(Stays::Runs) } else { self.says_stays.lock().ok().and_then(|s| *s) }
+  }
+
+  /// True when that is news.
+  pub fn says_stays(&self, stays: Option<Stays>) -> bool {
+    self.says_stays.lock().is_ok_and(|mut now| std::mem::replace(&mut *now, stays) != stays)
+  }
+
+  pub fn left_now(&self) -> Instant {
+    let now = Instant::now();
+    if let Ok(mut at) = self.left_at.lock() {
+      *at = Some(now);
+    }
+    now
+  }
+
+  pub fn left_at(&self) -> Option<Instant> {
+    self.left_at.lock().ok().and_then(|at| *at)
+  }
+
+  /// The window he sees this page in.
+  pub fn frame(&self) -> Option<WebviewWindow> {
+    if cfg!(desktop) { self.app.get_webview_window(MAIN) } else { self.window() }
   }
 
   /// This hub's page, while there is one.
@@ -140,7 +230,7 @@ impl Home {
 
   /// Whether this hub's page is on screen (a phone's one window is, while the app runs).
   pub fn on_screen(&self) -> bool {
-    self.window().is_some_and(|w| {
+    self.is_front() && self.window().is_some() && self.frame().is_some_and(|w| {
       #[cfg(desktop)]
       let minimized = w.is_minimized().unwrap_or(false);
       #[cfg(not(desktop))]
@@ -181,6 +271,7 @@ impl Home {
   pub async fn install(&self, config: HubConfig) -> Result<(), String> {
     let hub = Arc::new(Hub::new(config, &self.dir)?);
     *self.hub.write().map_err(|e| e.to_string())? = Some(hub.clone());
+    self.other_cert.store(false, std::sync::atomic::Ordering::Relaxed);
     if hub.config.signed_out {
       self.events.stop().await;
     } else {
@@ -219,7 +310,9 @@ impl Home {
   /// logged out has nothing left that could sign it back in.
   pub async fn leave(&self) -> Result<(), String> {
     #[cfg(feature = "dock")]
-    crate::dock::shut(&self.app);
+    if self.is_own() {
+      crate::dock::shut(&self.app);
+    }
     if let Some(hub) = self.hub() {
       self.let_go(&hub).await;
     }
@@ -227,9 +320,13 @@ impl Home {
     *self.hub.write().map_err(|e| e.to_string())? = None;
     HubConfig::remove(&self.dir);
     self.events.stop().await;
+    self.voice.close().await;
     // Also when the hub could not be told: Apple brings nothing more from it.
     #[cfg(target_os = "ios")]
-    crate::photos::alert_address(&self.app, false).await;
+    if self.is_own() {
+      crate::photos::alert_address(&self.app, false).await;
+    }
+    crate::hubs::left(self);
     Ok(())
   }
 
@@ -240,10 +337,7 @@ impl Home {
     if let Err(error) = hub.retire().await {
       eprintln!("[vocorum] the hub kept the old device {}: {}", hub.config.device_id, error.message());
     }
-    secrets::delete(&self.dir, &hub.config.key_id);
-    if let Some(tag) = &hub.config.approval_tag {
-      crate::approval::delete(tag);
-    }
+    drop_keys(&self.dir, &hub.config);
     #[cfg(desktop)]
     crate::films::forget(self);
   }
@@ -272,5 +366,13 @@ impl State {
 
   pub fn workspace_port(&self) -> Option<u16> {
     self.workspace.lock().ok().and_then(|p| *p)
+  }
+}
+
+/// The device key and the approval key of a pairing.
+pub fn drop_keys(dir: &std::path::Path, config: &HubConfig) {
+  secrets::delete(dir, config.key_entry());
+  if let Some(tag) = &config.approval_tag {
+    crate::approval::delete(tag);
   }
 }

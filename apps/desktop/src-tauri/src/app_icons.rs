@@ -35,6 +35,7 @@ fn known(id: &str) -> Result<&'static str, String> {
 #[cfg(desktop)]
 mod imp {
   use super::*;
+  #[cfg(not(target_os = "macos"))]
   use tauri::Manager;
 
   pub const SCOPE: &str = "running";

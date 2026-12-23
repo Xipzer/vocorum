@@ -369,8 +369,8 @@ mod imp {
   /// The page is told whether it is on screen: in a hidden window alone, Windows' web view still calls itself
   /// visible, and the hub would take him to be reading.
   fn page_seen(app: &AppHandle, seen: bool) {
-    if let Some(main) = app.get_webview_window(crate::MAIN) {
-      let page: &tauri::Webview = main.as_ref();
+    if let Some(shows) = crate::homes::shell(app).front().window() {
+      let page: &tauri::Webview = shows.as_ref();
       let _ = if seen { page.show() } else { page.hide() };
     }
   }

@@ -37,9 +37,16 @@ pub struct HubConfig {
   // The approval key's name in the Secure Enclave or Windows Hello, when this device has one.
   #[serde(default)]
   pub approval_tag: Option<String>,
+  // What the device key is kept under, for a further hub (hubs.rs): two hubs may give the same key id. None: the key id.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub key_entry: Option<String>,
 }
 
 impl HubConfig {
+  pub fn key_entry(&self) -> &str {
+    self.key_entry.as_deref().unwrap_or(&self.key_id)
+  }
+
   pub fn origin(&self) -> String {
     if self.port == 443 {
       format!("https://{}", self.name)
@@ -325,7 +332,7 @@ impl Hub {
     if let Some(held) = refusal.as_ref().filter(|r| !key_asked(Some(r.again), now)) {
       return Err(held.error.clone());
     }
-    let read = secrets::get(&self.dir, &self.config.key_id);
+    let read = secrets::get(&self.dir, self.config.key_entry());
     let failed = match &read {
       Err(error @ (Unreadable::Refused(_) | Unreadable::Faulty(_))) => Some(error.clone()),
       _ => None,
@@ -362,7 +369,7 @@ impl Hub {
   /// key store itself, not through read_key: an install that then fails leaves no refusal behind.
   #[cfg(target_os = "macos")]
   pub fn before_update(&self) -> Option<secrets::HandOver> {
-    secrets::HandOver::before(&self.dir, &self.config.key_id).unwrap_or_else(|error| {
+    secrets::HandOver::before(&self.dir, self.config.key_entry()).unwrap_or_else(|error| {
       note(&self.dir, &format!("the update will not get the device key from this version, so macOS may ask for the password: {error}"));
       None
     })
@@ -1000,7 +1007,8 @@ async fn fetch_ca(link: &PairLink) -> Result<Vec<u8>, String> {
 
 /// Pairs this app with the hub in `link`; `device` is the name the device gives itself (the hub keeps
 /// its own when it has one for the code).
-pub async fn pair(dir: &Path, link: &PairLink, device: Option<String>) -> Result<HubConfig, String> {
+/// `further`: the id of a hub beside his own (hubs.rs).
+pub async fn pair(dir: &Path, link: &PairLink, device: Option<String>, further: Option<&str>) -> Result<HubConfig, String> {
   #[derive(Deserialize)]
   struct Device {
     id: String,
@@ -1034,6 +1042,7 @@ pub async fn pair(dir: &Path, link: &PairLink, device: Option<String>) -> Result
     device_name: String::new(),
     signed_out: false,
     approval_tag: None,
+    key_entry: None,
   };
   let hub = Hub::new(draft.clone(), dir)?;
   // Only at pairing: the hub never lets a signed in app add an approval key later.
@@ -1094,8 +1103,9 @@ pub async fn pair(dir: &Path, link: &PairLink, device: Option<String>) -> Result
   if registered.key_id.is_empty() || registered.key_id.len() > 128 || !registered.key_id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
     return Err("The hub sent back a bad key id".into());
   }
-  secrets::put(dir, &registered.key_id, &seed)?;
-  let config = HubConfig { key_id: registered.key_id, device_id: registered.device.id, device_name: registered.device.name, approval_tag: approval.map(|k| k.tag), ..draft };
+  let key_entry = further.map(|id| format!("{id}.{}", registered.key_id));
+  secrets::put(dir, key_entry.as_deref().unwrap_or(&registered.key_id), &seed)?;
+  let config = HubConfig { key_entry, key_id: registered.key_id, device_id: registered.device.id, device_name: registered.device.name, approval_tag: approval.map(|k| k.tag), ..draft };
   config.save(dir)?;
   Ok(config)
 }
@@ -1173,6 +1183,7 @@ mod tests {
       device_id: "d".into(),
       device_name: "test".into(),
       approval_tag: None,
+      key_entry: None,
       signed_out: false,
     };
     let hub = Hub::new(config, std::path::Path::new("/nonexistent")).unwrap();

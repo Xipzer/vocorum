@@ -38,6 +38,37 @@ impl<R: Runtime> Photos<R> {
   }
 }
 
+/// The calls of the page's own native parts (Page.swift), with its web view, on the main thread. Only an app with more
+/// than one hub makes them.
+#[cfg(target_os = "ios")]
+pub mod page {
+  use std::ffi::c_void;
+
+  extern "C" {
+    fn vocorum_page_front(webview: *const c_void);
+    fn vocorum_page_leaves(webview: *const c_void);
+    fn vocorum_page_gone(webview: *const c_void);
+  }
+
+  /// # Safety
+  /// `webview` is a living WKWebView.
+  pub unsafe fn front(webview: *const c_void) {
+    vocorum_page_front(webview)
+  }
+
+  /// # Safety
+  /// `webview` is a living WKWebView.
+  pub unsafe fn leaves(webview: *const c_void) {
+    vocorum_page_leaves(webview)
+  }
+
+  /// # Safety
+  /// `webview` is a living WKWebView.
+  pub unsafe fn gone(webview: *const c_void) {
+    vocorum_page_gone(webview)
+  }
+}
+
 /// The colour the web view shows before the page draws (the app's ground.rs), as 0xRRGGBB.
 static GROUND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 

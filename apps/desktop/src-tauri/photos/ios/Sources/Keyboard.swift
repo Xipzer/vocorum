@@ -92,11 +92,23 @@ final class Keyboard: NSObject {
     center.addObserver(self, selector: #selector(returned), name: UIApplication.didBecomeActiveNotification, object: nil)
   }
 
+  /// A keyboard on the screen, not only the bar of one with keys.
+  var up: Bool {
+    guard let window = webview?.window, !keyboardHiding, !keyboardEnd.isNull else { return false }
+    return window.convert(keyboardEnd, from: nil).intersection(window.bounds).height >= Keyboard.threshold
+  }
+
+  /// Its page is let go: the display link holds this object, and the run loop holds the link.
+  func end() {
+    watch?.invalidate()
+    NotificationCenter.default.removeObserver(self)
+  }
+
   // Back from another app (an iPad with a hardware keyboard, 6 Dec: the box, the chat header and the user
   // panel were gone after switching back from Discord): the web view is laid out again for the keyboard
   // as it is now, its scroll view is put back unscrolled in either mode (a scroll left from before
   // overlay mode, or WebKit's own in the other mode), and the page's choice of mode is read again.
-  @objc private func returned() {
+  @objc func returned() {
     guard let webview = webview, let resized = resized, let full = full else { return }
     // The one to drop first, so the two never hold at once.
     (overlay ? resized : full).isActive = false
@@ -332,12 +344,13 @@ final class Keyboard: NSObject {
       webview?.evaluateJavaScript("document.documentElement.dataset.kbWork = '[\(work.joined(separator: ","))]'", completionHandler: nil)
     }
     #endif
-    guard let webview = webview, webview.window != nil else { return }
     let info = note.userInfo ?? [:]
     let duration = (info[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
     let raw = (info[UIResponder.keyboardAnimationCurveUserInfoKey] as? Int) ?? 7
     keyboardEnd = (info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .null
     keyboardHiding = note.name == UIResponder.keyboardWillHideNotification
+    // A page that does not show hears where the keyboard is when it shows again (`returned`).
+    guard let webview = webview, webview.window != nil, Page.isFront(webview) else { return }
     if note.name == UIResponder.keyboardWillShowNotification { follow() }
     let at = Int64((Date().timeIntervalSince1970 * 1000).rounded())
     // The move's timing first, then the same announcement as every other change.

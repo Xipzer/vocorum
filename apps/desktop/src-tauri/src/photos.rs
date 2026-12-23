@@ -369,10 +369,17 @@ mod ios {
     struct Tap {
       channel: Option<String>,
       message: Option<String>,
+      hub: Option<String>,
     }
     async fn take(app: AppHandle) {
       match app.state::<Photos<Wry>>().call::<Tap>("takeAlertTap", json!({})).await {
-        Ok(Tap { channel: Some(channel), message }) => crate::go_to(&crate::homes::own(&app), channel, message),
+        Ok(Tap { channel: Some(channel), message, hub }) => {
+          // An alert of a hub he has left since leads nowhere.
+          let id = hub.as_deref().unwrap_or("own");
+          if let Some(home) = crate::homes::shell(&app).all().into_iter().find(|h| h.id() == id) {
+            crate::go_to(&home, channel, message);
+          }
+        }
         Ok(_) => {}
         Err(error) => eprintln!("[vocorum] a tapped alert could not be read: {error}"),
       }
@@ -436,8 +443,9 @@ mod ios {
   }
 
   /// The chat is in view: its alerts leave the lock screen and Notification Centre.
-  pub async fn alerts_read(app: &AppHandle, channel: &str) {
-    let _ = call::<Value>(app, "alertsRead", json!({ "channel": channel })).await;
+  pub async fn alerts_read(home: &crate::homes::Home, channel: &str) {
+    let hub = if home.is_own() { "" } else { home.id() };
+    let _ = call::<Value>(&home.app, "alertsRead", json!({ "channel": channel, "hub": hub })).await;
   }
 
   // MARK: video previews (GET /app/photos/video/<id>; the Swift side is VideoPreview.swift)

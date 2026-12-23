@@ -31,6 +31,8 @@ struct Inner {
   page: Option<Channel<Value>>,
   focus: Option<Value>,
   hidden: bool,
+  /// Another hub's page shows. The shell says it, not the page: one that goes on behind it believes it is seen.
+  away: bool,
   outbox: Option<mpsc::UnboundedSender<String>>,
   asks: Option<mpsc::UnboundedSender<oneshot::Sender<()>>>,
   connected: bool,
@@ -200,11 +202,13 @@ impl Events {
   }
 
   // Where the page is and whether it is in view; the hub uses it for presence and to hold alerts.
-  pub async fn set_focus(&self, focus: Value) {
+  pub async fn set_focus(&self, hub: &str, focus: Value) {
+    #[cfg(not(windows))]
+    let _ = hub;
     #[cfg(windows)]
     if focus.get("visible").and_then(Value::as_bool) == Some(true) {
       if let Some(channel) = focus.get("channel_id").and_then(Value::as_str) {
-        toast::clear(channel);
+        toast::clear(&toast_group(hub, channel));
       }
     }
     let mut inner = self.0.lock().await;
@@ -224,6 +228,10 @@ impl Events {
   /// that was built without alerts through Apple (alerts/ios).
   #[cfg(target_os = "ios")]
   pub async fn tell_address(&self, home: &Home) {
+    // Only his own hub reaches him through Apple: one key, and one icon to count on.
+    if !home.is_own() {
+      return;
+    }
     let Some(address) = crate::photos::alert_address(&home.app, alerts(&home.dir)).await else { return };
     if let Some(outbox) = &self.0.lock().await.outbox {
       let _ = outbox.send(json!({ "op": "alerts.address", "d": address }).to_string());
@@ -238,6 +246,13 @@ impl Events {
       inner.page = None;
     }
     send_focus(&inner);
+  }
+
+  pub async fn set_away(&self, away: bool) {
+    let mut inner = self.0.lock().await;
+    if std::mem::replace(&mut inner.away, away) != away {
+      send_focus(&inner);
+    }
   }
 
   pub async fn stop(&self) {
@@ -426,6 +441,7 @@ impl Events {
         None => true,
       };
       if new {
+        crate::hubs::alerted(home);
         notify(home, d);
       }
       return;
@@ -567,7 +583,7 @@ fn record_frame(path: &std::path::Path, kind: &str, size: usize, pieces: usize, 
 fn send_focus(inner: &Inner) {
   let Some(outbox) = &inner.outbox else { return };
   let mut focus = inner.focus.clone().unwrap_or_else(|| json!({ "channel_id": null, "visible": true }));
-  if inner.hidden || inner.page.is_none() {
+  if inner.hidden || inner.away || inner.page.is_none() {
     focus["visible"] = json!(false);
   }
   let _ = outbox.send(json!({ "op": "focus", "d": focus }).to_string());
@@ -583,9 +599,11 @@ fn notify(home: &Home, d: Value) {
   let text = |key: &str| d.get(key).and_then(Value::as_str).unwrap_or_default().chars().take(400).collect::<String>();
   let title = text("title");
   let title = if title.is_empty() { "Vocorum".to_string() } else { title };
+  // With more than one hub an alert says whose it is.
+  let title = if crate::hubs::several(app) { format!("{title} ({})", home.called()) } else { title };
   #[cfg(windows)]
   let shown = {
-    let (group, tag) = toast_place(&d);
+    let (group, tag) = toast_place(home.id(), &d);
     toast::show(&app.config().identifier, &title, &text("body"), &group, &tag).is_some()
   };
   #[cfg(not(windows))]
@@ -602,31 +620,34 @@ fn notify(home: &Home, d: Value) {
     // A chat's alerts lie together, as those that come through Apple do (alerts/ios/Service.swift).
     #[cfg(target_os = "ios")]
     if let Some(chat) = d.get("channel_id").and_then(Value::as_str) {
-      alert = alert.group(chat);
+      alert = alert.group(if home.is_own() { chat.to_string() } else { format!("{}-{chat}", home.id()) });
     }
     #[cfg(target_os = "ios")]
-    if let Some(id) = place_of(&d) {
+    if let Some(id) = place_of(home.id(), &d) {
       alert = alert.id(id);
+    }
+    if !home.is_own() {
+      alert = alert.extra("hub", home.id());
     }
     let _ = alert.show();
   }
   let target = d.get("channel_id").and_then(Value::as_str).map(str::to_string);
-  if let Ok(mut last) = home.last_alert.lock() {
-    *last = target.map(|c| (c, d.get("message_id").and_then(Value::as_str).map(str::to_string), std::time::Instant::now()));
+  if let Ok(mut last) = crate::homes::shell(app).last_alert.lock() {
+    *last = target.map(|c| (home.label.clone(), c, d.get("message_id").and_then(Value::as_str).map(str::to_string), std::time::Instant::now()));
   }
 }
 
 // A call and what follows it ("Missed call from Sam") are about the same line of the chat: on iOS the second takes the
 // place of the first. Every other alert stays beside the ones before it, with a number of its own.
 #[cfg(any(target_os = "ios", test))]
-fn place_of(d: &Value) -> Option<i32> {
+fn place_of(hub: &str, d: &Value) -> Option<i32> {
   use std::hash::{Hash, Hasher};
   let text = |key: &str| d.get(key).and_then(Value::as_str).filter(|t| !t.is_empty());
   // "And 3 more" has a tag of its own and may name a message that stands there already.
   let one = matches!(text("kind"), Some("call" | "mention")) || (text("kind") == Some("message") && text("tag") == text("channel_id"));
   let id = text("message_id").filter(|_| one)?;
   let mut hash = std::collections::hash_map::DefaultHasher::new();
-  id.hash(&mut hash);
+  (hub, id).hash(&mut hash);
   Some((hash.finish() as i32) & i32::MAX)
 }
 
@@ -635,14 +656,20 @@ fn place_of(d: &Value) -> Option<i32> {
 // ordinary message takes the place of the one before it, but not of "And 3 more", which has a tag of its own. A call
 // and a mention stand by the message they are about: "Missed call", which the hub sends as a mention, takes the call's place.
 #[cfg(any(windows, test))]
-fn toast_place(d: &Value) -> (String, String) {
+fn toast_place(hub: &str, d: &Value) -> (String, String) {
   let text = |key: &str| d.get(key).and_then(Value::as_str).filter(|t| !t.is_empty()).map(|t| t.chars().take(64).collect::<String>());
   let own = match text("kind").as_deref() {
     Some("message") => text("tag"),
     Some("call" | "mention") => text("message_id").or_else(|| text("alert_id")),
     _ => text("alert_id"),
   };
-  (text("channel_id").unwrap_or_else(|| "vocorum".into()), own.unwrap_or_else(|| "news".into()))
+  (toast_group(hub, &text("channel_id").unwrap_or_else(|| "vocorum".into())), own.unwrap_or_else(|| "news".into()))
+}
+
+// Two hubs may carry the same chat: a further hub's alerts lie by themselves. Windows takes 64 characters.
+#[cfg(any(windows, test))]
+fn toast_group(hub: &str, chat: &str) -> String {
+  if hub == "own" { chat.into() } else { format!("{}-{chat}", &hub[..8]).chars().take(64).collect() }
 }
 
 // Only the installed app has the app id Windows needs; the plugin covers the rest.
@@ -791,7 +818,7 @@ mod tests {
 
   #[test]
   fn on_windows_a_second_question_never_hides_the_first_and_news_replaces_news() {
-    let place = |kind: &str, id: &str, chat: &str| toast_place(&json!({ "kind": kind, "alert_id": id, "channel_id": chat }));
+    let place = |kind: &str, id: &str, chat: &str| toast_place("own", &json!({ "kind": kind, "alert_id": id, "channel_id": chat }));
     assert_ne!(place("needs_you", "a", "1"), place("needs_you", "b", "1"));
     assert_ne!(place("mention", "a", "1"), place("message", "b", "1"));
     assert_eq!(place("message", "a", "1"), place("message", "b", "1"));
@@ -800,20 +827,24 @@ mod tests {
     assert_eq!(place("needs_you", "a", "1").0, place("message", "b", "1").0);
     // What the hub has no room to tell one by one (src/owed-alerts.ts) is not hidden by the chat's news.
     let news = json!({ "kind": "message", "alert_id": "a", "channel_id": "1", "tag": "1" });
-    assert_ne!(toast_place(&json!({ "kind": "message", "channel_id": "1", "tag": "more-1" })), toast_place(&news));
+    assert_ne!(toast_place("own", &json!({ "kind": "message", "channel_id": "1", "tag": "more-1" })), toast_place("own", &news));
     // No chat (a security alert), and a hub from before alerts had ids.
     assert_eq!(place("security", "a", ""), ("vocorum".into(), "a".into()));
-    assert_eq!(toast_place(&json!({ "kind": "mention", "channel_id": "1" })), ("1".into(), "news".into()));
+    assert_eq!(toast_place("own", &json!({ "kind": "mention", "channel_id": "1" })), ("1".into(), "news".into()));
     // A missed call, a mention as the hub sends it (tests/dm-call.test.ts), takes the place of the call: both are about one line.
     let call = json!({ "kind": "call", "alert_id": "c", "channel_id": "1", "tag": "1", "message_id": "77" });
     let missed = json!({ "kind": "mention", "alert_id": "m", "channel_id": "1", "tag": "1", "message_id": "77" });
-    assert_eq!(toast_place(&call), toast_place(&missed));
-    assert_ne!(toast_place(&call), toast_place(&news), "a message while it rings");
-    assert_eq!(place_of(&call), place_of(&missed));
-    assert!(place_of(&call).is_some_and(|id| id >= 0));
-    assert_ne!(place_of(&call), place_of(&json!({ "kind": "message", "channel_id": "1", "tag": "1", "message_id": "78" })));
+    assert_eq!(toast_place("own", &call), toast_place("own", &missed));
+    assert_ne!(toast_place("own", &call), toast_place("own", &news), "a message while it rings");
+    assert_eq!(place_of("own", &call), place_of("own", &missed));
+    // The same chat and line at a hub of a friend's: never in the place of his own hub's.
+    let friend = "00112233445566778899aabbccddeeff";
+    assert_ne!(toast_place(friend, &call).0, toast_place("own", &call).0);
+    assert_ne!(place_of(friend, &call), place_of("own", &call));
+    assert!(place_of("own", &call).is_some_and(|id| id >= 0));
+    assert_ne!(place_of("own", &call), place_of("own", &json!({ "kind": "message", "channel_id": "1", "tag": "1", "message_id": "78" })));
     for other in [json!({ "kind": "message", "channel_id": "1", "tag": "more-1", "message_id": "77" }), json!({ "kind": "needs_you", "channel_id": "1", "tag": "1", "message_id": "77" }), json!({ "kind": "call" })] {
-      assert_eq!(place_of(&other), None);
+      assert_eq!(place_of("own", &other), None);
     }
   }
 

@@ -16,6 +16,12 @@ final class StatusTap: NSObject, UIScrollViewDelegate {
   private weak var webview: WKWebView?
   private let catcher = StatusTarget(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
 
+  /// Only the page he sees: iOS passes the tap on to none when two views in sight want it.
+  var on: Bool {
+    get { catcher.scrollsToTop }
+    set { catcher.scrollsToTop = newValue }
+  }
+
   init(webview: WKWebView) {
     self.webview = webview
     super.init()

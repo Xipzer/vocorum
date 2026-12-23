@@ -22,11 +22,11 @@ import WebKit
 
 final class Glides: NSObject {
   static let shared = Glides()
-  weak var webview: WKWebView?
   private static var hooked = false
 
   private struct Stroke {
     weak var view: UIScrollView?
+    weak var page: WKWebView?
     let start = CACurrentMediaTime(), at = Date().timeIntervalSince1970
     let fine: Bool
     var moves = 0
@@ -60,7 +60,7 @@ final class Glides: NSObject {
     switch pan.state {
     case .began:
       if stroke?.lifted != nil { finish("next") }
-      stroke = Stroke(view: view, fine: pan.numberOfTouches == 0)
+      stroke = Stroke(view: view, page: sequence(first: view as UIView, next: \.superview).lazy.compactMap { $0 as? WKWebView }.first, fine: pan.numberOfTouches == 0)
     case .changed:
       stroke?.moves += 1
     case .ended, .cancelled, .failed:
@@ -104,6 +104,6 @@ final class Glides: NSObject {
     var said: [String: Any] = ["at": Int(s.at * 1000), "fine": s.fine ? 1 : 0, "s": how, "c": s.moves, "ask": px(s.ask), "ms": ms(s.start, lifted), "sp": s.speed.isFinite ? Double((s.speed * 1000).rounded() / 1000) : 0, "dy": px(s.last - s.from), "sets": s.sets, "up": px(s.up), "down": px(s.down)]
     if s.glided { said["tail"] = ms(lifted, CACurrentMediaTime()) }
     guard let json = try? JSONSerialization.data(withJSONObject: said), let text = String(data: json, encoding: .utf8) else { return }
-    webview?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('vocorum:native-glide', { detail: \(text) }))", completionHandler: nil)
+    s.page?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('vocorum:native-glide', { detail: \(text) }))", completionHandler: nil)
   }
 }

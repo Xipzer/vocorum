@@ -91,6 +91,11 @@ pub fn handle(app: &AppHandle, page: &str, request: Request<Vec<u8>>, responder:
     let written = std::fs::write(std::env::temp_dir().join("e2e-report.json"), request.body()).is_ok();
     return responder.respond(reply(if written { StatusCode::NO_CONTENT } else { StatusCode::INSUFFICIENT_STORAGE }, "text/plain", Vec::new()));
   }
+  #[cfg(any(all(target_os = "ios", target_abi = "sim"), debug_assertions))]
+  if let Some(n) = path.strip_prefix("/app/e2e/answer/") {
+    crate::e2e::answer(n, request.body());
+    return responder.respond(reply(StatusCode::NO_CONTENT, "text/plain", Vec::new()));
+  }
   if path.starts_with("/app/photos/thumb/") {
     tauri::async_runtime::spawn(async move { responder.respond(crate::photos::thumbnail(&home.app, request).await) });
     return;
@@ -333,9 +338,8 @@ fn build_number() -> Option<String> {
 
 fn info(home: &Home) -> Response<Cow<'static, [u8]>> {
   let app = &home.app;
-  let shell = shell(app);
   let hub = home.hub();
-  let pending = shell.pending_link.lock().ok().and_then(|l| l.clone());
+  let pending = home.pending_link.lock().ok().and_then(|l| l.clone());
   #[cfg(desktop)]
   let update = crate::updates::waiting(app);
   #[cfg(mobile)]
@@ -352,11 +356,13 @@ fn info(home: &Home) -> Response<Cow<'static, [u8]>> {
     "device": hub.as_ref().map(|h| h.config.device_name.clone()),
     "pendingLink": pending,
     // The hub's short name while the app pairs from a handed-over link, else null (NativeLogin.tsx).
-    "pairing": shell.pairing.lock().ok().and_then(|p| p.clone()),
+    "pairing": home.pairing.lock().ok().and_then(|p| p.clone()),
     "update": update,
     "ui": { "running": home.bundles.running(), "ready": home.bundles.ready(), "builtin": crate::bundles::builtin_seq() },
     // What this shell can do that an older one could not, for a page that may be newer or older than it.
-    "features": features_on(std::env::consts::OS),
+    "features": features_on(std::env::consts::OS).into_iter().chain(crate::hubs::can().then_some("two-hubs")).collect::<Vec<_>>(),
+    // Of more than one hub (hubs.rs); null in an app that holds one.
+    "place": crate::hubs::info(home),
   });
   reply(StatusCode::OK, "application/json", body.to_string().into_bytes())
 }
@@ -445,6 +451,9 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
       return json_error(StatusCode::UNAUTHORIZED, "This device was signed out of the hub. Pair it again.");
     }
     Err(error) => {
+      if matches!(error, HubError::Certificate(_)) {
+        home.other_cert.store(true, std::sync::atomic::Ordering::Relaxed);
+      }
       let body = serde_json::json!({ "error": error.message(), "reason": error.reason() });
       let status = if matches!(error, HubError::NotAMember(_)) { StatusCode::FORBIDDEN } else { StatusCode::BAD_GATEWAY };
       return reply(status, "application/json", body.to_string().into_bytes());

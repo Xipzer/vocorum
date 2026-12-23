@@ -275,7 +275,7 @@ fn held_back(app: &AppHandle) {
   }
 }
 
-/// How long an update waits, before the install and again before the restart, for the hand-over of the key.
+/// How long an update waits, before the install and again before the restart, for the hand-over of each hub's key.
 #[cfg(target_os = "macos")]
 const KEYCHAIN_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 
@@ -300,26 +300,35 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
   }
   Resume::save(app, focus);
   #[cfg(target_os = "macos")]
-  let (hand_over, new_build) = {
-    let hub = own(app).hub();
-    let ready = tauri::async_runtime::spawn_blocking(move || hub.and_then(|hub| hub.before_update()));
-    // A keychain that does not answer must not keep this Mac from the version that may mend it.
-    let ready = tokio::time::timeout(KEYCHAIN_LIMIT, ready).await.ok().and_then(|r| r.ok()).flatten();
-    (ready, tauri::process::current_binary(&app.env()))
+  let (keys, new_build) = {
+    let mut keys = Vec::new();
+    // His own hub's first. A keychain that does not answer must not keep this Mac from the version that may mend it,
+    // nor one hub's key from another's.
+    for home in shell(app).all() {
+      let hub = home.hub();
+      let ready = tauri::async_runtime::spawn_blocking(move || hub.and_then(|hub| hub.before_update()));
+      if let Some(ready) = tokio::time::timeout(KEYCHAIN_LIMIT, ready).await.ok().and_then(|r| r.ok()).flatten() {
+        keys.push((home.dir.clone(), ready));
+      }
+    }
+    (keys, tauri::process::current_binary(&app.env()))
   };
   match update.download_and_install(|_, _| {}, || {}).await {
     Ok(()) => {
       #[cfg(target_os = "macos")]
-      if let (Some(ready), Ok(new_build)) = (hand_over, new_build) {
-        let given = tauri::async_runtime::spawn_blocking(move || ready.give(&new_build));
-        let said = match tokio::time::timeout(KEYCHAIN_LIMIT, given).await {
-          Ok(Ok(Ok(()))) => None,
-          Ok(Ok(Err(error))) => Some(error),
-          Ok(Err(error)) => Some(error.to_string()),
-          Err(_) => Some("no answer in 15 s".into()),
-        };
-        if let Some(error) = said {
-          crate::hub::note(&shell(app).dir, &format!("the update could not take the device key over, so macOS may ask for the password: {error}"));
+      if let Ok(new_build) = new_build {
+        for (dir, ready) in keys {
+          let new_build = new_build.clone();
+          let given = tauri::async_runtime::spawn_blocking(move || ready.give(&new_build));
+          let said = match tokio::time::timeout(KEYCHAIN_LIMIT, given).await {
+            Ok(Ok(Ok(()))) => None,
+            Ok(Ok(Err(error))) => Some(error),
+            Ok(Err(error)) => Some(error.to_string()),
+            Err(_) => Some("no answer in 15 s".into()),
+          };
+          if let Some(error) = said {
+            crate::hub::note(&dir, &format!("the update could not take the device key over, so macOS may ask for the password: {error}"));
+          }
         }
       }
       app.restart()

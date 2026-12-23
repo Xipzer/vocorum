@@ -251,7 +251,8 @@ fn take_key(slots: &impl Slots, given: &[u8]) -> Result<(), String> {
   let end = given.iter().position(|b| *b == b'\n').ok_or("no name")?;
   let name = std::str::from_utf8(&given[..end]).map_err(|e| e.to_string())?;
   let secret = &given[end + 1..];
-  if name.is_empty() || name.len() > 128 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') || secret.len() != 32 {
+  // A further hub's entry is "<the hub's id>.<the key's>" (HubConfig::key_entry).
+  if name.is_empty() || name.len() > 128 || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) || name.ends_with(&spare_name("")) || secret.len() != 32 {
     return Err("not a device key".into());
   }
   // A copy an earlier build left cannot be written over by this one, only taken away.
@@ -653,6 +654,9 @@ mod tests {
     assert_eq!(slots.held.borrow().len(), 1);
     super::take_key(&slots, b"k\n0123456789abcdef0123456789abcdef").unwrap();
     assert_eq!(*slots.held.borrow(), HashMap::from([("k".to_string(), b"0123456789abcdef0123456789abcdef".to_vec())]));
+    // A further hub's, and never one hub's copy as a key.
+    super::take_key(&slots, b"a1.k\n0123456789abcdef0123456789abcdef").unwrap();
+    assert!(super::take_key(&slots, b"k.moving\n0123456789abcdef0123456789abcdef").is_err());
   }
 
   #[test]

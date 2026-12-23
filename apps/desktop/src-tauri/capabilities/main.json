@@ -1,9 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window may use only Vocorum's own commands. No file system, shell or HTTP access from the page.",
+  "description": "The pages of the hubs (homes.rs) may use only Vocorum's own commands. No file system, shell or HTTP access from the page.",
   "windows": [
-    "main"
+    "main",
+    "hub-*"
   ],
   "permissions": []
 }

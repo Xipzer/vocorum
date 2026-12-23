@@ -177,7 +177,7 @@ mod tests {
   fn what_is_known_is_of_one_hub() {
     let dir = std::env::temp_dir().join(format!("vocorum-elsewhere-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let config = |ca: &str| HubConfig { name: "hub".into(), address: "192.0.2.1".into(), port: 1, ca_der: "".into(), ca_sha256: ca.into(), key_id: "".into(), device_id: "".into(), device_name: "".into(), signed_out: false, approval_tag: None };
+    let config = |ca: &str| HubConfig { name: "hub".into(), address: "192.0.2.1".into(), port: 1, ca_der: "".into(), ca_sha256: ca.into(), key_id: "".into(), device_id: "".into(), device_name: "".into(), signed_out: false, approval_tag: None, key_entry: None };
     let mut known = Known::load(&dir, &config("one"));
     known.learn(&Place::of(&config("one")), &said(2, true, Some(vec![place("192.0.2.2")])));
     known.save(&dir);
