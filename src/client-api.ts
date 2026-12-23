@@ -883,7 +883,8 @@ export class ClientApi {
       const device = await auth.device(req)
       // open: this computer may sign in with no code or passkey (POST /client/auth/local).
       // local: signed in that way, so signing out would only sign in again.
-      return sendJson(res, 200, { signedIn: Boolean(device), ...(!device && this.hub.isNobody(req) && { reason: 'not-a-member' }), device: device && { id: device.id, name: device.name }, userId: device ? this.hub.userOf(device) : null, ...(!device && this.hub.localOpen(req) && { open: true }), ...(device && auth.isLocal(req) && { local: true }) })
+      const reason = !device && this.hub.isNobody(req) ? await auth.nobodys(req, pathname) : undefined
+      return sendJson(res, 200, { signedIn: Boolean(device), ...(reason && { reason }), device: device && { id: device.id, name: device.name }, userId: device ? this.hub.userOf(device) : null, ...(!device && this.hub.localOpen(req) && { open: true }), ...(device && auth.isLocal(req) && { local: true }) })
     }
     if (method !== 'POST') throw new HttpError(404, 'Not found')
     const peer = `${req.socket.remoteAddress ?? ''} ${this.hub.identityOf(req) ?? ''}`

@@ -1,5 +1,6 @@
 // Someone who was removed: his app hears one certain word, on which it deletes what it kept; a browser gets a line to read.
 // Where the hub is not certain who asks, the word is never said.
+import crypto from 'node:crypto'
 import type http from 'node:http'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { TAGGED } from '../src/auth.ts'
@@ -65,4 +66,38 @@ test('a device that is still signed in, on another Tailscale account for now, is
   expect(await ask(login)).toEqual([200, undefined])
   await admin('DELETE', '/admin/people/kim')
   expect(await ask('work@example.com')).toEqual([403, 'not-a-member'])
+})
+
+test('an app without a session, at a sign-in or after its end: only one whose key the hub no longer knows is told', async () => {
+  const login = 'ida@example.org'
+  const { code } = await (await admin('POST', '/admin/people', { username: 'ida', guilds: [t.config.guildId], tailscale_login: login })).json() as { code: string }
+  const post = async (route: string, as: string, body: unknown, key = '') => {
+    const r = await fetch(`${url()}/client/auth/app/${route}`, { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': as, ...(key && { 'x-vocorum-key': key }) }, body: JSON.stringify(body) })
+    return { status: r.status, ...(await r.json() as { reason?: string; keyId?: string }) }
+  }
+  const publicKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x
+  const { keyId } = await post('register', login, { code, publicKey, name: 'iPad' })
+  expect(keyId).toBeTruthy()
+  // On another account for now, and an app from before it named its key.
+  expect(await post('challenge', 'work@example.com', {}, keyId)).toMatchObject({ status: 403 })
+  expect((await post('challenge', 'work@example.com', {}, keyId)).reason).toBeUndefined()
+  expect((await post('challenge', 'work@example.com', {})).reason).toBeUndefined()
+  const state = async (as: string) => { const r = await fetch(`${url()}/client/state`, { headers: { authorization: 'Bearer ran-out', 'tailscale-user-login': as, 'x-vocorum-key': keyId! } }); return [r.status, (await r.json() as { reason?: string }).reason] }
+  expect(await state('work@example.com')).toEqual([403, undefined])
+  // The private listener answers the sign-in check itself.
+  const hub = t.hub as unknown as { privateListener: unknown }
+  const before = hub.privateListener
+  hub.privateListener = { owns: () => true, fromHere: () => false, config: { address: '127.0.0.1', names: [], port: 0 }, port: 0, appOrigins: [], checkPeer: async () => false, unknownLogin: () => 'work@example.com' }
+  const status = async () => (await (await fetch(`${url()}/client/auth/status`, { headers: { 'x-vocorum-key': keyId! } })).json() as { reason?: string }).reason
+  try {
+    expect(await status()).toBeUndefined()
+    hub.privateListener = before
+    await admin('DELETE', '/admin/people/ida')
+    hub.privateListener = { owns: () => true, fromHere: () => false, config: { address: '127.0.0.1', names: [], port: 0 }, port: 0, appOrigins: [], checkPeer: async () => false, unknownLogin: () => login }
+    expect(await status()).toBe('not-a-member')
+  } finally {
+    hub.privateListener = before
+  }
+  expect(await state(login)).toEqual([403, 'not-a-member'])
+  expect(await post('challenge', login, {}, keyId)).toMatchObject({ status: 403, reason: 'not-enrolled' })
 })

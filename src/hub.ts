@@ -1162,7 +1162,7 @@ export class Hub {
     try {
       await this.checkAccount(req, pathname)
     } catch (error) {
-      if (error instanceof NotAMember && !(await this.auth.device(req))) error.reason = 'not-a-member'
+      if (error instanceof NotAMember) error.reason = await this.auth.nobodys(req, pathname)
       throw error
     }
   }

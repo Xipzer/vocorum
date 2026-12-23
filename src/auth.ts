@@ -59,7 +59,7 @@ export class HttpError extends Error {
 // drafts too: never said where the account is not known for certain, of a tagged device, which has none of its own, or to
 // a device that is still signed in (Hub.checkHuman): its person is on another Tailscale account for now.
 export class NotAMember extends HttpError {
-  reason?: 'not-a-member'
+  reason?: 'not-a-member' | 'not-enrolled'
   constructor(message: string) {
     super(403, message)
   }
@@ -212,6 +212,20 @@ export class HubAuth {
     }
     const token = this.cookieToken(req)
     return token ? this.store.sessionDevice(token, 'cookie') : null
+  }
+
+  /** The word for a device of an account that is nobody's here, or none while the hub still knows the device or cannot tell.
+   *  An app names its key (x-vocorum-key), which outlives its session: at a sign-in it has none, and one that ran out does
+   *  not end the pairing. Its word at a sign-in is another one: hubs up to 23 Dec said `not-a-member` there without having
+   *  looked, and an app deletes what it kept only on a word it can trust. */
+  async nobodys(req: http.IncomingMessage, pathname: string): Promise<NotAMember['reason']> {
+    const signingIn = pathname.startsWith('/client/auth/app/')
+    const keyId = req.headers['x-vocorum-key']
+    if (typeof keyId !== 'string' || !keyId) return signingIn || (await this.device(req)) ? undefined : 'not-a-member'
+    const key = await this.store.getAppKey(keyId)
+    const device = key && (await this.store.getDevice(key.deviceId))
+    if (device && !device.revokedAt) return undefined
+    return signingIn ? 'not-enrolled' : 'not-a-member'
   }
 
   async requireDevice(req: http.IncomingMessage): Promise<DeviceRow> {
