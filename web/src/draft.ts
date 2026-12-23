@@ -455,9 +455,15 @@ export function createDraftFiles(deps: {
       let done = restored.get(draft)
       if (done) return done
       done = (async () => {
-        // A failed read is not permission to replace an older draft.
-        const saved = await deps.keep.load(draft).catch(() => { unreadable.add(draft); return undefined })
-        if (!saved?.length) return
+        // One refusal is not the last word, nor is a row that comes before its bytes: said gone, it was written anew
+        // without them. What never could be read is not permission to replace an older draft.
+        let saved: KeptFile[] | undefined
+        await onceRead(async () => {
+          saved = (await deps.keep.load(draft)) ?? []
+          return saved.every((k) => !k.file || k.blob || k.attachment) || undefined
+        })
+        if (!saved) return void unreadable.add(draft)
+        if (!saved.length) return
         for (const k of saved) had.add(k.key)
         held.set(draft, bytesOf(saved))
         let back = (await Promise.all(saved.map((k) => revive(draft, k)))).filter((u): u is DraftFile => u !== null)

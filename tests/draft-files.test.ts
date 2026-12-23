@@ -497,6 +497,24 @@ test('a picture the device has is read again from there, also when the last writ
   expect([now!.file!.size, now!.description]).toEqual([500, 'the plan'])
 })
 
+for (const [how, late] of [['refuses the read', () => { throw new Error('lost') }], ['gives the row before the bytes', (k: KeptFile[] | undefined) => k?.map(({ blob: _, ...f }) => f)]] as const) test(`storage that ${how} at first: the draft has its files a moment later, on the device too`, async () => {
+  const disk = new Map<string, KeptFile[]>([['draft:a', [{ key: 'k', name: 'shot.png', description: 'a red square', spoiler: false, file: { name: 'shot.png', type: 'image/png', lastModified: 1 }, blob: png('shot.png') }]]])
+  const lost: string[] = []
+  let away = 2
+  const files = createDraftFiles({
+    upload: () => new Promise(() => {}), fetchBack: async () => undefined,
+    keep: { load: async (d) => away-- > 0 ? late(disk.get(d)) : disk.get(d), save: async (d, f) => void (f.length ? disk.set(d, f) : disk.delete(d)) },
+    onLost: (_d, name) => lost.push(name),
+  })
+  await files.restore('draft:a')
+  await files.flushed()
+  expect(files.list('draft:a').map((u) => [u.name, u.description])).toEqual([['shot.png', 'a red square']])
+  expect(lost).toEqual([])
+  files.add('draft:a', [text('notes.txt')])
+  await files.flushed()
+  expect(disk.get('draft:a')!.map((k) => [k.name, k.blob!.size])).toEqual([['shot.png', 10], ['notes.txt', 5]])
+})
+
 test('an edited picture is another upload than the one it was made from, and a try again of it is the same one', async () => {
   const keys: string[] = []
   const files = createDraftFiles({
