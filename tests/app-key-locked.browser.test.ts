@@ -98,6 +98,9 @@ check('a hub whose certificate changed: the app can be paired again from the car
   // Not the card's own farewell, a tick with "Connected": nothing is.
   expect(await card.count()).toBe(0)
   if (process.env['KEY_SHOTS']) await page.screenshot({ path: path.join(process.env['KEY_SHOTS'], 'again.png') })
+  // Pressed by mistake: back to the card.
+  await page.locator('.login-card').getByRole('button', { name: 'Back' }).click()
+  await card.getByRole('button', { name: 'Add this device again' }).click()
   await page.getByRole('button', { name: 'Enter code' }).click()
   // Longer than the clock of the card: nothing takes the page he types in away.
   await page.waitForTimeout(8000)

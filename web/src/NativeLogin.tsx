@@ -47,8 +47,8 @@ export const FAILURES: Record<string, { text: string; then?: 'hub' | 'advanced' 
   HUB_TOO_OLD: { text: 'Your hub is too old for codes. Scan the QR code instead, or update the hub first.' },
 }
 
-/** `again`: the hub it was paired with holds another certificate now, so signing in there is not offered. */
-export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => void }) {
+/** `again`: the hub it was paired with holds another certificate now, so signing in there is not offered. `onBack`: the way back to the card that said so. */
+export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack?: () => void; onDone: () => void }) {
   const [paired, setPaired] = useState<string | null>(null)
   const [step, setStep] = useState<Step>('start')
   // One set of fields for both ways, so switching keeps what was typed.
@@ -254,6 +254,13 @@ export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => 
         {step === 'advanced' ? quiet('Quick setup', 'start') : step === 'code' ? (
           <div className="login-links">
             {quiet('Back', 'start')}
+            {appCan('pair-advanced') && quiet('Advanced setup', 'advanced')}
+          </div>
+        ) : onBack ? (
+          <div className="login-links">
+            <button className="link-button login-help" disabled={busy !== null} onClick={onBack}>
+              Back
+            </button>
             {appCan('pair-advanced') && quiet('Advanced setup', 'advanced')}
           </div>
         ) : (

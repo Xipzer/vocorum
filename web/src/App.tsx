@@ -149,7 +149,7 @@ const PAIR_CODE = (() => {
   return code
 })()
 
-function Login({ again, onDone }: { again?: boolean; onDone: () => void }) {
+function Login({ again, onBack, onDone }: { again?: boolean; onBack?: () => void; onDone: () => void }) {
   const [code, setCode] = useState(PAIR_CODE ?? '')
   const [pairing, setPairing] = useState(PAIR_CODE !== null)
   // Advanced: a name for this device instead of the one it gives itself (iPad (Safari)).
@@ -170,7 +170,7 @@ function Login({ again, onDone }: { again?: boolean; onDone: () => void }) {
       setBusy(false)
     }
   }
-  if (native) return <NativeLogin again={again} onDone={onDone} />
+  if (native) return <NativeLogin again={again} onBack={onBack} onDone={onDone} />
   const pairError = error?.on === 'pair' ? error.text : null
   return (
     <div className="login">
@@ -4104,7 +4104,7 @@ export function App() {
     )
   return (
     <>
-      {phase === 'login' ? <Login again={newCert} onDone={() => (newCert ? void forgetMessages().finally(() => location.reload()) : void check())} /> : <Navigation />}
+      {phase === 'login' ? <Login again={newCert} onBack={newCert ? () => location.reload() : undefined} onDone={() => (newCert ? void forgetMessages().finally(() => location.reload()) : void check())} /> : <Navigation />}
       {card}
     </>
   )
