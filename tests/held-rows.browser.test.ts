@@ -76,3 +76,56 @@ for (const device of ['desktop', 'phone'] as const) test.skipIf(!behaviour || (d
   expect(mid.said.every((s, k) => !k || s === mid.said[k - 1]! + 1)).toBe(true)
   await p.close()
 }, 240_000)
+
+// For all who change the V, the bar of new messages, a jump or the glide in this list: each must work over rows that
+// are not drawn. The row it goes to is not in the page before it.
+test.skipIf(!behaviour)('phone: the count, a jump to a message and the V work over rows that are not drawn', async () => {
+  const th: ThreadChannel = await f.demo.kimaki.threads.create({ name: 'Long stay, then a jump' })
+  const ids: string[] = []
+  const write = async (many: number) => { for (let i = 0; i < many; i++) ids.push((await th.send(`No ${ids.length}. What the agent did.\nA second line of it.`)).id) }
+  await write(60)
+  const p = await f.page('phone', {}, { motion: true })
+  await f.go(p, `#/c/${th.id}`)
+  await p.locator(`#m-${ids.at(-1)}`).waitFor()
+  await p.waitForTimeout(1200)
+  const up = async () => {
+    const box = (await p.locator('.chat-history').boundingBox())!
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await p.mouse.wheel(0, -900)
+    await p.waitForTimeout(700)
+  }
+  await up()
+  await write(700)
+  const middle = ids[60 + 350]!
+  await p.locator(`#m-${ids.at(-1)}`).waitFor({ state: 'attached' })
+  await expect.poll(() => p.locator(`#m-${middle}`).count()).toBe(0)
+  // Every new message counts, drawn or not.
+  await expect.poll(() => p.locator('.new-bar-jump').textContent()).toContain('700 new messages')
+
+  // A link, a search hit, a pin or an answered message.
+  await p.evaluate(([c, m]) => { location.hash = `#/c/${c}/${m}` }, [th.id, middle])
+  await expect.poll(async () => (await look(p)).said).toContain(410)
+
+  // The V: the newest, with no frame that is empty on the way, and he stays there.
+  await up()
+  await write(700)
+  await expect.poll(() => p.locator(`#m-${ids[ids.length - 350]}`).count()).toBe(0)
+  await p.evaluate(() => {
+    const w = globalThis as unknown as { blank: number; over: boolean; document: { querySelector(s: string): any }; requestAnimationFrame(f: () => void): void }
+    w.blank = 0; w.over = false
+    const step = () => {
+      const el = w.document.querySelector('.chat-history'), view = el.getBoundingClientRect()
+      if (![...el.querySelectorAll('[id^="m-"]')].some((r: any) => { const b = r.getBoundingClientRect(); return b.bottom > view.top && b.top < view.bottom })) w.blank++
+      if (!w.over) w.requestAnimationFrame(step)
+    }
+    step()
+  })
+  await p.locator('.present-button').evaluate((e: any) => e.click())
+  await expect.poll(async () => (await look(p)).said.at(-1)).toBe(ids.length - 1)
+  await p.waitForTimeout(1000)
+  const at = await look(p)
+  expect(at.said.at(-1)).toBe(ids.length - 1)
+  expect(at.end).toBeLessThanOrEqual(3)
+  expect(await p.evaluate(() => { const w = globalThis as unknown as { blank: number; over: boolean }; w.over = true; return w.blank })).toBe(0)
+  await p.close()
+}, 240_000)
