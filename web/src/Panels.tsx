@@ -102,7 +102,7 @@ export function Snippet({ text, source, userName, channelName }: { text: string;
   let start = 0
   // Consume escapes before testing for a delimiter. A literal star can
   // touch the opening or closing ** of a hit inside code.
-  for (const m of marked.matchAll(/\\[^\w\s]|\*\*/gu)) {
+  for (const m of marked.matchAll(/\\(?:_|[^\w\s])|\*\*/gu)) {
     if (m[0] !== '**') continue
     parts.push(marked.slice(start, m.index))
     start = m.index + 2
@@ -114,7 +114,7 @@ export function Snippet({ text, source, userName, channelName }: { text: string;
     const bare = raw.replace(/`+/g, '')
     if (bare === parts.join('')) {
       let at = 0
-      for (const piece of raw.split(/(\\[^\w\s]|```[\s\S]*?```|``[^`]*``|`[^`]*`)/gu)) {
+      for (const piece of raw.split(/(\\(?:_|[^\w\s])|```[\s\S]*?```|``[^`]*``|`[^`]*`)/gu)) {
         const value = piece.replace(/`+/g, '')
         if (piece.startsWith('`')) for (const m of value.matchAll(/</g)) literal.add(at + m.index)
         at += value.length

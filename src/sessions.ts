@@ -18,6 +18,7 @@ import { computers } from './computers.ts'
 import type { Hub } from './hub.ts'
 import { ownWords, speaksTo } from './own-words.ts'
 import { runWords } from './run-words.ts'
+import { dropMarks, holdLiterals } from './plain-marks.ts'
 import { coverBoxes, cutText, hideSpoilers } from './spoiler-text.ts'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 
@@ -92,11 +93,10 @@ const BUSY_TTL = 60 * 60_000
 export const PLAIN_MAX = 16_000
 // A spoiler's words are hidden, not only its bars removed (spoiler-text.ts).
 export function plainText(text: string): string {
-  return hideSpoilers(cutText(text, PLAIN_MAX))
-    .replace(/```[\s\S]*?```/g, ' ')
+  const { body, restore } = holdLiterals(hideSpoilers(cutText(text, PLAIN_MAX)))
+  return restore(dropMarks(body
     .replace(/\[([^\]\n]+)\]\(<?https?:\/\/[^\s)>]+>?\)/g, '$1')
-    .replace(/^\s{0,3}(#{1,3}|-#|>{1,3}|[-*]|\d+\.)\s+/gm, '')
-    .replace(/(\*\*|__|\*|_|~~|\|\||`)(?=\S)([\s\S]*?\S)\1/g, '$2')
+    .replace(/^\s{0,3}(#{1,3}|-#|>{1,3}|[-*]|\d+\.)\s+/gm, '')))
     .replace(/\s+/g, ' ')
     .trim()
 }

@@ -3,6 +3,7 @@
 
 import type { Component, Message } from './api.ts'
 import { coverBoxes, cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoiler-text.ts'
+import { dropMarks, holdLiterals } from '../../src/plain-marks.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { mediaType } from '../../src/media-type.ts'
 import { goes } from './gesture.ts'
@@ -35,20 +36,10 @@ export const nameWith = (names: typeof known) => { known = names }
 // leaving a following tag live. Protect code and escaped punctuation before
 // looking up names, and keep names opaque to subsequent replacements too.
 function preview(text: string, userName: Name = known.user, channelName: Name = known.channel) {
-  const literals: string[] = []
-  const save = (value: string) => String.fromCodePoint(0xf0000 + literals.push(value) - 1)
-  // One private-use character per literal fits inside the original length.
-  // Protect source characters in that range too, so they round-trip as text.
   const masked = displayText(text)
   // A spoiler stays hidden on one line too: its words, and any name in them, become "Spoiler".
-  let marked = hideSpoilers(cutText(masked, PLAIN_MAX)).replace(
-    /\\([^\w\s])|```[\s\S]*?```|(`{1,2})([\s\S]*?[^`])\2(?!`)|[\u{f0000}-\u{ffffd}]/gu,
-    (part, escaped?: string, ticks?: string, code?: string) => {
-      if (escaped) return save(escaped)
-      if (ticks && code) return save(code)
-      return part.startsWith('```') ? ' ' : save(part)
-    },
-  )
+  const { body: read, save, restore } = holdLiterals(hideSpoilers(cutText(masked, PLAIN_MAX)))
+  let marked = read
   // A closing backtick may be beyond the cut. After the first unmatched
   // delimiter, keep possible mention openers literal rather than guessing.
   if (masked.length > PLAIN_MAX) marked = marked.replace(/`[\s\S]*$/, tail => tail.replace(/<[@#]/g, save))
@@ -56,13 +47,12 @@ function preview(text: string, userName: Name = known.user, channelName: Name = 
     .replace(/<@!?(\d+)>/g, (_, id: string) => save(`@${userName(id) ?? 'someone'}`))
     .replace(/<#(\d+)>/g, (_, id: string) => save(`#${channelName(id) ?? 'channel'}`))
     .replace(/<a?:(\w+):\d+>/g, ':$1:')
-  const restore = (s: string) => s.replace(/[\u{f0000}-\u{ffffd}]/gu, slot => literals[slot.codePointAt(0)! - 0xf0000] ?? slot)
   return { body, restore }
 }
 
 export function plain(text: string, userName?: Name, channelName?: Name): string {
   const { body, restore } = preview(text, userName, channelName)
-  return restore(body
+  return restore(dropMarks(body
     .replace(/<t:(-?\d+)(?::([tTdDfFR]))?>/g, (tag, s: string) => {
       const date = timestampDate(s)
       return date ? formatted(date, 'stamp') : tag
@@ -72,9 +62,7 @@ export function plain(text: string, userName?: Name, channelName?: Name): string
     // List items keep their marker, the number typed or a bullet, and run on with " · ".
     .replace(/^[ \t]*(?:(\d+)\.|[-*])[ \t]+(?=\S)/gm, (_, n?: string) => `\u0002${n ? `${n}.` : '•'} `)
     .replace(/(\u0002[^\n]*)(?:[ \t]*\n)+(?=\u0002)/g, '$1 · ')
-    .replace(/\u0002/g, '')
-    .replace(/(\*\*|__|\*|_|~~|\|\||`)(?=\S)([\s\S]*?\S)\1/g, '$2')
-    .replace(/\*\*|``?/g, ''))
+    .replace(/\u0002/g, '')))
     .replace(/\s+/g, ' ')
     .trim()
 }

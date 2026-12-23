@@ -42,7 +42,7 @@ export type MarkdownContext = {
 }
 
 const INLINE_MARKUP =
-  /(`+)([\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\(<?(https?:\/\/[^\s)>]+|\/attachments\/\d+\/[\w.!~*'()%-]+\?ex=[a-f0-9]{1,12}&hm=[a-f0-9]{32})>?\)|<(https?:\/\/[^\s>]+)>|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])|<@!?(\d+)>|<@&(\d+)>|<#(\d+)>|<t:(-?\d+)(?::([tTdDfFR]))?>|<a?:(\w+):(\d+)>|\*\*([\s\S]+?)\*\*(?!\*)|__([\s\S]+?)__(?!_)|\*((?:\*\*[^*]+\*\*|[^\s*])(?:(?:\*\*[^*]+\*\*|[^*]|\*(?=\s))*?(?:\*\*[^*]+\*\*|[^\s\\*]))?)\*(?!\*)|\b_([^\s_](?:[\s\S]*?[^\s_])?)_\b|~~([\s\S]+?)~~|\|\|([\s\S]+?)\|\||\\([^\w\s])|\b(ses_[A-Za-z0-9]{24,28})\b|<\/([\w-]+(?: [\w-]+){0,2}):(\d+)>|<id:(customize|browse|guide|linked-roles)>|(?<![\w@])@(everyone|here)\b/
+  /(`+)([\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\(<?(https?:\/\/[^\s)>]+|\/attachments\/\d+\/[\w.!~*'()%-]+\?ex=[a-f0-9]{1,12}&hm=[a-f0-9]{32})>?\)|<(https?:\/\/[^\s>]+)>|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])|<@!?(\d+)>|<@&(\d+)>|<#(\d+)>|<t:(-?\d+)(?::([tTdDfFR]))?>|<a?:(\w+):(\d+)>|\*\*([\s\S]+?)\*\*(?!\*)|__([\s\S]+?)__(?!_)|\*((?:\*\*[^*]+\*\*|[^\s*])(?:(?:\*\*[^*]+\*\*|[^*]|\*(?=\s))*?(?:\*\*[^*]+\*\*|[^\s\\*]))?)\*(?!\*)|\b_((?:\\[\s\S]|[^\\\s_])(?:(?:\\[\s\S]|[^\\])*?(?:\\[\s\S]|[^\\\s_]))?)_\b|~~([\s\S]+?)~~|\|\|([\s\S]+?)\|\||\\(_|[^\w\s])|\b(ses_[A-Za-z0-9]{24,28})\b|<\/([\w-]+(?: [\w-]+){0,2}):(\d+)>|<id:(customize|browse|guide|linked-roles)>|(?<![\w@])@(everyone|here)\b/
 
 // Only explicit address autolinks. Do not make arbitrary schemes, percent
 // escapes, mail headers or text inside a link into a second destination.
@@ -280,7 +280,7 @@ function tokens(text: string, key: string): ReactNode[] {
 // in code can turn its contents into actions. Keep ordinary emphasis together
 // too, without running the backtracking INLINE pattern over the whole message.
 const CHUNK = 8000
-const PROTECTED = /\\[^\w\s]|(?<!`)(`+)(?!`)[\s\S]*?[^`]\1(?!`)|\|\|[\s\S]+?\|\||\[[^\[\]\n]+\]\(<?(?:https?:\/\/|\/attachments\/)[^\s>]+>?\)|<[^<>\s]+>|https?:\/\/[^\s<]+|\*\*[^*`|]+\*\*|__[^_`|]+__|~~[^~`|]+~~/g
+const PROTECTED = /\\(?:_|[^\w\s])|(?<!`)(`+)(?!`)[\s\S]*?[^`]\1(?!`)|\|\|[\s\S]+?\|\||\[[^\[\]\n]+\]\(<?(?:https?:\/\/|\/attachments\/)[^\s>]+>?\)|<[^<>\s]+>|https?:\/\/[^\s<]+|\*\*[^*`|]+\*\*|__[^_`|]+__|~~[^~`|]+~~/g
 export function pieces(text: string): string[] {
   if (text.length <= CHUNK) return [text]
   const out: string[] = []

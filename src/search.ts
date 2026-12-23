@@ -200,7 +200,7 @@ export function snippet(body: string | readonly SnippetPart[], query: SearchQuer
   body = (typeof body === 'string' ? [body] : body).map((part) => (part === null ? HIDDEN : hideSpoilers(part.replaceAll(HIDDEN, ''), HIDDEN))).join('\n').trim()
 
   body = displayText(body).replace(
-    /\\[^\w\s]|```([\s\S]*?)```|(`{1,2})([\s\S]*?[^`])\2(?!`)|\*\*|__|~~|`+/gu,
+    /\\(?:_|[^\w\s])|```([\s\S]*?)```|(`{1,2})([\s\S]*?[^`])\2(?!`)|\*\*|__|~~|`+/gu,
     (part, block?: string, _ticks?: string, inline?: string) => {
       if (part.startsWith('\\')) return part
       const code = block ?? inline
