@@ -49,7 +49,7 @@
   --spot-docked: 0px;
   --spot-over: 0px;
   --spot-head: calc(var(--chrome, 0px) + env(safe-area-inset-top) + var(--header) + 8px + var(--spot-docked) + var(--spot-under));
-  --spot-list: calc(var(--float-foot) + var(--panel-h) + 8px + var(--spot-over) + var(--kb-up, 0px));
+  --spot-list: calc(var(--float-foot) + var(--panel-h) + var(--above-self) + 8px + var(--spot-over) + var(--kb-up, 0px));
   --spot-foot: calc(max(env(safe-area-inset-bottom), var(--kb-up, 0px)) + 24px);
 }
 html[data-shell] .offline-notice { --spot-over: 56px; }

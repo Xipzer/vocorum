@@ -237,6 +237,22 @@ export type HubState = {
   members?: Record<string, GuildMember[]>
   privacy?: Privacy
   user_status?: UserStatus
+  /** To its owner: who else may give orders to the agents here (friends/FullAccess.tsx). */
+  full_access?: FullAccess[]
+}
+/** `devices`: where that person is signed in; 0: not yet. */
+export type FullAccess = { id: string; name: string; devices: number }
+export type EndedAccess = {
+  id: string; name: string; already: boolean
+  steps: { step: 'sign-out' | 'servers' | 'account' | 'runs'; ok: boolean; count?: number; /** Machines that could not be reached. */ failed?: string[] }[]
+  /** For how long it can be undone, in ms. */
+  undo_ms: number | null
+  from_discord: boolean
+  /** When the hub first saw this access; null: not known. */
+  since: number | null
+  added: { kind: 'device' | 'code' | 'person' | 'role' | 'bot' | 'routine'; id: string; name: string; guild_id: string | null; at: number }[]
+  /** Kinds the hub could not ask for. */
+  missing: 'routine'[]
 }
 export type FoundChannel = { id: string; name: string | null; type: number; parent_id: string | null }
 export type SearchResult = { message: Message; channel: FoundChannel; snippet: string | null }
@@ -699,6 +715,9 @@ export const api = {
   renameDevice: (id: string, name: string) => call<{ devices: DeviceInfo[] }>(`/client/devices/${id}`, { method: 'PATCH', json: { name } }),
   /** Shows a place in the app (`#/c/…`) on another device of his, as a notice there. reached: that it has Vocorum open. */
   openOn: (id: string, url: string) => call<{ reached: boolean }>(`/client/devices/${id}/open`, { method: 'POST', json: { url } }),
+  endAccess: (id: string) => call<EndedAccess>(`/client/people/${id}/end`, { method: 'POST', json: {} }),
+  undoEndAccess: (id: string) => call<void>(`/client/people/${id}/end/undo`, { method: 'POST', json: {} }),
+  removeAdded: (id: string, a: { kind: string; id: string }) => call<void>(`/client/people/${id}/end/remove`, { method: 'POST', json: { kind: a.kind, id: a.id } }),
   revokeDevice: (id: string) => call<{ revoked: string; signed_out: boolean }>(`/client/devices/${id}`, { method: 'DELETE' }),
   newPost: (forumId: string, body: { name: string; content: string; applied_tags?: string[] }) => attempted<{ thread: Channel; message: Message }>(newPostsIn(forumId), body),
   welcome: (userId: string) => call<{ code: string; expires_at: number }>(`/client/users/${userId}/welcome`, { method: 'POST', json: {} }),

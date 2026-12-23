@@ -134,6 +134,7 @@ import './arrivals.css'
 import './last-read.css'
 import './locked-banner.css'
 import './dock/dock.css'
+import './friends/friends.css'
 // 4. Themes: Discord's Dark, then its Ash, Onyx and Light.
 import './colour-themes.css'
 import './theme-discord-dark.css'

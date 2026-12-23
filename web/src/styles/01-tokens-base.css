@@ -357,6 +357,8 @@
   --float-edge: 8px;
   --float-start: var(--float-edge);
   --float-foot: max(8px, env(safe-area-inset-bottom));
+  /* The room of what stands on the user panel for good (friends.css); the rest floats above it. */
+  --above-self: 0px;
   --float-r: var(--r-control);
   /* The rail's foot blends into the list behind the user panel: the list's own paint
      (--rail-blend) fades in from --rail-blend-top above the window's foot and is whole at

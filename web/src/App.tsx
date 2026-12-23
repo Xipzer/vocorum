@@ -55,6 +55,7 @@ import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { clearDevice, setWhyOut, signOut, whyOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
+import { FullAccessLine } from './friends/FullAccess.tsx'
 import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { appPlatform, native, shareOrigin, signInApp } from './native.ts'
@@ -1637,7 +1638,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
         // and the bottom pill sits 6px above it (Discord). During a call the voice strip
         // floats above the panel, so it is the strip the pill has to clear; while rows are
         // picked the selection's bar stands under the list, above both, and it is the bar.
-        const panel = (document.querySelector('.side-main > .bulk-bar') ?? document.querySelector('.offline-notice[data-spot="list"]') ?? document.querySelector('.sidebar > .shell-mark') ?? document.querySelector('.voice-strip') ?? document.querySelector('.user-panel'))?.getBoundingClientRect()
+        const panel = (document.querySelector('.side-main > .bulk-bar') ?? document.querySelector('.offline-notice[data-spot="list"]') ?? document.querySelector('.sidebar > .shell-mark') ?? document.querySelector('.voice-strip') ?? document.querySelector('.access-line') ?? document.querySelector('.user-panel'))?.getBoundingClientRect()
         const floor = panel && panel.top < box.bottom ? panel.top : box.bottom
         floorRef.current = panel ? panel.top : box.bottom
         // Rows occur in vertical order. Find where those past the edge end without measuring every
@@ -2453,6 +2454,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       </div>
       <ShellMark place="list" current={current} onOpen={onOpen} />
       <VoiceStrip state={state} onOpen={onOpen} />
+      <FullAccessLine />
       <UserPanel key={store.settingsViewer()} state={state} />
       <ColumnHandle id="side" label="Channel list" />
       {/* On the body: the sidebar is a containing block (contain: layout), so a backdrop left

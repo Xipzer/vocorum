@@ -20,7 +20,7 @@
 }
 .sidebar .rail,
 .side-main {
-  --dock-space: calc(var(--panel-h) + 16px + env(safe-area-inset-bottom));
+  --dock-space: calc(var(--panel-h) + var(--above-self) + 16px + env(safe-area-inset-bottom));
   padding-bottom: var(--dock-space);
 }
 /* Tab should bring each server above the floating panel, including in voice. */
