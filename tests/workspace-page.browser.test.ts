@@ -277,7 +277,20 @@ test.skipIf(!behaviour || !kit)('a new version arrives while he looks, an ask to
   // The chat has a card where it asked: a file's row with the item's name, what it is, and Open on its right edge.
   const card = p.locator('.message .ws-card').last()
   await card.waitFor()
-  expect(await textOf(card.locator('.file-meta'))).toBe('Deploy dashboard\nPage in the Workspace · version 2')
+  expect((await textOf(card.locator('.file-meta'))).replaceAll('\u00a0', ' ')).toBe('Deploy dashboard\nPage in the Workspace · version 2')
+  // Where it does not fit on one line the version stays with its number.
+  const lines = (width: number) => card.locator('.file-bytes').evaluate((el, width) => {
+    el.style.cssText = `display: block; width: ${width}px`
+    const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), at = new Map<number, string>(), range = document.createRange()
+    for (let node = text.nextNode(); node; node = text.nextNode()) for (let i = 0; i < node.textContent!.length; i++) {
+      range.setStart(node, i); range.setEnd(node, i + 1)
+      const top = Math.round(range.getBoundingClientRect().top)
+      at.set(top, (at.get(top) ?? '') + node.textContent![i])
+    }
+    el.style.cssText = ''
+    return [...at.values()].map((line) => line.replaceAll('\u00a0', ' ').trim())
+  }, width)
+  for (const width of [210, 190, 170]) expect((await lines(width)).at(-1), String(width)).toMatch(/version 2$/)
   const [row, open] = await Promise.all([card.locator('.file-row').boundingBox(), card.getByRole('button', { name: 'Open', exact: true }).boundingBox()])
   expect(Math.round(open!.height)).toBe(32)
   expect(Math.round(row!.y + row!.height / 2)).toBe(Math.round(open!.y + open!.height / 2))

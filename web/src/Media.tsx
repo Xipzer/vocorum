@@ -1172,7 +1172,7 @@ export function WorkspaceCard({ threadId, item, v, kind, title }: { threadId: st
             {title}
           </button>
           <span className="file-bytes num">
-            {kind === 'email' ? 'Email' : kind === 'html' ? 'Page' : 'Document'} in the Workspace{v > 1 ? ` · version ${v}` : ''}
+            {kind === 'email' ? 'Email' : kind === 'html' ? 'Page' : 'Document'} in the Workspace{v > 1 ? `\u00a0· version\u00a0${v}` : ''}
           </span>
         </div>
         <button className="button ws-card-open" data-opens-workspace="" onClick={open}>
