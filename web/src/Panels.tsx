@@ -2589,7 +2589,7 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   const age = useMessageAge(at, (time) => sinceMs(Date.now() - time))
   const mark = [edge && edge !== 'unread' && (waitsToRetry(session) ? 'Waiting to retry' : MARKS[EDGES.indexOf(edge)]), unread && 'Unread messages'].filter(Boolean).join(', ')
   return (
-    <div ref={root} className="result thread-row panel-thread" data-thread={thread.id} data-edge={edge} data-unread={unread || undefined}>
+    <div ref={root} className="result thread-row panel-thread" data-thread={thread.id} data-place={thread.id} data-edge={edge} data-unread={unread || undefined}>
       <button className="link-title thread-open" aria-description={mark || undefined} onClick={() => onOpen(thread.id)}>
         <b>{plain(thread.name ?? '')}</b>
         {thread.lifecycle && <span className={`life ${thread.lifecycle}`} title={LIFECYCLE_NOTE[thread.lifecycle]}>{LIFECYCLE_TEXT[thread.lifecycle]}</span>}
@@ -2633,7 +2633,8 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   const entry = useStore((d) => d.messages[channelId])
-  const [query, setQuery] = useState('')
+  const list = `threads:${channelId}`
+  const [query, setQuery] = useState(() => placeFor<string>(list)?.extra ?? '')
   // Arrow navigation gives a card real focus. If a refresh removes it,
   // send typing back to this search before the chat can take the keys.
   const threadField = useRef<HTMLInputElement>(null)
@@ -2674,9 +2675,16 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
       <ThreadFilter mask={mask} change={setMask} />
     </div>
   )
-  const row = (t: Channel) => <ThreadCard key={t.id} thread={t} session={sessions[t.id]} unread={unread(t)} starter={loaded.get(t.id)} from={from} names={names} onOpen={onOpen} />
+  const rows = useRef<HTMLDivElement>(null)
+  usePlaceBack(list, rows, threads.length > 0)
+  const openFrom = (id: string) => {
+    const card = rows.current?.querySelector(`[data-place="${CSS.escape(id)}"]`)
+    if (card) keepFrom(list, card, id, query)
+    onOpen(id)
+  }
+  const row = (t: Channel) => <ThreadCard key={t.id} thread={t} session={sessions[t.id]} unread={unread(t)} starter={loaded.get(t.id)} from={from} names={names} onOpen={openFrom} />
   const body = (
-    <div className="panel-body" onKeyDown={threadKeys}
+    <div ref={rows} className="panel-body" onKeyDown={threadKeys}
       onFocusCapture={e => { focusedThread.current = e.target.closest('.thread-open') }}
       onBlurCapture={e => { if (e.relatedTarget) focusedThread.current = null }}
       onMouseDownCapture={e => {

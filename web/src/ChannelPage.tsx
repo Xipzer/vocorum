@@ -29,7 +29,7 @@ const FINDS = new Set<ChannelTab>(['media', 'links', 'files'])
 let leftTab: { channelId: string; tab: ChannelTab } | null = null
 store.onViewerChange(() => { leftTab = null })
 
-export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onCreate, onSearch, onMore }: { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump; onOpen: (id: string) => void; onCreate: () => void; onSearch: () => void; /** The rest of the chat's options. */ onMore: () => void }) {
+export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThread, onCreate, onSearch, onMore }: { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump; onOpen: (id: string) => void; /** From its Threads, which Back brings back. */ onOpenThread: (id: string) => void; onCreate: () => void; onSearch: () => void; /** The rest of the chat's options. */ onMore: () => void }) {
   const state = useStore((d) => d.state)
   const [tab, setTab] = useState<ChannelTab>(() => {
     const left = leftTab
@@ -81,7 +81,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onCreate,
       <EmbeddedPanels value>
         {tab === 'members' && <MembersPanel channelId={channelId} onClose={onClose} />}
         {tab === 'pins' && <PinsPanel channelId={channelId} ctx={ctx} onClose={onClose} onJump={jumpFrom('pins')} />}
-        {tab === 'threads' && <ThreadsPanel channelId={channelId} onClose={onClose} onOpen={onOpen} onCreate={onCreate} />}
+        {tab === 'threads' && <ThreadsPanel channelId={channelId} onClose={onClose} onOpen={(id) => { leftTab = { channelId, tab: 'threads' }; onOpenThread(id) }} onCreate={onCreate} />}
       </EmbeddedPanels>
       {FINDS.has(tab) && <Finds key={tab} kind={tab as FindKind} channelId={channelId} onOpen={(r) => jumpFrom(tab)(r.channel.id, r.message.id)} />}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}

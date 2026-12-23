@@ -2775,7 +2775,7 @@ function Navigation() {
 }
 
 // Lists a message is opened from that come back on Back (Main, leftList).
-const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel'])
+const RETURNING = new Set(['search', 'inbox', 'pins', 'mentions', 'channel', 'threads'])
 type PanelState = { kind: 'search'; q?: string; channelId?: string; everywhere?: boolean; /** Opened from the channel page, and back to it. */ page?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'inbox'; start?: InboxStart; opened?: number } | DashboardView | null
 type LeftList = { panel: NonNullable<PanelState>; route: string | null; entry: number; same: boolean }
 function DeleteNotices() {
@@ -3542,8 +3542,18 @@ function Main() {
       </div>
     )
   const page = pageAt(current, state.hub_owner === true)
-  const jump = (channelId: string, messageId: string) => {
+  const leaveList = (channelId: string) => {
     if (panel && RETURNING.has(panel.kind)) leaving.current = { panel, route: current, entry: entries.at, same: channelId === current }
+  }
+  // A thread picked in a channel's Threads. A computer's popout is no place to come back to.
+  const openThread = (id: string) => {
+    if (isPhone() || panelCoversChat()) leaveList(id)
+    setCurrent(id)
+    setDrawer(false)
+    setPanel(null)
+  }
+  const jump = (channelId: string, messageId: string) => {
+    leaveList(channelId)
     setJumpTo({ channelId, messageId, nonce: Date.now() })
     reveal(channelId)
   }
@@ -3783,7 +3793,7 @@ function Main() {
           services={<ServicesForView key={page ? `x${page.id}` : 'chat'} page={page} channel={channel} onClose={() => setPanel(null)} onOpen={id => { setPanel(null); open(id) }} />} />
       )}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
-      {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
+      {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={openThread} onCreate={() => startThread(panel.channelId)} />}
       {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePopover key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
       {pageOf && (() => {
         const page = (
@@ -3797,6 +3807,7 @@ function Main() {
           }}
           onJump={(c, m) => { jump(c, m); setPanel(null) }}
           onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }}
+          onOpenThread={openThread}
           onCreate={() => startThread(pageOf)}
           // An iPad's page stays where it is under its Search, whose way back is to the page.
           onSearch={() => setPanel({ kind: 'search', channelId: pageOf, page: isTablet() })}

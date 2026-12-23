@@ -27,8 +27,8 @@ export function takePlace<T = undefined>(list: string): ListPlace<T> | undefined
   return k.access === store.data.accessVersion && performance.now() - k.at < TAB_MEMORY_MS ? (k as ListPlace<T>) : undefined
 }
 
-/** A place waits for `list`'s next opening (a list on a page of its own opens that page for it). */
-export const placeFor = (list: string) => kept?.list === list && kept.access === store.data.accessVersion && performance.now() - kept.at < TAB_MEMORY_MS
+/** The place that waits for `list`'s next opening, left there (a list on a page of its own opens that page for it). */
+export const placeFor = <T = undefined>(list: string) => kept?.list === list && kept.access === store.data.accessVersion && performance.now() - kept.at < TAB_MEMORY_MS ? (kept as ListPlace<T>) : undefined
 
 /** Put a kept row back where it stood in `body`, or the list where it was when the row is gone. */
 export function restorePlace(body: HTMLElement, place: { id: string; y: number; top: number }, row: Element | null) {
@@ -44,9 +44,9 @@ export function scrollerOf(body: HTMLElement) {
 }
 
 /** The row `id` was picked: its row is the nearest `[data-place]` around `from`, in that list's body. */
-export function keepFrom(list: string, from: Element, id: string) {
+export function keepFrom<T = undefined>(list: string, from: Element, id: string, extra?: T) {
   const row = from.closest('[data-place]'), body = row?.closest<HTMLElement>('.panel-body')
-  keepPlace(list, body && scrollerOf(body), row, id)
+  keepPlace(list, body && scrollerOf(body), row, id, extra)
 }
 
 /** A list with rows marked `data-place` comes back where it was left, once its rows are drawn. */
