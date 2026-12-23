@@ -84,7 +84,8 @@
     background: color-mix(in srgb, var(--success-button), #000 12%);
   }
 }
-.button.success:active:not(:disabled) {
+.button.success:active:not(:disabled),
+.button.success:has(> .waits[data-on]) {
   background: color-mix(in srgb, var(--success-button), #000 20%);
 }
 .button.success:focus-visible {

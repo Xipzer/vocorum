@@ -37,6 +37,12 @@
     background: var(--danger-fill);
   }
 }
+.message.failed.needs .action-row > .button:first-child:active:not(:disabled),
+.message.failed.needs .action-row > .button:first-child:has(> .waits[data-on]),
+.button.danger:active:not(:disabled),
+.button.danger:has(> .waits[data-on]) {
+  background: color-mix(in srgb, var(--danger-fill), #000 20%);
+}
 /* Hidden until Tab reaches it, then a plain button over the top left. */
 .skip-link {
   position: fixed;

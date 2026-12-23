@@ -82,6 +82,15 @@ const fills = (b: Locator, token: string, property: 'backgroundColor' | 'color' 
   return pair
 }), [token, property] as const)
 const greens = (b: Locator) => fills(b, '--success-button')
+/** The same colour a fifth darker: how a button looks from the press until its answer. */
+const pressedFill = (b: Locator, token: string) => b.evaluate((el, token) => {
+  const probe = document.createElement('div')
+  probe.style.background = `color-mix(in srgb, var(${token}), #000 20%)`
+  document.body.append(probe)
+  const pair = [getComputedStyle(el).backgroundColor, getComputedStyle(probe).backgroundColor]
+  probe.remove()
+  return pair
+}, token)
 
 const shoot = async (p: Page, scene: string, width: number) => {
   fs.mkdirSync(shots, { recursive: true })
@@ -167,12 +176,12 @@ for (const [width, height] of [[1440, 900], [440, 956]] as const) {
     expect(await b.innerText()).toMatch(/^Phone ready, go/)
     expect((await b.boundingBox())!.width).toBe(wide)
     expect(await ringOff(b)).toBeLessThanOrEqual(1)
-    // The other button: disabled at once, dimmed only by a long wait; the pressed one keeps its colour.
+    // The other button: disabled at once, dimmed only by a long wait; the pressed one stays pressed.
     const other = line.getByRole('button', { name: 'Not yet' })
     expect(await other.isDisabled()).toBe(true)
     await expect.poll(() => other.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeLessThan(1)
     expect(Number(await b.evaluate((el) => getComputedStyle(el).opacity))).toBe(1)
-    for (const [fill, green] of await greens(b)) expect(fill).toBe(green)
+    await expect.poll(async () => { const [fill, dark] = await pressedFill(b, '--success-button'); return fill === dark }).toBe(true)
     // Side by side, each as wide as its label.
     expect(Math.round((await other.boundingBox())!.y)).toBe(Math.round((await b.boundingBox())!.y))
     // No answer in time: the label is back and the line says so under the buttons.
@@ -203,16 +212,26 @@ check('a green button and a red one keep the theme\'s green and red, never the a
   const ok = line.getByRole('button', { name: 'Approve' }), no = line.getByRole('button', { name: 'Reject' })
   await ok.waitFor()
   const accent = await p.evaluate(() => { const d = document.createElement('div'); d.style.background = 'var(--accent)'; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c })
-  const colours = async () => {
-    for (const [fill, green] of await fills(ok, '--success-button')) { expect(fill).toBe(green); expect(fill).not.toBe(accent) }
+  const colours = async (waits = false) => {
+    if (waits) await expect.poll(async () => { const [fill, dark] = await pressedFill(ok, '--success-button'); return fill === dark }).toBe(true)
+    else for (const [fill, green] of await fills(ok, '--success-button')) { expect(fill).toBe(green); expect(fill).not.toBe(accent) }
     for (const [fill, red] of await fills(no, '--danger-fill')) { expect(fill).toBe(red); expect(fill).not.toBe(accent) }
   }
   await colours()
-  // Pressed: the green one waits with the ring, the red one is disabled beside it; both keep their colour.
+  // Under the pointer or a finger each is a darker shade of its own colour: the red one was grey.
+  for (const [b, token] of [[ok, '--success-button'], [no, '--danger-fill']] as const) {
+    const at = (await b.boundingBox())!
+    await p.mouse.move(at.x + 20, at.y + 12)
+    await p.mouse.down()
+    await expect.poll(async () => { const [fill, dark] = await pressedFill(b, token); return fill === dark }).toBe(true)
+    await p.mouse.move(2, 2)
+    await p.mouse.up()
+  }
+  // Pressed: the green one stays so and waits with the ring, the red one is disabled beside it and keeps its colour.
   await ok.click()
   await line.locator('.waits-ring').waitFor()
   expect(await no.isDisabled()).toBe(true)
-  await colours()
+  await colours(true)
   // The bot's edit: the same buttons, disabled, as bots do once answered.
   await pick.edit({ content: 'Deploy the hotfix?', components: [{ type: 1, components: [{ ...button('pick:ok', 'Approve', 3), disabled: true }, { ...button('pick:no', 'Reject', 4), disabled: true }] }] } as never)
   await expect.poll(() => ok.isDisabled()).toBe(true)
@@ -245,7 +264,14 @@ check('the line fades in where the buttons stood, and its tick draws itself only
   await pick.edit({ content: '-# clicked "Go"', components: [] })
   await p.locator(`#m-${pick.id} .clicked-marker`).waitFor()
   const moves = () => p.evaluate(() => (window as unknown as { moves?: string[] }).moves ?? [])
-  await expect.poll(moves).toContain('fade')
+  await expect.poll(moves).toContain('in-place')
+  // Its first picture is not an empty place.
+  expect(await p.locator(`#m-${pick.id} .clicked-marker`).evaluate((el) => {
+    el.classList.remove('arriving'); void getComputedStyle(el).opacity; el.classList.add('arriving')
+    const [move] = el.getAnimations(); move!.pause(); move!.currentTime = 0
+    return Number(getComputedStyle(el).opacity)
+  })).toBeGreaterThan(0.3)
+  await p.evaluate(() => { (window as unknown as { moves: string[] }).moves.length = 0 })
   expect(await moves()).not.toContain('lit-sign')
   const here = await channel.send({ content: '', components: [{ type: 1, components: [button('here:ok', 'Go', 1), button('here:no', 'Wait')] }] } as never)
   await p.locator(`#m-${here.id} .button`).first().click()

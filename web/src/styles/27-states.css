@@ -245,10 +245,13 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
     background: color-mix(in srgb, var(--accent), #000 12%);
   }
 }
-.button:active:not(:disabled) {
+/* Pressed, and until what it asked for is there (its ring: WaitRing.tsx). */
+.button:active:not(:disabled),
+.button:has(> .waits[data-on]) {
   background: var(--button-fill-press);
 }
-.button.primary:active:not(:disabled) {
+.button.primary:active:not(:disabled),
+.button.primary:has(> .waits[data-on]) {
   background: color-mix(in srgb, var(--accent), #000 20%);
 }
 .button:focus-visible {

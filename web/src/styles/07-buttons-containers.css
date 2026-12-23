@@ -349,7 +349,9 @@
 .clicked-marker.success { --tone: var(--success-button); }
 .clicked-marker.danger { --tone: var(--danger-fill); }
 .clicked-marker > svg { flex: none; align-self: center; color: var(--tone); }
-.clicked-marker.arriving { animation: fade var(--move) var(--ease-out); }
+/* It stands in the frame that takes the buttons away: from nothing, one frame held neither. */
+.clicked-marker.arriving { animation: in-place var(--move) var(--ease-out); }
+@keyframes in-place { from { opacity: 0.4; } }
 .clicked-marker.pressed > svg { animation: lit-sign var(--draw) var(--ease-out) both; }
 .clicked-label {
   overflow: hidden;

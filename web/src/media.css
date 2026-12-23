@@ -1440,6 +1440,9 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
     background: var(--fill-selected);
   }
 }
+.poll-answer:enabled:active {
+  background: var(--fill-selected);
+}
 .poll-fill {
   position: absolute;
   inset: 0 auto 0 0;
