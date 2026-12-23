@@ -524,7 +524,10 @@ function hideSpans(text: string, spans: Span[]) {
 // name: DB_PASSWORD and value: x on the line below.
 // A row of two cells, a name and a value: | password | `x` |. In a head both are words, so a plain word stays there.
 const ROW = /(?:^|\n)[ \t]{0,8}\|[ \t]{0,40}[*_`"']{0,3}([A-Za-z_](?:[\w -]{0,60}\w)?)[*_`"']{0,3}:?[ \t]{0,40}\|[ \t]{0,40}(`?)([^\s|`]{1,300})\2[ \t]{0,400}\|[ \t]*(?=\r?\n|$)/g
-const maskRows = (text: string) => text.replace(ROW, (all, name: string, code: string, value: string) => {
+const maskRows = (text: string) => text.replace(ROW, (all, name: string, code: string, cell: string) => {
+  const value = cell.replace(/^[*_~]{1,3}|[*_~]{1,3}$/g, '')
+  // An amount: 1,204, $3.5k, 80%.
+  if (/^[~<>≈+-]?[$€£]?\d[\d.,]*(?:[kKmMbB%]|ms|s)?$/.test(value) && (!code || !/\d{6}/.test(value))) return all
   const strength = nameStrength(name.replace(/[ -]+/g, '_'))
   if (!strength || value.startsWith(REDACTED) || STAND_IN.test(value) || !secretLike(value, code ? strength : WEAK, false)) return all
   const at = all.lastIndexOf(value)
@@ -789,7 +792,7 @@ function argued(text: string, page: boolean, reads: Reads): Span[] {
 
 // A literal beside a secret's name with neither "=" nor ":" between them: password == "x", token || "x", IDENTIFIED BY 'x',
 // #define WIFI_PASSWORD "x"; also without quotes when it has letters and digits: password is x1y2z3w4.
-const BESIDE = /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]{0,159})(?:["'`]\]?)?[ \t]{0,8}(?:(?:[!=]==?|\|\||\?\?|-|is|was|BY)[ \t]{1,8}|(?<=[ \t]))(?:(["'`])(?=\S)|(?=[^\s"'`]{0,40}\d)(?=[^\s"'`]{0,40}[A-Za-z])(?=[A-Za-z0-9_!@#$%^&*+/-]{8,256}(?:[\s,;.)]|$)))/g
+const BESIDE = /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]{0,159})(?:["'`]\]?)?[ \t]{0,8}(?:(?:[!=]==?|\|\||\?\?|-|is|was|BY)[ \t]{1,8}|(?<=[ \t]))(?:(["'`])(?=\S)|(?<!["'`]\]?[ \t]{0,8})(?=[^\s"'`]{0,40}\d)(?=[^\s"'`]{0,40}[A-Za-z])(?=[A-Za-z0-9_!@#$%^&*+/-]{8,256}(?:[\s,;.)]|$)))/g
 // <password>x</password>, <property name="password">x<, <input type="password" value="x">.
 const MARKUP = /<(?:([A-Za-z_][\w.:-]{0,80})(?=>)|[A-Za-z][\w.:-]{0,40}(?=[ \t])[^<>\n]{0,200}?[ \t](?:name|key|id|type)=["']([A-Za-z_][\w.:-]{0,80})["'])(?:[^<>\n]{0,200}?[ \t]value=(["'])(?=[^"'\s])|[^<>\n]{0,200}>(?=[^<\s]))/g
 function besides(text: string): Span[] {

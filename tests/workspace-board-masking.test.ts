@@ -330,6 +330,13 @@ test.each(Object.entries(hostile))('masking time grows with the size of the boar
   expect(growth(board, shape, BOARD_BYTES - header.length)).toBeLessThan(NEAR_LINEAR)
 }, 600_000)
 
+// A log has no cap of its own: one line of four megabytes, without a line end in it.
+test.each([['escaped names whose string never ends', '//\\"token\\": \\"'], ['fields of JSON', '{"token":"abc12345","n":1},'], ['names with values', 'password=a1b2c3d4 '], ['flags', '--token '], ['names in a sentence', 'password is '], ['encoded data', 'QUJD+/']])('one line of four megabytes is masked in bounded time: %s', (_, unit) => {
+  const shape = fill(unit, '', 'x')
+  expect(growth(maskSecrets, shape, 4_000_000)).toBeLessThan(NEAR_LINEAR)
+  expect(timed(() => { maskSecrets(shape(4_000_000)) })).toBeLessThan(30_000)
+}, 600_000)
+
 test('validating a block grows with its size, whatever its text is made of', () => {
   for (const unit of [' ', '\t', ' \n', '\n', ' x', '\t\n ']) {
     const shape: Shape = (size) => JSON.stringify({ path: 'a.ts', patch: unit.repeat(Math.floor((size - 64) / (JSON.stringify(unit).length - 2))) + 'x' })
@@ -629,7 +636,7 @@ test.each(ways)('a password given to a tool, in a header, a cookie or an address
 })
 
 test.each(ways)('a name in bold, as a chat writes it, and a row of a table lose the value behind them: %s', (_, masked) => {
-  for (const line of ['**Password:** @', '**Password**: @', '- **API token**: `@`', '1. **Token:** @, for a day', '*Password:* @', '__Password:__ @', '***Password:*** @', '**Password** = @', '<b>Password:</b> @', '<b>Password</b>: @', '> **Password:** `@`', '**DB_PASSWORD:** "@"', '| password | `@` |', '| **API token** | `@` |', '| password | @2x |'])
+  for (const line of ['**Password:** @', '**Password**: @', '- **API token**: `@`', '1. **Token:** @, for a day', '*Password:* @', '__Password:__ @', '***Password:*** @', '**Password** = @', '<b>Password:</b> @', '<b>Password</b>: @', '> **Password:** `@`', '**DB_PASSWORD:** "@"', '| password | `@` |', '| **API token** | `@` |', '| password | @2x |', '| password | **@2x** |', '| password | `482915` |'])
     for (const secret of ['hunter2hunter2', 'hunter']) expect(masked(`## Now\n${line.replace('@', () => secret)}\n`), line).not.toMatch(/hunter/)
   for (const line of ['**Token**', '**Tokens:** 1200', '| password | Meaning |', '| token | name | count |', '| token | `$TOKEN` |', '**Name:** Jane-Doe-12', '| name | Jane-Doe-12 |', 'a ** token ** b-12345', '**Password:**', '2 * key * a1b2c3d4']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
 })
@@ -657,7 +664,7 @@ test.each(ways)('a literal beside a sure name goes also without = or :, in a sen
   for (const line of ['password `@`', 'The password is @2x.', 'user `me`, password "@"', 'Password - @2x', "ALTER ROLE me WITH PASSWORD '@'", "CREATE USER me IDENTIFIED BY '@'", '#define WIFI_PASSWORD "@"', 'requirepass @2x', 'machine x login me password @2x', 'if (password === "@") x', 'assert db_password == "@"', 'process.env.TOKEN || "@2x"', 'f(opts.secret ?? "@")', '<password>@</password>', '<property name="password">@</property>', '<input type="password" value="@">', '<add key="DbPassword" value="@" />'])
     for (const secret of ['hunter2hunter2', 'hunter']) { const text = line.replace('@', () => secret); if (masked(`## Now\n${text}\n`).includes('hunter')) shown.push(text) }
   expect(shown).toEqual([])
-  for (const line of ['the token "PEPE-2"', 'token 0x12ab34cd56ef', 'a password is needed', 'password or passkey', 'pass `--dry-run-2` first', "if (e.key === 'ArrowUp-2') x", "typeof client_secret === 'string'", 'The password was changed on 12-Dec-2026', '<key>Label-2</key>', '<token>', '<input type="password" placeholder="Your-word-1">', 'tokens "abc-12"', 'password is required', '<password>${PW}</password>']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
+  for (const line of ['the token "PEPE-2"', 'token 0x12ab34cd56ef', 'a password is needed', 'password or passkey', 'pass `--dry-run-2` first', "if (e.key === 'ArrowUp-2') x", "typeof client_secret === 'string'", 'The password was changed on 12-Dec-2026', '<key>Label-2</key>', '<token>', '<input type="password" placeholder="Your-word-1">', 'tokens "abc-12"', "grep 'secret' src/x1.ts", "grep -v 'token|secret' notes-12.md", '| Password resets | **1,204** |', '| password | 80% |', 'password is required', '<password>${PW}</password>']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
 })
 
 test.each(ways)('a pair of a name and a value loses the value when the name is a secret\'s: %s', (_, masked) => {
