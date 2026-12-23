@@ -410,7 +410,7 @@ function useBarItems(): BarItem[] {
       const tab = keptTab('agents', AGENT_TABS, waits.keys)
       show(tab ? { kind: 'agents', tab } : { kind: 'agents', tab: waiting ? 'waiting' : 'busy', chosen: false })
     } },
-    { kind: 'machines', name: 'Machines', icon: 'bolt', label: machines ? `Machines: ${machines}` : 'Machines', count: services.failed + oldCopies, open: () => show({ kind: 'machines', tab: keptTab('machines', MACHINE_TABS) }) },
+    { kind: 'machines', name: 'Machines', icon: 'server', label: machines ? `Machines: ${machines}` : 'Machines', count: services.failed + oldCopies, open: () => show({ kind: 'machines', tab: keptTab('machines', MACHINE_TABS) }) },
     { kind: 'inbox', name: 'Inbox', icon: 'bell', label: inbox ? `Inbox: ${inbox} waiting for you` : 'Inbox', count: inbox, open: () => sessionActions.inbox?.() },
   ]
 }

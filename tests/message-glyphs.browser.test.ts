@@ -85,3 +85,22 @@ test.skipIf(!behaviour)('a computer, an iPad and a phone draw a message and a ch
   expect(computer['Bookmark Message']).toMatch(/^line/)
   for (const label of ['Mark Unread', 'Notification Settings', 'Edit Channel', 'Copy Text']) expect(computer[label]).toMatch(/^solid/)
 }, 90_000)
+
+// The bolt is Interrupt's alone beside the message box (Xipz, 23 Dec): Machines wears a server, on its button and its panel.
+for (const [name, size, how] of [['computer', 'desktop', {}], ['phone', { width: 440, height: 956 }, { touch: true }]] as const) test.skipIf(!behaviour)(`Machines wears the same server on its button and its panel, a ${name}`, async () => {
+  const p = await f.page(size, {}, how)
+  const drawn = (at: Locator) => at.locator('svg path').first().getAttribute('d')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (name === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+    const button = p.getByRole('button', { name: /^Machines/ }).filter({ visible: true }).first()
+    const server = await drawn(button), agents = await drawn(p.getByRole('button', { name: /^Agents/ }).filter({ visible: true }).first())
+    // Two bars and four lights.
+    expect(server!.match(/z/g)).toHaveLength(6)
+    expect(server).not.toBe(agents)
+    await button.click()
+    const head = p.locator('.side-panel .panel-icon').first()
+    await head.waitFor({ state: 'attached' })
+    expect(await head.locator('path').getAttribute('d')).toBe(server)
+  } finally { await p.context().close() }
+}, 60_000)
