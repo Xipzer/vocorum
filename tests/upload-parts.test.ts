@@ -127,3 +127,24 @@ test('what was left behind goes at a start of the hub, with nothing more sent', 
     await waitFor(() => !fs.existsSync(path.join(parts(), id)) && !fs.existsSync(path.join(parts(), `${id}.json`)))
   } finally { next.stop() }
 })
+
+test('one device cannot take the room for unfinished uploads from the others', async () => {
+  const full = await pairedDevice(t.hub)
+  const answers = await Promise.all(Array.from({ length: 60 }, async (_, i) => (await begin(`draft:many-${i}`, 1000, full)).status))
+  expect(answers.filter((status) => status === 200)).toHaveLength(50)
+  expect(answers.filter((status) => status === 429)).toHaveLength(10)
+  // What it began goes on, and another device begins as ever.
+  const first = answers.indexOf(200)
+  expect((await begin(`draft:many-${first}`, 1000, full)).status).toBe(200)
+  expect((await begin('draft:mine', 1000)).status).toBe(200)
+})
+
+test('files that are finished do not count: a day with many pictures goes on', async () => {
+  const busy = await pairedDevice(t.hub)
+  for (let i = 0; i < 55; i++) {
+    const { id, status } = await of(begin(`draft:day-${i}`, 10, busy))
+    expect(status).toBe(200)
+    expect((await put(id, 0, file.subarray(0, 10), busy)).status).toBe(200)
+    expect((await done(id, busy)).status).toBe(200)
+  }
+})

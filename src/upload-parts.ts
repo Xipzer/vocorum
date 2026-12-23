@@ -13,7 +13,8 @@ import type { AttachmentStore } from './attachments.ts'
 
 const KEPT_MS = 24 * 3600_000
 const SWEEP_MS = 3600_000
-const OPEN_MAX = 200
+// Of one device, so that nobody takes the room from the others.
+const OPEN_MAX = 50
 
 type About = { device: string; key: string; size: number; filename: string; type: string; attachment: string }
 
@@ -64,6 +65,17 @@ export class UploadParts {
     await fs.promises.rename(temp, `${this.file(id)}.json`)
   }
 
+  // How many this device began and did not finish. A finished one is noted for a day too, and takes no room.
+  private async open(device: string) {
+    const notes = (await fs.promises.readdir(this.dir)).filter((name) => name.endsWith('.json'))
+    if (notes.length < OPEN_MAX) return 0
+    const open = await Promise.all(notes.map(async (name) => {
+      const about = await this.about(name.slice(0, -'.json'.length), device).catch(() => null)
+      return about && !await this.attachments.known(about.attachment)
+    }))
+    return open.filter(Boolean).length
+  }
+
   // One step at a time for each upload.
   private async alone<T>(id: string, work: () => Promise<T>): Promise<T> {
     const mine = (this.turn.get(id) ?? Promise.resolve()).then(work, work)
@@ -83,21 +95,25 @@ export class UploadParts {
     this.writing.get(id)?.destroy()
     return this.alone(id, async () => {
       const before = await this.about(id, input.device).catch(() => null)
-      if (!before) {
-        const open = (await fs.promises.readdir(this.dir).catch(() => [])).filter((name) => name.endsWith('.json')).length
-        if (open >= OPEN_MAX) throw new HttpError(429, 'Too many unfinished uploads')
-        await fs.promises.mkdir(this.dir, { recursive: true, mode: 0o700 })
-      }
       let attachment = before?.attachment ?? generateSnowflake()
+      const note = () => this.note(id, { device: input.device, key: input.key, size: input.size, filename: input.filename, type: input.type, attachment })
+      if (!before) {
+        await fs.promises.mkdir(this.dir, { recursive: true, mode: 0o700 })
+        await this.alone(`of:${input.device}`, async () => {
+          if (await this.open(input.device) >= OPEN_MAX) throw new HttpError(429, 'Too many unfinished uploads')
+          await note()
+        })
+        return { id, have: await this.have(id) }
+      }
       // The same file once more, after it was finished: a second attachment, so that a message that is deleted does not
       // take the other one's file along. The bytes are here already.
-      const finished = before && await this.attachments.known(before.attachment)
+      const finished = await this.attachments.known(before.attachment)
       if (finished) {
         attachment = generateSnowflake()
         await fs.promises.rm(this.file(id), { force: true })
         await fs.promises.link(this.attachments.fileOf(finished), this.file(id)).catch(() => undefined)
       }
-      await this.note(id, { device: input.device, key: input.key, size: input.size, filename: input.filename, type: input.type, attachment })
+      await note()
       return { id, have: await this.have(id) }
     })
   }
