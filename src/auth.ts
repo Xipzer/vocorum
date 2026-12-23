@@ -55,10 +55,11 @@ export class HttpError extends Error {
   }
 }
 
-// Tailscale named an account, and it is nobody's here. On this word an app deletes what it kept of the hub: never said
-// where the account is not known for certain, or of a tagged device, which has none of its own.
+// Tailscale named an account, and it is nobody's here. On its `reason` an app deletes what it kept of the hub, unsent
+// drafts too: never said where the account is not known for certain, of a tagged device, which has none of its own, or to
+// a device that is still signed in (Hub.checkHuman): its person is on another Tailscale account for now.
 export class NotAMember extends HttpError {
-  readonly reason = 'not-a-member'
+  reason?: 'not-a-member'
   constructor(message: string) {
     super(403, message)
   }

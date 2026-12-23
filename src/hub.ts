@@ -138,9 +138,9 @@ const GRACE_MS = 500
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost'])
 
-// What an unknown Tailscale account may call: the sign-in state and pairing.
 // For a browser of someone who is nobody here (any more).
 const NO_ACCESS = '<!doctype html><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Vocorum</title><body style="font:16px system-ui;display:grid;place-items:center;height:90vh;margin:0 24px;text-align:center">You don\'t have access to this hub.'
+// What an unknown Tailscale account may call: the sign-in state and pairing.
 const FIRST_PAIRING = new Set(['/client/auth/status', '/client/auth/register/options', '/client/auth/register/verify', '/client/auth/app/register'])
 
 export function assertLoopback(host: string) {
@@ -1152,6 +1152,15 @@ export class Hub {
   // optional Tailscale check. Either way a passkey session is required after
   // this, and checkIdentity() then ties the two together.
   async checkHuman(req: http.IncomingMessage, pathname = '') {
+    try {
+      await this.checkAccount(req, pathname)
+    } catch (error) {
+      if (error instanceof NotAMember && !(await this.auth.device(req))) error.reason = 'not-a-member'
+      throw error
+    }
+  }
+
+  private async checkAccount(req: http.IncomingMessage, pathname: string) {
     if (this.privateListener?.owns(req)) {
       const login = await this.privateListener.checkPeer(req)
       // A Tailscale account the hub does not know yet may load the app and pair with an

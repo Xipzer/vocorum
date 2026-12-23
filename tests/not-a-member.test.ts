@@ -49,3 +49,15 @@ test('on the private listener: only for an account Tailscale names, and pairing 
     hub.privateListener = before
   }
 })
+
+test('a device that is still signed in, on another Tailscale account for now, is refused and never told to delete', async () => {
+  const login = 'kim@example.org'
+  const { code } = await (await admin('POST', '/admin/people', { username: 'kim', guilds: [t.config.guildId], tailscale_login: login })).json() as { code: string }
+  const kim = new TestDevice(t.hub, { 'tailscale-user-login': login })
+  await kim.pair(code)
+  const ask = async (as: string) => { const r = await fetch(`${url()}/client/state`, { headers: { cookie: kim.cookie!, 'tailscale-user-login': as } }); return [r.status, (await r.json() as { reason?: string }).reason] }
+  expect(await ask('work@example.com')).toEqual([403, undefined])
+  expect(await ask(login)).toEqual([200, undefined])
+  await admin('DELETE', '/admin/people/kim')
+  expect(await ask('work@example.com')).toEqual([403, 'not-a-member'])
+})
