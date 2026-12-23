@@ -21,6 +21,7 @@
 .outlines[data-of='page'] { flex: 1; gap: 20px; padding: 24px 20px; }
 .outlines[data-of='page'] .outline .skeleton-bar.name { height: 16px; border-radius: 8px; }
 .outlines[data-of='line'] .outline { height: 20px; }
+.outlines[data-of='head'] { flex: 1; }
 .outlines[data-of='head'] .outline { height: 1lh; }
 .outlines[data-of='notice'] .outline { align-items: flex-start; gap: 17px; min-height: 98px; padding: 15px 17px 15px 24px; }
 .outlines[data-of='notice'] .outline-mark { width: 48px; height: 48px; }
