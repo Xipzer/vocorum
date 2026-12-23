@@ -36,6 +36,11 @@ for (const theme of ['vocorum', 'dark']) for (const phone of [false, true]) test
     expect(await image.getAttribute('src')).toBe(src)
     expect(await image.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight])).toEqual([830, 124])
     await shot('open')
+    // Not sent, it has no address: Copy Media Link gave one that leads nowhere, and an iPhone cannot save it from there.
+    await image.click({ button: 'right' })
+    await p.waitForTimeout(400)
+    expect(await p.locator('.media-menu').count()).toBe(0)
+    expect(await viewer.getByRole('button', { name: 'Image actions' }).count()).toBe(0)
     const fit = (await image.boundingBox())!.width
     expect(fit).toBeGreaterThan(phone ? 300 : 700)
     await viewer.getByRole('button', { name: 'Zoom in' }).click()

@@ -139,7 +139,8 @@ const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
 
 /** Pictures and file rows own their presses instead of opening the message menu. */
 export function useImageMenu(image: { url: string; name: string } | null, actions?: PictureActions) {
-  return useMediaMenu(image && ((at, source, next) => imageMenu(image.url, image.name, at, source, actions, next)))
+  // One still in the box is only on this device: there is no address to copy or open, and no request may read it.
+  return useMediaMenu(image && !image.url.startsWith('blob:') ? (at, source, next) => imageMenu(image.url, image.name, at, source, actions, next) : null)
 }
 
 export function useFileMenu(url: string, name: string, show: (() => void) | null | undefined) {
