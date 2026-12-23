@@ -52,6 +52,18 @@
   width: 22px;
   height: 22px;
 }
+/* The box's smiley fills its drawing to the edge: 16 across on a computer, 18 to 19 on a phone and an iPad
+   (Discord's 14a, and its apps on 5 and 12 Dec). */
+.composer .emoji-button > svg {
+  width: 17.5px;
+  height: 17.5px;
+}
+@media (pointer: coarse) {
+  .composer .emoji-button > svg {
+    width: 20px;
+    height: 20px;
+  }
+}
 /* Discord's header glyphs are 20px on desktop. */
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .chat-actions .icon-button > svg {

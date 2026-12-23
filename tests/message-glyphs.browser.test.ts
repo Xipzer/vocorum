@@ -41,3 +41,14 @@ test.skipIf(!behaviour)('Add reaction and Pin use the same solid icons in the ch
     expect(await shape(p.getByRole('menuitem', { name: 'Add Reaction', exact: true }))).toEqual(face)
   } finally { await p.context().close() }
 }, 60_000)
+
+// The face fills its drawing (22 of 24), so the box's button draws it smaller: Discord's is 16 across on a computer
+// (14a), 18.7 on an iPhone and 18 on an iPad. It had grown to 20 on all three with the solid face.
+for (const [name, size, how, across] of [['computer', 'desktop', {}, 16], ['phone', { width: 440, height: 956 }, { touch: true }, 18.3], ['iPad', { width: 1032, height: 1376 }, { touch: true }, 18.3]] as const) test.skipIf(!behaviour)(`the message box's smiley is Discord's size on a ${name}`, async () => {
+  const p = await f.page(size, {}, how)
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const got = await p.locator('.composer .emoji-button > svg').evaluate((el) => { const path = el.querySelector('path')! as SVGPathElement; return el.getBoundingClientRect().width * path.getBBox().width / 24 })
+    expect(Math.abs(got - across)).toBeLessThan(0.3)
+  } finally { await p.context().close() }
+}, 60_000)
