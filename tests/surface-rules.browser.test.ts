@@ -39,14 +39,15 @@ for (const [name, size] of [['a wide window', { width: 1440, height: 900 }], ['a
     const found: Record<string, string[]> = {}
     const look = async (where: string) => {
       let bars = await needless(p)
-      // A page that happens to be a pixel taller than this window is content: in a window a little taller it
-      // fits. A rounding is still there.
-      if (bars.length && typeof size === 'object') {
-        await p.setViewportSize({ ...size, height: size.height + 8 })
+      // A page that happens to be a pixel taller than this window, or a line of code a pixel longer, is content:
+      // in a window a little larger it fits. A rounding is still there.
+      if (bars.length) {
+        const at = p.viewportSize()!
+        await p.setViewportSize({ width: at.width + 8, height: at.height + 8 })
         await p.waitForTimeout(150)
         const still = await needless(p)
         bars = bars.filter((bar) => still.includes(bar))
-        await p.setViewportSize(size)
+        await p.setViewportSize(at)
       }
       if (bars.length) found[where] = bars
     }

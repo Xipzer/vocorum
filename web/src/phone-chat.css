@@ -21,6 +21,20 @@
     line-height: 1;
     letter-spacing: calc(0.6em - 1ch);
   }
+  /* A block of code: 15pt on a 20pt line, 4 inside its rule above and below and 5 beside (capture 016 of 5 Dec:
+     four lines in 90). Its tools stand 2 inside a block of one line. */
+  .message .codeblock pre {
+    --code-pad: 5px;
+    padding: 4px var(--code-pad);
+  }
+  .message .codeblock pre,
+  .message .codeblock pre code {
+    font-size: 15px;
+    line-height: 20px;
+  }
+  .message .codeblock-tools {
+    margin: -2px -3px -2px 4px;
+  }
   /* A phone's bullets run in the text column. Wrapped lines return to the
      message edge and each item follows on the next line, without a gap. */
   .message-body .markdown > ul,

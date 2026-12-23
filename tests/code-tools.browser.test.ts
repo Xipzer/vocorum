@@ -155,8 +155,11 @@ for (const name of ['a computer', 'a phone'] as const) {
         return { top: b.top - card.top, right: card.right - b.right, foot: card.bottom - b.bottom, card: card.height }
       })
       const line = await gaps(one), more = await gaps(id)
-      expect(line).toEqual({ top: 5, right: 5, foot: 5, card: 34 })
-      expect({ top: more.top, right: more.right }).toEqual({ top: 5, right: 5 })
+      // Discord's iPhone sets code at 15 on a 20 line, 4 inside its rule (5 Dec, capture 016): one line is 30 tall, a computer's 34.
+      const [gap, card, type] = name === 'a phone' ? [3, 30, '15px/20px'] : [5, 34, '14px/18px']
+      expect(line).toEqual({ top: gap, right: gap, foot: gap, card })
+      expect({ top: more.top, right: more.right }).toEqual({ top: gap, right: gap })
+      expect(await p.locator(`[id="m-${id}"] .codeblock pre code`).first().evaluate((el) => { const s = getComputedStyle(el); return `${s.fontSize}/${s.lineHeight}` })).toBe(type)
     } finally { await p.context().close() }
   }, 30_000)
 }

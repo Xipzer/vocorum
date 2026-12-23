@@ -36,7 +36,8 @@ for (const [name, size, opts] of [['computer', 'desktop', {}], ['phone app', 'ph
       const text = document.createRange(); text.selectNodeContents(e.querySelector('.diff-line')!)
       return { heights: lines.map((l) => Math.round(l.height)), clear: tools.left - text.getBoundingClientRect().right, inside: e.getBoundingClientRect().right - tools.right }
     })
-    expect(diff.heights).toEqual([18, 18, 18])
+    const line = size === 'phone' ? 20 : 18
+    expect(diff.heights).toEqual([line, line, line])
     expect(diff.clear).toBeGreaterThanOrEqual(0)
     expect(diff.inside).toBeGreaterThan(0)
 
