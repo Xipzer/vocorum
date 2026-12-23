@@ -127,6 +127,37 @@ test.skipIf(!behaviour)('an edit that changes nothing is not sent, and one with 
   } finally { await p.context().close() }
 }, 45_000)
 
+// Sent, no answer, and the hub may still get it: closing the box would let the words he took back come after all.
+test.skipIf(!behaviour)('words put back after an edit that got no answer are sent, and that edit can no longer arrive', async () => {
+  const p = await f.page('desktop')
+  try {
+    const channel = f.demo.website.id
+    await f.go(p, `#/c/${channel}`)
+    const { id } = await post(p, channel, 'As it was')
+    const row = p.locator(`#m-${id}`), box = row.locator('.edit-box textarea'), sent: string[] = []
+    await row.getByText('As it was').waitFor()
+    await p.route(`**/messages/${id}`, (route) => {
+      if (route.request().method() !== 'PATCH') return route.continue()
+      sent.push(route.request().postData()!)
+      return sent.length === 1 ? route.abort() : route.continue()
+    })
+    await p.locator('.composer textarea').first().press('ArrowUp')
+    await box.fill('A slip')
+    await box.press('Enter')
+    await expect.poll(() => sent.length).toBe(1)
+    await expect.poll(() => box.evaluate((el) => (el as HTMLTextAreaElement).readOnly)).toBe(false)
+    await box.fill('As it was')
+    await box.press('Enter')
+    await box.waitFor({ state: 'detached' })
+    expect(sent.map((body) => JSON.parse(body).content)).toEqual(['A slip', 'As it was'])
+    // The first one arrives now, late.
+    expect(await p.evaluate(([channel, id, body]) => fetch(`/client/channels/${channel}/messages/${id}?late`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body }).then((r) => r.status), [channel, id, sent[0]!] as const)).toBe(409)
+    await p.reload()
+    await row.getByText('As it was', { exact: true }).waitFor()
+    expect(await row.getByText('Review edit').count()).toBe(0)
+  } finally { await p.context().close() }
+}, 45_000)
+
 test.skipIf(!behaviour)('the words under a picture can be taken away: the picture stays', async () => {
   const p = await f.page('desktop')
   try {

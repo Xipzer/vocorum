@@ -68,7 +68,7 @@ and is never sent anywhere else.
 - **Taps in his hand (iPhone app):** each haptic the page asks the app for is one event `haptic` (`web/src/haptics.ts`):
   `s`, its kind (`light`, `medium`, `success` and so on), and `ms` until the app had played it, left out where the app did
   not say so within a second. iOS does not say whether it was felt: one that is here with its `ms` and was not felt was
-  muted by iOS. Never what it was for.
+  muted by iOS. With the view it was in, as every event; never what it was for.
 - **What could not be drawn:** when the app, or one message or document in it, fails to draw, one event
   `fault`: `s` (`app` or `part`), `e` the error's name from a fixed list (else `other`), `at` where it was
   thrown and `in` the parts it was in (three places at most each: script `f`, line `l`, column `c`), and `c`

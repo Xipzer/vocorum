@@ -1072,9 +1072,8 @@ const MessageItem = memo(function MessageItem({
     setSaving(true)
     try {
       // As Discord's too: with nothing changed the box only closes. Sent, it would say "(edited)" and be news to the bot.
-      if (content === message.content) {
-        try { await draft.change(savedEdit, null) } catch (err) { return onError(err) }
-        setSavedEdit(null)
+      // Not after an edit that got no answer: that one may still arrive, unless these words are there first.
+      if (content === message.content && !savedEdit) {
         keepTyping(null)
         setEditing(null)
         return
