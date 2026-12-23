@@ -197,6 +197,13 @@ check('a green button and a red one keep the theme\'s green and red, never the a
   // Its words and its time stand on one line.
   const foot = (part: string) => marker.locator(part).evaluate((el) => { const at = document.createElement('i'); at.style.cssText = 'display:inline-block;width:0;height:0'; el.append(at); const y = at.getBoundingClientRect().bottom; at.remove(); return y })
   expect(Math.abs((await foot('.clicked-label')) - (await foot('.clicked-at')))).toBeLessThan(0.1)
+  // A device that opens the chat later never saw the buttons: the same green, and the line stands there.
+  const later = await open(1440, 900)
+  const kept = later.locator(`#m-${pick.id} .clicked-marker`)
+  await kept.waitFor()
+  for (const [tick, green] of await fills(kept.locator('svg'), '--success-button', 'color')) expect(tick).toBe(green)
+  expect(await kept.getAttribute('class')).not.toContain('arriving')
+  await later.context().close()
   await p.context().close()
 }, 60_000)
 

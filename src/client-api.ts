@@ -2153,9 +2153,13 @@ export class ClientApi {
     const base = { channelId, userId: v.userId, customId }
     let started: { id: string; delivered: number }
     switch (body['type']) {
-      case 'button':
+      case 'button': {
+        // The bot's answer takes the buttons off the message: which colour he pressed is kept with it, for every device (web/src/chosen.ts).
+        const style = findComponent(components, customId)?.['style']
+        if (source && typeof style === 'number') await this.prisma.$executeRaw`UPDATE "Message" SET "extra" = json_set(COALESCE("extra", '{}'), '$.clicked_style', ${style}) WHERE "id" = ${source.id}`
         started = await this.hub.twin.simulateButtonClick({ ...base, messageId: str(messageId, 'messageId') })
         break
+      }
       case 'select': {
         let values = Array.isArray(body['values']) ? body['values'].filter((value): value is string => typeof value === 'string').slice(0, 25) : []
         const componentType = findComponent(components, customId)?.['type']

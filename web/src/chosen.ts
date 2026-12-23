@@ -2,7 +2,8 @@ import type { Component, Message } from './api.ts'
 
 // Kimaki answers a click on its buttons by editing the message down to one line,
 // `-# clicked "<label>"`, with the buttons dropped. In their place a small marker: the label
-// with a tick, in the colour of the button that was pressed when this client saw it.
+// with a tick, in the colour of the button that was pressed: the hub keeps it at the press, and a client that
+// saw the buttons knows it itself.
 const CLICKED = /^-# clicked "(.+)"$/
 
 export function clickedLabel(message: Pick<Message, 'content' | 'components' | 'author'>): string | null {
@@ -23,6 +24,6 @@ const styleOf = (components: Component[] | undefined, label: string): number | u
 export function keepClicked(before: Message, after: Message): Pick<Message, 'clicked_style'> {
   const label = clickedLabel(after)
   if (!label) return {}
-  const style = before.clicked_style ?? styleOf(before.components, label)
+  const style = styleOf(before.components, label) ?? after.clicked_style ?? before.clicked_style
   return style === undefined ? {} : { clicked_style: style }
 }
