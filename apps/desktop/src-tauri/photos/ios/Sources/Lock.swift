@@ -49,7 +49,7 @@ final class Lock: NSObject {
     center.addObserver(self, selector: #selector(back), name: UIApplication.willEnterForegroundNotification, object: nil)
     center.addObserver(self, selector: #selector(inFront), name: UIApplication.didBecomeActiveNotification, object: nil)
     // At a start the app's scene can come after the page is made.
-    center.addObserver(self, selector: #selector(back), name: UIScene.willConnectNotification, object: nil)
+    center.addObserver(self, selector: #selector(connected), name: UIScene.willConnectNotification, object: nil)
     back()
     // The app can be in front already before its page is made (an iPad's start).
     if UIApplication.shared.applicationState == .active { inFront() }
@@ -63,6 +63,14 @@ final class Lock: NSObject {
     refused = false
     show()
   }
+
+  /// A monitor connected while he is away has a scene too, and is not his coming back: the time away goes on.
+  @objc private func connected(_ note: Notification) {
+    if let scene = note.object as? UIScene, Lock.own(scene) { back() }
+  }
+
+  /// The device's own scene. A connected monitor's has another role: covered there, his chats would stand open here.
+  private static func own(_ scene: UIScene) -> Bool { scene.session.role == .windowApplication }
 
   @objc private func back() {
     if let minutes = minutes, let since = since, Lock.now() - since >= UInt64(minutes) * 60_000_000_000 { shut = true }
@@ -144,7 +152,7 @@ final class Lock: NSObject {
 
   private func show() {
     guard cover == nil else { return }
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let scenes = UIApplication.shared.connectedScenes.filter(Lock.own).compactMap { $0 as? UIWindowScene }
     guard let scene = scenes.first else { return }
     under = scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
     let window = UIWindow(windowScene: scene)
