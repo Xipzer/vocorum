@@ -698,11 +698,13 @@ function fadeIn(img: HTMLImageElement | null) {
 // holds a decoder, so it waits until it is in view.
 const visibility = new WeakMap<Element, (visible: boolean) => void>()
 const observers: { near?: IntersectionObserver; shown?: IntersectionObserver } = {}
+// Made out here: made within `watch` it would hold the first element watched, and its whole chat, for good.
+// The margin is the scroller's (scrollMargin): the page itself does not scroll. A browser without it waits for the view.
+const observerOf = (at: 'near' | 'shown') => (observers[at] ??= new IntersectionObserver(entries => {
+  for (const e of entries) visibility.get(e.target)?.(e.isIntersecting)
+}, at === 'near' ? { scrollMargin: '100% 0px' } as IntersectionObserverInit : undefined))
 function watch(el: Element, change: (visible: boolean) => void, near = false) {
-  // The margin is the scroller's (scrollMargin): the page itself does not scroll. A browser without it waits for the view.
-  const observer = (observers[near ? 'near' : 'shown'] ??= new IntersectionObserver(entries => {
-    for (const e of entries) visibility.get(e.target)?.(e.isIntersecting)
-  }, near ? { scrollMargin: '100% 0px' } as IntersectionObserverInit : undefined))
+  const observer = observerOf(near ? 'near' : 'shown')
   visibility.set(el, change)
   observer.observe(el)
   return () => {

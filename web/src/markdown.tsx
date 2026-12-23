@@ -814,6 +814,8 @@ export function keyValueBlock(text: string) {
 // Measure the preview after wrapping. A short line on a wide screen needs no toggle.
 const relayChecks = new WeakMap<Element, () => void>()
 let relaySizes: ResizeObserver | undefined
+// Each shared observer is made out here: made within a row it would hold that row, and its whole chat, for good.
+const relayWatch = () => (relaySizes ??= new ResizeObserver(entries => { for (const e of entries) relayChecks.get(e.target)?.() }))
 function Relay({ lines, ctx, id }: { lines: string[]; ctx: MarkdownContext; id: string }) {
   const [open, setOpen] = useState(false)
   const [clipped, setClipped] = useState(false)
@@ -825,9 +827,8 @@ function Relay({ lines, ctx, id }: { lines: string[]; ctx: MarkdownContext; id: 
     if (open || moreLines || !el) return
     const check = () => setClipped(el.scrollHeight > el.clientHeight + 1)
     check()
-    relaySizes ??= new ResizeObserver(entries => { for (const e of entries) relayChecks.get(e.target)?.() })
     relayChecks.set(el, check)
-    relaySizes.observe(el)
+    relayWatch().observe(el)
     void document.fonts.ready.then(() => { if (relayChecks.get(el) === check) check() })
     return () => { relaySizes?.unobserve(el); relayChecks.delete(el) }
   }, [open, moreLines, first])
@@ -868,6 +869,7 @@ function KeyValues({ block, ctx, id }: { block: Block & { kind: 'kv' }; ctx: Mar
 // width, one that turned to cards stays cards: an answer being written never goes back and forth.
 const edgeChecks = new WeakMap<Element, () => void>()
 let edgeSizes: ResizeObserver | undefined
+const edgeWatch = () => (edgeSizes ??= new ResizeObserver(entries => { for (const e of entries) edgeChecks.get(e.target)?.() }))
 function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>, table: string) {
   const measured = useRef(-1)
   useLayoutEffect(() => {
@@ -888,9 +890,8 @@ function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>, table: stri
     }
     if (el.dataset['fits'] !== undefined) fit()
     check()
-    edgeSizes ??= new ResizeObserver((entries) => { for (const e of entries) edgeChecks.get(e.target)?.() })
     edgeChecks.set(el, check)
-    edgeSizes.observe(el)
+    edgeWatch().observe(el)
     const offCheck = listen(el, 'scroll', check, { passive: true })
     if (document.fonts.status !== 'loaded') void document.fonts.ready.then(() => { if (edgeChecks.get(el) === check) { fit(); check() } })
     return () => {

@@ -97,6 +97,7 @@ import { focusBox, typeIntoBox, usePane } from './message-box.ts'
 import { goTo, layerOpen, useLayerOpen } from './layers.ts'
 import { travellingList } from './scroll-anchor.ts'
 import { barCount, barHeight, BAR, phoneBarCount, phoneBarHeight, phoneBars, PITCH, SPEEDS, voiceClock, waveBars, waveformBytes } from './waveform.ts'
+import { letGo } from './let-go.ts'
 import { closeNote, pausedNote, playingNote, VoiceMini } from './VoiceMini.tsx'
 import { EditBox } from './EditBox.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
@@ -183,7 +184,10 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
   const [at, setAt] = useState(0)
   useLayoutEffect(() => {
     const el = audio.current
-    if (el) return () => closeNote(el)
+    if (!el) return
+    // Development runs this twice on one player.
+    if (url && !el.hasAttribute('src')) el.src = url
+    return () => { closeNote(el); letGo(el) }
   }, [failed])
   // The file's length once the browser knows it: a row's stated length can be an estimate that is
   // wrong. But a file that agrees with the stated length to within the clock's second keeps the

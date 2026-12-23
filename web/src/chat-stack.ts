@@ -4,6 +4,8 @@
 // drops what was above it (A, B, A is just A); the stack keeps the last few; it lives for the
 // tab, so a reload keeps it. When it is empty, Back shows the list.
 
+import { letGo } from './let-go.ts'
+
 let key = ''
 const CAP = 8
 
@@ -139,9 +141,9 @@ export function ghost(chat: HTMLElement | null): HTMLElement {
   const copy = chat ? stillCopy(chat) : Object.assign(document.createElement('section'), { className: 'chat' })
   // A transition snapshot is inert, but a cloned autoplay video can still run in its
   // shadow tree. Keep its dimensions and poster, never a second stream or decoder.
-  for (const video of copy.querySelectorAll('video')) {
-    video.removeAttribute('autoplay')
-    video.removeAttribute('src')
+  for (const player of copy.querySelectorAll<HTMLMediaElement>('video, audio')) {
+    player.removeAttribute('autoplay')
+    letGo(player)
   }
   for (const el of [copy, ...copy.querySelectorAll('[id]')]) el.removeAttribute('id')
   app.append(copy)
