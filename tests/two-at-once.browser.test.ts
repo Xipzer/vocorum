@@ -1,5 +1,5 @@
 // Several things keep his place in a chat: the list at its newest message (follow.ts), the row he reads and the pane's
-// size (Chat.tsx), an older page landing (useMessageHistory.ts) and the keyboard (keyboard.ts). When two of them acted in
+// size (Chat.tsx), what a line opens (unfold.ts), an older page landing (useMessageHistory.ts) and the keyboard (keyboard.ts). When two of them acted in
 // the same moment the last one won and he was moved (R006, R004, the early Jump undone). Here every two of them act in
 // one frame, motion on, and leave him where they do one after the other.
 import type { Page } from 'playwright-core'
@@ -14,11 +14,14 @@ beforeAll(async () => {
   if (!behaviour) return
   f = await startFold({ motion: true })
   thread = await f.demo.kimaki.threads.create({ name: 'Two at once' }) as ThreadChannel
-  for (let i = 0; i < 100; i++) rows.push(await thread.send(`Row ${i}`))
+  for (let i = 0; i < 100; i++) {
+    rows.push(await thread.send(`Row ${i}`))
+    if (i === STEPS) for (let n = 0; n < 5; n++) await thread.send(`-# ┣ shell _Step ${n}_`)
+  }
 }, 120_000)
 afterAll(async () => { await f?.stop() })
 
-const ACTS = ['a new message', 'an edit above him', 'the box grows', 'an older page', 'the keyboard', 'a jump'] as const
+const ACTS = ['a new message', 'an edit above him', 'the box grows', 'an older page', 'the keyboard', 'a jump', 'steps opened'] as const
 type Act = (typeof ACTS)[number]
 type Gates = { act: (acts: Act[]) => Promise<void>; waiting: () => { frames: string[]; pages: number } }
 
@@ -57,6 +60,7 @@ const GATES = `(() => {
         if (act === 'an edit above him') say('MESSAGE_UPDATE')
         if (act === 'an older page') for (const go of pages.splice(0)) go()
         if (act === 'the keyboard') window.keyboardUp()
+        if (act === 'steps opened') document.querySelector('.app > .chat button.steps').click()
         if (act === 'a jump') location.hash = window.jumpTo
         if (act === 'the box grows') {
           const box = document.querySelector('.app > .chat .composer textarea')
@@ -73,7 +77,7 @@ const gates = (p: Page) => ({
   act: (acts: Act[]) => p.evaluate((acts) => (window as unknown as { gates: Gates }).gates.act(acts), acts),
   waiting: () => p.evaluate(() => (window as unknown as { gates: Gates }).gates.waiting()),
 })
-const EDITED = 72, HERE = 80, TARGET = 66
+const EDITED = 72, STEPS = 77, HERE = 80, TARGET = 66
 
 /** One reader, at the newest message or at row HERE; `steps` act one after the other, those in one step in one frame. */
 async function reader(at: 'the newest message' | 'an older one', steps: Act[][]) {
@@ -131,6 +135,7 @@ async function reader(at: 'the newest message' | 'an older one', steps: Act[][])
     if (acts.includes('an edit above him')) expect(place.edited).toContain('longer')
     if (acts.includes('an older page')) expect(place.rows).toBeGreaterThan(90)
     if (acts.includes('the keyboard')) expect(place.kb).toBe('open')
+    if (acts.includes('steps opened')) expect(await list.locator('.steps-list').count()).toBe(1)
     return { short: place.short, here: place.here, target: place.target, over: place.over, rows: place.rows }
   } finally { await p.context().close(); await more?.delete() }
 }
