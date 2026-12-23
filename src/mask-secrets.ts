@@ -235,19 +235,23 @@ function literals(text: string, at: number, name: string, strength: number, show
   const sure = !shown || CREDENTIAL.test(name) || words(name).some((part) => part.startsWith('pass') || part === 'pwd')
   const could = (value: string) => value !== REDACTED && (shown && strength === WEAK ? RANDOM.test(value) : sure ? secretLike(value, strength, true) : secretLike(value, WEAK, false))
   const near = text.slice(at, at + CODE_LENGTH)
-  let i = 0, depth = 0, last = 0
+  let i = 0, depth = 0, last = 0, open = false
   for (; i < near.length; i++) {
     const c = near[i]!, before = near[i - 1] ?? ''
     if (c === '\n' || c === '\r') break
     if (c === '"' || c === "'" || c === '`') {
+      // Close behind a bracket it ends what the statement stands in.
+      if (c !== '`' && /[)\]}]/.test(before)) break
       const inside = QUOTED[c]!
       inside.lastIndex = i + 1
       const holds = inside.exec(near)?.[0] ?? ''
       if (near[i + 1 + holds.length] === c) {
         i += holds.length + 1
         if (could(c === '`' ? holds.replace(PLACEHOLDER, '') : holds)) last = i + 1
-      } else if (c !== "'" || !/[a-z]/i.test(near[i + 1] ?? '')) break
-      // (Never closed: the end of what the statement stands in, or an apostrophe.)
+        // Not closed yet (a line still being written, or one longer than is read): its literal goes on to the end of the line.
+      } else if (!/[\w$)\]}"'`]/.test(before) && /^[^\s,;)\]}>]/.test(near.slice(i + 1, i + 2))) { open = could(c === '`' ? holds.replace(PLACEHOLDER, '') : holds); break }
+      // Else the end of what the statement stands in, or an apostrophe.
+      else if (c !== "'" || !/[a-z]/i.test(near[i + 1] ?? '')) break
     } else if ('([{'.includes(c)) depth++
     else if (')]}'.includes(c)) { if (--depth < 0) break }
     else if (depth === 0 && (c === ';' || c === ',')) break
@@ -260,7 +264,7 @@ function literals(text: string, at: number, name: string, strength: number, show
     }
   }
   // One too long to be read is hidden to the end of its line, if its value is hidden at all.
-  if (i >= CODE_LENGTH ? !shown : !(shown && strength === WEAK) && notes(near, i, strength)) {
+  if (open || (i >= CODE_LENGTH ? !shown : !(shown && strength === WEAK) && notes(near, i, strength))) {
     const eol = text.indexOf('\n', at + i)
     return eol < 0 ? text.length : eol
   }
@@ -297,8 +301,13 @@ function maskAssigned(text: string, page: boolean) {
     if (sep === ':' && passOutcome(name)) strength = WEAK
     const quote = QUOTED[text[at] ?? '']
     const start = quote ? at + 1 : at, rest = quote ?? BARE
-    // Masked already (a key shape, or text the hub kept before): leave it as it is.
-    if (text.startsWith(REDACTED, start)) { ASSIGNED.lastIndex = start + REDACTED.length; continue }
+    // Masked already (a key shape, or text the hub kept before): leave it as it is, but not a literal that stands after it.
+    if (text.startsWith(REDACTED, start)) {
+      const far = literals(text, at, name, strength, false), end = start + REDACTED.length
+      if (far > end + (quote ? 1 : 0)) { out += text.slice(from, at) + REDACTED; from = far }
+      ASSIGNED.lastIndex = Math.max(end, far)
+      continue
+    }
     if ((!quote || text[at] === '`') && isCode(text, lead, name, at, sep, strength, page)) { ASSIGNED.lastIndex = at; continue }
     rest.lastIndex = start
     rest.exec(text)

@@ -499,6 +499,15 @@ test.each(ways)('nor in a remark after it, nor beside a seed, nor beside a key t
   expect(shown).toEqual([])
 })
 
+test('a literal still being written never shows, nor one behind a value that is masked already; a quote that ends what the statement stands in is none', () => {
+  const shown: string[] = [], secret = 'q7Zxhunter91kd'
+  for (const line of ['const token = opts.token || @', 'const apiKey = f(a, @', 'let dbPass = a.b + @', "const secret = '' || @", 'seed = seed + @', 'const token = [redacted] || @', "const token = '[redacted]' || @"]) for (const quote of ["'", '"', '`', '\\"'])
+    for (const end of [4, secret.length, secret.length + 1]) { const open = line.replace('@', () => (quote + secret + quote).slice(0, quote.length + end)); if (masked(`## Now\n${open}\n`).includes(secret.slice(0, 4))) shown.push(open) }
+  if (masked(`## Now\nconst token = f(${'a.b, '.repeat(75)}'${secret.repeat(4)}')\n`).includes('hunter')) shown.push('over the length that is read')
+  expect(shown).toEqual([])
+  for (const line of ["{ sql: 'DELETE FROM sessions WHERE token_hash = ?', args: [hash] },", "[{ text: 'PASSWORD=[redacted]', level: 'info' }]", '<button onclick="token = opts.token">Read it again</button>']) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
+})
+
 test('in the same places a name, a call and a sum stay', () => {
   const hidden: string[] = []
   for (const name of ['seed', 'key', 'apiKey', 'token']) for (const spot of ['const N = @;', 'let N = opts.N || @', 'N = opts.N ?? @;', 'const N = f(a, @)', 'const N = await load(@)', '{ size: 1, N: opts.N || @ }', 'const N = ok ? a.b : @', 'const N = [a.b, @]', 'N = N + @', 'const N = (x) => @', 'N: (x) => f(x, @),', 'const N = new Map([[a, @]])', 'this.N = this.N || @;'])
