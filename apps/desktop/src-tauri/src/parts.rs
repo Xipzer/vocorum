@@ -19,6 +19,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 
+use crate::away;
 use crate::homes::Home;
 use crate::hub::HubError;
 use crate::photos::{UploadFailure, CANCELLED};
@@ -39,8 +40,8 @@ pub struct File<'a> {
   pub key: &'a str,
 }
 
-/// The hub's Attachment. `sent`: how many bytes the hub has.
-pub async fn send(home: &Home, file: File<'_>, sent: impl Fn(u64), stop: &Notify) -> Result<Value, UploadFailure> {
+/// The hub's Attachment. `sent`: the upload's id there, and how many bytes the hub has.
+pub async fn send(home: &Home, file: File<'_>, sent: impl Fn(&str, u64), stop: &Notify) -> Result<Value, UploadFailure> {
   let (path, name) = (file.path.to_path_buf(), file.key.to_string());
   let key = tokio::task::spawn_blocking(move || hash(&path, &name)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
   let mut headers = HeaderMap::new();
@@ -51,12 +52,21 @@ pub async fn send(home: &Home, file: File<'_>, sent: impl Fn(u64), stop: &Notify
   let id = begun["id"].as_str().filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))).ok_or("The hub answered with no upload.")?.to_string();
   let at = format!("/client/uploads/parts/{id}");
   let binary = HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"))]);
+  let had = have(&begun, 0);
+  let going = away::Going::new(home, &id, file.path, file.size, had);
+  let told = |has| {
+    going.has(has);
+    sent(&id, has)
+  };
   tokio::select! {
-    done = rest(&file, &at, have(&begun, 0), &sent, |method, to, body| ask(home, method, to, &binary, body)) => done,
+    done = rest(&file, &at, had, &told, |method, to, body| {
+      let (going, binary, body) = (&going, &binary, bytes::Bytes::from(body));
+      async move { going.here(|| ask(home, method.clone(), to.clone(), binary, body.clone())).await }
+    }) => done,
     _ = stop.notified() => {
       // He does not want it: the hub need not keep what it has.
       let home = home.clone();
-      tauri::async_runtime::spawn(async move { ask(&home, Method::DELETE, at, &HeaderMap::new(), Vec::new()).await });
+      tauri::async_runtime::spawn(async move { let _ = away::let_go(&home, &id).await; ask(&home, Method::DELETE, at, &HeaderMap::new(), Vec::new()).await });
       Err(CANCELLED.into())
     }
   }
@@ -68,7 +78,7 @@ where
   F: std::future::Future<Output = Result<Value, UploadFailure>>,
 {
   let mut size = SMALLEST;
-  // The hub can say that it has less than it said before; not without an end.
+  // The hub can say that it has less than it said before, or more (iOS sent on while he was away); not without an end.
   let mut corrected = 0;
   loop {
     sent(has.min(file.size));
@@ -83,6 +93,7 @@ where
     match ask(method, to, body).await {
       Ok(attachment) if last => return Ok(attachment),
       Ok(answer) => {
+        corrected = 0;
         has = have(&answer, has + length as u64);
         size = next(size, began.elapsed());
       }
@@ -97,8 +108,8 @@ where
 }
 
 /// One request, on whatever connection the app has by then, and again when the hub was not reached.
-async fn ask(home: &Home, method: Method, path: String, headers: &HeaderMap, body: Vec<u8>) -> Result<Value, UploadFailure> {
-  let body = bytes::Bytes::from(body);
+async fn ask(home: &Home, method: Method, path: String, headers: &HeaderMap, body: impl Into<bytes::Bytes>) -> Result<Value, UploadFailure> {
+  let body = body.into();
   let mut tries = 0;
   loop {
     tries += 1;

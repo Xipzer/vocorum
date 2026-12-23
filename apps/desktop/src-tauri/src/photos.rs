@@ -226,6 +226,22 @@ mod ios {
     hold: i64,
   }
 
+  /// iOS lets the app run on for about half a minute after he leaves it, for as long as this is kept.
+  pub struct Held(AppHandle, Option<i64>);
+
+  pub async fn held(app: &AppHandle) -> Held {
+    Held(app.clone(), call::<Hold>(app, "holdBegin", json!({})).await.ok().map(|h| h.hold))
+  }
+
+  impl Drop for Held {
+    fn drop(&mut self) {
+      if let Some(hold) = self.1 {
+        let app = self.0.clone();
+        tauri::async_runtime::spawn(async move { drop(call::<Value>(&app, "holdEnd", json!({ "hold": hold })).await) });
+      }
+    }
+  }
+
   pub async fn upload(home: &Home, id: String, filename: Option<String>, token: String, progress: Channel<Value>, parts: Option<String>) -> Result<Value, UploadFailure> {
     let app = &home.app;
     let stop = Arc::new(Notify::new());
@@ -237,12 +253,8 @@ mod ios {
         turn = turns().acquire() => turn.map_err(|_| UploadFailure::from(CANCELLED))?,
         _ = stop.notified() => return Err(CANCELLED.into()),
       };
-      let hold = call::<Hold>(app, "holdBegin", json!({})).await.ok();
-      let result = send(home, &id, filename, &token, &progress, parts, &stop).await;
-      if let Some(hold) = hold {
-        let _ = call::<Value>(app, "holdEnd", json!({ "hold": hold.hold })).await;
-      }
-      result
+      let _hold = held(app).await;
+      send(home, &id, filename, &token, &progress, parts, &stop).await
     }
     .await;
     stops().lock().unwrap().remove(&token);
@@ -263,7 +275,7 @@ mod ios {
     if let Some(key) = parts {
       let report = progress.clone();
       let file = crate::parts::File { path: export.path.as_ref(), size: total, content_type: &export.content_type, name: &name, key: &key };
-      return crate::parts::send(home, file, move |sent| drop(report.send(json!({ "sent": sent, "total": total }))), stop).await;
+      return crate::parts::send(home, file, move |upload, sent| drop(report.send(json!({ "sent": sent, "total": total, "upload": upload }))), stop).await;
     }
     // A body that is streamed cannot be sent a second time, so the sign-in is checked first.
     let bearer = hub.proved_token().await?;
@@ -555,7 +567,7 @@ mod ios {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{alert_address, alert_is_new, alert_taps, lock_covers, alerts_read, alerts_shown, memory_warnings};
+pub use ios::{alert_address, alert_is_new, alert_taps, lock_covers, alerts_read, alerts_shown, held, memory_warnings};
 
 /// Text from the iOS side for pairing (see pairing.rs).
 #[cfg(target_os = "ios")]

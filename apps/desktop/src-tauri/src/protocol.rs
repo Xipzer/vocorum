@@ -270,9 +270,10 @@ const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up", "app-lock", "dock-answer"];
 // "haptics": the haptic and haptic_prepare commands play taps (Haptics.swift).
 // "scan": scan_qr reads a pairing QR code with the camera (pairing.rs).
 // "viewport": the app is the page's one source for its size and the keyboard (--app-width, --app-height, --kb-height, --kb-cover, data-kb, event vocorum:viewport; Keyboard.swift).
+// "away-files": files go on while the app is away: `away_keep`, `away_let_go`, and "upload" in photos_upload's progress (away.rs).
 // "photos-video": GET/HEAD /app/photos/video/<id> gives a muted preview of a library video by byte ranges (photos.rs).
 // "native-moves": after each keyboard move and each touch on the web view, one window event vocorum:native-move with detail { kind: "keyboard" | "touch", ms, frames, late, longestMs, hz }: the screen's frames as the app's main thread saw them (Moves.swift).
-const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport", "photos-video", "native-moves"];
+const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport", "photos-video", "native-moves", "away-files"];
 // The Mac, Windows and Linux apps.
 // "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
 // "open-video": the open_video command opens an attached film in the computer's own player (films.rs).
@@ -442,7 +443,15 @@ async fn proxy(home: &Home, request: Request<Vec<u8>>) -> Response<Cow<'static, 
       }
     }
   } else {
-    hub.send(method, &path_and_query, headers, body).await
+    // A part of a file on its way to the hub: away.rs goes on from it when he leaves the app.
+    let part = (method == reqwest::Method::PUT).then_some(body.len());
+    let sent = hub.send(method, &path_and_query, headers, body).await;
+    if let (Some(length), Ok(response)) = (part, &sent) {
+      if response.status().is_success() {
+        crate::away::passed(home, &path_and_query, length);
+      }
+    }
+    sent
   };
   let response = match sent {
     Ok(response) => response,
@@ -512,7 +521,7 @@ mod tests {
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
-    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "app-icon"];
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video", "native-moves", "away-files", "app-icon"];
     was.sort();
     was.extend(["app-lock", "dock-answer"]);
     was.extend(cfg!(feature = "dock").then_some("dock"));

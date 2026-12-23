@@ -743,6 +743,21 @@ pub fn create_delegate_class() {
     }
   }
 
+  // the system woke the app for a background URL session: whoever owns that session listens for
+  // this notification and calls `done` (a block) once its events are handled
+  extern "C-unwind" fn background_session(_: &Object, _: Sel, _: id, session: id, done: id) {
+    unsafe {
+      let string = |bytes: &'static [u8]| -> id {
+        msg_send![class!(NSString), stringWithUTF8String: bytes.as_ptr() as *const c_char]
+      };
+      let done: id = msg_send![done, copy];
+      let info: id = msg_send![class!(NSDictionary), dictionaryWithObject: done, forKey: string(b"done\0")];
+      let () = msg_send![done, release];
+      let center: id = msg_send![class!(NSNotificationCenter), defaultCenter];
+      let () = msg_send![center, postNotificationName: string(b"TaoBackgroundSession\0"), object: session, userInfo: info];
+    }
+  }
+
   extern "C-unwind" fn will_terminate(_: &Object, _: Sel, _: id) {
     unsafe {
       handle_tao_window_events(|| WindowEvent::Destroyed);
@@ -793,6 +808,11 @@ pub fn create_delegate_class() {
     decl.add_method(
       sel!(applicationWillEnterForeground:),
       will_enter_foreground as extern "C-unwind" fn(_, _, _),
+    );
+
+    decl.add_method(
+      sel!(application:handleEventsForBackgroundURLSession:completionHandler:),
+      background_session as extern "C-unwind" fn(_, _, _, _, _),
     );
 
     decl.add_method(

@@ -3,6 +3,7 @@
 mod app_icons;
 mod app_icons_list;
 mod approval;
+mod away;
 mod bundles;
 #[cfg(feature = "dock")]
 mod dock;
@@ -721,6 +722,23 @@ async fn hub_socket_send(home: Home, request: tauri::ipc::Request<'_>) -> Result
   home.sockets.send(id, message).await
 }
 
+/// A piece (raw bytes, up to 1 MB) of a file the page sends to the hub itself, put aside in case he leaves the app before it
+/// is there (feature "away-files"). Headers: "x-upload", the hub's id of it; "x-at", the piece's place; "x-from", the place
+/// of the first piece; "x-size", the whole file's size.
+#[tauri::command]
+async fn away_keep(home: Home, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+  let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("no bytes".into()) };
+  let said = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).ok_or(format!("no {name}"));
+  let number = |name: &str| said(name)?.parse::<u64>().map_err(|_| format!("no {name}"));
+  away::keep(&home, said("x-upload")?, number("x-from")?, number("x-at")?, number("x-size")?, bytes)
+}
+
+/// Answers once iOS sends nothing of it any more; an error: it may still.
+#[tauri::command]
+async fn away_let_go(home: Home, upload: String) -> Result<(), String> {
+  away::let_go(&home, &upload).await
+}
+
 #[tauri::command]
 async fn hub_socket_close(home: Home, id: u64) -> Result<(), String> {
   home.sockets.close(id).await;
@@ -1143,6 +1161,8 @@ pub(crate) fn data_dir() -> Option<std::path::PathBuf> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+  #[cfg(target_os = "ios")]
+  vocorum_photos::away::start();
   // Started by the build it replaces, to take the device key over (secrets.rs): no app, no window.
   #[cfg(target_os = "macos")]
   if std::env::args_os().nth(1).is_some_and(|word| word == secrets::TAKE_KEY) {
@@ -1236,6 +1256,8 @@ pub fn run() {
       dock_answer,
       hub_socket_open,
       hub_socket_send,
+      away_keep,
+      away_let_go,
       hub_socket_close,
       hub_fresh,
       #[cfg(feature = "dock")]
@@ -1383,6 +1405,8 @@ pub fn run() {
       photos::memory_warnings(&handle);
       #[cfg(target_os = "ios")]
       photos::lock_covers(&handle);
+      #[cfg(target_os = "ios")]
+      away::watch(&handle);
       #[cfg(target_os = "ios")]
       photos::alert_taps(&handle);
       // After an update the app comes back as it was (see updates::Resume): the update

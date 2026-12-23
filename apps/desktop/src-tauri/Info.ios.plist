@@ -28,6 +28,14 @@
     <string>UIInterfaceOrientationLandscapeLeft</string>
     <string>UIInterfaceOrientationLandscapeRight</string>
   </array>
+  <!-- iOS itself sends a file on while the app is away (Away.swift), to a hub whose certificate only this app knows:
+       its own rules for certificates would refuse that one. Away.swift takes no other than the hub's. Everything else the
+       app asks for goes through its Rust side, which does not come under this. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoads</key>
+    <true/>
+  </dict>
   <!-- The window waits for its screen (UIKit's scene). Without this it was made before iPadOS had connected one, and
        a trackpad's strokes kept the axes of an iPad held upright: held sideways, up and down arrived as left and
        right and no list moved (Xipz, 20 to 23 Dec). One window, as before. An app the system starts in the

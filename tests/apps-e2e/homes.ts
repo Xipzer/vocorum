@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts]
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--away: iOS, files that go on with the app away, homes-away.ts]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -110,10 +110,12 @@ const doorOf = (dir: string) => ({
   },
 })
 let profile: string | undefined
+// --away: his hub is far away, a file takes its time.
+const slow = process.argv.includes('--away') ? await (await import('./homes-away.ts')).slowed(A.ports[0]!) : 0
 async function open(again = false) {
   const link = again ? '' : await A.link('of A')
   if (mac) { run = { ...(await mac.launchMac({ app, link, ports: [A, B].flatMap((side) => side.ports) })), notified: async () => false }; return }
-  if (ios) { run = { ...(await ios.launchIos({ app, link, ports: [A, B].flatMap((side) => side.ports) })), notified: async () => false }; return }
+  if (ios) { run = { ...(await ios.launchIos({ app, link, ports: [...(slow ? [[A.ports[0]!, slow] as [number, number], ...A.ports.slice(1)] : A.ports), ...B.ports] })), notified: async () => false }; return }
   if (win && !again) await win.waitForEnrolment(link, A.cert)
   const dir = fs.mkdtempSync(path.join(win ? win.folder() : os.tmpdir(), 'door-'))
   const env = { VOCORUM_E2E_DOOR: win ? execFileSync('wslpath', ['-w', dir], { encoding: 'utf8' }).trim() : dir }
@@ -142,6 +144,7 @@ try {
   await open()
   await signedIn()
   if (process.argv.includes('--ui')) await (await import('./homes-ui.ts')).buttons(kit)
+  else if (slow) await (await import('./homes-away.ts')).away(kit, (script) => run.sh(script))
   else {
   await on('own', `(localStorage.setItem('mine', 'of A'), location.hash = '#/c/${work}', 1)`)
   await check('one hub: the page is told of no other', async () => assert.deepEqual((await list()).map((h) => [h.id, h.own, h.front]), [['own', true, true]]))

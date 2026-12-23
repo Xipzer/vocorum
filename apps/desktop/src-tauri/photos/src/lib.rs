@@ -96,6 +96,66 @@ pub mod lock {
   }
 }
 
+/// Files that go on while the app is away (Away.swift; away.rs).
+#[cfg(target_os = "ios")]
+pub mod away {
+  use std::ffi::{c_char, c_void, CStr, CString};
+  use std::sync::OnceLock;
+
+  extern "C" {
+    fn vocorum_away_start();
+    fn vocorum_away_send(job: *const c_char) -> bool;
+    fn vocorum_away_stop(upload: *const c_char, done: extern "C" fn(*mut c_void), context: *mut c_void);
+  }
+
+  pub enum News {
+    /// He left the app (true), or is back and iOS has let go of every file.
+    Away(bool),
+    /// iOS is done with this upload, however it ended.
+    Over(String),
+  }
+
+  static TOLD: OnceLock<Box<dyn Fn(News) + Send + Sync>> = OnceLock::new();
+
+  /// First of all in the app's life: iOS may have started it only to say what became of a file.
+  pub fn start() {
+    unsafe { vocorum_away_start() }
+  }
+
+  pub fn watch(told: impl Fn(News) + Send + Sync + 'static) {
+    let _ = TOLD.set(Box::new(told));
+  }
+
+  pub fn send(job: &serde_json::Value) -> bool {
+    CString::new(job.to_string()).is_ok_and(|job| unsafe { vocorum_away_send(job.as_ptr()) })
+  }
+
+  /// `done` once iOS has let go of this upload, also where it never had it.
+  pub fn stop(upload: &str, done: impl FnOnce() + Send + 'static) {
+    extern "C" fn call(context: *mut c_void) {
+      // SAFETY: Away.swift calls once, with what it was given below.
+      unsafe { Box::from_raw(context.cast::<Box<dyn FnOnce() + Send>>())() }
+    }
+    let Ok(upload) = CString::new(upload) else { return };
+    let done: Box<Box<dyn FnOnce() + Send>> = Box::new(Box::new(done));
+    unsafe { vocorum_away_stop(upload.as_ptr(), call, Box::into_raw(done).cast()) }
+  }
+
+  #[no_mangle]
+  extern "C" fn vocorum_away(away: bool) {
+    if let Some(told) = TOLD.get() {
+      told(News::Away(away));
+    }
+  }
+
+  #[no_mangle]
+  unsafe extern "C" fn vocorum_away_over(upload: *const c_char) {
+    if let (Some(told), Ok(upload)) = (TOLD.get(), CStr::from_ptr(upload).to_str()) {
+      told(News::Over(upload.into()));
+    }
+  }
+}
+
 /// The colour the web view shows before the page draws (the app's ground.rs), as 0xRRGGBB.
 static GROUND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 

@@ -15,11 +15,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let forward: ChildProcess | null = null
 
 /// `link` empty: started again as it is there.
-export async function launchIos({ app, link, ports, device = process.env['VOCORUM_E2E_DEVICE'] ?? 'iPhone-17' }: { app: string; link: string; ports: number[]; device?: string }) {
+export async function launchIos({ app, link, ports, device = process.env['VOCORUM_E2E_DEVICE'] ?? 'iPhone-17' }: { app: string; link: string; ports: (number | [there: number, here: number])[]; device?: string }) {
   if (link) {
     cleanIos()
     execFileSync('ssh', [...options, host, `umask 077; mkdir -p ${T}; cat > ${T}/link`], { input: link })
-    forward = spawn('ssh', [...options, '-o', 'ExitOnForwardFailure=yes', '-N', ...ports.flatMap((p) => ['-R', `127.0.0.1:${p}:127.0.0.1:${p}`]), host], { stdio: 'ignore' })
+    forward = spawn('ssh', [...options, '-o', 'ExitOnForwardFailure=yes', '-N', ...ports.map((p) => (typeof p === 'number' ? [p, p] : p)).flatMap(([there, here]) => ['-R', `127.0.0.1:${there}:127.0.0.1:${here}`]), host], { stdio: 'ignore' })
     await sleep(2500)
     if (forward.exitCode !== null) throw new Error('the SSH forward to the Mac did not start')
     bash(`

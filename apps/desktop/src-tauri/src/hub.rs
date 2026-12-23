@@ -209,7 +209,7 @@ pub enum HubError {
 
 const NOT_A_MEMBER: &str = "not-a-member";
 /// Which key this app holds, said with every request (`nobodys` in src/auth.ts).
-const KEY_HEADER: &str = "x-vocorum-key";
+pub const KEY_HEADER: &str = "x-vocorum-key";
 
 impl HubError {
   pub fn message(&self) -> String {
