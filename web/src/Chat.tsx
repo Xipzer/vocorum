@@ -95,7 +95,7 @@ import { useToldSteps } from './told-steps.ts'
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
 import { isFailure, isFreeLimit, isRetryOnly, resumeParts, waitLine } from './resume.ts'
 import { FreeLimitRow, LoginContext, ResumeRow, Retries, SettledWait } from './Resume.tsx'
-import { dragKeyboardDown, isDesktop, isPhone, PHONE, useMediaQuery } from './viewport.ts'
+import { dragKeyboardDown, isDesktop, isPhone, isTablet, PHONE, useMediaQuery } from './viewport.ts'
 import { noAgentYet, NobodyAnswers, nobodyAnswers } from './ConnectComputer.tsx'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
 import { goTo, layerOpen, useLayerOpen } from './layers.ts'
@@ -667,7 +667,7 @@ function PhoneReactions({ channelId, draw }: { channelId: string; draw: (emoji: 
     return () => { active = false }
   }, [channelId, recent])
   const used = recent.filter(e => !customName(e) || allowed.has(e))
-  return <>{[...new Set([...used, ...QUICK, '❤️', '🎉', '😂'])].slice(0, 6).map(draw)}</>
+  return <>{[...new Set([...used, ...QUICK, '❤️', '🎉', '😂', '🔥'])].slice(0, isTablet() ? 7 : 6).map(draw)}</>
 }
 // The reaction a double tap on a message gives on a phone, as on Discord's iPhone app.
 const DOUBLE_TAP_KEY = 'emoji:double-tap'
@@ -1383,7 +1383,6 @@ const MessageItem = memo(function MessageItem({
       at,
       title: name,
       headless: true,
-      messageActions: true,
       // Discord's stands with its top 40% down the screen (measured on its iPhone app: 382 of 956pt).
       half: { shown: 0.6 },
       lead: (finish) => [

@@ -150,6 +150,7 @@
   --spoiler-bg-hover: #23232a;
   /* The dim behind a dialog, a sheet and Settings, and words drawn on it (the quick switcher's title). */
   --scrim: rgb(0 0 0 / 0.72);
+  --sheet-scrim: rgb(0 0 0 / 0.8);
   --on-scrim: var(--text-strong);
   /* The shadow under floating surfaces: menus, popouts, tooltips. */
   --shadow-float: 0 2px 8px rgb(0 0 0 / 0.5), 0 28px 64px -16px rgb(0 0 0 / 0.8);

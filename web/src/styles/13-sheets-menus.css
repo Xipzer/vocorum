@@ -13,16 +13,11 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--scrim);
+  background: var(--sheet-scrim);
   animation: sheet-dim var(--popmenu-in) var(--popmenu-in-ease);
 }
 .sheet-layer.phone::before {
   animation: sheet-dim var(--popsheet-in) var(--popsheet-in-ease);
-}
-/* The message menu leaves about 41% of the underlying conversation visible.
-   Keep the theme tint, changing just the density of this backdrop. */
-.sheet-layer.phone[data-message-actions]::before {
-  background: color-mix(in srgb, var(--scrim) 82%, transparent);
 }
 @keyframes sheet-dim {
   from {
@@ -208,6 +203,7 @@
   right: auto;
   width: min(100%, 500px);
   margin-left: calc(-0.5 * min(100%, 500px));
+  border: 0;
 }
 /* An iPad's form sheet (spec.form: his own profile from the user bar), as Discord's iPad app shows it:
    a card 936pt wide in the middle of the dimmed app, 32pt from the top and the foot, its corners all
@@ -410,9 +406,17 @@ button.sheet-way-out:focus-visible {
   font: var(--fw-medium) var(--fs-body) / 20px var(--font);
   position: relative;
 }
+/* A touch sheet's words and glyphs are one ink, the strongest (Discord's iPhone and iPad), its lines 2pt. */
+.sheet-layer.phone :where(.sheet-item:not(.red)),
+.sheet-layer.phone :where(.sheet-item:not(.red) > svg:first-child) {
+  color: var(--text-strong);
+}
 .sheet-layer.phone .sheet-item > svg {
   width: 26px;
   height: 26px;
+}
+.sheet-layer.phone :where(.sheet-item > svg:first-child) {
+  stroke-width: 2;
 }
 @media (pointer: coarse) {
   .sheet-layer:not(.phone) .sheet[role='menu'] .sheet-item {
@@ -639,8 +643,8 @@ button.sheet-way-out:focus-visible {
 }
 /* Phone message sheet, measured from Discord's iPhone capture (440pt wide): under the handle, a
    row of 48pt rounded tiles 12pt apart from the sheet's 16pt edge, a step lighter than the sheet,
-   with 22pt emoji, the last one Add reaction; under it, 15pt down, the double tap line, centred
-   and muted with Edit in the link colour; the first card 19pt below that. */
+   with 22pt emoji, the last one Add reaction; under it, 12pt down, the double tap line, centred
+   and muted with Edit in the link colour; the first card 16pt below that. An iPad has eight tiles. */
 .sheet-layer.phone .sheet-lead {
   flex-wrap: wrap;
   justify-content: space-between;
@@ -681,17 +685,18 @@ button.sheet-way-out:focus-visible {
   flex-basis: 100%;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  margin: 15px 0 19px;
+  gap: 7px;
+  margin: 12px 0 16px;
   font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
   color: var(--text-muted);
 }
 .sheet-layer.phone .sheet-double-tap img.emoji {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   margin: 0;
 }
 .sheet-double-tap-edit {
+  margin-left: 2px;
   font: inherit;
   color: var(--link);
 }

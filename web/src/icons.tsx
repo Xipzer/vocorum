@@ -154,19 +154,25 @@ export const Tick = () => (
   </svg>
 )
 
-// Solid silhouettes in the touch message menu. Negative space, including the
-// clock hands and eye, shows the actual themed surface beneath the glyph.
-const SOLID: Partial<Record<IconName, string>> = {
-  reply: 'M11 3.8a1 1 0 0 0-1.7-.7l-7 7a1.3 1.3 0 0 0 0 1.8l7 7a1 1 0 0 0 1.7-.7V14c5 0 8.2 2.4 10.2 6.3.2.5 1 .3 1-.3C22.2 12 18.5 7.6 11 7z',
-  forward: 'M13 3.8a1 1 0 0 1 1.7-.7l7 7a1.3 1.3 0 0 1 0 1.8l-7 7a1 1 0 0 1-1.7-.7V14c-5 0-8.2 2.4-10.2 6.3-.2.5-1 .3-1-.3C1.8 12 5.5 7.6 13 7z',
-  copy: 'M5 2h9a2 2 0 0 1 2 2v1H9a4 4 0 0 0-4 4v8H4a2 2 0 0 1-2-2V5a3 3 0 0 1 3-3M9 7h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2',
-  clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M11 6h2v5.5l4 2.4-1 1.8-5-3z',
-  bookmark: PATHS.bookmarked,
-  eye: 'M1 13c2-4.6 6.5-7 11-7h1a6 6 0 0 0 7 5.1c.5.6.9 1.2 1.2 1.9-2.2 4.5-5.8 7-10.2 7S3 17.5 1 13m6.2 0a4 4 0 1 0 8 0 4 4 0 1 0-8 0m2.2 0a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0M19 1.5a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 1 0 0-7.6',
+// What a touch sheet's rows wear, as Discord's apps draw them (iPhone 5 Dec 007, iPad 12 Dec channel press, at twelve
+// times): line arrows, an open bookmark and a chain with its middle link; the rest solid, their cuts showing the
+// surface beneath.
+const TOUCH: Partial<Record<IconName, { d: string; line?: true }>> = {
+  reply: { line: true, d: 'M8.2 3.7 3.7 8.2l4.5 4.6M3.7 8.2h7.8a7 7 0 0 1 7 7v4.2' },
+  forward: { line: true, d: 'M15.8 3.7l4.5 4.5-4.5 4.6M20.3 8.2h-7.8a7 7 0 0 0-7 7v4.2' },
+  bookmark: { line: true, d: 'M5.5 20.4V5.4a1.8 1.8 0 0 1 1.8-1.8h9.4a1.8 1.8 0 0 1 1.8 1.8v15l-5.6-5a1.4 1.4 0 0 0-1.8 0z' },
+  link: { line: true, d: 'M10.1 7.3l2.3-2.4a4.6 4.6 0 0 1 6.5 6.5l-2.4 2.4M13.9 16.7l-2.3 2.4a4.6 4.6 0 0 1-6.5-6.5l2.4-2.4M10.1 13.9l3.8-3.8' },
+  copy: { d: 'M2.8 14.8V10A7.2 7.2 0 0 1 10 2.8h4.8a.92.92 0 0 1 0 1.85H10A5.35 5.35 0 0 0 4.65 10v4.8a.92.92 0 0 1-1.85 0M10 6.4h3.85V10a3.85 3.85 0 0 0 3.85 3.85h3.6v3.85a3.6 3.6 0 0 1-3.6 3.6H10a3.6 3.6 0 0 1-3.6-3.6V10A3.6 3.6 0 0 1 10 6.4M15.7 6.8v2.9A2.3 2.3 0 0 0 18 12h2.9z' },
+  clock: { d: 'M12 1.85a10.15 10.15 0 1 0 0 20.3 10.15 10.15 0 1 0 0-20.3M11.1 6.4a.9.9 0 0 1 1.8 0v5.4l2.6 2.6a.92.92 0 0 1-1.3 1.3l-2.8-2.8a1 1 0 0 1-.3-.7z' },
+  pencil: { d: 'M11.7 6.9a.9.9 0 0 1 1.3 0l4.2 4.2a.9.9 0 0 1 0 1.3l-7.3 7.3a2 2 0 0 1-1 .5l-4.9 1a.95.95 0 0 1-1.1-1.1l.6-4.9a2 2 0 0 1 .5-1.1zM13.8 5.9a.9.9 0 0 1 0-1.3l1.3-1.3a1.7 1.7 0 0 1 2.4 0l3.2 3.2a1.7 1.7 0 0 1 0 2.4l-1.3 1.3a.9.9 0 0 1-1.3 0z' },
+  eye: { d: 'M1.9 12.6a1.4 1.4 0 0 1 0-1.2C4 6.6 7.6 3.6 12 3.6s8 3 10.1 7.8a1.4 1.4 0 0 1 0 1.2C20 17.4 16.4 20.4 12 20.4S4 17.4 1.9 12.6zM3.9 12c1.9 4.1 4.7 6.5 8.1 6.5s6.2-2.4 8.1-6.5C18.2 7.9 15.4 5.5 12 5.5S5.8 7.9 3.9 12zM12 8.25h.3a2.5 2.5 0 0 0 3.4 3.2A3.75 3.75 0 1 1 12 8.25z' },
+  invite: { d: 'M17.55 14a.92.92 0 0 1 1.85 0v2.75h2.75a.92.92 0 0 1 0 1.85H19.4v2.75a.92.92 0 0 1-1.85 0V18.6H14.8a.92.92 0 0 1 0-1.85h2.75zM9.7 5.55a2.85 2.85 0 1 0 0 5.7 2.85 2.85 0 1 0 0-5.7M9.7 12.1c2.1 0 3.9.9 5.1 2.4a3.2 3.2 0 0 0-2.8 3.2c0 1.1.6 2.1 1.5 2.7H5.9a.4.4 0 0 1-.4-.4l-.2-2.2-.6 1.9a.95.95 0 0 1-1.8-.5c.4-4.2 3.3-7.1 6.8-7.1zM11.7 3.7a2.85 2.85 0 1 1 2.7 3.8 4.6 4.6 0 0 0-2.7-3.8zM14.3 9.2a.9.9 0 0 1 .8-.7c1.8.1 3.2.7 4.1 1.6a.6.6 0 0 1-.2.9 5.5 5.5 0 0 0-2.7 1.5.6.6 0 0 1-.9 0c-.4-.4-.9-.8-1.5-1.1a.4.4 0 0 1-.2-.5c.3-.5.5-1.1.6-1.7z' },
+  gear: { d: 'M10.15 3.4L10.15 2.65Q10.15 1.85 10.95 1.85L13.05 1.85Q13.85 1.85 13.85 2.65L13.85 3.4Q13.95 4.9 14.58 5.76Q15.64 5.6 16.77 4.61L16.77 4.61L17.3 4.08Q17.87 3.51 18.43 4.08L19.92 5.57Q20.49 6.13 19.92 6.7L19.39 7.23Q18.4 8.36 18.24 9.42Q19.1 10.05 20.6 10.15L20.6 10.15L21.35 10.15Q22.15 10.15 22.15 10.95L22.15 13.05Q22.15 13.85 21.35 13.85L20.6 13.85Q19.1 13.95 18.24 14.58Q18.4 15.64 19.39 16.77L19.39 16.77L19.92 17.3Q20.49 17.87 19.92 18.43L18.43 19.92Q17.87 20.49 17.3 19.92L16.77 19.39Q15.64 18.4 14.58 18.24Q13.95 19.1 13.85 20.6L13.85 20.6L13.85 21.35Q13.85 22.15 13.05 22.15L10.95 22.15Q10.15 22.15 10.15 21.35L10.15 20.6Q10.05 19.1 9.42 18.24Q8.36 18.4 7.23 19.39L7.23 19.39L6.7 19.92Q6.13 20.49 5.57 19.92L4.08 18.43Q3.51 17.87 4.08 17.3L4.61 16.77Q5.6 15.64 5.76 14.58Q4.9 13.95 3.4 13.85L3.4 13.85L2.65 13.85Q1.85 13.85 1.85 13.05L1.85 10.95Q1.85 10.15 2.65 10.15L3.4 10.15Q4.9 10.05 5.76 9.42Q5.6 8.36 4.61 7.23L4.61 7.23L4.08 6.7Q3.51 6.13 4.08 5.57L5.57 4.08Q6.13 3.51 6.7 4.08L7.23 4.61Q8.36 5.6 9.42 5.76Q10.05 4.9 10.15 3.4zM12 8.3a3.7 3.7 0 1 0 0 7.4 3.7 3.7 0 1 0 0-7.4z' },
+  trash: { d: 'M9.2 3.7v-1a.93.93 0 0 1 .93-.93h3.7a.93.93 0 0 1 .93.93v1h4.7a.93.93 0 0 1 0 1.87H4.55a.93.93 0 0 1 0-1.87zM5.5 7.3h13a.93.93 0 0 1 .92 1l-.7 11.1a2.9 2.9 0 0 1-2.9 2.8H8.2a2.9 2.9 0 0 1-2.9-2.8L4.6 8.3a.93.93 0 0 1 .9-1M9.23 12v5.5a.92.92 0 0 0 1.85 0V12a.92.92 0 0 0-1.85 0M12.92 12v5.5a.92.92 0 0 0 1.85 0V12a.92.92 0 0 0-1.85 0z' },
 }
 
-/** A solid silhouette's path, for a glyph drawn outside React (swipe-reply.ts's arrow). */
-export const solidPath = (name: IconName) => SOLID[name] ?? PATHS[name]
+/** The arrow a swipe to reply draws outside React (swipe-reply.ts): solid, to be read while it moves. */
+export const REPLY_ARROW = 'M11 3.8a1 1 0 0 0-1.7-.7l-7 7a1.3 1.3 0 0 0 0 1.8l7 7a1 1 0 0 0 1.7-.7V14c5 0 8.2 2.4 10.2 6.3.2.5 1 .3 1-.3C22.2 12 18.5 7.6 11 7z'
 
 /** Vocorum's own mark, the V of the app icon (scripts/app-icons.mjs MARK), for commands. */
 export function VocorumGlyph({ size }: { size: number }) {
@@ -177,13 +183,13 @@ export function VocorumGlyph({ size }: { size: number }) {
   )
 }
 
-export function Icon({ name, size = 20, className, solid }: { name: IconName; size?: number; className?: string; solid?: boolean }) {
-  const silhouette = solid ? SOLID[name] : undefined
-  const filled = !!silhouette || FILLED.has(name)
+export function Icon({ name, size = 20, className, touch }: { name: IconName; size?: number; className?: string; /** As a touch sheet draws it. */ touch?: boolean }) {
+  const own = touch ? TOUCH[name] : undefined
+  const filled = own ? !own.line : FILLED.has(name)
   return (
     <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke={filled ? 'none' : 'currentColor'} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {/* A fixed 1.75px line at any rendered size, so small and large icons weigh the same. */}
-      <path d={silhouette ?? PATHS[name]} fillRule={silhouette || CUT.has(name) ? 'evenodd' : undefined} vectorEffect="non-scaling-stroke" />
+      <path d={own?.d ?? PATHS[name]} fillRule={(own && filled) || CUT.has(name) ? 'evenodd' : undefined} vectorEffect="non-scaling-stroke" />
     </svg>
   )
 }

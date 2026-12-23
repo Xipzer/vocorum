@@ -155,6 +155,7 @@
   /* The dim behind a dialog, a sheet and Settings: Discord's 52% in this theme (72% in its dark ones).
      Words drawn on it stay light (the quick switcher's title). */
   --scrim: rgb(0 0 0 / 0.522);
+  --sheet-scrim: var(--scrim);
   --on-scrim: #ffffff;
   /* The shadow under floating surfaces: Discord's low and high shadows for this theme, 8% and 12% black. */
   --shadow-float: 0 1px 4px rgb(0 0 0 / 0.08), 0 12px 36px rgb(0 0 0 / 0.12);

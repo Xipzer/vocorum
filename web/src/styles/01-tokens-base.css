@@ -150,6 +150,7 @@
   --spoiler-bg-hover: #23232a;
   /* The dim behind a dialog, a sheet and Settings, and words drawn on it (the quick switcher's title). */
   --scrim: rgb(0 0 0 / 0.72);
+  --sheet-scrim: rgb(0 0 0 / 0.8); /* behind a sheet on a touch screen */
   --on-scrim: var(--text-strong);
   /* Controls. A switch's knob when off; the well of an unticked radio or checkbox; a plain button hovered
      and pressed; the emoji picker's category icons at rest; the disc behind a letter avatar. */

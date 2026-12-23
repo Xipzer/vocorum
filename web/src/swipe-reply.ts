@@ -10,7 +10,7 @@
 // keeps the touch; rightward is Back's (the left edge, App.tsx), never this one's.
 
 import { followSwipe, scrollsAcross } from './gesture.ts'
-import { solidPath } from './icons.tsx'
+import { REPLY_ARROW } from './icons.tsx'
 import { moved } from './motion.ts'
 import { listen } from './perf.ts'
 
@@ -57,7 +57,7 @@ export function swipeToReply(list: HTMLElement, reply: (id: string) => void): ()
           const a = document.createElement('span')
           a.className = 'reply-swipe'
           a.setAttribute('aria-hidden', 'true')
-          a.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="${solidPath('reply')}" fill="currentColor" fill-rule="evenodd"/></svg>`
+          a.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="${REPLY_ARROW}" fill="currentColor" fill-rule="evenodd"/></svg>`
           row.append(a)
         }
         return drawnBy(at)
