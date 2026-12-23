@@ -1,4 +1,4 @@
-import { api, type SessionSummary } from './api.ts'
+import { api, ApiError, type SessionSummary } from './api.ts'
 import { catalogueGuard, choiceName, commonModels, inUse, levelsFor, notePick, openedGuard, reasoningFor, switchModel, switchesDirect, type ModelChoice } from './models.ts'
 import { ProviderMark } from './providers.tsx'
 import { accessName } from './model-order.ts'
@@ -9,7 +9,9 @@ import { store } from './store.ts'
 
 export type RunAction = 'Model' | 'Reasoning' | 'Stop'
 export type Apply = (run: SessionSummary) => Promise<void>
-export const runKey = (s: SessionSummary) => `${s.id}:${s.runStartedAt ?? s.since}`
+// A run by its start. From a lost connection until the sessions are read again it is the start as last read: `since`
+// moves with every step, and what he had selected would be other runs.
+export const runKey = (s: SessionSummary) => `${s.id}:${s.runStartedAt ?? s.runWas ?? s.since}`
 export const levelName = (value?: string) => !value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1)
 
 // Agents freezes its list under the pointer. Never send a stale selection to a replacement run.
@@ -19,11 +21,25 @@ function current(s: SessionSummary) {
   return live
 }
 
+/** Once the run's start is read again after a lost connection: a Stop is never sent to the run that took its place. */
+const read = (id: string) => new Promise<void>((resolve, reject) => {
+  const known = () => {
+    const s = store.data.sessions[id]
+    if (s?.runWas !== undefined && s.runStartedAt == null) return
+    off()
+    window.clearTimeout(timer)
+    resolve()
+  }
+  const off = store.subscribe(known)
+  const timer = window.setTimeout(() => { off(); reject(new ApiError(0, "Can't reach the hub.")) }, STOP_WAIT_MS)
+  known()
+})
+
 export const supportsStop = (s: SessionSummary) => store.commandsFor(s.id).some(c => c.name === 'abort')
 
 export const stopRun: Apply = async s => {
   if (!supportsStop(s)) throw new Error('This bot does not support /abort.')
-  const result = await orNotDone(whenHubAnswers(() => api.command(current(s).id, 'abort', []), { within: STOP_WAIT_MS }), 'The run did not stop.')
+  const result = await orNotDone(whenHubAnswers(() => read(s.id).then(() => api.command(current(s).id, 'abort', [])), { within: STOP_WAIT_MS }), 'The run did not stop.')
   if (!result.acknowledged) throw new Error('The bot did not answer.')
 }
 

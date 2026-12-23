@@ -1442,7 +1442,7 @@ class Store {
     this.replicasHeard++ // A pending services read predates this disconnect.
     this.loadingOverview = null
     forgetRunClocks()
-    const sessions = Object.fromEntries(Object.entries(this.data.sessions).map(([id, s]) => [id, s.runStartedAt == null ? s : { ...s, runStartedAt: null }]))
+    const sessions = Object.fromEntries(Object.entries(this.data.sessions).map(([id, s]) => [id, s.runStartedAt == null ? s : { ...s, runStartedAt: null, runWas: s.runStartedAt }]))
     // From here on messages can be missed. The first close counts: a later one must not move the mark past a hole.
     const messages = Object.fromEntries(Object.entries(this.data.messages).map(([id, m]) => {
       const staleFrom = m.staleFrom ?? m.list.findLast((x) => !x.local)?.id

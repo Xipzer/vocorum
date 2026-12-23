@@ -308,6 +308,8 @@ export type SessionSummary = {
   since: string
   lastMessageId: string | null
   runStartedAt?: number | null // source epoch ms; older hubs have no execution clock
+  /** This device only: the start as last read, from a lost connection (which leaves `runStartedAt` null) until it is read again. */
+  runWas?: number
   ask?: { text: string; messageId: string; saidIn?: string; before?: string; choices?: Array<{ customId: string; label: string; style: number }>; openOnly?: boolean }
   lastStep?: string
   error?: string
