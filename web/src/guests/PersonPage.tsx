@@ -3,7 +3,7 @@
 // End access closes all of it at once. The hub counts and decides, the page shows.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ApiError, type EndedAccess } from '../api.ts'
+import { ApiError, type EndedAccess, type SignInCode } from '../api.ts'
 import { Avatar } from '../Avatar.tsx'
 import { Dialog } from '../Dialog.tsx'
 import { FormError } from '../ErrorNote.tsx'
@@ -18,6 +18,7 @@ import { Waits } from '../WaitRing.tsx'
 import { mayShare } from './guests.ts'
 import { looksAway } from '../native.ts'
 import { useVoice } from '../voice.ts'
+import { GuestCode } from './GuestCode.tsx'
 import { viewAs } from './view.ts'
 import { personApi, type Later, type PersonShare, type PersonShares, type Undoing } from './person.ts'
 
@@ -64,6 +65,14 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
     setEnding(false)
     setEnded({ who, ended: now, undoBy: performance.now() + (now?.undo_ms ?? 0) })
   }
+  const [made, setMade] = useState<SignInCode | null>(null)
+  const [making, setMaking] = useState<boolean | null>(false)
+  const make = async () => {
+    setMaking(true)
+    const now = await personApi.code(id).catch(() => null)
+    setMade(now)
+    setMaking(now ? false : null)
+  }
   // It stays until he leaves it: closed, Undo would have no place.
   if (ended) return <Ended {...ended} guest={ended.who.guest} busy={ending} onAgain={() => void end(ended.who)} onClose={onClose} />
   if (!person || person === 'gone') return (
@@ -75,6 +84,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
     </Dialog>
   )
   const { name, guest, devices, last_seen, code } = person
+  if (made) return <GuestCode name={name} {...made} onClose={() => { setMade(null); void read() }} />
   const here = devices.length ? `signed in on ${count(devices.length, 'device')}` : code && code.expires_at < Date.now() ? 'the code has run out' : 'not signed in yet'
   return (
     <Dialog title={name} className="person-page" onClose={onClose} heading={
@@ -85,8 +95,10 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
     }>
       <div className="person-does">
         {guest && <button type="button" className="button medium primary" onClick={() => void looksAway().then(() => viewAs(id))}>View as {name}{talking && ' (ends your call)'}</button>}
+        {guest && !devices.length && <button type="button" className="button medium" disabled={making === true} onClick={() => void make()}><Waits on={making === true} failed={null}>New code</Waits></button>}
         <button type="button" className="button medium soft-danger" disabled={ending} onClick={() => void end(person)}><Waits on={ending} failed={null}>End access</Waits></button>
       </div>
+      {making === null && <FormError>There is no new code. Try again.</FormError>}
       {person.later.length > 0 && <New id={id} later={person.later} onDone={read} />}
       {/* Drawn for an empty list too: the last line he stopped still offers Undo in it. */}
       <Shares shares={person.shares} read={read}>

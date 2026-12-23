@@ -243,3 +243,25 @@ check('a hub that has guests switched off shows nothing of it and asks nothing',
   expect([await page.count(), await p.locator('.readers-mark').count(), asked]).toEqual([0, 0, []])
   await p.context().close()
 }, 60_000)
+
+check('nobody has signed in yet: a new code in one press, to send; signed in, there is none to ask for', async () => {
+  const { p, page } = await open('desktop', { ...sam(), devices: [], last_seen: null, code: { expires_at: Date.now() - DAY } })
+  let up = false, asked = 0
+  await p.route(`**/client/users/${SAM}/welcome`, (r) => { asked++; return up ? r.fulfill({ json: { code: 'KITE-MOSS-42', expires_at: Date.now() + DAY } }) : r.fulfill({ status: 500, json: {} }) })
+  await page.getByText('Guest · the code has run out').waitFor()
+  await page.getByRole('button', { name: 'New code' }).click()
+  await page.getByText('There is no new code. Try again.').waitFor()
+  up = true
+  await page.getByRole('button', { name: 'New code' }).click()
+  const code = p.getByRole('dialog', { name: 'Code for Sam' })
+  await code.getByText('KITE-MOSS-42').first().waitFor()
+  expect(asked).toBe(2)
+  await still(p, 'person-code')
+  await code.getByRole('button', { name: 'Done' }).click()
+  await page.getByText('Guest · the code has run out').waitFor()
+  await p.context().close()
+  const in_ = await open('desktop', sam())
+  await in_.page.getByRole('button', { name: 'End access' }).waitFor()
+  expect(await in_.page.getByRole('button', { name: 'New code' }).count()).toBe(0)
+  await in_.p.context().close()
+}, 60_000)

@@ -24,4 +24,6 @@ export const personApi = {
   undo: (undo: string) => call<void>(`/client/shares/undo/${undo}`, { method: 'POST', json: {} }),
   later: (id: string, answer: { yes: string[]; no: string[] }) => call<unknown>(`/client/people/${id}/later`, { method: 'POST', json: answer }),
   end: api.endAccess,
+  /** Only while he has not signed in: the code of before is void. */
+  code: api.welcome,
 }
