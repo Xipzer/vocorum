@@ -3929,7 +3929,7 @@ export function App() {
       state.catch(() => {})
       let away: unknown = null
       const ask = () => api.status().catch((e) => { away = e; if (turnedAway(e)) return { signedIn: false, device: null, open: false, local: false }; throw e })
-      let status = await ask()
+      let status: Awaited<ReturnType<typeof api.status>> = await ask()
       if (!status.signedIn && status.open) {
         await api.openSignIn()
         status = await ask()
@@ -3940,14 +3940,15 @@ export function App() {
       if (!status.signedIn) {
         // A revoked device keeps none of the person's chats.
         // Removed from the hub, it keeps nothing of his at all: he will not send what waits here.
-        const sure = !away || removed(away) || Boolean(store.data.state) || refusedOnce.current
+        const gone = removed(away) || (status.reason === 'not-a-member' && (Boolean(store.data.state) || await store.hasKept()))
+        const sure = !away || gone || Boolean(store.data.state) || refusedOnce.current
         refusedOnce.current = Boolean(away)
-        const gone = removed(away) ? clearDevice() : sure ? forgetMessages() : undefined
-        if (removed(away)) setWhyOut('You no longer have access to this hub.')
+        const cleared = gone ? clearDevice() : sure ? forgetMessages() : undefined
+        if (gone) setWhyOut('You no longer have access to this hub.')
         else if (away || store.data.state) setWhyOut('This device was signed out.')
         if (!store.data.state) return setPhase('login')
         // Nor are they left on the screen.
-        await gone
+        await cleared
         return location.reload()
       }
       signedIn.local = Boolean(status.local)

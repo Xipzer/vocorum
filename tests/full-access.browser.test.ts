@@ -124,9 +124,12 @@ test.skipIf(!ready)('it never says out before the person is: a step that failed 
 
 test.skipIf(!ready)('undone within its time: the servers are back, the devices are not', async () => {
   const { p, asked, answers } = await open([SAM])
-  answers.push({ json: done({ undo_ms: 10_000 }) }, { status: 204 })
+  answers.push({ json: done({ undo_ms: 10_000 }) }, { status: 500 }, { status: 204 })
   await line(p).getByRole('button', { name: 'End access' }).click()
-  await p.getByRole('dialog', { name: 'Sam is out' }).getByRole('button', { name: 'Undo' }).click()
+  const sheet = p.getByRole('dialog', { name: 'Sam is out' })
+  await sheet.getByRole('button', { name: 'Undo' }).click()
+  await sheet.getByText('That was not undone. Try again.').waitFor()
+  await sheet.getByRole('button', { name: 'Undo' }).click()
   await p.getByRole('dialog', { name: 'Sam is back in your servers' }).getByText('Their devices need a new link', { exact: false }).waitFor()
   expect(asked.at(-1)).toBe(`/client/people/${SAM.id}/end/undo{}`)
   await p.context().close()

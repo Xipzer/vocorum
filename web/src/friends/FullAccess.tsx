@@ -71,8 +71,9 @@ function People({ people, busy, onEnd, onClose }: { people: FullAccess[]; busy: 
 }
 
 function Ended({ who, ended, undoBy, busy, onAgain, onClose }: Extract<Shown, { of: 'ended' }> & { busy: boolean; onAgain: () => void; onClose: () => void }) {
-  const [undo, setUndo] = useState<'may' | 'asks' | 'done' | 'failed' | null>(undoBy > performance.now() ? 'may' : null)
+  const [undo, setUndo] = useState<'may' | 'asks' | 'done' | null>(undoBy > performance.now() ? 'may' : null)
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
+  const [notBack, setNotBack] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const alive = useRef(true)
   useEffect(() => () => { alive.current = false }, [])
@@ -89,8 +90,12 @@ function Ended({ who, ended, undoBy, busy, onAgain, onClose }: Extract<Shown, { 
   const left = ended?.steps.filter((s) => !s.ok).map((s) => LEFT[s.step] + (s.failed?.length ? ` (${s.failed.join(', ')})` : '')) ?? []
   const back = async () => {
     setUndo('asks')
-    const how = await api.undoEndAccess(who.id).then(() => 'done' as const, (e) => e instanceof ApiError && e.status === 410 ? null : 'failed' as const)
-    if (alive.current) setUndo(how)
+    setNotBack(false)
+    const how = await api.undoEndAccess(who.id).then(() => 'done' as const, (e) => e instanceof ApiError && e.status === 410 ? null : 'may' as const)
+    if (!alive.current) return
+    // Offered again for what is left of its time, as the hub takes it.
+    setUndo(how)
+    setNotBack(how !== 'done')
   }
   const remove = async (a: EndedAccess['added'][number]) => {
     setFailed(null)
@@ -115,7 +120,7 @@ function Ended({ who, ended, undoBy, busy, onAgain, onClose }: Extract<Shown, { 
         {ended.already ? <p>{who.name} was out already.</p>
           : out && <p>{`Signed out on ${count(step('sign-out')!.count ?? 0, 'device')}, taken out of ${count(step('servers')!.count ?? 0, 'server')}.`}</p>}
         {left.length > 0 && <FormError>{`Not done: ${left.join(', ')}.`}</FormError>}
-        {undo === 'failed' && <FormError>That could not be undone. Invite {who.name} again in Settings, Members.</FormError>}
+        {notBack && <FormError>{undo ? 'That was not undone. Try again.' : `That could not be undone. Invite ${who.name} again in Settings, Members.`}</FormError>}
         {out && <>
           <h3>{ended.from_discord ? 'Two things only you can do' : 'One thing only you can do'}</h3>
           <ul className="access-list">

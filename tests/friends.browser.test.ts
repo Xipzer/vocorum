@@ -25,6 +25,8 @@ test.skipIf(!ready)('given, seen at once, ended with one press; the friend’s w
   const role = await api(`/client/guilds/${guildId}/roles`, 'POST', { name: 'Helpers', permissions: String(P.MANAGE_GUILD) })
   await api(`/client/guilds/${guildId}/members/${sam.userId}/roles`, 'PUT', { roles: [role.id] })
   await line.getByText('Sam has full access to this computer').waitFor()
+  // Made in that time: the sheet lists it, and Remove takes it away.
+  const extra = await api(`/client/guilds/${guildId}/roles`, 'POST', { name: 'Night shift', permissions: '0' })
   // The friend has no such line.
   expect(await his.locator('.access-line').count()).toBe(0)
   await line.getByRole('button', { name: 'End access' }).click()
@@ -32,6 +34,10 @@ test.skipIf(!ready)('given, seen at once, ended with one press; the friend’s w
   await sheet.getByText('Signed out on 1 device, taken out of 1 server.').waitFor()
   await sheet.getByRole('button', { name: 'Undo' }).waitFor()
   await still(me, 'friend-ended')
+  const made = sheet.locator('li', { hasText: 'Night shift' })
+  await made.getByRole('button', { name: 'Remove' }).click()
+  await made.waitFor({ state: 'detached' })
+  expect(await f.hub.twin.prisma.role.count({ where: { id: extra.id } })).toBe(0)
   await line.waitFor({ state: 'detached' })
   // His open window leaves by itself, and the hub gives a browser that asks for the app one line: no data and no app.
   await his.getByText("You don't have access to this hub.").waitFor({ timeout: 25_000 })

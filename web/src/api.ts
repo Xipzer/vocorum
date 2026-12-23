@@ -543,7 +543,9 @@ const named = new Map<string, string[]>()
 
 export const api = {
   poll: (channel: string, message: string, answers?: number[]) => { const path = `/client/channels/${channel}/messages/${message}/poll`; return answers ? repeated<Poll>(path, { method: 'PUT', json: { answers } }) : call<Poll>(path) },
-  status: () => call<{ signedIn: boolean; device: { id: string; name: string } | null; open?: boolean; local?: boolean }>('/client/auth/status'),
+  /** `reason` 'not-a-member': nobody here has this account any more, nor is the device signed in. A guest who has yet to
+   *  enter a code is told the same. */
+  status: () => call<{ signedIn: boolean; reason?: string; device: { id: string; name: string } | null; open?: boolean; local?: boolean }>('/client/auth/status'),
   // The hub's own updates (owner only): what is new, install it, and whether it installs by itself.
   hubUpdate: () => call<HubUpdate>('/client/hub/update'),
   hubUpdateCheck: () => call<HubUpdate>('/client/hub/update/check', { method: 'POST', json: {}, limit: 180_000 }),

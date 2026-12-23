@@ -66,7 +66,8 @@ async function kept(size: 'desktop' | 'phone' = 'desktop') {
   /** The hub ends the line and answers everything with this from then on. */
   const refuse = async (status: number, json: object) => {
     away = true
-    await p.route(HUB, (r) => r.fulfill({ status, json }))
+    // The sign-in check itself may be answered: then the rest is refused.
+    await p.route(HUB, (r) => r.fulfill(status === 200 && !r.request().url().endsWith('/client/auth/status') ? { status: 401, json: { error: 'Sign in' } } : { status, json }))
     for (const line of lines) await line.close()
   }
   return { p, refuse, lose: async () => { away = true; await p.route(HUB, (r) => r.abort()) }, back: async () => { away = false; await p.unroute(HUB) } }
@@ -135,6 +136,7 @@ test.skipIf(!behaviour)('a device signed out meanwhile shows it no longer than u
 // 403 with the reason: removed from the hub. 401: how the app's own shell says that the hub takes this device no more.
 for (const [who, status, json, words] of [
   ['a person who was removed from the hub', 403, { error: 'Forbidden', reason: 'not-a-member' }, 'You no longer have access to this hub.'],
+  ['the same, told by an address that answers the sign-in check', 200, { signedIn: false, device: null, reason: 'not-a-member' }, 'You no longer have access to this hub.'],
   ['the app, once the hub takes its device no more', 401, { error: 'This device was signed out of the hub. Pair it again.' }, 'This device was signed out.'],
 ] as const) test.skipIf(!behaviour)(`${who} is not left on the chat he had open`, async () => {
   const { p, refuse } = await kept('phone')
@@ -149,7 +151,7 @@ for (const [who, status, json, words] of [
     await p.reload()
   }
   // Signed out he may come back to what he wrote; removed, nothing of his stays.
-  expect(await p.evaluate(() => localStorage.getItem('draft:1'))).toBe(status === 403 ? null : 'half a thought')
+  expect(await p.evaluate(() => localStorage.getItem('draft:1'))).toBe(status === 401 ? 'half a thought' : null)
   await p.context().close()
 }, 60_000)
 
