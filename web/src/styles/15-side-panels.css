@@ -425,12 +425,21 @@ mark {
 .channel-page-tabs .tab { padding: 10px 0; }
 /* The phone layout and touch tablets share Discord's channel page. On both, the tab labels
    sit 30pt below the thread kind and 23pt above the rule. The group heading sits 34pt below
-   the rule and 17pt above the first card (centres measured on iPhone and iPad, 12 Dec). */
+   the rule and 17pt above the first card (centres measured on iPhone and iPad, 12 Dec). The actions
+   are 48pt apart, the last one's middle 40pt from the edge. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) {
+  .channel-page-acts { margin-inline-end: 10px; }
+  .channel-page-acts .icon-button { width: 44px; height: 44px; }
+  .panel-head .channel-page-acts .icon-button > svg { width: 24px; height: 24px; }
+  .panel-head .channel-page-acts .icon-button > .channel-page-gear { width: 26px; height: 26px; }
+  .channel-page-mark { border-radius: var(--r-control); background: var(--group); color: var(--text-strong); }
+  .channel-page-mark svg { stroke-width: 2; }
   .channel-page-name { font-weight: var(--fw-bold); }
+  .channel-page-kind.thread { color: var(--text-strong); }
   .channel-page-kind .link-button { color: var(--channel-link, var(--link)); }
-  .channel-page-tabs { margin-top: 1px; }
+  .channel-page-tabs { margin-top: 1px; border-bottom-color: var(--line-card); }
   .channel-page-tabs .tab { padding: 10px 0 13px; font: var(--fw-semibold) var(--fs-small) / 20px var(--font); }
+  .channel-page-tabs .tab[aria-selected='false'] { color: var(--text-faint); }
   .channel-panel .panel-section { margin: 19px 0 7px; font: var(--fw-medium) var(--fs-body) / 20px var(--font); }
 }
 /* A popover holds its own pages, as iOS's do: one pushed in it (Bookmarks from Notifications) is left
@@ -502,10 +511,12 @@ mark {
 .sheet-layer.phone .panel-sheet > .side-panel > .panel-head > .panel-back { display: inline-grid; }
 .sheet-layer.phone .panel-sheet .panel-body { flex: none; overflow: visible; padding-bottom: 0; }
 /* Members on the page opens with Discord's Invite Members row: a grouped card the width of the
-   page's 16px insets (the body adds its own 8px), its icon, words and a chevron. */
-.invite-row { display: flex; align-items: center; gap: 12px; width: calc(100% - 16px); min-height: var(--sheet-row-h); margin: 12px 8px 8px; padding: 0 12px 0 16px; border: 0; border-radius: var(--r-float); background: var(--group); color: var(--text-strong); font: var(--fw-medium) var(--fs-body) / 20px var(--font); text-align: start; cursor: pointer; }
+   page's 16px insets (the body adds its own 8px), its icon, words and a chevron. It is a button, so
+   one step lighter than the cards of members under it, with an edge: 58 tall, 24 under the tabs' rule. */
+.invite-row { display: flex; align-items: center; gap: 16px; width: calc(100% - 16px); min-height: 58px; margin: 20px 8px 23px; padding: 0 13px 0 17px; border: 1px solid color-mix(in srgb, var(--text-strong) 4.3%, var(--group)); border-radius: var(--r-float); background: color-mix(in srgb, var(--text-strong) 2.4%, var(--group)); background-clip: padding-box; color: var(--text-strong); font: var(--fw-medium) var(--fs-body) / 20px var(--font); text-align: start; cursor: pointer; }
 .invite-row > span { flex: 1; }
-.invite-row > svg { flex: none; color: var(--text-muted); }
+.invite-row > svg { flex: none; }
+.invite-row > svg:last-child { color: var(--text-muted); }
 @media (hover: hover) { .invite-row:hover { background-image: linear-gradient(var(--fill-hover), var(--fill-hover)); } }
 .invite-row:not(:where([data-dragging] *, html[data-moving] *)):active { background-image: linear-gradient(var(--fill-press), var(--fill-press)); }
 /* Media, Links and Files (Finds.tsx), on the page and in Search: a row is its mark (a picture,

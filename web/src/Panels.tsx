@@ -3063,9 +3063,9 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       <div className="panel-body">
         {invite && (
           <button className="invite-row" onClick={() => sessionActions.settings?.('invite')}>
-            <Icon name="invite" size={20} />
+            <Icon name="invite" size={24} touch />
             <span>Invite Members</span>
-            <Icon name="chevron" size={18} />
+            <Icon name="chevron" size={24} />
           </button>
         )}
         {hoisted.map((role) => {

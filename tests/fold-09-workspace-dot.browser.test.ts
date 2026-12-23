@@ -25,7 +25,8 @@ test.skipIf(!behaviour)('in a narrow header the dot is on More, and on a phone a
   await p.locator('.composer textarea').waitFor()
   // A 900px window leaves the chat under 640px: the Workspace button leaves the toolbar.
   await expect.poll(() => p.locator('.chat-header button[aria-label="Workspace"]').isVisible()).toBe(false)
-  expect(await dot(p, '.chat-header button[aria-label="More"]')).toBe(true)
+  // The question comes with the chat's messages, which may be a moment behind the box.
+  await expect.poll(() => dot(p, '.chat-header button[aria-label="More"]')).toBe(true)
   await p.getByRole('button', { name: 'More', exact: true }).click()
   await p.getByRole('menuitem', { name: 'Workspace · needs you' }).waitFor()
   await p.context().close()
@@ -33,7 +34,7 @@ test.skipIf(!behaviour)('in a narrow header the dot is on More, and on a phone a
   const m = await f.page('phone')
   await f.go(m, thread())
   await m.locator('.composer textarea').waitFor()
-  expect(await dot(m, '.chat-header .chat-title')).toBe(true)
+  await expect.poll(() => dot(m, '.chat-header .chat-title')).toBe(true)
   await m.locator('.chat-header .chat-title').tap()
   await m.getByRole('button', { name: 'More options' }).tap()
   await m.getByRole('menuitem', { name: 'Workspace · needs you' }).waitFor()

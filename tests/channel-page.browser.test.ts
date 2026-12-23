@@ -92,11 +92,11 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     expect(await shownText(page.locator('.panel-body > *').first())).toBe('Invite Members')
     expect(await shownText(page.locator('.panel-section').first())).toMatch(/^Online —\s+\d+$/)
     expect(await page.locator('.member .owner-crown').count()).toBe(1)
-    // As Discord's there: the Invite row and each member's row are 56pt, the members of a group in
+    // As Discord's there: the Invite row is 58pt and each member's row 56pt, the members of a group in
     // one card 16pt from the page's sides with 12pt corners, the picture 12pt into it (an iPad's page is
     // its form sheet, so its sides are the card's).
     const rows = await page.locator('.invite-row, .member-card, .member-card > .member').evaluateAll((all) => all.map((el) => { const r = el.getBoundingClientRect(), side = el.closest('.channel-panel')!.getBoundingClientRect(); return { kind: el.className.split(' ')[0], left: Math.round(r.left - side.left), right: Math.round(side.right - r.right), height: Math.round(r.height), radius: getComputedStyle(el).borderTopLeftRadius } }))
-    expect(rows.filter((r) => r.kind === 'invite-row').map((r) => [r.left, r.right, r.height, r.radius])).toEqual([[16, 16, 56, '12px']])
+    expect(rows.filter((r) => r.kind === 'invite-row').map((r) => [r.left, r.right, r.height, r.radius])).toEqual([[16, 16, 58, '12px']])
     expect(rows.filter((r) => r.kind === 'member-card').every((r) => r.left === 16 && r.right === 16 && r.radius === '12px')).toBe(true)
     expect(rows.filter((r) => r.kind === 'member').every((r) => r.height === 56)).toBe(true)
     expect(await page.locator('.member-card > .member').count()).toBe(await page.locator('.member').count())
@@ -106,8 +106,9 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     // Media, Links and Files: what this channel holds, as Search's tabs of those names list it.
     await page.getByRole('tab', { name: 'Media' }).tap()
     await expect.poll(() => page.locator('.search-media-tile').count()).toBe(1)
-    // A tile is a copy about its own size from the hub, not the original (asked once the tile knows its size).
-    await expect.poll(() => page.locator('.search-media-tile img').getAttribute('src')).toMatch(/^\/attachments\/.*[?&]width=\d+$/)
+    // A tile is a copy about its own size from the hub, not the original (asked once the tile knows its size); once
+    // the device keeps that copy, it is drawn from there and says whose it is behind the #.
+    await expect.poll(() => page.locator('.search-media-tile img').getAttribute('src')).toMatch(/^(?:blob:[^#]+#)?\/attachments\/.*[?&]width=\d+$/)
     await page.getByRole('tab', { name: 'Links' }).tap()
     await page.locator('.find-row', { hasText: 'https://example.com/flamingo' }).waitFor()
     await page.getByRole('tab', { name: 'Files' }).tap()
@@ -155,6 +156,47 @@ for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.ph
     await expect.poll(() => p.locator('.channel-panel').count()).toBe(0)
     await p.context().close()
   }, 90_000)
+}
+
+// Discord's iPad stills of 12 Dec and its iPhone film of the same day, which agree (HEAD-008, Chat Touch 23 Dec).
+for (const [name, size, at] of [['a phone', { width: 440, height: 956 }, PAGE.phone], ['an iPad', { width: 1376, height: 1032 }, PAGE.ipad]] as const) {
+  inBoth(`${name}: the page's head, tile, rule and Invite Members stand and are drawn as Discord's`, async (app) => {
+    const p = await f.page(size, { theme: 'dark' }, { touch: true, ...app })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      await p.locator('.chat-header .chat-title').tap()
+      await p.locator(`${at} .invite-row`).waitFor()
+      await p.waitForTimeout(600)
+      const seen = await p.locator(at).evaluate((page) => {
+        const of = (s: string) => page.querySelector(s)!, r = (el: Element) => el.getBoundingClientRect()
+        const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+        const rgb = (colour: string) => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = colour; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data.slice(0, 3)] }
+        const acts = [...page.querySelectorAll('.channel-page-acts svg')], mark = of('.channel-page-mark'), rule = of('.channel-page-tabs'), invite = of('.invite-row')
+        return {
+          fromEdge: acts.map((svg) => Math.round(r(page).right - (r(svg).left + r(svg).right) / 2)),
+          drawn: acts.map((svg) => { const b = (svg.firstElementChild as SVGPathElement).getBBox(), line = svg.getAttribute('fill') === 'none' ? 2 : 0, scale = r(svg).width / 24; return [Math.round(b.width * scale) + line, Math.round(b.height * scale) + line, line ? 'line' : 'solid'] }),
+          tab: rgb(getComputedStyle(of('.channel-page-tabs .tab[aria-selected="false"]')).color),
+          mark: [r(mark).width, r(mark).height, getComputedStyle(mark).borderRadius, rgb(getComputedStyle(mark).backgroundColor), rgb(getComputedStyle(mark).color)],
+          sign: (() => { const svg = mark.querySelector('svg')!, b = (svg.firstElementChild as SVGPathElement).getBBox(), scale = r(svg).width / 24; return [Math.round(b.width * scale) + 2, Math.round(b.height * scale) + 2] })(),
+          rule: rgb(getComputedStyle(rule).borderBottomColor),
+          invite: [Math.round(r(invite).top - r(rule).bottom), r(invite).height, rgb(getComputedStyle(invite).backgroundColor), rgb(getComputedStyle(invite).borderTopColor)],
+          glyph: rgb(getComputedStyle(invite.querySelector('svg')!).color),
+          card: Math.round(r(of('.member-card')).top - r(invite).bottom),
+        }
+      })
+      expect(seen).toEqual({
+        fromEdge: [184, 136, 88, 40],
+        drawn: [[21, 21, 'line'], [18, 22, 'solid'], [22, 22, 'solid'], [17, 3, 'solid']],
+        tab: [150, 151, 158],
+        mark: [40, 40, '8px', [45, 45, 50], [251, 251, 251]],
+        sign: [20, 20],
+        rule: [50, 50, 55],
+        invite: [24, 58, [50, 50, 55], [54, 54, 59]],
+        glyph: [251, 251, 251],
+        card: 50,
+      })
+    } finally { await p.context().close() }
+  })
 }
 
 test.skipIf(!behaviour)('a computer: the name in the header opens no page, and the panels are as they were', async () => {

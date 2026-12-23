@@ -159,7 +159,9 @@ export const Tick = () => (
 // What a touch sheet's rows and the + drawer wear, as Discord's apps draw them (iPhone 5 Dec 007 and 006 of 2130Z, iPad
 // 12 Dec channel press, at twelve times): line arrows, an open bookmark and a chain with its middle link; the rest solid, their cuts showing the
 // surface beneath.
-const TOUCH: Partial<Record<IconName, { d: string; line?: true }>> = {
+const TOUCH: Partial<Record<IconName, { d: string; /** Drawn as a line: 1.75px, or this wide. */ line?: true | number }>> = {
+  search: { line: 2, d: 'M10 2a8 8 0 1 0 0 16 8 8 0 0 0 0-16M15.7 15.7 21 21' },
+  bell: { d: 'M12 1a2.2 2.2 0 0 1 2.05 1.45C17 3.5 18.9 6.1 18.9 9.3v1.6c0 .8.3 1.4.9 1.9.8.6 1.2 1.4 1.2 2.3s-.5 1.5-1.4 1.8c-2 .7-4.7 1-7.6 1s-5.6-.3-7.6-1C3.5 16.6 3 16 3 15.1s.4-1.7 1.2-2.3c.6-.5.9-1.1.9-1.9V9.3C5.1 6.1 7 3.5 9.95 2.45A2.2 2.2 0 0 1 12 1M9.3 19.3h5.4a.4.4 0 0 1 .4.5 3.1 3.1 0 0 1-6.2 0 .4.4 0 0 1 .4-.5z' },
   reply: { line: true, d: 'M8.2 3.7 3.7 8.2l4.5 4.6M3.7 8.2h7.8a7 7 0 0 1 7 7v4.2' },
   forward: { line: true, d: 'M15.8 3.7l4.5 4.5-4.5 4.6M20.3 8.2h-7.8a7 7 0 0 0-7 7v4.2' },
   bookmark: { line: true, d: 'M5.5 20.4V5.4a1.8 1.8 0 0 1 1.8-1.8h9.4a1.8 1.8 0 0 1 1.8 1.8v15l-5.6-5a1.4 1.4 0 0 0-1.8 0z' },
@@ -195,7 +197,7 @@ export function Icon({ name, size = 20, className, touch }: { name: IconName; si
   const own = touch ? TOUCH[name] : undefined
   const filled = own ? !own.line : FILLED.has(name)
   return (
-    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke={filled ? 'none' : 'currentColor'} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke={filled ? 'none' : 'currentColor'} strokeWidth={typeof own?.line === 'number' ? own.line : 1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {/* A fixed 1.75px line at any rendered size, so small and large icons weigh the same. */}
       <path d={own?.d ?? PATHS[name]} fillRule={(own && filled) || CUT.has(name) ? 'evenodd' : undefined} vectorEffect="non-scaling-stroke" />
     </svg>

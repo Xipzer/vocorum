@@ -213,5 +213,4 @@
   }
   .chat-header .chat-title:has(.title-icon) { font-weight: var(--fw-semibold); }
   .chat-header .sub-parent { font: var(--fw-medium) 13px/16px var(--font); color: var(--text-muted); }
-  .channel-page-acts .icon-button:is([aria-label="Notifications"], [aria-label^="Edit "]) svg { fill: currentColor; fill-rule: evenodd; stroke-width: 1; width: 24px; height: 24px; }
 }
