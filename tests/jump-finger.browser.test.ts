@@ -141,7 +141,8 @@ for (const by of ['finger', 'mouse'] as const) test.skipIf(!behaviour)(`the arro
     await pane(p).locator(`#m-${away}`).waitFor()
     await p.waitForTimeout(1500)
     await p.goto('about:blank')
-    await post(70)
+    // A screen and a little of them: what he sees, and the rest that is still to go.
+    await post(84)
     await p.route((url) => url.pathname === `/client/channels/${thread.id}/messages`, async (route) => {
       const asked = new URL(route.request().url()).searchParams
       if (asked.has('before') || asked.has('after')) await landing

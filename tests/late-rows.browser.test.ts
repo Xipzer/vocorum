@@ -19,8 +19,8 @@ beforeAll(async () => {
     return th
   }
   long = await make('Long messages', text)
-  // One line each and all by the same hand: twelve of them do not fill a phone.
-  short = await make('Short messages', (i) => `Line ${i}`)
+  // A line or two each and all by the same hand: twelve of them do not fill a phone, all of them fill two and more.
+  short = await make('Short messages', (i) => `Line ${i}${i % 2 ? '\nAnd its second.' : ''}`)
   other = await make('Another one', (i) => `Elsewhere ${i}`, 3)
 }, 120_000)
 afterAll(async () => { await f?.stop() })
