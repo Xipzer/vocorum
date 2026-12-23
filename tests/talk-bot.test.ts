@@ -224,6 +224,13 @@ test('a loud "mhm" may end the answer, but is not posted', async () => {
   await wait(800)
   says('Yes.')
   await posted('Yes.')
+  // One that says something is posted, also when it ended the reply.
+  const before = room.heard.frames
+  await answers('Shall I delete the old ones? They are of no use. Nobody reads them.')
+  await waitFor(() => room.heard.frames > before + 25)
+  await room.loud(450)
+  says('Sure.')
+  await posted('Sure.')
   await room.leave()
 }, 60_000)
 

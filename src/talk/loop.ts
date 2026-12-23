@@ -11,8 +11,10 @@ import { Ears, type EarsEvents, type Hearing } from './ears.ts'
 import { voiceLib } from './libs.ts'
 import { Mouth, type Voice } from './mouth.ts'
 
-// "Yes", "go on": said along with the reply, not over it. "No" is not: it is meant to stop the agent.
+// Said along with the reply, not over it. "No" is not among them: it is meant to stop the agent.
 const ALONG = /^(yeah|yep|yes|ok(ay)?|mhm+|uh-?huh|right|true|sure|lol|haha+|nice|cool|got it|go on|i see|wow)[.!,\s]*$/i
+// Of these, what says nothing even when it was so loud that it ended the reply. "Yes" does.
+const NOTHING_SAID = /^(yeah|mhm+|uh-?huh|right|lol|haha+|nice|cool|i see|wow)[.!,\s]*$/i
 // Ends on a word or a comma that asks for more: the sentence is not finished.
 const UNFINISHED = /(,|\b(so|and|but|or|because|cause|like|um|uh|er|in|on|at|to|of|for|with|from|into|about|the|a|an|my|your|our|their|this|that|these|those|is|are|was|were|be|which|who|if|when|then|than|basically|actually|just|also|maybe|i|we|you|it's|i'm|i've|i'd))\s*$/i
 
@@ -126,7 +128,8 @@ export class TalkLoop {
     const text = this.words.join(' ').replace(/\s+([.,!?])/g, '$1').trim()
     // "Mhm" while the reply goes on is not a turn: posted, it would interrupt the agent. Nor is one so loud that
     // it ended the reply.
-    if (ALONG.test(text) && (this.speaking || this.firstWordAt - this.cutAt < WORD_AFTER_MS)) return void (this.words = [])
+    const cut = this.firstWordAt - this.cutAt < WORD_AFTER_MS
+    if (cut ? NOTHING_SAID.test(text) : this.speaking && ALONG.test(text)) return void (this.words = [])
     // "Put it on the ..." and a pause to think: he gets a little longer, and any word starts that anew.
     if (UNFINISHED.test(text)) {
       this.unfinishedSince ||= Date.now()

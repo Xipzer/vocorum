@@ -95,9 +95,9 @@ export class TalkBot {
 
   private async joinOpenRooms(before?: Room) {
     const states = this.client.guilds.cache.flatMap((guild) => guild.voiceStates.cache)
-    for (const state of states.values()) {
-      if (state.id !== this.client.user?.id && !state.member?.user.bot) await this.join(state, before).catch((error: Error) => log('talk: a room could not be opened:', error.message))
-    }
+    // All at once: one that does not open holds up no other.
+    const people = [...states.values()].filter((state) => state.id !== this.client.user?.id && !state.member?.user.bot)
+    await Promise.all(people.map((state) => this.join(state, before).catch((error: Error) => log('talk: a room could not be opened:', error.message))))
   }
 
   async stop() {
