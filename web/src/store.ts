@@ -3145,7 +3145,7 @@ class Store {
             const reactions = [...(m.reactions_summary ?? [])]
             const index = reactions.findIndex((r) => r.emoji === d.emoji.name)
             const current = index >= 0 ? reactions[index]! : { emoji: d.emoji.name as string, count: 0, me: false }
-            if (add && me && current.me) return m
+            if (me && current.me === add) return m
             const next = { ...current, count: current.count + (add ? 1 : -1), me: me ? add : current.me }
             if (index >= 0) reactions[index] = next
             else reactions.push(next)

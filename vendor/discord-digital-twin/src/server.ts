@@ -525,6 +525,18 @@ export async function pinMessage({ prisma, gateway, news, channelId, messageId, 
   await news.created(gateway, systemId)
 }
 
+// Shared by the bot REST routes and simulated users. Told only when it changed something, as Discord does: a call made
+// again because its answer was lost was counted again on every screen, and took another person's reaction with it.
+export async function changeReaction({ prisma, gateway, channelId, guildId, messageId, userId, emoji, on }: { prisma: PrismaClient; gateway: DiscordGateway; channelId: string; guildId: string | null | undefined; messageId: string; userId: string; emoji: string; on: boolean }): Promise<void> {
+  const changed = on
+    ? await prisma.reaction.create({ data: { messageId, userId, emoji } }).then(() => true, (e) => { if (e?.code === 'P2002') return false; throw e })
+    : (await prisma.reaction.deleteMany({ where: { messageId, userId, emoji } })).count > 0
+  if (!changed) return
+  gateway.broadcast(on ? GatewayDispatchEvents.MessageReactionAdd : GatewayDispatchEvents.MessageReactionRemove, {
+    user_id: userId, channel_id: channelId, message_id: messageId, guild_id: guildId ?? undefined, emoji: { id: null, name: emoji },
+  })
+}
+
 // The message types a thread can start from.
 export const THREAD_STARTERS: number[] = [MessageType.Default, MessageType.Reply, MessageType.ChatInputCommand]
 
@@ -1388,28 +1400,7 @@ export function createServer({
             { status: 404, headers: { 'Content-Type': 'application/json' } },
           )
         }
-        await prisma.reaction.upsert({
-          where: {
-            messageId_userId_emoji: {
-              messageId: params.message_id,
-              userId: actor(),
-              emoji,
-            },
-          },
-          create: {
-            messageId: params.message_id,
-            userId: actor(),
-            emoji,
-          },
-          update: {},
-        })
-        gateway.broadcast(GatewayDispatchEvents.MessageReactionAdd, {
-          user_id: actor(),
-          channel_id: params.channel_id,
-          message_id: params.message_id,
-          guild_id: channel.guildId ?? undefined,
-          emoji: { id: null, name: emoji },
-        })
+        await changeReaction({ prisma, gateway, channelId: params.channel_id, guildId: channel.guildId, messageId: params.message_id, userId: actor(), emoji, on: true })
         return new Response(null, { status: 204 })
       },
     })
@@ -1419,23 +1410,10 @@ export function createServer({
       async handler({ params }): Promise<Response> {
         const emoji = decodeURIComponent(params.emoji)
         if (!(await findMessageIn(params.channel_id, params.message_id))) throw unknownMessage()
-        await prisma.reaction.deleteMany({
-          where: {
-            messageId: params.message_id,
-            userId: actor(),
-            emoji,
-          },
-        })
         const channel = await prisma.channel.findUnique({
           where: { id: params.channel_id },
         })
-        gateway.broadcast(GatewayDispatchEvents.MessageReactionRemove, {
-          user_id: actor(),
-          channel_id: params.channel_id,
-          message_id: params.message_id,
-          guild_id: channel?.guildId ?? undefined,
-          emoji: { id: null, name: emoji },
-        })
+        await changeReaction({ prisma, gateway, channelId: params.channel_id, guildId: channel?.guildId, messageId: params.message_id, userId: actor(), emoji, on: false })
         return new Response(null, { status: 204 })
       },
     })

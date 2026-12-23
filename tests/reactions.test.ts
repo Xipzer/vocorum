@@ -54,6 +54,23 @@ test('two people and a bot react; the list names them in ID order, pages, and is
 // Discord's removal of other people's reactions: one person's (DELETE .../reactions/{emoji}/{user}),
 // an emoji's (here ?everyone=1 on .../reactions/{emoji}, which alone removes one's own), or all
 // (DELETE .../reactions). Each needs Manage Messages, except removing one's own.
+test('a reaction put on or taken off again when it already is so is not told as news', async () => {
+  const channel = (await owner.json(`/client/guilds/${t.config.guildId}/channels`, { method: 'POST', json: { name: 'reacting-twice' } })).id
+  const message = (await owner.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { content: 'once is enough' } })).id
+  const news: string[] = [], stop = t.hub.twin.observeDispatches((event) => { if (event.startsWith('MESSAGE_REACTION')) news.push(event) })
+  const emoji = encodeURIComponent('👍'), path = `/client/channels/${channel}/messages/${message}/reactions/${emoji}`
+  const bot = (method: string) => fetch(`${t.hub.localUrl}/api/v10/channels/${channel}/messages/${message}/reactions/${emoji}/@me`, { method, headers: { authorization: `Bot ${botToken}` } })
+  try {
+    for (const method of ['PUT', 'DELETE']) {
+      for (let n = 0; n < 2; n++) {
+        expect((await member.fetch(path, { method })).status).toBe(204)
+        expect((await bot(method)).status).toBe(204)
+      }
+    }
+    expect(news).toEqual(['MESSAGE_REACTION_ADD', 'MESSAGE_REACTION_ADD', 'MESSAGE_REACTION_REMOVE', 'MESSAGE_REACTION_REMOVE'])
+  } finally { stop() }
+})
+
 test('removing other people’s reactions needs Manage Messages: one person’s, an emoji’s, or all', async () => {
   const channel = (await owner.json(`/client/guilds/${t.config.guildId}/channels`, { method: 'POST', json: { name: 'tidying' } })).id
   const message = (await owner.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { content: 'tidy these' } })).id

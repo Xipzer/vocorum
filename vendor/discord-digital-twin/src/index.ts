@@ -51,6 +51,7 @@ import {
   type TypingEventRecord,
   type HttpExtension,
   type AttachmentStore,
+  changeReaction,
   pinMessage,
   removeCountedMessage,
   setThreadMember,
@@ -881,22 +882,7 @@ export class DigitalDiscord {
   async simulateUserReaction({ channelId, messageId, userId, emoji, remove = false }: { channelId: string; messageId: string; userId: string; emoji: string; remove?: boolean }): Promise<void> {
     if (!this.server) throw new Error('Server not started')
     const channel = await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } })
-    if (remove) {
-      await this.prisma.reaction.deleteMany({ where: { messageId, userId, emoji } })
-    } else {
-      await this.prisma.reaction.upsert({
-        where: { messageId_userId_emoji: { messageId, userId, emoji } },
-        create: { messageId, userId, emoji },
-        update: {},
-      })
-    }
-    this.server.gateway.broadcast(remove ? GatewayDispatchEvents.MessageReactionRemove : GatewayDispatchEvents.MessageReactionAdd, {
-      user_id: userId,
-      channel_id: channelId,
-      message_id: messageId,
-      guild_id: channel.guildId ?? undefined,
-      emoji: { id: null, name: emoji },
-    })
+    await changeReaction({ prisma: this.prisma, gateway: this.server.gateway, channelId, guildId: channel.guildId, messageId, userId, emoji, on: !remove })
   }
 
   // A user pins or unpins a message in the Discord UI.

@@ -105,6 +105,8 @@ order by position then id.
 - A thread from a message takes the message's id, the message carries `thread` and
   HAS_THREAD, and system or LOADING messages cannot start one (50021).
 - Thread member count is the real count; THREAD_MEMBERS_UPDATE on join and leave.
+- A reaction is dispatched only when it changed something: a repeated PUT or DELETE
+  (`changeReaction`, for bots and simulated users) is answered and is no news.
 - New simulators: reactions, pins, thread from a message, archive, join and leave,
   channel create, update and delete, roles, members, profile and guild updates, and
   person messages with mentions, `mention_everyone`, `mention_roles`, flags and nonce.
