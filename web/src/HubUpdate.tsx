@@ -185,14 +185,14 @@ function Automatic({ hub, disabled }: { hub: HubUpdate | null; disabled: boolean
     <summary><Icon name="repeat" /><span>Automatic updates</span><small>{together ? hubAuto ? 'When idle' : 'Off' : modes.join(' · ')}</small><Icon name="chevron" size={16} /></summary>
     {managed && <>
       <Item label="Update the hub automatically" note={hub.mode === 'off' ? 'Update checks are disabled on this hub.' : 'Off: notify me and let me choose when to install.'}>
-        <Switch label="Update the hub automatically" checked={hubAuto} disabled={saving || disabled || hub.mode === 'off'} onChange={on => void save(() => changeHub(() => api.hubUpdateMode(on ? 'auto' : 'notify')))} />
+        <Switch label="Update the hub automatically" checked={hubAuto} saving={saving} disabled={disabled || hub.mode === 'off'} onChange={on => void save(() => changeHub(() => api.hubUpdateMode(on ? 'auto' : 'notify')))} />
       </Item>
       {hubAuto && <Item label="Wait until no agent is working" note="Off: agents keep working while Vocorum reconnects.">
-        <Switch label="Wait until no agent is working before updating" checked={!hub.whileBusy} disabled={saving || disabled} onChange={wait => void save(() => changeHub(() => api.hubUpdateWhileBusy(!wait)))} />
+        <Switch label="Wait until no agent is working before updating" checked={!hub.whileBusy} saving={saving} disabled={disabled} onChange={wait => void save(() => changeHub(() => api.hubUpdateWhileBusy(!wait)))} />
       </Item>}
     </>}
     {desktopUpdates && <Item label="Update this app automatically" note="When closed or idle for five minutes, never during a call, recording or upload.">
-      {automatic === null && error ? <button className="link-button" onClick={() => void desktop()}>Retry</button> : <Switch label="Update this app automatically" checked={automatic === true} disabled={saving || disabled || automatic === null} onChange={on => void desktop(on)} />}
+      {automatic === null && error ? <button className="link-button" onClick={() => void desktop()}>Retry</button> : <Switch label="Update this app automatically" checked={automatic === true} saving={saving} disabled={disabled || automatic === null} onChange={on => void desktop(on)} />}
     </Item>}
     {error && <ErrorNote className="settings-feedback bad">{error}</ErrorNote>}
   </details>

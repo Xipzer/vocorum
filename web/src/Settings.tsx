@@ -1035,7 +1035,7 @@ function PushGroup({ state }: { state: HubState }) {
   return (
     <Group title="This device">
       <Item label="Push notifications" note={supported ? undefined : 'This browser can’t receive push notifications. On iPhone, add Vocorum to the Home Screen first.'}>
-        <Switch label="Push notifications on this device" checked={on} disabled={busy || (!supported && !on)} onChange={(v) => void toggle(v)} />
+        <Switch label="Push notifications on this device" checked={on} saving={busy} disabled={!supported && !on} onChange={(v) => void toggle(v)} />
       </Item>
       {on && (
         <Item label="Test">
@@ -1403,10 +1403,10 @@ function PrivacyPage({ state, server }: { state: HubState; server?: string }) {
     <Page title={server ? 'Privacy settings' : 'Privacy'}>
       <Group note={server ? `These apply on every server on this hub, ${server} included.` : 'For other people on this hub. Bots and the hub owner’s services are not affected.'}>
         <Item label="Show my status" note="Off, you always look offline.">
-          <Switch label="Show my status" checked={privacy.show_presence} disabled={!state.privacy || draft?.show_presence !== undefined} onChange={(v) => void feedback.run(() => store.setPrivacy('show_presence', v))} />
+          <Switch label="Show my status" checked={privacy.show_presence} saving={draft?.show_presence !== undefined} disabled={!state.privacy} onChange={(v) => void feedback.run(() => store.setPrivacy('show_presence', v))} />
         </Item>
         <Item label="Show where I am" note="Others see it only for channels they can see themselves.">
-          <Switch label="Show where I am" checked={privacy.show_activity} disabled={!state.privacy || !privacy.show_presence || draft?.show_activity !== undefined} onChange={(v) => void feedback.run(() => store.setPrivacy('show_activity', v))} />
+          <Switch label="Show where I am" checked={privacy.show_activity} saving={draft?.show_activity !== undefined} disabled={!state.privacy || !privacy.show_presence} onChange={(v) => void feedback.run(() => store.setPrivacy('show_activity', v))} />
         </Item>
         <Feedback text={feedback.text} />
       </Group>

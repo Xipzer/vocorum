@@ -720,7 +720,7 @@ select.settings-input {
   border-radius: 12px;
   background: var(--switch-off, var(--bg-0));
   box-shadow: inset 0 0 0 1px var(--switch-line, var(--line-raised));
-  transition: background var(--fast);
+  transition: background var(--fast), opacity var(--fast);
   flex: none;
 }
 @media (hover: hover) {
@@ -1892,8 +1892,14 @@ select.settings-input {
 }
 .settings-switch:disabled,
 .settings-input:disabled,
-.settings-radio.disabled {
+.settings-radio.disabled,
+:is(.settings-switch, .settings-radio)[data-saving] {
   opacity: var(--disabled-opacity);
+}
+/* While the hub saves what he chose, only an answer that takes long quiets it. */
+:is(.settings-switch, .settings-radio)[data-saving] {
+  cursor: default;
+  transition: background var(--fast), opacity var(--fast) 1s;
 }
 /* Phones: radio rows stay filled, 8px apart, a full-width touch target. */
 .settings-layer.phone .settings-radios {

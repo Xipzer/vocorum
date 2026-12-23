@@ -108,7 +108,7 @@ export function HubDiscordCopy({ state }: { state: HubState }) {
   // It has its place before the hub has said which it is: what stands around it does not move.
   if (!copy && !asked) return null
   const label = 'Copy conversations to Discord'
-  const toggle = copy ? <Switch label={label} checked={copy.hub} disabled={saving} onChange={choose} /> : <i className="settings-switch unknown" aria-hidden="true" />
+  const toggle = copy ? <Switch label={label} checked={copy.hub} saving={saving} onChange={choose} /> : <i className="settings-switch unknown" aria-hidden="true" />
   return (
     <Group>
       <Item label={label} note={NOTE}>{toggle}</Item>
@@ -141,7 +141,7 @@ export function ChannelDiscordCopy({ state, channel }: { state: HubState; channe
           name={`discord-copy-${channel.id}`}
           label="Copy conversations to Discord"
           value={value}
-          disabled={saving}
+          saving={saving}
           onChange={pick}
           options={[
             { id: 'follow', label: follows, note: `Currently ${inherited ? 'on' : 'off'}` },
