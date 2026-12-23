@@ -20,7 +20,7 @@ import { AgentQueues } from './agent-queues.ts'
 import { Inbox } from './inbox.ts'
 import { AttachmentStore } from './attachments.ts'
 import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
-import { HttpError, HubAuth } from './auth.ts'
+import { HttpError, HubAuth, NotAMember, TAGGED } from './auth.ts'
 import { Attempts } from './attempts.ts'
 import { ClientApi, type Viewer } from './client-api.ts'
 import { reopenOnMessage } from './thread-touched.ts'
@@ -139,6 +139,8 @@ const GRACE_MS = 500
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost'])
 
 // What an unknown Tailscale account may call: the sign-in state and pairing.
+// For a browser of someone who is nobody here (any more).
+const NO_ACCESS = '<!doctype html><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Vocorum</title><body style="font:16px system-ui;display:grid;place-items:center;height:90vh;margin:0 24px;text-align:center">You don\'t have access to this hub.'
 const FIRST_PAIRING = new Set(['/client/auth/status', '/client/auth/register/options', '/client/auth/register/verify', '/client/auth/app/register'])
 
 export function assertLoopback(host: string) {
@@ -1122,6 +1124,9 @@ export class Hub {
       }
       return await serveStatic(req, res, pathname, this.api.webDir, this.workspace.sites.frameOrigins())
     } catch (error) {
+      if (error instanceof NotAMember && !res.headersSent && req.method === 'GET' && /\btext\/html\b/.test(req.headers.accept ?? '') && !(req.url ?? '').startsWith('/client/')) {
+        return void res.writeHead(403, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" }).end(NO_ACCESS)
+      }
       sendError(res, error)
     }
   }
@@ -1154,11 +1159,14 @@ export class Hub {
       // Not when the account could not be read (whois failed: nothing to tie it to), nor
       // for tagged devices, which all share one login name.
       const unknown = login === false ? this.privateListener.unknownLogin(req) : null
-      if (unknown && unknown !== 'tagged-devices' && (FIRST_PAIRING.has(pathname) || !pathname.startsWith('/client/'))) {
+      if (unknown && unknown !== TAGGED && (FIRST_PAIRING.has(pathname) || !pathname.startsWith('/client/'))) {
         this.firstPairings.set(req, unknown)
         return
       }
-      if (login === false) throw new HttpError(403, 'Forbidden: this device is not on an allowed Tailscale account')
+      if (login === false) {
+        const message = 'Forbidden: this device is not on an allowed Tailscale account'
+        throw unknown && unknown !== TAGGED ? new NotAMember(message) : new HttpError(403, message)
+      }
       if (login) this.identities.set(req, login)
       return
     }

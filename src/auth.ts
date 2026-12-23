@@ -55,6 +55,16 @@ export class HttpError extends Error {
   }
 }
 
+// Tailscale named an account, and it is nobody's here. On this word an app deletes what it kept of the hub: never said
+// where the account is not known for certain, or of a tagged device, which has none of its own.
+export class NotAMember extends HttpError {
+  readonly reason = 'not-a-member'
+  constructor(message: string) {
+    super(403, message)
+  }
+}
+export const TAGGED = 'tagged-devices'
+
 type Challenge = { challenge: string; kind: 'register' | 'login' | 'app'; origin: string; codeHash?: string; deviceName?: string; userId?: string | null; expiresAt: number }
 
 export function parseCookies(header: string | undefined): Record<string, string> {
@@ -154,10 +164,9 @@ export class HubAuth {
   // proxy's identity header must name an allowed login. Returns that login.
   checkTailscale(req: http.IncomingMessage): string {
     const login = req.headers['tailscale-user-login']
-    if (typeof login !== 'string' || !this.options.tailscaleLogins().has(login)) {
-      throw new HttpError(403, 'Forbidden: this hub only opens on a paired device, at its app address')
-    }
-    return login
+    if (typeof login === 'string' && this.options.tailscaleLogins().has(login)) return login
+    const message = 'Forbidden: this hub only opens on a paired device, at its app address'
+    throw typeof login === 'string' && login && login !== TAGGED ? new NotAMember(message) : new HttpError(403, message)
   }
 
   // Layer 4: mutating requests and WS upgrades must come from the hub's own origin.
