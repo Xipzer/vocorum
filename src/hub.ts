@@ -84,7 +84,7 @@ import { ThreadNames } from './thread-names.ts'
 import { ThreadStepsReader } from './thread-steps.ts'
 import { WorkspaceItems } from './workspace-items.ts'
 import { PlanUsage } from './plan-usage.ts'
-import { postSpoken, TALK_MACHINE } from './talk-post.ts'
+import { postSpoken } from './talk-post.ts'
 import { extensions, type HubExtension, type HubExtensionFactory } from './extensions.ts'
 import { usage } from './usage/server.ts'
 
@@ -261,10 +261,6 @@ export class Hub {
   readonly siteRelay: WorkspaceRelay
   // Bot token -> its own bot user, for machines that have one.
   private botUsers = new Map<string, string>()
-  // The connected gateway tokens of a bot with its own user, for what is meant for it alone.
-  botTokensOf(userId: string): string[] {
-    return [...this.botUsers].filter(([token, user]) => user === userId && this.activeBotTokens.has(token)).map(([token]) => token)
-  }
   // The hub's guilds (spaces), primary first. Refreshed on start and reload.
   guilds: GuildRow[] = []
   private pendingHomeId?: string
@@ -1108,11 +1104,6 @@ export class Hub {
         if (pathname === '/hub/discord-copy' && req.method === 'GET') return sendJson(res, 200, await this.discordCopy.currentFor(machine))
         if (pathname === '/hub/secrets' || pathname.startsWith('/hub/secrets/')) return sendJson(res, 200, await this.vault.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/usage/')) return sendJson(res, 200, await this.planUsage.handleBot(req, pathname, machine))
-        if (pathname === '/hub/talk/speed' && req.method === 'POST') {
-          if (machine !== TALK_MACHINE) throw new HttpError(403, 'Only the Talk bot offers its speed')
-          this.voice.speed.offered()
-          return sendJson(res, 200, {})
-        }
         if (pathname === '/hub/talk/messages') return sendJson(res, 200, await postSpoken(this, req, machine))
         if (pathname.startsWith('/hub/services/') && machineTrust(this.options.config, machine) === 'semi') throw new HttpError(403, 'A semi-trusted machine starts no services for the hub')
         if (pathname.startsWith('/hub/services/')) return sendJson(res, 200, await this.sessions.services.handleBot(req, pathname, machine))

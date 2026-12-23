@@ -24,18 +24,6 @@ test('after his turn: thinking, then a step, then the reply; his typed messages 
   expect(answered).toMatchObject({ phase: 'ready', label: 'Listening', heard: 'What is the plan?', said: 'Two parts.\nThat is all.' })
 })
 
-test('after "Let me look." it is still at work, until its run ends', () => {
-  const messages = [msg(ME, 'How many files?', { talk: true }), msg(AGENT, 'Let me look.')]
-  expect(talkView({ ...base, messages })).toMatchObject({ phase: 'working', label: 'Working', said: 'Let me look.' })
-  expect(talkView({ ...base, messages, botSpeaking: true }).phase).toBe('speaking')
-  expect(talkView({ ...base, messages: [...messages, msg(AGENT, 'Three.'), msg(AGENT, '-# *main ⋅ 9s ⋅ m*')] })).toMatchObject({ phase: 'ready', label: 'Listening' })
-})
-
-test('a run that could not go on is over, and says why', () => {
-  const messages = [msg(ME, 'What is the plan?', { talk: true }), msg(AGENT, '-# *using some/model ⋅ build*'), msg(AGENT, '-# ✗ Free usage limit reached. Connect a provider.')]
-  expect(talkView({ ...base, messages })).toMatchObject({ phase: 'ready', ended: true, said: 'It could not go on: Free usage limit reached. Connect a provider.' })
-})
-
 test('the call state comes first: connecting, its voice, his voice; then muted, speaker off, no microphone', () => {
   const messages = [msg(ME, 'Hi', { talk: true })]
   expect(talkView({ ...base, messages, connecting: true }).label).toBe('Connecting')

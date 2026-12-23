@@ -87,18 +87,6 @@ Sets up the hub on this machine in one go, and is safe to run again.
   --allow CIDR  networks allowed to connect (default: the tailnet)
   --port N      local port for a new hub (default 47100)
   --no-service  do not install a service; start it with: vocorum start`,
-  talk: `vocorum talk setup [--yes] [--replace] [--no-service] [--json]
-vocorum talk status [--json]
-vocorum talk remove [--json]
-
-Talk to any thread aloud: your words are posted as your message, the agent's answer is read to you.
-Hearing and voice run on this computer, on its processor. A preview, for Linux and English.
-setup first says what it downloads, what it needs and under which licences, and asks.
-
-  --yes         go ahead without asking (agents: only after the person said yes to that text)
-  --replace     put this Talk bot in the place of one this command did not set up
-  --no-service  run it in the background; it does not start after a reboot by itself
-remove stops it, takes its bot's key back and deletes all it fetched.`,
   doctor: `vocorum doctor [--json]
 
 Checks every layer a device or bot goes through and prints the command that fixes
@@ -739,37 +727,6 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       return true
     }
     throw new Error('usage: config get [key] | config set <key> <value>')
-  }
-  if (command === 'talk') {
-    const { talkRemove, talkSetup, talkStatus } = await import('./talk-setup.ts')
-    if (sub === 'run') {
-      const { talkRun } = await import('./talk-run.ts')
-      await talkRun(requireConfig(), paths)
-      return true
-    }
-    if (sub === 'setup') {
-      const { ask } = await import('./ask.ts')
-      const agree = async (terms: string) => {
-        if (!json) console.log(terms)
-        return flags['yes'] === true || (process.stdin.isTTY && !json ? ask('Download it and go on? [y/N] ') : false)
-      }
-      const done = await talkSetup(requireConfig(), paths, { agree, replace: flags['replace'] === true, service: flags['no-service'] !== true, say: (line) => { if (!json) console.log(line) } })
-      await emit(done ?? { cancelled: true }, () => console.log(done
-        ? `Talk is on: ${done.service}.\nOpen a thread in the app and press the headphones button in its header. The browser or app asks for the microphone the first time.\nAfter you add a server, run this again so that it can be used there too.`
-        : 'Nothing was changed. To go on without the question: vocorum talk setup --yes'))
-      return true
-    }
-    if (sub === 'remove') {
-      const done = await talkRemove(loadConfig(paths), paths)
-      await emit({ done }, () => console.log(done.length ? done.map((line) => `${line}.`).join('\n') : 'Talk is not set up here, so there is nothing to remove.'))
-      return true
-    }
-    if (sub === 'status') {
-      const status = await talkStatus(paths)
-      await emit(status, () => console.log(status.ready ? 'Talk is on and ready.' : status.running ? 'Talk is starting.' : (status.problem ?? `Talk is set up but does not run. What it said is in ${status.log}. To start it: vocorum talk setup`)))
-      return true
-    }
-    throw new Error('usage: talk setup [--yes] [--replace] [--no-service] | talk status | talk remove')
   }
   if (command === 'kimaki' && sub === 'setup') {
     const machine = rest[0]

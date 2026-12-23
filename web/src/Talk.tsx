@@ -20,7 +20,6 @@ import { usePicture } from './picture.ts'
 import { leave as leaveLayer } from './text.ts'
 import { talkView, type TalkView } from './talk-view.ts'
 import { Tail, VoiceFigure } from './VoiceFigure.tsx'
-import { SpeedButton } from './VoiceSpeed.tsx'
 import { endedTalk, holdTalk, join, leave, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
 import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -252,7 +251,6 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
       <div className="talk-screen-controls">
         <HoldButton key={going ? 'gone' : 'mic'} action={mic} />
         <HoldButton action={speaker} />
-        <SpeedButton className="talk-screen-control" />
         <button className="talk-screen-stop" onClick={leave}>
           <Icon name="stop" size={22} />
           Stop
