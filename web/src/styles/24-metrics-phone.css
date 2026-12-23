@@ -57,6 +57,9 @@
    Threads in the channels' type, each branch turning the corner, the glyph 15.4 across and a step under its name's
    ink. */
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px), (pointer: coarse) and (min-height: 600px) {
+  .sidebar .rail {
+    padding-top: 6px;
+  }
   .category {
     margin-top: 17px;
   }
@@ -116,6 +119,9 @@ html:not([data-desktop]) {
   }
   .rail-badge {
     bottom: 0;
+  }
+  .rail-line {
+    width: 48px;
   }
 }
 

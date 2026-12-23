@@ -39,7 +39,7 @@ test.skipIf(!behaviour)('a computer at an iPad\'s width keeps the desktop\'s 32p
 
 // The rows' own drawing, the same on an iPhone and an iPad (Discord's captures of 5 and 12 Dec): the marks 15.4 of ink
 // in a 20 box, a grey step under the names; a category's head over them; threads in the channels' type, every branch
-// round and the trunk ending inside the last bend. An iPad wore a computer's.
+// round and the trunk ending inside the last bend; the rail's line as wide as its marks. An iPad wore a computer's.
 for (const [name, size] of [['an iPhone', 'phone'], ['an iPad', { width: 1180, height: 820 }]] as const)
   test.skipIf(!behaviour)(`${name}: marks, names, heads and branches are Discord's`, async () => {
     const p = await f.page(size, { theme: 'dark' }, { touch: true, ios: true })
@@ -56,11 +56,14 @@ for (const [name, size] of [['an iPhone', 'phone'], ['an iPad', { width: 1180, h
         return {
           mark: [mark.width, mark.height], ink: css(channel.querySelector('.hash'), 'color')[0], name: css(channel, 'color', 'font-size', 'font-weight'), thread: css(thread, 'color', 'font-size', 'font-weight'),
           head: css(head, 'color', 'font-size', 'font-weight'), branches: [...new Set(branches)], room: [list.getBoundingClientRect().top - search.bottom, parseFloat(getComputedStyle(list).paddingTop)],
+          rail: [css(document.querySelector('.sidebar .rail'), 'padding-top')[0], css(document.querySelector('.rail-line'), 'width')[0]],
         }
       })
       expect(seen).toEqual({
         mark: [20, 20], ink: 'rgb(129, 130, 138)', name: ['rgb(150, 151, 158)', '16px', '500'], thread: ['rgb(150, 151, 158)', '16px', '500'],
         head: ['rgb(171, 172, 178)', '14px', '600'], branches: ['8px 12px'], room: [16, 8],
+        // The rail's first mark 6 under the card's top (an iPhone's never less than 12 from the glass), its line a mark wide.
+        rail: [name === 'an iPhone' ? '12px' : '6px', '48px'],
       })
     } finally { await p.context().close() }
   }, 60_000)
