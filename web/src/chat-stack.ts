@@ -152,9 +152,18 @@ export function ghost(chat: HTMLElement | null): HTMLElement {
   return host
 }
 
+// What the app sets on the root itself (the accent he chose, his text size and spacing, the wallpaper): the
+// sheet's own `:root` values stand on the copy's host (styles above) and would hide it. Not the window's height
+// and the keyboard's, which are the page's as it is now.
+function wear(host: HTMLElement) {
+  const root = document.documentElement.style
+  for (const name of root) if (name.startsWith('--') && !/^--(kb|app)-/.test(name)) host.style.setProperty(name, root.getPropertyValue(name))
+}
+
 // Put a ghost on the page at a layer: under the chat (30, where the list sits) or over it (40).
 export function show(host: HTMLElement, z: number) {
   host.style.cssText = `position: fixed; inset: 0; z-index: ${z}; pointer-events: none; contain: strict`
+  wear(host)
   if (!host.isConnected) document.body.append(host)
   const list = roots.get(host)?.querySelector('.messages')
   if (list) list.scrollTop = Number(host.dataset['scroll'] ?? 0)
