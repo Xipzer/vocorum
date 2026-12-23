@@ -8,7 +8,7 @@ import { appKeyboard, behaviour, engine, startFold, type Fold } from './fold-kit
 let f: Fold, topic: string
 beforeAll(async () => {
   if (!behaviour) return
-  f = await startFold()
+  f = await startFold({ motion: true })
   const t = await f.demo.kimaki.threads.create({ name: 'Key owners' })
   await t.send('A message to act on')
   topic = t.id
