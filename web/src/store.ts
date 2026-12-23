@@ -764,7 +764,7 @@ class Store {
       rest: {
         ...rest,
         // Direct messages stand among the channels already (loadState). Who is in a call is not kept: it is over by then.
-        private_channels: undefined, voice_states: [], talk: null,
+        private_channels: undefined, voice_states: [], dm_calls: [], talk: null,
         // Only what the hub confirmed: a read it has not had yet is still to be told.
         read: { ...this.remote }, mentions, links, output, favourites, closed_dms: closedDms, server_order: serverOrder?.kept,
       },

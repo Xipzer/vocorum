@@ -91,6 +91,37 @@ test.skipIf(!ready)('he calls: it rings at the other’s window wherever that is
   await start(me).waitFor()
 }, 90_000)
 
+test.skipIf(!ready || engine === 'webkit')('muted and unmuted in a call: a voice channel opens after it as he had chosen before', async () => {
+  const me = await mine()
+  await start(me).click()
+  await stage(me).getByRole('button', { name: 'Mute' }).click()
+  await stage(me).getByRole('button', { name: 'Unmute' }).click()
+  await stage(me).getByRole('button', { name: 'Mute' }).waitFor()
+  await stage(me).getByRole('button', { name: 'Leave call' }).click()
+  await stage(me).waitFor({ state: 'detached' })
+  expect(await me.evaluate(() => localStorage.getItem('voice:mute'))).toBe(null)
+  await me.locator('.user-panel').getByRole('button', { name: 'Unmute' }).waitFor()
+}, 60_000)
+
+test.skipIf(!ready)('a call that rings is not kept for a start without the hub, where it would ring again', async () => {
+  const sams = await his()
+  await start(sams).click()
+  const me = await mine('desktop', '#/dms')
+  await card(me).waitFor()
+  const kept = () => me.evaluate(async () => (await indexedDB.databases()).some((d) => d.name === 'vocorum-start') && new Promise<unknown>((done) => {
+    const open = indexedDB.open('vocorum-start')
+    open.onsuccess = () => {
+      const db = open.result
+      if (!db.objectStoreNames.contains('start')) { db.close(); return done(null) }
+      const last = db.transaction('start').objectStore('start').get('last')
+      last.onsuccess = () => { db.close(); done(last.result ? last.result.rest.dm_calls : null) }
+    }
+  }))
+  await expect.poll(kept, { timeout: 25_000 }).toBeTruthy()
+  expect(await kept()).toEqual([])
+  await stage(sams).getByRole('button', { name: 'Leave call' }).click()
+}, 60_000)
+
 test.skipIf(!ready)('declined: the caller stays, can ring again once it may, and the other can still join', async () => {
   const me = await mine(), sams = await his()
   await start(me).click()

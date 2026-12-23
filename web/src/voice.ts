@@ -169,7 +169,8 @@ export function holdTalk(down: boolean) {
 
 export function setMute(mute: boolean) {
   held = false
-  localStorage.setItem('voice:mute', mute ? '1' : '0')
+  // In a call to a person it is of that call alone: pressed twice there, the next voice channel would open live.
+  if (!ui.person) localStorage.setItem('voice:mute', mute ? '1' : '0')
   // Unmuting while deafened undeafens too, as in Discord.
   set({ mute, ...(!mute && ui.deaf && { deaf: false }) })
   if (!mute) localStorage.setItem('voice:deaf', '0')
