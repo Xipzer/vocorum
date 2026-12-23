@@ -4,11 +4,15 @@ Your own private Discord, for you and your bots.
 
 Vocorum runs on your computer. Bots written for Discord (discord.js, for example
 [Kimaki](https://github.com/remorses/kimaki)) connect to it unchanged. You chat
-with them from an app on your phone and computers. Nothing goes through Discord
-or any other company.
+with them from an app on your phone and computers. Your chats are kept on your
+computer, not at Discord and not with us.
 
-- **What is between your phone and your computer?** Only your own private network,
-  Tailscale or WireGuard. There is no Vocorum server.
+- **What leaves your computer?** What your agents send to their model goes to that
+  model's provider, unless the model runs on your own computer. Notifications pass
+  through Apple's, Google's or your browser maker's service, encrypted.
+- **What is between your phone and your computer?** Your own private network. With
+  Tailscale, that company sets up the connection but cannot read what passes. With
+  WireGuard you run it yourself. There is no Vocorum server.
 - **Who pays for the models?** You do, directly: your agents use your own key or
   plan, or a model that runs on your own computer.
 
