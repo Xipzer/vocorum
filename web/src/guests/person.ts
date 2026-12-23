@@ -4,7 +4,7 @@
 import { api, call } from '../api.ts'
 import type { ShareKind } from './guests.ts'
 
-/** `from`: ms, null for everything so far. `items`: several threads shared in one press. */
+/** `from`: ms, null for everything so far. `items`: the threads it still opens, of one that was shared as threads. */
 export type PersonShare = { id: string; kind: ShareKind; guild_id: string | null; name: string; in: string | null; count: number | null; of: number | null; from: number | null; files: boolean; items?: { id: string; name: string }[] }
 /** New since something was shared, and shut until he says yes. */
 export type Later = { id: string; kind: 'channel' | 'thread'; name: string; in: string | null }

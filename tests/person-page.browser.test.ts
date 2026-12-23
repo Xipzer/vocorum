@@ -38,7 +38,10 @@ async function open(size: Size, person: PersonShares | null, { undo_ms = 4000, o
     if (what.startsWith('DELETE')) {
       const id = url.pathname.split('/').at(-1)!, only = url.searchParams.get('only')
       taken.set('u1', structuredClone(now))
-      now.shares = only ? now.shares.map((s) => (s.id === id ? { ...s, items: s.items!.filter((i) => i.id !== only) } : s)) : now.shares.filter((s) => s.id !== id)
+      if (!now.shares.some((s) => s.id === id)) return r.fulfill({ status: 404, json: {} })
+      // As the hub: one thread that is left gives the line its name, and with the last one the line is gone.
+      const less = (s: PersonShares['shares'][number]) => { const items = s.items!.filter((i) => i.id !== only); return items.length ? [{ ...s, items, name: items.length > 1 ? `${items.length} threads` : items[0]!.name }] : [] }
+      now.shares = now.shares.flatMap((s) => (s.id !== id ? [s] : only ? less(s) : []))
       await r.fulfill({ json: { undo: 'u1', undo_ms } })
       return tell()
     }
@@ -138,6 +141,29 @@ check('several threads are one line, and each can go alone', async () => {
   await still(p, 'person-several')
   await expect.poll(() => page.locator('.person-items b').allInnerTexts(), { timeout: 12_000 }).toEqual(['Autumn labels', 'Spring labels'])
   expect(await names(page)).toHaveLength(4)
+  await p.context().close()
+}, 60_000)
+
+check('two threads, one after the other: each keeps its Undo, also when one is left', async () => {
+  const { p, page, asked } = await open('desktop', { ...sam(), shares: [share('s4', { name: '2 threads', items: [{ id: 't1', name: 'Autumn labels' }, { id: 't2', name: 'Winter labels' }] })] }, { undo_ms: 4000 })
+  await row(page, '2 threads').getByRole('button', { expanded: false }).click()
+  await page.getByRole('button', { name: 'Stop sharing: Autumn labels' }).click()
+  await page.getByRole('button', { name: 'Undo: Autumn labels' }).waitFor()
+  await expect.poll(() => names(page)).toEqual(['Winter labels'])
+  expect(await page.getByRole('button', { name: 'Undo: Autumn labels' }).count()).toBe(1)
+  // The last one is the whole line, and that has an Undo too.
+  await page.locator('.person-items').getByRole('button', { name: 'Stop sharing: Winter labels' }).click()
+  await page.getByRole('button', { name: 'Undo: Winter labels' }).waitFor()
+  expect(asked.filter((a) => a.startsWith('DELETE'))).toEqual(['DELETE shares/s4?only=t1', 'DELETE shares/s4'])
+  await p.context().close()
+}, 60_000)
+
+check('stopped in another window, and no word of it came: a press reads the page anew and says nothing false', async () => {
+  const { p, page, say } = await open('desktop', sam())
+  say.person!.shares = say.person!.shares.filter((s) => s.id !== 's3')
+  await page.getByRole('button', { name: 'Stop sharing: Wick orders' }).click()
+  await expect.poll(() => names(page)).toEqual(['Garden', 'lanterns', '3 threads'])
+  expect(await page.getByText('is still shared').count()).toBe(0)
   await p.context().close()
 }, 60_000)
 

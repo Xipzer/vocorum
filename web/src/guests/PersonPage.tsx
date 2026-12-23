@@ -147,14 +147,17 @@ function useStops<T extends { id: string }>(rows: T[], ask: (row: T) => Promise<
     const at = shown.indexOf(row)
     setBusy(mark(row.id, true))
     setFailed(mark(row.id, false))
-    const done = await ask(row).catch(() => null)
+    // Stopped already, in another window of his: the page only did not know.
+    const done = await ask(row).catch((e) => (e instanceof ApiError && e.status === 404 ? 'gone' as const : null))
+    if (done === 'gone') await read()
     setBusy(mark(row.id, false))
+    if (done === 'gone') return
     if (done) setKept((was) => [...was, { row, at, undo: done.undo, until: performance.now() + done.undo_ms }])
     else setFailed(mark(row.id, true))
   }
-  // Undone: read first, so the line does not go and come.
-  const over = async (id: string, back: boolean) => {
-    if (back) await read()
+  // Read first, so the line does not go and come: undone, and also when its time is over, as the event may not have come.
+  const over = async (id: string) => {
+    await read()
     setKept((was) => was.filter((k) => k.row.id !== id))
   }
   return { shown, stopped, busy, failed, stop, over }
@@ -167,7 +170,7 @@ function Shares({ shares, read, children: none }: { shares: PersonShare[]; read:
     <ul className="person-shares" aria-label="Shared" {...focusHome}>
       {shown.map((s) => {
         const k = stopped.get(s.id)
-        return <Share key={s.id} share={s} kept={k} busy={busy.has(s.id)} failed={failed.has(s.id)} read={read} onStop={() => void stop(s)} onOver={(back) => void over(s.id, back)} />
+        return <Share key={s.id} share={s} kept={k} busy={busy.has(s.id)} failed={failed.has(s.id)} read={read} onStop={() => void stop(s)} onOver={() => void over(s.id)} />
       })}
     </ul>
   )
@@ -180,9 +183,10 @@ const since = (from: number | null) => {
   return `from ${day.toDateString() === new Date().toDateString() ? 'today' : day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} on`
 }
 
-function Share({ share: s, kept, busy, failed, read, onStop, onOver }: { share: PersonShare; kept?: Kept<PersonShare>; busy: boolean; failed: boolean; read: () => Promise<void>; onStop: () => void; onOver: (back: boolean) => void }) {
+function Share({ share: s, kept, busy, failed, read, onStop, onOver }: { share: PersonShare; kept?: Kept<PersonShare>; busy: boolean; failed: boolean; read: () => Promise<void>; onStop: () => void; onOver: () => void }) {
   const [open, setOpen] = useState(false)
-  const items = s.items && s.items.length > 1 ? s.items : null
+  // Down to one thread, an open list stays open: the Undo of those he stopped stands in it.
+  const items = s.items && (s.items.length > 1 || open) ? s.items : null
   const words = [s.in && `In ${s.in}`, s.count !== null && s.of !== null && `${s.count} of ${count(s.of, 'channel')}`, since(s.from), s.files ? 'with files' : 'no files'].filter(Boolean).join(' · ')
   const said = <><b>{s.name}</b><small>{words.charAt(0).toUpperCase() + words.slice(1)}</small></>
   return (
@@ -195,13 +199,13 @@ function Share({ share: s, kept, busy, failed, read, onStop, onOver }: { share: 
         </>}
       </div>
       {failed && <FormError>{s.name} is still shared. Try again.</FormError>}
-      {items && open && !kept && <Items share={s.id} items={items} read={read} />}
+      {items && open && !kept && <Items share={s.id} items={items} read={read} onLast={onStop} />}
     </li>
   )
 }
 
 /** Several threads that were shared in one press: each can go alone. */
-function Items({ share, items, read }: { share: string; items: { id: string; name: string }[]; read: () => Promise<void> }) {
+function Items({ share, items, read, onLast }: { share: string; items: { id: string; name: string }[]; read: () => Promise<void>; onLast: () => void }) {
   const { shown, stopped, busy, failed, stop, over } = useStops(items, (i) => personApi.stop(share, i.id), read)
   return (
     <ul className="person-items">
@@ -210,9 +214,9 @@ function Items({ share, items, read }: { share: string; items: { id: string; nam
         return (
           <li key={i.id}>
             <div className="person-row">
-              {k ? <Stopped name={i.name} kept={k} onOver={(back) => void over(i.id, back)} /> : <>
+              {k ? <Stopped name={i.name} kept={k} onOver={() => void over(i.id)} /> : <>
                 <span><b>{i.name}</b></span>
-                <button type="button" className="button small" aria-label={`Stop sharing: ${i.name}`} disabled={busy.has(i.id)} onClick={() => void stop(i)}><Waits on={busy.has(i.id)} failed={null}>Stop sharing</Waits></button>
+                <button type="button" className="button small" aria-label={`Stop sharing: ${i.name}`} disabled={busy.has(i.id)} onClick={() => (items.length > 1 ? void stop(i) : onLast())}><Waits on={busy.has(i.id)} failed={null}>Stop sharing</Waits></button>
               </>}
             </div>
             {failed.has(i.id) && <FormError>{i.name} is still shared. Try again.</FormError>}
@@ -223,12 +227,12 @@ function Items({ share, items, read }: { share: string; items: { id: string; nam
   )
 }
 
-function Stopped<T>({ name, kept, onOver }: { name: string; kept: Kept<T>; onOver: (back: boolean) => void }) {
+function Stopped<T>({ name, kept, onOver }: { name: string; kept: Kept<T>; onOver: () => void }) {
   const { undo, notBack, back } = useUndoTime(kept.until, () => personApi.undo(kept.undo))
   const button = useRef<HTMLButtonElement>(null)
   // It takes the place of the button he pressed.
   useEffect(() => { if (document.activeElement === document.body) button.current?.focus({ preventScroll: true }) }, [])
-  useEffect(() => { if (undo === 'done') onOver(true); else if (undo === null && !notBack) onOver(false) }, [undo, notBack])
+  useEffect(() => { if (undo === 'done' || (undo === null && !notBack)) onOver() }, [undo, notBack])
   return <>
     <span role="status"><b>{name}</b><small>{notBack ? (undo ? 'That was not undone. Try again.' : 'That could not be undone. Share it again.') : 'No longer shared'}</small></span>
     {undo !== null && <button ref={button} type="button" className="button small" aria-label={`Undo: ${name}`} disabled={undo !== 'may'} onClick={() => void back()}>Undo</button>}
