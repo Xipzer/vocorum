@@ -39,7 +39,7 @@ import { failureText, because } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
 import { onBack, orNotDone } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, matchesTitle } from './thread-names.ts'
-import { cronLabel, isDue, remindTime, remindSheet, timesSheet } from './remind.ts'
+import { cronLabel, isDue, remindSaid, remindTime, remindSheet, timesSheet } from './remind.ts'
 import { authorColor, machineBotId, messageAuthorColor, nameColor, ownerOf, peopleIn, rolesOf } from './scope.ts'
 import { can, canInvite, P } from './perms.ts'
 import { listedFiles, shownFileName } from './spoiler-file.ts'
@@ -1954,7 +1954,7 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
   // Its row above reads the message's words at once: the bookmark has them, the chat may not be loaded.
   const remindSet = (r: Reminder) => {
     store.upsertReminder({ ...r, message: r.message ?? { content: runWords(b.message.components, b.message.content), author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null, bot: b.message.author.bot ?? false } } })
-    store.notice(`Reminder set for ${remindTime(r.at)}.`)
+    store.notice(`Reminder set for ${remindSaid(r.at)}.`)
   }
   const removeBookmark = () => current() && void store.toggleBookmark(b.channel.id, b.message.id).catch((e: Error) => { if (current()) setError(failureText(e)) })
   const actions = (
@@ -2018,7 +2018,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   )
   return (
     <div ref={row} className={`reminder-row${due ? ' due' : ''}`} data-row-action="" data-edge={due ? 'info' : undefined}>
-      <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindTime(r.at)} in ${where}`} title="Reminder" desk={cancel} held={[
+      <NotificationRow target={JSON.stringify([r.channel_id, r.message_id, r.at, r.note])} label={`reminder ${remindSaid(r.at)} in ${where}`} title="Reminder" desk={cancel} held={[
         !due && { id: 'cancel', label: 'Cancel Reminder', icon: 'close', tone: 'destructive', quick: true, confirm: { title: 'Cancel this reminder?', label: 'Cancel Reminder' }, disabled: busy, run: done },
       ]}>
         <button className="reminder-main" data-opens={r.channel_id} disabled={!channel} onClick={go}>
@@ -2156,7 +2156,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
                 {head}
                 <span className="reminder-text">{plain(s.content)}</span>
                 {s.status === 'failed' && s.last_result && <span className="reminder-error">{s.last_result}</span>}
-                {missed(s) && <span className="reminder-error">Not sent {remindTime(s.last_run_at!)}: {s.last_result}</span>}
+                {missed(s) && <span className="reminder-error">Not sent {remindSaid(s.last_run_at!)}: {s.last_result}</span>}
                 {action.error && <span className="reminder-error" role="alert">{action.error}</span>}
               </button>
             </NotificationRow>
@@ -2227,8 +2227,8 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
 const DECIDED: Record<HubRequest['status'], string> = { pending: '', approved: 'Approved', denied: 'Denied', failed: 'Failed', expired: 'Expired' }
 // "at 14:05", "tomorrow 09:00", "Mon 09:00": when a request lapses, inside a sentence.
 const expiry = (ms: number) => {
-  const t = remindTime(ms)
-  return /^\d/.test(t) ? `at ${t}` : t.replace(/^(Tomorrow|Yesterday)/, (w) => w.toLowerCase())
+  const t = remindSaid(ms)
+  return /^\d\d?:/.test(t) ? `at ${t}` : t
 }
 
 // An approved "invite a person": the new person's first pairing code, for the owner to send.

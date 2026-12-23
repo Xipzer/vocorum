@@ -23,6 +23,9 @@ export function remindTime(ms: number, now = Date.now()): string {
   return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`
 }
 
+/** The same inside a sentence of the app: "Reminder set for tomorrow 09:00." */
+export const remindSaid = (ms: number, now?: number) => remindTime(ms, now).replace(/^(Tomorrow|Yesterday)/, (day) => day.toLowerCase())
+
 export function remindOptions(now = new Date()): { label: string; at: number }[] {
   const tomorrow = at9(addDays(now, 1))
   const monday = at9(addDays(now, ((8 - now.getDay()) % 7) || 7))

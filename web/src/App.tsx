@@ -17,7 +17,7 @@ import { ErrorNote, FormError } from './ErrorNote.tsx'
 import { undoDelete, useDeletes } from './deferred-delete.ts'
 import { api, ApiError, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { hubAway } from './writes.ts'
-import { remindTime } from './remind.ts'
+import { remindSaid } from './remind.ts'
 import { orNotDone, STOP_WAIT_MS, useAwaySaid, useHubRestarting, whenHubAnswers } from './hub-away.ts'
 import { usePicture } from './picture.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
@@ -2770,7 +2770,7 @@ function OfflineNotice({ home }: { home: Spot }) {
   // Back is hidden at once, not after the effect: the hello is told before the restart is over,
   // and in between the pill would flash the alarm.
   const away = !(keptAt === undefined && (online || !(shown || waiting)))
-  const waits = <>{keptAt !== undefined && <> <span className="offline-age">Last updated {remindTime(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>
+  const waits = <>{keptAt !== undefined && <> <span className="offline-age">Last updated {remindSaid(keptAt)}.</span></>}{waiting > 0 && ` ${waitsText(waiting)}`}</>
   const calm = Boolean(restarting || connecting)
   // One pill for all of it, so it changes its words and colour in place. It tries again by itself; Retry tries now.
   const pill = away ? (

@@ -20,7 +20,7 @@ import { goTo, useBackEntry, useLayer } from './layers.ts'
 import { can, canInvite, P } from './perms.ts'
 import { STATUS_TEXT } from './Status.tsx'
 import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever } from './notify.ts'
-import { remindOptions, remindTime } from './remind.ts'
+import { remindOptions, remindSaid, remindTime } from './remind.ts'
 import { authorName, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useLinkedSessions, useStore } from './store.ts'
 import { toReminder, type NotifyLevel } from './api.ts'
 import { onBack } from './hub-away.ts'
@@ -322,7 +322,7 @@ function RemindCard({ channelId, close }: Ctx) {
         const r = toReminder(s)
         store.upsertReminder(r)
         close()
-        store.notice(`Reminder set for ${remindTime(r.at)}.`)
+        store.notice(`Reminder set for ${remindSaid(r.at)}.`)
       },
       store.failed,
     )

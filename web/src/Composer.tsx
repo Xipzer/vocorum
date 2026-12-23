@@ -29,7 +29,7 @@ import { pictureFile } from './image-menu.tsx'
 import { NewThreadModel } from './NewThreadModel.tsx'
 import { choiceFor, namesAgent, setChoice, startsThreads, startWith, takesModel, type NewThreadChoice } from './new-thread-model.ts'
 import { below, sessionActions, Sheet, useBackCloses, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { cronLabel, remindTime, timesSheet } from './remind.ts'
+import { cronLabel, remindSaid, timesSheet } from './remind.ts'
 import { replyIn, setReply } from './reply.ts'
 import { ApiError, api, reportWriting, stopWriting, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
@@ -1692,7 +1692,7 @@ export function Composer({
         setEntry(previous => previous === entry ? { key: draftKey, text: '', revision: 0 } : previous)
       }
       store.upsertScheduled(s)
-      store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindTime(when.at)}.`)
+      store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindSaid(when.at)}.`)
     }
     return timesSheet(at, { now: () => void send(), repeat: true, choice: scheduleChoice, pick: schedule, onError })
   }

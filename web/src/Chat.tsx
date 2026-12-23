@@ -69,7 +69,7 @@ import { replyIn, setReply, useReply } from './reply.ts'
 import { Reveal } from './reveal.ts'
 import { TO_TOP } from './status-tap.ts'
 import { shareOrigin } from './native.ts'
-import { remindSheet, remindTime } from './remind.ts'
+import { remindSaid, remindSheet } from './remind.ts'
 import { levelSheet, modelSheet } from './ModelMenus.tsx'
 import { switchesDirect } from './models.ts'
 import { useMessageHistory } from './useMessageHistory.ts'
@@ -1336,7 +1336,7 @@ const MessageItem = memo(function MessageItem({
   }
   const addReaction = (at: SheetAt) => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0))
   const mention = () => { typeIntoBox(`<@${message.author.id}> `) }
-  const reminder = (at: SheetAt) => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`))
+  const reminder = (at: SheetAt) => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindSaid(r.at)}.`))
   const remind = (at: SheetAt) => onSheet(reminder(at))
   // The menu and P both preview the same message before making a public pin.
   // Unpin stays a direct action, including when the connection is recovering.
@@ -1448,7 +1448,7 @@ const MessageItem = memo(function MessageItem({
           ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
           ...pinAction(at),
           ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
-          ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`))), more: () => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`)) }] : []),
+          ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindSaid(r.at)}.`))), more: () => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindSaid(r.at)}.`)) }] : []),
           { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(channelId, message.id) },
           { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
           // Vocorum's own, after Discord's.
