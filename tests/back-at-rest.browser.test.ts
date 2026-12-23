@@ -136,3 +136,43 @@ for (const [where, all] of [['in a chat', IN_CHAT], ['in the list', IN_LIST]] as
       }
     } finally { await p.context().close() }
   }, 240_000)
+
+// A notification that comes while his finger holds the chat half way back (reported 9 and 12 Dec: a shadow stayed, and
+// the chat stood half way). It changes the list under the chat and stands over both.
+test.skipIf(!behaviour || engine !== 'chromium')('as the app on a phone, a notification in mid swipe back leaves nothing behind, whether he goes back or gives it up', async () => {
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.chat-history .message').last().waitFor()
+    const told = async (n: number, wait = true) => {
+      await f.demo.website.send(`<@${f.owner}> The gate is shut, ${n}.`); await f.hub.events.flush()
+      if (wait) await p.locator('.notice', { hasText: `shut, ${n}.` }).waitFor()
+    }
+    // It goes by itself; the same count of digits is on the marks before and after.
+    const gone = async () => { await p.locator('.notice').waitFor({ state: 'detached', timeout: 20_000 }); await rest(p) }
+    const chatLeft = () => p.locator('.app > .chat').first().evaluate((el) => Math.round(el.getBoundingClientRect().left))
+    await told(1); await gone()
+    await list(p); await chat(p)
+    const inChat = await standing(p)
+    await list(p)
+    const inList = await standing(p)
+    await chat(p)
+    for (const [n, end] of [[2, 'given up'], [3, 'gone back']] as const) {
+      const hand = await finger(p, { x: 6 })
+      await hand.down(400)
+      for (const x of [20, 50, 90, 130, 170]) await hand.move(400, x)
+      await expect.poll(chatLeft).toBeGreaterThan(100)
+      const held = await chatLeft()
+      await told(n)
+      await p.waitForTimeout(300)
+      expect(Math.abs(await chatLeft() - held), `${end}: the chat stays under the finger`).toBeLessThanOrEqual(1)
+      const way = end === 'given up' ? [140, 90, 40] : [220, 280, 340]
+      for (const x of way) await hand.move(400, x)
+      if (end === 'given up') hand.rest(200)
+      await hand.up()
+      await gone()
+      expect.soft(changed(end === 'given up' ? inChat : inList, await standing(p)), end).toEqual([])
+    }
+  } finally { await p.context().close() }
+}, 120_000)
