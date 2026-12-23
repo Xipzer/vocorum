@@ -79,12 +79,28 @@ function tlsCheck(address: string, port: number, name: string, ca: Buffer): Prom
   })
 }
 
+async function pairedDevices(paths: HubPaths, config: HubConfig): Promise<number> {
+  if (!fs.existsSync(paths.hubDb)) return 0
+  const hubDb = openSqlite(paths.hubDb)
+  try {
+    // The browsers of an open computer share one device row; it is not a paired device.
+    // A hub not yet started on this version has no mark: that row was found by its name.
+    const count = (open: string) => hubDb.execute(`SELECT count(*) AS n FROM devices WHERE revoked_at IS NULL${config.localAccess === 'open' ? open : ''}`)
+    return Number((await count(' AND local = 0').catch(() => count(" AND name != 'This computer'")).catch(() => ({ rows: [{ n: 0 }] }))).rows[0]?.['n'] ?? 0)
+  } finally {
+    hubDb.close()
+  }
+}
+
 // Which of the levels in docs/security-levels.md this hub is on, and the step to the next.
-export function securityLevel(config: HubConfig): string {
+// paired: a device of his is signed in, so it does get in: at the address of a proxy in front of the hub,
+// or over a port he forwards.
+export function securityLevel(config: HubConfig, paired = false): string {
   const listener = deviceListener(config)
   const open = config.localAccess === 'open'
   const tailnet = listener ? /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(listener.address) || /^fd7a:115c:a1e0:/i.test(listener.address) : false
   if (!listener && open) return 'level 1 of 4, open on this computer: no other device can connect (next: vocorum setup adds your devices)'
+  if (!listener && (config.publicUrl || paired)) return 'level 3 of 4, every browser pairs'
   if (!listener) return 'no browser can get in yet: nothing is open and no device can connect (next: vocorum setup adds your devices, or vocorum setup --open opens this computer)'
   if (open) return 'level 2 of 4, your paired devices, and this computer with no sign-in (next: vocorum config set localAccess off)'
   if (config.tailscaleLogin && tailnet) return 'level 4 of 4, paired devices that are also on your Tailscale account (or a friend\'s)'
@@ -179,12 +195,14 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
     }
   }
 
-  add('security-level', 'ok', securityLevel(config))
+  const devices = await pairedDevices(paths, config)
+  add('security-level', 'ok', securityLevel(config, devices > 0))
   if (config.localAccess === 'open') add('local-access', 'ok', `open: http://localhost:${config.port} on this computer needs no code or passkey. Do not forward this port to other machines (ask for pairing here too: vocorum config set localAccess off)`)
   const listener = config.privateListener
   // Open on this computer alone is a choice, not a fault.
   if (listener && !deviceListener(config)) add('private-listener', 'ok', `this computer only: the Vocorum app here pairs with vocorum pair <name> --here on ${listener.address}:${listener.port}; no other device can connect (add them: vocorum setup)`)
   if (!listener && config.localAccess === 'open') add('private-listener', 'ok', 'off: no other device can connect (add your phone or another computer: vocorum setup)')
+  else if (!listener && config.publicUrl) add('private-listener', 'skip', `off: devices come in at ${config.publicUrl}`)
   else if (!listener) add('private-listener', 'warn', 'off: only this machine can reach the hub', 'vocorum setup (or: vocorum private setup --address <private ip>)')
   else {
     const caFile = path.join(paths.ca, 'ca.crt')
@@ -230,10 +248,6 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
     try {
       const bots = (await hubDb.execute('SELECT machine FROM bots WHERE revoked_at IS NULL').catch(() => ({ rows: [] }))).rows.map((r) => String(r['machine']))
       add('bots', bots.length ? 'ok' : 'warn', bots.length ? `active: ${bots.join(', ')}` : 'no bots yet', bots.length ? undefined : 'vocorum kimaki setup <machine> (a Kimaki on this machine), or vocorum bots add <machine> --out <file> for another bot')
-      // The browsers of an open computer share one device row; it is not a paired device.
-      // A hub not yet started on this version has no mark: that row was found by its name.
-      const count = (open: string) => hubDb.execute(`SELECT count(*) AS n FROM devices WHERE revoked_at IS NULL${config.localAccess === 'open' ? open : ''}`)
-      const devices = Number((await count(' AND local = 0').catch(() => count(" AND name != 'This computer'")).catch(() => ({ rows: [{ n: 0 }] }))).rows[0]?.['n'] ?? 0)
       if (!listener && config.localAccess === 'open') add('devices', 'ok', 'this computer needs no pairing')
       else add('devices', devices ? 'ok' : 'warn', `${devices} paired`, devices ? undefined : 'vocorum pair phone')
       if (twin) {
