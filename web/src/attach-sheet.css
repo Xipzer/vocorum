@@ -391,7 +391,8 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 0 16px;
+  margin-top: -16px;
+  padding: 0 8px;
   background: none;
   border: 0;
   border-radius: 0;
@@ -404,10 +405,10 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 .attach-sheet.content :is(.emoji-drawer, .emoji-body) {
   --attach-down: inherit;
 }
-/* The keyboard key in the box while the picker is open: a glyph alone, as Discord's. */
+/* The keyboard key in the box while the picker is open: a glyph alone in the others' grey, as Discord's. */
 .composer .emoji-button[aria-expanded='true'] {
   background: none;
-  color: var(--text-strong);
+  color: var(--text-muted);
 }
 .attach-sheet.content .emoji-drawer .emoji-scroll {
   flex: 1;
@@ -432,11 +433,11 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   justify-content: space-between;
   width: auto;
   height: auto;
-  padding: 0 12px max(8px, env(safe-area-inset-bottom));
+  padding: 0 8px max(8px, env(safe-area-inset-bottom) - 4px);
   gap: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  border-top: 1px solid var(--composer-rule);
+  border-top: 1px solid var(--picker-line, var(--composer-rule));
   background: var(--composer-fill);
   translate: 0 calc(-1 * min(var(--attach-down), var(--attach-limit, 0px)));
   transition: translate var(--attach-move) var(--attach-ease);
@@ -452,16 +453,6 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   width: 22px;
   height: 22px;
 }
-.attach-sheet.content .emoji-drawer .emoji-rail-item[aria-current]::before {
-  left: calc(50% - 12px);
-  top: 0;
-  width: 24px;
-  height: 3px;
-  border-radius: 0 0 3px 3px;
-}
-.attach-sheet.content .emoji-drawer .emoji-rail-item[aria-current] {
-  background: none;
-}
 .attach-sheet.content .emoji-drawer .emoji-foot {
   display: none;
 }
@@ -469,7 +460,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
    Search beside the matches instead of taking the whole row away. */
 @media (max-height: 420px) {
   .attach-sheet.content .attach-grab { height: 16px; }
-  .attach-sheet.content .emoji-drawer { gap: 4px; }
+  .attach-sheet.content .emoji-drawer { gap: 4px; margin-top: 0; }
   .attach-sheet.content[data-height='half'] .emoji-scroll h4 { margin-block: 0; }
   html[data-kb='open'] .attach-sheet.content.over[data-height='full'] .emoji-drawer {
     display: grid;
@@ -530,7 +521,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   .chat .messages {
     transition: opacity var(--sheet-move) var(--sheet-ease);
   }
-  .chat:has(.footer > .attach-sheet:not(.leaving):not(.yielding)) .messages {
+  .chat:has(.footer > .attach-sheet:not(.leaving):not(.yielding)):has(.footer > .upload-row:not(.going)) .messages {
     opacity: 0.7;
   }
 }

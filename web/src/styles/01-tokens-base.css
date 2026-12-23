@@ -704,7 +704,7 @@ html:root[data-accent] {
        whitespace: the actual glyph in the phone recording spans about 28pt. */
     --emoji-cell-row: 41px;
     --emoji-glyph: 28px;
-    --emoji-grid-bleed: 14px;
+    --emoji-grid-bleed: 5px;
     /* Discord's iPhone menu beside a held server icon (2130/009): 220pt wide, 16pt corners. */
     --pop-menu-w: 220px;
     --pop-menu-r: 16px;

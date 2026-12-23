@@ -263,7 +263,7 @@
   width: auto;
   height: calc(100dvh - env(safe-area-inset-top) - 8px);
   max-height: none;
-  padding: 8px 16px 0;
+  padding: 8px 8px 0;
   gap: 8px;
   border: 0;
   border-radius: 26px 26px 0 0;
@@ -296,12 +296,12 @@
   justify-content: space-between;
   width: auto;
   height: auto;
-  margin: 0 -16px;
-  padding: 0 12px max(8px, env(safe-area-inset-bottom));
+  margin: 0 -8px;
+  padding: 0 8px max(8px, env(safe-area-inset-bottom) - 4px);
   gap: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  border-top: 1px solid var(--line-raised);
+  border-top: 1px solid var(--picker-line, var(--line-raised));
   /* Over the grid's end where the sheet stands lower: the sheet's own ground. */
   background: var(--float-bg, var(--bg-4));
   z-index: 1;
@@ -320,17 +320,6 @@
 .sheet-layer.phone .emoji-picker .emoji-rail-item img.emoji {
   width: 22px;
   height: 22px;
-}
-/* The current stop is marked along the rail's top edge, not its side. */
-.sheet-layer.phone .emoji-picker .emoji-rail-item[aria-current]::before {
-  left: calc(50% - 12px);
-  top: 0;
-  width: 24px;
-  height: 3px;
-  border-radius: 0 0 3px 3px;
-}
-.sheet-layer.phone .emoji-picker .emoji-rail-item[aria-current] {
-  background: none;
 }
 /* A finger never hovers: no name strip. */
 .sheet-layer.phone .emoji-picker .emoji-foot {
@@ -365,12 +354,43 @@
   /* The headings keep the sheet's inset over the wider grid. */
   .sheet-layer.phone .emoji-picker .emoji-scroll h4,
   .attach-sheet.content .emoji-drawer .emoji-scroll h4 {
-    padding-inline: var(--emoji-grid-bleed);
+    margin-inline: 0;
+    padding-inline: calc(var(--emoji-grid-bleed) + 1px);
+    color: var(--text-muted);
+  }
+  .emoji-picker .emoji-scroll > section:first-child > h4 {
+    margin-top: 1px;
+  }
+  .emoji-picker .search {
+    --search-bg: var(--picker-field, var(--field-bg));
+    --search-line: var(--picker-field-line, var(--field-line));
+  }
+  /* The groups along the foot: solid glyphs in one grey, the open one brighter on a round ground. */
+  .emoji-picker .emoji-rail .emoji-rail-item {
+    isolation: isolate;
+    padding-bottom: 4px;
+    background: none;
+    color: color-mix(in srgb, var(--text-muted) 50%, transparent);
+  }
+  .emoji-picker .emoji-rail .emoji-rail-item:is([aria-current], .emoji-delete:not(.idle)) {
+    color: var(--text-muted);
+  }
+  .emoji-picker .emoji-rail .emoji-rail-item[aria-current]::before {
+    left: 50%;
+    top: 20px;
+    z-index: -1;
+    /* No wider than its stop, on the narrowest screens. */
+    width: min(32px, 100%);
+    height: auto;
+    aspect-ratio: 1;
+    translate: -50% -50%;
+    border-radius: 50%;
+    background: var(--fill-selected);
   }
   /* At the narrowest size, leave room for all thirteen stops including Delete. */
   .attach-sheet.content .emoji-picker.emoji-drawer .emoji-rail,
   .sheet-layer.phone .emoji-picker .emoji-rail {
-    padding-inline: clamp(4px, (100% - 13 * 24px) / 2, 12px);
+    padding-inline: clamp(4px, (100% - 13 * 24px) / 2, 8px);
   }
   .attach-sheet.content .emoji-drawer .emoji-rail .emoji-rail-item,
   .sheet-layer.phone .emoji-picker .emoji-rail .emoji-rail-item {
@@ -386,8 +406,7 @@
     object-fit: cover;
   }
 }
-/* The delete key at the rail's end: in the text's colour, never greyed as a category is. */
+/* The delete key at the rail's end: as bright as the open group while the box holds something to take back. */
 .emoji-rail .emoji-delete {
   margin-left: auto;
-  color: var(--text-strong);
 }

@@ -481,9 +481,11 @@ test.skipIf(!ready)('a phone with a status bar and home indicator: the emoji pic
     await picker.locator('.emoji-cell').first().waitFor()
     const r = (await picker.boundingBox())!
     expect(r.y, `${viewport.width}`).toBeGreaterThanOrEqual(59)
-    // A bottom sheet now: it reaches the foot, and its categories stop above the home indicator.
+    // A bottom sheet now: it reaches the foot, and its categories stop above the home indicator: the round 32 behind the
+    // open one. Only the finger's 44 round it reaches 4 further, as Discord's foot is 40 high.
     const stops = (await picker.locator('.emoji-rail-item').first().boundingBox())!
-    expect(stops.y + stops.height, `${viewport.width}`).toBeLessThanOrEqual(viewport.height - 34)
+    expect(stops.y + 4 + 32, `${viewport.width}`).toBeLessThanOrEqual(viewport.height - 34)
+    expect(stops.y + stops.height, `${viewport.width}`).toBeLessThanOrEqual(viewport.height - 30)
     await page.context().close()
   }
 }, 90_000)

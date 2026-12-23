@@ -157,6 +157,15 @@ test.skipIf(!behaviour)('phone: the box\'s emoji button opens Discord\'s picker 
   const grid = await drawer.locator('.emoji-cell').evaluateAll((all) => { const r = all.slice(0, 11).map((e) => e.getBoundingClientRect()); return { perRow: r.filter((x) => x.y === r[0]!.y).length, pitch: Math.round((r[1]!.x - r[0]!.x) * 2) / 2, row: Math.round(r[10]!.y - r[0]!.y) } })
   expect(grid).toEqual({ perRow: 10, pitch: 43.5, row: 41 })
   expect(await drawer.getByRole('button', { name: 'Delete' }).count()).toBe(1)
+  // Its field 8 in from each side, as high as its tabs' place (we have none); the group's name in the quiet ink from the
+  // same edge; along the foot one solid glyph a group, the open one on a round 32 ground; Delete as faint as the
+  // groups while the box is empty.
+  const drawn = () => drawer.evaluate((el) => {
+    const at = el.getBoundingClientRect(), box = (q: string) => el.querySelector(q)!.getBoundingClientRect(), css = (q: string, part?: string) => getComputedStyle(el.querySelector(q)!, part)
+    const field = box('.search'), name = css('.emoji-scroll h4'), open = css('.emoji-rail-item[aria-current]', '::before')
+    return { field: [field.left, at.right - field.right, Math.round(field.top - at.top)], name: name.color === css('.emoji-rail-item[aria-current]').color, open: [open.width, open.height, open.borderRadius], pictures: el.querySelectorAll('.emoji-rail img').length, faint: css('.emoji-delete').color === css('.emoji-rail-item:not([aria-current])').color }
+  })
+  expect(await drawn()).toEqual({ field: [8, 8, 16], name: true, open: ['32px', '32px', '50%'], pictures: 0, faint: false })
   // A pick goes into the box at the caret; the box does not take the focus (the keyboard stays down).
   const first = drawer.locator('.emoji-cell').first()
   const glyph = await first.getAttribute('aria-label')
@@ -170,6 +179,11 @@ test.skipIf(!behaviour)('phone: the box\'s emoji button opens Discord\'s picker 
   await expect.poll(() => box.inputValue()).toBe('Nice ')
   await drawer.getByRole('button', { name: 'Delete' }).tap()
   await expect.poll(() => box.inputValue()).toBe('Nice')
+  for (const left of ['Nic', 'Ni', 'N', '']) {
+    await drawer.getByRole('button', { name: 'Delete' }).tap()
+    await expect.poll(() => box.inputValue()).toBe(left)
+  }
+  await expect.poll(async () => (await drawn()).faint).toBe(true)
   // + swaps to the + sheet in place: the same drawer, now the bar; the emoji button is back.
   const sheet = p.locator('.attach-sheet')
   const same = await sheet.elementHandle()

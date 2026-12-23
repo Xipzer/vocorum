@@ -2597,7 +2597,7 @@ export function Composer({
               // A phone: Discord's iPhone box, the picker in the keyboard's place; while it is open
               // the button is the keyboard's, and brings the keyboard back in its place.
               canOpenDrawer && <button ref={emojiButton} className="icon-button emoji-button" onPointerDown={(e) => e.preventDefault()} onClick={() => toggleDrawer('emoji')} aria-label={openedAs === 'emoji' ? 'Keyboard' : 'Emoji'} aria-controls={openedAs === 'emoji' ? attachId : undefined} aria-expanded={openedAs === 'emoji'}>
-                <Icon name={openedAs === 'emoji' ? 'keyboard' : 'smile'} />
+                <Icon name={openedAs === 'emoji' ? 'keyboard' : 'smile'} touch={openedAs === 'emoji'} />
               </button>
               ) :
               <button ref={emojiButton} className="icon-button emoji-button" aria-label="Emoji" title="Emoji" aria-haspopup="dialog" aria-expanded={Boolean(emojiAt)} onMouseDown={(e) => e.preventDefault()} onClick={() => {
@@ -2684,7 +2684,7 @@ export function Composer({
         {/* Always on the page, so a change of text is announced. The hints above are for the eye. */}
         <span className="rec-live" role="status">{heard}</span>
       </div>
-      {addingNow && <AttachSheet onPreview={previewFile} id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} sendSlot={photoSend} picked={picked} onToggle={togglePhoto} onPicked={receivePhotos} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} onDelete={() => {
+      {addingNow && <AttachSheet onPreview={previewFile} id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} sendSlot={photoSend} picked={picked} onToggle={togglePhoto} onPicked={receivePhotos} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} empty={!text} onDelete={() => {
         // The key before the caret (a selection: the selection), a whole emoji at a time.
         const { start, end } = caret
         if (start !== end) return replaceRange(start, end, '')

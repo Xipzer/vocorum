@@ -245,5 +245,8 @@
     --composer-line: #29292e;
     --list-panel-line: #222225;
     --page-bg: #202024;
+    --picker-field: #202024;
+    --picker-field-line: #38383d;
+    --picker-line: #323237;
   }
 }

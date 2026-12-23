@@ -12,6 +12,7 @@ import { Outlines } from './LoadingRows.tsx'
 import { emojiData } from './emoji-data.ts'
 import { PanelError } from './ErrorNote.tsx'
 import { Icon } from './icons.tsx'
+import { groupGlyph } from './emoji-groups.tsx'
 import { CustomEmoji, customName, customParts, customTag, emojify, serverEmoji } from './emoji.tsx'
 import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
@@ -114,10 +115,10 @@ export function EmojiPicker({ anchor, guildId, onPick, onClose, multiple = false
 
 /** Discord's iPhone picker opened from the message box: in the keyboard's place, under the box
  *  (the + sheet's drawer, AttachSheet), the search, the emoji and the categories along its foot. */
-export function EmojiDrawer({ guildId, onPick, onDelete }: { guildId?: string; onPick: (emoji: string) => void; onDelete?: () => void }) {
+export function EmojiDrawer({ guildId, onPick, onDelete, empty }: { guildId?: string; onPick: (emoji: string) => void; onDelete?: () => void; /** Nothing in the box to delete. */ empty?: boolean }) {
   return (
     <div className="emoji-picker emoji-drawer">
-      <Emoji guildId={guildId} onPick={(e) => { haptic('selection'); onPick(e) }} onDelete={onDelete} />
+      <Emoji guildId={guildId} onPick={(e) => { haptic('selection'); onPick(e) }} onDelete={onDelete} empty={empty} />
     </div>
   )
 }
@@ -169,7 +170,7 @@ function ServerMark({ icon, first }: { icon: string | null; first?: string }) {
   return <img key={src} className={icon ? 'emoji-rail-server' : 'emoji'} src={src} alt="" onError={() => setFailed(src)} />
 }
 
-function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: PickCell; onDelete?: () => void }) {
+function Emoji({ guildId, onPick, onDelete, empty }: { guildId?: string; onPick: PickCell; onDelete?: () => void; empty?: boolean }) {
   const [catalogue, setGroups] = useState<Groups | null>(cache)
   const [tone, setTone] = useState(savedTone)
   const [toneMenu, setToneMenu] = useState<SheetSpec | null>(null)
@@ -549,13 +550,13 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: PickCe
                 setJump(i)
               }}
             >
-              {g.mark}
+              {(isPhone() && groupGlyph(g.name)) || g.mark}
             </button>
           ))}
           {/* Opened from the box (EmojiDrawer): Discord's delete key at the rail's end, the keyboard being down. */}
           {onDelete && (
-            <button className="emoji-rail-item emoji-delete" aria-label="Delete" title="Delete" onClick={onDelete}>
-              <Icon name="backspace" size={22} />
+            <button className={`emoji-rail-item emoji-delete${empty ? ' idle' : ''}`} aria-label="Delete" title="Delete" onClick={onDelete}>
+              <Icon name="backspace" size={24} touch />
             </button>
           )}
         </nav>
