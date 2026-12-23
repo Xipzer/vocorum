@@ -35,10 +35,18 @@ export function restorePlace(body: HTMLElement, place: { id: string; y: number; 
   body.scrollTop = row ? body.scrollTop + (row.getBoundingClientRect().top - body.getBoundingClientRect().top) - place.y : place.top
 }
 
+/** What scrolls a list's body: itself, or on a chat's own page the page around it. */
+export function scrollerOf(body: HTMLElement) {
+  for (let el: HTMLElement | null = body; el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el
+  }
+  return body
+}
+
 /** The row `id` was picked: its row is the nearest `[data-place]` around `from`, in that list's body. */
 export function keepFrom(list: string, from: Element, id: string) {
-  const row = from.closest('[data-place]')
-  keepPlace(list, row?.closest<HTMLElement>('.panel-body'), row, id)
+  const row = from.closest('[data-place]'), body = row?.closest<HTMLElement>('.panel-body')
+  keepPlace(list, body && scrollerOf(body), row, id)
 }
 
 /** A list with rows marked `data-place` comes back where it was left, once its rows are drawn. */
@@ -49,6 +57,6 @@ export function usePlaceBack(list: string, body: RefObject<HTMLElement | null>, 
     const at = place.current, el = body.current
     if (!at || !el || !drawn) return
     place.current = undefined
-    restorePlace(el, at, el.querySelector(`[data-place="${CSS.escape(at.id)}"]`))
+    restorePlace(scrollerOf(el), at, el.querySelector(`[data-place="${CSS.escape(at.id)}"]`))
   }, [drawn])
 }

@@ -19,6 +19,7 @@ import { authorName, machineOf, store, useStore } from './store.ts'
 import { PanelError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { Outlines } from './LoadingRows.tsx'
+import { keepFrom, scrollerOf, usePlaceBack } from './list-place.ts'
 import { known, refused, saysFailed, useWhenBack } from './known.ts'
 import { Waits } from './WaitRing.tsx'
 
@@ -59,10 +60,10 @@ const PAGE_SIZE = 25
 
 // Search and a channel's Media, Links and Files share one paging rule. Even
 // during the typing delay only rows for the current query and order are usable.
-const firstPages = known<Page>()
+const kept = known<Page>()
 store.onEvent((type, data) => {
   const gone: string[] = type === 'MESSAGE_DELETE' ? [data.id] : type === 'MESSAGE_DELETE_BULK' ? data.ids : []
-  if (gone.length) firstPages.revise(page => page.results.some(r => gone.includes(r.message.id)) ? undefined : page)
+  if (gone.length) kept.revise(page => page.results.some(r => gone.includes(r.message.id)) ? undefined : page)
 })
 
 /** `keep`: the chat this is a list of; opened again it starts from what it held last, while it is read anew. */
@@ -72,17 +73,24 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
   const seq = useRef(0)
   const load = useCallback(async (previous?: Page, offset = 0) => {
     const id = ++seq.current
-    const last = keep && !previous && !offset ? firstPages.get(query) : undefined
+    const last = keep && !previous && !offset ? kept.get(query) : undefined
     setView({ access, query, order, within, offset, page: previous ?? last, before: Boolean(last), busy: true })
     try {
       const next = await api.search(query, offset + (previous?.results.length ?? 0), order, within, context)
       if (id !== seq.current) return
-      const page = previous ? { ...next, results: [...previous.results, ...next.results] } : next
+      let page = previous ? { ...next, results: [...previous.results, ...next.results] } : next
+      // Opened again as far down as he had it: read anew that far, or the rows he left would go from under him.
+      while (last && page.results.length < last.results.length && page.results.length < page.total) {
+        const more = await api.search(query, page.results.length, order, within, context)
+        if (id !== seq.current) return
+        if (!more.results.length) break
+        page = { ...more, results: [...page.results, ...more.results] }
+      }
       setView({ access, query, order, within, offset, page, busy: false })
-      if (keep && !previous && !offset) firstPages.set(query, next, keep)
+      if (keep && !offset) kept.set(query, page, keep)
     } catch (e) {
       const denied = refused(e)
-      if (denied) firstPages.drop(query)
+      if (denied) kept.drop(query)
       if (id === seq.current) setView({ access, query, order, within, offset: denied ? 0 : offset, page: denied ? undefined : previous ?? last, before: Boolean(last), busy: false, error: failureText(e) })
     }
   }, [query, order, within, context, access, keep])
@@ -96,7 +104,7 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
     }
   }, [query, delay, load])
   const current = view?.query === query && view.access === access && view.order === order && view.within === within ? view : undefined
-  const page = current ? current.page : keep ? firstPages.get(query) : undefined
+  const page = current ? current.page : keep ? kept.get(query) : undefined
   useWhenBack(Boolean(keep && current?.error), () => { if (current?.before || !current?.page) void load() })
   return {
     results: page?.results ?? [],
@@ -139,14 +147,6 @@ type Open = (r: SearchResult) => void
 type Tile = ReturnType<typeof tilesOf>[number]
 const tileKey = ({ r, a }: Tile) => `${r.channel.id}:${r.message.id}:${a.id}`
 
-// Search scrolls its results; the channel page scrolls the surrounding page.
-function gridScroller(grid: HTMLElement) {
-  for (let el = grid.parentElement; el; el = el.parentElement) {
-    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el
-  }
-  return grid.closest<HTMLElement>('.panel-body')!
-}
-
 // Keep Back on the viewer even if the selected message disappeared. Unmount
 // the media itself, including its title, download and any running player.
 function MissingMedia({ close, opener }: { close: () => void; opener?: HTMLElement | null }) {
@@ -186,7 +186,7 @@ export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; 
     // Keep only identities and geometry. A refreshed grant can remove whole
     // rows above the reader, or remove the first visible tile itself.
     const root = grid.current!
-    const box = gridScroller(root).getBoundingClientRect()
+    const box = scrollerOf(root.closest<HTMLElement>('.panel-body')!).getBoundingClientRect()
     anchors.current = Array.from(root.querySelectorAll<HTMLElement>('[data-media-key]')).flatMap(el => {
       const b = el.getBoundingClientRect()
       return b.bottom > Math.max(0, box.top) && b.top < Math.min(innerHeight, box.bottom) ? [{ key: el.dataset.mediaKey!, top: b.top }] : []
@@ -199,7 +199,7 @@ export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; 
     for (const anchor of anchors.current) {
       const el = root.querySelector<HTMLElement>(`[data-media-key="${CSS.escape(anchor.key)}"]`)
       if (!el) continue
-      const scroller = gridScroller(root)
+      const scroller = scrollerOf(root.closest<HTMLElement>('.panel-body')!)
       scroller.scrollTop += el.getBoundingClientRect().top - anchor.top
       break
     }
@@ -209,7 +209,7 @@ export function MediaGrid({ items, onOpen, author, complete }: { items: Tile[]; 
     <div className="search-media" ref={grid}>
       {live.map(tile => {
         const { a, r } = tile, hidden = isSpoiler(a)
-        return <button key={tileKey(tile)} data-media-key={tileKey(tile)} className="search-media-tile" onClick={() => read(tile)} aria-label={hidden ? 'Spoiler: jump to message' : `${a.filename}, from ${author(r)}`}>
+        return <button key={tileKey(tile)} data-place={r.message.id} data-media-key={tileKey(tile)} className="search-media-tile" onClick={() => read(tile)} aria-label={hidden ? 'Spoiler: jump to message' : `${a.filename}, from ${author(r)}`}>
           {hidden ? SPOILER_WORD : kindOf(a) === 'video' ? <InlineVideo src={a.url} muted preload="metadata" /> : <Thumbnail url={a.proxy_url ?? a.url} width={a.width} alt={a.description ?? a.filename} />}
         </button>
       })}
@@ -238,7 +238,7 @@ export function LinkRows({ results, onOpen }: { results: SearchResult[]; onOpen:
     <div className="find-rows">
       {results.flatMap((r) =>
         linksOf(r.message).map((link) => (
-          <button key={`${r.message.id} ${link.url}`} className="find-row" onClick={() => onOpen(r)}>
+          <button key={`${r.message.id} ${link.url}`} data-place={r.message.id} className="find-row" onClick={() => onOpen(r)}>
             <LinkMark link={link} />
             <span className="find-text">
               <b>{link.title ?? host(link.url)}</b>
@@ -256,7 +256,7 @@ export function FileRows({ results, onOpen }: { results: SearchResult[]; onOpen:
   return (
     <div className="find-rows">
       {filesOf(results).map(({ a, r }: { a: Attachment; r: SearchResult }) => (
-        <button key={a.id} className="find-row" onClick={() => onOpen(r)}>
+        <button key={a.id} data-place={r.message.id} className="find-row" onClick={() => onOpen(r)}>
           <span className="find-mark find-file">
             <FileGlyph kind={kindOf(a)} />
           </span>
@@ -290,10 +290,17 @@ export function Finds({ kind, channelId, onOpen }: { kind: FindKind; channelId: 
   // address written as code counts as a link there, and is no row here).
   const shown = kind === 'media' ? tilesOf(results).length : kind === 'links' ? results.reduce((n, r) => n + linksOf(r.message).length, 0) : filesOf(results).length
   const none = total !== null && results.length >= total && shown === 0
+  const body = useRef<HTMLDivElement>(null), list = `${kind}:${channelId}`
+  usePlaceBack(list, body, shown > 0)
+  const open: Open = (r) => {
+    const row = body.current!.querySelector<HTMLElement>(`[data-place="${CSS.escape(r.message.id)}"]`)
+    if (row) keepFrom(list, row, r.message.id)
+    onOpen(r)
+  }
   return (
-    <div className="panel-body finds">
+    <div ref={body} className="panel-body finds">
       {busy && total === null && <Outlines of={kind === 'media' ? 'tile' : 'find'} rows={kind === 'media' ? 12 : 8} label={`Loading ${EMPTY[kind].title.slice(3)}`} />}
-      {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={onOpen} author={author} complete={total !== null && results.length >= total && !busy && !error} /> : kind === 'links' ? <LinkRows results={results} onOpen={onOpen} /> : <FileRows results={results} onOpen={onOpen} />}
+      {kind === 'media' ? <MediaGrid items={tilesOf(results)} onOpen={open} author={author} complete={total !== null && results.length >= total && !busy && !error} /> : kind === 'links' ? <LinkRows results={results} onOpen={open} /> : <FileRows results={results} onOpen={open} />}
       <SearchPaging found={found} />
       {none && !error && (
         <Empty icon={empty.icon} title={empty.title}>
