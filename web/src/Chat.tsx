@@ -2686,10 +2686,10 @@ export function Chat({
               ]),
             ]
           : []) as SheetAction[],
-        schedulesOn ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'clock' as const, run: () => sessionActions.scheduled?.(channel.id) }] : [],
+        schedulesOn ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'calendar' as const, run: () => sessionActions.scheduled?.(channel.id) }] : [],
         [
           // In a narrow header these leave the toolbar for this menu, so the title keeps room.
-          ...(!dm && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), ...(noAgents ? [] : [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }])] : []),
+          ...(!dm && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), ...(noAgents ? [] : [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, run: onLinks }])] : []),
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, leads: Boolean(renamer()), run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => rename(title))()) }] : []),
@@ -3953,7 +3953,7 @@ export function Chat({
             )}
             {!dm && !noAgents && (
               <button className={`icon-button desk-only fold${linkCount ? ' with-count' : ''}`} onClick={onLinks} aria-pressed={open === 'links'} aria-label={`Linked sessions: ${linkCount}`} title="Linked sessions: agents this one works with">
-                <Icon name="link" />
+                <Icon name="linked" />
                 {linkCount > 0 && <span className="num">{linkCount}</span>}
               </button>
             )}

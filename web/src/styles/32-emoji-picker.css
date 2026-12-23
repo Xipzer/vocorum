@@ -103,6 +103,12 @@
   height: 32px;
   border-radius: var(--r-control);
 }
+.emoji-rail-item .emoji-rail-letters {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-control);
+  font-size: 12px;
+}
 /* The 4px marker on the rail's left edge, like the server rail's pip. */
 .emoji-rail-item[aria-current]::before {
   content: '';

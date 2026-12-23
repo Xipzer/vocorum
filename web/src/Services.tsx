@@ -363,7 +363,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
     </>
   )
   return (
-    <Panel title="Services" icon="server" count={list.filter((s) => s.kind === 'service' && s.status === 'running').length} onClose={onClose}>
+    <Panel title="Services" icon="service" count={list.filter((s) => s.kind === 'service' && s.status === 'running').length} onClose={onClose}>
       {offered && (
         <div className="panel-meta services-tabs">
           <PanelTabs label="Services" value={tab} onChange={pick} tabs={[{ id: 'thread', label: 'thread' in offered ? 'This thread' : 'This agent' }, { id: 'all', label: 'All' }]} />
@@ -393,7 +393,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
               </>
             )}
             {services?.length === 0 && !error && !sites?.length && !started.length && !away.length && (
-              <Empty icon="server" title="No services">{threadId ? 'Services this agent runs show here.' : 'User services on this machine show here.'}</Empty>
+              <Empty icon="service" title="No services">{threadId ? 'Services this agent runs show here.' : 'User services on this machine show here.'}</Empty>
             )}
             {rest.length > 0 && (
               <>
@@ -568,7 +568,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
     >
       {reading && logged && service ? <ServiceLog key={job?.unit ?? unit} unit={job?.unit ?? unit} threads={service.threads.length ? service.threads : (job?.threads ?? [])} /> : <div className="panel-body service-detail">
         {!service ? (
-          <Empty icon="server" title="Service removed">Its history is below.</Empty>
+          <Empty icon="service" title="Service removed">Its history is below.</Empty>
         ) : (
           <>
             {outcome && <Outcome did={outcome} service={service} job={job} />}

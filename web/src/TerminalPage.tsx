@@ -216,7 +216,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
       <header className="chat-header">
         <ChannelsButton onMenu={onMenu} />
         <div className="chat-titles">
-          <span className="chat-title">{!phone && <Icon name="code" size={20} className="title-icon" />}{phone && !record ? title : record ? 'What ran' : 'Terminal'}</span>
+          <span className="chat-title">{!phone && <Icon name="terminal" size={20} className="title-icon" />}{phone && !record ? title : record ? 'What ran' : 'Terminal'}</span>
           {red && <span className="chat-sub" role="status"><Left shell={shell} /></span>}
           {phone && shell?.ended && !record && <span className="chat-sub" role="status">{shell.ended}</span>}
         </div>
@@ -238,7 +238,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
       </header>
       {!phone && shell && !record && (
         <div className={`tm-bar${live ? '' : ' ended'}`} role="status">
-          <Icon name={live ? 'bolt' : 'stop'} size={18} />
+          <Icon name={live ? 'terminal' : 'stop'} size={18} />
           <b>{title}</b>
           {live ? <Left shell={shell} /> : <span className="tm-left">{shell.ended}</span>}
           {live ? <End shell={shell} /> : <button type="button" className="button small" onClick={() => endShell(shell.machine)}>Close</button>}
@@ -246,7 +246,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
       )}
       {record ? <div className="tm-body"><Record machines={shell ? [shell.machine] : one} /></div>
         : shell ? <><Screen shell={shell} />{touch && live && <Keys shell={shell} />}</>
-          : !offered || !names.length ? offered && noAgents ? <NoAgents icon="code" title="No machines yet" /> : <Empty icon="code" title={offered ? 'No machines connected' : 'This hub has no terminal'} />
+          : !offered || !names.length ? offered && noAgents ? <NoAgents icon="server" title="No machines yet" /> : <Empty icon={offered ? 'server' : 'terminal'} title={offered ? 'No machines connected' : 'This hub has no terminal'} />
             : (
               <div className="tm-body">
                 <div className="tm-setup">
@@ -281,7 +281,7 @@ export function ShellMark({ place, current, onOpen }: { place: 'list' | 'page'; 
   return (
     <div className={`shell-mark${place === 'page' ? ' on-page' : ''}`} role="group" aria-label="Terminal" data-swipe="off">
       <button type="button" className="shell-mark-where" title={words} onClick={() => { pickShell(last.machine); onOpen(TERMINAL_ROUTE) }}>
-        <Icon name="bolt" size={18} /><span><b>{words}</b><Left shell={last} /></span>
+        <Icon name="terminal" size={18} /><span><b>{words}</b><Left shell={last} /></span>
       </button>
       <button type="button" className="tm-end" aria-label={live.length === 1 ? `End the shell on ${machineName(last.machine)}` : 'End all shells'} onClick={() => { for (const s of live) endShell(s.machine) }}>{live.length === 1 ? 'End' : 'End all'}</button>
     </div>

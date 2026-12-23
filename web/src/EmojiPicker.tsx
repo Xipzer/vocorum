@@ -11,6 +11,8 @@ import { copyText } from './clipboard.tsx'
 import { Outlines } from './LoadingRows.tsx'
 import { emojiData } from './emoji-data.ts'
 import { PanelError } from './ErrorNote.tsx'
+import type { Guild } from './api.ts'
+import { GuildMark } from './ServerRail.tsx'
 import { Icon } from './icons.tsx'
 import { groupGlyph } from './emoji-groups.tsx'
 import { CustomEmoji, customName, customParts, customTag, emojify, serverEmoji } from './emoji.tsx'
@@ -163,10 +165,10 @@ const Grid = memo(function Grid({ emoji, cols, from, to, lit, unlit, pick, hover
 
 // The rail has room for a symbol, not a custom emoji's full :name: fallback.
 // The button itself always carries the server name.
-function ServerMark({ icon, first }: { icon: string | null; first?: string }) {
+function ServerMark({ guild, icon, first }: { guild?: Pick<Guild, 'id' | 'name'>; icon: string | null; first?: string }) {
   const src = icon ?? (first && `/client/emojis/${first}`)
   const [failed, setFailed] = useState<string>()
-  if (!src || failed === src) return <Icon name="server" size={22} />
+  if (!src || failed === src) return guild ? <GuildMark guild={{ ...guild, icon: null }} className="emoji-rail-letters" /> : <Icon name="smile" size={22} />
   return <img key={src} className={icon ? 'emoji-rail-server' : 'emoji'} src={src} alt="" onError={() => setFailed(src)} />
 }
 
@@ -236,10 +238,10 @@ function Emoji({ guildId, onPick, onDelete, empty }: { guildId?: string; onPick:
     return [
       { name: 'Frequently Used', emoji: recent.map((e): Item => [e, label(e) ?? '']), mark: <Icon name="clock" /> },
       { name: 'Favorites', emoji: favorites.filter(e => label(e)).map((e): Item => [e, label(e)!]), mark: <Icon name="star" /> },
-      { name: serverName, emoji: server, mark: <ServerMark icon={guildIcon} first={available[0]?.id} /> },
+      { name: serverName, emoji: server, mark: <ServerMark guild={guild} icon={guildIcon} first={available[0]?.id} /> },
       ...groups.map((g) => ({ ...g, mark: emojify(GROUP_MARK[g.name] ?? g.emoji[0]?.[0] ?? '') })),
     ].filter((g) => g.emoji.length)
-  }, [groups, server, names, used, favorites, serverName, guildIcon, available])
+  }, [groups, server, names, used, favorites, serverName, guild, guildIcon, available])
   // Every name, plain once, for the search: Discord's short ones too ("tada").
   const index = useMemo(() => [...server, ...(groups ?? []).flatMap((g) => g.emoji)].map((item) => [item, searched(`${item[1]} ${short[item[0]] ?? ''}`)] as const), [groups, server])
   const shown = useMemo<Groups>(() => (term && groups ? [{ name: 'Results', emoji: index.filter(([, name]) => name.includes(searched(term))).map(([item]) => item) }] : all), [term, groups, index, all])

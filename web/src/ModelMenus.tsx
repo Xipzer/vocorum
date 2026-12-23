@@ -162,12 +162,12 @@ export function modelActions(threadId: string, model: ThreadModel | undefined, o
       void api.command(threadId, name, []).catch(failed)
     }
     return [
-      ...(has('model') ? [{ label: 'Change model', icon: 'bolt' as const, sub: named, run: run('model') }] : []),
+      ...(has('model') ? [{ label: 'Change model', icon: 'model' as const, sub: named, run: run('model') }] : []),
       ...(has('model-variant') ? [{ label: 'Change reasoning', icon: 'bulb' as const, run: run('model-variant') }] : []),
     ]
   }
   return [
-    { label: 'Model', icon: 'bolt', sub: model ? modelName(model) : undefined, more: () => modelSheet(threadId, model, openSheet), run: () => openSheet(modelSheet(threadId, model, openSheet)) },
+    { label: 'Model', icon: 'model', sub: model ? modelName(model) : undefined, more: () => modelSheet(threadId, model, openSheet), run: () => openSheet(modelSheet(threadId, model, openSheet)) },
     { label: 'Reasoning', icon: 'bulb', sub: model ? levelName(model.effort) : undefined, more: () => levelSheet(threadId, model), run: () => openSheet(levelSheet(threadId, model)) },
   ]
 }

@@ -1748,7 +1748,7 @@ export function Composer({
         { label: 'Upload a file', icon: 'file', run: () => fileInput.current?.click() },
         // Discord's, offered once there are words: the draft leaves the box and stands in it as message.txt.
         ...(canAttachText ? [{ label: 'Upload your message as a file', icon: 'file' as const, run: attachText }] : []),
-        ...(canSchedule ? [{ label: 'Schedule message', icon: 'clock' as const, run: () => scheduleTyped(at, origin), more: () => origin ? scheduleSheet(at, origin) : null }] : []),
+        ...(canSchedule ? [{ label: 'Schedule message', icon: 'calendar' as const, run: () => scheduleTyped(at, origin), more: () => origin ? scheduleSheet(at, origin) : null }] : []),
         ...(!recording && !retained && takesVoice ? [{ label: 'Record voice message', icon: 'mic' as const, run: startRecording }] : []),
       ]],
     })
@@ -1982,7 +1982,7 @@ export function Composer({
     { key: 'files', label: 'Files', icon: 'paperclip', run: () => fileInput.current?.click() },
     // Words in the box: they go as a file instead (Discord's Upload message as file, a computer's too).
     ...(canAttachText ? [{ key: 'as-file', label: 'As file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
-    ...(canSchedule ? [{ key: 'schedule', label: 'Schedule', icon: 'clock' as const, run: () => { closeAdding(); scheduleTyped(below(attach.current!, 'start')) } }] : []),
+    ...(canSchedule ? [{ key: 'schedule', label: 'Schedule', icon: 'calendar' as const, run: () => { closeAdding(); scheduleTyped(below(attach.current!, 'start')) } }] : []),
     ...(!retained && takesVoice ? [{ key: 'voice', label: 'Voice', icon: 'mic' as const, run: () => { closeAdding(); startRecording() } }] : []),
   ]
   // `way`: how this message reaches the thread's agent (KEYS in SendChoices.tsx).

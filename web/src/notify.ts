@@ -202,7 +202,7 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, open: 
   const levels = levelActions(state, channel, set, true)
   const device: SheetAction[] = subscribed
     ? [
-        { label: 'Send a test notification', icon: 'bolt', run: () => void api.pushTest().then((r) => { if (r.sent) store.notice('Test sent to this device.'); else store.fail('The test could not be delivered.') }, store.failed) },
+        { label: 'Send a test notification', icon: 'send', run: () => void api.pushTest().then((r) => { if (r.sent) store.notice('Test sent to this device.'); else store.fail('The test could not be delivered.') }, store.failed) },
         { label: 'Turn off notifications on this device', icon: 'silent', red: true, run: () => void switchPush(false) },
       ]
     : [{ label: 'Turn on notifications on this device', icon: 'bell', run: () => void switchPush(true) }]

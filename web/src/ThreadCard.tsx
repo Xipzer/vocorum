@@ -143,7 +143,7 @@ export function useThreadCard() {
 const STATE: Record<SessionSummary['state'], string> = { busy: 'Working', waiting: 'Waiting for you', done: 'Done', failed: 'Failed', idle: 'Idle' }
 const level = (effort: string | undefined) => (effort && effort !== 'default' && effort !== 'none' ? effort : null)
 // A step's tool by what it does, as the chat's step lines colour it.
-const TOOL_ICON: Record<ReturnType<typeof toolKind>, IconName> = { shell: 'code', write: 'pencil', read: 'search', web: 'external', agent: 'threads', other: 'bolt' }
+const TOOL_ICON: Record<ReturnType<typeof toolKind>, IconName> = { shell: 'code', write: 'pencil', read: 'search', web: 'external', agent: 'threads', other: 'apps' }
 
 /** A step line ("shell Build the docs"): its tool, when the first word names one, and the rest. */
 function Step({ text }: { text: string }) {

@@ -5,17 +5,18 @@
 
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { copyText } from './clipboard.tsx'
-import type { Channel, SessionSummary } from './api.ts'
+import type { Channel, Guild, SessionSummary } from './api.ts'
 import { BotTag } from './BotTag.tsx'
 import { Dialog } from './Dialog.tsx'
 import { Icon, type IconName } from './icons.tsx'
+import { GuildMark } from './ServerRail.tsx'
 import { byId, dmName, dmUser, isDm, snowflakeGt, store, THREAD_TYPES, useLasts, useSearchState, useStore } from './store.ts'
 import { earlierTitles } from './thread-names.ts'
 import { native } from './native.ts'
 import { askWords, plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 
-type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; bot?: boolean; handle?: string; sub?: string; side?: string; why?: string; state?: SessionSummary['state']; needs?: boolean; icon: IconName; unread: boolean; mentions: number; open: () => void; rank: number }
+type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; bot?: boolean; handle?: string; sub?: string; side?: string; why?: string; state?: SessionSummary['state']; needs?: boolean; icon?: IconName; guild?: Guild; unread: boolean; mentions: number; open: () => void; rank: number }
 
 import { navigationViewer } from './navigation-viewer.ts'
 const recentKey = () => `recent-channels:${navigationViewer(store.data.state)}`
@@ -115,7 +116,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
       }
     }
     if ((prefix === '' && q) || prefix === '*') {
-      for (const g of guilds) add({ id: g.id, kind: 'server', label: g.name, sub: 'Server', icon: 'server', unread: false, mentions: 0, open: () => onGuild(g.id) }, 0)
+      for (const g of guilds) add({ id: g.id, kind: 'server', label: g.name, sub: 'Server', guild: g, unread: false, mentions: 0, open: () => onGuild(g.id) }, 0)
     }
     // A plain name can start a DM. Only an explicit @ search offers
     // copy-mention actions. Never substitute a person for a withheld row.
@@ -191,7 +192,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
             onFocus={e => { focused.current = e.currentTarget; move(item) }}
             onBlur={e => { if (e.relatedTarget) focused.current = null }}
             onClick={() => choose(item)}>
-            <Icon name={item.icon} size={16} />
+            {item.guild ? <GuildMark guild={item.guild} className="switcher-guild" /> : item.icon && <Icon name={item.icon} size={16} />}
             <span className="switcher-label">{item.label}</span>
             {item.mentions > 0 && <span className="badge num">{item.mentions}</span>}
             {item.bot ? <BotTag /> : (item.handle || item.sub) && <span className="switcher-sub">{item.handle ? `@${item.handle}` : item.sub}</span>}

@@ -53,7 +53,7 @@ const INSET = 8
 const MIN = 420
 // Under this width a Panel's header has no room for the size and age beside the tools.
 const NARROW = 640
-const ICONS: Record<Shown, IconName> = { image: 'image', video: 'play', audio: 'speaker', markdown: 'file', table: 'menu', code: 'code', pdf: 'file', file: 'file', page: 'bolt', site: 'link', email: 'mail' }
+const ICONS: Record<Shown, IconName> = { image: 'image', video: 'play', audio: 'speaker', markdown: 'file', table: 'menu', code: 'code', pdf: 'file', file: 'file', page: 'apps', site: 'link', email: 'mail' }
 
 const LISTED: Record<Shown, ListKind> = { image: 'picture', video: 'video', audio: 'sound', markdown: 'document', table: 'table', code: 'code', pdf: 'document', file: 'document', page: 'page', site: 'site', email: 'email' }
 // What he never opened is not new for ever: after a week it stands under its day.

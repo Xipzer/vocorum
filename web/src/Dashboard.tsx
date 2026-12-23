@@ -128,7 +128,7 @@ function Machines({ machines, unread, earlier, live, onLog, onOpen }: { machines
                 {(logOn || terminalOn) && (
                   <span className="db-machine-acts">
                     {logOn && <button type="button" className="icon-button" onClick={() => onLog(m.name)} aria-label={`Log of ${name}`} title="Log"><Icon name="feed" size={18} /></button>}
-                    {terminalOn && <button type="button" className="icon-button" data-live={shells.some((x) => x.machine === m.name && !x.ended) || undefined} onClick={() => { pickShell(m.name); onOpen(TERMINAL_ROUTE) }} aria-label={`Terminal on ${name}`} title="Terminal"><Icon name="code" size={18} /></button>}
+                    {terminalOn && <button type="button" className="icon-button" data-live={shells.some((x) => x.machine === m.name && !x.ended) || undefined} onClick={() => { pickShell(m.name); onOpen(TERMINAL_ROUTE) }} aria-label={`Terminal on ${name}`} title="Terminal"><Icon name="terminal" size={18} /></button>}
                   </span>
                 )}
               </div>
@@ -187,7 +187,7 @@ type Open = (id: string) => void
 function Stats({ onLog, onOpen }: { onLog: Open; onOpen: Open }) {
   const { machines, read } = useFleet()
   const live = useMachineLive(), earlier = from(useMachinesEarlier()), failed = useMachinesFailed()
-  if (!machines.length && read !== 'not yet') return <Empty icon="monitor" title="No machines connected" />
+  if (!machines.length && read !== 'not yet') return <Empty icon="server" title="No machines connected" />
   const online = machines.filter(m => m.online !== false).length
   return <>
     {failed && <InboxRead error="Couldn't load the numbers." retry={readMachinesAgain} />}
@@ -221,7 +221,7 @@ function MachineTabs({ tab: asked = 'stats', setTab, onOpen, services }: { tab?:
       { id: 'stats', label: 'Stats' }, { id: 'services', label: 'Services' }, { id: 'logs', label: 'Logs' }, { id: 'usage', label: 'Usage' },
     ]} /></div>}
     {/* The hub's own computer has services with no agent on it too. */}
-    {noAgents && tab !== 'services' ? <div className="panel-body"><NoAgents icon="monitor" title="No machines yet">{tab === 'usage' && <UsageLink onOpen={onOpen} />}</NoAgents></div> : tab === 'services' ? <EmbeddedPanels key={again} value>{services}</EmbeddedPanels> : (
+    {noAgents && tab !== 'services' ? <div className="panel-body"><NoAgents icon="server" title="No machines yet">{tab === 'usage' && <UsageLink onOpen={onOpen} />}</NoAgents></div> : tab === 'services' ? <EmbeddedPanels key={again} value>{services}</EmbeddedPanels> : (
       <div key={tab} className={`panel-body${tab === 'logs' ? ' logs-tab' : ''}`}>
         {tab === 'stats' && <Stats onOpen={onOpen} onLog={name => { selectLogs([name]); setTab('logs') }} />}
         {tab === 'logs' && (logs ? <Logs logs={logs} /> : <Empty icon="feed" title="No machine logs available" />)}

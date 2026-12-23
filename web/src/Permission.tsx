@@ -20,8 +20,8 @@ const ASKS: Record<string, { title: string; icon: IconName }> = {
   external_directory: { title: 'Work outside the project?', icon: 'warn' },
   webfetch: { title: 'Fetch from the web?', icon: 'external' },
   websearch: { title: 'Search the web?', icon: 'search' },
-  task: { title: 'Start a helper agent?', icon: 'members' },
-  subagent: { title: 'Start a helper agent?', icon: 'members' },
+  task: { title: 'Start a helper agent?', icon: 'robot' },
+  subagent: { title: 'Start a helper agent?', icon: 'robot' },
   doom_loop: { title: 'Keep going? It is repeating itself.', icon: 'warn' },
 }
 

@@ -213,7 +213,7 @@ export function confirmSpec(a: PlanAccount, at: SheetAt | undefined, { run }: Co
   const where: SheetAction[] = a.machines.length > 1
     ? [
         { label: `${verb} on all ${a.machines.length} machines`, icon: 'trash', red: true, costly: true, run: () => run(a, 'remove', a.machines) },
-        ...a.machines.map((m): SheetAction => ({ label: `Only on ${machineName(m)}`, icon: 'monitor', red: true, costly: true, run: () => run(a, 'remove', [m]) })),
+        ...a.machines.map((m): SheetAction => ({ label: `Only on ${machineName(m)}`, icon: 'server', red: true, costly: true, run: () => run(a, 'remove', [m]) })),
       ]
     : [{ label: verb, icon: 'trash', red: true, costly: true, run: () => run(a, 'remove', a.machines) }]
   return { at, title: verb === 'Remove' ? `Remove ${a.name}?` : `Sign out of ${a.name}?`, subtitle: notes.join('. ') || undefined, confirm: true, groups: [where] }

@@ -41,7 +41,7 @@ async function each(ids: string[], run: (id: string) => Promise<Channel>) {
 }
 
 registerBulk('threads', [
-  { id: 'model', label: 'Change model and reasoning', icon: 'bolt', primary: true, when: (ids) => ids.some(switchesDirect), run: (ids) => openBulkModel(ids) },
+  { id: 'model', label: 'Change model and reasoning', icon: 'model', primary: true, when: (ids) => ids.some(switchesDirect), run: (ids) => openBulkModel(ids) },
   { id: 'read', label: W.markAsRead, icon: 'eye', primary: true, run: (ids) => store.markAllSeen(ids) },
   {
     id: 'favourite',

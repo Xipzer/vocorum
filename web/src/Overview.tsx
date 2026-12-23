@@ -207,7 +207,7 @@ type List = Exclude<SessionSummary['state'], 'idle'>
 const LISTS: Record<List, { title: string; icon: IconName; none: string }> = {
   waiting: { title: 'Needs you', icon: 'bell', none: 'Nothing waiting for you' },
   failed: { title: 'Failed', icon: 'warn', none: 'No failed runs' },
-  busy: { title: 'Running', icon: 'bolt', none: 'No agents running' },
+  busy: { title: 'Running', icon: 'running', none: 'No agents running' },
   done: { title: 'Done since you looked', icon: 'check', none: 'No new completed runs' },
 }
 // Finished work is the least urgent: the newest few, the rest one click away.

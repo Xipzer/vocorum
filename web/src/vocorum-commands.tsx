@@ -443,7 +443,7 @@ function LinksCard({ channelId, close }: Ctx) {
 export const VOCORUM_COMMANDS: VocorumCommand[] = [
   define({ name: 'theme', anywhere: true, description: 'Switch theme and pick the accent', icon: 'palette', Card: ThemeCard }),
   define({ name: 'status', anywhere: true, description: 'Set yourself online, idle, do not disturb or invisible', icon: 'user', Card: StatusCard }),
-  define({ name: 'services', anywhere: true, description: 'What runs on the hub machine and what needs attention', icon: 'server', offered: () => Boolean(store.data.services?.length), Card: ServicesCard }),
+  define({ name: 'services', anywhere: true, description: 'What runs on the hub machine and what needs attention', icon: 'service', offered: () => Boolean(store.data.services?.length), Card: ServicesCard }),
   define({ name: 'pins', description: 'Pinned messages in this chat', icon: 'pin', Card: PinsCard }),
   define({ name: 'inbox', anywhere: true, description: 'What needs you, and unread chats', icon: 'bell', Card: InboxCard }),
   define({ name: 'settings', anywhere: true, description: 'Open a settings page', icon: 'gear', Card: SettingsCard }),
@@ -465,9 +465,9 @@ export const VOCORUM_COMMANDS: VocorumCommand[] = [
   define({ name: 'notifications', description: 'What notifies you in this chat', icon: 'bell', Card: NotificationsCard }),
   define({ name: 'remind', description: 'Remind me of this chat later', icon: 'clock', offered: () => store.data.reminders !== null, Card: RemindCard }),
   define({ name: 'members', description: 'Who is in this chat', icon: 'members', run: ({ channelId }) => sessionActions.members?.(channelId) }),
-  define({ name: 'scheduled', description: 'Messages scheduled to post here', icon: 'clock', offered: () => store.data.reminders !== null, run: ({ channelId }) => sessionActions.scheduled?.(channelId) }),
+  define({ name: 'scheduled', description: 'Messages scheduled to post here', icon: 'calendar', offered: () => store.data.reminders !== null, run: ({ channelId }) => sessionActions.scheduled?.(channelId) }),
   define({ name: 'workspace', description: 'What this thread’s agent published: pages, documents and sites', icon: 'sidebar', offered: (id) => !agentless(store.data) && workspaceOn() && THREAD_TYPES.has(chatOf(id)?.type ?? -1), Card: WorkspaceCard }),
-  define({ name: 'links', description: 'Sessions linked to this thread and how each is doing', icon: 'link', offered: (id) => !agentless(store.data) && THREAD_TYPES.has(chatOf(id)?.type ?? -1), Card: LinksCard }),
+  define({ name: 'links', description: 'Sessions linked to this thread and how each is doing', icon: 'linked', offered: (id) => !agentless(store.data) && THREAD_TYPES.has(chatOf(id)?.type ?? -1), Card: LinksCard }),
   define({ name: 'shortcuts', anywhere: true, description: 'Keyboard shortcuts', icon: 'keyboard', run: () => sessionActions.shortcuts?.() }),
 ]
 

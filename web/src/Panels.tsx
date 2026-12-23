@@ -1754,7 +1754,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         readOrNot(m),
       ]} /> })),
   ].sort((a, b) => b.at - a.at).map(a => a.node).concat(alerts.sections.flatMap(section => section.rows.map(a => (
-    <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name="bolt" size={24} /></span>}
+    <NotificationItem key={`x:${alerts.viewer}:${a.identity}`} id={a.identity} who={section.title ?? section.id} avatar={<span className="notif-glyph"><Icon name="apps" size={24} /></span>}
       did={a.failed ? 'flagged a failed run in' : 'flagged a question in'} where={a.title} onOpen={() => onOpen(`x:${section.id}`)}
       actions={[...remove(a.identity, a.identity), { id: 'open', label: 'Open', icon: 'chat', run: () => onOpen(`x:${section.id}`) }]}>
       {a.text}
@@ -1820,7 +1820,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         ...(page && listedAtMore && (listedAtMore.alerts.length || listedAtMore.chats.length) ? [{ label: W.markAllAsRead, icon: 'check' as const, run: markListed, disabled: marking || alerts.loading }] : []),
         { label: 'Bookmarks', icon: 'bookmark', run: () => enter('bookmarks') },
         { label: 'Reminders', icon: 'clock', run: () => enter('reminders') },
-        { label: 'Scheduled Messages', icon: 'clock', run: () => enter('scheduled'), disabled: store.data.reminders === null },
+        { label: 'Scheduled Messages', icon: 'calendar', run: () => enter('scheduled'), disabled: store.data.reminders === null },
         { label: W.notificationSettings, icon: 'bell', run: () => sessionActions.settings?.('notifications') },
       ]] } : { title: 'Filter mentions', at: filters, groups: [[
         filter('everyone', 'Include @everyone mentions'),
@@ -1844,7 +1844,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         {feedback.undo && <button className="link-button" disabled={marking} onClick={feedback.undo}>Undo</button>}
       </div>}
       {tab === 'bookmarks' ? <StillRows ref={savedBody} className="panel-body" {...inboxRows}>{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : listStatus('bookmarks') ?? <Empty icon="bookmark" title="No bookmarks" />}</StillRows>
-      : tab === 'reminders' ? <StillRows className="panel-body" {...inboxRows}>{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="bell" title="No reminders" />}</StillRows>
+      : tab === 'reminders' ? <StillRows className="panel-body" {...inboxRows}>{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : listStatus('reminders') ?? <Empty icon="clock" title="No reminders" />}</StillRows>
       : tab === 'mentions' && !visible ? <div className="panel-body" {...liveRows}><InboxRead error={error} retry={source.retry} /></div>
       : tab === 'mentions' && compact ? <CompactMentions source={{ ...source, list: visible }} only={only} setOnly={setOnly} onJump={onJump} hidden={hidden} />
         : tab === 'mentions' ? <StillRows className="panel-body" ref={mentionBody} {...inboxRows}>{hidden ? <Empty icon="at" title="No mentions match your filters" /> : <MentionCards list={visible ?? []} onJump={jumpFromCard} unread={unread} onDismiss={canDismiss ? dismiss : undefined} />}</StillRows> : tab === 'unreads' ? (
@@ -2106,7 +2106,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
     return c ? (isDm(c) ? `@${dmName(c, store.data.state?.me.id ?? '')}` : `#${plain(c.name ?? '')}`) : 'a channel you can no longer see'
   }
   return (
-    <Panel title="Scheduled" icon="clock" count={list.length + reminders.length + routineCount} onClose={onClose}>
+    <Panel title="Scheduled" icon="calendar" count={list.length + reminders.length + routineCount} onClose={onClose}>
       <div className={`panel-body scheduled-list${desktop && editable && list.length > 0 ? ' edits' : ''}`} {...liveRows}>
         {channelId && <div className="panel-section schedule-scope">{where(channelId)}<button className="link-button" onClick={() => sessionActions.scheduled?.()}>All scheduled</button></div>}
         {status === 'failed' ? <InboxRead
@@ -2215,7 +2215,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
         ))}
         {!first && routineCount > 0 && <p className="panel-note">Routines are edited in Kimaki.</p>}
         {status === 'ready' && !cached && routineCount === 0 && (
-          <Empty icon="clock" title="Nothing scheduled">Messages you schedule show here.</Empty>
+          <Empty icon="calendar" title="Nothing scheduled">Messages you schedule show here.</Empty>
         )}
         {times && <Sheet spec={times} onClose={() => setTimes(null)} />}
       </div>
@@ -2425,11 +2425,11 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   })
   const order = (a: (typeof items)[number], b: (typeof items)[number]) => (a.status.group === 'you' ? msOf(a.session?.since) - msOf(b.session?.since) : msOf(b.link.last) - msOf(a.link.last))
   return (
-    <Panel title="Linked sessions" icon="link" count={links?.length} onClose={onClose}>
+    <Panel title="Linked sessions" icon="linked" count={links?.length} onClose={onClose}>
       <div className="panel-body links-body">
         {error && <PanelError retry={load}>{error}</PanelError>}
         {!links && !error && <Outlines of="card" label="Loading linked sessions" />}
-        {links?.length === 0 && <Empty icon="link" title="No linked sessions">Sessions that name this one show here.</Empty>}
+        {links?.length === 0 && <Empty icon="linked" title="No linked sessions">Sessions that name this one show here.</Empty>}
         {LINK_GROUPS.map(({ id, title }) => {
           const group = items.filter((i) => i.status.group === id).sort(order)
           if (!group.length) return null

@@ -87,6 +87,14 @@
 .switcher-item > svg {
   flex: none;
 }
+.rail-guild.switcher-guild {
+  width: 20px;
+  height: 20px;
+  margin-inline: -2px;
+  border-radius: 6px;
+  font-size: 10px;
+  overflow: hidden;
+}
 .switcher-sub {
   flex: 0 1 auto;
   min-width: 0;

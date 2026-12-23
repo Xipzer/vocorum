@@ -1856,7 +1856,7 @@ const APP_SECTIONS: NavItem[] = [
   { id: 'updates', label: 'Updates', icon: 'download', keywords: 'check for updates update the hub automatically version' },
 ]
 const SERVER_SECTIONS: NavItem[] = [
-  { id: 'server', label: 'Overview', icon: 'server', keywords: 'server name server icon' },
+  { id: 'server', label: 'Overview', icon: 'info', keywords: 'server name server icon' },
   { id: 'channels', label: 'Channels', icon: 'hash', keywords: 'create channel category topic voice forum announcement' },
   { id: 'server-notifications', label: 'Notification settings', icon: 'bell', keywords: 'server default all messages only mentions nothing mute server custom' },
   { id: 'server-privacy', label: 'Privacy settings', icon: 'eye', keywords: 'show my status show where i am activity presence' },
