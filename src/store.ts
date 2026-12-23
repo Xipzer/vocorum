@@ -1276,6 +1276,12 @@ export class HubStore {
     return out
   }
 
+  // Who ever had a way in here: a device or a code, used, ended or not, or a Tailscale login.
+  async everLetIn(): Promise<Set<string>> {
+    const rows = await this.rows('SELECT user_id FROM devices UNION SELECT user_id FROM pairings UNION SELECT user_id FROM profiles WHERE tailscale_login IS NOT NULL')
+    return new Set(rows.flatMap((r) => (r['user_id'] == null ? [] : [String(r['user_id'])])))
+  }
+
   // Codes of a person that were not used yet: none of them makes a device any more.
   async dropPairings(userId: string): Promise<number> {
     const { rowsAffected } = await this.db.execute({ sql: 'UPDATE pairings SET expires_at = 0 WHERE user_id = ? AND used_at IS NULL AND expires_at > ?', args: [userId, Date.now()] })

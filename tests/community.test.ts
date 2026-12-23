@@ -209,7 +209,17 @@ test('who leaves the server on Discord leaves it here, and only on Discord\'s ow
     // Somebody let in on the hub has a place that Discord knows nothing of.
     await t.hub.twin.mirrorUser({ id: HERE, username: 'here' })
     await t.hub.community.letIn(G, HERE)
-    const everybody = [ALICE, BOB, CAROL, HERE]
+    // Let in before that was marked, and one of them taken out and put back since.
+    const early = async (username: string) => {
+      const id = await t.hub.twin.createUser({ username })
+      await t.hub.store.createPairing(`${username}'s first device`, { userId: id, ttlMs: 1 })
+      await t.hub.twin.addGuildMember({ guildId: G, userId: id })
+      return id
+    }
+    const [EARLY, BACK] = [await early('early'), await early('back')]
+    await t.hub.community.removedHere(G, BACK)
+    await t.hub.community.comesBack(G, BACK)
+    const everybody = [ALICE, BOB, CAROL, HERE, EARLY, BACK]
     // No list, an empty one, and errors about a person: nobody leaves for any of them.
     for (const [list, answer] of [[undefined, () => [500, {}]], [[], () => [403, { code: 50001 }]], [[], () => [404, { code: 10004 }]], [[], () => [404, {}]]] as Array<[unknown, typeof asked]>) {
       if (answer('')[0] === 500) asked = () => [401, {}]
@@ -226,7 +236,7 @@ test('who leaves the server on Discord leaves it here, and only on Discord\'s ow
     expect(await sees(BOB, GENERAL)).toBe(true)
     await run()
     let now = await members()
-    expect([ALICE, CAROL, HERE, BOT, t.config.ownerUserId].every((id) => now.has(id))).toBe(true)
+    expect([ALICE, CAROL, HERE, EARLY, BACK, BOT, t.config.ownerUserId].every((id) => now.has(id))).toBe(true)
     expect([BOB, GONE].filter((id) => now.has(id))).toEqual([])
     expect(await sees(BOB, GENERAL)).toBe(false)
     expect((await t.hub.twin.prisma.message.findUnique({ where: { id: '1500000000000001003' } }))?.authorId).toBe(GONE)

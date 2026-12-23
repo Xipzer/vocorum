@@ -71,12 +71,14 @@ export class Community {
     if (ids.length) await this.db.batch(ids.map((id) => ({ sql: 'INSERT OR IGNORE INTO discord_imported (kind, id) VALUES (?, ?)', args: [kind, id] })), 'write')
   }
 
-  // Whose place in a server follows Discord: people, but for the owner and for those somebody let in here.
+  // Whose place in a server follows Discord: people, but for the owner and for those somebody let in here. Before 23 Dec
+  // 2026 that was not marked: whoever has a way in here and was in no member list of Discord's counts as let in.
   async people(guildId: string): Promise<string[]> {
     await this.init()
     const rows = await this.prisma.guildMember.findMany({ where: { guildId, userId: { not: this.hub.options.config.ownerUserId }, user: { bot: false } }, select: { userId: true } })
-    const letIn = await this.imported('invited', rows.map((r) => `${guildId}:${r.userId}`))
-    return rows.map((r) => r.userId).filter((id) => !letIn.has(`${guildId}:${id}`))
+    const keys = rows.map((r) => `${guildId}:${r.userId}`)
+    const [letIn, listed, wayIn] = [await this.imported('invited', keys), await this.imported('member', keys), await this.hub.store.everLetIn()]
+    return rows.map((r) => r.userId).filter((id) => !letIn.has(`${guildId}:${id}`) && (listed.has(`${guildId}:${id}`) || !wayIn.has(id)))
   }
 
   // People Discord itself says are no longer in this server. What they wrote stays; a message of theirs that
@@ -101,7 +103,10 @@ export class Community {
 
   // Taken out on the hub: a later import does not bring them back either.
   async removedHere(guildId: string, userId: string) {
+    // Put back later (comesBack), they are what they were: 'member' alone would hand their place to Discord.
+    const follows = (await this.people(guildId)).includes(userId)
     await this.leaves(guildId, userId)
+    if (!follows) await this.mark('invited', [`${guildId}:${userId}`])
     await this.mark('member', [`${guildId}:${userId}`])
   }
 
