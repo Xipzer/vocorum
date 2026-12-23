@@ -19,8 +19,8 @@ export function modelName(model: Pick<ThreadModel, 'id' | 'name'>) {
   if (gpt) return `GPT-${gpt[1]}${gpt[2] ? ' ' + gpt[2].split('-').map(cap).join(' ') : ''}`
   const named = /^(claude|gemini|grok|mistral|deepseek|llama)-(.+)$/i.exec(model.id)
   if (!named) return model.id
-  // Trailing number parts are a version: opus-5-5 is Opus 5.5.
-  const words = named[2]!.split('-')
+  // Trailing number parts are a version, opus-5-5 is Opus 5.5; the day it was made is not.
+  const words = named[2]!.replace(/-\d{8}$/, '').split('-')
   const version: string[] = []
   while (words.length && /^\d+$/.test(words.at(-1)!)) version.unshift(words.pop()!)
   return [cap(named[1]!), ...words.map(cap), version.join('.')].filter(Boolean).join(' ')

@@ -9,6 +9,7 @@ import { chromium, type Browser, type BrowserContextOptions, type Page } from 'p
 import { Client, GatewayIntentBits, MessageFlags, type TextChannel } from 'discord.js'
 import { Hub } from '../src/hub.ts'
 import { LOGIN, pairedDevice, startTestHub, TestDevice, visit } from './helpers.ts'
+import { modelName } from '../web/src/providers.tsx'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -16,7 +17,7 @@ const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cach
 const check = test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))
 const shots = process.env['HUB_SCREENSHOTS'] ?? path.join(os.tmpdir(), 'hub-screenshots')
 let t: Awaited<ReturnType<typeof startTestHub>>
-let browser: Browser, owner: TestDevice, bot: Client, channel: string, footer: string
+let browser: Browser, owner: TestDevice, bot: Client, channel: string, start: string, footer: string
 const FOOTER = '-# *studio ⋅ main ⋅ 12s ⋅ 17% ⋅ claude-opus-5-5#high*'
 // How the bot answers /model-variant: one menu; a disabled menu then two; or one, only once released.
 let variantReply: 'one' | 'many' | 'late' = 'one'
@@ -57,6 +58,7 @@ beforeAll(async () => {
   channel = (await owner.json(`/client/guilds/${t.config.guildId}/channels`, { method: 'POST', json: { name: 'runs' } })).id
   const text = (await bot.channels.fetch(channel)) as TextChannel
   await text.send('Done. The footer fix is in.')
+  start = (await text.send('-# *using anthropic/claude-opus-5-5 high ⋅ build*')).id
   footer = (await text.send(FOOTER)).id
   bot.on('interactionCreate', async (i) => {
     if (!i.isChatInputCommand()) return
@@ -78,10 +80,24 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { await browser?.close(); await bot?.destroy(); await t?.cleanup() })
 
+test('a model\'s id reads as people write it, and one nobody knows stays as it is', () => {
+  const name = (id: string) => modelName({ id })
+  expect(['claude-opus-5-6', 'claude-fable-5-2', 'claude-sonnet-4-5-20250929', 'gpt-6.3-astra', 'gemini-4-pro', 'qwen4-35b-a3b'].map(name))
+    .toEqual(['Claude Opus 5.6', 'Claude Fable 5.2', 'Claude Sonnet 4.5', 'GPT-6.3 Astra', 'Gemini 4 Pro', 'qwen4-35b-a3b'])
+})
+
+check('a run\'s first line names the model the same way, with its id on hover', async () => {
+  const p = await view()
+  const first = p.locator(`#m-${start} .meta-line`)
+  expect((await first.innerText()).replace(/\s+/g, ' ')).toBe('using Claude Opus 5.5 high ⋅ build')
+  expect(await first.locator('[title]').getAttribute('title')).toBe('using anthropic/claude-opus-5-5 high')
+  await p.context().close()
+}, 60_000)
+
 check('without the bot\'s /model the chip is text as before', async () => {
   const p = await view()
   expect(await chip(p).locator('button').count()).toBe(0)
-  expect(await chip(p).locator('.model-name').innerText()).toBe('claude-opus-5-5')
+  expect(await chip(p).locator('.model-name').innerText()).toBe('Claude Opus 5.5')
   expect(await chip(p).locator('.model-effort').innerText()).toBe('high')
   await p.context().close()
   for (const name of ['model', 'model-variant']) await bot.application!.commands.create({ name, description: 'model' }, t.config.guildId)
@@ -89,7 +105,7 @@ check('without the bot\'s /model the chip is text as before', async () => {
 
 check('desktop: the model part opens /model\'s picker, the effort part /model-variant\'s, each on its own', async () => {
   const p = await view()
-  const name = chip(p).getByRole('button', { name: 'Change model, now claude-opus-5-5' })
+  const name = chip(p).getByRole('button', { name: 'Change model, now Claude Opus 5.5' })
   const effort = chip(p).getByRole('button', { name: 'Change reasoning, now high' })
   await name.waitFor()
   // The chip keeps its look: the same box, text and effort tint as the plain chip.

@@ -21,6 +21,11 @@ type Seen = { id: string; provider?: string; effort?: string; agent?: string; na
 // footer's chip, the /model receipt): web/src/ModelBadge.tsx imports these.
 
 const USING = /^-# \*using ([\w.\-:]+)\/([\w.\-:/]+?)(?: ([\w-]+))?(?: ⋅ ([\w.\-]+))?\*\s*$/
+/** The first item of that line, for the app: "using provider/model level". */
+export function usingItem(item: string) {
+  const m = USING.exec(`-# *${item}*`)
+  return m && { id: m[2]!, effort: m[3] }
+}
 const ELAPSED = /^(?:\d+h\s*)?(?:\d+m\s*)?(?:<?\d+(?:\.\d+)?s)?$/
 
 /** A run footer's items ("main", "2m 30s", "31%", "model#level", "agent"): where the model is and what it says. */

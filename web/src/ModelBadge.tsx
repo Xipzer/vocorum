@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
+import { modelName } from './providers.tsx'
 import { footerItems, parseReceipt, switchedLine } from '../../src/thread-model.ts'
 
 // The model and its optional effort travel together. Keep the exact identifier
@@ -16,8 +17,7 @@ export const ModelChangeContext = createContext<ModelChange>({})
 export function ModelBadge({ id, effort, source, name: shown }: Model) {
   const change = useContext(ModelChangeContext)
   const [busy, setBusy] = useState<'model' | 'effort' | null>(null)
-  const gpt = /^gpt-(\d+(?:\.\d+)*)(?:-([a-z][a-z\d-]*))?$/i.exec(id)
-  const name = shown ?? (gpt ? `GPT-${gpt[1]}${gpt[2] ? ' ' + gpt[2].split('-').map((s) => s[0]!.toUpperCase() + s.slice(1)).join(' ') : ''}` : id)
+  const name = modelName({ id, name: shown })
   const part = (which: 'model' | 'effort', className: string, text: ReactNode, label: string) => {
     const run = change[which]
     if (!run) return <span className={className}>{text}</span>

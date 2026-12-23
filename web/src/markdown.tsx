@@ -14,6 +14,8 @@ import { cutText, hideSpoilers, splitOutsideSpoilers, spoilerScanner, spoilerSpa
 import { hourCycle, plain, timestampDate } from './text.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
 import { footerModel, ModelBadge } from './ModelBadge.tsx'
+import { modelName } from './providers.tsx'
+import { usingItem } from '../../src/thread-model.ts'
 import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
 import { listen } from './perf.ts'
 import { useFold } from './found.ts'
@@ -1044,13 +1046,14 @@ function MarkdownBody({ text, ctx, runFooter = false, limit, depth = 0, document
           case 'rule':
             return <hr key={key} className="md-rule" />
           case 'meta': {
-            const model = runFooter ? footerModel(block.items) : null
+            const model = runFooter ? footerModel(block.items) : null, using = runFooter ? usingItem(block.items[0] ?? '') : null
             return (
               <div key={key} className="meta-line">
                 {block.items.map((item, j) => (
                   <span key={j}>
                     {j > 0 && <span className="meta-sep"> ⋅ </span>}
-                    {model?.at === j ? <ModelBadge {...model.model} /> : inline(item, ctx, `${key}-${j}`)}
+                    {model?.at === j ? <ModelBadge {...model.model} />
+                      : using && !j ? <span title={item}>using {modelName(using)}{using.effort && ` ${using.effort}`}</span> : inline(item, ctx, `${key}-${j}`)}
                   </span>
                 ))}
                 {block.mention && <span>{inline(` ${block.mention}`, ctx, `${key}-mention`)}</span>}
