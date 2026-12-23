@@ -26,7 +26,7 @@ function tell() {
  *  still not its bytes (the iOS Simulator, 22 Dec: a waiting note was taken for one that cannot be sent). `read`
  *  answers undefined for "not yet", and so does one that fails; after a quarter of a minute there is nothing. */
 export async function onceRead<T>(read: () => Promise<T | undefined>): Promise<T | undefined> {
-  for (const wait of [0, 200, 800, 3_000, 10_000]) {
+  for (const wait of [0, 200, 800, 3_000, 3_000, 3_000, 3_000]) {
     if (wait) await new Promise((done) => setTimeout(done, wait))
     const now = await read().catch(() => undefined)
     if (now !== undefined) return now

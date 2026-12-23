@@ -70,11 +70,11 @@ beforeAll(async () => {
         },
         // For a while nothing can be read of any Blob, and the hub seems to come back: on iOS the storage gives back
         // its rows before their bytes, just as the page hears that it is online again.
-        async blind() {
+        async blind(ms = 2_500) {
           const read = Blob.prototype.arrayBuffer
           Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException('The I/O read operation failed.', 'NotReadableError'))
           window.dispatchEvent(new Event('online'))
-          setTimeout(() => { Blob.prototype.arrayBuffer = read }, 2_500)
+          setTimeout(() => { Blob.prototype.arrayBuffer = read }, ms)
         },
         // Nothing can be written over a kept note for as long as this holds; 'late': only not once it is up.
         full(on) {
@@ -155,7 +155,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { phone: { blind: () => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { phone: { blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -228,6 +228,17 @@ test.skipIf(!ready)('the storage gives back a waiting note and picture before th
       await p.waitForTimeout(500)
     }
     expect(await run('held')).toEqual({ note: 70_000, failed: null, picture: 50_000, error: null })
+    expect(await run('back')).toEqual(['photo.png 50000', 'voice-message.m4a 70000'])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('storage that needs longer than that: they go within seconds of it, not at the last try', async () => {
+  const { context, p, end, run } = await start()
+  try {
+    await run('wait')
+    await end()
+    await run('blind', 4_500)
+    await p.waitForTimeout(5_000)
     expect(await run('back')).toEqual(['photo.png 50000', 'voice-message.m4a 70000'])
   } finally { await context.close() }
 }, 60_000)
