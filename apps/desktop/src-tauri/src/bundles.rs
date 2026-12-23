@@ -110,6 +110,11 @@ fn version(v: &str) -> Option<(u64, u64, u64)> {
   Some((parts.next()??, parts.next()??, parts.next()??))
 }
 
+/// Whether version `one` is newer than `other`.
+pub fn newer(one: &str, other: &str) -> bool {
+  matches!((version(one), version(other)), (Some(one), Some(other)) if one > other)
+}
+
 fn in_range(range: &Range, app: &str) -> bool {
   match (version(&range.min), version(&range.max), version(app)) {
     (Some(min), Some(max), Some(app)) => min <= app && app <= max,
@@ -121,12 +126,17 @@ fn hex(bytes: &[u8]) -> String {
   bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Checks the signature over the exact manifest bytes with the compiled-in key.
-pub fn verify(key: &str, manifest: &[u8], signature: &str) -> Result<Manifest, String> {
+/// Whether the publisher signed exactly these bytes, by the compiled-in key.
+pub fn signed(key: &str, bytes: &[u8], signature: &str) -> Result<(), String> {
   let key: [u8; 32] = B64.decode(key.trim()).ok().and_then(|k| k.try_into().ok()).ok_or("bad UI key in this build")?;
   let key = VerifyingKey::from_bytes(&key).map_err(|_| "bad UI key in this build")?;
   let signature: [u8; 64] = B64.decode(signature.trim()).ok().and_then(|s| s.try_into().ok()).ok_or("malformed signature")?;
-  key.verify_strict(manifest, &Signature::from_bytes(&signature)).map_err(|_| "the signature does not match")?;
+  key.verify_strict(bytes, &Signature::from_bytes(&signature)).map_err(|_| "the signature does not match".into())
+}
+
+/// Checks the signature over the exact manifest bytes with the compiled-in key.
+pub fn verify(key: &str, manifest: &[u8], signature: &str) -> Result<Manifest, String> {
+  signed(key, manifest, signature)?;
   let manifest: Manifest = serde_json::from_slice(manifest).map_err(|e| format!("unreadable manifest: {e}"))?;
   if manifest.files.is_empty() || !manifest.files.contains_key("index.html") {
     return Err("the manifest names no index.html".into());

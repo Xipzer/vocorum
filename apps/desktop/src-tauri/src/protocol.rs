@@ -343,8 +343,10 @@ fn info(home: &Home) -> Response<Cow<'static, [u8]>> {
   let pending = home.pending_link.lock().ok().and_then(|l| l.clone());
   #[cfg(desktop)]
   let update = crate::updates::waiting(app);
+  #[cfg(desktop)]
+  let publisher = Some(crate::app_list::Seen::load(&crate::homes::shell(app).dir).at).filter(|at| !at.is_empty());
   #[cfg(mobile)]
-  let update: Option<String> = None;
+  let (update, publisher): (Option<String>, Option<String>) = (None, None);
   let body = serde_json::json!({
     "version": app.package_info().version.to_string(),
     "platform": std::env::consts::OS,
@@ -359,6 +361,8 @@ fn info(home: &Home) -> Response<Cow<'static, [u8]>> {
     // The hub's short name while the app pairs from a handed-over link, else null (NativeLogin.tsx).
     "pairing": home.pairing.lock().ok().and_then(|p| p.clone()),
     "update": update,
+    // When the publisher last signed his list of versions (app_list.rs); null where the hub has releases of its own.
+    "publisher": publisher,
     "ui": { "running": home.bundles.running(), "ready": home.bundles.ready(), "builtin": crate::bundles::builtin_seq() },
     // What this shell can do that an older one could not, for a page that may be newer or older than it.
     "features": features_on(std::env::consts::OS).into_iter().chain(crate::hubs::can().then_some("two-hubs")).collect::<Vec<_>>(),

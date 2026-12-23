@@ -2,6 +2,8 @@
 
 mod app_icons;
 mod app_icons_list;
+#[cfg(desktop)]
+mod app_list;
 mod approval;
 mod away;
 mod bundles;

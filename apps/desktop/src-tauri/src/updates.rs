@@ -14,12 +14,58 @@ use crate::homes::{own, shell};
 
 pub const PUBKEY: Option<&str> = option_env!("VOCORUM_UPDATER_PUBKEY");
 
-async fn check(app: &AppHandle, hub: &Arc<Hub>) -> Result<Option<Update>, String> {
+// Why there is no answer to "is there a new version".
+enum No {
+  /// The hub could not be asked: what it offered before still stands.
+  Asked(String),
+  /// It offers one that the publisher's list does not allow (app_list.rs); in words for the person.
+  Allowed(String),
+  /// The list names this newer version, and the hub is still fetching it.
+  Fetching(String),
+}
+
+impl No {
+  /// For the person who asked.
+  fn said(self, unreachable: &str) -> String {
+    match self {
+      No::Asked(_) => unreachable.into(),
+      No::Allowed(why) => why,
+      No::Fetching(version) => format!("Version {version} is out and your hub is fetching it. Check again in a few minutes."),
+    }
+  }
+}
+
+/// He asked while the hub was still fetching: the timer looks again soon, and tells him.
+static SOON: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+// `now`: right before an install, the hub reads the publisher's list anew.
+async fn check(app: &AppHandle, hub: &Arc<Hub>, now: bool) -> Result<Option<Update>, No> {
+  let found = ask(app, hub, now).await.map_err(No::Asked)?;
+  let Some(key) = crate::bundles::PUBKEY else { return Ok(found) };
+  let list = match &found {
+    Some(update) => update.raw_json.get("list").cloned(),
+    None => match hub.send(reqwest::Method::GET, "/client/app/list", Default::default(), Vec::new()).await {
+      Ok(answer) if answer.status() == reqwest::StatusCode::OK => answer.json().await.ok(),
+      _ => None,
+    },
+  };
+  // One that is there and not readable is not the same as none.
+  let list = list.filter(|l| !l.is_null()).map(|l| serde_json::from_value(l).unwrap_or_default());
+  let offered = found.as_ref().map(|u| (&*u.version, &*u.signature));
+  let running = app.package_info().version.to_string();
+  match crate::app_list::allows(&shell(app).dir, key, &hub.config.ca_sha256, list.as_ref(), offered, &crate::app_list::system(), &running) {
+    Ok(Some(version)) => Err(No::Fetching(version)),
+    Ok(None) => Ok(found),
+    Err(why) => Err(No::Allowed(why)),
+  }
+}
+
+async fn ask(app: &AppHandle, hub: &Arc<Hub>, now: bool) -> Result<Option<Update>, String> {
   let Some(pubkey) = PUBKEY.filter(|k| !k.is_empty()) else { return Ok(None) };
   // The updater sends its own request and does not repeat one the hub answers 401 (a session the hub
   // ended): the check lost its turn until the next hour. So the token is proved first.
   let token = hub.proved_token().await.map_err(|e| e.message())?;
-  let endpoint = format!("{}/client/app/update/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}?bundle={{{{bundle_type}}}}", hub.config.origin());
+  let endpoint = format!("{}/client/app/update/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}?bundle={{{{bundle_type}}}}{}", hub.config.origin(), if now { "&now=1" } else { "" });
   let tls = (*hub.tls).clone();
   let name = hub.config.name.clone();
   let socket = hub.config.socket()?;
@@ -56,20 +102,39 @@ pub fn start(app: AppHandle) {
   }
   tauri::async_runtime::spawn(async move {
     tokio::time::sleep(Duration::from_secs(10)).await;
+    // How often in a row the hub was still fetching: each minute for half an hour, then hourly as ever.
+    let mut fetching = 0;
     loop {
+      let mut coming = false;
       if let Some(hub) = own(&app).signed_in() {
-        match check(&app, &hub).await {
+        match check(&app, &hub, false).await {
           Ok(Some(update)) => {
             let fresh = offer(&app, update);
             if !install_if_automatic(&app) && fresh {
               announce(&app);
             }
           }
-          Ok(None) => {}
-          Err(error) => eprintln!("[vocorum] update check: {error}"),
+          Ok(None) => take_back(&app),
+          Err(No::Allowed(error)) => {
+            take_back(&app);
+            eprintln!("[vocorum] update check: {error}");
+          }
+          Err(No::Fetching(_)) => {
+            take_back(&app);
+            coming = true;
+          }
+          Err(No::Asked(error)) => eprintln!("[vocorum] update check: {error}"),
         }
       }
-      tokio::time::sleep(Duration::from_secs(3600)).await;
+      fetching = if coming { fetching + 1 } else { 0 };
+      let soon = if (1..=30).contains(&fetching) { 60 } else { 3600 };
+      tokio::select! {
+        _ = tokio::time::sleep(Duration::from_secs(soon)) => {}
+        _ = SOON.notified() => {
+          fetching = 0;
+          tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+      }
     }
   });
 }
@@ -185,7 +250,15 @@ pub async fn report(app: &AppHandle) -> Result<serde_json::Value, String> {
     return Err("This build has no update key. Use an official build from your hub.".into());
   }
   let hub = own(app).signed_in().ok_or("Pair and sign in to your hub, then check again.")?;
-  let result = check(app, &hub).await.map_err(|_| "Couldn't check for updates. Connect to your hub and try again.")?;
+  let result = check(app, &hub, false).await.map_err(|no| {
+    if !matches!(no, No::Asked(_)) {
+      take_back(app);
+    }
+    if matches!(no, No::Fetching(_)) {
+      SOON.notify_one();
+    }
+    no.said("Couldn't check for updates. Connect to your hub and try again.")
+  })?;
   if !own(app).hub().is_some_and(|h| Arc::ptr_eq(&h, &hub)) {
     return Err("Your hub changed. Check again.".into());
   }
@@ -194,8 +267,7 @@ pub async fn report(app: &AppHandle) -> Result<serde_json::Value, String> {
     offer(app, update);
     Ok(found)
   } else {
-    if let Ok(mut pending) = shell(app).update.lock() { *pending = None; }
-    crate::set_update_item(app, None);
+    take_back(app);
     Ok(serde_json::Value::Null)
   }
 }
@@ -212,6 +284,14 @@ fn offer(app: &AppHandle, update: Update) -> bool {
   fresh
 }
 
+// The hub offers it no more: it was withdrawn, or this device has it.
+fn take_back(app: &AppHandle) {
+  if let Ok(mut pending) = shell(app).update.lock() {
+    *pending = None;
+  }
+  crate::set_update_item(app, None);
+}
+
 // The hourly check found a new version while nobody asked: say so once.
 fn announce(app: &AppHandle) {
   use tauri_plugin_notification::NotificationExt;
@@ -224,6 +304,8 @@ fn announce(app: &AppHandle) {
 pub fn waiting(app: &AppHandle) -> Option<String> {
   shell(app).update.lock().ok().and_then(|p| p.as_ref().map(|u| u.version.clone()))
 }
+
+const NOT_INSTALLED: &str = "The update didn't install. Check the connection to your hub and try again.";
 
 // What an install nobody asked for answers while the key store refuses.
 const WAITS_FOR_KEY: &str = "The update waits until this device is unlocked.";
@@ -292,6 +374,22 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
     return Err("No update is waiting. Check again.".into());
   };
   crate::set_update_item(app, None);
+  // It may have waited for days: the hub is asked again, and it may have been withdrawn since.
+  let asked = match own(app).signed_in() {
+    Some(hub) => check(app, &hub, true).await,
+    None => Err(No::Asked("not signed in".into())),
+  };
+  let update = match asked {
+    Ok(Some(update)) => update,
+    Ok(None) => return Err(format!("Version {} is no longer offered. Nothing was installed.", update.version)),
+    Err(no) => {
+      if let No::Asked(error) = &no {
+        eprintln!("[vocorum] update not installed: {error}");
+        offer(app, update);
+      }
+      return Err(no.said(NOT_INSTALLED));
+    }
+  };
   // A .deb installs as root, so the system asks for a password: say why first.
   #[cfg(target_os = "linux")]
   if matches!(tauri::utils::platform::bundle_type(), Some(tauri::utils::config::BundleType::Deb)) {
@@ -337,7 +435,7 @@ pub async fn install(app: &AppHandle, focus: bool) -> Result<(), String> {
       eprintln!("[vocorum] update failed: {error}");
       let _ = Resume::take(&shell(app).dir);
       offer(app, update);
-      Err("The update didn't install. Check the connection to your hub and try again.".into())
+      Err(NOT_INSTALLED.into())
     }
   }
 }
