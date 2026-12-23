@@ -84,3 +84,20 @@ for (const other of [false, true]) check(other ? 'a Stop waits for the start, an
     }
   } finally { await p.context().close() }
 }, 60_000)
+
+check('a Stop pressed without the hub on a phone that then slept an hour is not sent when it wakes', async () => {
+  const { p, list, hub, stopped } = await agents()
+  try {
+    const row = list.locator('.run-row', { hasText: names[0] })
+    await row.hover()
+    await hub.away()
+    await p.locator('.offline-notice').waitFor()
+    await row.getByRole('button', { name: 'Stop' }).click()
+    await p.waitForTimeout(300)
+    await p.evaluate(() => { const now = Date.now; Date.now = () => now() + 3_600_000 })
+    await hub.back()
+    await p.locator('.offline-notice').waitFor({ state: 'detached' })
+    await list.getByText("The run did not stop. Can't reach the hub.").waitFor()
+    expect(stopped).toEqual([])
+  } finally { await p.context().close() }
+}, 60_000)

@@ -21,17 +21,19 @@ function current(s: SessionSummary) {
   return live
 }
 
-/** Once the run's start is read again after a lost connection: a Stop is never sent to the run that took its place. */
-const read = (id: string) => new Promise<void>((resolve, reject) => {
+/** Once the run's start is read again after a lost connection: a Stop is never sent to the run that took its place.
+ *  By the clock on the wall, as in hub-away.ts: a phone that slept through the wait wakes with its timer unspent. */
+const read = (id: string, until: number) => new Promise<void>((resolve, reject) => {
   const known = () => {
     const s = store.data.sessions[id]
     if (s?.runWas !== undefined && s.runStartedAt == null) return
     off()
     window.clearTimeout(timer)
-    resolve()
+    Date.now() < until ? resolve() : reject(away())
   }
+  const away = () => new ApiError(0, "Can't reach the hub.")
   const off = store.subscribe(known)
-  const timer = window.setTimeout(() => { off(); reject(new ApiError(0, "Can't reach the hub.")) }, STOP_WAIT_MS)
+  const timer = window.setTimeout(() => { off(); reject(away()) }, Math.max(0, until - Date.now()))
   known()
 })
 
@@ -39,7 +41,8 @@ export const supportsStop = (s: SessionSummary) => store.commandsFor(s.id).some(
 
 export const stopRun: Apply = async s => {
   if (!supportsStop(s)) throw new Error('This bot does not support /abort.')
-  const result = await orNotDone(whenHubAnswers(() => read(s.id).then(() => api.command(current(s).id, 'abort', [])), { within: STOP_WAIT_MS }), 'The run did not stop.')
+  const until = Date.now() + STOP_WAIT_MS
+  const result = await orNotDone(whenHubAnswers(() => read(s.id, until).then(() => api.command(current(s).id, 'abort', [])), { until }), 'The run did not stop.')
   if (!result.acknowledged) throw new Error('The bot did not answer.')
 }
 
