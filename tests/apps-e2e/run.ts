@@ -136,6 +136,19 @@ try {
       await channel.send({ content: long, embeds: [{ description: 'é'.repeat(4000) }] })
       await until('the long message on screen', () => page.eval<boolean>(`document.querySelector('.messages')?.innerText.includes(${JSON.stringify(long)}) ?? false`))
     })
+    // The app hands on the page's own words to the hub (protocol.rs `passes`); one it drops fails without a word.
+    await check('the hub gets what the page asks with', async () => {
+      await page.eval(`(async () => {
+        const state = async (since) => { const text = await (await fetch('/client/state', { headers: { 'x-vocorum-state': since } })).text(); return { size: text.length, checkpoint: JSON.parse(text).checkpoint } }
+        const whole = await state('v2'), later = await state(whole.checkpoint?.id ?? 'v2')
+        const parts = await fetch('/client/uploads/parts', { method: 'POST', headers: { 'x-upload-key': 'ab'.repeat(32), 'x-size': '300000', 'x-filename': 'a.bin' } })
+        const other = await fetch('/client/read-state', { method: 'POST', headers: { 'x-vocorum-input': 'somebody else', 'content-type': 'application/json' }, body: '{}' })
+        window.__asked = { whole: whole.size, later: later.size, kept: Boolean(whole.checkpoint) && later.checkpoint?.base === whole.checkpoint.id, parts: parts.status, other: other.status }
+      })().catch((e) => { window.__asked = { error: String(e) } }), 1`)
+      const seen = await until('the answers', () => page.eval<{ whole: number; later: number; kept: boolean; parts: number; other: number; error?: string }>('window.__asked'))
+      if (!seen.kept || seen.later >= seen.whole || seen.parts !== 200 || seen.other !== 409) throw new Error(JSON.stringify(seen))
+      return `a state asked again is ${seen.later} of ${seen.whole} characters`
+    })
     // The hub ends an app's session after 12 h, and may at any time. The update check goes out by the
     // updater's own request, which does not repeat one the hub answers 401: before the app proved its
     // token first, a check right after the end failed and waited for the next hour (19 Dec).

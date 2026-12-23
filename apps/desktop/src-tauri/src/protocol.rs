@@ -28,7 +28,12 @@ pub fn csp() -> &'static str {
 pub(crate) const LIVE_URL: Option<&str> = option_env!("VOCORUM_LIVE_URL");
 
 // Request headers the hub may see; everything else (cookies included) is dropped.
-const FORWARD: [&str; 7] = ["content-type", "range", "if-none-match", "if-modified-since", "accept", "accept-language", "x-filename"];
+const FORWARD: [&str; 9] = ["content-type", "range", "if-none-match", "if-modified-since", "accept", "accept-language", "x-filename", "x-upload-key", "x-size"];
+// And every one with these beginnings: what the page and the hub say to each other. A new one passes an older app too.
+// The page can write them, so none may ever say who he is or what he may do.
+const FORWARD_FAMILIES: [&str; 2] = ["x-vocorum-", "x-queue-"];
+// Never from the page: what the app says of itself (events.rs).
+const OWN: &str = "x-vocorum-app";
 // Response headers the page may see; Set-Cookie never reaches it.
 const RETURN: [&str; 11] = [
   "content-type",
@@ -47,6 +52,10 @@ const RETURN: [&str; 11] = [
 // Open-ended media ranges ("bytes=N-") are capped so a long video is never held
 // in memory whole; players ask for the next piece themselves.
 const RANGE_CAP: u64 = 4 * 1024 * 1024;
+
+fn passes(name: &str) -> bool {
+  name != OWN && (FORWARD.contains(&name) || FORWARD_FAMILIES.iter().any(|family| name.starts_with(family)))
+}
 
 fn reply(status: StatusCode, content_type: &str, body: impl Into<Cow<'static, [u8]>>) -> Response<Cow<'static, [u8]>> {
   Response::builder()
@@ -392,7 +401,7 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
     return json_error(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
   };
   let mut headers = reqwest::header::HeaderMap::new();
-  for name in FORWARD {
+  for name in request.headers().keys().map(|name| name.as_str()).filter(|name| passes(name)) {
     if let Some(value) = request.headers().get(name) {
       let value = if name == "range" && path.starts_with("/attachments/") {
         value.to_str().ok().and_then(capped_range).and_then(|v| HeaderValue::from_str(&v).ok()).unwrap_or_else(|| value.clone())
@@ -461,7 +470,17 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
 
 #[cfg(test)]
 mod tests {
-  use super::{capped_range, csp, features_on, EVERYWHERE};
+  use super::{capped_range, csp, features_on, passes, EVERYWHERE};
+
+  #[test]
+  fn the_hub_gets_what_the_page_says_to_it_and_nothing_that_names_him() {
+    for name in ["content-type", "range", "x-filename", "x-upload-key", "x-size", "x-vocorum-state", "x-vocorum-input", "x-queue-revision", "x-vocorum-not-thought-of-yet"] {
+      assert!(passes(name), "{name}");
+    }
+    for name in ["cookie", "authorization", "host", "origin", "referer", "user-agent", "tailscale-user-login", "x-forwarded-for", "x-real-ip", "x-vocorum-app"] {
+      assert!(!passes(name), "{name}");
+    }
+  }
 
   #[test]
   fn every_system_s_app_says_the_shared_features_and_none_twice() {
