@@ -155,14 +155,20 @@ test.skipIf(!ready)('let go: the note shows at once as sending, plays from this 
         expect(await rows(page).count()).toBe(before + 1)
       }
       hold.release()
-      // The hub's message takes its place: one row, no longer sending, its audio from the hub.
+      // The hub's message takes its place: one row, no longer sending. Here it still plays the recording's
+      // own bytes, or he would wait for his own note to come back; opened afresh, its audio is the hub's.
       await page.locator('.message:not(.sending) .voice-message').nth(before).waitFor(SLOW)
       if (checks) {
         await sending(page).waitFor({ state: 'detached', ...SLOW })
         expect(await rows(page).count()).toBe(before + 1)
-        expect(await rows(page).last().locator('audio').getAttribute('src')).toMatch(/^\/attachments\//)
+        const audio = rows(page).last().locator('audio'), time = rows(page).last().locator('.voice-time')
+        expect(await audio.getAttribute('src')).toMatch(/^blob:/)
         // The same length as it showed while sending: both are the recording's own.
-        expect(await rows(page).last().locator('.voice-time').innerText()).toBe(length)
+        expect(await time.innerText()).toBe(length)
+        await page.reload()
+        await rows(page).nth(before).waitFor(SLOW)
+        expect(await audio.getAttribute('src')).toMatch(/^\/attachments\//)
+        expect(await time.innerText()).toBe(length)
       }
       await page.unroute('**/client/uploads')
     } finally {
