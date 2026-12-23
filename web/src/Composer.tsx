@@ -49,7 +49,7 @@ import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { useHubRestarting } from './hub-away.ts'
 import { AttachSheet, warmPhotos, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
-import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, settleKeyboard, softwareReturn } from './keyboard.ts'
+import { KEYBOARD_EVENT, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, likelyKeyboard, settleKeyboard, softwareReturn } from './keyboard.ts'
 import { useLayer } from './layers.ts'
 import { insertedInput, keepSelection } from './message-box.ts'
 import { levelByte, liveHeight } from './waveform.ts'
@@ -1843,7 +1843,7 @@ export function Composer({
     // Reopening before the keyboard arrives cancels the handover. The list is
     // still shortened by this drawer, so measuring it again would shrink the drawer.
     const height = addingNow?.phase === 'yielding' && !keyboard ? addingNow.height
-      : Math.round(Math.max(116, Math.min(keyboardHeight() || 336, window.innerHeight * 0.55, room)))
+      : Math.round(Math.max(116, Math.min(likelyKeyboard(), window.innerHeight * 0.55, room)))
     textarea.current?.blur()
     settleKeyboard()
     setAdding({ height, phase: keyboard && !shell ? 'swap' : 'lift', kind })
@@ -2684,7 +2684,7 @@ export function Composer({
         {/* Always on the page, so a change of text is announced. The hints above are for the eye. */}
         <span className="rec-live" role="status">{heard}</span>
       </div>
-      {addingNow && <AttachSheet onPreview={previewFile} id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} sendSlot={photoSend} picked={picked} onToggle={togglePhoto} onPicked={receivePhotos} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} empty={!text} onDelete={() => {
+      {addingNow && <AttachSheet onPreview={previewFile} id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(likelyKeyboard())} actions={addActions} sendSlot={photoSend} picked={picked} onToggle={togglePhoto} onPicked={receivePhotos} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} empty={!text} onDelete={() => {
         // The key before the caret (a selection: the selection), a whole emoji at a time.
         const { start, end } = caret
         if (start !== end) return replaceRange(start, end, '')

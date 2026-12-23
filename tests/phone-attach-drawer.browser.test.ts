@@ -57,6 +57,19 @@ const app = async (size: 'phone' | typeof IPAD, storage: Record<string, string> 
 }
 const plus = (p: Page) => p.getByRole('button', { name: 'Add to message' })
 
+// No keyboard was seen yet (his iPad has a keyboard of its own): it stands as high as Discord's all the same.
+for (const size of [IPAD, { width: 1032, height: 1376 }]) test.skipIf(!behaviour || Boolean(stage))(`an iPad ${size.width}x${size.height}: the drawer is 498 high, as Discord's`, async () => {
+  const p = await app(size as typeof IPAD)
+  try {
+    await plus(p).tap()
+    const sheet = p.locator('.attach-sheet')
+    await sheet.waitFor()
+    await expect.poll(async () => size.height - await sheet.evaluate((el) => el.getBoundingClientRect().top)).toBe(498)
+    // The box stands on it, with room for the chat above.
+    expect(await p.locator('.composer').evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(size.height - 498)
+  } finally { await p.context().close() }
+}, 60_000)
+
 for (const theme of ['vocorum', 'dark']) for (const size of ['phone', IPAD] as const) {
   test.skipIf(!behaviour || Boolean(stage))(`cold drawer rejects a late grant and refreshes on resume ${theme} ${size === 'phone' ? 'phone' : 'tablet'}`, async () => {
     const p = await app(size, { theme })

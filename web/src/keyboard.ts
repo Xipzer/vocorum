@@ -56,6 +56,10 @@ export const keyboardHeight = () => {
   try { kept = Number(localStorage.getItem(HEIGHT_KEY())) || 0 } catch { /* private mode */ }
   return kept > 0 ? kept : lastHeight
 }
+/** The keyboard's height where none was seen yet: an iPhone's usual one, and on an iPad the one of its long side, both
+ *  ways up, as Discord's + drawer there (498 on a 13-inch iPad, captures of 12 Dec). */
+export const likelyKeyboard = () => keyboardHeight() || (window.innerWidth >= 768 && window.innerHeight >= 600
+  ? Math.min(498, Math.round(Math.max(screen.width, screen.height) * 0.362)) : 336)
 export const settleKeyboard = () => settle()
 /** The app's shell moves the window with the keyboard (it marks the page with data-kb, and its app
  *  info lists the feature); elsewhere the keyboard lies over the page and this file docks it. */
