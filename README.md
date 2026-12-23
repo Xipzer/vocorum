@@ -1,6 +1,7 @@
 # Vocorum
 
-Your own private Discord, for you and your bots.
+**Your AI agents, on your own computer, run from your phone.** A private Discord for
+you and your bots.
 
 Vocorum runs on your computer. Bots written for Discord (discord.js, for example
 [Kimaki](https://github.com/remorses/kimaki)) connect to it unchanged. You chat

@@ -2,7 +2,7 @@
   "name": "vocorum",
   "version": "0.1.0",
   "private": true,
-  "description": "Self-hosted, Discord-style chat for you and your bots. Runs discord.js bots unchanged.",
+  "description": "Your AI agents, on your own computer, run from your phone. A private Discord for you and your bots.",
   "type": "module",
   "bin": {
     "vocorum": "./bin/vocorum.js"
