@@ -697,6 +697,9 @@ test.skipIf(!ready)('no Talk bot, no Talk', async () => {
   await page.getByRole('button', { name: 'Pinned messages' }).waitFor()
   expect(await page.locator('.chat-header .talk-button').count()).toBe(0)
   await context.close()
+  // The tests after this one talk again.
+  talkBot = await hub.store.addBot('talk')
+  await hub.reload()
 }, 90_000)
 
 // What the app says while he talks stands whole: over his chat with the circle beside it, and over the call screen.
