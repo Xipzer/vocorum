@@ -677,6 +677,8 @@ test.each(ways)('a login behind -u without its curl, and a key inside an address
     for (const secret of [hex, mixed]) if (masked(`## Now\n${line.replace('@', () => secret)}\n`).includes(secret)) shown.push(line)
   expect(shown).toEqual([])
   expect(masked(`## Now\nhttps://eth-mainnet.g.alchemy.com/v2/${hex}/x\n`)).toBe('## Now\nhttps://eth-mainnet.g.alchemy.com/v2/[redacted]/x\n')
+  // Most keys of Discord and Alchemy have a dash or an underline in them, and are no words joined by one.
+  for (const at of ['https://discord.com/api/webhooks/123456789012345678/', 'https://eth-mainnet.g.alchemy.com/v2/']) for (const key of ['aB3dE5gH7jK9-mN1pQ3sT5vX7', 'aB3dE5gH7jK9_mN1pQ3sT5vX7']) expect(masked(`## Now\n${at}${key}\n`)).toBe(`## Now\n${at}[redacted]\n`)
   for (const line of ['docker run -u 1000:1000 x', 'docker run -u app:app x', 'sudo -u bob ls', 'curl x; date -u +%H:%M', 'git push -u origin:refs/heads/part-12', `https://code.example.test/a/b/commit/${hex}12345678`, `https://rpc.example.test/tx/0x${hex}${hex}`, 'https://eth-mainnet.g.alchemy.com/v2/$KEY', 'https://eth-mainnet.g.alchemy.com/v2/${KEY}', 'https://www.alchemy.com/docs/how-to-read-erc-20-tokens-2', 'https://discord.com/api/webhooks/123456789012345678', `https://docs.example.test/${hex}`]) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
 })
 

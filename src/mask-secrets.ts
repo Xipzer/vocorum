@@ -719,7 +719,8 @@ const LOGIN_FLAG = /(?<![\w-])(?:-u|--(?:proxy-)?user)(?:[ \t]{1,8}|=)\\{0,7}["'
 // Services whose address holds the key: https://eth-mainnet.g.alchemy.com/v2/x, https://hooks.slack.com/services/T0/B0/x.
 const KEYED_URL = /\b(?:https?|wss?):\/\/([\w.-]{1,253})(?::\d{1,5})?(\/[^\s"'`<>\\]{1,2000})/gi
 const KEYED_HOST = /(?:^|\.)(?:moralis\.io|alchemy(?:api)?\.(?:com|io)|infura\.io|quiknode\.pro|ankr\.com|getblock\.io|chainstack\.com|drpc\.org|blastapi\.io|nodereal\.io|onfinality\.io|helius-rpc\.com|make\.com|zapier\.com|slack\.com|telegram\.org|pipedream\.net|webhook\.site|ifttt\.com)$|(?:^|[.-])(?:rpc|nodes?|hooks?|webhooks?)[.-]/i
-const URL_KEY = /^(?:bot\d{6,12}:[\w-]{20,}|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}|(?=[\w-]*\d)(?=[\w-]*[A-Za-z])(?!0x[\da-f]+$)(?![a-z\d]+(?:[-_][a-z\d]+)+$)[\w-]{20,512})$/i
+// Words joined by a dash are in small letters: most keys of Discord and Alchemy have a - or _ in them too.
+const URL_KEY = /^(?:bot\d{6,12}:[\w-]{20,}|[\dA-Fa-f]{8}-[\dA-Fa-f]{4}-[\dA-Fa-f]{4}-[\dA-Fa-f]{4}-[\dA-Fa-f]{12}|(?=[\w-]*\d)(?=[\w-]*[A-Za-z])(?!0x[\dA-Fa-f]+$)(?![a-z\d]+(?:[-_][a-z\d]+)+$)[\w-]{20,512})$/
 const maskAddresses = (text: string) => text.replace(KEYED_URL, (all, host: string, path: string) => KEYED_HOST.test(host) || /\/webhooks?\//i.test(path)
   ? all.slice(0, -path.length) + path.replace(/[^/?&=#.,;)]+/g, (part) => (URL_KEY.test(part) ? REDACTED : part)) : all)
 function argument(text: string, at: number, alone = false): Span {
