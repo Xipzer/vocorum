@@ -10,7 +10,7 @@ type Entry = { at: number; value: unknown }
 const held = new Map<string, Entry | null>()
 const fresh = new Set<string>()
 const sources = new Map<string, () => unknown>()
-const ownersOnly = new Set<string>()
+const everyones = new Set<string>()
 let owner: string | undefined
 let failed = false
 
@@ -20,14 +20,17 @@ function whose() {
   return now
 }
 
+/** The rest is the hub owner's alone. A hub that does not say who that is keeps it from nobody. */
+const mayHave = (name: string) => everyones.has(name) || store.data.state?.hub_owner !== false
+
 /** `source`: what the store has of it now, taken as the app is put away; without it `set` says each answer.
- *  `everyone`: not the hub owner's alone; the rest goes from the device of a person who no longer is that. */
+ *  `everyone`: not the hub owner's alone; the rest goes from the device of a person who no longer is that, as soon as the hub says so. */
 export function lastRead<T>(name: string, source?: () => T | null | undefined, everyone = false) {
-  if (!everyone) ownersOnly.add(name)
+  if (everyone) everyones.add(name)
   if (source) sources.set(name, source)
   return {
     get(): { value: T; at: number } | undefined {
-      if (!whose()) return
+      if (!whose() || !mayHave(name)) return
       let entry = held.get(name)
       if (entry === undefined) {
         entry = null
@@ -41,8 +44,8 @@ export function lastRead<T>(name: string, source?: () => T | null | undefined, e
     },
     /** `at`: when it was said, where that was not now. */
     set(value: T, at = Date.now()) {
-      // An answer without it says nothing to begin with.
-      if (!whose() || value === undefined || value === null) return
+      // An answer without it says nothing to begin with, and one that was on its way as he lost the hub is not kept.
+      if (!whose() || !mayHave(name) || value === undefined || value === null) return
       held.set(name, { at, value })
       fresh.add(name)
     },
@@ -56,11 +59,16 @@ function drop(name: string) {
   try { localStorage.removeItem(PREFIX + name) } catch { /* nothing is kept there */ }
 }
 
+/** All that is on the device, also of a panel this window has not opened. */
+function dropAll(which: (name: string) => boolean) {
+  try { for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX) && which(key.slice(PREFIX.length))) drop(key.slice(PREFIX.length)) } catch { /* nothing is kept there */ }
+}
+
 /** After the app could not be drawn: what was kept may be why, and would be so again at each opening. Nor is what this
  *  window has of it written again as he presses Reload: that may be the same. */
 export function forgetLastRead() {
   failed = true
-  try { for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX)) drop(key.slice(PREFIX.length)) } catch { /* nothing is kept there */ }
+  dropAll(() => true)
   for (const name of held.keys()) held.set(name, null)
   fresh.clear()
 }
@@ -70,19 +78,19 @@ function write() {
   // Signed out meanwhile, here or in another window: nothing of him is written again.
   if (failed || !whose() || lastOwner() !== owner || store.data.pendingAccess) return
   for (const [name, source] of sources) {
-    const value = source()
+    const value = mayHave(name) ? source() : undefined
     if (value !== null && value !== undefined) { held.set(name, { at: Date.now(), value }); fresh.add(name) }
   }
-  if (store.data.state?.hub_owner === false) for (const name of ownersOnly) drop(name)
   for (const name of fresh) {
     const entry = held.get(name)
-    if (entry) try { localStorage.setItem(PREFIX + name, JSON.stringify({ owner, ...entry })) } catch { /* the device is full: it then begins empty */ }
+    if (entry && mayHave(name)) try { localStorage.setItem(PREFIX + name, JSON.stringify({ owner, ...entry })) } catch { /* the device is full: it then begins empty */ }
   }
   fresh.clear()
 }
 
 if (typeof window !== 'undefined') {
   store.onViewerChange(() => { held.clear(); fresh.clear() })
+  store.onSnapshot(() => { if (store.data.state?.hub_owner === false) dropAll((name) => !mayHave(name)) })
   document.addEventListener('visibilitychange', () => { if (document.hidden) write() })
   window.addEventListener('pagehide', write)
 }
