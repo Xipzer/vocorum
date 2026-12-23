@@ -5,6 +5,7 @@ import type { ScheduleRequest } from './schedule-receipt.ts'
 
 import { appCan, connectNativeEvents, freshHub, native, nativeAlertsOn, sendNativeFocus } from './native.ts'
 import type { SecretAsk } from '../../src/secret-ask-types.ts'
+import { view } from './guests/view.ts'
 import type { DeviceLoaded, DeviceUi } from './device-ui.ts'
 import type { InboxReceipt } from './receipts.ts'
 import type { ReplicaReports } from '../../src/replica-health.ts'
@@ -929,6 +930,13 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: (foc
     writing.reset()
     onStatus(online)
     for (const over of [...tries]) over(online)
+  }
+  // The app's own line brings his events, with his rights: a view asks again now and then instead (guests/view.ts).
+  if (native && view) {
+    status(true)
+    onOpen()
+    const again = setInterval(() => { if (!view!.over) onOpen() }, 20_000)
+    return () => clearInterval(again)
   }
   if (native) {
     sendNativeFocus(focus)

@@ -16,6 +16,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { appLetGo } from './app-mic.ts'
 import { inputHub, writer } from './input-owner.ts'
+import { view } from './guests/view.ts'
 import { ApiError, api, within, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Delivery } from './busy-contract.ts'
 import { drain, RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
@@ -705,7 +706,8 @@ if (typeof window !== 'undefined') {
     if (!state) return
     const mine = voiceKey(inputHub(state), state.me.id, '')
     const current = voiceOwner(mine)
-    if (!current()) return
+    // Nothing of his waits in a view of what somebody else sees (guests/view.ts), and it has no device store.
+    if (view || !current()) return
     const known = () => {
       if (!reading) return
       reading = false

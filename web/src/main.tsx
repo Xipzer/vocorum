@@ -1,3 +1,4 @@
+import { view } from './guests/view.ts'
 import { Component, Profiler, StrictMode, useEffect, type ErrorInfo, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './motion.ts'
@@ -27,6 +28,7 @@ import './outbox.ts'
 import './uploads.ts'
 import { TitleBar } from './TitleBar.tsx'
 import { UpdateCheck } from './UpdateCheck.tsx'
+import { ViewBar } from './guests/ViewBar.tsx'
 
 letGoMoved()
 installKeyboardDock()
@@ -93,6 +95,7 @@ applyDisplay(savedDisplay())
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <TitleBar />
+    {view && <ViewBar />}
     <AppBoundary>
       <Profiler id="app" onRender={rendered}>
         <App />
@@ -103,6 +106,6 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
-if ('serviceWorker' in navigator && window.isSecureContext && !native) {
+if (!view && 'serviceWorker' in navigator && window.isSecureContext && !native) {
   void navigator.serviceWorker.register('/sw.js').catch(() => {})
 }

@@ -9,7 +9,7 @@
 // and the shell sends the original from the library straight to the hub when asked.
 
 import { ApiError, movedWait, within, type Attachment } from './api.ts'
-import { appCan, appInfo, native } from './native.ts'
+import { appCan, appInfo, core, native } from './native.ts'
 
 export type PhotoAccess = 'undetermined' | 'granted' | 'limited' | 'denied'
 /** One picture or video in the library. `id` is the library's own and opaque here, and stays the
@@ -102,7 +102,6 @@ export function uploadFailure(e: unknown): Error {
 }
 
 function library(features?: string[]): PhotoLibrary {
-  const core = () => import('@tauri-apps/api/core')
   const invoke = async <T>(command: string, args?: Record<string, unknown>) => (await core()).invoke<T>(command, args)
   let uploads = 0
   return {

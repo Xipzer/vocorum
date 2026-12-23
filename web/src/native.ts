@@ -4,6 +4,7 @@
 // app so alerts arrive with the window closed. In a browser none of this loads.
 
 import { eventSequence } from './event-sequence.ts'
+import { lets, view } from './guests/view.ts'
 
 type Frame = { t: string; d: any; s?: number }
 type Info = { /** With app feature "two-hubs": this page's place among the hubs of this app. `named`: he confirmed its name. */ place?: { id: string; name: string; named: boolean; others: number; new: boolean }; version: string; build?: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null; /** A link the app is pairing from now: the hub's short name. */ pairing?: string | null; update?: string | null; features?: string[]; ui?: { running: number | null; ready: number | null; builtin: number } }
@@ -13,7 +14,9 @@ export const native = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in 
 // Reuse the bridge loaded for the socket. A fresh dynamic import can wait behind the
 // very touch whose haptic it carries. A failed load must still be retryable.
 let bridge: Promise<typeof import('@tauri-apps/api/core')> | undefined
-const core = () => bridge ??= import('@tauri-apps/api/core').catch((error) => { bridge = undefined; throw error })
+export const core = () => bridge ??= import('@tauri-apps/api/core')
+  .then((app) => !view ? app : { ...app, invoke: ((command, ...rest) => lets(command) ? app.invoke(command, ...rest) : Promise.reject(new Error(`${command}: not from a view`))) as typeof app.invoke })
+  .catch((error) => { bridge = undefined; throw error })
 
 // WebKitGTK paints in software (the app turns its GPU path off), so looping
 // animations step at a few frames a second there instead of sixty.

@@ -16,6 +16,8 @@ import { store } from '../store.ts'
 import { headTime } from '../text.ts'
 import { Waits } from '../WaitRing.tsx'
 import { mayShare } from './guests.ts'
+import { useVoice } from '../voice.ts'
+import { viewAs } from './view.ts'
 import { personApi, type Later, type PersonShare, type PersonShares, type Undoing } from './person.ts'
 
 /** Mounted once. `sessionActions.person(id)` opens it, from wherever a name stands. */
@@ -52,6 +54,7 @@ function usePerson(id: string) {
 function Person({ id, onClose }: { id: string; onClose: () => void }) {
   const [person, again, read] = usePerson(id)
   const [ending, setEnding] = useState(false)
+  const talking = useVoice().status !== 'idle'
   const [ended, setEnded] = useState<{ who: PersonShares; ended: EndedAccess | null; undoBy: number } | null>(null)
   const end = async (who: PersonShares) => {
     if (ending) return
@@ -80,6 +83,7 @@ function Person({ id, onClose }: { id: string; onClose: () => void }) {
       </span>
     }>
       <div className="person-does">
+        {guest && <button type="button" className="button medium primary" onClick={() => viewAs(id)}>View as {name}{talking && ' (ends your call)'}</button>}
         <button type="button" className="button medium soft-danger" disabled={ending} onClick={() => void end(person)}><Waits on={ending} failed={null}>End access</Waits></button>
       </div>
       {person.later.length > 0 && <New id={id} later={person.later} onDone={read} />}

@@ -1,4 +1,6 @@
 // Applies this device's theme and accent before the first paint, so a reload never flashes the default look.
+// What a guest sees (view.js) is a page of its own: its script comes in before every other part, and only there.
+if (/^\/view-as\/|[?&]view=\d/.test(location.pathname + location.search)) document.write('<script src="/view.js"></scr' + 'ipt>')
 try {
   var root = document.documentElement
   // Any theme by its id (themes.ts); a build without that theme's sheet shows Vocorum and corrects itself.
