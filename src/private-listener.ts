@@ -737,7 +737,8 @@ export class PrivateListener {
       )
       .then((login) => {
         const now = performance.now()
-        this.whoisCache.set(ip, { login, at: now, said: now })
+        // One it does not know may be on its way in again (Tailscale just started): asked again in five seconds.
+        this.whoisCache.set(ip, { login, at: login ? now : now - WHOIS_MS + 5000, said: now })
         return login
       })
       .catch(() => {

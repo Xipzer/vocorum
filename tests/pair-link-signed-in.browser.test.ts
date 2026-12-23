@@ -81,3 +81,11 @@ check('a code for another hub, opened from cold: which hub this app is on, what 
   expect(await p.evaluate(() => (window as any).opened)).toBe(`http://100.64.0.1:47080/?code=ABCDEFGHJK&h=studio.tail1234.ts.net&p=47443&fp=${'ab'.repeat(32)}`)
   await context.close()
 })
+
+check('a code whose address is a name and not a number: no button leads there', async () => {
+  const { p, context } = await app(link('studio.tail1234.ts.net').replace('100.64.0.1', 'facade.de'))
+  const dialog = p.getByRole('dialog', { name: 'This app is on attic' })
+  await dialog.waitFor()
+  expect(await dialog.getByRole('button', { name: 'Open in browser' }).count()).toBe(0)
+  await context.close()
+})

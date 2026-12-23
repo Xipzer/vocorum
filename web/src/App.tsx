@@ -3881,6 +3881,8 @@ function Main() {
 const removed = (e: unknown) => e instanceof ApiError && e.reason === 'not-a-member'
 const turnedAway = (e: unknown) => removed(e) || (e instanceof ApiError && e.status === 401)
 const OUT_MS = 15_000
+// A bare 401 can be a refusal that passes: it counts, and takes the kept chats, once it was said twice, this far apart.
+const AGAIN_MS = 10_000
 
 export function App() {
   const [phase, setPhase] = useState<'loading' | 'login' | 'ready' | 'error'>('loading')
@@ -3898,6 +3900,7 @@ export function App() {
   // never pile up behind one that still waits.
   const [slow, setSlow] = useState(false)
   const checking = useRef(false)
+  const refusedOnce = useRef(false)
   // A try is out (the first, at launch, too): the card's ring turns instead of counting.
   const [trying, setTrying] = useState(true)
   // Open on what this device kept (kept-start.ts) until the hub answers, which is asked for all the while.
@@ -3929,7 +3932,9 @@ export function App() {
       if (!status.signedIn) {
         // A revoked device keeps none of the person's chats.
         // Removed from the hub, it keeps nothing of his at all: he will not send what waits here.
-        const gone = removed(away) ? clearDevice() : forgetMessages()
+        const sure = !away || removed(away) || Boolean(store.data.state) || refusedOnce.current
+        refusedOnce.current = Boolean(away)
+        const gone = removed(away) ? clearDevice() : sure ? forgetMessages() : undefined
         if (removed(away)) setWhyOut('You no longer have access to this hub.')
         else if (away || store.data.state) setWhyOut('This device was signed out.')
         if (!store.data.state) return setPhase('login')
@@ -3938,6 +3943,7 @@ export function App() {
         return location.reload()
       }
       signedIn.local = Boolean(status.local)
+      refusedOnce.current = false
       setWhyOut(null)
       await state
       setPhase('ready')
@@ -3972,20 +3978,23 @@ export function App() {
   useEffect(() => {
     if (phase !== 'ready' || kept || !down) return
     let timer: number | undefined, over = false
-    const ask = () => void api.status().then((s) => !s.signedIn, turnedAway).then((out) => {
+    let before = false
+    const ask = async () => {
+      const [out, sure] = await api.status().then((s) => [!s.signedIn, true], (e) => [turnedAway(e), removed(e)])
       if (over) return
-      if (out) return void check()
-      timer = window.setTimeout(ask, OUT_MS)
-    })
-    ask()
+      if (out && (sure || before)) await check()
+      before = out!
+      if (!over) timer = window.setTimeout(ask, out && !sure ? AGAIN_MS : OUT_MS)
+    }
+    void ask()
     return () => { over = true; window.clearTimeout(timer) }
   }, [phase, kept, down])
   // The app's shell says 401 for every refusal, also for one that passes (Tailscale did not know the device for a moment):
   // then he is let in again without a press.
   useEffect(() => {
     if (phase !== 'login' || !native || !whyOut()) return
-    const timer = window.setInterval(() => void check(), 60_000)
-    return () => window.clearInterval(timer)
+    const soon = window.setTimeout(() => void check(), AGAIN_MS), timer = window.setInterval(() => void check(), 60_000)
+    return () => { window.clearTimeout(soon); window.clearInterval(timer) }
   }, [phase])
   // The network came back or changed (the app renewed its connections): ask again at once.
   useEffect(() => {

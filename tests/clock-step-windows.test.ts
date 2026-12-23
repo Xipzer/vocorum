@@ -146,6 +146,25 @@ test('who a tailnet address is stays known its minute when the wall clock is set
   }
 })
 
+test.skipIf(process.platform === 'win32')('a tailnet address Tailscale does not know is asked about again after seconds, not after its minute', async () => {
+  const bin = path.join(work, 'tailscale-bin'), says = path.join(bin, 'says')
+  fs.mkdirSync(bin, { recursive: true })
+  fs.writeFileSync(path.join(bin, 'tailscale'), `#!/bin/sh\nif [ -f '${says}' ]; then cat '${says}'; else echo 'peer not found' >&2; exit 1; fi\n`, { mode: 0o755 })
+  const { PATH } = process.env, now = performance.now.bind(performance)
+  process.env['PATH'] = `${bin}:${PATH}`
+  try {
+    const listener = Object.assign(Object.create(PrivateListener.prototype) as object, { hooks: { tailscaleLogins: () => new Set([LOGIN]) }, whoisCache: new Map(), whoisAsked: new Map(), unknownLogins: new WeakMap() }) as unknown as { checkPeer(req: object): Promise<string | null | false> }
+    const peer = () => listener.checkPeer({ socket: { remoteAddress: '100.64.0.10' } })
+    expect(await peer()).toBe(false)
+    fs.writeFileSync(says, JSON.stringify({ UserProfile: { LoginName: LOGIN } }))
+    performance.now = () => now() + 6_000
+    expect(await peer()).toBe(LOGIN)
+  } finally {
+    performance.now = now
+    process.env['PATH'] = PATH
+  }
+})
+
 test('the origins of services are looked for at most every five minutes when the wall clock is set forward', async () => {
   const services = t.hub.sessions.services as unknown as { originsAt: number; loadOrigins(): Promise<void> }
   await services.loadOrigins()

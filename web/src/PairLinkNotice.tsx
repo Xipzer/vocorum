@@ -20,7 +20,7 @@ const hostOf = (url: string | null, param?: string) => {
 const setupPage = (link: string) => {
   try {
     const { searchParams: q } = new URL(link), at = (k: string) => q.get(k) ?? ''
-    if (!/^[\da-f.:]+$/i.test(at('a')) || !/^\d{1,5}$/.test(at('hp')) || !at('c')) return null
+    if (!/^(\d{1,3}(\.\d{1,3}){3}|[\da-f]*:[\da-f:.]+)$/i.test(at('a')) || !/^\d{1,5}$/.test(at('hp')) || !at('c')) return null
     return `http://${at('a').includes(':') ? `[${at('a')}]` : at('a')}:${at('hp')}/?${new URLSearchParams({ code: at('c'), h: at('h'), p: at('p'), fp: at('fp') })}`
   } catch {
     return null

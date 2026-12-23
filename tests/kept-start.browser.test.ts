@@ -142,7 +142,7 @@ for (const [who, status, json, words] of [
   await refuse(status, json)
   // Said also after he opens it again.
   for (let i = 0; i < 2; i++) {
-    await p.getByText('Sign in with passkey').waitFor({ timeout: 6000 })
+    await p.getByText('Sign in with passkey').waitFor({ timeout: 16_000 })
     await p.getByText(words, { exact: true }).waitFor()
     expect(await chat(p).count()).toBe(0)
     expect(await start(p)).toBe(null)
@@ -150,6 +150,20 @@ for (const [who, status, json, words] of [
   }
   // Signed out he may come back to what he wrote; removed, nothing of his stays.
   expect(await p.evaluate(() => localStorage.getItem('draft:1'))).toBe(status === 403 ? null : 'half a thought')
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('the app, refused once for a moment, keeps the chat on the screen and what he writes', async () => {
+  const { p, refuse, back } = await kept()
+  await p.evaluate(() => { (window as any).same = true })
+  await refuse(401, { error: 'This device was signed out of the hub. Pair it again.' })
+  await note(p).waitFor()
+  await p.waitForTimeout(1500)
+  await back()
+  await p.waitForTimeout(11_000)
+  await chat(p).waitFor()
+  expect(await p.evaluate(() => (window as any).same)).toBe(true)
+  expect(await start(p)).not.toBe(null)
   await p.context().close()
 }, 60_000)
 
