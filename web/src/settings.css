@@ -1510,7 +1510,7 @@ select.settings-input {
   position: fixed;
   inset: var(--window-top) 0 0;
   z-index: var(--z-covered);
-  background: var(--scrim);
+  background: var(--sheet-scrim);
   pointer-events: none;
   animation: fade var(--page) var(--page-ease);
 }

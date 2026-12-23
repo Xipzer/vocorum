@@ -657,6 +657,9 @@ test.skipIf(!ready)('a phone: a quick reaction reacts, Add reaction opens the pi
   await page.evaluate(() => history.back())
   await page.locator('.emoji-picker').waitFor({ state: 'detached' })
   await open()
+  // Mention is below the half sheet's edge: the sheet is drawn up for it, as a finger does. Scrolled there by the test it
+  // lay on the screen's last line, and with a busy machine the tap ended beside it.
+  await drag(page, cdp, 195, 440, 140)
   await page.locator('.sheet-item', { hasText: 'Mention' }).tap()
   await page.locator('.sheet-layer').waitFor({ state: 'detached' })
   await expect.poll(() => page.locator('.composer textarea').first().inputValue()).toMatch(/^<@\d+> $/)

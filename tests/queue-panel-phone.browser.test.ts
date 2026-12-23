@@ -72,6 +72,37 @@ async function openPanel(p: Page, touch: boolean) {
   await atRest(p)
 }
 
+test.skipIf(!behaviour)('read further up, the button back to the newest message lies under the open panel, not on a row\'s Remove', async () => {
+  const now = Date.now()
+  await report([...plain(now), { ...plain(now)[0]!, id: 'plain-3', queuedAt: now - MIN }])
+  // Long enough to read back in.
+  const more = [], chat = (await f.demo.kimaki.threads.fetch(thread))!
+  for (let i = 0; i < 40; i++) more.push(await chat.send(`Row ${i} of the import is checked.`))
+  const p = await f.page(PHONE, {}, { touch: true })
+  try {
+    await f.go(p, `#/c/${thread}`)
+    const list = p.locator('.app > .chat .chat-history')
+    await list.locator('.message').last().waitFor()
+    await p.waitForTimeout(500)
+    await list.evaluate((el) => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -900, bubbles: true })); el.scrollTop = 0 })
+    const back = p.getByRole('button', { name: 'Jump to present' }).last()
+    await back.waitFor()
+    await p.locator('.send-strip .strip-count').tap()
+    await p.locator('.wait-panel[data-open] .queue-row').nth(2).waitFor()
+    await atRest(p)
+    const at = await back.evaluate((el) => {
+      const { left, top, width, height } = el.getBoundingClientRect(), panel = document.querySelector('.wait-panel')!
+      return [[0.5, 0.2], [0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.9]].map(([x, y]) => panel.contains(document.elementFromPoint(left + width * x!, top + height * y!)))
+    })
+    expect(at).toEqual([true, true, true, true, true])
+    // Closed again, it is there to press.
+    await p.locator('.send-strip .strip-count').tap()
+    await p.locator('.wait-panel').waitFor({ state: 'detached' })
+    await back.tap()
+    await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1)
+  } finally { await p.context().close(); for (const m of more) await m.delete(); await report([merged(Date.now())]) }
+}, 60_000)
+
 // What reaches past the panel's edges, and which of its scrolling boxes scroll sideways.
 const sideways = (p: Page) => p.evaluate(() => {
   const panel = document.querySelector<HTMLElement>('.wait-panel')!

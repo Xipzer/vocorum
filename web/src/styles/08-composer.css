@@ -37,6 +37,10 @@
   z-index: 3;
   background: var(--backdrop, var(--bg-2));
 }
+/* What waits opens from the line over the jump button (.jump-dock, 4), which took the taps of a row's Remove. */
+.footer > .status-line:has(.wait-panel) {
+  z-index: 5;
+}
 .status-room {
   height: 24px;
 }

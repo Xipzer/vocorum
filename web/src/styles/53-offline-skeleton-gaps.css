@@ -24,9 +24,9 @@
 /* Holds the words only a screen reader hears: held by nothing in the list they hung out below it, and the
    whole app could be scrolled up to them, its header off the screen. */
 .loading-rows { position: relative; }
-.skeleton-message { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 18px; padding: 2px 16px 2px var(--gutter); max-width: none; }
+.skeleton-message { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: var(--group-gap); padding: var(--row-pad) 16px var(--row-pad) var(--gutter); max-width: none; }
 .skeleton-message > i { display: block; max-width: 100%; }
-.skeleton-avatar { position: absolute; left: 16px; top: 2px; width: 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 2.4%); }
+.skeleton-avatar { position: absolute; left: 16px; top: var(--row-pad); width: 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 2.4%); }
 .skeleton-bar { height: 16px; border-radius: 8px; background: var(--skeleton); }
 .skeleton-bar.name { margin-top: 1px; background: color-mix(in srgb, var(--skeleton), rgb(var(--tint-rgb)) 8.8%); }
 .skeleton-block { width: 386px; height: 226px; border-radius: 4px; background: color-mix(in srgb, var(--skeleton) 50%, transparent); }

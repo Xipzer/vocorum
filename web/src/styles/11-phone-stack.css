@@ -117,7 +117,7 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: var(--scrim);
+    background: var(--sheet-scrim);
   }
   /* Closed by a button, a tap above it or Back it goes down as every sheet does (styles/13-sheets-menus.css). */
   .overlay[data-leaving] {
