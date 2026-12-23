@@ -16,6 +16,8 @@ const KEPT_MS = 7 * 24 * 3600_000
 const LOOK_MS = 60_000
 const MOST = 100
 const UPLOAD = 'upload:'
+// In place of the reason: he took it back. Its own request can still be on its way, on a line that hung.
+const TAKEN_BACK = 'taken back'
 
 type Body = Record<string, unknown>
 type Row = { channel_id: string; user_id: string; nonce: string; device_id: string; body: string; created_at: number; error: string | null }
@@ -30,7 +32,11 @@ export class WaitingSends {
   private timer: NodeJS.Timeout | null = null
   private readonly turn = new Map<string, Promise<unknown>>()
 
-  constructor(private readonly hub: Hub) {}
+  // From here on, not from start(): the hub is asked for uploads before that, and would sweep one a message waits for.
+  constructor(private readonly hub: Hub) {
+    this.parts.onWhole = (id) => void this.arrived(id).catch((error) => console.error('[waiting sends]', error))
+    this.parts.awaited = async () => new Set((await this.rows('1')).flatMap((row) => uploadsOf(JSON.parse(row.body) as Body)))
+  }
 
   private get db() {
     return this.hub.store.db
@@ -41,8 +47,6 @@ export class WaitingSends {
   }
 
   async start() {
-    this.parts.onWhole = (id) => void this.arrived(id).catch((error) => console.error('[waiting sends]', error))
-    this.parts.awaited = async () => new Set((await this.rows('error IS NULL')).flatMap((row) => uploadsOf(JSON.parse(row.body) as Body)))
     const look = () => void this.look().catch((error) => console.error('[waiting sends]', error))
     look()
     this.timer = setInterval(look, LOOK_MS)
@@ -74,16 +78,23 @@ export class WaitingSends {
     }
   }
 
+  private async keep(key: Key, device: string, body: Body, error: string | null = null) {
+    await this.db.execute({ sql: 'INSERT OR IGNORE INTO waiting_sends (channel_id, user_id, nonce, device_id, body, created_at, error) VALUES (?, ?, ?, ?, ?, ?, ?)', args: [...args(key), device, JSON.stringify(body), Date.now(), error] })
+  }
+
   // The message once it is sent, else what it still waits for. The first text of a nonce stays.
   async accept(v: Viewer, channelId: string, nonce: string, body: Body) {
     const key: Key = { channel_id: channelId, user_id: v.userId, nonce }
     if (await this.hub.twin.sentBefore({ channelId, authorId: v.userId, nonce })) return { message: await this.hub.api.postMessage(v, channelId, body) }
-    if (!(await this.rows(THIS, args(key))).length) {
+    await this.alone(key, async () => {
+      const [before] = await this.rows(THIS, args(key))
+      if (before?.error === TAKEN_BACK) throw new HttpError(410, 'This message was taken back')
+      if (before) return this.db.execute({ sql: `UPDATE waiting_sends SET error = NULL WHERE ${THIS} AND device_id = ?`, args: [...args(key), v.device.id] })
       await this.hub.api.writable(v, channelId)
       for (const id of uploadsOf(body)) await this.parts.state(id, v.device.id)
-      if ((await this.rows('device_id = ?', [v.device.id])).length >= MOST) throw new HttpError(429, 'Too many messages wait for their files')
-      await this.db.execute({ sql: 'INSERT OR IGNORE INTO waiting_sends (channel_id, user_id, nonce, device_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?)', args: [...args(key), v.device.id, JSON.stringify(body), Date.now()] })
-    } else await this.db.execute({ sql: `UPDATE waiting_sends SET error = NULL WHERE ${THIS} AND device_id = ?`, args: [...args(key), v.device.id] })
+      if ((await this.rows('device_id = ? AND error IS NOT ?', [v.device.id, TAKEN_BACK])).length >= MOST) throw new HttpError(429, 'Too many messages wait for their files')
+      await this.keep(key, v.device.id, body)
+    })
     const message = await this.send(key)
     if (message) return { message }
     const [row] = await this.rows(THIS, args(key))
@@ -101,7 +112,7 @@ export class WaitingSends {
   }
 
   async list(v: Viewer) {
-    return Promise.all((await this.rows('device_id = ? AND user_id = ?', [v.device.id, v.userId])).map((row) => this.told(row)))
+    return Promise.all((await this.rows('device_id = ? AND user_id = ? AND error IS NOT ?', [v.device.id, v.userId, TAKEN_BACK])).map((row) => this.told(row)))
   }
 
   // Null: it is not sent and will not be. Else the message that went out before.
@@ -109,7 +120,12 @@ export class WaitingSends {
     const key: Key = { channel_id: channelId, user_id: v.userId, nonce }
     return this.alone(key, async () => {
       await this.forget(key)
-      return this.hub.twin.sentBefore({ channelId, authorId: v.userId, nonce })
+      const sent = await this.hub.twin.sentBefore({ channelId, authorId: v.userId, nonce })
+      if (!sent) {
+        await this.keep(key, v.device.id, {}, TAKEN_BACK)
+        await this.db.execute({ sql: 'DELETE FROM waiting_sends WHERE device_id = ? AND error = ? AND rowid NOT IN (SELECT rowid FROM waiting_sends WHERE device_id = ? AND error = ? ORDER BY rowid DESC LIMIT ?)', args: [v.device.id, TAKEN_BACK, v.device.id, TAKEN_BACK, MOST] })
+      }
+      return sent
     })
   }
 

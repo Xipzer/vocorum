@@ -492,7 +492,7 @@ export class ClientApi {
       return message ? send(200, await this.hub.inbox.withInbox(v.userId, message)) : send(202, { waiting: true, ...waiting })
     }
     if (method === 'DELETE' && (params = match('/client/channels/:id/messages/when-uploaded/:nonce', pathname))) {
-      const sent = await this.hub.waitingSends.cancel(v, params['id']!, params['nonce']!)
+      const sent = await this.hub.waitingSends.cancel(v, params['id']!, nonceOf(params['nonce'])!)
       return sent ? send(409, { error: 'It is sent already', message_id: sent }) : send(204, undefined)
     }
     if ((params = match('/client/channels/:id/messages', pathname))) {

@@ -74,16 +74,25 @@ test('it outlives a restart of the hub, and is not swept away with its files aft
   await put(id, 0, file.subarray(0, 100_000))
   await put(alone, 0, file.subarray(0, 100_000))
   expect((await early('n-4', [`upload:${id}`], 'after a restart')).status).toBe(202)
+  // One the hub could not post keeps its files as long: he may get his right to write back.
+  const refused = await begin()
+  await put(refused, 0, file.subarray(0, 100_000))
+  expect((await early('n-4b', [`upload:${refused}`], 'refused once')).status).toBe(202)
+  await t.hub.store.db.execute("UPDATE waiting_sends SET error = 'You cannot send messages here' WHERE nonce = 'n-4b'")
   const before = t.hub.attachments.parts, dir = (before as unknown as { dir: string }).dir
   t.hub.waitingSends.stop()
   Object.assign(t.hub.attachments, { parts: new UploadParts(dir, t.hub.attachments) })
   Object.assign(t.hub, { waitingSends: new WaitingSends(t.hub) })
-  await t.hub.waitingSends.start()
+  // Also before it has started: the port is open by then.
   await t.hub.attachments.parts.sweep(Date.now() + 2 * 24 * 3600_000)
+  await t.hub.waitingSends.start()
   expect((await put(alone, 100_000, file.subarray(100_000))).status).toBe(404)
+  expect(await put(refused, 100_000, file.subarray(100_000, 200_000))).toEqual({ status: 200, have: 200_000 })
   // The bytes came, and the hub stopped before it posted: its next look does.
+  const { onWhole } = t.hub.attachments.parts
   t.hub.attachments.parts.onWhole = () => undefined
   expect(await put(id, 100_000, file.subarray(100_000))).toEqual({ status: 200, have: file.length })
+  t.hub.attachments.parts.onWhole = onWhole
   expect(await sent('after a restart')).toEqual([])
   await t.hub.waitingSends.start()
   await waitFor(async () => (await sent('after a restart')).length === 1)
@@ -113,6 +122,11 @@ test('he can take it back; what may not be posted says why; and a device that is
   const late = await cancel('n-6')
   expect([late.status, await late.json()]).toEqual([409, { error: expect.any(String), message_id: (await sent('sent'))[0]!.id }])
   expect(await sent('taken back')).toEqual([])
+  // Taken back before its own request came through, on a line that hung.
+  expect((await cancel('n-5b')).status).toBe(204)
+  expect((await early('n-5b', [`upload:${id}`], 'taken back')).status).toBe(410)
+  expect(await sent('taken back')).toEqual([])
+  expect(await waiting()).toEqual([])
   // Wrong from the start.
   expect((await early('n-7', [`upload:${'f'.repeat(32)}`])).status).toBe(404)
   expect((await early('n-7', [`upload:${await begin(other)}`])).status).toBe(404)
@@ -136,9 +150,10 @@ test('he can take it back; what may not be posted says why; and a device that is
   expect(await sent('from a lost phone')).toEqual([])
 })
 
-test('a file that still arrives is not ended by the clock, one that brings nothing is, and so is a stranger\'s', async () => {
+test('a file that still arrives is not ended by the clock, one that brings nothing is, and so is a stranger\'s and what still comes behind a refusal', async () => {
   const server = http.createServer((req, res) => {
     if (req.url !== '/stranger') knownSender(req)
+    if (req.url === '/refused') return void res.writeHead(401).end()
     req.resume().on('end', () => res.end('whole'))
   })
   trackRequests(server, { requestMs: 200, lookMs: 150 })
@@ -150,12 +165,12 @@ test('a file that still arrives is not ended by the clock, one that brings nothi
     socket.on('data', (chunk) => (answer += chunk)).on('close', () => (closed = true))
     socket.write(`PUT ${path} HTTP/1.1\r\nhost: x\r\ncontent-length: ${times}\r\n\r\n`)
     for (let i = 0; i < times && !closed; i++) { socket.write('x'); await new Promise((r) => setTimeout(r, each)) }
-    await waitFor(() => closed || answer.includes('whole'))
+    if (path !== '/refused') await waitFor(() => closed || answer.includes('whole'))
     socket.destroy()
-    return answer.includes('whole')
+    return path === '/refused' ? closed : answer.includes('whole')
   }
   try {
-    expect(await Promise.all([go('/slow', 50, 20), go('/silent', 1_500, 2), go('/stranger', 50, 20)])).toEqual([true, false, false])
+    expect(await Promise.all([go('/slow', 50, 20), go('/silent', 1_500, 2), go('/stranger', 50, 20), go('/refused', 50, 40)])).toEqual([true, false, false, true])
   } finally {
     server.close()
   }

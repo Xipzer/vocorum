@@ -303,11 +303,13 @@ export const UPLOAD_STALL_MS = 10_000
 // is not whole by then only when nothing new of it came for a minute, or when nobody knows who sends it.
 export const REQUEST_MS = 300_000
 const REQUEST_LOOK_MS = 60_000
-function endWhenDead(req: http.IncomingMessage, res: http.ServerResponse, afterMs: number, lookMs: number) {
-  if (bodyArrived(req)) return
-  let bytes = -1
+// Gives what to call once the request is answered or its connection gone.
+function endWhenDead(req: http.IncomingMessage, afterMs: number, lookMs: number) {
+  if (bodyArrived(req)) return () => undefined
+  let bytes = -1, answered = false
   const look = () => {
     if (bodyArrived(req)) return
+    if (answered) return void req.socket.destroy()
     const now = senders.get(req)?.bytes ?? -1
     if (now === bytes) return void req.destroy()
     bytes = now
@@ -316,7 +318,11 @@ function endWhenDead(req: http.IncomingMessage, res: http.ServerResponse, afterM
   let timer: NodeJS.Timeout
   const arm = (ms: number) => { timer = setTimeout(look, ms); timer.unref() }
   arm(afterMs)
-  res.once('close', () => clearTimeout(timer))
+  // Answered before its body was here (a refusal), an HTTP/1.1 connection still takes the rest in, however slowly it comes.
+  return () => {
+    if (bodyArrived(req) || 'stream' in req || req.socket.destroyed) clearTimeout(timer)
+    else answered = true
+  }
 }
 
 export function trackRequests(server: { on(event: 'request', listener: (req: http.IncomingMessage, res: http.ServerResponse) => void): unknown }, { requestMs = REQUEST_MS, lookMs = REQUEST_LOOK_MS } = {}): RequestsInFlight {
@@ -330,9 +336,10 @@ export function trackRequests(server: { on(event: 'request', listener: (req: htt
   server.on('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
     active++
     open.add(req)
-    endWhenDead(req, res, requestMs, lookMs)
+    const closed = endWhenDead(req, requestMs, lookMs)
     // 'close': the answer was sent, or its connection went away.
     res.once('close', () => {
+      closed()
       open.delete(req)
       if (--active === 0) for (const done of waiting.splice(0)) done()
     })
