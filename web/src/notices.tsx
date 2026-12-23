@@ -1,8 +1,9 @@
 // What the app says for a moment: a thing done, or one that failed, the one owner of both. store.notice
-// and store.fail say it; it is drawn once, here, wherever he is. What is done, with nothing to press, is the
-// pill at the head of the window, clear of the newest message. A failure, or what offers something to press,
-// stands over the message box of the chat on screen, else at the head, over whatever page, list or sheet he
-// is on. A failure looks like one, is announced as one, and has a Dismiss. Each goes as it came.
+// and store.fail say it; it is drawn once, here, wherever he is. One rule for where: never on words he reads.
+// What is done, with nothing to press, is the pill on the head bar; a tap puts it away. A failure, or what offers
+// something to press, stands over the message box of the chat on screen, which gives it room as it gives a reply's
+// bar; else on the head bar, over whatever page, list or sheet he is on, with Back beside it on a phone. A failure
+// looks like one, is announced as one, and has a Dismiss. Each goes as it came.
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
@@ -80,6 +81,14 @@ export function Notices() {
     if (place?.notice !== notice || place.foot !== next) setPlace({ notice, foot: next })
   }, [notice, phone, layer, now])
   useEffect(() => store.ownNotices(), [])
+  // A chat comes to the front, or goes from it, by these marks: the notice goes with it (it stayed at the head over the
+  // chat a phone had just slid in, which was still marked as away when its foot was first there).
+  useEffect(() => {
+    if (!notice || isPill(notice)) return
+    const marks = new MutationObserver(changed)
+    marks.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['aria-hidden', 'inert'] })
+    return () => marks.disconnect()
+  }, [notice])
   useEffect(() => {
     if (!notice || held) return
     const timer = window.setTimeout(() => store.clearNotice(notice), !notice.pill && (notice.bad || notice.action) ? FAILED_MS : DONE_MS)
@@ -90,7 +99,7 @@ export function Notices() {
   if (!said) return null
   const { notice: shown, gone } = said
   return createPortal(isPill(shown) ? (
-    <div ref={el} role={gone ? undefined : shown.bad ? 'alert' : 'status'} className={`copy-notice${shown.bad ? '' : ' ok'}`} data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined}>
+    <div ref={el} role={gone ? undefined : shown.bad ? 'alert' : 'status'} className={`copy-notice${shown.bad ? '' : ' ok'}`} data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} onClick={() => store.clearNotice(shown)}>
       <Icon name={shown.bad ? 'error' : 'check'} size={16} />{shown.text}
     </div>
   ) : <Snackbar bar={el} notice={shown} gone={gone} head />, document.body)
@@ -102,29 +111,31 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
   const holds = (by: 'pointer' | 'focus', now: boolean) => { on.current[by] = now; hold(on.current.pointer || on.current.focus) }
   useEffect(() => () => hold(false), [])
   useLayoutEffect(() => {
-    // On its way out it stands where it stood, and holds no room any more.
-    const bar = ref.current, footer = gone ? null : bar?.parentElement?.parentElement
-    if (!bar || !footer?.classList.contains('footer')) return
-    const foot = footer.parentElement!
+    const bar = ref.current, footer = bar?.closest('.notice-slot')?.parentElement, foot = footer?.parentElement
+    if (!bar || !footer || !foot) return
+    // The chat ends above it (media.css .jump-dock.bottom), and Jump to present with it, until it has gone.
     // The status line floats above the footer. It can wrap, grow a panel,
-    // or sit partly over the upload row. Keep the notice out of its hit area
-    // and clear of Jump to present without resizing the history.
+    // or sit partly over the upload row. Keep the notice out of its hit area.
     const place = () => {
       const edge = footer.getBoundingClientRect().top + footer.clientTop
       // A full-height popover needs to leave the same room above it.
       const room = `${bar.offsetHeight + 12}px`
-      if (footer.style.getPropertyValue('--notice-room') !== room) footer.style.setProperty('--notice-room', room)
-      let clearance = 0
+      if (foot.style.getPropertyValue('--notice-room') !== room) foot.style.setProperty('--notice-room', room)
+      let clearance = 0, line = 0
       for (const el of targets) {
         const box = el.getBoundingClientRect()
-        if (box.height) clearance = Math.max(clearance, edge - box.top)
+        if (!box.height) continue
+        clearance = Math.max(clearance, edge - box.top)
+        if (el.matches('.status-line')) line = clearance
       }
+      // What the chat gives up: the notice and the line under it, not the panel he opened from that line.
+      foot.style.setProperty('--notice-keep', `${Math.ceil(bar.offsetHeight + 12 + line)}px`)
       bar.style.setProperty('--notice-clearance', `${clearance ? Math.ceil(clearance) + 4 : 0}px`)
     }
     const sizes = new ResizeObserver(place)
     let targets: Element[]
     const track = () => {
-      targets = [...foot.querySelectorAll(':scope > .jump-dock.bottom > *, :scope > .footer > .status-line, :scope > .footer > .status-line .wait-lift')]
+      targets = [...foot.querySelectorAll(':scope > .footer > .status-line, :scope > .footer > .status-line .wait-lift')]
       sizes.disconnect()
       sizes.observe(footer)
       sizes.observe(bar)
@@ -132,12 +143,12 @@ function Snackbar({ bar: ref, notice, gone, head }: { bar: RefObject<HTMLDivElem
       place()
     }
     const changes = new MutationObserver(records => {
-      if (records.some(({ target }) => target === footer || (target instanceof Element && target.matches('.jump-dock, .status-line, .send-strip')))) track()
+      if (records.some(({ target }) => target === footer || (target instanceof Element && target.matches('.status-line, .send-strip')))) track()
     })
     changes.observe(foot, { childList: true, subtree: true })
     track()
-    return () => { changes.disconnect(); sizes.disconnect(); footer.style.removeProperty('--notice-room') }
-  }, [gone])
+    return () => { changes.disconnect(); sizes.disconnect(); foot.style.removeProperty('--notice-room'); foot.style.removeProperty('--notice-keep') }
+  }, [])
   return (
     <div ref={ref} className={`snackbar${notice.bad ? '' : ' ok'}${head ? ' over-layer' : ''}`} data-row-action="" data-swipe="off" data-gone={gone || undefined} aria-hidden={gone || undefined} role={gone ? undefined : notice.bad ? 'alert' : 'status'}
       onPointerEnter={(e) => e.pointerType === 'mouse' && holds('pointer', true)} onPointerLeave={() => holds('pointer', false)}

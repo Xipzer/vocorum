@@ -175,15 +175,7 @@
 .talk-error {
   max-width: min(560px, 100%);
 }
-/* Why a talk ended (Talk.tsx TalkEnded): over every screen, above the home bar, until dismissed. */
-.talk-ended {
-  position: fixed;
-  left: 50%;
-  bottom: calc(env(safe-area-inset-bottom) + 88px);
-  z-index: var(--z-call);
-  width: min(480px, calc(100vw - 24px));
-  translate: -50% 0;
-}
+/* Why a talk ended (Talk.tsx TalkEnded): over every screen, on the head bar (.said-head), until dismissed. */
 .talk-ended .snackbar {
   position: static;
 }

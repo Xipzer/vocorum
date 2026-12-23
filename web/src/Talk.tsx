@@ -165,7 +165,7 @@ function TalkEnded() {
   const why = useVoice().talkEnded
   if (!why) return null
   return createPortal(
-    <div className="talk-ended" {...focusHome}>
+    <div className="said-head talk-ended" {...focusHome}>
       <div className="snackbar" data-row-action="" role="alert">
         <Icon name="error" size={18} />
         <span>{why}</span>

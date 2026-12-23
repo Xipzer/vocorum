@@ -434,13 +434,14 @@
     inset: -4px 0;
   }
 }
-/* Cleared, with Undo: at the foot of the page, in the middle of the lane. */
+/* Cleared, with Undo: at the foot of the page, in the middle of the lane, on room of its own: the list ends above it. */
 .cm-toast {
-  left: 50%;
-  right: auto;
+  position: relative;
+  inset: auto;
+  flex: none;
+  align-self: center;
   /* Clear of the home bar where a device has one. */
-  bottom: max(24px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
+  margin: 8px auto max(24px, env(safe-area-inset-bottom));
   width: max-content;
   max-width: calc(100% - 2 * var(--page-inset));
 }

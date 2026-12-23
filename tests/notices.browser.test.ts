@@ -96,13 +96,15 @@ check('a phone: a press refused on the thread list says so there', async () => {
     expect(await seen(bar)).toMatchObject({ role: 'alert', text: REFUSED, dismiss: true, whole: true, onTop: true })
     await still(p, 'phone-list')
 
-    // Over a page of a chat: its header stays in reach.
+    // Over a page of a chat: on its head bar, and Back stays in reach beside it.
     await p.evaluate((hash) => { location.hash = hash }, `#/c/${f.demo.website.id}`)
+    // In the chat he came to it stands in that chat's foot, and leaves its head free.
+    await p.locator('.footer .snackbar').waitFor()
     await p.locator('.chat-header .chat-title').tap()
     await p.getByRole('button', { name: 'More options' }).waitFor()
     expect(await seen(bar)).toMatchObject({ role: 'alert', whole: true, onTop: true })
     await still(p, 'phone-page')
-    await p.getByRole('button', { name: 'More options' }).tap({ timeout: 2000 })
+    await p.locator('.sheet-layer, .panel, .settings-layer, .app').getByRole('button', { name: /^(Back|Close)/ }).filter({ visible: true }).last().tap({ timeout: 2000 })
     expect(await bar.count(), 'still there, and beside the tap').toBe(1)
   } finally { await p.context().close() }
 }, 60_000)
@@ -172,8 +174,57 @@ check('a thing that is done is said at the head, clear of the newest message and
       const at = async (l: Locator) => (await l.boundingBox())!
       const [pill, last] = [await at(said), await at(newest)]
       expect(pill.y + pill.height, kind).toBeLessThan(last.y)
+      // On the head bar: it lay over the first lines under it (R179).
+      const head = await at(p.locator('.chat-header').filter({ visible: true }).first())
+      expect([pill.y >= head.y - 1, pill.y + pill.height <= head.y + head.height], `${kind} ${JSON.stringify([pill, head])}`).toEqual([true, true])
       expect(pill.x >= 0 && pill.x + pill.width <= p.viewportSize()!.width).toBe(true)
       await still(p, `done-${kind}`)
+    } finally { await p.context().close() }
+  }
+}, 90_000)
+
+/** What the notice lies over of the chat's words, and where the newest message and a line higher up stand. */
+const under = (p: Page) => p.evaluate(() => {
+  const bar = document.querySelector('.snackbar')?.getBoundingClientRect(), list = document.querySelector('.chat-history')!, view = list.getBoundingClientRect()
+  const words = [...document.querySelectorAll<HTMLElement>('.message .markdown')].map((el) => ({ el, r: el.getBoundingClientRect() }))
+  const seen = words.filter(({ r }) => r.bottom > view.top && r.top < view.bottom)
+  return {
+    covered: bar ? seen.filter(({ r }) => Math.min(r.bottom, view.bottom) > bar.top + 1 && r.top < bar.bottom - 1).map(({ el }) => el.textContent) : [],
+    last: seen.at(-1)?.el.textContent, middle: Math.round(seen[Math.floor(seen.length / 2)]!.r.top), end: Math.round(list.scrollHeight - list.scrollTop - list.clientHeight),
+  }
+})
+check('a failure over the message box has room of its own: no line of the chat lies under it', async () => {
+  for (const kind of ['desktop', 'phone', 'tablet'] as const) {
+    const p = await f.page(kind === 'tablet' ? { width: 1032, height: 1376 } : kind, {}, { touch: kind !== 'desktop', ios: kind === 'tablet' })
+    try {
+      const thread = await f.demo.kimaki.threads.create({ name: `Room ${kind}` })
+      for (let i = 0; i < 60; i++) await thread.send(`Line ${i}`)
+      await f.hub.events.flush()
+      await f.go(p, `#/c/${thread.id}`)
+      const newest = p.locator('.message', { hasText: 'Line 59' })
+      await newest.waitFor()
+      await p.waitForTimeout(400)
+      const fail = async () => {
+        await p.route('**/client/**', (r) => (r.request().method() === 'GET' ? r.fallback() : r.fulfill({ status: 403, json: { error: 'You cannot pin here.' } })))
+        await p.locator('.message').filter({ visible: true }).nth(-4).click({ button: 'right' })
+        const row = p.getByRole('menuitem', { name: /^Pin Message/ })
+        await row.scrollIntoViewIfNeeded()
+        await p.waitForTimeout(500)
+        await (kind === 'desktop' ? row.click() : row.tap())
+        await p.waitForTimeout(700)
+        const sure = p.locator('.sheet-layer, .overlay').locator('button, [role=menuitem]').filter({ hasText: /^(Oh yeah|Pin)/, visible: true })
+        if (await sure.count()) await sure.last().click()
+        await p.locator('.footer .snackbar').waitFor()
+        await p.waitForTimeout(400)
+      }
+      await fail()
+      const now = await under(p)
+      expect(now, kind).toMatchObject({ covered: [], last: 'Line 59' })
+      expect(now.end, kind).toBeLessThanOrEqual(1)
+      await still(p, `room-${kind}`)
+      await p.locator('.footer .snackbar').getByRole('button', { name: 'Dismiss' }).click()
+      await p.locator('.snackbar').waitFor({ state: 'detached' })
+      expect(await under(p)).toMatchObject({ covered: [], last: 'Line 59' })
     } finally { await p.context().close() }
   }
 }, 90_000)

@@ -122,7 +122,9 @@ html[data-shell][data-voice='on'] .offline-notice { --spot-over: 120px; }
   padding-block: 6px;
   white-space: normal;
 }
-body:has(.offline-notice) .copy-notice { margin-top: 40px; }
+/* On the head bar, at its middle, and not on the first lines under it. */
+.copy-notice { top: calc(var(--chrome, 0px) + env(safe-area-inset-top) + var(--header) / 2); transform: translate(-50%, -50%); }
+body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
 .copy-notice.ok > svg { color: var(--ok); }
 
 /* Normal feedback uses a quiet raised pill rather than the alarm. */

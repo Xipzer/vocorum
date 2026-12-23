@@ -519,7 +519,7 @@ for (const change of ['pagehide', 'persisted pagehide', 'tab close', 'reload', '
   }, 30_000)
 }
 
-test.skipIf(!behaviour)('a delete left behind in another chat keeps its Undo in sight, under the header and not over Search', async () => {
+test.skipIf(!behaviour)('a delete left behind in another chat keeps its Undo in sight, on the head bar and not over Search', async () => {
   const x = await fixture()
   try {
     await x.open()
@@ -528,7 +528,9 @@ test.skipIf(!behaviour)('a delete left behind in another chat keeps its Undo in 
     const note = x.p.locator('.delete-notices .snackbar')
     await note.waitFor()
     const at = (await note.boundingBox())!, head = (await x.p.locator('.chat-header').first().boundingBox())!
-    expect(at.y).toBeGreaterThanOrEqual(head.y + head.height)
+    expect([at.y >= head.y, at.y + at.height <= head.y + head.height], JSON.stringify([at, head])).toEqual([true, true])
+    const search = (await x.p.locator('.chat-header').getByRole('button', { name: /^Search/ }).or(x.p.locator('.chat-header input')).filter({ visible: true }).last().boundingBox())!
+    expect(at.x + at.width, 'beside Search').toBeLessThanOrEqual(search.x)
     await note.getByRole('button', { name: 'Undo' }).click()
     await note.waitFor({ state: 'detached' })
     expect(await x.present()).toBe(true)

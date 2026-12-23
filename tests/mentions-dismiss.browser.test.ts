@@ -108,6 +108,8 @@ test.skipIf(!behaviour)('a line, a chat and everything else are dismissed for go
   await expect.poll(() => listed(p)).toBe(8)
   const toast = p.locator('.cm-toast')
   expect(await shownText(toast)).toMatch(/^Dismissed 1 mention\s+Undo$/)
+  // It has room of its own: the list ends above it, and it is whole on the page.
+  expect(await toast.evaluate(async (el) => { await Promise.all(el.getAnimations().map((a) => a.finished)); const r = el.getBoundingClientRect(), list = el.previousElementSibling!.getBoundingClientRect(); return [list.bottom <= r.top, r.bottom <= innerHeight, Math.abs((r.left + r.right) - (list.left + list.right)) <= 2] })).toEqual([true, true, true])
   await toast.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(said).toEqual(before)
   expect([sent[1]!.what, sent[1]!.ids]).toEqual(['restore', sent[0]!.ids])

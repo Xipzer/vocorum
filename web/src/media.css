@@ -1503,6 +1503,8 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   height: 0;
   z-index: 4;
 }
+/* A notice over the message box (notices.tsx) has room of its own there: the chat ends above it. */
+.jump-dock.bottom { margin-bottom: var(--notice-keep, 0px); }
 .new-bar {
   position: absolute;
   top: 0;

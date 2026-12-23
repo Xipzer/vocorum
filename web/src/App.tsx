@@ -2830,7 +2830,7 @@ type LeftList = { panel: NonNullable<PanelState>; route: string | null; entry: n
 function DeleteNotices() {
   const notices = useDeletes().filter(e => e.state === 'failed' || (e.state === 'waiting' && !e.rows))
   if (!notices.length) return null
-  return createPortal(<div className="delete-notices">
+  return createPortal(<div className="said-head delete-notices">
     {notices.map(e => e.state === 'failed'
       ? <ErrorNote key={e.id} detail={e.error} onDismiss={() => undoDelete(e.id)}>
           {e.failure}

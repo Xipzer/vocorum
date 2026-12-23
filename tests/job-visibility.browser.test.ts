@@ -457,12 +457,12 @@ for (const phone of [undefined, 'browser', 'app'] as const) {
     await s.p.getByRole('dialog', { name: 'Jobs' }).waitFor()
     await s.frames()
     expect(await status.isVisible()).toBe(true)
-    if (phone) expect(await s.p.locator('.footer').evaluate(el => el.style.getPropertyValue('--notice-room'))).toBe('')
+    if (phone) await expect.poll(() => s.p.locator('.chat-foot').evaluate(el => el.style.getPropertyValue('--notice-room'))).toBe('')
     await s.release()
     expect(s.posts).toEqual([])
   }, 15_000)
 
-  check(`ordinary notice follows Jump and leaves history in place: ${phone ?? 'desktop'}`, async () => {
+  check(`ordinary notice has room between the chat with its Jump and the box, and gives it back: ${phone ?? 'desktop'}`, async () => {
     const fork = { ...messages[0]!, id: '320024', author: { ...me, bot: false }, content: 'Example' }
     const older = Array.from({ length: 64 }, (_, i) => ({ ...messages[0]!, id: String(319900 + i), content: `Older ${i}` }))
     const s = await scene(phone, [...older, ...messages, fork]), p = s.p
@@ -474,7 +474,8 @@ for (const phone of [undefined, 'browser', 'app'] as const) {
     const notice = footer.locator('.snackbar[role=status]', { hasText: 'Fork started' })
     const open = notice.getByRole('button', { name: 'Open' })
     const position = () => list.evaluate(el => [el.scrollTop, el.clientHeight, el.scrollHeight])
-    const room = () => footer.evaluate(el => el.style.getPropertyValue('--notice-room'))
+    const room = () => footer.evaluate(el => el.parentElement!.style.getPropertyValue('--notice-room'))
+    const atEnd = () => list.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)
     await list.evaluate(el => { el.scrollTop = el.scrollHeight })
     await jump.waitFor({ state: 'hidden' })
     await s.frames()
@@ -495,11 +496,16 @@ for (const phone of [undefined, 'browser', 'app'] as const) {
       return n.y
     }
     const rest = await checkNotice()
-    expect(await position()).toEqual(initial)
+    // The chat ends above it, the newest message still in view.
+    const foot = async () => { const b = (await list.boundingBox())!; return b.y + b.height }
+    expect(await atEnd()).toBeLessThanOrEqual(1)
+    expect(await foot()).toBeLessThanOrEqual(rest)
     await list.evaluate(el => { el.scrollTop = 80 })
     await jump.waitFor()
-    expect(await checkNotice()).toBeLessThan(rest)
+    expect(await checkNotice()).toBeCloseTo(rest, 0)
     expect(await jump.evaluate(centreHit)).toBe(true)
+    const button = (await jump.last().boundingBox())!
+    expect(button.y + button.height).toBeLessThanOrEqual(rest)
     expect((await position())[0]).toBe(80)
     await list.evaluate(el => { el.scrollTop = el.scrollHeight })
     await jump.waitFor({ state: 'hidden' })
@@ -515,12 +521,13 @@ for (const phone of [undefined, 'browser', 'app'] as const) {
       await expect.poll(top).toBeCloseTo(down, 0)
       expect(await checkNotice()).toBeCloseTo(rest, 0)
     }
-    expect(await position()).toEqual(initial)
+    expect(await atEnd()).toBeLessThanOrEqual(1)
     // It offers Open: long enough to read and to press.
     await notice.waitFor({ state: 'detached', timeout: 10_000 })
     expect(Date.now() - started).toBeGreaterThanOrEqual(7900)
     await s.frames()
-    expect(await room()).toBe('')
+    // Its room goes with it, once it has faded.
+    await expect.poll(room).toBe('')
     expect(await position()).toEqual(initial)
     expect(s.posts).toEqual([])
     await s.release()
