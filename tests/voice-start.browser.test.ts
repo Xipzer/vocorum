@@ -10,7 +10,7 @@ import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 const enabled = behaviour && engine === 'chromium'
 let f: Fold
-beforeAll(async () => { if (enabled) f = await startFold({ args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required'] }) }, 90_000)
+beforeAll(async () => { if (enabled) f = await startFold({ motion: true, args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required'] }) }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
 async function instrument(immediate: boolean) {
