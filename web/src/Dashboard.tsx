@@ -14,7 +14,7 @@ import { OverviewBody, useNeedsYou, useWaits } from './Overview.tsx'
 import { liveRows } from './live-rows.ts'
 import { useScrollAnchor } from './scroll-anchor.ts'
 import { pickShell, TERMINAL_FEATURE, TERMINAL_ROUTE, useShells } from './terminal-live.ts'
-import { HubCopies } from './Replicas.tsx'
+import { HubCopies, useCopyTrouble } from './Replicas.tsx'
 import { Avatar, machinePicture } from './Avatar.tsx'
 import { authorColor, machineBotId } from './scope.ts'
 import { useMachineName, useStore } from './store.ts'
@@ -167,17 +167,17 @@ export const AGENT_TABS: readonly AgentTab[] = ['busy', 'waiting', 'failed', 'do
 // `chosen: false`: the tab was picked for him (Waiting while something waits), so it is not his last tab.
 // This filters the viewer's schedules, including those in a chat they lost.
 // App uses `channelId` for panels that follow or close with the current chat.
-export type DashboardView = { kind: 'agents'; tab?: AgentTab; scheduledChannelId?: string; chosen?: false } | { kind: 'machines'; tab?: MachineTab }
+export type DashboardView = { kind: 'agents'; tab?: AgentTab; scheduledChannelId?: string; chosen?: false } | { kind: 'machines'; tab?: MachineTab; chosen?: false }
 export type DashboardKind = DashboardView['kind']
 
 // The alert on Machines and the two counts in Services always describe the same fleet,
 // even when the list below is narrowed to the open thread or agent.
 export function useServiceCounts() {
   const services = useStore(d => d.services)
-  const failed = services?.filter(s => s.status === 'failed' || s.status === 'restarting').length ?? 0
+  const broken = services?.filter(s => s.status === 'failed' || s.status === 'restarting').map(s => s.unit) ?? [], failed = broken.length
   const healthy = services?.filter(s => s.status === 'running' || s.status === 'waiting').length ?? 0
   const label = [failed && `${failed} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ')
-  return { failed, healthy, label }
+  return { failed, broken, healthy, label }
 }
 
 type MachineTab = 'stats' | 'services' | 'logs' | 'usage'
@@ -212,13 +212,13 @@ function Usage({ onOpen }: { onOpen: Open }) {
 function MachineTabs({ tab: asked = 'stats', setTab, onOpen, services }: { tab?: MachineTab; setTab: (tab: MachineTab) => void; onOpen: Open; services: ReactNode }) {
   // Services, logs and accounts are the hub owner's: anyone else is not offered what never comes.
   const owner = useStore((d) => d.state?.hub_owner !== false), tab = owner ? asked : 'stats'
-  const logs = useMachineLogs(tab === 'logs')
+  const logs = useMachineLogs(tab === 'logs'), { failed } = useServiceCounts(), oldCopies = useCopyTrouble().length
   const noAgents = useStore(agentless)
   // Pressed again, Services goes back to its list from one that is open.
   const [again, setAgain] = useState(0)
   return <>
     {owner && <div className="panel-meta dashboard-tabs"><PanelTabs instant label="Machines" value={tab} onChange={next => { if (next === tab) setAgain(n => n + 1); setTab(next) }} tabs={[
-      { id: 'stats', label: 'Stats' }, { id: 'services', label: 'Services' }, { id: 'logs', label: 'Logs' }, { id: 'usage', label: 'Usage' },
+      { id: 'stats', label: <>Stats <CountBadge count={oldCopies} /></> }, { id: 'services', label: <>Services <CountBadge count={failed} /></> }, { id: 'logs', label: 'Logs' }, { id: 'usage', label: 'Usage' },
     ]} /></div>}
     {/* The hub's own computer has services with no agent on it too. */}
     {noAgents && tab !== 'services' ? <div className="panel-body"><NoAgents icon="server" title="No machines yet">{tab === 'usage' && <UsageLink onOpen={onOpen} />}</NoAgents></div> : tab === 'services' ? <EmbeddedPanels key={again} value>{services}</EmbeddedPanels> : (
@@ -256,9 +256,10 @@ function AgentTabs({ view, onOpen, onForm, onJump, onClose, show }: DashboardAct
 export function DashboardPanel({ view, services, ...actions }: DashboardActions & { view: DashboardView; services: ReactNode }) {
   const viewer = useStore(d => d.viewerVersion ?? 0)
   const agents = view.kind === 'agents'
-  const waits = useWaits()
-  // Agents notes which waits it showed him, so only a wait begun since then takes the drawer to Waiting.
-  useKeepTab(view.kind, view.tab ?? (agents ? 'busy' : 'stats'), !(agents && view.chosen === false), agents ? waits.keys : undefined)
+  const waits = useWaits(), { broken } = useServiceCounts(), oldCopies = useCopyTrouble()
+  // Each notes what it showed him as needing him, so only a wait begun since then takes Agents to Waiting, and only a
+  // service or a copy gone wrong since then takes Machines to its tab.
+  useKeepTab(view.kind, view.tab ?? (agents ? 'busy' : 'stats'), view.chosen !== false, agents ? waits.keys : [...broken, ...oldCopies])
   return (
     <Panel key={viewer} title={agents ? 'Agents' : 'Machines'} icon={agents ? 'robot' : 'server'} kind={view.kind} anchor={`.${view.kind}-button, .user-panel-more`} onClose={actions.onClose}>
       {view.kind === 'agents' ? <AgentTabs {...actions} view={view} />

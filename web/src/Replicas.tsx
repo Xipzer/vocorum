@@ -44,7 +44,7 @@ function day(at: number) {
   return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`
 }
 
-/** How many copies need him now. While the app itself is offline nothing new can be known, so nothing is called old. */
+/** The machines whose copy needs him now. While the app itself is offline nothing new can be known, so nothing is called old. */
 export function useCopyTrouble() {
   const replicas = useStore((d) => d.replicas)
   const machines = useStore((d) => d.machines)
@@ -52,9 +52,9 @@ export function useCopyTrouble() {
   const [, tick] = useReducer((n: number) => n + 1, 0)
   const some = !!replicas && Object.keys(replicas).length > 0
   useEffect(() => some ? whileSeen(tick, 60_000) : undefined, [some])
-  if (!some || away) return 0
+  if (!some || away) return []
   const now = performance.now()
-  return Object.entries(replicas).filter(([name, copy]) => copyTrouble(copy, replicaAge(copy, now), machineOf(machines, name)?.online !== false)).length
+  return Object.entries(replicas).filter(([name, copy]) => copyTrouble(copy, replicaAge(copy, now), machineOf(machines, name)?.online !== false)).map(([name]) => name)
 }
 
 const limit = (s: Stopped) => (s.why === 'limit' ? `over its ${Math.round(s.bytes / 1e8) / 10} GB limit` : '')

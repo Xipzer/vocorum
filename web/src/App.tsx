@@ -402,7 +402,7 @@ function useBarItems(): BarItem[] {
   const waiting = waits.rows.length
   const services = useServiceCounts()
   const oldCopies = useCopyTrouble()
-  const machines = [services.label, oldCopies && (oldCopies === 1 ? 'a hub backup needs you' : `${oldCopies} hub backups need you`)].filter(Boolean).join(', ')
+  const machines = [services.label, oldCopies.length > 0 && (oldCopies.length === 1 ? 'a hub backup needs you' : `${oldCopies.length} hub backups need you`)].filter(Boolean).join(', ')
   const inbox = useInboxCount().bell
   return [
     { kind: 'agents', name: 'Agents', icon: 'robot', label: waiting ? `Agents: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Agents', count: waiting, open: () => {
@@ -410,7 +410,11 @@ function useBarItems(): BarItem[] {
       const tab = keptTab('agents', AGENT_TABS, waits.keys)
       show(tab ? { kind: 'agents', tab } : { kind: 'agents', tab: waiting ? 'waiting' : 'busy', chosen: false })
     } },
-    { kind: 'machines', name: 'Machines', icon: 'server', label: machines ? `Machines: ${machines}` : 'Machines', count: services.failed + oldCopies, open: () => show({ kind: 'machines', tab: keptTab('machines', MACHINE_TABS) }) },
+    { kind: 'machines', name: 'Machines', icon: 'server', label: machines ? `Machines: ${machines}` : 'Machines', count: services.failed + oldCopies.length, open: () => {
+      // The same: what went wrong since he last had Machines open takes him to its tab, where its count stands too.
+      const tab = keptTab('machines', MACHINE_TABS, [...services.broken, ...oldCopies])
+      show(tab ? { kind: 'machines', tab } : { kind: 'machines', tab: services.failed ? 'services' : 'stats', chosen: false })
+    } },
     { kind: 'inbox', name: 'Inbox', icon: 'bell', label: inbox ? `Inbox: ${inbox} waiting for you` : 'Inbox', count: inbox, open: () => sessionActions.inbox?.() },
   ]
 }

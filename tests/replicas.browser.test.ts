@@ -40,6 +40,7 @@ test.skipIf(!behaviour)('one line on the machine that holds it; old or unproven 
     await expect.poll(() => line(p, 'Laptop').innerText()).toMatch(/^Hub backup has stopped, over its 11\.5 GB limit, last copy 9 days old\s+Ask agent$/)
     expect(await button(p).getAttribute('aria-label')).toBe('Machines: 1 healthy, a hub backup needs you')
     expect(await button(p).locator('.count-badge').innerText()).toBe('1')
+    expect((await p.locator('.machines-panel .dashboard-tabs [role=tab]').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Stats 1', 'Services', 'Logs', 'Usage'])
     // Switched off on purpose is no fault; a disk without room is one only once the copy is old.
     changed({ laptop: copy(9 * 86_400 + 60, { verify: passed(9), stopped: { why: 'off' } }) })
     await expect.poll(() => line(p, 'Laptop').innerText()).toBe('Hub backup switched off, last copy 9 days old')
