@@ -4,17 +4,17 @@
 //   access.invalidate() ─▶ a moment later, for each person with a window open: what he may open now against what his
 //                          windows know ─▶ ACCESS_CHANGED to him alone, and they read their lists again
 //
-// What is made or deleted has its own event and is not told twice; nor is a change that sent ACCESS_CHANGED itself.
+// What is made has its own event, and who got it is not told twice (made); who was put in a moment after it was made is.
+// What is deleted has one too, and a change that sent ACCESS_CHANGED itself is known.
 import type { Hub } from './hub.ts'
 
 const SETTLE_MS = 250
 
-type Known = { grants: Map<string, bigint>; there: ReadonlySet<string> }
+type Known = { grants: Map<string, bigint>; made: Set<string> }
 
 export class AccessNews {
   private known = new Map<string, Known>()
   private timer: NodeJS.Timeout | null = null
-  private there: { ids: ReadonlySet<string>; version: number } | null = null
 
   // `after`: runs a look once the events before it are out.
   constructor(private readonly hub: Hub, private readonly people: () => Set<string>, private readonly after: (look: () => Promise<void>) => void) {}
@@ -38,18 +38,22 @@ export class AccessNews {
     this.known.set(userId, await this.now(userId))
   }
 
+  // His windows were sent the event of a chat that was just made.
+  made(userId: string, chat: string) {
+    this.known.get(userId)?.made.add(chat)
+  }
+
   async connected(userId: string) {
     if (!this.known.has(userId)) await this.told(userId)
   }
 
   private async now(userId: string): Promise<Known> {
-    const view = await this.hub.access.view(userId)
-    if (this.there?.version !== view.version) this.there = { version: view.version, ids: new Set((await this.hub.twin.channels.all()).map((c) => c.id)) }
-    return { grants: view.channels, there: this.there!.ids }
+    return { grants: (await this.hub.access.view(userId)).listed, made: new Set() }
   }
 
   private async look() {
     const people = this.people()
+    const guildOf = new Map((await this.hub.twin.channels.all()).flatMap((c) => (c.guildId ? [[c.id, c.guildId] as const] : [])))
     for (const [userId, before] of this.known) {
       if (!people.has(userId)) {
         this.known.delete(userId)
@@ -58,11 +62,13 @@ export class AccessNews {
       const now = await this.now(userId)
       this.known.set(userId, now)
       if (now.grants === before.grants) continue
-      const other = new Set<string>()
-      for (const [id, grant] of before.grants) if (now.there.has(id) && now.grants.get(id) !== grant) other.add(id)
-      for (const id of now.grants.keys()) if (!before.grants.has(id) && before.there.has(id)) other.add(id)
-      if (!other.size) continue
-      const guilds = new Set((await this.hub.twin.channels.all()).filter((c) => other.has(c.id)).map((c) => c.guildId))
+      const guilds = new Set<string>()
+      for (const id of new Set([...before.grants.keys(), ...before.made, ...now.grants.keys()])) {
+        const guild = guildOf.get(id)
+        if (!guild) continue
+        const told = before.grants.get(id) ?? (before.made.has(id) ? now.grants.get(id) ?? 0n : undefined)
+        if (told !== now.grants.get(id)) guilds.add(guild)
+      }
       for (const guild_id of guilds) this.hub.events.send('ACCESS_CHANGED', { guild_id }, { userId })
     }
   }

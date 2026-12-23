@@ -90,6 +90,8 @@ export class WorkspaceSites {
     for (const [line, { req, thread }] of this.open) if (!(await this.admit(req, thread).catch(() => false))) line.destroy()
   }
   private hold(line: Duplex | http.ServerResponse, req: http.IncomingMessage, thread: string) {
+    // Gone while its thread was asked: 'close' does not come again.
+    if (line.destroyed) return
     this.open.set(line, { req, thread })
     line.once('close', () => this.open.delete(line))
   }

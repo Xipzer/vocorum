@@ -97,6 +97,42 @@ test('a thread that closes is told to who could see it', async () => {
   expect(JSON.stringify(told)).not.toContain(started)
 })
 
+test('search finds no hidden name, in the line of a thread or by its other words', async () => {
+  for (const q of ['quillfern', 'in:plans quillfern', 'in:plans']) {
+    const found = await friend.json(`/client/search?q=${encodeURIComponent(q)}`)
+    expect(JSON.stringify(found), q).not.toContain('quillfern')
+    if (q.includes('quillfern')) expect(found.total, q).toBe(0)
+  }
+})
+
+test('an index from before finds the line by its words no more', async () => {
+  const db = t.hub.store.db
+  await db.execute({ sql: 'INSERT INTO message_fts (rowid, body) VALUES (CAST(? AS INTEGER), ?)', args: [line, NAME] })
+  const total = async () => (await friend.json('/client/search?q=quillfern')).total
+  expect(await total()).toBe(1)
+  await db.execute("DELETE FROM search_meta WHERE key = 'thread-lines'")
+  await (t.hub.search as unknown as { backfill(): Promise<void> }).backfill()
+  expect(await total()).toBe(0)
+})
+
+test('put in a moment after it was made: told, and a hidden one that goes is told to nobody else', async () => {
+  await settled()
+  told.length = ownerTold.length = 0
+  const thread = await channel.threads.create({ name: 'At once', type: ChannelType.PrivateThread }) as ThreadChannel
+  await thread.members.add(friendId)
+  await waitFor(() => accessNews() === 1)
+  await settled()
+  expect(accessNews()).toBe(1)
+  const hidden = await channel.threads.create({ name: 'Never his', type: ChannelType.PrivateThread }) as ThreadChannel
+  await hidden.send('x')
+  await settled()
+  await hidden.delete()
+  await waitFor(() => ownerTold.some((f) => f.t === 'THREAD_DELETE' && f.d.id === hidden.id))
+  await settled()
+  expect(JSON.stringify(told)).not.toContain(hidden.id)
+  expect(ownerTold.filter((f) => f.t === 'ACCESS_CHANGED')).toEqual([])
+})
+
 test('put in and taken out: told once each time, and nobody else', async () => {
   const thread = await channel.threads.create({ name: 'Two of us', type: ChannelType.PrivateThread }) as ThreadChannel
   await thread.send('Come in')

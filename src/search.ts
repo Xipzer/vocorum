@@ -1,5 +1,7 @@
 // Code by ~Xipzer
+import { MessageType } from 'discord-api-types/v10'
 import { getMessageVisibleText } from 'discord-digital-twin/src'
+import { NoThread, readAside } from 'discord-digital-twin/src/aside'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import type { InStatement, InValue } from './sqlite.ts'
 import type { Hub } from './hub.ts'
@@ -148,7 +150,9 @@ function listedMentions(raw: string | undefined): string[] {
   }
 }
 
-function bodyOf(row: Pick<Row, 'content' | 'components' | 'embeds' | 'attachments'>) {
+function bodyOf(row: Pick<Row, 'content' | 'components' | 'embeds' | 'attachments' | 'type'>) {
+
+  if (row.type === MessageType.ThreadCreated) row = { ...row, content: '', embeds: '[]' }
   const components = JSON.parse(row.components) as unknown[]
   const embeds = JSON.parse(row.embeds) as Array<{ title?: string; description?: string; url?: unknown }>
   const attachments = listedFiles({ attachments: JSON.parse(row.attachments) as Array<FileMark & { content_type?: string }>, components })
@@ -362,6 +366,19 @@ export class SearchIndex {
       await this.db.execute({ sql: "INSERT INTO search_meta (key, value) VALUES ('cursor', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", args: [cursor] })
     }
     await this.soundsAsFiles()
+    await this.withoutThreadNames()
+  }
+
+  private async withoutThreadNames() {
+    if ((await this.db.execute("SELECT 1 FROM search_meta WHERE key = 'thread-lines'")).rows.length) return
+
+    const lines = await readAside(this.hub.options.paths.twinDb, 'SELECT id FROM Message WHERE type = ?', [MessageType.ThreadCreated]).catch((error: unknown) => {
+      if (!(error instanceof NoThread)) throw error
+      return this.hub.twin.prisma.message.findMany({ where: { type: MessageType.ThreadCreated }, select: { id: true } })
+    })
+    for (const { id } of lines as Array<{ id: string }>) this.pending.add(id)
+    await this.settle()
+    await this.db.execute("INSERT INTO search_meta (key, value) VALUES ('thread-lines', '1') ON CONFLICT(key) DO NOTHING")
   }
 
   private async soundsAsFiles() {

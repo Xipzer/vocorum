@@ -21,6 +21,7 @@ import { messagePreview } from './preview-text.ts'
 import { Writing } from './writing.ts'
 import { AccessNews } from './access-news.ts'
 import { mayKnow, threadIn, withoutThread } from './thread-marks.ts'
+import { ChannelType } from 'discord-api-types/v10'
 
 const LOG_LARGE = process.env['VOCORUM_DEBUG'] === '1'
 // With VOCORUM_DEBUG=1, as the request lines are: one line when a device's socket opens or closes,
@@ -126,7 +127,7 @@ export type Audience = {
   shape?: (recipientUserId: string) => unknown | null | Promise<unknown | null>
 }
 
-type Data = { id?: string; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; author?: { id: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true; last_message?: unknown; name?: string; thread_metadata?: { archived?: boolean } }
+type Data = { id?: string; type?: number; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; author?: { id: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true; last_message?: unknown; name?: string; thread_metadata?: { archived?: boolean } }
 type ChannelWrites = Map<string, { event: string; data: Data }>
 
 export class ClientEvents {
@@ -744,6 +745,7 @@ export class ClientEvents {
         const frame = this.hub.relativize(JSON.stringify({ t: event, d: { ...data, permissions: String(grant) } }))
         this.large(event, frame.length)
         this.write(socket, frame)
+        if (event === 'CHANNEL_CREATE' || event === 'THREAD_CREATE') this.accessNews.made(connection.userId, data.id)
         sent++
         continue
       }
@@ -786,7 +788,7 @@ export class ClientEvents {
 
   private async visible(userId: string, event: string, data: Data, guildId: string | undefined) {
     const access = this.hub.access
-    if (REMOVALS.has(event)) return access.cachedCan(userId, data.id ?? '') || (event === 'THREAD_DELETE' && access.cachedCan(userId, data.parent_id ?? ''))
+    if (REMOVALS.has(event)) return access.cachedCan(userId, data.id ?? '') || (event === 'THREAD_DELETE' && (data.type !== ChannelType.PrivateThread || access.isHubOwner(userId)) && access.cachedCan(userId, data.parent_id ?? ''))
     if (event.startsWith('CHANNEL_') && event !== 'CHANNEL_PINS_UPDATE') return access.can(userId, data.id ?? '', 0n)
     if (event.startsWith('THREAD_')) return access.can(userId, data.id ?? '', 0n)
     if (event.startsWith('GUILD_')) {
