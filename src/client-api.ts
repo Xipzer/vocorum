@@ -1782,7 +1782,10 @@ export class ClientApi {
     const stamp = body['edited_timestamp']
     const stale = () => new HttpError(409, 'Message or access changed. Review the latest version before saving.')
     if (stamp !== undefined && stamp !== (message.editedTimestamp ? isoTimestamp(message.editedTimestamp) : null)) throw stale()
-    const content = messageText(str(body['content'], 'content'))
+    if (typeof body['content'] !== 'string') throw new HttpError(400, 'content is required')
+    const content = messageText(body['content'])
+    // As when it was sent: a message may be its files alone, never nothing.
+    if (!content.trim() && !JSON.parse(message.attachments).length) throw new HttpError(400, 'Empty message')
     const channel = await this.prisma.channel.findUniqueOrThrow({ where: { id: message.channelId } })
     const thread = THREAD_TYPES.has(channel.type)
     if (!(await access.can(v.userId, channel.id, thread ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot edit messages here')

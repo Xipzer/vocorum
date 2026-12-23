@@ -39,7 +39,8 @@ function fixture() {
   const access = { view: async () => ({}), viewable: async () => channel, can: async () => allowed, isCurrent: () => current }
   const api = new ClientApi({ twin, access } as never, '')
   return {
-    save: () => api.editMessage(viewer, '2', '3', { content: 'Correction', edited_timestamp: null }),
+    save: (content = 'Correction') => api.editMessage(viewer, '2', '3', { content, edited_timestamp: null }),
+    file: () => { row = { ...row, attachments: JSON.stringify([{ id: '9', filename: 'notes.txt', size: 5, url: '', proxy_url: '' }]) } },
     duringChecks: (run: () => void) => { access.can = async () => { run(); return allowed } },
     change: () => { row = { ...row, content: 'Newer version', editedTimestamp: new Date(1000) } },
     deny: () => { allowed = false },
@@ -54,6 +55,15 @@ test('one authorised edit is saved and announced once', async () => {
   expect(f.text()).toBe('Correction')
   expect(f.write).toHaveBeenCalledOnce()
   expect(f.broadcast).toHaveBeenCalledOnce()
+})
+
+test('words can be taken away from a file, but a message is never left with nothing', async () => {
+  const f = fixture()
+  for (const nothing of ['', ' \n ']) await expect(f.save(nothing)).rejects.toMatchObject({ status: 400 })
+  expect([f.text(), f.write.mock.calls.length]).toEqual(['Original', 0])
+  f.file()
+  await expect(f.save('')).resolves.toMatchObject({ id: '3', content: '' })
+  expect(f.text()).toBe('')
 })
 
 test('a stale edit timestamp cannot replace another writer’s version', async () => {

@@ -92,6 +92,64 @@ test.skipIf(!behaviour)('an edit committed before the answer was lost needs no s
   } finally { await p.context().close() }
 }, 45_000)
 
+// As Discord's: Enter with nothing changed only closes the box, and with no words left it asks whether the message goes.
+test.skipIf(!behaviour)('an edit that changes nothing is not sent, and one with no words left asks to delete the message', async () => {
+  const p = await f.page('desktop')
+  try {
+    const channel = f.demo.website.id
+    await f.go(p, `#/c/${channel}`)
+    const { id } = await post(p, channel, 'Said once')
+    const row = p.locator(`#m-${id}`), box = row.locator('.edit-box textarea'), sent: string[] = []
+    await row.getByText('Said once').waitFor()
+    p.on('request', (r) => { if (r.url().includes(`/messages/${id}`) && r.method() !== 'GET') sent.push(r.method()) })
+    const edit = () => p.locator('.composer textarea').first().press('ArrowUp')
+    await edit()
+    await box.fill('Said twice')
+    await box.fill('Said once')
+    await box.press('Enter')
+    await box.waitFor({ state: 'detached' })
+    await p.reload()
+    await row.getByText('Said once', { exact: true }).waitFor()
+    expect([await row.getByText('(edited)').count(), await row.getByText('Review edit').count(), sent]).toEqual([0, 0, []])
+
+    await edit()
+    await box.fill('  ')
+    await box.press('Enter')
+    const ask = p.locator('.sheet-layer', { hasText: 'Delete message?' })
+    await ask.waitFor()
+    await p.keyboard.press('Escape')
+    await ask.waitFor({ state: 'detached' })
+    expect([await box.inputValue(), sent]).toEqual(['  ', []])
+    await box.press('Enter')
+    await ask.getByRole('button', { name: 'Delete', exact: true }).or(ask.getByRole('menuitem', { name: 'Delete', exact: true })).click()
+    await row.waitFor({ state: 'detached' })
+    await expect.poll(() => sent).toEqual(['DELETE'])
+  } finally { await p.context().close() }
+}, 45_000)
+
+test.skipIf(!behaviour)('the words under a picture can be taken away: the picture stays', async () => {
+  const p = await f.page('desktop')
+  try {
+    const channel = f.demo.website.id
+    await f.go(p, `#/c/${channel}`)
+    const id = await p.evaluate(async (channel) => {
+      const form = new FormData()
+      form.append('file', new Blob(['Notes']), 'notes.txt')
+      const up = await fetch('/client/uploads', { method: 'POST', body: form }).then((r) => r.json())
+      return (await fetch(`/client/channels/${channel}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'The notes', attachmentIds: [up.id] }) }).then((r) => r.json())).id as string
+    }, channel)
+    const row = p.locator(`#m-${id}`), box = row.locator('.edit-box textarea')
+    await row.getByText('The notes', { exact: true }).waitFor()
+    await p.locator('.composer textarea').first().press('ArrowUp')
+    await box.fill('')
+    await box.press('Enter')
+    await box.waitFor({ state: 'detached' })
+    await p.reload()
+    await row.getByText('notes.txt').waitFor()
+    expect(await row.getByText('The notes', { exact: true }).count()).toBe(0)
+  } finally { await p.context().close() }
+}, 45_000)
+
 test.skipIf(!behaviour)('a failed edit survives reload and waits for an explicit save', async () => {
   const p = await f.page('desktop')
   try {

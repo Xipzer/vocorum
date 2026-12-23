@@ -1062,8 +1062,19 @@ const MessageItem = memo(function MessageItem({
     }
     // A stale approval must not even replace the saved proposal with vault names.
     if (secretOk && (!currentInput() || !canSubmit())) return
+    // As Discord's: with no words left it is the message that goes, and he is asked.
+    const row = document.getElementById(`m-${message.id}`)
+    if (row && !content.trim() && !message.attachments?.length) return confirmDelete(below(row))
     setSaving(true)
     try {
+      // As Discord's too: with nothing changed the box only closes. Sent, it would say "(edited)" and be news to the bot.
+      if (content === message.content) {
+        try { await draft.change(savedEdit, null) } catch (err) { return onError(err) }
+        setSavedEdit(null)
+        keepTyping(null)
+        setEditing(null)
+        return
+      }
       const proposal = { text: content, stamp: editBase, queueItem, attempt: crypto.randomUUID() }
       try { await draft.change(savedEdit, proposal) }
       catch (err) {
