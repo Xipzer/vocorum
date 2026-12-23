@@ -873,17 +873,8 @@ function RunCommand({ desktop, disabled, textarea, run }: { desktop: boolean; di
       onPointerDown={(e) => { if (e.pointerType !== 'mouse' && document.activeElement === textarea.current) e.preventDefault() }}
       onClick={() => void run()}
     >
-      <SendGlyph />
+      <Icon name="sendKey" size={22} />
     </button>
-  )
-}
-
-// Discord's filled arrow, as on the box's own Send.
-function SendGlyph() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M4.2 3.9c-.6-.3-1.2.3-.9.9L7.8 12l-4.5 7.2c-.3.6.3 1.2.9.9l16.9-7.3c.6-.3.6-1.2 0-1.5Z" />
-    </svg>
   )
 }
 

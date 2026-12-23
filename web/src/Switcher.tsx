@@ -111,7 +111,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         const sub = [voice ? 'Voice' : '', parent?.name ?? '', archived ? 'archived' : ''].filter(Boolean).join(' · ')
         const why = needs && reason && !q ? plain(reason, () => null, () => null).replace(/^\**(question|error)\**:\**\s*/i, '').replace(/\s+/g, ' ') : undefined
         // Navigation opens the room preview. Joining stays a separate action there.
-        add({ id: c.id, kind: thread ? 'thread' : 'channel', label: name(c), sub, side: guildName(c.guild_id), why, icon: voice ? 'voiceChannel' : thread ? 'thread' : 'hash', unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: session?.state, needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0), thread ? c : undefined)
+        add({ id: c.id, kind: thread ? 'thread' : 'channel', label: name(c), sub, side: guildName(c.guild_id), why, icon: voice ? 'speaker' : thread ? 'thread' : 'hash', unread, mentions: mentions[c.id] ?? 0, open: () => onOpen(c.id), state: session?.state, needs }, recency(c.id) + (unread ? 5 : 0) + (mentions[c.id] ? 10 : 0) - (archived ? 15 : 0) + (needs ? (q ? 8 : 1000) : 0), thread ? c : undefined)
       }
     }
     if ((prefix === '' && q) || prefix === '*') {

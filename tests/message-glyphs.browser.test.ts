@@ -52,3 +52,36 @@ for (const [name, size, how, across] of [['computer', 'desktop', {}, 16], ['phon
     expect(Math.abs(got - across)).toBeLessThan(0.3)
   } finally { await p.context().close() }
 }, 60_000)
+
+// One set for every device (Xipz, 23 Dec): a menu's row wears the same drawing on a computer, an iPad and a phone, solid
+// but for what has nothing to fill, and the bookmark is a line until something is saved.
+test.skipIf(!behaviour)('a computer, an iPad and a phone draw a message and a channel menu with the same icons', async () => {
+  const thread = await f.demo.kimaki.threads.create({ name: 'One set' })
+  const message = await thread.send('An example.')
+  const seen: Record<string, Record<string, string>> = {}
+  for (const [name, size, how] of [['computer', 'desktop', {}], ['phone', { width: 440, height: 956 }, { touch: true }], ['iPad', { width: 1032, height: 1376 }, { touch: true }]] as const) {
+    const p = await f.page(size, {}, how)
+    const rows = (seen[name] = {} as Record<string, string>)
+    const read = async () => Object.assign(rows, Object.fromEntries(await p.getByRole('menuitem').evaluateAll((all) => all.flatMap((el) => { const svg = el.querySelector('svg'), d = svg?.querySelector('path')?.getAttribute('d'); return d ? [[(el as HTMLElement).innerText.split('\n')[0]!, `${svg!.getAttribute('fill') === 'none' ? 'line' : 'solid'} ${d}`]] : [] }))))
+    const hold = async (selector: string) => { const at = p.locator(selector).filter({ visible: true }).first(), b = (await at.boundingBox())!; await at.dispatchEvent('contextmenu', { clientX: b.x + 20, clientY: b.y + b.height / 2, button: 2 }); await p.getByRole('menuitem').first().waitFor() }
+    try {
+      await f.go(p, `#/c/${thread.id}`)
+      await hold(`#m-${message.id} .markdown`)
+      await read()
+      await p.keyboard.press('Escape')
+      await expect.poll(() => p.getByRole('menuitem').count()).toBe(0)
+      if (name === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await p.waitForTimeout(500)
+      await hold(`.sidebar [data-nav="${f.demo.kimaki.id}"]`)
+      await read()
+    } finally { await p.context().close() }
+  }
+  const { computer, phone, iPad } = seen as Record<'computer' | 'phone' | 'iPad', Record<string, string>>
+  for (const other of [phone, iPad]) {
+    const both = Object.keys(computer).filter((label) => other[label])
+    expect(both).toEqual(expect.arrayContaining(['Bookmark Message', 'Mark Unread', 'Notification Settings', 'Edit Channel']))
+    expect(Object.fromEntries(both.map((label) => [label, other[label]]))).toEqual(Object.fromEntries(both.map((label) => [label, computer[label]])))
+  }
+  expect(computer['Bookmark Message']).toMatch(/^line/)
+  for (const label of ['Mark Unread', 'Notification Settings', 'Edit Channel', 'Copy Text']) expect(computer[label]).toMatch(/^solid/)
+}, 90_000)

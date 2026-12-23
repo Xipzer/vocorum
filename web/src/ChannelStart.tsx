@@ -48,7 +48,7 @@ export function ChannelStart({ channel, title, topic, startedBy, started, parent
           {/* Discord's "Edit Channel". */}
           <button className="button small start-edit" onClick={() => sessionActions.channelSettings?.(channel.id)}>
             {/* A phone, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css). */}
-            <Icon name="pencil" size={finger ? 18 : 14} touch={finger} /> <span className="wide-words">Edit Channel</span><span className="phone-words">Edit channel</span>
+            <Icon name="pencil" size={finger ? 18 : 14} full={finger} /> <span className="wide-words">Edit Channel</span><span className="phone-words">Edit channel</span>
           </button>
         </div>
       )}

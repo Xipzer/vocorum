@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icon } from './icons.tsx'
 import { inShell } from './terminal-live.ts'
 
 // Tag only entries visited by this window. history.length also counts earlier pages and
@@ -59,7 +60,7 @@ export function HistoryButtons({ mac }: { mac: boolean }) {
       const back = direction === 'back'
       const shortcut = mac ? (back ? '⌘ [' : '⌘ ]') : back ? 'Alt ←' : 'Alt →'
       return <button className="icon-button" key={direction} disabled={!ends[direction]} aria-label={`Go ${direction}`} title={`Go ${direction} (${shortcut})`} onClick={() => history.go(back ? -1 : 1)}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7" /></svg>
+        <Icon name="backArrow" size={18} />
       </button>
     })}
   </nav>

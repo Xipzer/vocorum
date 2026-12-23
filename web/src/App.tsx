@@ -511,7 +511,7 @@ function UserPanel({ state }: { state: HubState }) {
     headings: ['Online Status'],
     groups: [[
       ...(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => ({ label: STATUS_TEXT[s], art: <i className={`status-icon ${s}`} aria-hidden="true" />, radio: true, checked: (state.user_status?.status ?? 'online') === s, run: () => void store.setUserStatus({ status: s }).catch(store.failed) })),
-    ], [{ label: liveCustom(state.user_status?.custom_status)?.text ?? 'Set a custom status', art: <Icon name="smile" touch className="status-own" />, run: () => setCustomOpen(true) }]],
+    ], [{ label: liveCustom(state.user_status?.custom_status)?.text ?? 'Set a custom status', art: <Icon name="smile" className="status-own" />, run: () => setCustomOpen(true) }]],
   } : null
   const alertsTarget = useAlertsTarget()
   const alerts = !phone && alertsTarget
@@ -677,7 +677,7 @@ function PanelMark({ kind, label, icon, onOpen, at, children }: { kind: string; 
   const held = usePress(() => explain(button.current))
   return (
     <button ref={button} className={`icon-button ${kind}-button`} {...held} onClick={onOpen} aria-label={label} title={label}>
-      <Icon name={icon} touch={byFinger()} />
+      <Icon name={icon} full={byFinger()} />
       {children}
     </button>
   )
@@ -1194,7 +1194,7 @@ function readAction(id: string, threads: Channel[] = []): SheetAction {
 }
 
 // A channel row's glyph sizes, so each draws as tall as the # beside it.
-const LIST_GLYPH: Partial<Record<IconName, number>> = { threads: 16, 'threads-lock': 16, megaphone: 18, 'megaphone-lock': 18 }
+const LIST_GLYPH: Partial<Record<IconName, number>> = { threads: 18, 'threads-lock': 18, megaphone: 18, 'megaphone-lock': 18, speaker: 21, 'voice-lock': 21 }
 
 function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, drag, onOpen, onSheet, onCreate, onMany }: { channel: Channel; current: boolean; unread: boolean; muted: boolean; threads: Channel[]; mentions: number; pin?: Pin; drag?: React.HTMLAttributes<HTMLElement>; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void; onCreate: (spec: Creating) => void; onMany: (scope: Scope) => void }) {
   const guildId = channel.guild_id ?? store.data.state?.guild.id
@@ -1244,7 +1244,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
   return (
     <button data-nav={channel.id} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...(pin ? pin.props : drag)}>
       {/* A computer's plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
-        <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private channel (locked)' : undefined}>{byFinger() && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'voiceChannel') ? <Icon name={glyph} className="list-mark" touch /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
+        <span className="hash" role={locked ? 'img' : undefined} aria-label={locked ? 'Private channel (locked)' : undefined}>{byFinger() && (glyph === 'hash' || glyph === 'hash-lock' || glyph === 'speaker') ? <Icon name={glyph} className="list-mark" full /> : glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
       <span className="channel-name"><E>{channel.name}</E></span>
       {pin && <PinMark />}
       <DraftMark channelId={channel.id} />
@@ -2179,7 +2179,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     const settings: SheetAction[] = can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: W.serverSettings, icon: 'gear', run: () => there(() => sessionActions.settings?.('server')) }] : []
     // As Discord's server menu, for people who can manage channels.
     const create: SheetAction[] = can(P.MANAGE_CHANNELS, null, gid) ? [{ label: W.createChannel, icon: 'plus', run: () => setCreating({ guildId: gid, category: false }) }, { label: W.createCategory, icon: 'menu', run: () => setCreating({ guildId: gid, category: true }) }] : []
-    const alerts: SheetAction = { label: W.notificationSettings, icon: 'notifications', run: () => show(notifications()), more: notifications }
+    const alerts: SheetAction = { label: W.notificationSettings, icon: 'bell', run: () => show(notifications()), more: notifications }
     const privacy: SheetAction = { label: W.privacySettings, icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) }
     const read: SheetAction = { label: W.markAsRead, icon: 'check', run: () => store.markAllSeen(ids) }
     const many: SheetAction[] = canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads', run: () => setMany({ guildId: gid }) }] : []
@@ -2308,7 +2308,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
           {/* Beside Search, as Discord's iOS list has it: Invite, for who may invite. */}
           {!desktop && canInvite(guild) && (
             <button className="icon-button side-tool field-box" onClick={() => sessionActions.settings?.('invite')} aria-label="Invite people" title="Invite people">
-              <Icon name="invite" size={20} touch />
+              <Icon name="invite" size={20} full />
             </button>
           )}
           {/* The thread filter, ours, takes the place Discord gives Events: there it is a square like Invite. */}
@@ -2634,7 +2634,7 @@ function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { stat
         ) : (
           <div className="dm-actions">
             <button className="icon-button side-tool field-box dm-find" onClick={() => setFinding(true)} aria-label="Find a conversation" title="Find a conversation">
-              <Icon name="search" size={18} touch />
+              <Icon name="search" size={18} full />
             </button>
             {inviter && <button className="field-box dm-add" onClick={() => sessionActions.settings?.('invite')}>
               <Icon name="addFriend" size={20} />

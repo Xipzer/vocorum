@@ -118,7 +118,7 @@ export function isPrivate(channel: Channel): boolean {
 export function channelIcon(channel: Channel): IconName {
   const locked = isPrivate(channel)
   if (channel.type === 15) return locked ? 'threads-lock' : 'threads'
-  if (channel.type === 2) return locked ? 'voice-lock' : 'voiceChannel'
+  if (channel.type === 2) return locked ? 'voice-lock' : 'speaker'
   if (channel.type === 5) return locked ? 'megaphone-lock' : 'megaphone'
   return locked ? 'hash-lock' : 'hash'
 }

@@ -501,9 +501,9 @@ const FORMATS: Array<{ key: string; label: string; wrap: [string, string]; glyph
   { key: 'i', label: 'Italic', wrap: ['*', '*'], glyph: <i style={{ fontFamily: 'Georgia, serif' }}>I</i> },
   { key: 'u', label: 'Underline', wrap: ['__', '__'], glyph: <u>U</u> },
   { key: 's', label: 'Strikethrough', wrap: ['~~', '~~'], glyph: <s>S</s> },
-  { key: 'q', label: 'Quote', wrap: ['> ', ''], line: true, glyph: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round"><path d="M5 5v14M10 8h9M10 12h9M10 16h6" /></svg> },
-  { key: 'c', label: 'Code', wrap: ['`', '`'], glyph: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5" /></svg> },
-  { key: 'p', label: 'Spoiler', wrap: ['||', '||'], glyph: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.4M6.6 6.6A17 17 0 0 0 2.5 12S6 19 12 19a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg> },
+  { key: 'q', label: 'Quote', wrap: ['> ', ''], line: true, glyph: <Icon name="quote" size={18} /> },
+  { key: 'c', label: 'Code', wrap: ['`', '`'], glyph: <Icon name="code" size={18} /> },
+  { key: 'p', label: 'Spoiler', wrap: ['||', '||'], glyph: <Icon name="eyeOff" size={18} /> },
 ]
 
 const clockSecs = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
@@ -586,21 +586,6 @@ function Wave({ level }: { level: (() => number) | null }) {
   )
 }
 
-// Discord's filled glyphs for the voice note bar and the send button.
-export function SendGlyph() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M4.2 3.9c-.6-.3-1.2.3-.9.9L7.8 12l-4.5 7.2c-.3.6.3 1.2.9.9l16.9-7.3c.6-.3.6-1.2 0-1.5Z" />
-    </svg>
-  )
-}
-function TrashGlyph() {
-  return (
-    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path fillRule="evenodd" d="M9.4 3h5.2l.7 1.6h3.4a1 1 0 0 1 0 2H5.3a1 1 0 0 1 0-2h3.4ZM5.8 8h12.4l-.9 11.6a2 2 0 0 1-2 1.9H8.7a2 2 0 0 1-2-1.9ZM9.8 10.6v7.4h1.5v-7.4Zm2.9 0v7.4h1.5v-7.4Z" />
-    </svg>
-  )
-}
 function Padlock({ open }: { open: boolean }) {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
@@ -1893,7 +1878,7 @@ export function Composer({
     <>
       <div className="attach-quick" inert={!inPhotos}>
         <div ref={setSendSlot} />
-        {!inPhotos && <span aria-hidden="true"><SendGlyph /></span>}
+        {!inPhotos && <span aria-hidden="true"><Icon name="sendKey" size={22} /></span>}
       </div>
       <div className="attach-quick-guard" aria-hidden="true" />
     </>
@@ -2410,7 +2395,7 @@ export function Composer({
             {recording ? (
               // Its own element: the size a finger drew it to stays with it, and never passes to the + in its place.
               <button key="bin" ref={trash} data-row-action="" className={`icon-button rec-trash${rec.zone === 'trash' ? ' over' : ''}`} onClick={() => { haptic('light'); recorder.cancel() }} aria-label="Discard voice message" title="Discard (Esc)">
-                <TrashGlyph />
+                <Icon name="trash" size={22} full />
               </button>
             ) : (
               !desktop ? (
@@ -2597,7 +2582,7 @@ export function Composer({
               // A phone: Discord's iPhone box, the picker in the keyboard's place; while it is open
               // the button is the keyboard's, and brings the keyboard back in its place.
               canOpenDrawer && <button ref={emojiButton} className="icon-button emoji-button" onPointerDown={(e) => e.preventDefault()} onClick={() => toggleDrawer('emoji')} aria-label={openedAs === 'emoji' ? 'Keyboard' : 'Emoji'} aria-controls={openedAs === 'emoji' ? attachId : undefined} aria-expanded={openedAs === 'emoji'}>
-                <Icon name={openedAs === 'emoji' ? 'keyboard' : 'smile'} touch={openedAs === 'emoji'} />
+                <Icon name={openedAs === 'emoji' ? 'keyboard' : 'smile'} full={openedAs === 'emoji'} />
               </button>
               ) :
               <button ref={emojiButton} className="icon-button emoji-button" aria-label="Emoji" title="Emoji" aria-haspopup="dialog" aria-expanded={Boolean(emojiAt)} onMouseDown={(e) => e.preventDefault()} onClick={() => {
@@ -2622,7 +2607,7 @@ export function Composer({
               recorder.pressSend(rec.phase)
               if (rec.phase === 'locked') sendHold.props?.onPointerDown(e)
               }} onContextMenu={(e) => e.preventDefault()} onClick={(e) => (sendHold.swallow() ? recorder.heldSend() : recorder.click(e.detail))} data-holding={sendHold.open || undefined} aria-label="Send voice message" title={rec.phase === 'locked' && sendHold.props ? 'Send (hold for more ways)' : 'Send (Enter)'}>
-                <SendGlyph />
+                <Icon name="sendKey" size={22} />
               </button>
             ) : desk && choice && (text.trim() || uploads.length) ? null : !desktop && (text.trim() || uploads.length) ? (
               // A phone's and an iPad's Send square, as Discord's apps. A desktop (viewport.ts) has none,
@@ -2644,13 +2629,13 @@ export function Composer({
                 if (sendHold.swallow() || (e.detail && pressedLocal.current !== localInput)) return
                 void send()
               }} data-holding={sendHold.open || undefined} aria-label="Send" title={sendHold.props ? 'Send (hold for more ways)' : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
-                <SendGlyph />
+                <Icon name="sendKey" size={22} />
                 {sendHold.props && !(sendSlot && inPhotos) && <HoldHint on />}
               </button>
               ))
             ) : !takesVoice ? (
               // No voice notes here: a phone keeps its Send square, waiting for words.
-              desktop ? null : <button className="icon-button send" disabled aria-label="Send"><SendGlyph /></button>
+              desktop ? null : <button className="icon-button send" disabled aria-label="Send"><Icon name="sendKey" size={22} /></button>
             ) : (
               <button className="icon-button mic" onContextMenu={(e) => e.preventDefault()} onPointerDown={pressMic} onClick={(e) => e.detail === 0 && startRecording()} aria-label="Record a voice message" title="Voice message: hold to record, or click">
                 <Icon name="mic" />

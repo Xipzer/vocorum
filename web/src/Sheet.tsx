@@ -641,7 +641,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetP
           else if (!closing.current && !spec.signal?.aborted) action.run()
         }}
       >
-        {action.art ?? (action.icon ? <Icon name={action.icon} size={isPhone ? 22 : 18} touch={isPhone || pop} /> : lined && <svg aria-hidden="true" />)}
+        {action.art ?? (action.icon ? <Icon name={action.icon} size={isPhone ? 22 : 18} full={isPhone || pop} /> : lined && <svg aria-hidden="true" />)}
         <span className="sheet-item-text">
           {action.label}
           {action.sub && <span className="sheet-sub-label">{action.sub}</span>}

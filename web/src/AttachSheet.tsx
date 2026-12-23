@@ -642,7 +642,7 @@ export function AttachSheet({
             <ul className="attach-grid" aria-label="Recent photos" aria-busy={waiting || undefined}>
               <li>
                 <button className="attach-tile camera" aria-label="Camera" onClick={() => camera.current?.click()}>
-                  <Icon name="camera" size={32} touch />
+                  <Icon name="camera" size={32} full />
                 </button>
               </li>
               {noAccess && (
@@ -684,7 +684,7 @@ export function AttachSheet({
       <div className="attach-bar" role="toolbar" aria-label="Add to message">
         {bar.map((a) => (
           <button key={a.key} onClick={a.run}>
-            <Icon name={a.icon} size={24} touch />
+            <Icon name={a.icon} size={24} full />
             <span>{a.label}</span>
           </button>
         ))}

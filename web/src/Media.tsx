@@ -1151,9 +1151,8 @@ const workspaceRun = (a: Attachment) => (showsInWorkspace(a.filename, a.content_
 export function FileGlyph({ kind }: { kind: string }) {
   return (
     <span className={`file-glyph ${kind}`} aria-hidden="true">
-      <svg width="30" height="40" viewBox="0 0 24 32" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinejoin="round">
-        <path d="M2.5 1.5h12l7 7v22h-19z" vectorEffect="non-scaling-stroke" />
-        <path d="M14.5 1.5v7h7" vectorEffect="non-scaling-stroke" />
+      <svg width="30" height="40" viewBox="0 0 24 32" fill="currentColor">
+        <path d="M4.6.6h8.3v6.9a2.6 2.6 0 0 0 2.6 2.6h6.9v18.3a3 3 0 0 1-3 3H4.6a3 3 0 0 1-3-3V3.6a3 3 0 0 1 3-3zM14.9 1.1l7 7h-5.8a1.2 1.2 0 0 1-1.2-1.2z" />
       </svg>
     </span>
   )

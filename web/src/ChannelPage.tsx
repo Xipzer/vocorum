@@ -48,7 +48,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
   if (!state || !channel) return null
   const parent = thread ? state.channels.find((c) => c.id === thread.parent_id) : undefined
   const topic = topicText(channel.topic)
-  const mark = thread ? 'threadCrumb' : channel.type === 15 ? 'threads' : channel.type === 2 ? 'voiceChannel' : channel.type === 5 ? 'megaphone' : 'hash'
+  const mark = thread ? 'threadCrumb' : channel.type === 15 ? 'threads' : channel.type === 2 ? 'speaker' : channel.type === 5 ? 'megaphone' : 'hash'
   const tabs = CHANNEL_TABS.filter((id) => !(thread && id === 'threads')).map((id) => ({ id, label: CHANNEL_TAB_LABEL[id] }))
   return (
     <PageMenus.Provider value>
@@ -59,15 +59,15 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
       onClose={onClose}
       extra={
         <span className="channel-page-acts">
-          <button className="icon-button" onClick={onSearch} aria-label="Search"><Icon name="search" size={24} touch /></button>
-          <button className="icon-button" onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notifications"><Icon name="bell" size={24} touch /></button>
-          {(thread || can(P.MANAGE_CHANNELS, channel)) && <button className="icon-button" onClick={() => channelSettingsFrom(channel.id, onClose)} aria-label={thread ? 'Edit thread' : 'Edit channel'}><Icon name="gear" size={26} touch className="channel-page-gear" /></button>}
+          <button className="icon-button" onClick={onSearch} aria-label="Search"><Icon name="search" size={24} full /></button>
+          <button className="icon-button" onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notifications"><Icon name="bell" size={24} full /></button>
+          {(thread || can(P.MANAGE_CHANNELS, channel)) && <button className="icon-button" onClick={() => channelSettingsFrom(channel.id, onClose)} aria-label={thread ? 'Edit thread' : 'Edit channel'}><Icon name="gear" size={26} full className="channel-page-gear" /></button>}
           <button className={`icon-button${waiting ? ' with-dot' : ''}`} onClick={(e) => (isTablet() ? sessionActions.options?.({ at: below(e.currentTarget), open: setSheet, leave: onClose }) : onMore())} aria-label="More options" aria-description={waiting ? 'Workspace needs you' : undefined}><Icon name="more" size={22} /></button>
         </span>
       }
     >
       <div className="channel-page-id">
-        <span className="channel-page-mark"><Icon name={mark} size={mark === 'hash' ? 27 : 24} touch /></span>
+        <span className="channel-page-mark"><Icon name={mark} size={mark === 'hash' ? 27 : 24} full /></span>
         <div className="channel-page-names">
           <h2 className="channel-page-name"><E>{thread ? plain(channel.name ?? '') : (channel.name ?? '')}</E></h2>
           <div className={`channel-page-kind${thread ? ' thread' : ''}`}>

@@ -3063,7 +3063,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       <div className="panel-body">
         {invite && (
           <button className="invite-row" onClick={() => sessionActions.settings?.('invite')}>
-            <Icon name="invite" size={24} touch />
+            <Icon name="invite" size={24} full />
             <span>Invite Members</span>
             <Icon name="chevron" size={24} />
           </button>

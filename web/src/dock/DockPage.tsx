@@ -3,7 +3,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChannelsButton } from '../ChannelsButton.tsx'
 import { copyText } from '../clipboard.tsx'
-import { SendGlyph } from '../Composer.tsx'
 import { Empty } from '../Empty.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { Icon, type IconName } from '../icons.tsx'
@@ -348,7 +347,7 @@ function Box({ dock }: { dock: Dock }) {
       <div className="composer-box"><div className="composer">
         <textarea ref={field} rows={1} value={text} placeholder={`Message ${person}`} aria-label={`Message ${person}`} autoComplete="off" onChange={(e) => change(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && isDesktop()) { e.preventDefault(); void go() } }} />
-        {(text.trim() || !isDesktop()) && <button type="button" className="icon-button send" disabled={!text.trim()} onClick={() => void go()} aria-label="Send" title="Send"><SendGlyph /></button>}
+        {(text.trim() || !isDesktop()) && <button type="button" className="icon-button send" disabled={!text.trim()} onClick={() => void go()} aria-label="Send" title="Send"><Icon name="sendKey" size={22} /></button>}
       </div></div>
     </div>
   )

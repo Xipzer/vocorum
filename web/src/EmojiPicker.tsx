@@ -556,7 +556,7 @@ function Emoji({ guildId, onPick, onDelete, empty }: { guildId?: string; onPick:
           {/* Opened from the box (EmojiDrawer): Discord's delete key at the rail's end, the keyboard being down. */}
           {onDelete && (
             <button className={`emoji-rail-item emoji-delete${empty ? ' idle' : ''}`} aria-label="Delete" title="Delete" onClick={onDelete}>
-              <Icon name="backspace" size={24} touch />
+              <Icon name="backspace" size={24} full />
             </button>
           )}
         </nav>

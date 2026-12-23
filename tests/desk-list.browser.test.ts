@@ -53,8 +53,10 @@ async function glyphs(p: Page) {
 
 async function expectLocks(p: Page) {
   const g = await glyphs(p)
-  expect(g['open-plaza']).toBe('#')
-  expect(g['war-room']).toMatch(/^hash-lock\|/)
+  // A computer's plain # is the row's own text; a phone draws both, the locked one its own way.
+  expect(g['open-plaza']).toMatch(/^(#|list-mark\|\d+)$/)
+  expect(g['war-room']).toMatch(/^(hash-lock|list-mark)\|/)
+  expect(g['war-room']).not.toBe(g['open-plaza'])
   expect(await row(p, 'war-room').getAttribute('data-private')).toBe('true')
   expect(await row(p, 'open-plaza').getAttribute('data-private')).toBeNull()
   // The announcement and voice channels draw their locked glyphs, not the plain ones.

@@ -1720,7 +1720,7 @@ const MessageItem = memo(function MessageItem({
         {mine && (message.local ? message.local_failed === undefined && !waits && !goingUp(message) && !justUp(message) : message.inbox) && <InboxState message={message} />}
         {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {pressFailed && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
-        {privateReply && <div className="ephemeral"><Icon name="eye" size={16} touch /><span>Only you can see this</span><span aria-hidden="true">•</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
+        {privateReply && <div className="ephemeral"><Icon name="eye" size={16} full /><span>Only you can see this</span><span aria-hidden="true">•</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
         {reactionsShown?.length ? (
           <div className="reactions" {...focusHome}>
             {reactionsShown.map((r) => (

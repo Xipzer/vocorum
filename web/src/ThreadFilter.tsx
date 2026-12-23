@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SessionSummary } from './api.ts'
+import { Icon } from './icons.tsx'
 import { FilterMenu } from './FilterMenu.tsx'
 import type { SheetAction } from './Sheet.tsx'
 import { useStore } from './store.ts'
@@ -28,7 +29,7 @@ export function ThreadFilter({ mask, change }: { mask: number; change: (n: numbe
     [row('All statuses', mask === ALL_MARKS ? 0 : ALL_MARKS, mask === ALL_MARKS || (mask !== 0 && 'mixed'))],
     choices.map((label, i) => row(label, mask ^ (1 << i), Boolean(mask & (1 << i)), <i className={`mark-swatch s${i}`} aria-hidden="true" />)),
   ]}>
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+    <Icon name="filter" size={18} />
   </FilterMenu>
 }
 
