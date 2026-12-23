@@ -55,7 +55,7 @@ import { below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, 
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
-import { clearDevice, setWhyOut, signOut, whyOut } from './signout.ts'
+import { clearDevice, loggingOut, setWhyOut, signOut, whyOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
 import { IncomingCalls } from './friends/DmCall.tsx'
 import { missed } from './friends/call-words.ts'
@@ -3969,7 +3969,7 @@ export function App() {
     return open
   }, () => false)
   const check = async () => {
-    if (checking.current || adding.current) return
+    if (checking.current || adding.current || loggingOut()) return
     checking.current = true
     setTrying(true)
     try {
@@ -3988,7 +3988,7 @@ export function App() {
         state = store.loadState()
         state.catch(() => {})
       }
-      if (adding.current) return
+      if (adding.current || loggingOut()) return
       if (!status.signedIn) {
         // A revoked device keeps none of the person's chats.
         // Removed from the hub, it keeps nothing of his at all: he will not send what waits here.
@@ -4010,7 +4010,7 @@ export function App() {
       await state
       setPhase('ready')
     } catch (e) {
-      if (adding.current) return
+      if (adding.current || loggingOut()) return
       const locked = e instanceof ApiError && e.reason === 'key-locked'
       // Only while the hub is away: one that answers and refuses says so, over what was kept too. And a locked key is
       // his to unlock: the card says so, which what was kept would hide.

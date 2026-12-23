@@ -384,6 +384,8 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
     await logout.click()
     await p.getByRole('dialog', { name: 'Log Out' }).getByRole('button', { name: 'Log Out' }).click()
     await p.getByLabel('Pairing code').waitFor()
+    // He did it himself: the page does not tell him that this device was signed out.
+    expect(await p.locator('.login-card').innerText()).not.toMatch(/signed out|no longer have access/)
 
     const device_only = ['accent', 'accentColour', 'activityColours', 'chatFont', 'groupSpace', 'messageDisplay', 'theme', 'appIcon', 'homeIcon', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf']
     expect(await p.evaluate(() => [localStorage.getItem('homeIcon'), localStorage.getItem('appIcon')])).toEqual(['paper', 'onyx'])

@@ -23,8 +23,18 @@ export const setWhyOut = (words: string | null) => {
   try { if (words) sessionStorage.setItem(WHY_OUT, words); else sessionStorage.removeItem(WHY_OUT) } catch {}
 }
 
+let leaving = false
+/** His own Log Out is under way. The hub ends the connection at once; that is no news to him, and a page that starts
+ *  anew on it would cut off the clearing below. */
+export const loggingOut = () => leaving
 export async function signOut() {
-  await api.logout()
+  leaving = true
+  try {
+    await api.logout()
+  } catch (e) {
+    leaving = false
+    throw e
+  }
   await clearDevice()
   location.reload()
 }
