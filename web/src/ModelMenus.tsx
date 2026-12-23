@@ -5,7 +5,7 @@
 import { because } from './failure.ts'
 import { useEffect, useMemo, useState } from 'react'
 import { Outlines } from './LoadingRows.tsx'
-import { api, type ThreadModel } from './api.ts'
+import { api, botAnswered, type ThreadModel } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { selection } from './bulk.ts'
@@ -159,7 +159,7 @@ export function modelActions(threadId: string, model: ThreadModel | undefined, o
     const has = (name: string) => store.commandsFor(threadId).some((c) => c.name === name)
     const run = (name: string) => () => {
       sessionActions.openThread?.(threadId)
-      void api.command(threadId, name, []).catch(failed)
+      void botAnswered(api.command(threadId, name, [])).catch(failed)
     }
     return [
       ...(has('model') ? [{ label: 'Change model', icon: 'model' as const, sub: named, run: run('model') }] : []),

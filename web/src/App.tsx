@@ -18,7 +18,8 @@ import { undoDelete, useDeletes } from './deferred-delete.ts'
 import { api, ApiError, connectEvents, reconnectNow, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
 import { hubAway } from './writes.ts'
 import { remindSaid } from './remind.ts'
-import { orNotDone, STOP_WAIT_MS, useAwaySaid, useHubRestarting, whenHubAnswers } from './hub-away.ts'
+import { orNotDone, useAwaySaid, useHubRestarting } from './hub-away.ts'
+import { stopOrSay, supportsStop } from './run-actions.tsx'
 import { usePicture } from './picture.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, dmStatus, guildPicture, machineIcon, StatusDot, useNamedFaces, useTypes } from './Avatar.tsx'
@@ -929,7 +930,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     const close: SheetAction[] = manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void orNotDone(api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.failed) }] : []
     // Asks first, on the thread's own Delete page: it cannot be undone.
     const remove: SheetAction[] = can(P.MANAGE_THREADS, thread) ? [{ label: W.deleteThread, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(thread.id, 'delete') }] : []
-    const stop: SheetAction[] = state === 'busy' && store.commandsFor(thread.id).some((c) => c.name === 'abort') ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => void orNotDone(whenHubAnswers(() => api.command(thread.id, 'abort', []), { within: STOP_WAIT_MS }), 'The run did not stop.').catch(store.failed) }] : []
+    const stop: SheetAction[] = state === 'busy' && session && supportsStop(session) ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => stopOrSay(session) }] : []
     onSheet({
       of: thread.id,
       at,

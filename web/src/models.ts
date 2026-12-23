@@ -2,7 +2,7 @@
 // (model, variant, scope) when the bot has them, so the menu, the chip and a bulk change all go
 // through the one switch the bot already has. The lists come from the same command's autocomplete.
 
-import { api, ApiError, type Channel, type ThreadModel } from './api.ts'
+import { api, ApiError, botAnswered, type Channel, type ThreadModel } from './api.ts'
 import { grantOf, machineOf, store } from './store.ts'
 import { inputOwner } from './input-owner.ts'
 import { accessName, frequent, orderModels, type Offer } from './model-order.ts'
@@ -395,9 +395,8 @@ export async function switchModel(threadId: string, change: Change) {
     ...(change.variant ? [{ name: 'variant', type: 3, value: change.variant }] : []),
     { name: 'scope', type: 3, value: 'session' },
   ]
-  const result = await api.command(threadId, 'model', options)
   // The bot answers with its receipt; a refusal is its own reply in the thread.
-  if (result && !result.acknowledged) throw new Error('The bot did not answer.')
+  await botAnswered(api.command(threadId, 'model', options))
 }
 
 export type Outcome = { id: string; ok: boolean; error?: string }

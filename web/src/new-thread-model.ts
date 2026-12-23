@@ -6,7 +6,7 @@
 // have started on the channel's model.
 
 import { useEffect, useSyncExternalStore } from 'react'
-import { api, type Channel } from './api.ts'
+import { api, botAnswered, type Channel } from './api.ts'
 import { inputOwner } from './input-owner.ts'
 import { store, useAgentOnline } from './store.ts'
 import { isChoice, parseChoice, type ModelChoice } from './models.ts'
@@ -142,12 +142,11 @@ export async function startWith(channelId: string, prompt: string, choice: NewTh
 
 /** Make the picked model the channel's own (its /model, scope channel). Never the default action. */
 export async function makeChannelDefault(channelId: string, choice: NewThreadChoice) {
-  const result = await api.command(channelId, 'model', [
+  await botAnswered(api.command(channelId, 'model', [
     { name: 'model', type: 3, value: choice.model },
     { name: 'variant', type: 3, value: choice.variant ?? 'none' },
     { name: 'scope', type: 3, value: 'channel' },
-  ])
-  if (result && !result.acknowledged) throw new Error('The bot did not answer.')
+  ]))
   defaults.clear()
   hear(channelId, parseChoice({ value: choice.model, name: choice.name ?? choice.model }))
 }

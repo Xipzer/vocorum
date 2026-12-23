@@ -365,6 +365,12 @@ async function projectRequest<T extends MachineProjects | ProjectResult>({ machi
   return result
 }
 export type InteractionResult = { interactionId: string; acknowledged: boolean; type: number | null; data: any }
+/** What a bot answered to a press or a command he gave outside its chat, where nothing else would say that it did not. */
+export async function botAnswered(asked: Promise<InteractionResult>): Promise<InteractionResult> {
+  const result = await asked
+  if (result?.acknowledged === false) throw new Error('The bot did not answer.')
+  return result
+}
 
 export type HubRelease = { commit: string; date: string; title: string; notes: string[] }
 export type HubUpdate = {

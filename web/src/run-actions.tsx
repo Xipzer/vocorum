@@ -1,4 +1,4 @@
-import { api, ApiError, type SessionSummary } from './api.ts'
+import { api, ApiError, botAnswered, type SessionSummary } from './api.ts'
 import { catalogueGuard, choiceName, commonModels, inUse, levelsFor, notePick, openedGuard, reasoningFor, switchModel, switchesDirect, type ModelChoice } from './models.ts'
 import { ProviderMark } from './providers.tsx'
 import { accessName } from './model-order.ts'
@@ -42,9 +42,14 @@ export const supportsStop = (s: SessionSummary) => store.commandsFor(s.id).some(
 export const stopRun: Apply = async s => {
   if (!supportsStop(s)) throw new Error('This bot does not support /abort.')
   const until = Date.now() + STOP_WAIT_MS
-  const result = await orNotDone(whenHubAnswers(() => read(s.id, until).then(() => api.command(current(s).id, 'abort', [])), { until }), 'The run did not stop.')
-  if (!result.acknowledged) throw new Error('The bot did not answer.')
+  await orNotDone(whenHubAnswers(() => read(s.id, until).then(() => botAnswered(api.command(current(s).id, 'abort', []))), { until }), 'The run did not stop.')
 }
+
+/** Stop, where no list shows how it went: a run that did not stop goes on, and he can try again while it does. */
+export const stopOrSay = (s: SessionSummary): void => void stopRun(s).catch((error) => {
+  const runs = store.data.sessions[s.id]?.state === 'busy'
+  store.fail(error, { chat: s.id, ...(runs && { action: { label: 'Try again', run: () => stopOrSay(s) } }) })
+})
 
 // Each session retains its own reasoning level when the target supports it. Changing only
 // reasoning must likewise leave each thread on its own model, even across machines.
