@@ -150,4 +150,9 @@ test('a job counted in percent says its percent once', () => {
   const job = { label: 'Index rebuild', state: 'running' as const, value: 40, max: 100, unit: '%', detail: null } as unknown as Parameters<typeof amount>[0]
   expect(amount(job)).toBe('40%')
   expect(amount({ ...job, max: 80, unit: 'files' })).toBe('40 of 80 files · 50%')
+  // Its thousands apart, as in the rest of the app.
+  const thousands = (n: number) => n.toLocaleString()
+  expect(thousands(1204)).not.toBe('1204')
+  expect(amount({ ...job, value: 1204, max: 4816, unit: 'files' })).toBe(`${thousands(1204)} of ${thousands(4816)} files · 25%`)
+  expect(amount({ ...job, value: 1204, max: null, unit: 'files' })).toBe(`${thousands(1204)} files`)
 })

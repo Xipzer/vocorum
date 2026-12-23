@@ -337,13 +337,14 @@ export const waits = (j: Pick<Job, 'state' | 'waiting'>) => j.state === 'running
 
 /** How far, in words. Zero is a meaningful position for a job with a max, and the last one of a failed job. */
 export function amount(j: Progress) {
-  if (j.state === 'done' && (j.max === null || j.value === null)) return j.value ? `${j.value}${j.unit ? ` ${j.unit}` : ''} · 100%` : '100%'
+  const said = (n: number) => n.toLocaleString()
+  if (j.state === 'done' && (j.max === null || j.value === null)) return j.value ? `${said(j.value)}${j.unit ? ` ${j.unit}` : ''} · 100%` : '100%'
   if (j.value === null || (j.value === 0 && !measured(j) && j.state !== 'failed')) return ''
   const unit = j.unit ? ` ${j.unit}` : ''
-  if (j.max === null) return `${j.value}${unit}`
+  if (j.max === null) return `${said(j.value)}${unit}`
   const pct = percent(j)
   if (j.unit === '%' && j.max === 100) return `${pct}%`
-  return `${j.value} of ${j.max}${unit}${pct || j.state === 'failed' ? ` · ${pct}%` : ''}`
+  return `${said(j.value)} of ${said(j.max)}${unit}${pct || j.state === 'failed' ? ` · ${pct}%` : ''}`
 }
 export const percent = (j: Progress) => (j.value === null || j.max === null ? null : Math.floor(part(j)!))
 /** How far of 100, not rounded: where the bar stands (the words round down to a whole percent). */
