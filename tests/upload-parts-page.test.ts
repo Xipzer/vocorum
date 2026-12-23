@@ -4,6 +4,7 @@ import { expect, test } from 'vitest'
 import { ApiError } from '../web/src/api.ts'
 import { UnreadableFile } from '../web/src/unreadable-file.ts'
 import { nextPart, partsKey, sendParts } from '../web/src/upload-parts.ts'
+import { pairedDevice, startTestHub } from './helpers.ts'
 
 const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 31) % 251)
 
@@ -16,8 +17,8 @@ function hub() {
     asked.push(`${init.method} ${path.replace('/client/uploads/parts', '')}`)
     if (how === 'lost') throw new ApiError(0, 'away')
     const answer = (() => {
-      if (path.endsWith('/parts')) {
-        const id = (init.headers as Record<string, string>)['x-upload-key']!
+      if (path.split('?')[0]!.endsWith('/parts')) {
+        const id = new URL(path, 'http://h').searchParams.get('key')!
         if (!kept.has(id)) kept.set(id, [])
         return { id, have: kept.get(id)!.length }
       }
@@ -99,4 +100,20 @@ test('the key is one the hub takes, its own for each file and name', () => {
   for (const key of keys) expect(key).toMatch(/^[A-Za-z0-9:_-]{8,100}$/)
   expect(new Set(keys).size).toBe(4)
   expect(partsKey(long, 'a.png')).toBe(keys[0])
+})
+
+test("the page's upload in parts arrives through the app, which hands on only the headers it knows", async () => {
+  // As an app up to 0.2.97 does (FORWARD in apps/desktop/src-tauri/src/protocol.rs). Files of 256 KB and more failed there.
+  const known = ['content-type', 'range', 'if-none-match', 'if-modified-since', 'accept', 'accept-language', 'x-filename']
+  const t = await startTestHub(), device = await pairedDevice(t.hub)
+  const ask = async <T>(at: string, init: RequestInit) => {
+    const headers = Object.fromEntries([...new Headers(init.headers)].filter(([name]) => known.includes(name)))
+    const res = await device.fetch(at, { ...init, headers })
+    expect(res.status, await res.clone().text()).toBe(200)
+    return await res.json() as T
+  }
+  const headers = { 'content-type': 'image/png', 'x-filename': 'image.png' }
+  const sent = await sendParts(new Blob([bytes(3_000_000)]), 'draft:in-app:0abc123', headers, ask, () => {})
+  expect(sent).toMatchObject({ filename: 'image.png', size: 3_000_000 })
+  await t.cleanup()
 })

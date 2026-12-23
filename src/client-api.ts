@@ -816,8 +816,9 @@ export class ClientApi {
     if (method === 'POST' && pathname === '/client/uploads')
       return send(200, String(req.headers['content-type'] ?? '').startsWith('multipart/form-data') ? await this.upload(req, device) : await this.uploadStream(req, device))
     if (method === 'POST' && pathname === '/client/uploads/parts') {
-      const size = req.headers['x-size']
-      return send(200, await this.hub.attachments.parts.begin({ device: device.id, key: String(req.headers['x-upload-key'] ?? ''), size: typeof size === 'string' && /^\d{1,15}$/.test(size) ? Number(size) : -1, ...namedFile(req) }))
+      const asked = new URL(req.url ?? '/', 'http://x').searchParams
+      const size = asked.get('size') ?? req.headers['x-size']
+      return send(200, await this.hub.attachments.parts.begin({ device: device.id, key: asked.get('key') ?? String(req.headers['x-upload-key'] ?? ''), size: typeof size === 'string' && /^\d{1,15}$/.test(size) ? Number(size) : -1, ...namedFile(req) }))
     }
     if ((params = match('/client/uploads/parts/:id', pathname)) && method === 'PUT') {
       const at = new URL(req.url ?? '/', 'http://x').searchParams.get('at') ?? ''

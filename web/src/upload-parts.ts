@@ -29,7 +29,8 @@ type Ask = <T>(path: string, init: RequestInit, moved?: (part: number) => void) 
 /** `wait`: starts the caller's limit again (api.ts `within`); `ask` ends with it. `onDropped`: takes what tells the hub to let go. */
 export async function sendParts(file: Blob, key: string, headers: Record<string, string>, ask: Ask, wait: (ms: number) => void, progress?: (part: number) => void, onDropped?: (drop: (ask: Ask) => void) => void): Promise<Attachment> {
   wait(PART_WAIT)
-  const begun = await ask<{ id: string; have: number }>('/client/uploads/parts', { method: 'POST', headers: { ...headers, 'x-size': String(file.size), 'x-upload-key': key } })
+  // In the address, as an app up to 0.2.97 hands on no headers but those it knows; the headers are for an older hub.
+  const begun = await ask<{ id: string; have: number }>(`/client/uploads/parts?${new URLSearchParams({ key, size: String(file.size) })}`, { method: 'POST', headers: { ...headers, 'x-size': String(file.size), 'x-upload-key': key } })
   const at = `/client/uploads/parts/${encodeURIComponent(begun.id)}`
   onDropped?.((ask) => void ask(at, { method: 'DELETE' }).catch(() => {}))
   let have = begun.have, size = SMALLEST
