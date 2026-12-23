@@ -49,9 +49,9 @@
 }
 .hold-way[data-way='interrupt'] .hold-way-icon { color: var(--text-strong); }
 .hold-way[data-over] .hold-way-face { background: var(--accent); }
-.hold-way[data-over] .hold-way-label { color: var(--accent-glyph); }
-.hold-way[data-over] .hold-way-sub { color: color-mix(in srgb, var(--accent-glyph) 80%, transparent); }
-.hold-way[data-over] .hold-way-icon { background: color-mix(in srgb, var(--accent-glyph) 18%, transparent); color: var(--accent-glyph); }
+/* Words, so the ink that reads on the accent: --accent-glyph is white for an arrow, also on cyan. */
+.hold-way[data-over] :is(.hold-way-label, .hold-way-sub, .hold-way-icon) { color: var(--accent-ink); }
+.hold-way[data-over] .hold-way-icon { background: color-mix(in srgb, var(--accent-ink) 18%, transparent); }
 /* What it says is faint, its ground is not: the chat showed through the words. */
 .hold-way[aria-disabled='true'] :is(.hold-way-text, .hold-way-icon) { opacity: var(--disabled-opacity); }
 @keyframes hold-fade { from { opacity: 0; } }

@@ -1,5 +1,6 @@
 // Real Chromium touch sequences. The thread, audio source, uploads, events and
 // receipts all end here. No microphone or running hub is involved.
+import { ACCENT_PRESETS } from '../web/src/accent.ts'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -25,7 +26,7 @@ beforeAll(async () => {
 })
 afterAll(async () => { await browser?.close() })
 
-async function phone(theme: string, voice: boolean | 'mic' = false, reduce = false, pending = false) {
+async function phone(theme: string, voice: boolean | 'mic' = false, reduce = false, pending = false, accent?: string) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: IOS_USER_AGENT.phone, reducedMotion: reduce ? 'reduce' : 'no-preference', serviceWorkers: 'block' })
   const p = await ctx.newPage()
   p.setDefaultTimeout(3000)
@@ -34,8 +35,9 @@ async function phone(theme: string, voice: boolean | 'mic' = false, reduce = fal
   const held = new Promise<void>(resolve => { allow = resolve })
   const event = (t: string, d: unknown) => socket.send(JSON.stringify({ t, d, s: ++seq }))
   p.on('pageerror', e => errors.push(e.message))
-  await ctx.addInitScript(({ t, pending }) => {
+  await ctx.addInitScript(({ t, pending, accent }) => {
     localStorage.setItem('theme', t)
+    if (accent) localStorage.setItem('accentColour', accent)
     navigator.mediaDevices.getUserMedia = async () => {
       if (pending) await new Promise<void>(resolve => window.addEventListener('fixture-ready', () => resolve(), { once: true }))
       // A granted microphone needs a live track. The recorder must reject
@@ -55,7 +57,7 @@ async function phone(theme: string, voice: boolean | 'mic' = false, reduce = fal
         queueMicrotask(() => this.onstop?.())
       }
     } })
-  }, { t: theme, pending })
+  }, { t: theme, pending, accent })
   await ctx.routeWebSocket('**/*', ws => { socket = ws; event('HELLO', {}) })
   await ctx.route('**/*', async r => {
     const req = r.request(), url = new URL(req.url()), key = url.pathname
@@ -460,16 +462,30 @@ for (const theme of ['vocorum', 'dark']) {
   })
 }
 
-// Its name kept the colour it has on the sheet: dark on the accent, in a light theme.
-for (const theme of ['light', 'dark']) test.skipIf(!ready)(`${theme}: the way under the thumb has its name in the colour of its icon`, async () => {
-  const f = await phone(theme)
-  await f.down()
-  await f.menu.waitFor()
-  await f.move('queue')
-  const lit = f.menu.locator('[data-way=queue][data-over]')
-  await lit.waitFor()
-  const colour = (part: string) => lit.locator(part).evaluate((el) => getComputedStyle(el).color)
-  expect(await colour('.hold-way-label')).toBe(await colour('.hold-way-icon'))
-  await f.touch('touchCancel')
-  await f.close()
+// Its name kept the colour it has on the sheet: dark on the accent, in a light theme. Then all of it was white,
+// as the send arrow is on every accent: 1.8 to 1 on cyan (the launch film, 23 Dec).
+const LIT: Array<[theme: string, accent?: string]> = [['light'], ['dark'], ['vocorum'], ...Object.keys(ACCENT_PRESETS).map((a): [string, string] => ['dark', a])]
+for (const [theme, accent] of LIT) test.skipIf(!ready)(`${theme}${accent ? `, ${accent}` : ''}: the way under the thumb can be read on the accent`, async () => {
+  const f = await phone(theme, false, false, false, accent)
+  try {
+    await f.down()
+    await f.menu.waitFor()
+    await f.move('queue')
+    const lit = f.menu.locator('[data-way=queue][data-over]')
+    await lit.waitFor()
+    await f.p.waitForTimeout(150)
+    const seen = await lit.evaluate((el) => {
+      const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+      const lum = (colour: string) => {
+        c.fillStyle = colour
+        c.fillRect(0, 0, 1, 1)
+        const [r, g, b] = [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+      }
+      const ground = lum(getComputedStyle(el.querySelector('.hold-way-face')!).backgroundColor)
+      return ['label', 'sub', 'icon'].map((part) => { const ink = lum(getComputedStyle(el.querySelector(`.hold-way-${part}`)!).color); return (Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05) })
+    })
+    for (const contrast of seen) expect(contrast).toBeGreaterThanOrEqual(4.5)
+    await f.touch('touchCancel')
+  } finally { await f.close() }
 })
