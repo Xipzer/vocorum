@@ -131,7 +131,11 @@ test.skipIf(!ready)('declined: the caller stays, can ring again once it may, and
   await stage(sams).getByRole('button', { name: 'Join call' }).waitFor()
   expect(await stage(sams).locator('.voice-button').count()).toBe(0)
   await still(sams, 'call-join')
+  // A ring that did not go out is a failure, never one with the tick of what is done.
+  await me.route('**/client/**/ring', (r) => r.fulfill({ status: 503, json: { error: 'Not now.' } }), { times: 1 })
   await again.click({ timeout: 12_000 })
+  await me.getByRole('alert').getByText('It did not ring. Try again.').waitFor()
+  await again.click()
   await card(sams).waitFor()
   await stage(me).getByText('Ringing').waitFor()
   await stage(me).getByRole('button', { name: 'Leave call' }).click()

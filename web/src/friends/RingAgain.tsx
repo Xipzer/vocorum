@@ -20,5 +20,5 @@ export function RingAgain({ channel, state }: { channel: Channel; state: HubStat
     return () => window.clearTimeout(timer)
   }, [rang])
   if (!now || rings || now.people.some((p) => p.user_id !== state.me.id)) return null
-  return <button type="button" className="button ring-again" disabled={rests} onClick={() => void api.ringCall(channel.id).catch(() => store.notice('It did not ring. Try again.'))}>Ring again</button>
+  return <button type="button" className="button ring-again" disabled={rests} onClick={() => void api.ringCall(channel.id).catch(() => store.fail('It did not ring. Try again.'))}>Ring again</button>
 }
