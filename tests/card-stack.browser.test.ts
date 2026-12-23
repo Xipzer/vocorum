@@ -6,10 +6,10 @@ import fs from 'node:fs'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { longProfile, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
+beforeAll(async () => { if (ready) await longProfile((f = await startFold()).hub) }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const settled = (p: Page) => p.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)))
