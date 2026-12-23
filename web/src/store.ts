@@ -2343,6 +2343,8 @@ class Store {
     this.readers.set(channelId, reader)
     return () => { if (this.readers.get(channelId) === reader) this.readers.delete(channelId) }
   }
+  /** He sees what comes there now. */
+  sees = (channelId: string) => Boolean(this.readers.get(channelId)?.atEnd())
   show(channelId: string, beforePrepend?: BeforePrepend) {
     this.hidden.delete(channelId)
     const ready: BeforePrepend = gap => beforePrepend?.(gap)

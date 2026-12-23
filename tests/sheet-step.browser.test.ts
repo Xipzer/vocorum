@@ -53,6 +53,10 @@ test.skipIf(!behaviour)('phone: Model, a maker and back to the chat: one sheet t
     await sheet(p).getByRole('menuitemradio', { name: 'Claude Fable 5.2' }).tap()
     await expect.poll(() => calls.filter((c) => c.channelId === id).at(-1)?.model).toBe('anthropic/claude-fable-5-2')
     await sheet(p).waitFor({ state: 'detached' })
+    // The bot's own line says it there and stays: no notice says the same over the chat.
+    await p.locator('.model-receipt', { hasText: 'Claude Fable 5.2' }).waitFor()
+    await p.waitForTimeout(600)
+    expect(await p.getByText(/from the next step/).count()).toBe(0)
   } finally { await p.context().close() }
 }, 60_000)
 

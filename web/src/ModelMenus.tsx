@@ -21,7 +21,8 @@ import { Waits } from './WaitRing.tsx'
 
 const levelName = (value: string | undefined) => (!value || value === 'none' || value === 'default' ? 'Default' : value.charAt(0).toUpperCase() + value.slice(1))
 
-const said = (text: string) => store.notice(text)
+// In the chat itself the bot's own answer says it, and stays.
+const said = (threadId: string, text: string) => { if (!store.sees(threadId)) store.notice(text) }
 const unchanged = (what: string) => (e: unknown) => void store.fail(because(`${what} not changed.`, e))
 const failed = unchanged('Model')
 
@@ -36,7 +37,7 @@ async function pickModel(threadId: string, choice: ModelChoice, effort: string |
   await switchModel(threadId, { model: choice.value, variant })
   if (!viewer()) return
   notePick(choice.value)
-  said(`${choice.name}${variant !== 'none' ? ` (${variant})` : ''} from the next step`)
+  said(threadId, `${choice.name}${variant !== 'none' ? ` (${variant})` : ''} from the next step`)
 }
 
 async function modelSpec(threadId: string, model: ThreadModel | undefined, openSheet: (spec: SheetSpec) => void, fresh = menuModels(threadId, model)): Promise<SheetSpec> {
@@ -133,7 +134,7 @@ function levelSpec(threadId: string, { model, choice, levels, matches }: Reasoni
     if (fresh && (sure.choice?.value !== choice?.value || !sure.levels.some((l) => l.value === value))) throw new Error('The levels changed. Open Reasoning again.')
     const live = store.data.sessions[threadId]?.model
     if (!sure.matches(live)) throw new Error('The model changed. Pick a level again.')
-    if (levelName(live?.effort) !== levelName(value)) await switchModel(threadId, { model: sure.choice?.value, variant: value }).then(() => said(`${levelName(value)} reasoning from the next step`))
+    if (levelName(live?.effort) !== levelName(value)) await switchModel(threadId, { model: sure.choice?.value, variant: value }).then(() => said(threadId, `${levelName(value)} reasoning from the next step`))
   }
   return {
     title: 'Reasoning',
@@ -273,7 +274,7 @@ function BulkModelDialog({ ids, onClose }: { ids: string[]; onClose: () => void 
     const bad = outcomes.filter((o) => !o.ok)
     if (!bad.length) {
       selection.clear()
-      said(`${ready.length} ${ready.length === 1 ? 'thread' : 'threads'} on ${chosen.name}${level !== 'none' ? ` (${level})` : ''} from their next step`)
+      store.notice(`${ready.length} ${ready.length === 1 ? 'thread' : 'threads'} on ${chosen.name}${level !== 'none' ? ` (${level})` : ''} from their next step`)
       return close()
     }
     setFailures(bad)
