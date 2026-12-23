@@ -97,7 +97,7 @@ test('the first fill of an index says how long it took when the wall clock is se
 test('a Talk connection that dropped frames says for how long when the wall clock is set back', async () => {
   const voice = t.hub.voice as unknown as { keepsUp(c: object, size: number): boolean }
   // A listener 20 s of audio behind, then caught up.
-  const c = { userId: 'u', deviceId: 'd', channelId: 'c', ws: { bufferedAmount: 100_000 }, sentFrames: 10, sentBytes: 1000, dropping: null }
+  const c = { userId: 'u', deviceId: 'd', guildId: 'g', channelId: 'c', ws: { bufferedAmount: 100_000 }, sentFrames: 10, sentBytes: 1000, dropping: null }
   vi.stubEnv('VOCORUM_DEBUG', '1')
   const back = wallClockBackOnceRead(5000)
   try {
