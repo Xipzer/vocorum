@@ -179,6 +179,13 @@
   height: 44px;
   font: 600 14px/20px var(--font);
 }
+/* Its pages reach the card's edges, so one goes and the next comes from there. */
+.sheet-layer.phone .profile-body .tab-pages {
+  margin-inline: -16px;
+}
+.sheet-layer.phone .profile-body .tab-page {
+  padding-inline: 16px;
+}
 .sheet-layer.phone .profile-since time {
   display: block;
   font: 400 15px/20px var(--font);

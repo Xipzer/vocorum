@@ -82,6 +82,28 @@
 .panel-tabs[data-placed] > .panel-tab-beam {
   display: block;
 }
+/* Under a finger it goes with the pages (TabPages.tsx). */
+.panel-tabs[data-held] > .panel-tab-beam {
+  transition: none;
+}
+.tab-pages {
+  overflow-x: clip;
+}
+.tab-track {
+  position: relative;
+}
+.tab-page {
+  display: flow-root;
+}
+.tab-page.beside {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  width: 100%;
+}
+.tab-page.before {
+  left: -100%;
+}
 .panel-tabs[data-placed] > .tab.on {
   box-shadow: none;
 }

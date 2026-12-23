@@ -18,7 +18,7 @@ import { liveCustom, ownStatus, STATUS_SUB, STATUS_TEXT } from './Status.tsx'
 import { askLogOut } from './LogOut.tsx'
 import type { ChosenStatus } from './api.ts'
 import { rolesOf } from './scope.ts'
-import { PanelTabs } from './Panels.tsx'
+import { TabPages } from './TabPages.tsx'
 import { useDesktop } from './viewport.ts'
 import { messageBox, typeIntoBox } from './message-box.ts'
 import { chrome } from './TitleBar.tsx'
@@ -130,7 +130,6 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
   const roles = machine ? [] : rolesOf(state, channelId ? store.channel(channelId) : undefined, user.id)
   const guildId = channelId ? store.guildOf(channelId) : state.guild.id
   const joined = !machine && !user.pending && guildId ? state.members?.[guildId]?.find(m => m.user_id === user.id)?.joined_at : undefined
-  const activity = !desktop && tab === 'activity'
   const member = () => guildId ? store.data.state?.members?.[guildId]?.find(m => m.user_id === user.id) : undefined
   const target = member()
   const allowed = () => (!current || current()) && member() === target
@@ -158,6 +157,23 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
       </button>
     ))}
   </div>
+  const devices = chips.length > 0 && (
+    <div className="profile-chips" aria-label={user.bot ? 'Machine and state' : 'Devices'}>
+      {chips.map((c) => (
+        <span key={c.id ?? c.text} className="profile-chip"><i className={`chip-dot ${c.dot}`} />{c.text}</span>
+      ))}
+    </div>
+  )
+  const held = roles.length > 0 && (
+    <>
+      <div className="profile-heading">Roles</div>
+      <ul className="profile-chips" aria-label="Roles">
+        {roles.map((r) => (
+          <li key={r.id} className="profile-chip"><i className="chip-dot role" style={r.color ? { background: `#${r.color.toString(16).padStart(6, '0')}` } : undefined} />{r.name}</li>
+        ))}
+      </ul>
+    </>
+  )
   return (
     <>
       <div className="profile-banner" style={{ '--person': hue } as CSSProperties} />
@@ -180,37 +196,24 @@ function ProfileCard({ of, channelId, finish, self, current }: { of: ProfileOf; 
         </div>
         {custom && !self && <div className="profile-custom"><E>{custom.text}</E></div>}
         {presence && <div className="profile-presence">{presence}</div>}
-        {!desktop && <>
-          {buttons}
-          <PanelTabs label="Profile" value={tab} onChange={setTab} tabs={[{ id: 'main', label: 'Main' }, { id: 'activity', label: 'Activity' }]} />
-        </>}
-        {activity && <div className="profile-heading">{user.bot ? 'Machine activity' : 'Devices'}</div>}
-        {!desktop && !activity && machine && <><div className="profile-heading">Machine</div><div className="profile-user">{machine} · {STATUS_TEXT[status]}</div></>}
-        {activity && !pending && !chips.length && <div className="profile-presence">No current activity</div>}
-        {!pending && (desktop || activity) && chips.length > 0 && (
-          <div className="profile-chips" aria-label={user.bot ? 'Machine and state' : 'Devices'}>
-            {chips.map((c) => (
-              <span key={c.id ?? c.text} className="profile-chip"><i className={`chip-dot ${c.dot}`} />{c.text}</span>
-            ))}
-          </div>
-        )}
-        {!desktop && !activity && joined && Number.isFinite(Date.parse(joined)) && <div className="profile-since">
-          <div className="profile-heading">Member since</div>
-          <time dateTime={joined}>{new Date(joined).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</time>
-        </div>}
-        {!activity && roles.length > 0 && (
-          <>
-            <div className="profile-heading">Roles</div>
-            <ul className="profile-chips" aria-label="Roles">
-              {roles.map((r) => (
-                <li key={r.id} className="profile-chip"><i className="chip-dot role" style={r.color ? { background: `#${r.color.toString(16).padStart(6, '0')}` } : undefined} />{r.name}</li>
-              ))}
-            </ul>
-          </>
-        )}
-        {desktop && actions.length > 0 && buttons}
-        {desktop && canMessage && <MessageField key={user.id} name={name} finish={finish} to={user.id} allowed={allowed} />}
-        {self && !activity && <SelfSections self={self} finish={finish} />}
+        {!desktop && buttons}
+        {desktop ? <>
+          {!pending && devices}
+          {held}
+          {actions.length > 0 && buttons}
+          {canMessage && <MessageField key={user.id} name={name} finish={finish} to={user.id} allowed={allowed} />}
+        </> : <TabPages label="Profile" value={tab} onChange={setTab} tabs={[{ id: 'main', label: 'Main' }, { id: 'activity', label: 'Activity' }]} page={(id) => id === 'activity' ? <>
+          <div className="profile-heading">{user.bot ? 'Machine activity' : 'Devices'}</div>
+          {!pending && (devices || <div className="profile-presence">No current activity</div>)}
+        </> : <>
+          {machine && <><div className="profile-heading">Machine</div><div className="profile-user">{machine} · {STATUS_TEXT[status]}</div></>}
+          {joined && Number.isFinite(Date.parse(joined)) && <div className="profile-since">
+            <div className="profile-heading">Member since</div>
+            <time dateTime={joined}>{new Date(joined).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}</time>
+          </div>}
+          {held}
+          {self && <SelfSections self={self} finish={finish} />}
+        </>} />}
       </div>
     </>
   )

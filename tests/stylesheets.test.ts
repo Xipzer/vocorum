@@ -149,6 +149,7 @@ test('a motion a script runs takes a shared speed too', () => {
     'text.ts: 300': "where a tap sends the list, nine jumps of Discord's iPhone app, 20 Dec",
     'sheet-move.ts: 1000': 'a scale a finger moves along, never played',
     'Settings.tsx: Math.max(120, speed.ms * (gone ? 1 - dx / w : dx / w))': 'Page, over the way that is left',
+    'TabPages.tsx: speed.ms && Math.max(120, speed.ms * Math.abs(goal - from))': 'Page, over the way that is left',
     'Media.tsx: 160': "a picture let go of: Discord's is not filmed yet",
     "keyboard.ts: px('--kb-duration') || 250": "the keyboard's own time, told by iOS",
     'edge.ts: 1000': 'a scale a finger moves along, never played',
