@@ -6,7 +6,7 @@
 // their order, and out with every piece the answer does not name.
 
 import { ANSWER, database, settled, written } from './kept-start.ts'
-import { KEEP_DAYS, lastOwner } from './message-cache.ts'
+import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import type { Held, Keep, KeptAnswer } from './state-reader.ts'
 
 type Head = { owner: string; at: number; whose: Held['whose']; steps: string; order: KeptAnswer['order'] }

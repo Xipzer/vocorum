@@ -12,6 +12,7 @@
 
 import type { Message } from './api.ts'
 import { keptDb } from './device-db.ts'
+import { KEEP_DAYS, forgetLastOwner, lastOwner, setLastOwner } from './kept-owner.ts'
 import { forgetStart } from './kept-start.ts'
 import { forgetFaces, openFaces } from './kept-faces.ts'
 import { forgetPreviews, openPreviews, previewsChanged, previewsOf } from './kept-previews.ts'
@@ -20,7 +21,6 @@ const DB = 'vocorum-messages'
 const STORE = 'pages'
 export const KEEP_MESSAGES = 50
 export const KEEP_CHATS = 40
-export const KEEP_DAYS = 14
 export const LAST_READ = 'lastRead:'
 const MAX_BYTES = 4_000_000
 const SAVE_AFTER_MS = 1500
@@ -44,12 +44,6 @@ const { open: database, drop } = keptDb(DB, 2, (r, was) => {
 })
 const done = (tx: IDBTransaction) => new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error) })
 
-// Whose pages this device holds, so they are read as the app loads, beside the hub's first
-// answer, not after it: a chat opened at once then still finds its page.
-const OWNER = 'messagesOwner'
-/** Who was signed in here last, as `bot:person`; nobody after a sign-out. */
-export const lastOwner = () => { try { return localStorage.getItem(OWNER) } catch { return null } }
-
 /** Signed in as `who` on this hub: this person's kept pages are read, and kept from now on. */
 export function openMessages(who: string) {
   if (!available() || owner === who) return ready
@@ -60,7 +54,7 @@ export function openMessages(who: string) {
   if (due.size) void write()
   const target = ++generation
   owner = who
-  try { localStorage.setItem(OWNER, who) } catch {}
+  try { setLastOwner(who) } catch {}
   pages.clear()
   ready = (async () => {
     const db = await database()
@@ -323,7 +317,7 @@ export async function forgetMessages() {
   generation++
   owner = null
   try {
-    localStorage.removeItem(OWNER)
+    forgetLastOwner()
     // What each panel read last (last-read.ts).
     for (const key of Object.keys(localStorage)) if (key.startsWith(LAST_READ)) localStorage.removeItem(key)
   } catch {}

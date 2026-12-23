@@ -2,7 +2,8 @@
 // begins with that, drawn as from earlier, until the hub's own answer takes its place. For the person signed in here,
 // not older than his chats may be, and gone with them when he signs out or the hub signs this device out.
 
-import { KEEP_DAYS, LAST_READ as PREFIX, lastOwner } from './message-cache.ts'
+import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
+import { LAST_READ as PREFIX } from './message-cache.ts'
 import { store } from './store.ts'
 
 type Entry = { at: number; value: unknown }
