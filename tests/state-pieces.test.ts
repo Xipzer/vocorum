@@ -148,6 +148,18 @@ test.each([431, 400])('a header refused on the way (%i): everything, once, witho
   await expect(new StateReader(keep).read(false, () => Promise.reject(Object.assign(new Error('gone'), { status: 0 })))).rejects.toThrow('gone')
 })
 
+test('a line that is dropped at so long a header, with no word of why: the third try goes without it', async () => {
+  const state = { ...ids, threads: rows(300) }
+  const { keep } = shelf(), { asks, fetch } = line(() => state)
+  await new StateReader(keep).read(false, fetch)
+  asks.length = 0
+  const cut = (since: string) => { if (since.length < 60) return fetch(since); asks.push(since); return Promise.reject(Object.assign(new Error('no answer'), { status: 0 })) }
+  const reader = new StateReader(keep)
+  for (let n = 0; n < 2; n++) await expect(reader.read(false, cut)).rejects.toThrow('no answer')
+  expect((await reader.read(false, cut)).threads).toEqual(state.threads)
+  expect(asks.map((since) => since.slice(0, 3))).toEqual(['v3.', 'v3.', 'v3'])
+})
+
 test('the longest header goes through beside a full cookie and what else the app sends', async () => {
   const t = await startTestHub({ extensions: [] })
   try {

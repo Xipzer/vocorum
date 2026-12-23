@@ -90,6 +90,8 @@ export class StateReader {
   private asked = 0
   private accepted = 0
   private whole?: Whole
+  // Asks with tags, in a row, that brought no answer at all.
+  private unanswered = 0
 
   constructor(private readonly keep?: Keep) {}
 
@@ -118,11 +120,20 @@ export class StateReader {
   private async answer(ask: (since: string) => Promise<Reply>): Promise<{ state: HubStateIn; held?: Held }> {
     // Its order is checked by a digest, which a page has only on a safe origin.
     if (!globalThis.crypto?.subtle) return { state: await ask('') as HubStateIn }
-    // Something on the way takes no header as long: everything, then, and not the same again.
-    const told = (since: string) => ask(since).catch((error: { status?: number }): Reply => {
-      if (error.status === 400 || error.status === 431) return {}
-      throw error
-    })
+    // Something on the way takes no header as long: everything, then, and not the same again. It may also drop the line
+    // and say nothing, which looks like no network: every third try goes without tags, so he still gets in.
+    const told = async (since: string): Promise<Reply> => {
+      if (this.unanswered === 2) { this.unanswered = 0; return {} }
+      try {
+        const reply = await ask(since)
+        this.unanswered = 0
+        return reply
+      } catch (error) {
+        if ([400, 431].includes((error as { status?: number }).status!)) return {}
+        this.unanswered++
+        throw error
+      }
+    }
     const held = this.held
     if (held) {
       const reply = await ask(`v3-${held.name}`)
