@@ -96,7 +96,7 @@
   white-space: nowrap;
 }
 .pl-state.close, .pl-state.stopped {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 .pl-account[data-action] .pl-state {
   color: var(--danger-text);
@@ -214,7 +214,7 @@ button.pl-uses:hover {
   color: var(--text-faint);
 }
 .pl-at.ahead {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 .pl-limit.stopped .pl-reset {
   color: var(--text-strong);
