@@ -53,31 +53,55 @@ function RailTile({ onPress, onPointerDown, ...rest }: React.ComponentProps<'but
   return <button ref={self} data-rail-server="" {...rest} {...press} onPointerDown={(e) => { press.onPointerDown(e); onPointerDown?.(e) }} />
 }
 
-type Stood = { el: HTMLElement; top: number; height: number; folder?: string }
+/** The picture of a server that has left, on its way out where it stood, under whatever lies over the rail. */
+function shrinkAway(rail: HTMLElement, { el, top, left }: Stood, run: KeyframeAnimationOptions) {
+  const gone = el.cloneNode(true) as HTMLElement
+  gone.removeAttribute('data-server')
+  gone.inert = true
+  // Placed from what the rail's own places are counted from, which scrolls with it only where that is the rail itself.
+  const scrolled = getComputedStyle(rail).position === 'static' ? rail.scrollTop : 0
+  Object.assign(gone.style, { position: 'absolute', top: `${top - scrolled}px`, left: `${left}px` })
+  rail.append(gone)
+  const over = () => gone.remove()
+  gone.animate([{}, { transform: 'scale(0.5)', opacity: 0 }], { ...run, fill: 'forwards' }).finished.then(over, over)
+}
+
+type Stood = { el: HTMLElement; top: number; left: number; height: number; folder?: string }
 /** Once the order has changed, here or on another device, or a folder has opened or closed, each server and folder
- *  glides from where it stood. The one he let go of comes down from his pointer instead (Ghost). */
-class Glide extends Component<{ order: string; rail: RefObject<HTMLElement | null>; but: string | undefined; children: ReactNode }> {
+ *  glides from where it stood. The one he let go of comes down from his pointer instead (Ghost). A server that joins
+ *  grows into its place, and one that leaves shrinks where it stood; `known` tells it from one a folder shows or hides. */
+class Glide extends Component<{ order: string; known: string[]; rail: RefObject<HTMLElement | null>; but: string | undefined; children: ReactNode }> {
   private places() {
     const found = new Map<string, Stood>()
-    for (const el of this.props.rail.current?.querySelectorAll<HTMLElement>('[data-server], [data-folder]') ?? []) {
+    for (const el of this.props.rail.current?.querySelectorAll<HTMLElement>('[data-server], [data-folder], [data-foot]') ?? []) {
       const folder = el.dataset['server'] ? el.closest<HTMLElement>('[data-folder]') : null
-      found.set(el.dataset['server'] ?? el.dataset['folder']!, { el, top: el.offsetTop + (folder?.offsetTop ?? 0), height: el.offsetHeight, folder: folder?.dataset['folder'] })
+      found.set(el.dataset['server'] ?? el.dataset['folder'] ?? el.dataset['foot']!, { el, top: el.offsetTop + (folder?.offsetTop ?? 0), left: el.offsetLeft + (folder?.offsetLeft ?? 0), height: el.offsetHeight, folder: folder?.dataset['folder'] })
     }
     return found
   }
   override getSnapshotBeforeUpdate(was: Glide['props']) {
     return was.order === this.props.order ? null : this.places()
   }
-  override componentDidUpdate(_: unknown, __: unknown, was: Map<string, Stood> | null) {
+  override componentDidUpdate(before: Glide['props'], _: unknown, was: Map<string, Stood> | null) {
     const rail = this.props.rail.current
     if (!was || !rail) return
     const { ms, ease } = motionAt(rail, '--move', '--ease-out')
     if (!ms) return
     const now = this.places(), run = { duration: ms, easing: ease }
+    const spring = motionAt(rail, '--spring-in', '--spring'), fade = motionAt(rail, '--fast', '--ease-out')
+    // Another hub's list, or the first one: nobody joined or left.
+    const same = before.known.some((id) => this.props.known.includes(id))
+    const joined = (id: string) => same && !before.known.includes(id) && this.props.known.includes(id)
+    if (same) for (const [id, stood] of was) if (before.known.includes(id) && !this.props.known.includes(id)) shrinkAway(rail, stood, run)
     const by = (id: string) => (was.get(id)?.top ?? now.get(id)!.top) - now.get(id)!.top
     for (const [id, { el, height, folder }] of now) {
       if (id === this.props.but) continue
       const old = was.get(id), way = by(id) - (folder ? by(folder) : 0)
+      if (!old && joined(id)) {
+        el.animate([{ transform: 'scale(0.5)' }, { transform: 'none' }], { duration: spring.ms, easing: spring.ease })
+        el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: fade.ms, easing: fade.ease })
+        continue
+      }
       // Out of the folder that has just opened.
       if (!old && folder) el.animate([{ transform: 'translateY(-12px)', opacity: 0 }, { transform: 'none', opacity: 1 }], run)
       else if (way) el.animate([{ transform: `translateY(${way}px)` }, { transform: 'none' }], run)
@@ -174,7 +198,7 @@ export const ServerRail = memo(function ServerRail({ current, open, onGuild, onP
         aria-label={tell(g.name, count, muted, inVoice, callers)}
         data-muted={muted || undefined}
         aria-current={g.id === open}
-        {...(g !== admin && { 'data-server': g.id, ...moved(g.id), ...movable(g.id) })}
+        {...(g === admin ? { 'data-foot': 'admin' } : { 'data-server': g.id, ...moved(g.id), ...movable(g.id) })}
       >
         <i className="rail-pip"><i /></i>
         <GuildMark guild={g} />
@@ -211,11 +235,11 @@ export const ServerRail = memo(function ServerRail({ current, open, onGuild, onP
     <>
       <div ref={rail} className="rail" role="navigation" aria-label="Servers" inert={!narrow && columns.rail.collapsed} data-dragging={lift ? '' : undefined} data-open={open ?? undefined}>
         {children}
-        <Glide order={JSON.stringify([items, openFolders])} rail={rail} but={lift?.id}>{items.map((item) => (isFolder(item) ? folder(item) : server(guilds.get(item)!)))}</Glide>
-        {admin && <i className="rail-line" aria-hidden />}
+        <Glide order={JSON.stringify([items, openFolders])} known={[...guilds.keys()]} rail={rail} but={lift?.id}>{items.map((item) => (isFolder(item) ? folder(item) : server(guilds.get(item)!)))}</Glide>
+        {admin && <i className="rail-line" data-foot="line" aria-hidden />}
         {admin && server(admin)}
         {onAdd && (
-          <button className="rail-item" onClick={onAdd} title={adds} aria-label={adds} aria-haspopup={adds === ADD_SERVER ? 'dialog' : undefined}>
+          <button className="rail-item" data-foot="add" onClick={onAdd} title={adds} aria-label={adds} aria-haspopup={adds === ADD_SERVER ? 'dialog' : undefined}>
             <span className="rail-guild rail-add"><Icon name="plus" size={20} /></span>
           </button>
         )}

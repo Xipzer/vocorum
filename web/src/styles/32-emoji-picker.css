@@ -103,11 +103,12 @@
   height: 32px;
   border-radius: var(--r-control);
 }
+/* Without a picture: its letters, on a tile that fits the narrowest rail, a phone's. */
 .emoji-rail-item .emoji-rail-letters {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--r-control);
-  font-size: 12px;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-inline);
+  font-size: 11px;
 }
 /* The 4px marker on the rail's left edge, like the server rail's pip. */
 .emoji-rail-item[aria-current]::before {

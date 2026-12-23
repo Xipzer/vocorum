@@ -391,3 +391,53 @@ test.skipIf(!ready)('a mute that runs out shows its server unread, with nothing 
     expect(Date.now()).toBeGreaterThanOrEqual(until)
   } finally { await mute(null); await p.context().close() }
 }, 60_000)
+
+// As Discord's (MOT005): a server that joins grows into its place, one that leaves shrinks where it stood. A folder that closes takes nothing away.
+for (const motion of [true, 'reduced'] as const) test.skipIf(!behaviour)(`a server joins and leaves the rail${motion === true ? '' : ', with Reduce motion at once'}`, async () => {
+  await order('Alpha', ['Bravo', 'Cedar'], 'Delta')
+  const p = await f.page('desktop', {}, { motion })
+  // What moves in the rail, frame by frame: how large a tile is, and one that is on its way out.
+  const watch = () => p.evaluate(() => {
+    const seen = { small: {} as Record<string, number>, gone: [] as number[] }
+    Object.assign(window, { seen, slid: false })
+    const look = () => {
+      for (const el of document.querySelectorAll<HTMLElement>('.rail .rail-item')) {
+        const now = el.getAnimations().length ? new DOMMatrix(getComputedStyle(el).transform).a : 1
+        if (el.inert) seen.gone.push(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)
+        else if (el.dataset['server'] && now !== 1) seen.small[el.dataset['server']] = Math.min(seen.small[el.dataset['server']] ?? 1, now)
+      }
+      const plus = document.querySelector('.rail [data-foot="add"]')!
+      if (plus.getAnimations().length && new DOMMatrix(getComputedStyle(plus).transform).f < -1) Object.assign(window, { slid: true })
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  const seen = () => p.evaluate(() => (window as unknown as { seen: { small: Record<string, number>; gone: number[] } }).seen)
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await tile(p, 'Delta').waitFor()
+    await watch()
+    await mark(p).click()
+    await tile(p, 'Bravo').waitFor()
+    await mark(p).click()
+    await expect.poll(() => tile(p, 'Bravo').count()).toBe(0)
+    await p.waitForTimeout(400)
+    expect(await seen()).toEqual({ small: {}, gone: [] })
+    id['Echo'] = (await f.hub.store.addGuild('Echo')).id
+    await f.hub.reload()
+    await tile(p, 'Echo').waitFor()
+    await p.waitForTimeout(500)
+    const joined = await seen()
+    // What stands under the servers makes way with them.
+    expect(await p.evaluate(() => (window as unknown as { slid: boolean }).slid)).toBe(motion === true)
+    expect(Object.keys(joined.small)).toEqual(motion === true ? [id['Echo']] : [])
+    if (motion === true) expect(joined.small[id['Echo']!]).toBeLessThan(0.9)
+    const stood = (await middle(p, 'Echo')).y
+    await (f.hub as unknown as { removeGuild: (id: string) => Promise<unknown> }).removeGuild(id['Echo']!)
+    await expect.poll(() => tile(p, 'Echo').count()).toBe(0)
+    await p.waitForTimeout(500)
+    const { gone } = await seen()
+    if (motion === true) { expect(gone.length).toBeGreaterThan(0); for (const y of gone) expect(Math.abs(y - stood)).toBeLessThan(1) } else expect(gone).toEqual([])
+    expect(await p.locator('.rail .rail-item[inert]').count()).toBe(0)
+  } finally { delete id['Echo']; await p.context().close() }
+}, 60_000)

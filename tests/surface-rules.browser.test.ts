@@ -303,9 +303,18 @@ test.skipIf(!classic)('the face on the emoji button grows under the pointer with
     await f.go(p, `#/c/${f.demo.website.id}`)
     await p.locator('.composer .emoji-button').hover()
     const face = p.locator('.composer .emoji-button .emoji-hover')
-    const sizes = await face.evaluate(async (el) => { const all: number[] = []; for (const end = performance.now() + 500; performance.now() < end;) { all.push(parseFloat(getComputedStyle(el).scale)); await new Promise(requestAnimationFrame) } return all })
-    expect(sizes.at(-1)).toBeCloseTo(1.14)
-    expect(Math.max(...sizes)).toBeGreaterThan(1.15)
+    // Read at set moments of the motion itself, not by the clock: on a busy machine it was over before the first look.
+    const sizes = await face.evaluate((el: HTMLElement) => {
+      el.style.animation = 'none'
+      getComputedStyle(el).scale
+      el.style.animation = ''
+      const grow = el.getAnimations().find((a) => (a as CSSAnimation).animationName === 'emoji-grow')!, length = Number(grow.effect!.getTiming().duration)
+      grow.pause()
+      return [0, 0.28, 0.999].map((at) => { grow.currentTime = length * at; return parseFloat(getComputedStyle(el).scale) })
+    })
+    expect(sizes[0]).toBeLessThan(1.05)
+    expect(sizes[1]).toBeGreaterThan(1.15)
+    expect(sizes[2]).toBeCloseTo(1.14)
   } finally { await p.context().close() }
 }, 60_000)
 

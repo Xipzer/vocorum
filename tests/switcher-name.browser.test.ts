@@ -23,3 +23,17 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${siz
     expect(await row.evaluate((el) => { const l = el.querySelector('.switcher-label')!, r = el.getBoundingClientRect(); return { whole: l.scrollWidth <= l.clientWidth, inside: [...el.children].every((c) => c.getBoundingClientRect().right <= r.right) } })).toEqual({ whole: true, inside: true })
   } finally { await p.context().close() }
 }, 60_000)
+
+// A phone's rail draws its servers larger (48): the size stays in the rail (it made a server in the switcher and in the emoji rail 48 too).
+for (const [name, size, tile] of [['computer', 'desktop', 40], ['phone', { width: 440, height: 956 }, 48], ['iPad', { width: 1032, height: 1376 }, 48]] as const) test.skipIf(!behaviour)(`a server in the switcher is as large as the other rows' icons, a ${name}`, async () => {
+  const p = await f.page(size, {}, name === 'computer' ? {} : { touch: true })
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.keyboard.press('Control+k')
+    await p.locator('.switcher input').fill('*')
+    const mark = p.locator('.switcher-item .switcher-guild').first()
+    await mark.waitFor()
+    expect(await mark.evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight])).toEqual([20, 20])
+    expect(await p.locator('.rail [data-server] > .rail-guild').first().evaluate((el) => (el as HTMLElement).offsetWidth)).toBe(tile)
+  } finally { await p.context().close() }
+}, 60_000)

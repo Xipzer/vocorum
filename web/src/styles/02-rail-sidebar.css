@@ -185,9 +185,10 @@ button img,
   display: grid;
   place-items: center;
 }
+/* As large as the rail says (--rail-tile); a server shown somewhere else has that place's own size. */
 .rail-guild {
-  width: 40px;
-  height: 40px;
+  width: var(--rail-tile, 40px);
+  height: var(--rail-tile, 40px);
   border-radius: 12px;
   display: grid;
   place-items: center;
