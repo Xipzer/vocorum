@@ -246,7 +246,9 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         const refused: string[] = [], leftOut: string[] = []
         stats.messages_created += await sendBatches(hub, messages, refused, leftOut)
         if (refused.length) log(`${c.name ?? c.id}: ${refused.length} left as the hub has ${refused.length === 1 ? 'it' : 'them'} (${refused.slice(0, 5).join(', ')}${refused.length > 5 ? ', ...' : ''}): the hub has a message of its own under that id`)
-        community.reactions += await copyReactions(rest, hub, messages)
+        // Those are not in the hub: nothing to put a reaction or a file on.
+        const taken = leftOut.length ? messages.filter((m) => !leftOut.includes(m.id)) : messages
+        community.reactions += await copyReactions(rest, hub, taken)
         // Pins are read whole every run: an unpin on Discord changes no message the run fetches.
         // A pins list that cannot be read now is read on the next run: it never stops an import.
         const pins = await pinnedIds(rest, c.id).catch((error: Error) => {
@@ -257,7 +259,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         community.stickers += messages.filter((m) => m.sticker_items?.length).length
         let filesFailed = 0
         if (options.files !== false) {
-          const files = await copyFiles(rest, hub, c.id, messages, dir, c.parent_id)
+          const files = await copyFiles(rest, hub, c.id, taken, dir, c.parent_id)
           stats.files_copied += files.copied
           stats.files_missing += files.missing
           stats.files_failed += files.failed

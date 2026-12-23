@@ -540,6 +540,16 @@ export class HubStore {
     )
   }
 
+  // A message from Discord that somebody deleted here: a later import finds it on Discord still, and must leave it out.
+  async deletedHere(ids: readonly string[]) {
+    await this.db.execute({ sql: "UPDATE message_origins SET origin = 'deleted' WHERE origin = 'discord' AND message_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", args: [JSON.stringify(ids)] })
+  }
+
+  async wereDeletedHere(ids: readonly string[]): Promise<Set<string>> {
+    const { rows } = await this.db.execute({ sql: "SELECT CAST(message_id AS TEXT) AS id FROM message_origins WHERE origin = 'deleted' AND message_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", args: [JSON.stringify(ids)] })
+    return new Set(rows.map((row) => String(row['id'])))
+  }
+
   // A hub-made record marks an existing one hub-made too (the forward's own dispatch may have recorded it first).
   async recordForwardedFiles(messageId: string, attachmentIds: readonly string[], guildId: string | null, hubMade = false) {
     const sql = hubMade

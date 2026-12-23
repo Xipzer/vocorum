@@ -320,7 +320,11 @@ export class Hub {
           await this.sessions.posted(input.channelId, machine)
           return this.boards.write(machine, input, write)
         },
-        channelMessageDelete: (input, remove) => this.boards.removeCarrier(this.activeBotTokens.get(input.clientKey), input, remove),
+        channelMessageDelete: async (input, remove) => {
+          const answer = await this.boards.removeCarrier(this.activeBotTokens.get(input.clientKey), input, remove)
+          await this.store.deletedHere([input.messageId])
+          return answer
+        },
         beforeListen: () => this.boards.expireWaiting(),
         // A click on a board's carrier, and its token, go to the board's writer alone; nobody else
         // edits or deletes the carrier through an interaction.

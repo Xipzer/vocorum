@@ -16,7 +16,7 @@ import { DiscordRest } from '../src/discord/rest.ts'
 import { doctor } from '../src/doctor.ts'
 import { duration, pairingLinks } from '../src/onboard-cli.ts'
 import { qrMatrix } from '../src/qr.ts'
-import { startTestHub } from './helpers.ts'
+import { pairedDevice, startTestHub } from './helpers.ts'
 
 let discord: Awaited<ReturnType<typeof startTestHub>>
 let hub: Awaited<ReturnType<typeof startTestHub>>
@@ -104,6 +104,28 @@ test('something said on Discord just before a message typed in the hub comes too
   expect(report.guilds['424242']).toEqual(other)
   expect(report.guilds[guildId]).toMatchObject({ messages_created: 1, finished: expect.any(String) })
   expect(report.secrets).toEqual([expect.objectContaining({ masked: 'API_TO…5678' })])
+})
+
+test('a message from Discord deleted in the hub stays deleted at the next import, alone, picked with others or by an agent', async () => {
+  const phone = await pairedDevice(hub.hub)
+  const said = async (content: string) => (await rest.call<{ id: string }>('POST', `/channels/${channelId}/messages`, { content })).data!.id
+  const all = [await said('first'), await said('second'), await said('third'), await said('fourth')] as const
+  const run = async () => (await importDiscord(rest, config(), hub.paths, { guilds: [guildId], log: () => {} })).guilds[guildId]!
+  expect((await run()).messages_created).toBe(4)
+  expect((await phone.fetch(`/client/channels/${channelId}/messages/${all[2]}`, { method: 'DELETE' })).status).toBe(204)
+  const picked = await phone.fetch(`/client/channels/${channelId}/messages/bulk-delete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message_ids: [all[0], all[1]] }) })
+  expect(picked.status, await picked.clone().text()).toBe(200)
+  const bot = await hub.hub.store.addBot('hub-side')
+  await hub.hub.store.setBotGuilds('hub-side', [guildId])
+  await hub.hub.reload()
+  const agent = new DiscordRest(`${bot.clientId}:${bot.secret}`, `${hub.hub.localUrl}/api/v10`)
+  expect((await agent.call('DELETE', `/channels/${channelId}/messages/${all[3]}`)).status).toBe(204)
+  expect(await hub.hub.twin.prisma.message.count({ where: { id: { in: [...all] } } })).toBe(0)
+  const again = await run()
+  expect(again).toMatchObject({ messages_created: 0, gaps: {}, files_failed: 0 })
+  expect(again.complete).toBe(again.channels + again.threads)
+  expect(await hub.hub.twin.prisma.message.count({ where: { id: { in: [...all] } } })).toBe(0)
+  for (const id of all) await rest.call('DELETE', `/channels/${channelId}/messages/${id}`)
 })
 
 test('while it is closed, no plan is made or run against Discord itself, and the command says why before it asks for a token', async () => {

@@ -330,7 +330,7 @@ export class Mirror {
   // downloads the file from Discord's CDN while its signed link still works.
   async message(machine: string | null, message: DiscordMessage, options: { files?: Map<string, Buffer>; quiet?: boolean } = {}) {
     const result = await this.putOne(machine, message, options)
-    return 'linked' in result ? { linked: result.linked } : { id: message.id, created: result.change === 'created' }
+    return 'linked' in result ? { linked: result.linked } : { id: message.id, created: 'change' in result && result.change === 'created' }
   }
 
   // Live delivery, a reconnect and an edit may arrive together for one source ID.
@@ -351,11 +351,12 @@ export class Mirror {
     return job.finally(() => { if (this.pending.get(id) === job) this.pending.delete(id) })
   }
 
-  private async writeMessage(machine: string | null, message: DiscordMessage, { files = new Map<string, Buffer>(), quiet = false }: { files?: Map<string, Buffer>; quiet?: boolean }): Promise<{ linked: string } | { change: 'created' | 'updated' | 'same' }> {
+  private async writeMessage(machine: string | null, message: DiscordMessage, { files = new Map<string, Buffer>(), quiet = false }: { files?: Map<string, Buffer>; quiet?: boolean }): Promise<{ linked: string } | { left_out: string } | { change: 'created' | 'updated' | 'same' }> {
     if (!/^\d{1,20}$/.test(message.id) || !message.author?.id) throw new HttpError(400, 'Bad message')
     // A message in the Discord copy of a hub thread is already in the hub thread: nothing to write.
     const copyOf = (await this.copyOf(message.channel_id)) ?? (await this.copyNotices([message])).get(message.id)
     if (copyOf) return { linked: copyOf }
+    if ((await this.hub.store.wereDeletedHere([message.id])).size) return { left_out: message.id }
     const channel = await this.prisma.channel.findUnique({ where: { id: message.channel_id } })
     if (!channel) throw new HttpError(404, 'Unknown channel: mirror it first')
     const guildId = await this.ownGuild(machine, channel.guildId)
@@ -541,7 +542,8 @@ export class Mirror {
     for (const id of new Set(messages.map((m) => m.channel_id))) if (await this.copyOf(id)) copies.add(id)
     if (copies.size) messages = messages.filter((m) => !copies.has(m.channel_id))
     const notices = await this.copyNotices(messages)
-    if (notices.size) messages = messages.filter((m) => !notices.has(m.id))
+    const gone = await this.hub.store.wereDeletedHere(messages.map((m) => m.id))
+    if (notices.size || gone.size) messages = messages.filter((m) => !notices.has(m.id) && !gone.has(m.id))
     const channelIds = [...new Set(messages.map((m) => m.channel_id))]
     const channels = new Map((await prisma.channel.findMany({ where: { id: { in: channelIds } } })).map((c) => [c.id, c]))
     for (const id of channelIds) if (!channels.has(id)) throw new HttpError(404, `Unknown channel ${id}: mirror it first`)
@@ -657,7 +659,7 @@ export class Mirror {
       })
     }
     await this.hub.search.writeMany([...fresh, ...changed].map((r) => ({ ...r, components: r.components, embeds: r.embeds, attachments: r.attachments })))
-    return { messages: count, created: fresh.length + voiceCreated, updated: changed.length + voiceUpdated, ...(refused.length && { refused }), ...(notices.size && { left_out: [...notices.keys()] }) }
+    return { messages: count, created: fresh.length + voiceCreated, updated: changed.length + voiceUpdated, ...(refused.length && { refused }), ...((notices.size || gone.size) && { left_out: [...notices.keys(), ...gone] }) }
   }
 
   // Origins for the client: 'discord' for mirrored messages; hub messages that have a Discord echo carry its id.
