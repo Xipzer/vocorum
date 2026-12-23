@@ -42,8 +42,8 @@ export const onSpaceShort = (give: () => void) => void givers.add(give)
 const watchSpace = (db: IDBDatabase) => db.addEventListener('abort', (e) => {
   if ((e.target as IDBTransaction | null)?.error?.name === 'QuotaExceededError') for (const give of givers) give()
 })
-/** Whether those of all of them can. */
-export const allOpen = async (files: Array<{ blob?: Blob }>) => (await Promise.all(files.map(({ blob }) => !blob || opens(blob)))).every(Boolean)
+/** Whether those of all of them can; the bytes of one that has its `ref` alone are still to come. */
+export const allOpen = async (files: Array<{ blob?: Blob; ref?: string }>) => (await Promise.all(files.map(({ blob, ref }) => blob ? opens(blob) : !ref))).every(Boolean)
 
 async function ask<T>(request: (db: IDBFactory) => Promise<T>) {
   const was = way()

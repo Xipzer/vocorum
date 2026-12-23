@@ -647,7 +647,7 @@ export async function sendWithFiles(o: Intent, files: DraftFile[], replyTo?: Mes
   if (!owner) return { saved: false, error: 'Check the connection and try again.' }
   const fileKey = `send:${owner}:${nonce}`
   try {
-    await saveFiles(fileKey, files.map(({ key, name, description, spoiler, library, file }) => ({ key, name, description, spoiler, library, blob: file })))
+    await saveFiles(fileKey, files.map(({ key, name, description, spoiler, library, file, there }) => ({ key, name, description, spoiler, library, blob: file, ...(there && { file: there.file }) })))
   } catch {
     return { saved: false, error: 'Could not save these attachments on this device. Free some space and try again.' }
   }
@@ -1052,9 +1052,10 @@ async function recoverAttachments(o: Outgoing): Promise<DraftFile[]> {
   const files = await takeFiles(o.fileKey)
   if (files?.length !== o.attachments.length) return []
   const library = files.some((f) => f.library) ? await photoLibrary() : null
-  return files.map(({ key, name, spoiler, description, blob, library: item }, i) => ({
+  return files.map(({ key, name, spoiler, description, blob, file, library: item }, i) => ({
     key, name, spoiler, description, attachment: o.attachments![i],
     ...(blob && { file: blob instanceof File ? blob : new File([blob], name, { type: blob.type }) }),
+    ...(!blob && file && { there: { file, at: o.attachments![i]! } }),
     ...(item && { library: item, preview: library?.thumb(item.id, 192) }),
   }))
 }

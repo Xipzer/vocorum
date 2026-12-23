@@ -1,7 +1,7 @@
 // The message box's files per chat: kept while switching chats, written for a reload with their
 // bytes up to a cap and the hub's upload id, back after one, and gone once sent or removed.
 import { expect, test, vi } from 'vitest'
-import { createDraftFiles, DRAFT_KEPT_MAX, FILE_KEPT_MAX, type Fetched, type KeptFile } from '../web/src/draft.ts'
+import { createDraftFiles, DRAFT_KEPT_MAX, FILE_KEPT_MAX, fileKind, type Fetched, type KeptFile } from '../web/src/draft.ts'
 import type { Attachment } from '../web/src/api.ts'
 import { UnreadableFile } from '../web/src/unreadable-file.ts'
 
@@ -161,6 +161,81 @@ test('bytes are kept up to a cap; a bigger uploaded file comes back from the hub
   expect(after.lost).toEqual(['gone.mov'])
   await after.files.flushed()
   expect(after.disk.get('draft:a')!.map((k) => k.name)).toEqual(['small.png', 'big.mov'])
+})
+
+/** A draft whose one file is at the hub and has no bytes here, read back while the hub cannot be reached. */
+async function atHub(there: Blob | null = new Blob([new Uint8Array(12)])) {
+  const row: KeptFile = { key: 'k', name: 'big.mov', description: 'the trip', spoiler: false, file: { name: 'big.mov', type: 'video/quicktime', lastModified: 7 }, attachment: { id: '9', filename: 'big.mov', size: 12, url: '/attachments/9/big.mov' } }
+  const disk = new Map<string, KeptFile[]>([['draft:a', [row]]]), lost: string[] = [], up: Array<[string, number]> = []
+  const hub = { away: true, asked: 0 }
+  const files = createDraftFiles({
+    upload: async (file, filename) => { up.push([filename, file.size]); return { id: '10', filename, size: file.size, url: `/attachments/10/${filename}` } },
+    fetchBack: async (_a, bytes) => (hub.asked++, hub.away ? undefined : there && (bytes ? there : new Blob())),
+    keep: { load: async (d) => disk.get(d), save: async (d, f) => void (f.length ? disk.set(d, f) : disk.delete(d)) },
+    onLost: (_d, name) => lost.push(name),
+  })
+  await files.restore('draft:a')
+  await files.flushed()
+  const back = async () => { hub.away = false; files.resume(); await new Promise((r) => setTimeout(r, 0)); await files.flushed() }
+  return { files, disk, row, lost, up, hub, back, one: () => files.list('draft:a')[0] }
+}
+
+test('a file only the hub has, read back while the hub is away, stays in the draft; its bytes come when the hub does', async () => {
+  const s = await atHub()
+  expect([s.one()?.name, s.one()?.description, s.one()?.attachment?.id, fileKind(s.one()!)]).toEqual(['big.mov', 'the trip', '9', 'video'])
+  expect(s.lost).toEqual([])
+  // It goes with a message as it is, and what is written of the draft meanwhile has it too.
+  expect(await s.files.settled('k')).toMatchObject({ id: '9' })
+  s.files.add('draft:a', [text('notes.txt')])
+  await s.files.flushed()
+  expect(s.disk.get('draft:a')![0]).toEqual(s.row)
+  await s.back()
+  expect([s.one()!.file!.size, s.one()!.file!.type, s.one()!.file!.lastModified, s.one()!.attachment!.id]).toEqual([12, 'video/quicktime', 7, '9'])
+  expect(s.one()!.preview).toMatch(/^blob:/)
+  expect(s.disk.get('draft:a')![0]!.blob!.size).toBe(12)
+  expect(s.up).toEqual([['notes.txt', 5]])
+})
+
+test('bytes of an uploaded file that the device gives late are waited for, and not fetched from the hub', async () => {
+  const s = await atHub()
+  let asked = 0
+  const files = createDraftFiles({
+    upload: () => new Promise(() => {}), fetchBack: async (_a, bytes) => { expect(bytes).toBe(false); return undefined },
+    keep: { load: async () => [{ ...s.row, ref: 'r', ...(asked++ && { blob: new Blob([new Uint8Array(12)]) }) }], save: async () => {} },
+  })
+  await files.restore('draft:a')
+  expect(files.list('draft:a').map((u) => [u.name, u.file!.size, u.attachment!.id])).toEqual([['big.mov', 12, '9']])
+})
+
+test('renamed before its bytes have come, it waits for the hub and goes up under its new name', async () => {
+  const s = await atHub()
+  s.files.change('draft:a', 'k', { name: 'trip.mov' })
+  await new Promise((r) => setTimeout(r, 0))
+  expect([s.one()!.waiting, s.one()!.attachment, s.one()!.error]).toEqual([true, undefined, undefined])
+  await s.back()
+  expect(s.up).toEqual([['trip.mov', 12]])
+  expect([s.one()!.attachment!.id, s.one()!.waiting]).toEqual(['10', undefined])
+})
+
+test('the hub is back and has it no more: it goes, and that is said', async () => {
+  const s = await atHub(null)
+  await s.back()
+  expect([s.files.list('draft:a'), s.lost, s.disk.has('draft:a')]).toEqual([[], ['big.mov'], false])
+})
+
+test('a hub that answers everything else is asked for it again, not at every answer', async () => {
+  vi.useFakeTimers()
+  try {
+    const s = await atHub()
+    const before = s.hub.asked
+    for (let i = 0; i < 50; i++) { s.files.answered(); await vi.advanceTimersByTimeAsync(100) }
+    expect(s.hub.asked - before).toBeLessThanOrEqual(2)
+    s.hub.away = false
+    await vi.advanceTimersByTimeAsync(3_000)
+    s.files.answered()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(s.one()!.file!.size).toBe(12)
+  } finally { vi.useRealTimers() }
 })
 
 test('a kept file the hub lost but whose bytes were kept goes up again', async () => {

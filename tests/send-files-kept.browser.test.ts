@@ -436,6 +436,55 @@ test.skipIf(!behaviour)('its files were at the hub before they had left the box 
   } finally { await s.end() }
 }, 60_000)
 
+// Too big for what the device had room for: the row says what it is and where, and the hub alone has its bytes.
+const withoutBytes = (p: Page) => p.evaluate(async () => {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open('vocorum-voice-drafts'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(['files', 'bytes'], 'readwrite'), files = tx.objectStore('files'), r = files.getAll()
+    r.onsuccess = () => { for (const row of r.result as Array<{ files: Array<{ ref?: string }> }>) files.put({ ...row, files: row.files.map(({ ref: _, ...x }) => x) }) }
+    tx.objectStore('bytes').clear()
+    tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error)
+  })
+  db.close()
+})
+
+test.skipIf(!behaviour)('files only the hub has, the app opened while it gives none: they stay in the box, show once it does, and go with the message', async () => {
+  const s = await scene('Only the hub has them')
+  const { p, context } = s
+  s.gate.open = true
+  let away = true
+  const picture = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#4a90d9' } }).png().toBuffer()
+  // WebKit under test loses a file's bytes on their way up through a route: the picture is given back from here.
+  await context.route('**/attachments/**', (r) => away ? r.abort() : r.request().url().endsWith('/sea.png') ? r.fulfill({ contentType: 'image/png', body: picture }) : r.fallback())
+  try {
+    await p.locator('.composer > input[type=file]').first().setInputFiles([{ name: 'sea.png', mimeType: 'image/png', buffer: picture }, { name: 'long.txt', mimeType: 'text/plain', buffer: Buffer.from('the bytes of long.txt') }])
+    await expect.poll(() => p.locator('.composer-box .upload-tile.busy').count()).toBe(0)
+    await expect.poll(async () => (await filesKept(p)).files).toEqual(['draft sea.png', 'draft long.txt'])
+    await box(p).fill('Both of them')
+    await p.waitForTimeout(600)
+    await withoutBytes(p)
+    for (const seen of [false, true]) {
+      if (seen) away = false
+      else await p.reload({ waitUntil: 'domcontentloaded' })
+      await expect.poll(() => tiles(p)).toEqual(['sea.png', 'long.txt'])
+      if (seen) await p.evaluate(() => window.dispatchEvent(new Event('online')))
+      await expect.poll(() => p.locator('.composer-box .upload-tile img').count()).toBe(seen ? 1 : 0)
+      if (seen) await expect.poll(() => p.locator('.composer-box .upload-tile img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(60)
+      expect(await p.locator('.composer-box .upload-tile:is(.failed, .waiting, .busy)').count()).toBe(0)
+      expect(await p.locator('.snackbar, .copy-notice').count()).toBe(0)
+    }
+    away = true
+    await withoutBytes(p)
+    await p.reload({ waitUntil: 'domcontentloaded' })
+    await expect.poll(() => tiles(p)).toEqual(['sea.png', 'long.txt'])
+    await box(p).press('Enter')
+    await expect.poll(s.hub).toEqual([['Both of them', 'sea.png', 'long.txt']])
+    expect(await tiles(p)).toEqual([])
+    expect(s.uploads).toHaveLength(2)
+    await expect.poll(() => filesKept(p)).toEqual({ files: [], bytes: 0 })
+  } finally { await s.end() }
+}, 60_000)
+
 test.skipIf(!behaviour)('the page ended as it was taken back, before its files were in the box: they are there at the next start, and nothing is sent', async () => {
   const s = await scene('Ended at Cancel')
   const { p } = s

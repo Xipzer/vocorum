@@ -28,7 +28,10 @@ export const draftFiles = createDraftFiles({
       const r = await fetch(`/attachments/${a.id}/${encodeURIComponent(a.filename)}`, { method: bytes ? 'GET' : 'HEAD', credentials: 'same-origin' })
       if (r.status === 404) return null
       if (!r.ok) return undefined
-      return bytes ? await r.blob() : new Blob()
+      if (!bytes) return new Blob()
+      const blob = await r.blob()
+      // WebKit makes an empty one, without an error, while the process that holds its bytes is away (device-db.ts).
+      return blob.size || !a.size ? blob : undefined
     } catch {
       return undefined
     }
@@ -65,8 +68,8 @@ store.onViewerChange(forgetSent)
 outbox.onRelease((key) => draftFiles.release(key))
 
 const sent = (u: DraftFile): outbox.SentFile => ({
-  key: u.key, filename: uploadName(u), size: u.file?.size ?? 0,
-  ...((u.file?.type || u.library) && { content_type: u.file?.type || (u.library!.kind === 'video' ? 'video/mp4' : 'image/jpeg') }),
+  key: u.key, filename: uploadName(u), size: u.file?.size ?? u.there?.at.size ?? 0,
+  ...((u.file?.type || u.there?.file.type || u.library) && { content_type: u.file?.type || u.there?.file.type || (u.library!.kind === 'video' ? 'video/mp4' : 'image/jpeg') }),
   ...(u.description.trim() && { description: u.description.trim() }), ...(u.spoiler && { spoiler: true }),
   ...(u.library && { width: u.library.width, height: u.library.height }),
 })

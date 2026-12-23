@@ -618,7 +618,7 @@ function attachmentsChanged(draft: string, files: DraftFile[], receipts: Attachm
     const now = live.find(f => f.key === file.key)
     return reviewing === file.key || !now?.attachment || now.attachment.id !== receipts?.[i]?.id ||
       now.name !== file.name || now.description !== file.description || now.spoiler !== file.spoiler ||
-      now.file !== file.file || now.library !== file.library
+      now.file !== (file.file ?? now.file) || now.library !== file.library
   })
 }
 
