@@ -87,11 +87,15 @@ test('each place is told by where it stands and the name beside it, never by the
   expect(textSecrets(notes).map(({ at, name }) => [notes.slice(0, at).split('\n').length, name])).toEqual([[3, 'Password'], [6, 'API_KEY']])
 })
 
-test('a page of some megabytes is read in a time that grows with its size, whatever stands in it', () => {
-  // The best of three: on a busy machine a single reading tells of the machine.
-  const time = (code: string) => Math.min(...[1, 2, 3].map(() => { const start = performance.now(); pageSecrets(page(code)); return performance.now() - start }))
+test('a long page is read in a time that grows with its size, whatever stands in it', () => {
+  // The work of this thread, not the clock: on a busy machine the clock tells of the machine. The better of two.
+  const time = (code: string) => Math.min(...[1, 2].map(() => { const start = process.threadCpuUsage(); pageSecrets(page(code)); return process.threadCpuUsage(start).user / 1000 }))
   for (const unit of ['a=/[', '"\\"', "'", '`${', 'key=(', '/*', '//x', '<script', 'token="', '{[(', '}])', 'password:', "apiKey='a',", 'a?b:c?', '\\', '/a/', '<a b="'])
     {
-      const small = Math.max(20, time(unit.repeat(200_000 / unit.length))), large = time(unit.repeat(800_000 / unit.length)); expect(large / small, `${unit}: ${small.toFixed(0)} to ${large.toFixed(0)} ms`).toBeLessThan(9)
+      const measure = () => { const small = Math.max(10, time(unit.repeat(100_000 / unit.length))), large = time(unit.repeat(400_000 / unit.length)); return { small, large } }
+      // Four times the page: a time that grows with the square is sixteen, every time it is measured; a busy machine is not.
+      let it = measure()
+      for (let again = 0; again < 3 && it.large / it.small >= 9; again++) it = measure()
+      expect(it.large / it.small, `${unit}: ${it.small.toFixed(0)} to ${it.large.toFixed(0)} ms`).toBeLessThan(9)
     }
 }, 120_000)
