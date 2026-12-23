@@ -345,12 +345,36 @@ svg.flip {
 .wsp-tools {
   display: contents;
 }
+/* With versions to step through, a narrow panel leaves the name a letter: the tools then stand on a line below it. */
+.wsp-grab-area {
+  container: workspace-head / inline-size;
+}
+html[data-desktop] {
+  @container workspace-head (width < 560px) {
+    .wsp-head:has(.look-versions) {
+      flex-wrap: wrap;
+      height: auto;
+      min-height: var(--header);
+      padding-block: calc((var(--header) - 36px) / 2) 6px;
+    }
+    .wsp-head:has(.look-versions) .wsp-title {
+      flex: 1 1 0;
+    }
+    .wsp-tools:has(.look-versions) {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      order: 1;
+      flex-basis: 100%;
+    }
+    .wsp-tools > .look-versions {
+      margin-right: auto;
+    }
+  }
+}
 /* The iPad's 32px icons reach 6px beyond each edge. Reserve that space so
    the next button cannot take the tap, including inside the version picker. */
 html:not([data-desktop]) {
-  .wsp-grab-area {
-    container: workspace-head / inline-size;
-  }
   .workspace-pop .wsp-head {
     flex-wrap: wrap;
     height: auto;
