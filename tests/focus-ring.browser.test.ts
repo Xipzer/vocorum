@@ -24,7 +24,8 @@ const kit = (p: Page) => p.addInitScript(() => {
   const name = (el: Element) => `${el.tagName.toLowerCase()}.${String(el.getAttribute('class') ?? '').split(' ').slice(0, 3).join('.')}[${el.getAttribute('aria-label') ?? el.getAttribute('role') ?? ''}]`
   const outlined = (el: Element) => look(el).includes('outline')
   Object.assign(window, { rings: {
-    now: () => { const out: string[] = []; for (let el = document.activeElement; el && el !== document.body; el = el.parentElement) if (outlined(el)) out.push(name(el)); return out },
+    // Around what has the focus, or, on a control with a face of its own (a server in the rail), around that.
+    now: () => { const out: string[] = [], at = document.activeElement; for (let el = at; el && el !== document.body; el = el.parentElement) if (outlined(el)) out.push(name(el)); if (at?.matches('button, a')) for (const el of at.querySelectorAll('*')) if (outlined(el)) out.push(name(el)); return out },
     sweep: (focusable: string) => {
       const still = document.createElement('style'); still.textContent = '*, *::before, *::after { transition: none !important; animation: none !important }'; document.head.append(still)
       const drawn: string[] = []; let tried = 0
