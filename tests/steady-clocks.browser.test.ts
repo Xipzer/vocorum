@@ -246,6 +246,25 @@ check('SendChoices.tsx: "Hold Send" keeps its time when the wall clock steps whi
   expect(await shown()).toBe(1)
 })
 
+check('SendChoices.tsx: "Hold Send" does not come up under a finger, and fades as it goes', async () => {
+  await open()
+  await p.evaluate(() => localStorage.clear())
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  const shown = () => p.locator('.hint-host .hold-tip').count()
+  const finger = (type: string) => p.evaluate((type) => void window.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', isPrimary: true })), type)
+  await p.evaluate(() => (window as unknown as { setHint(on: boolean): void }).setHint(true))
+  await wait(100)
+  await finger('pointerdown')
+  await wait(900)
+  expect(await shown(), 'while the finger is down').toBe(0)
+  await finger('pointerup')
+  await wait(100)
+  expect(await shown(), 'as it lifts').toBe(0)
+  await expect.poll(shown).toBe(1)
+  await p.evaluate(() => (window as unknown as { setHint(on: boolean): void }).setHint(false))
+  await expect.poll(shown).toBe(0)
+})
+
 check('queue.ts: a fork is still followed when the wall clock steps past its minute', async () => {
   await open()
   expect(await p.evaluate(() => {

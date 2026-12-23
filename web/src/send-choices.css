@@ -8,7 +8,7 @@
   z-index: var(--z-sheet);
   background: rgb(0 0 0 / 0.5);
   pointer-events: none;
-  animation: hold-fade 140ms ease-out both;
+  animation: hold-fade 140ms ease-out;
 }
 .hold-ways {
   position: fixed;
@@ -55,6 +55,9 @@
 /* What it says is faint, its ground is not: the chat showed through the words. */
 .hold-way[aria-disabled='true'] :is(.hold-way-text, .hold-way-icon) { opacity: var(--disabled-opacity); }
 @keyframes hold-fade { from { opacity: 0; } }
+/* They go as they came, by opacity (useFades), and take no touch meanwhile. (Their coming keeps no fill: an opacity
+   still held by an animation does not start a transition.) */
+:is(.hold-scrim, .hold-ways, .hold-tip)[data-gone] { opacity: 0; transition: opacity var(--fast) ease-in; animation: none; }
 :where(html:not([data-motion='reduce'])) .composer .send[data-holding] { scale: 0.9; transition: scale 120ms; }
 /* Each springs out of Send in turn, a little past its place, and the one under the thumb swells: the first motion
    (3 Dec), chosen again by Xipz on 22 Dec (R014). On the faces alone: the rows the thumb is read against stand still. */
@@ -91,7 +94,7 @@
   white-space: nowrap;
   pointer-events: none;
 }
-:where(html:not([data-motion='reduce'])) .hold-tip { animation: hold-fade 160ms ease-out both; }
+:where(html:not([data-motion='reduce'])) .hold-tip:not([data-gone]) { animation: hold-fade 160ms ease-out; }
 /* For screen readers: the other ways beside Send. Unseen until a key brings focus to one. Their
    holder is no item of the box's row: an empty one still took the row's gap after Send. */
 .spoken-ways {

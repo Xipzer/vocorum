@@ -2050,6 +2050,47 @@ test.skipIf(!after)('voice notes: queued and forked by the keys and the ways in 
   }
 }, 120_000)
 
+// They came in and were gone in one frame. A choice stays lit while they go; a touch goes through them to the chat.
+for (const reduced of [false, true]) test.skipIf(!after)(`hold: the ways and their dim ${reduced ? 'go at once with reduced motion' : 'fade as they go, the chosen one lit'}`, async () => {
+  const { context, page } = await open('phone')
+  try {
+    await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' })
+    const cdp = await context.newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+    const centre = async (l: Locator) => { const b = await box(l); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
+    await go(page, 'working')
+    await page.locator('.composer textarea').fill('Then the tests')
+    const send = await centre(page.locator('.composer .send'))
+    await touch('touchStart', send.x, send.y)
+    const queue = page.locator('.hold-way[data-way=queue]')
+    await queue.waitFor()
+    await page.waitForTimeout(500)
+    const to = await centre(queue)
+    await touch('touchMove', to.x, to.y)
+    await page.locator('.hold-way[data-way=queue][data-over]').waitFor()
+    const film = page.evaluate(() => new Promise<Array<{ ways: number; dim: number; lit: string | undefined; takes: boolean }>>((done) => {
+      const seen: Array<{ ways: number; dim: number; lit: string | undefined; takes: boolean }> = [], t0 = performance.now()
+      const tick = () => {
+        const ways = document.querySelector<HTMLElement>('.hold-ways'), dim = document.querySelector('.hold-scrim')
+        if (!ways || !dim) return done(seen)
+        const at = ways.getBoundingClientRect(), over = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)
+        if (ways.hasAttribute('data-gone')) seen.push({ ways: Number(getComputedStyle(ways).opacity), dim: Number(getComputedStyle(dim).opacity), lit: ways.querySelector<HTMLElement>('[data-over]')?.dataset['way'], takes: Boolean(over && ways.contains(over)) })
+        if (performance.now() - t0 > 4000) done(seen); else requestAnimationFrame(tick)
+      }
+      tick()
+    }))
+    await page.waitForTimeout(100)
+    const answered = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/messages'))
+    await touch('touchEnd')
+    const seen = await film
+    await answered
+    expect(await page.locator('.hold-ways, .hold-scrim').count()).toBe(0)
+    if (reduced) return expect(seen).toEqual([])
+    expect(seen.some((s) => s.ways > 0 && s.ways < 1 && s.dim > 0 && s.dim < 1), JSON.stringify(seen)).toBe(true)
+    expect(seen.every((s) => s.lit === 'queue' && !s.takes)).toBe(true)
+  } finally { await context.close() }
+}, 60_000)
+
 // A phone: a tap on Send sends the usual way; a hold (420 ms) pops the ways up from it, a slide to
 // one and letting go sends that way, letting go anywhere else sends nothing. The box keeps the caret
 // (and so the keyboard) all the while. Once, "Hold Send for more ways" says so. Where the thread
