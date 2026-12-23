@@ -10,9 +10,9 @@
   max-width: min(var(--threads-popout-max), var(--preview-room, 100vw));
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 8px;
+  padding: var(--threads-popout-pad);
   background: var(--float-bg, var(--bg-4));
-  border: 1px solid var(--popout-line, var(--line-raised));
+  border: 1px solid var(--float-line, var(--line-raised));
   border-radius: var(--popout-r);
   box-shadow: var(--shadow-float);
 }
@@ -51,7 +51,7 @@
 }
 @media (hover: hover) {
   .threads-popout-row:hover {
-    background: var(--fill-menu-hover);
+    background: var(--threads-popout-hover);
     color: var(--text-strong);
   }
 }
@@ -60,6 +60,10 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* A small point, 3 across. */
+.threads-popout-dot {
+  font-size: 9px;
 }
 /* A linked session's state or kind stays at the row's end. */
 .linked-peek .threads-popout-name {

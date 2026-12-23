@@ -29,6 +29,7 @@
   --fill-control-hover: rgb(151 151 159 / 0.161);
   --fill-control-press: rgb(151 151 159 / 0.239);
   --fill-menu-hover: rgb(151 151 159 / 0.122);
+  --threads-popout-hover: rgb(151 151 159 / 0.161);
   --menu-group-bg: var(--group);
   --menu-group-hover: var(--fill-menu-hover);
   /* A file waiting in the message box: its card, rule, tools and the panel a tall picture stands on. */

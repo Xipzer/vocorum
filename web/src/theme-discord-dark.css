@@ -29,6 +29,7 @@
   --fill-control-hover: rgb(255 255 255 / 0.1);
   --fill-control-press: rgb(255 255 255 / 0.181);
   --fill-menu-hover: rgb(255 255 255 / 0.063);
+  --threads-popout-hover: rgb(151 151 159 / 0.161);
   --menu-group-bg: #2c2d32;
   --menu-group-hover: #393a3f;
   /* A file waiting in the message box (2026-12-05 h-03): the card, its rule, its tools and the panel

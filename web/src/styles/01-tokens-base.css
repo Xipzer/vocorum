@@ -340,6 +340,8 @@
   /* Discord's More Active Threads popout (measured on its desktop app, 11 Dec): as wide as its
      rows up to 400; a 14/18 title 6 under the padding; 34 rows 2 apart; a 16 picture before the name. */
   --threads-popout-max: 400px;
+  --threads-popout-pad: 9px 7px 7px;
+  --threads-popout-hover: var(--fill-menu-hover);
   --threads-popout-title-pad: 6px 8px 0;
   --threads-popout-gap: 2px;
   --threads-popout-pic: 16px;
