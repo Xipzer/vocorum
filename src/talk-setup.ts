@@ -105,13 +105,15 @@ function cpuFlags(): string | null {
 export const talkTerms = () => `Talk to a thread aloud (preview: Linux, English)
 
 You speak, your words are posted to the thread as your own message, and the agent's answer is read to
-you. Hearing and voice run on this computer: no sound and no word goes to any service.
+you. Hearing and voice run on this computer: no speech service is used. The agent's AI provider gets your
+words, as it gets typed ones.
 
 What it costs
   Download   about ${COST.downloadGb} GB
   Disk       about ${COST.diskGb} GB
   Memory     about ${COST.memoryGb} GB, all the time it is on
   Processor  about one core while you talk, next to nothing otherwise. No graphics card needed.
+  Not tried on small computers: on a slow one the answers may come late or in pieces.
 
 What it fetches, each from its maker. By going on you accept their licences:
 ${LICENCES.map(([what, name, licence, link]) => `  ${what}: ${name}\n    ${licence}: ${link}`).join('\n')}
