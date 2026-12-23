@@ -116,6 +116,7 @@ import { pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
+import { foldsIn, unfold, unfolded, unfolding } from './unfold.ts'
 import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
 import { elsewhereRow } from './elsewhere.tsx'
 import { ErrorNote, PanelError, reasonFor } from './ErrorNote.tsx'
@@ -432,8 +433,15 @@ function ThoughtLine({ thought, children }: { thought: ThoughtStep; children?: R
   )
 }
 
+// The browser's own fold, opened and closed with the chat's motion.
+const foldTheirs = (e: React.MouseEvent<HTMLElement>) => {
+  e.preventDefault()
+  const details = e.currentTarget.parentElement as HTMLDetailsElement
+  unfold(e.currentTarget, () => { details.open = !details.open })
+}
+
 const StepToggle = ({ shown, label, onClick }: { shown: boolean; label: string; onClick: () => void }) => (
-  <button type="button" className="step-toggle" aria-expanded={shown} onClick={onClick}>{shown ? 'Hide' : label}</button>
+  <button type="button" className="step-toggle" aria-expanded={shown} onClick={(e) => unfold(e.currentTarget.closest<HTMLElement>('.step-line')!, onClick)}>{shown ? 'Hide' : label}</button>
 )
 
 // A finished thought: its reasoning, if its machine told it or this page saw it streamed, opens again from its row.
@@ -443,7 +451,7 @@ function ThoughtRow({ thought, id, told }: { thought: ThoughtStep; id: string; t
   return (
     <>
       <ThoughtLine thought={thought}>{text && <StepToggle shown={shown} label="Show reasoning" onClick={() => setShown(!shown)} />}</ThoughtLine>
-      {text && shown && <LiveText text={text} className="step-text step-reasoning" />}
+      {text && shown && <div className="unfolds"><LiveText text={text} className="step-text step-reasoning" /></div>}
     </>
   )
 }
@@ -457,7 +465,7 @@ function LiveThought({ thought, id, threadId }: { thought: ThoughtStep; id: stri
   return (
     <>
       <ThoughtLine thought={thought}>{text && <StepToggle shown={shown} label="Show reasoning" onClick={() => show(!shown)} />}</ThoughtLine>
-      {text && shown && <LiveText text={text} live className="step-text step-reasoning" />}
+      {text && shown && <div className="unfolds"><LiveText text={text} live className="step-text step-reasoning" /></div>}
     </>
   )
 }
@@ -523,7 +531,7 @@ function LiveTools({ threadId, ctx }: { threadId: string; ctx: MarkdownContext }
             <span className="step-tool">{t.name}</span>{t.title && <StepTitle tool={t.name} text={t.title} ctx={ctx} live />}
             {t.progress && <StepToggle shown={shown} label="Show progress" onClick={() => show(!shown)} />}
           </div>
-          {t.progress && shown && <LiveText text={t.progress} live className="step-text step-progress" />}
+          {t.progress && shown && <div className="unfolds"><LiveText text={t.progress} live className="step-text step-progress" /></div>}
         </div>
       ))}
     </div>
@@ -579,7 +587,7 @@ const Steps = memo(function Steps({ messages, after, before, ctx, render, picked
   return (
     <div className={head ? 'message' : 'message compact'}>
       {head}
-      <button className={`steps${open || holdsPick ? ' open' : ''}`} disabled={holdsPick} onClick={() => setOpen(!open)} aria-expanded={open || holdsPick}>
+      <button className={`steps${open || holdsPick ? ' open' : ''}`} disabled={holdsPick} onClick={(e) => unfold(e.currentTarget, () => setOpen(!open))} aria-expanded={open || holdsPick}>
         <Icon name="chevron" size={14} />
         <b>
           {lines.length} {lines.length === 1 ? 'step' : 'steps'}
@@ -587,9 +595,11 @@ const Steps = memo(function Steps({ messages, after, before, ctx, render, picked
         <span className="what">{summary}</span>
       </button>
       {(open || holdsPick) && (picked ? messages.map((m) => render(m, true)) : (
-        <div className="steps-list">
-          <StepRows lines={lines} ctx={ctx} live={working ? tailOf : ''} />
-          {working && <LiveTools threadId={tailOf} ctx={ctx} />}
+        <div className="unfolds">
+          <div className="steps-list">
+            <StepRows lines={lines} ctx={ctx} live={working ? tailOf : ''} />
+            {working && <LiveTools threadId={tailOf} ctx={ctx} />}
+          </div>
         </div>
       ))}
       {live && <LiveSteps entry={all.at(-1)!} ctx={ctx} threadId={tailOf} />}
@@ -1677,8 +1687,8 @@ const MessageItem = memo(function MessageItem({
         {/* Under the note, so the words that come later do not move it. */}
         {player && !foldTranscript && message.content && <div className="voice-transcript">{message.content}</div>}
         {foldTranscript && <details className="voice-words">
-          <summary className="steps"><Icon name="chevron" size={14} />Transcript</summary>
-          <div className="voice-transcript">{message.content}</div>
+          <summary className="steps" onClick={foldTheirs}><Icon name="chevron" size={14} />Transcript</summary>
+          <div className="unfolds"><div className="voice-transcript">{message.content}</div></div>
         </details>}
         {spoken && !player && (message.voice_note || attachments.length > 0) && (
           <div className="voice-unavailable" role="status">Recording unavailable</div>
@@ -3232,15 +3242,32 @@ export function Chat({
     underLine(el)
     noteReader(el)
     noteStood(el)
-    const observer = new ResizeObserver(() => {
+    // What he opens or closes in it stands where he pressed, or at the end he is at. What changes while that shows its way
+    // is held once it is there.
+    const folds = foldsIn(el, {
+      still: () => typeof follow.state !== 'object' && !el.dataset['prepending'],
+      placed: () => {
+        follow.keep(el)
+        noteReader(el)
+        noteStood(el)
+        heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
+      },
+      settled: () => fitted(),
+    })
+    const fitted = () => {
+      if (unfolding(el)) {
+        if (follow.state === 'end') follow.keep(el)
+        return
+      }
       const was = stood.current
       if (!rewrapped(el) && !resized(el, was) && !steady.current(el, was)) follow.keep(el)
       heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
       underLine(el)
-    })
+    }
+    const observer = new ResizeObserver(fitted)
     observer.observe(inner)
     observer.observe(el)
-    return () => { unbind(); observer.disconnect() }
+    return () => { folds(); unbind(); observer.disconnect() }
   }, [])
   // The pane's height changed (the keyboard or the + sheet came or went, the box grew): what he was
   // reading stays in view, as on Discord. At the end it stays at the end; scrolled up, the same
@@ -3299,6 +3326,7 @@ export function Chat({
   // message, and it is the one his eyes are on (reviewer, batch552 D1). Till his own scroll, or 10 s.
   const pressedRow = useRef<{ id: string; until: number } | null>(null)
   const noteStood = (el: HTMLElement) => {
+    if (unfolding(el)) return
     const rows = el.getElementsByClassName('message')
     const view = el.getBoundingClientRect().top, line = readingLine(el)
     // The first message whose foot is past the line: the one across it, or else the next.
@@ -3332,7 +3360,7 @@ export function Chat({
   }
   // Returns true when it moved the view to put his message back.
   const steadied = (el: HTMLDivElement, was = stood.current) => {
-    if (!was || was.width !== el.clientWidth || was.height !== el.clientHeight || follow.state !== 'free' || el.dataset['prepending']) return false
+    if (!was || unfolding(el) || was.width !== el.clientWidth || was.height !== el.clientHeight || follow.state !== 'free' || el.dataset['prepending']) return false
     // A scroll since the note is his or the list's, and nothing is put back over it; but under his hand
     // (a trackpad sends a scroll every frame) a change can land in the same frame as his scroll: what
     // moved beyond his scroll is the change's (reviewer 1d, M1).
@@ -3521,6 +3549,7 @@ export function Chat({
   // A message is opened with the stretch around it, however far back.
   // One jump at a time: it ends when another starts or the chat closes.
   const jump = async (id: string, unreadAfter?: string, fromReply?: string, top = false) => {
+    if (scroller.current) unfolded(scroller.current)
     left()
     stopGlide()
     const mine = jumping.current

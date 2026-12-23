@@ -211,6 +211,16 @@
 .steps-live .subtext {
   line-height: 18px;
 }
+/* What a line opens, while it comes out from under it or goes back (unfold.ts): cut at its foot, where what stands below
+   it is. Gone, it is a picture of itself, drawn above the place where it was so that the list is no longer for it. */
+.unfolds[data-moving] {
+  overflow-y: clip;
+}
+.unfolds[data-gone] {
+  position: absolute;
+  translate: 0 -100%;
+  pointer-events: none;
+}
 /* A thought among the steps, laid out like a tool line: a bulb, its time, its headline.
    The live one carries the working colour. */
 .step-thought svg {

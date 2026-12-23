@@ -8,6 +8,7 @@ import { inline, Markdown, type MarkdownContext } from './markdown.tsx'
 import { Icon } from './icons.tsx'
 import { errorText, explain, isWaiting, resumeCause, resumeControl, retryReason, rowMore, waitFor, waitLine, type WaitLine } from './resume.ts'
 import { dayTime } from './text.ts'
+import { unfold } from './unfold.ts'
 
 export function ResumeRow({ content, controls, ctx, interact }: { content: string; controls: Component[]; ctx: MarkdownContext; interact: Interact }) {
   const wait = isWaiting(controls) ? waitLine(content.split('\n')[0] ?? '') : null
@@ -70,15 +71,15 @@ export function Retries({ messages, ctx, render, picked, head }: { messages: Mes
   return (
     <div className={head ? 'message' : 'message compact'}>
       {head}
-      <button className={`steps retries${open || holdsPick ? ' open' : ''}`} disabled={holdsPick} onClick={() => setOpen(!open)} aria-expanded={open || holdsPick}>
+      <button className={`steps retries${open || holdsPick ? ' open' : ''}`} disabled={holdsPick} onClick={(e) => unfold(e.currentTarget, () => setOpen(!open))} aria-expanded={open || holdsPick}>
         <Icon name="chevron" size={14} />
         <b>Retried {lines.length} times</b>
         {reason && <span className="what">{reason}</span>}
       </button>
       {(open || holdsPick) && (picked ? messages.map((m) => render(m, true)) : (
-        <div className="steps-list">
+        <div className="unfolds"><div className="steps-list">
           {lines.some((l) => waitLine(l)) ? lines.map((l, i) => (waitLine(l) ? <SettledWait key={i} wait={waitLine(l)!} ctx={ctx} /> : <Markdown key={i} text={l.startsWith('-# ') ? l : `-# ${l}`} ctx={ctx} />)) : <Markdown text={lines.map((l) => (l.startsWith('-# ') ? l : `-# ${l}`)).join('\n')} ctx={ctx} />}
-        </div>
+        </div></div>
       ))}
     </div>
   )
