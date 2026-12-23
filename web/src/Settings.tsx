@@ -60,6 +60,7 @@ import { motionAt, reduceMotionChosen, setReduceMotion } from './motion.ts'
 import { canFeel, hapticsOn, setHaptics } from './haptics.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
+import { OneConversation } from './OneConversation.tsx'
 import { listen } from './perf.ts'
 import { away, followSwipe } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
@@ -2395,6 +2396,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
         </Group>
       )}
       <ChannelDiscordCopy state={state} channel={channel} />
+      {channel.type === 0 && state.features?.includes('channel-coordinator') && <OneConversation key={target} channel={channel} />}
     </Page>
   )
 }

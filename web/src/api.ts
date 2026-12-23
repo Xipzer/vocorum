@@ -340,6 +340,7 @@ export type ThreadSteps = { steps: ThreadStep[]; next: string | null }
 export type ThreadLive =
   | { thread_id: string; run: string; seq: number; reasoning: { block: string; offset: number; text: string } | null; tools: Array<{ id: string; name: string; title: string | null; status: 'running' | 'done' | 'failed'; progress: string | null }> }
   | { thread_id: string; run: null }
+export type ChannelConversation = { machine: string; state: 'here'; on: boolean } | { machine: string; state: 'away' | 'old'; on: null } | { machine: null }
 // features: what its machine side can do ('projects': New project and Add existing folders).
 export type MachineSummary = { name: string; registration_id?: string; online: boolean | null; waiting: number; running: number; failed: number; features?: string[]; /** Where it can be a new channel's agent, also while it is away: to the hub's owner alone. */ agent_guilds?: string[] }
 // A new channel's agent (channel-agent.ts): the folder it works in, and what the hub saw of it.
@@ -783,6 +784,8 @@ export const api = {
   createChannel: (guildId: string, body: { name: string; type?: 0 | 2 | 4 | 5 | 15; topic?: string | null; parent_id?: string | null; position?: number; permission_overwrites?: Overwrite[]; agent?: NewAgent }, begun?: (attempt: string) => void) => attempted<Channel>(newChannelsIn(guildId), body, { begun }),
   setProjectsRoot: (machine: string, path: string) => call<{ root: { path: string } }>(`/client/machines/${encodeURIComponent(machine)}/projects/root`, { method: 'PUT', json: { path }, limit: 60_000 }),
   checkFolder: ({ machine, registration }: ProjectMachine, body: { guild_id: string; parent_id: string | null; permission_overwrites?: Overwrite[]; folder: AgentFolder }) => call<FolderLook>(`/client/machines/${encodeURIComponent(machine)}/projects/check`, { method: 'POST', json: { ...body, expected_registration: registration }, limit: 60_000 }),
+  /** One conversation in the channel itself, in place of a thread for each message (src/channel-coordinator.ts). `machine`: whose agent works there. */
+  channelConversation: (id: string, on?: boolean) => call<ChannelConversation>(`/client/channels/${id}/coordinator`, on === undefined ? {} : { method: 'PUT', body: JSON.stringify({ on }) }),
   patchChannel: (id: string, body: { name?: string; topic?: string | null; parent_id?: string | null; position?: number; available_tags?: Array<Partial<ForumTag> & { name: string }>; applied_tags?: string[] }) => call<Channel>(`/client/channels/${id}/settings`, { method: 'PATCH', json: body }),
   reorderChannels: (guildId: string, moves: Array<{ id: string; position?: number; parent_id?: string | null }>) => call<{ channels: Channel[] }>(`/client/guilds/${guildId}/channels`, { method: 'PATCH', json: moves }),
   deleteChannel: (id: string) => call<{ deleted: string }>(`/client/channels/${id}`, { method: 'DELETE' }),
