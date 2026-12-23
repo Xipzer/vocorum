@@ -1378,7 +1378,7 @@ export function Composer({
     // The suggestions open above the box, or above the files' row and the line under it, and stop
     // 8pt short of the header.
     const header = el.closest('.chat')?.querySelector('.chat-header')
-    const highest = footer?.querySelector(':scope > .upload-row') ? footer.getBoundingClientRect().top : box?.getBoundingClientRect().top
+    const highest = footer?.querySelector(':scope > .upload-row:not(.going)') ? footer.getBoundingClientRect().top : box?.getBoundingClientRect().top
     if (box && header && highest !== undefined) box.style.setProperty('--above-box', `${Math.max(120, Math.floor(highest - header.getBoundingClientRect().bottom - 16))}px`)
   }
   useLayoutEffect(() => fit.current(true), [shown])
@@ -2221,7 +2221,7 @@ export function Composer({
       {/* A phone, and a touch tablet as Discord's iPad: thumbnails above the box, a tap opens the file's sheet. */}
       {!desktop && thumbs.length > 0 && (
         // A sideways drag here is the row's own, never the way back to the list.
-        <ul ref={rowEnd} className="upload-row" aria-label="Attachments" {...liveRows} data-swipe="off" onPointerDownCapture={thumbPress}>
+        <ul ref={rowEnd} className={`upload-row${thumbs.every((t) => t.leaving) ? ' going' : ''}`} aria-label="Attachments" {...liveRows} data-swipe="off" onPointerDownCapture={thumbPress}>
           {thumbs.map(({ u, leaving }) => (
             <UploadThumb key={u.key} upload={u} leaving={leaving} onOpen={(from) => previewFile(u, from)} onRetry={() => draftFiles.retry(draftKey, u.key)} onRemove={() => removeUpload(u)} />
           ))}

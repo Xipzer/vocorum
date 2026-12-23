@@ -287,13 +287,13 @@
   animation: thumb-out var(--move) var(--ease-out) forwards;
 }
 /* The last ones go over the box, not in a strip of their own: the chat came down in two steps, 18px of it after them. */
-.upload-row:not(:has(> :not(.leaving))) {
+.upload-row.going {
   height: 0;
   margin: 0;
   padding-block: 0;
   overflow: visible;
 }
-.upload-row:not(:has(> :not(.leaving))) > .upload-thumb {
+.upload-row.going > .upload-thumb {
   top: -72px;
 }
 @keyframes thumb-in {
@@ -539,7 +539,7 @@
      line under the row): the line that says what waits or works stays above everything, in the
      fade, on the room the chat keeps for it; the row is 12pt above the box. The chat gives up the
      row's height and no more. The suggestions open above the row. */
-  .footer:has(> .upload-row) .composer-box > .palette {
+  .footer:has(> .upload-row:not(.going)) .composer-box > .palette {
     bottom: calc(100% + var(--stack-h, 77px) + 8px);
   }
   /* While a recording is held, its hint takes the line above the box. */
@@ -608,7 +608,7 @@
      it, the ground solid under it), not cut at its edge: the line keeps its full 24pt, empty or
      not, and ends where the remove marks' room does (the row's 18pt above the footer), so the ramp
      ends on the ground before the marks and no chat shows between them. */
-  .footer:has(> .upload-row) > .status-line {
+  .footer:has(> .upload-row:not(.going)) > .status-line {
     min-height: 24px;
     bottom: calc(100% - 18px);
     /* Over the remove marks' room: a finger there is the marks' and the row's, but what the line says. */

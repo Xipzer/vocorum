@@ -221,6 +221,33 @@ test.skipIf(!ready)('phone: the chat comes down once as a message with a file go
   } finally { await page.context().close() }
 }, 60_000)
 
+// The ground under the pictures hung on into the box while the last of them faded: no upper edge for 0.2 s.
+for (const how of ['sent', 'taken away'] as const) test.skipIf(!ready)(`phone: the last picture is ${how}, and the box keeps its upper edge while it fades`, async () => {
+  const { page } = await open(`Edge ${how}`)
+  try {
+    await input(page).setInputFiles(pngs(['a']))
+    await page.waitForFunction(() => document.querySelector('.upload-thumb') && !document.querySelector('.upload-thumb.busy') && !document.getAnimations().some((a) => a.playState === 'running'))
+    await page.locator('.composer textarea').first().fill('With a picture')
+    const film = page.evaluate(() => new Promise<{ fading: number; over: number }>((done) => {
+      const t0 = performance.now(), seen = { fading: 0, over: -Infinity }
+      const tick = () => {
+        const line = document.querySelector('.footer > .status-line'), box = document.querySelector('.composer')!
+        if (document.querySelector('.upload-thumb.leaving')) {
+          seen.fading++
+          if (line) seen.over = Math.max(seen.over, line.getBoundingClientRect().bottom - box.getBoundingClientRect().top)
+        }
+        if (performance.now() - t0 > 2000) done(seen); else requestAnimationFrame(tick)
+      }
+      tick()
+    }))
+    if (how === 'sent') await page.getByRole('button', { name: /^Send/ }).first().tap()
+    else await page.getByRole('button', { name: /^Remove/ }).first().tap()
+    const { fading, over } = await film
+    expect(fading, 'frames in which it fades').toBeGreaterThan(0)
+    expect(over, 'points of the box under the ground').toBeLessThanOrEqual(0.5)
+  } finally { await page.context().close() }
+}, 60_000)
+
 for (const at of ['start', 'end'] as const) {
   test.skipIf(!ready)(`phone: a thumbnail removed with the row at its ${at} shrinks where it was and the others slide into place by a transform`, async () => {
     const { page } = await open(`Remove ${at}`)
