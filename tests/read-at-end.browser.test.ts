@@ -351,3 +351,41 @@ test.skipIf(!behaviour)('a chat he marked unread stays so while he is in it, thr
     expect(BigInt((await onHub(channel.id))!)).toBeLessThan(BigInt(last.id))
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!behaviour)('his own message goes out in another chat (a scheduled one): its row is not drawn unread, not for a frame, unless something unread stood before it', async () => {
+  const p = await f.page('desktop')
+  // What the hub says of the read comes half a second behind the message.
+  await p.routeWebSocket('**/client/events', (ws) => {
+    ws.connectToServer().onMessage((raw) => { const late = String(raw).includes('"MESSAGE_ACK"'); setTimeout(() => ws.send(raw), late ? 500 : 0) })
+  })
+  try {
+    const at = await long(), there = await long()
+    await f.go(p, `#/c/${there.channel.id}`)
+    await shown(p, there.last)
+    await isRow(p, there.channel.id, 'read')
+    await goto(p, `#/c/${at.channel.id}`)
+    await shown(p, at.last)
+    await p.evaluate((id) => {
+      const w = window as unknown as { __unread: number }
+      w.__unread = 0
+      const look = () => { if (document.querySelector(`.sidebar [data-nav="${id}"]`)?.classList.contains('unread')) w.__unread++; requestAnimationFrame(look) }
+      look()
+    }, there.channel.id)
+    const due = async (content: string) => {
+      const when = Date.now() + 3_000_000
+      await reader.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: there.channel.id, content, at: when } })
+      await f.hub.schedules.runDue(when)
+      return (await f.hub.twin.prisma.message.findFirstOrThrow({ where: { channelId: there.channel.id, content } })).id
+    }
+    const mine = await due('The weekly summary')
+    await expect.poll(() => onHub(there.channel.id)).toBe(mine)
+    await p.waitForTimeout(500)
+    expect(await p.evaluate(() => (window as unknown as { __unread: number }).__unread)).toBe(0)
+    await there.channel.send('Something new')
+    await isRow(p, there.channel.id, 'unread')
+    await due('And the monthly one')
+    await p.waitForTimeout(500)
+    await isRow(p, there.channel.id, 'unread')
+    expect(await onHub(there.channel.id)).toBe(mine)
+  } finally { await p.context().close() }
+}, 60_000)

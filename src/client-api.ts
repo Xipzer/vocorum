@@ -411,7 +411,7 @@ export class ClientApi {
       if (body['viewer'] !== undefined && body['viewer'] !== `${this.hub.options.config.botUserId}:${v.userId}`) throw new HttpError(409, 'The signed-in viewer changed')
       const visible = await this.hub.access.visibleChannels(v.userId)
       const pick = (value: unknown) => Object.entries((value ?? {}) as Record<string, unknown>).filter((e): e is [string, string] => /^\d{1,20}$/.test(e[0]) && visible.has(e[0]) && typeof e[1] === 'string' && /^\d{1,20}$/.test(e[1])).slice(0, 5000)
-      const entries = pick(body['read'])
+      const entries = await this.pastOwn(v.userId, pick(body['read']))
       await this.hub.store.markRead(v.userId, entries)
       // "Mark unread": read up to just before that message, even if that moves back.
       const unread = pick(body['unread']).map(([channelId, messageId]): [string, string] => [channelId, String(BigInt(messageId) - 1n)])
@@ -1698,8 +1698,9 @@ export class ClientApi {
     // queue on offer there before: the hub keeps no session of an archived thread.
     const reopen = async (archived = false) => { if (thread && channel.archived) await this.hub.twin.simulateThreadArchive({ channelId, archived }) }
     // Sending a message in a thread joins it, as on Discord.
-    const sent = async <T>(message: T) => {
+    const sent = async <T extends { id: string }>(message: T) => {
       if (thread) await this.hub.twin.simulateThreadMember({ channelId, userId: v.userId, joined: true })
+      await this.readOwn(v.userId, channelId, message.id).catch((error) => console.error('[hub] own message not marked read:', error))
       return message
     }
     // A forward (Discord's message_reference type 1): a snapshot of a message the viewer can read, and nothing else.
@@ -1756,6 +1757,32 @@ export class ClientApi {
       ...(nonce !== null && { nonce, once }),
     })
     return sent(message)
+  }
+
+  // His own words are no news to him. Where he had read all before them the chat stays read, also with no window of his
+  // open there: a scheduled message, one the hub sent for him, a forward.
+  private async readOwn(userId: string, channelId: string, messageId: string) {
+    const others = await this.newest({ channelId, id: { not: messageId } })
+    const before = others.find((id) => compareSnowflakes(id, messageId) < 0), read = await this.hub.store.readIn(userId, channelId)
+    if (before ? !read || compareSnowflakes(before, read) > 0 : others.length) return
+    await this.hub.store.markRead(userId, [[channelId, messageId]])
+    this.hub.events.send('MESSAGE_ACK', { channel_id: channelId, message_id: messageId, manual: false }, { userId })
+  }
+
+  // A read that comes after such a message was sent (his phone had been away): with only his own words behind it, up to the last.
+  private async pastOwn(userId: string, entries: Array<[string, string]>) {
+    if (!entries.length) return entries
+    const last = new Map((await this.prisma.channel.findMany({ where: { id: { in: entries.map(([id]) => id) } }, select: { id: true, lastMessageId: true } })).map((c) => [c.id, c.lastMessageId]))
+    return Promise.all(entries.map(async ([channelId, at]): Promise<[string, string]> => {
+      const newest = last.get(channelId)
+      if (!newest || compareSnowflakes(newest, at) <= 0) return [channelId, at]
+      return [channelId, (await this.newest({ channelId, NOT: { authorId: userId } })).some((id) => compareSnowflakes(id, at) > 0) ? at : newest]
+    }))
+  }
+
+  // By time: as text, a longer ID of Discord's sorts before a shorter, older one. A few, for those of one moment.
+  private async newest(where: { channelId: string; id?: { not: string }; NOT?: { authorId: string } }) {
+    return (await this.prisma.message.findMany({ where, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: 5, select: { id: true } })).map((m) => m.id)
   }
 
   // How a message goes that belongs to the person's last one in the thread, sent moments before from

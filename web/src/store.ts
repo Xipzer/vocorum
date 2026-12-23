@@ -3153,7 +3153,11 @@ class Store {
         if (mention && !this.justCounted.has(message.id) && snowflakeGt(message.id, this.data.seen[message.channel_id]))
           this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
         this.receiveMessage(message)
+        // His own, sent from elsewhere or for him by the hub: a chat he had read to its end stays read. The hub decides it
+        // and says so a moment later (readOwn); drawn unread until then, its row flashed.
+        const read = me === message.author.id && !snowflakeGt(this.lasts[message.channel_id], this.data.seen[message.channel_id])
         if (news) this.bumpLastMessage(message.channel_id, message.id, message.author.id)
+        if (news && read) this.setSeen(message.channel_id, message.id)
         if (channel && preview) {
           if (isDm(channel)) this.liveDmPreview(channel.id, preview)
           else this.previews.set(channel.id, preview)

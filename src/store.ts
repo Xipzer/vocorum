@@ -583,6 +583,11 @@ export class HubStore {
     return Object.fromEntries((await this.rows('SELECT channel_id, message_id FROM user_read_state WHERE user_id = ?', [userId])).map((row) => [String(row['channel_id']), String(row['message_id'])]))
   }
 
+  async readIn(userId: string, channelId: string): Promise<string | undefined> {
+    const [row] = await this.rows('SELECT message_id FROM user_read_state WHERE user_id = ? AND channel_id = ?', [userId, channelId])
+    return row && String(row['message_id'])
+  }
+
   // Sets the position as given, backwards too (mark unread).
   async setRead(userId: string, entries: Array<[channelId: string, messageId: string]>) {
     if (entries.length === 0) return
