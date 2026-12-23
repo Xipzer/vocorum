@@ -224,7 +224,7 @@ export const foldEnded = ({ target, currentTarget }: { target: EventTarget; curr
 // Closes a dialog after its exit animation (Discord's modal and settings close).
 // Phones close at once unless the same layer animates there too (`phones`).
 export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones = false) {
-  if (!el || motion() === 'auto' || (!phones && !window.matchMedia(media('(--wide)')).matches)) return done()
+  if (!el || document.hidden || motion() === 'auto' || (!phones && !window.matchMedia(media('(--wide)')).matches)) return done()
   if (el.dataset['leaving'] !== undefined) return
   // The stylesheet's animations and transitions: a dialog's exit is an animation, a phone's sheet
   // slides down by a transition.
@@ -236,17 +236,20 @@ export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones
   // The exit is over when the animations it started are. They run on the page's frames, which
   // come late on a busy device: `ms` from the click would cut them short (a phone's sheet, whose
   // slide iOS starts once the busy page hands it over, was taken away 85% of the way down). The
-  // timer is for a layer with no exit animation, and for a page that draws no frames (a hidden
-  // tab), where they never end.
+  // timer is for a layer with no exit animation. A page that is not seen draws no frames, so there
+  // they never end: it goes at once, or he would come back to what he has closed.
   const started = running().filter((a) => !before.has(a))
   let over = false
   const end = () => {
     if (over) return
     over = true
     window.clearTimeout(timer)
+    document.removeEventListener('visibilitychange', unseen)
     release()
     done()
   }
+  const unseen = () => { if (document.hidden) end() }
+  document.addEventListener('visibilitychange', unseen)
   const timer = window.setTimeout(end, started.length ? ms + 1000 : ms)
   if (started.length) void Promise.allSettled(started.map((a) => a.finished)).then(end)
 }

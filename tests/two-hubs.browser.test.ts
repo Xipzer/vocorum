@@ -22,7 +22,7 @@ const ATTIC: Place = { id: 'a1', name: 'Attic', own: true, here: true, front: tr
 const STUDIO: Place = { id: 'b2', name: 'Studio', own: false, here: false, front: false, unread: 3, call: false }
 const link = (hub: string) => `vocorum://pair?h=${hub}&a=100.64.0.2&p=47443&hp=47080&fp=${'ab'.repeat(32)}&c=ABCDEFGHJK`
 
-type App = { places?: Place[]; feature?: boolean; info?: Record<string, unknown>; known?: unknown; fails?: Record<string, string>; theme?: string }
+type App = { places?: Place[]; feature?: boolean; info?: Record<string, unknown>; known?: unknown; fails?: Record<string, string>; theme?: string; motion?: true }
 const shell = ({ places, known, fails }: { places: Place[]; known: unknown; fails: Record<string, string> }) => {
   const w = window as any, inner = w.__TAURI_INTERNALS__.invoke
   w.places = places
@@ -38,8 +38,8 @@ const shell = ({ places, known, fails }: { places: Place[]; known: unknown; fail
     return inner(cmd, args)
   }
 }
-async function app(size: Size, { places = [ATTIC, STUDIO], feature = true, info = {}, known = null, fails = {}, theme }: App = {}) {
-  const p = await fold.page(size, theme ? { theme } : {}, { touch: size !== 'desktop', ios: true })
+async function app(size: Size, { places = [ATTIC, STUDIO], feature = true, info = {}, known = null, fails = {}, theme, motion }: App = {}) {
+  const p = await fold.page(size, theme ? { theme } : {}, { touch: size !== 'desktop', ios: true, motion })
   await soundless(p.context())
   await p.context().addInitScript(shell, { places, known, fails })
   const state = { pendingLink: null as string | null }
@@ -286,6 +286,32 @@ check('two answers of the app in the other order: the page he sees does not take
   }, { away: [{ ...ATTIC, front: false }, { ...STUDIO, front: true }], here: [ATTIC, STUDIO] })
   await p.waitForTimeout(600)
   expect(await p.evaluate(() => document.visibilityState)).toBe('visible')
+  await p.context().close()
+})
+
+// WebView2 draws no frames for a page behind another, so an exit begun there stood until its last timer: he came back to a question he had answered.
+check('a dialog that is leaving when he goes to the other hub is gone at once, and one closed behind it too', async () => {
+  const { p } = await app(IPAD, { motion: true })
+  await fold.go(p, '')
+  // An exit with no end of its own, as without frames.
+  await p.addStyleTag({ content: '[data-leaving], [data-leaving] * { animation-duration: 60s !important }' })
+  const dialog = p.getByRole('dialog', { name: 'Name this Vocorum' })
+  const press = () => dialog.getByRole('button', { name: 'Cancel' }).evaluate((b) => (b as HTMLElement).click())
+  const left = () => p.evaluate(() => new Promise<number>((r) => setTimeout(() => r(document.querySelectorAll('[role="dialog"]').length), 50)))
+  const goes = async (front: boolean) => {
+    await tell(p, [{ ...ATTIC, front }, { ...STUDIO, front: !front }])
+    await p.waitForFunction((front) => document.hidden === !front, front)
+  }
+  await rename(p)
+  await press()
+  expect(await p.locator('[data-leaving] [role="dialog"]').count(), 'it leaves with its exit').toBe(1)
+  await goes(false)
+  expect(await left()).toBe(0)
+  await goes(true)
+  await rename(p)
+  await goes(false)
+  await press()
+  expect(await left()).toBe(0)
   await p.context().close()
 })
 
