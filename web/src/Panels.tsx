@@ -34,7 +34,7 @@ import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
-import { authorName, type ListedChats, DM_GUILD, dmName, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, rolesHere, sameButCounts, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
+import { authorName, type ListedChats, DM_GUILD, dmName, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, readable, rolesHere, sameButCounts, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { failureText, because } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
 import { orNotDone } from './hub-away.ts'
@@ -646,9 +646,9 @@ function useMentions(guildId?: string, channelId?: string) {
   const access = useStore(d => d.accessVersion)
   const place = `${channelId ?? ''}/${guildId ?? ''}`
   const [read, setMentions] = useState<Mention[] | null>(() => mentionLists.get(place) ?? null)
-  // The rows stand while they are read again, without those of a chat the hub no longer names.
-  const chats = useStore((d) => (d.keptAt === undefined && !d.pendingAccess ? d.state : null), sameButCounts)
-  const mentions = useMemo(() => (read && chats && !read.every(m => store.channel(m.channel.id)) ? read.filter(m => store.channel(m.channel.id)) : read), [read, chats])
+  // The rows stand while they are read again, without those of a chat the hub no longer lets him read.
+  const chats = useStore((d) => (d.keptAt === undefined ? d.state : null), sameButCounts)
+  const mentions = useMemo(() => (read && chats && !read.every(m => readable(store.channel(m.channel.id))) ? read.filter(m => readable(store.channel(m.channel.id))) : read), [read, chats])
   useEffect(() => { if (mentions) mentionLists.set(place, mentions) }, [mentions])
   const [error, setError] = useState<string | null>(null)
   const seen = useStore((d) => d.seen)

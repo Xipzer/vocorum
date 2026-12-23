@@ -1,7 +1,7 @@
 // Lists that are there at once because the device or the app kept them (last-read.ts, known.ts), met by a change of what he
 // may see and a late answer: a chat that was taken from him is in none of them once the hub's state says so, however long
 // the list's own answer takes.
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type ThreadChannel } from 'discord.js'
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits, type ThreadChannel } from 'discord.js'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import type { Page } from 'playwright-core'
 import { openDashboardTab } from './dashboard-tab.ts'
@@ -9,20 +9,21 @@ import { behaviour, startFold, type Fold } from './fold-kit.ts'
 import { hubGap } from './hub-gap.ts'
 
 let f: Fold
-const hidden = new Set<string>()
+const hidden = new Set<string>(), wordless = new Set<string>()
 beforeAll(async () => {
   if (!behaviour) return
   f = await startFold()
   const view = f.hub.access.view.bind(f.hub.access)
   vi.spyOn(f.hub.access, 'view').mockImplementation(async (user) => {
     const before = await view(user)
-    if (user !== f.owner || !hidden.size) return before
+    if (user !== f.owner || !(hidden.size + wordless.size)) return before
     const channels = new Map(before.channels), listed = new Map(before.listed)
     for (const id of hidden) { channels.delete(id); listed.delete(id) }
+    for (const id of wordless) for (const of of [channels, listed]) of.set(id, PermissionFlagsBits.ViewChannel)
     return { ...before, channels, listed }
   })
 }, 60_000)
-afterEach(() => hidden.clear())
+afterEach(() => { hidden.clear(); wordless.clear() })
 afterAll(async () => { vi.restoreAllMocks(); await f?.stop() })
 
 let n = 0
@@ -52,6 +53,16 @@ async function hold(p: Page, url: RegExp) {
   })
   return { asked: () => open.length, release: () => { holding = false; for (const go of open.splice(0)) go() } }
 }
+/** Access is checked once more, for something else, and the hub is slow to say. */
+async function checking(p: Page, seen: () => Promise<void>) {
+  const state = await hold(p, /\/client\/state/)
+  try {
+    f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.website.guildId }, { guildId: f.demo.website.guildId })
+    await expect.poll(state.asked).toBeGreaterThan(0)
+    await p.waitForTimeout(300)
+    await seen()
+  } finally { state.release() }
+}
 const text = (p: Page) => p.locator('body').innerText()
 
 for (const size of ['desktop', 'phone'] as const) {
@@ -80,6 +91,10 @@ for (const size of ['desktop', 'phone'] as const) {
       await p.waitForTimeout(500)
       expect(await text(p)).not.toContain(thread.name)
       expect(await text(p)).not.toContain(`open the closed door on a ${size}`)
+      await checking(p, async () => {
+        expect(await text(p)).not.toContain(thread.name)
+        expect(await text(p)).not.toContain(`open the closed door on a ${size}`)
+      })
       held.release()
       await p.waitForTimeout(500)
       expect(await text(p)).not.toContain(thread.name)
@@ -108,6 +123,26 @@ for (const size of ['desktop', 'phone'] as const) {
     } finally { held?.release(); await p.context().close() }
   }, 60_000)
 
+  test.skipIf(!behaviour)(`${size}: a chat whose messages he may no longer read keeps no words of them in Agents`, async () => {
+    const thread = await asking(`may I air the closed door on a ${size}?`)
+    const p = await f.page(size)
+    let held: Awaited<ReturnType<typeof hold>> | undefined
+    try {
+      const hub = await hubGap(f, p)
+      await start(p)
+      await openDashboardTab(p, 'Waiting', phone)
+      await p.locator('.agents-panel').getByText(`air the closed door on a ${size}`).first().waitFor()
+      await hub.away()
+      await p.locator('.offline-notice').first().waitFor({ state: 'attached' })
+      wordless.add(thread.id)
+      held = await hold(p, /\/client\/(inbox|overview)/)
+      await hub.back()
+      await p.locator('.offline-notice').first().waitFor({ state: 'detached' })
+      await p.waitForTimeout(1200)
+      expect(await p.locator('.agents-panel').innerText()).not.toContain(`air the closed door on a ${size}`)
+    } finally { held?.release(); await p.context().close() }
+  }, 60_000)
+
   test.skipIf(!behaviour)(`${size}: the Inbox shows no mention from a chat taken while the hub was away`, async () => {
     const thread = await asking(`shall I lock the closed door on a ${size}?`)
     const p = await f.page(size)
@@ -126,6 +161,7 @@ for (const size of ['desktop', 'phone'] as const) {
       await p.locator('.offline-notice').first().waitFor({ state: 'detached' })
       await p.waitForTimeout(1200)
       expect(await text(p)).not.toContain(`lock the closed door on a ${size}`)
+      await checking(p, async () => expect(await text(p)).not.toContain(`lock the closed door on a ${size}`))
     } finally { held?.release(); await p.context().close() }
   }, 60_000)
 

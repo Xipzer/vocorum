@@ -4,16 +4,17 @@
 import { useMemo } from 'react'
 import type { MachineSummary, SessionSummary } from './api.ts'
 import { lastRead } from './last-read.ts'
-import { sameButCounts, store, useStore } from './store.ts'
+import { readable, sameButCounts, store, useStore } from './store.ts'
 
 const machinesRead = lastRead<MachineSummary[]>('machines', () => (store.data.sessionsRead ? store.data.machines : undefined), true)
 const sessionsRead = lastRead<Record<string, SessionSummary>>('sessions', () => (store.data.sessionsRead ? Object.fromEntries(Object.entries(store.data.sessions).filter(([, s]) => s.state !== 'idle')) : undefined), true)
 
 const NONE: Record<string, SessionSummary> = {}
-/** Those of chats he may read by the hub's word. While there is none, or it is asked again, they stay as they were. */
+/** Those of chats he may read by the hub's word. While there is none they stay as they were; while it is asked again its
+ *  last word stands, or what it took away would be back until the answer. */
 function useMayRead(kept: Record<string, SessionSummary> | undefined) {
-  const chats = useStore((d) => (d.keptAt === undefined && !d.pendingAccess ? d.state : null), sameButCounts)
-  return useMemo(() => kept && chats ? Object.fromEntries(Object.entries(kept).filter(([id]) => store.channel(id))) : kept, [kept, chats])
+  const chats = useStore((d) => (d.keptAt === undefined ? d.state : null), sameButCounts)
+  return useMemo(() => kept && chats ? Object.fromEntries(Object.entries(kept).filter(([id]) => readable(store.channel(id)))) : kept, [kept, chats])
 }
 type Read = 'now' | 'earlier' | 'not yet'
 

@@ -74,7 +74,7 @@ const unfinished = (m: Message) => m.local || m.pending || m.local_voice
 const laterEdit = (a: Message, b: Message) => !!a.edited_timestamp &&
   Date.parse(a.edited_timestamp) > (b.edited_timestamp ? Date.parse(b.edited_timestamp) : 0)
 
-function readable(channel: Channel | undefined) {
+export function readable(channel: Channel | undefined) {
   if (!channel?.permissions || !/^\d+$/.test(channel.permissions)) return false
   const have = bits(channel.permissions), want = P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY
   return !!(have & P.ADMINISTRATOR) || (have & want) === want
@@ -976,8 +976,8 @@ class Store {
       if (previous && !handoff && pending && this.data.state) this.withdraw(previous, this.data.state, pending)
       // What agents do in a chat goes with the chat: their own list is read apart, and can be long in coming.
       if (previous && this.data.state) {
-        const was = new Set([...previous.channels, ...previous.threads].map((c) => c.id))
-        const sessions = Object.entries(this.data.sessions), left = sessions.filter(([id]) => !was.has(id) || this.channel(id))
+        const was = new Map([...previous.channels, ...previous.threads].map((c) => [c.id, readable(c)]))
+        const sessions = Object.entries(this.data.sessions), left = sessions.filter(([id]) => !was.has(id) || (this.channel(id) && (!was.get(id) || readable(this.channel(id)))))
         if (left.length < sessions.length) this.set({ sessions: Object.fromEntries(left) })
       }
       for (const listener of this.snapshotListeners) listener()
