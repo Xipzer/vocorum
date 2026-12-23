@@ -278,9 +278,10 @@ export function revealTab(strip: HTMLElement) {
   const on = strip.querySelector<HTMLElement>('[aria-selected="true"]')
   for (let el = on?.parentElement; on && el && el !== strip.parentElement; el = el.parentElement) {
     if (el.scrollWidth <= el.clientWidth) continue
-    const box = el.getBoundingClientRect(), r = on.getBoundingClientRect()
-    if (r.left < box.left) el.scrollLeft -= box.left - r.left
-    else if (r.right > box.right) el.scrollLeft += r.right - box.right
+    // With the strip's own room beside it: flush at the edge it looks cut off, and as if nothing came after it.
+    const box = el.getBoundingClientRect(), r = on.getBoundingClientRect(), room = parseFloat(getComputedStyle(el).paddingInlineStart) || 0
+    if (r.left - room < box.left) el.scrollLeft -= box.left - r.left + room
+    else if (r.right + room > box.right) el.scrollLeft += r.right + room - box.right
     return
   }
 }
