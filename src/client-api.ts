@@ -1765,6 +1765,8 @@ export class ClientApi {
     const others = await this.newest({ channelId, id: { not: messageId } })
     const before = others.find((id) => compareSnowflakes(id, messageId) < 0), read = await this.hub.store.readIn(userId, channelId)
     if (before ? !read || compareSnowflakes(before, read) > 0 : others.length) return
+    // Who has not opened the app yet gets no position: with one, the page would not take all it shows at first sight for read.
+    if (!read && !(await this.hub.store.hasRead(userId))) return
     await this.hub.store.markRead(userId, [[channelId, messageId]])
     this.hub.events.send('MESSAGE_ACK', { channel_id: channelId, message_id: messageId, manual: false }, { userId })
   }

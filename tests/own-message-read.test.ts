@@ -108,3 +108,10 @@ test('what he wrote on Discord, or as a new post, is no news to him either; a bo
   const post = await a.json(`/client/channels/${forum}/threads`, { method: 'POST', json: { name: 'A post', content: 'Its first words' } })
   expect(await read(post.thread.id)).toBe(post.message.id)
 }, 30_000)
+
+test('who has not opened Vocorum yet gets no position from his words on Discord: at first sight all is read, not unread', async () => {
+  const id = await room(), newcomer = await t.hub.twin.createUser({ username: 'newcomer' })
+  await t.hub.twin.mirrorMessage({ id: String(BigInt(id) + 1n), channelId: id, authorId: newcomer, content: 'From Discord', timestamp: new Date() })
+  await t.hub.events.flush()
+  expect(await t.hub.store.readState(newcomer)).toEqual({})
+}, 30_000)

@@ -588,6 +588,10 @@ export class HubStore {
     return row && String(row['message_id'])
   }
 
+  async hasRead(userId: string) {
+    return (await this.rows('SELECT 1 FROM user_read_state WHERE user_id = ? LIMIT 1', [userId])).length > 0
+  }
+
   // Sets the position as given, backwards too (mark unread).
   async setRead(userId: string, entries: Array<[channelId: string, messageId: string]>) {
     if (entries.length === 0) return
