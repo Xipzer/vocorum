@@ -107,7 +107,7 @@ test('a tap in his hand is kept as its kind and how long the app took, and nothi
 })
 
 test('a press on the microphone keeps how long until it recorded and the known steps of it, and nothing else', () => {
-  const t = Date.now(), took = { session: 12, node: 3, ready: 1.5, engine: 160, file: 0, first: 40, haptics: 1 }
+  const t = Date.now(), took = { session: 12, node: 3, ready: 1.5, engine: 160, file: 0, first: 40, haptics: 1, playing: 0, hears: 1, speaks: 2, rested: 999 }
   expect(cleanEvent({ k: 'mic-live', t, m: 5, v: 'thread', s: 'cold', ms: 331.2, took: { ...took, words: 'hello', studio: 4 }, n: 'button.mic', x: 0.5, text: 'hello' })).toEqual({ k: 'mic-live', t, m: 5, v: 'thread', s: 'cold', ms: 331.2, took })
   expect(cleanEvent({ k: 'mic-live', t, m: 5, s: 'open', ms: -1, took: { engine: 'long', first: -4 } })).toEqual({ k: 'mic-live', t, m: 5 })
   expect(cleanEvent({ k: 'tap', t, m: 5, took })).toEqual({ k: 'tap', t, m: 5 })

@@ -72,7 +72,9 @@ and is never sent anywhere else.
 - **The microphone:** each press on it that came to record is one event `mic-live` (`web/src/app-mic.ts`), at the press: `ms`
   until it recorded, `s` whether it stood open still (`warm`) or not (`cold`), and in the iPhone and iPad app `took`, the
   ms of each step there by name (`session`, `node`, `ready`, `engine`, `file`, `first`), with `haptics` 1 where iOS plays
-  taps while it records. Never how long the note was, or anything of it.
+  taps while it records;
+  and what it was opened on: `playing` 1 where another app played, `hears` and `speaks` (1 the device itself, 2 wireless,
+  3 by a cable, 4 another, 0 none), `rested`, the seconds since it was last open, 999 at most. Never how long the note was, or anything of it.
 - **What could not be drawn:** when the app, or one message or document in it, fails to draw, one event
   `fault`: `s` (`app` or `part`), `e` the error's name from a fixed list (else `other`), `at` where it was
   thrown and `in` the parts it was in (three places at most each: script `f`, line `l`, column `c`), and `c`

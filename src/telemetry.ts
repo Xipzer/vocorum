@@ -78,10 +78,12 @@ export const HAPTIC = ['haptic'] as const
 export const HAPTIC_STATES = new Set(['selection', 'light', 'medium', 'heavy', 'soft', 'rigid', 'success', 'warning', 'error'])
 // A press on the microphone, once it recorded (web/src/app-mic.ts MicLive): whether it was open still (s, one of MIC_STATES),
 // how long it took (ms), and in the iPhone and iPad app how long each of MIC_STEPS took there (took; `haptics`: 1 where iOS
-// plays taps while it records). Nothing else is kept of it, and never a word of the note.
+// plays taps while it records; what it was opened on, `playing`: 1 where another app played, `hears` and `speaks`: 1 the
+// device itself, 2 wireless, 3 by a cable, 4 another, `rested`: seconds since it was last open, 999 at most). Nothing else
+// is kept of it, and never a word of the note.
 export const MIC = ['mic-live'] as const
 export const MIC_STATES = new Set(['cold', 'warm'])
-export const MIC_STEPS = ['session', 'node', 'ready', 'engine', 'file', 'first', 'haptics'] as const
+export const MIC_STEPS = ['session', 'node', 'ready', 'engine', 'file', 'first', 'haptics', 'playing', 'hears', 'speaks', 'rested'] as const
 // What could not be drawn (web/src/telemetry.ts faultOf): the whole app or one part of it (s, one of
 // FAULT_STATES), the error's name (e, one of ERRORS, else "other"), where in the app's scripts it was thrown
 // (at) and what it was in (in), at most FAULT_SPOTS each, and React's number for its own errors (c). A script
