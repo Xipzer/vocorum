@@ -16,6 +16,9 @@ const rows = (p: Page) => p.evaluate(async () => {
   if (!(await indexedDB.databases()).some((d) => d.name === 'vocorum-previews' && d.version)) return []
   return new Promise<Row[]>((done) => {
     const open = indexedDB.open('vocorum-previews')
+    // Dropped since it was listed: not made anew here, an empty one that never answers.
+    open.onupgradeneeded = () => open.transaction!.abort()
+    open.onerror = () => done([])
     open.onsuccess = () => {
       const all = open.result.transaction('rows').objectStore('rows').getAll()
       all.onsuccess = () => { open.result.close(); done(all.result as Row[]) }
