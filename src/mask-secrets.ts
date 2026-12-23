@@ -751,7 +751,7 @@ function argued(text: string, page: boolean, reads: Reads): Span[] {
     if (strength === WEAK && /[/\\]|\.\w{1,5}$/.test(value)) continue
     TYPE.lastIndex = start
     if (call && ((TYPE.test(text) && TYPE.lastIndex === end) || value.toLowerCase() === m[3]!.toLowerCase())) continue
-    if (call && text[at - m[0].length - m[2]!.length - 1] === '[' && !inPairs(text, at - m[0].length - m[2]!.length - 1, end + m[2]!.length, value)) continue
+    if (call && text[at - m[0].length - m[2]!.length - 1] === '[' && !(text.startsWith(m[2]!, end) && inPairs(text, at - m[0].length - m[2]!.length - 1, end + m[2]!.length, value))) continue
     if (secretLike(value, page && call ? WEAK : strength, quoted && !(page && call))) spans.push([start, end])
     FLAG.lastIndex = Math.max(at, end)
   }
@@ -804,6 +804,8 @@ function besides(text: string): Span[] {
     // In a sentence a key, a token (the coin too) and to pass something are common words: only behind || or ?? they count.
     if (!strength || ((strength !== STRONG || /^(?:\w*[a-z])?token/i.test(m[1]!)) && !/[|?]{2}[ \t]*["'`]?$/.test(m[0]))) { BESIDE.lastIndex = m.index + m[1]!.length; continue }
     const [start, end] = m[2] ? [at, at + upTo(text, at, m[2])] : [at, at + /^\S*/.exec(text.slice(at, at + 260))![0].replace(/[,;.)]+$/, '').length], value = text.slice(start, end)
+    // The folder a shell stands in: cp $PWD /srv/app-1.
+    if (/^pwd$/i.test(m[1]!) && /^[~/.]/.test(value)) continue
     if (value && !value.startsWith(REDACTED) && !STAND_IN.test(value) && !nameStrength(value.replace(/-/g, '_')) && !/^(?:string|number|undefined|object|boolean|function)$/.test(value) && secretLike(value, strength, true)) spans.push([start, end])
     BESIDE.lastIndex = Math.max(end, m.index + m[1]!.length)
   }

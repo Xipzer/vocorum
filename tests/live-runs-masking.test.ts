@@ -266,6 +266,13 @@ test('any text, cut into deltas anywhere and sent again from any earlier point, 
   }
 }, 600_000)
 
+test('a list of two whose second stands open at a Windows line end reads the same live', async () => {
+  const text = 'set [["token", "token\r\n]: x', run = liveRun()
+  let length = 0
+  for (const c of text) length = await run.put({ block: 'r1', offset: length, text: c })
+  expect(run.read()).toEqual({ block: 'r1', offset: 0, text: maskSecrets(text) })
+})
+
 test('a new block starts afresh, a tools-only update leaves the text as it is, and no reasoning clears it', async () => {
   const run = liveRun()
   const first = `First thought.\nAPI_KEY=${S}\nSecond`
