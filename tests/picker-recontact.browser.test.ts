@@ -23,6 +23,7 @@ beforeAll(async () => {
       b.onLoad({ filter: /\/extensions\.tsx$/ }, () => ({ contents: 'export const extensions = []' }))
       b.onLoad({ filter: /pdf\.worker\.min\.mjs$/ }, () => ({ contents: 'export default ""' }))
       b.onResolve({ filter: /.*/ }, a => a.kind === 'url-token' ? { path: a.path, external: true } : undefined)
+      b.onLoad({ filter: /\/emoji\.json$/ }, () => ({ contents: 'export default "/emoji.json"', loader: 'js' }))
       b.onLoad({ filter: /\/photos\.ts$/ }, () => ({ contents: `
         export const THUMB = 104, photoCancelled = () => false
         const photos = Array.from({ length: 48 }, (_, i) => ({ id: 'tile-' + i, name: 'tile-' + i + '.png',
@@ -107,6 +108,7 @@ async function open(kind: Kind, theme: string, keyboard = false) {
     if (req.url() === url) return r.fulfill({ contentType: 'text/html', body: `<!doctype html><html ${theme === 'dark' ? 'data-theme="dark"' : ''}><meta name="viewport" content="width=device-width,initial-scale=1"><body><div id="root"></div></body></html>` })
     if (req.url() === url + 'picker.js') return r.fulfill({ contentType: 'application/javascript', body: script })
     if (req.url() === url + 'picker.css') return r.fulfill({ contentType: 'text/css', body: css })
+    if (req.url() === url + 'emoji.json') return r.fulfill({ path: 'web/src/emoji.json' })
     return r.abort()
   })
   await p.goto(url)
@@ -129,7 +131,7 @@ async function open(kind: Kind, theme: string, keyboard = false) {
     if (keyboard) document.documentElement.dataset.keyboard = 'open'
   }, keyboard)
   await p.locator(kind === 'photo' ? 'button.attach' : 'button.emoji-button').first().tap()
-  await p.locator(kind === 'photo' ? '.attach-tile[aria-pressed]' : '.emoji-scroll').first().waitFor()
+  await p.locator(kind === 'photo' ? '.attach-tile[aria-pressed]' : '.emoji-scroll .emoji-cell').first().waitFor()
   if (!keyboard) await settled()
 }
 const lift = (quick = false) => tip.up({ quick })
