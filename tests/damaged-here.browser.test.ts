@@ -19,16 +19,18 @@ const posts = (p: Page) => {
   p.on('request', (r) => { if (r.method() === 'POST' && /\/client\/(uploads|channels\/\d+\/messages)$/.test(r.url())) sent.push(r.url()) })
   return sent
 }
-/** What such a build leaves in this chat: a note sent and waiting, or a picture in the message box. */
-const leave = (p: Page, what: 'note' | 'file') => p.evaluate(async ([what, channel, asBytes]) => {
+/** What such a build leaves in this chat: a note sent and waiting, or a picture in the message box. `cut`: a recording
+ *  in the box without its beginning (voiceDraft.ts, wholeTake). */
+const leave = (p: Page, what: 'note' | 'file' | 'cut') => p.evaluate(async ([what, channel, asBytes]) => {
   const state = await (await fetch('/client/state')).json(), hub = `${state.bot.id}.${state.input_guild_id}`
   const db = await new Promise<IDBDatabase>((done) => { const r = indexedDB.open('vocorum-voice-drafts'); r.onsuccess = () => done(r.result) })
-  const type = what === 'note' ? 'audio/mp4' : 'image/png'
+  const type = what === 'file' ? 'image/png' : 'audio/mp4'
   // A WebKit window with no profile on disk keeps no Blob, only bytes (idb-blobs.ts).
   const blob = asBytes ? { bytes: new TextEncoder().encode('?').buffer, type } : new Blob(['?'], { type })
   await new Promise<unknown>((done, fail) => {
     const tx = db.transaction(['drafts', 'files', 'bytes'], 'readwrite')
-    if (what === 'note') {
+    if (what === 'cut') tx.objectStore('drafts').put({ key: `${hub}:${state.me.id}:${channel}`, nonce: '123456789012345678', name: 'voice-message.m4a', blob, reason: 'This voice note was damaged on this device.', final: true })
+    else if (what === 'note') {
       const nonce = '123456789012345678'
       tx.objectStore('drafts').put({ key: `${hub}:${state.me.id}:${channel}:${nonce}`, nonce, name: 'voice-message.m4a', blob, wanted: true, meta: { durationSecs: 7, waveform: '' }, revision: { id: 'r1', blob, size: 1, type } })
     } else {
@@ -65,6 +67,21 @@ test.skipIf(!behaviour).each(['phone', 'desktop'] as const)('a note says it was 
     await p.locator('.composer textarea').waitFor()
     await p.waitForTimeout(800)
     expect([await p.locator('.message:has(.send-failed)').count(), sent]).toEqual([0, []])
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour).each(['phone', 'desktop'] as const)('a recording without its beginning can be saved and discarded, not sent: %s', async (size) => {
+  const p = await f.page(size)
+  try {
+    await f.go(p, `#/c/${site}`)
+    await leave(p, 'cut')
+    const sent = posts(p)
+    await p.reload()
+    const note = p.locator('.voice-recovery-note')
+    await note.getByText('Voice note not sent: It was damaged on this device.').waitFor()
+    await note.getByRole('link', { name: 'Save audio' }).waitFor()
+    expect(await note.getByRole('button').allInnerTexts()).toEqual(['Discard'])
+    expect(sent).toEqual([])
   } finally { await p.context().close() }
 }, 60_000)
 

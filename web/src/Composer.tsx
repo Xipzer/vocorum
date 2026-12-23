@@ -2270,7 +2270,7 @@ export function Composer({
               // A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way.
               <ErrorNote className="voice-recovery-note" detail={retained.reason}
                 retry={retained.final ? undefined : () => void deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, nonce: retained.nonce, reply: replyTo?.id, ping: replyPing, ...(retained.delivery && { delivery: retained.delivery }) } : retained)}
-                actions={[...(saveUrl && !retained.final ? [{ label: 'Save audio', run: () => {}, href: saveUrl, download: retained.name }] : []), { label: 'Discard', danger: true, run: (e) => discardVoice(below(e.currentTarget, 'start')) }]}>
+                actions={[...(saveUrl && (!retained.final || retained.reason) ? [{ label: 'Save audio', run: () => {}, href: saveUrl, download: retained.name }] : []), { label: 'Discard', danger: true, run: (e) => discardVoice(below(e.currentTarget, 'start')) }]}>
                 {reasonFor(retained.reason) ? `Voice note not sent: ${reasonFor(retained.reason)}` : 'Voice note not sent.'}
               </ErrorNote>
             )}

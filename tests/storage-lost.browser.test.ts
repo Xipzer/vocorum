@@ -126,7 +126,7 @@ beforeAll(async () => {
         },
         // The next pieces he speaks are of now: ended before they come, they have their size and no bytes.
         lose: async (n) => { window.lost = Array.from({ length: n }, () => new Blob([new Uint8Array(5_000)], { type: 'audio/mp4' })); window.lost.map((b) => b.size) },
-        box: async () => (await listVoice()).map((d) => ({ size: d.blob.size, reason: d.reason })),
+        box: async () => (await listVoice()).map((d) => ({ size: d.blob.size, reason: d.reason, ...(d.final && { final: true }) })),
         // A recording that was cut short, as the box shows it after a start.
         async hold() {
           const key = heldKey(box, '903')
@@ -136,7 +136,7 @@ beforeAll(async () => {
         show: async () => { away = false; window.shown = await loadVoice(heldKey(box, '903')); return window.shown.nonce },
         // The page's own copy of it was made while the storage's process was away: empty, and it reads without an error.
         empty: async () => { window.shown = { ...window.shown, blob: new Blob([], { type: 'audio/mp4' }) } },
-        recover: async () => (await recoverVoice(box)).map((d) => ({ size: d.blob.size, reason: d.reason })),
+        recover: async () => (await recoverVoice(box)).map((d) => ({ size: d.blob.size, reason: d.reason, ...(d.final && { final: true }) })),
         // His Retry on what waits in the box.
         async again() {
           const { reason, ...d } = window.shown ?? (await listVoice())[0]
@@ -434,6 +434,26 @@ test.skipIf(!ready)('a piece is lost and the app is ended as he speaks: what com
     await p.close()
     const next = await open()
     expect(await next.evaluate(() => (window as unknown as { phone: { recover: () => Promise<unknown> } }).phone.recover())).toEqual([{ size: 25_000, reason: 'This voice note was damaged on this device.' }])
+  } finally { await context.close() }
+}, 60_000)
+
+// The first piece says what the ones after it are: without it nothing plays.
+test.skipIf(!ready).each(['sent', 'ended'] as const)('the beginning of a recording is lost for good: what is left is not offered to be sent (%s)', async (how) => {
+  const { context, p, open, end, run } = await start()
+  try {
+    await run('read')
+    await run('lose', 1)
+    await end()
+    expect(await run('record')).toBe('locked')
+    const left = [{ size: 10_000, reason: 'This voice note was damaged on this device.', final: true }]
+    if (how === 'sent') {
+      expect(await run('send')).toEqual({ ends: ['warned', 'unsent'], took: [] })
+      return expect(await run('box')).toEqual(left)
+    }
+    await p.waitForTimeout(1_500)
+    await p.close()
+    const next = await open()
+    expect(await next.evaluate(() => (window as unknown as { phone: { recover: () => Promise<unknown> } }).phone.recover())).toEqual(left)
   } finally { await context.close() }
 }, 60_000)
 

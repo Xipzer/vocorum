@@ -393,7 +393,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
           const take = await wholeTake(d)
           // Part of it is lost: it waits in the box, and he sends what there is or not.
           if (take.reason && take.reason !== d.reason) {
-            const cut = { ...given, nonce, blob: take.blob, reason: take.reason }
+            const cut = { ...given, nonce, blob: take.blob, reason: take.reason, ...(take.final && { final: true }) }
             await saveVoice(from, cut, undefined, nonce)
             return unsent(cut, true)
           }
