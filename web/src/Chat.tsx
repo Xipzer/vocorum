@@ -1603,7 +1603,7 @@ const MessageItem = memo(function MessageItem({
         {/* Under the note, so the words that come later do not move it. */}
         {player && !foldTranscript && message.content && <div className="voice-transcript">{message.content}</div>}
         {foldTranscript && <details className="voice-words">
-          <summary>Transcript</summary>
+          <summary className="steps"><Icon name="chevron" size={14} />Transcript</summary>
           <div className="voice-transcript">{message.content}</div>
         </details>}
         {spoken && !player && (message.voice_note || attachments.length > 0) && (

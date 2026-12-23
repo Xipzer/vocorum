@@ -126,9 +126,13 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 1280]) {
       const words = mirrored.locator('.voice-transcript')
       await words.waitFor()
       expect(await words.textContent()).toBe(text)
+      // It folds as the chat's other folds: their chevron, turned while it is open, and no triangle of the browser's.
+      const turn = () => mirrored.locator('.voice-words > summary').evaluate(el => ({ marker: getComputedStyle(el).listStyleType, turned: el.querySelector('svg') && new DOMMatrix(getComputedStyle(el.querySelector('svg')!).transform).b }))
+      await expect.poll(turn).toEqual({ marker: 'none', turned: 1 })
       await save('expanded', { characters: text.length })
       await disclosure.press('Space')
       await words.waitFor({ state: 'hidden' })
+      await expect.poll(turn).toEqual({ marker: 'none', turned: 0 })
       edit('101', { content: 'Replacement\n' + text })
       await disclosure.click()
       await expect.poll(() => words.textContent()).toBe('Replacement\n' + text)
