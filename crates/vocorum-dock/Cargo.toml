@@ -22,3 +22,10 @@ serde_json = "1"
 thiserror = "2"
 getrandom = "0.3"
 zeroize = "1"
+
+# Every checkout that runs the tests builds its own copy: one folder for all of them hands a checkout the program built
+# from another's source (Cargo's names do not hold the checkout, and an older file counts as built). So each is kept
+# small: 0.6 GB in place of 1.4. A panic still names its file and line. The app that uses the crate has its own profile.
+[profile.dev]
+debug = false
+incremental = false
