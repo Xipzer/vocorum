@@ -47,7 +47,8 @@ export const hubGoesFirst = (s: Updates) => hubRunning(s) || (s.hub?.mode !== 'a
 const RUN_GRACE = 90_000
 let heard = -Infinity
 export const runHolds = (s: Updates) => hubRunning(s) && performance.now() - heard < RUN_GRACE
-// What is installing as the page and the title bar's dialog show it: a hub run past the grace is over.
+// What is installing as the page and the title bar's dialog show it, and as each of their buttons asks: a hub run past
+// the grace is over. The hub refuses a second run by itself, if the first is alive after all.
 export const installingNow = (s: Updates) => s.installing === 'hub' && !runHolds(s) ? null : s.installing
 // What a person's own Restart to update waits for, on the page and in the title bar's dialog.
 export const holdsApp = (s: Updates) => runHolds(s) || (s.hub?.mode !== 'auto' && pending(s.hub).length > 0)
@@ -138,7 +139,7 @@ async function syncReady() {
 }
 
 export async function checkUpdates(includeHub = true) {
-  if (state.checking || state.installing) return
+  if (state.checking || installingNow(state)) return
   set({ checking: true, hubError: includeHub ? null : state.hubError, appError: null })
   const hub = state.hub
   const checkHub = async () => {
@@ -154,7 +155,7 @@ export async function checkUpdates(includeHub = true) {
 }
 
 export async function installHub() {
-  if (!owner() || state.checking || state.installing || busy.size || !pending(state.hub).length) return
+  if (!owner() || state.checking || installingNow(state) || busy.size || !pending(state.hub).length) return
   requested = { at: performance.now(), previous: state.hub?.run?.started_at }
   heard = performance.now()
   set({ installing: 'hub', hubError: null })
@@ -172,7 +173,7 @@ export async function installHub() {
 
 export async function installDesktop(quiet = false) {
   // A hub run past the grace no longer counts as an install in progress for a person's own press.
-  const installing = state.installing === 'hub' && !quiet && !runHolds(state) ? null : state.installing
+  const installing = quiet ? state.installing : installingNow(state)
   if (!desktopUpdates || !state.app || state.checking || installing || busy.size || (quiet ? hubFirst() : appWaitsForHub())) return
   set({ installing: 'app', appError: null })
   try {

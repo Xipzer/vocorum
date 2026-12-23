@@ -317,6 +317,23 @@ check('a run the hub stops confirming lets Restart to update through after a gra
   await p.context().close()
 })
 
+// Each button the page draws past the grace does what it says: the silent run holds none of them.
+for (const [name, more, press, asks] of [
+  ['Update now', { checked: checked() }, 'Update now', '/client/hub/update'],
+  ['Check now', { checked: checked([]) }, 'Check now', '/client/hub/update/check'],
+] as const) check(`past the grace of a run the hub stops confirming, ${name} asks the hub`, async () => {
+  const p = await open({ ...more, run: run('running', 'build') }, { ticking: true })
+  await p.getByRole('progressbar').waitFor()
+  await p.route('**/client/hub/update', (r) => (r.request().method() === 'GET' ? r.abort() : r.fallback()))
+  await p.clock.fastForward(60_000)
+  await p.clock.fastForward(60_000)
+  await actionsAre(p, [press])
+  const asked = p.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === asks, { timeout: 5000 })
+  await button(p).click()
+  await asked
+  await p.context().close()
+})
+
 // The title bar's dialog (Check for updates) gives the same grace as the page (batch400 U2).
 check('past the grace, the title bar dialog lets Restart to update through too', async () => {
   const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'build') }, { app: APP, ticking: true })
