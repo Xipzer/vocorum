@@ -73,9 +73,10 @@ export function restsAt(el: HTMLElement): Area {
   for (let at: HTMLElement | null = el; at; at = at.offsetParent as HTMLElement | null) { left += at.offsetLeft; top += at.offsetTop }
   return { left, top, right: left + el.offsetWidth, bottom: top + el.offsetHeight }
 }
+/** The open layers' cards, the top one last. */
+export const layerCards = () => stack.map((l) => (l.leaving ? null : l.box?.())).filter((box): box is HTMLElement => Boolean(box?.isConnected))
 /** The top one of the open layers' cards that covers this part of the window, or will once it has slid in. */
-export const layerOver = (area: Area) => stack.map((l) => (l.leaving ? null : l.box?.())).findLast((box) => {
-  if (!box?.isConnected) return false
+export const layerOver = (area: Area) => layerCards().findLast((box) => {
   const r = restsAt(box)
   return r.left < area.right && r.right > area.left && r.top < area.bottom && r.bottom > area.top
 }) ?? null

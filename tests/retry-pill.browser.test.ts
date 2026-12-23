@@ -178,5 +178,15 @@ for (const [name, size, touch] of [['an iPad', { width: 1376, height: 1032 }, tr
     else await p.keyboard.press('Escape')
     await p.locator('.sidebar .user-panel-me').click()
     await expect.poll(() => under(p), { message: 'his own card' }).toMatchObject({ inside: true, hit: [] })
+    if (touch) return
+    // A panel over the middle of the chat: the message box is still his, and is as it grows.
+    await p.keyboard.press('Escape')
+    await p.locator('.chat-header').getByRole('button', { name: 'Threads', exact: true }).click()
+    await expect.poll(() => under(p), { message: 'its threads' }).toEqual({ spot: 'foot', inside: true, hit: [] })
+    const clear = () => p.evaluate((pill) => Math.round(document.querySelector('.chat .footer')!.getBoundingClientRect().top - document.querySelector(pill)!.getBoundingClientRect().bottom), pill)
+    const near = async () => Math.abs((await clear()) - 8) <= 1
+    await expect.poll(near).toBe(true)
+    await p.locator('.composer textarea').first().evaluate((el: HTMLTextAreaElement) => { el.style.minHeight = '120px' })
+    await expect.poll(near, { message: 'a taller box' }).toBe(true)
   } finally { await p.context().close() }
 }, 90_000)
