@@ -205,7 +205,7 @@
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .switcher-overlay {
-    padding-top: max(12px, env(safe-area-inset-top));
+    padding-top: max(12px, var(--screen-top));
   }
   .switcher-item {
     height: 36px;

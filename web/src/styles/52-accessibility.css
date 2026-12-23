@@ -57,7 +57,7 @@
   transform: translateY(-200%);
 }
 .skip-link:focus-visible {
-  top: calc(max(var(--window-top, 0px), env(safe-area-inset-top)) + 8px);
+  top: calc(max(var(--window-top, 0px), var(--screen-top)) + 8px);
   left: calc(env(safe-area-inset-left) + 8px);
   transform: none;
 }

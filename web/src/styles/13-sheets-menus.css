@@ -35,7 +35,7 @@
 }
 .sheet-layer:not(.phone) .sheet[role='menu'] {
   /* Match the two 8px gaps and the usable screen that place.ts fits the menu into. */
-  max-height: calc(100dvh - max(var(--window-top, 0px), env(safe-area-inset-top)) - env(safe-area-inset-bottom) - 16px);
+  max-height: calc(100dvh - max(var(--window-top, 0px), var(--screen-top)) - env(safe-area-inset-bottom) - 16px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -121,7 +121,7 @@
   /* Its own layer for as long as it is open: pulled down under a finger it is slid, not drawn again
      at each move. */
   will-change: transform;
-  max-height: min(92dvh, calc(100dvh - env(safe-area-inset-top)));
+  max-height: min(92dvh, calc(100dvh - var(--screen-top)));
   scroll-padding-bottom: env(safe-area-inset-bottom);
   overflow-y: auto;
 }
@@ -171,7 +171,7 @@
    channel's page (Profile.tsx selfSheet, Panels.tsx PanelDrawer): its top a little way under the
    status bar, the screen under it in view (dimmed) above; what it holds scrolls in it. */
 .sheet-layer.phone .sheet.whole {
-  height: calc(100dvh - max(16px, env(safe-area-inset-top)));
+  height: calc(100dvh - max(16px, var(--screen-top)));
   max-height: none;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -210,7 +210,7 @@
    a card 936pt wide in the middle of the dimmed app, 32pt from the top and the foot, its corners all
    rounded, what it holds scrolling in it. (Narrower iPads: 48pt either side, as Discord's upright.) */
 .sheet-layer.phone.tablet.form-card .sheet {
-  top: max(32px, env(safe-area-inset-top));
+  top: max(32px, var(--screen-top));
   bottom: 32px;
   width: min(936px, calc(100% - 96px));
   margin-left: calc(-0.5 * min(936px, calc(100% - 96px)));
@@ -258,9 +258,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: calc(var(--header) + env(safe-area-inset-top));
+  height: calc(var(--header) + var(--screen-top));
   margin: 0 -16px 8px;
-  padding: env(safe-area-inset-top) 16px 0 4px;
+  padding: var(--screen-top) 16px 0 4px;
   border-bottom: 1px solid var(--line-strong);
   touch-action: auto;
 }
@@ -514,7 +514,7 @@ button.sheet-way-out:focus-visible {
 .choice-empty { display: block; padding: 12px; }
 .sheet-layer.phone .choice-sheet {
   /* About half a portrait screen for a full page of choices, more room in landscape. */
-  max-height: min(87.6dvh, calc(100dvh - env(safe-area-inset-top) - 12px)); touch-action: auto; overflow: hidden;
+  max-height: min(87.6dvh, calc(100dvh - var(--screen-top) - 12px)); touch-action: auto; overflow: hidden;
   padding-bottom: max(12px, env(safe-area-inset-bottom));
 }
 .sheet-layer.phone .choice-sheet :is(.grab, .sheet-head) { flex: none; touch-action: none; }

@@ -291,7 +291,7 @@
 }
 :root[data-theme-gradient] #root { background: var(--window-gradient), var(--bg-1); }
 /* The strip an iPad's status bar lies on is the frame's, as the rail under it. */
-:root[data-theme-gradient] .app { background: linear-gradient(var(--colour-frame) 0 0) top / 100% env(safe-area-inset-top) no-repeat; }
+:root[data-theme-gradient] .app { background: linear-gradient(var(--colour-frame) 0 0) top / 100% var(--screen-top) no-repeat; }
 :root[data-theme-gradient] .titlebar { background: var(--colour-frame); }
 :root[data-theme-gradient] .sidebar { background: linear-gradient(var(--colour-frame) 0 0), var(--window-gradient); }
 :root[data-theme-gradient] .sidebar .rail { background-color: transparent; }

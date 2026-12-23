@@ -254,7 +254,10 @@
      surface can lose an edge or stand off the other (tests/ipad-frame.browser.test.ts).
      --bar-room is what a column keeps above itself for the device's status bar: all of it on a phone,
      whose page is the whole screen; none in the wide layout, where the whole card starts under it. */
-  --bar-room: env(safe-area-inset-top);
+  --bar-room: var(--screen-top);
+  /* What the device keeps for itself at the top of the screen (the clock). Every part asks for it by this name, so
+     that a strip laid over the whole page can be added to it here alone. */
+  --screen-top: env(safe-area-inset-top, 0px);
   --card-line: var(--frame-line, var(--line-strong));
   --list-head-foot: 16px;
   --list-rule: var(--line-strong);

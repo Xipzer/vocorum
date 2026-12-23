@@ -48,7 +48,7 @@
   --spot-under: 0px;
   --spot-docked: 0px;
   --spot-over: 0px;
-  --spot-head: calc(var(--chrome, 0px) + env(safe-area-inset-top) + var(--header) + 8px + var(--spot-docked) + var(--spot-under));
+  --spot-head: calc(var(--chrome, 0px) + var(--screen-top) + var(--header) + 8px + var(--spot-docked) + var(--spot-under));
   --spot-list: calc(var(--float-foot) + var(--panel-h) + var(--above-self) + 8px + var(--spot-over) + var(--kb-up, 0px));
   --spot-foot: calc(max(env(safe-area-inset-bottom), var(--kb-up, 0px)) + 24px);
 }
@@ -59,7 +59,7 @@ html[data-shell][data-voice='on'] .offline-notice { --spot-over: 120px; }
 @media (pointer: coarse) { .app:has(> .chat > .jump-dock.top > .new-bar) > .offline-notice { --spot-under: 45px; } }
 .offline-notice, .copy-notice {
   position: fixed;
-  top: calc(var(--chrome, 0px) + env(safe-area-inset-top) + var(--header) + 8px);
+  top: calc(var(--chrome, 0px) + var(--screen-top) + var(--header) + 8px);
   left: 50%;
   transform: translateX(-50%);
   z-index: var(--z-editor);
@@ -123,7 +123,7 @@ html[data-shell][data-voice='on'] .offline-notice { --spot-over: 120px; }
   white-space: normal;
 }
 /* On the head bar, at its middle, and not on the first lines under it. */
-.copy-notice { top: calc(var(--chrome, 0px) + env(safe-area-inset-top) + var(--header) / 2); transform: translate(-50%, -50%); }
+.copy-notice { top: calc(var(--chrome, 0px) + var(--screen-top) + var(--header) / 2); transform: translate(-50%, -50%); }
 body:has(.delete-notices) .copy-notice { margin-top: var(--header); }
 .copy-notice.ok > svg { color: var(--ok); }
 

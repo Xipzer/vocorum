@@ -321,7 +321,7 @@ mark {
   .side-panel {
     position: fixed;
     right: env(safe-area-inset-right);
-    top: calc(var(--window-top, 0px) + env(safe-area-inset-top));
+    top: max(var(--window-top, 0px), var(--screen-top));
     bottom: 0;
     z-index: var(--z-panel);
     box-shadow: var(--shadow-float);
@@ -345,8 +345,8 @@ mark {
     &::before { content: none; }
   }
   .panel-head {
-    height: calc(var(--header) + env(safe-area-inset-top));
-    padding-top: env(safe-area-inset-top);
+    height: calc(var(--header) + var(--screen-top));
+    padding-top: var(--screen-top);
     padding-left: 4px;
   }
   .panel-back {
@@ -508,8 +508,8 @@ mark {
   }
   /* Its head is the chat header's row with the status bar's room above it (ipad-status-bar). */
   .side-panel.whole-page > .panel-head {
-    height: calc(var(--header) + env(safe-area-inset-top));
-    padding-top: env(safe-area-inset-top);
+    height: calc(var(--header) + var(--screen-top));
+    padding-top: var(--screen-top);
     padding-left: 4px;
     background: none;
   }

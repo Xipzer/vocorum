@@ -857,8 +857,8 @@ button.file-link {
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   /* Clear of the status bar and the home indicator; controls a finger's 44pt. */
   .lightbox-bar {
-    height: calc(56px + env(safe-area-inset-top));
-    padding-top: env(safe-area-inset-top);
+    height: calc(56px + var(--screen-top));
+    padding-top: var(--screen-top);
   }
   .lightbox-bar .viewer-action {
     min-height: 44px;
@@ -881,10 +881,10 @@ button.file-link {
     height: 44px;
   }
   .lightbox-stage {
-    inset: calc(56px + env(safe-area-inset-top)) 0 calc(72px + env(safe-area-inset-bottom));
+    inset: calc(56px + var(--screen-top)) 0 calc(72px + env(safe-area-inset-bottom));
   }
   .lightbox-stage.zoomed {
-    inset: calc(56px + env(safe-area-inset-top)) 0 0;
+    inset: calc(56px + var(--screen-top)) 0 0;
   }
   .lightbox-nav {
     top: auto;
@@ -921,8 +921,8 @@ button.file-link {
 @media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
   .lightbox::before { background: #000; }
   .lightbox-bar {
-    height: calc(56px + env(safe-area-inset-top));
-    padding: env(safe-area-inset-top) 6px 0;
+    height: calc(56px + var(--screen-top));
+    padding: var(--screen-top) 6px 0;
     background: none;
   }
   .lightbox-bar .icon-button { width: 44px; height: 44px; }
@@ -934,7 +934,7 @@ button.file-link {
     color: var(--on-media-muted);
   }
   .lightbox-stage { inset: calc(84px + env(safe-area-inset-bottom)) 0; }
-  .lightbox-stage.zoomed { inset-block: calc(56px + env(safe-area-inset-top)) 0; }
+  .lightbox-stage.zoomed { inset-block: calc(56px + var(--screen-top)) 0; }
   .lightbox:has(> .lightbox-foot) .lightbox-stage.zoomed { bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
 /* A swipe turns the pages; the arrows are for a pointer. */

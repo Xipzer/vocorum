@@ -47,7 +47,7 @@ html[data-motion='reduce'] .voice-tile.ringing .avatar { animation: none; }
 .voice-stage > .ring-again { flex: none; }
 
 /* Somebody calls: a card over whatever is open, a banner on a phone. */
-.incoming-calls { position: fixed; top: calc(var(--window-top, 0px) + env(safe-area-inset-top) + 72px); left: 50%; translate: -50% 0; z-index: var(--z-notice); display: flex; flex-direction: column; gap: 8px; }
+.incoming-calls { position: fixed; top: calc(max(var(--window-top, 0px), var(--screen-top)) + 72px); left: 50%; translate: -50% 0; z-index: var(--z-notice); display: flex; flex-direction: column; gap: 8px; }
 .incoming-calls:empty { display: none; }
 .incoming-call { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 240px; padding: 24px 16px 16px; border-radius: var(--r-float); background: var(--bg-3); box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float); }
 .incoming-call .avatar { width: 80px; height: 80px; font-size: 32px; }
@@ -57,7 +57,7 @@ html[data-motion='reduce'] .voice-tile.ringing .avatar { animation: none; }
 .incoming-answers .voice-button { border-radius: 50%; }
 .voice-button.answer { background: var(--ok); color: var(--on-ok); }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
-  .incoming-calls { top: calc(env(safe-area-inset-top) + 8px); width: min(480px, calc(100vw - 16px)); }
+  .incoming-calls { top: calc(var(--screen-top) + 8px); width: min(480px, calc(100vw - 16px)); }
   .incoming-call { flex-direction: row; gap: 12px; width: 100%; padding: 12px; border-radius: var(--r-sheet); }
   .incoming-call .avatar { width: 48px; height: 48px; font-size: 20px; }
   .incoming-who { flex: 1; align-items: flex-start; }

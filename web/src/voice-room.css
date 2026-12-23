@@ -102,7 +102,7 @@
   /* The call, docked under the header of every other screen. */
   .voice-strip.call-pill {
     position: fixed;
-    top: calc(env(safe-area-inset-top) + var(--header) + 8px);
+    top: calc(var(--screen-top) + var(--header) + 8px);
     bottom: auto;
     height: var(--hit);
     padding: 0 0 0 12px;

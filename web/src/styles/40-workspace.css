@@ -286,7 +286,7 @@ svg.flip {
   inset: var(--window-top, 0px) 0 0;
   /* Where the screen has a status bar and a home bar (an iPad): the head starts under the one and
      the page ends above the other, as the phone's sheet does at its full height. */
-  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  padding: var(--screen-top) 0 env(safe-area-inset-bottom);
   z-index: var(--z-page);
   border: 0;
   border-radius: 0;
@@ -794,7 +794,7 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
   border-top-width: 0;
 }
 .workspace-pop.wsp-sheet.at-full .wsp-grab-area {
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--screen-top);
 }
 .wsp-grab-area {
   flex: none;
@@ -878,7 +878,7 @@ html[data-motion='reduce'] .workspace-pop.wsp-sheet {
   /* In a panel narrower than this it stays between the panel's own edges. */
   width: min(440px, var(--wsl-room, 440px));
   max-width: calc(100vw - 16px);
-  max-height: min(680px, calc(100dvh - max(var(--window-top, 0px), env(safe-area-inset-top)) - env(safe-area-inset-bottom) - 16px));
+  max-height: min(680px, calc(100dvh - max(var(--window-top, 0px), var(--screen-top)) - env(safe-area-inset-bottom) - 16px));
 }
 .sheet-layer:not(.phone) .wsl-sheet .drawer-close {
   display: none;

@@ -192,7 +192,7 @@
   color: var(--text);
 }
 .sheet-layer.phone:not(.tablet) .sheet.profile-sheet:not(.self-sheet) {
-  height: min(88dvh, calc(100dvh - env(safe-area-inset-top)));
+  height: min(88dvh, calc(100dvh - var(--screen-top)));
   max-height: none;
   overflow-y: auto;
   overscroll-behavior: contain;

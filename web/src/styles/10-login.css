@@ -5,7 +5,7 @@
   place-items: safe center;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+  padding: max(24px, var(--screen-top)) max(24px, env(safe-area-inset-right))
     max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
 }
 /* A fixed-height page does not shrink when the keyboard adds a bottom margin. */

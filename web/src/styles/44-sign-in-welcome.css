@@ -120,7 +120,7 @@
 }
 @media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
   .welcome {
-    margin-top: calc(env(safe-area-inset-top) + 48px);
+    margin-top: calc(var(--screen-top) + 48px);
   }
 }
 .welcome h1 {

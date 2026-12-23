@@ -347,3 +347,9 @@ test('a part takes no class name that another sheet has already', () => {
     'notice', 'panel-subhead', 'relay', 'sheet', 'subtext', 'text-file-body', 'titlebar-controls', 'update-progress', 'voice-strip-channel']
   expect([...alone()].filter(([name, sheets]) => sheets.size > 1 && [...sheets].some((f) => !f.startsWith('styles/')) && !known.includes(name)).map(([name, sheets]) => `.${name} in ${[...sheets].join(', ')}`)).toEqual([])
 })
+
+test('the room for the clock at the top of the screen is asked for by one name', () => {
+  // --screen-top (01-tokens-base.css). A page corner's roundness (--page-r) is read off the device itself.
+  const asks = listed.flatMap((file) => fs.readFileSync(path.join(dir, file), 'utf8').split('\n').filter((line) => line.includes('env(safe-area-inset-top') && !/--(screen-top|page-r):/.test(line)).map((line) => `${file}: ${line.trim()}`))
+  expect(asks).toEqual([])
+})

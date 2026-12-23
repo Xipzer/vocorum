@@ -8,7 +8,7 @@
   /* The whole row, rail and card, starts under an iPad's status bar (0 on a computer): the strip above
      it is the rail's colour, and nothing scrolls under the clock. */
   .app {
-    padding-top: env(safe-area-inset-top);
+    padding-top: var(--screen-top);
   }
   .sidebar .rail {
     padding-top: 8px;

@@ -456,7 +456,7 @@
 .snackbar.over-layer, .said-head {
   --said-from: -100%;
   position: fixed;
-  top: calc(var(--chrome, 0px) + env(safe-area-inset-top) + 8px);
+  top: calc(var(--chrome, 0px) + var(--screen-top) + 8px);
   right: 8px;
   bottom: auto;
   left: 56px;
@@ -465,7 +465,7 @@
 .snackbar.over-layer, .said-head .snackbar { padding-block: 4px; min-height: 40px; box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float); }
 @media (min-width: 768px) and (min-height: 600px), (min-width: 768px) and (pointer: fine), (min-width: 768px) and (pointer: none) {
   .snackbar.over-layer, .said-head {
-    top: calc(max(var(--window-top, 0px), env(safe-area-inset-top)) + 4px);
+    top: calc(max(var(--window-top, 0px), var(--screen-top)) + 4px);
     right: 16px;
     left: 16px;
     width: max-content;

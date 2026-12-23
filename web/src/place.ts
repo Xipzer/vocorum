@@ -13,7 +13,7 @@ export const fitX = (left: number, width: number, inside: Span = { left: 0, righ
 /** What a box keeps clear: the desktop app's title bar, a phone's status bar and home indicator (0 elsewhere). */
 export function safe(): { top: number; bottom: number } {
   const probe = document.createElement('div')
-  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:max(var(--window-top, 0px), env(safe-area-inset-top));padding-bottom:env(safe-area-inset-bottom)'
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding-top:max(var(--window-top, 0px), var(--screen-top));padding-bottom:env(safe-area-inset-bottom)'
   document.body.append(probe)
   const style = getComputedStyle(probe)
   const out = { top: parseFloat(style.paddingTop) || 0, bottom: parseFloat(style.paddingBottom) || 0 }

@@ -40,7 +40,7 @@
    start under it (20 Dec: the search field stood 2 px under the clock). Where there is no bar the
    room is 0. The phone's layer and the desktop's dialog have heads of their own. */
 .settings-layer:not(.phone, .dialog) {
-  --settings-top: env(safe-area-inset-top, 0px);
+  --settings-top: var(--screen-top);
 }
 /* Its page's title (20) stands over the sections', which are smaller; in the dialog the title is in the bar. */
 .settings-layer:not(.phone, .dialog) { --settings-heading-font: var(--fw-semibold) 18px / 24px var(--font); }
@@ -1412,8 +1412,8 @@ select.settings-input {
   display: grid;
   grid-template-columns: 44px 1fr 44px;
   align-items: center;
-  height: calc(var(--header) + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) 4px 0;
+  height: calc(var(--header) + var(--screen-top));
+  padding: var(--screen-top) 4px 0;
   border-bottom: 1px solid var(--line-strong);
 }
 .settings-phone-head h1 {
@@ -1513,7 +1513,7 @@ select.settings-input {
    Other sheets (e.g. a confirmation within Settings) still open above it. */
 .sheet-layer.phone[data-away]:has(.self-sheet) { z-index: var(--z-covered); }
 .settings-layer.phone.menu-drawer {
-  top: max(16px, calc(env(safe-area-inset-top) + 10px));
+  top: max(16px, calc(var(--screen-top) + 10px));
   border-radius: 40px 40px 0 0;
   background: var(--sheet);
 }
@@ -1570,7 +1570,7 @@ select.settings-input {
    its top a little way under the status bar with the sheets' rounded corners, and what it was
    opened from in view above it, dimmed. Its heads need no room for the status bar. */
 .settings-layer.phone.as-sheet {
-  top: max(16px, env(safe-area-inset-top));
+  top: max(16px, var(--screen-top));
   border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
   background: var(--sheet);
 }

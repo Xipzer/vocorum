@@ -215,8 +215,8 @@
    a list's head, then its card 16 from both sides, 51 under that rule. */
 @media (min-width: 768px) and (min-height: 600px) and (pointer: coarse), (min-width: 768px) and (pointer: fine) and (pointer: coarse), (min-width: 768px) and (pointer: none) and (pointer: coarse) {
   .search-panel.whole-page > .panel-head {
-    height: calc(74px + env(safe-area-inset-top));
-    padding: calc(24px + env(safe-area-inset-top)) 20px 8px 2px;
+    height: calc(74px + var(--screen-top));
+    padding: calc(24px + var(--screen-top)) 20px 8px 2px;
     gap: 17px;
     border-bottom: 0;
   }

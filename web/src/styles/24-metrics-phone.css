@@ -297,7 +297,7 @@ html:not([data-desktop]) {
   /* Raised: it starts under the status bar (not behind it, as the rail does); its edge is the
      list panel's on every form factor (02-rail-sidebar.css). */
   .sidebar .side-main {
-    margin-top: env(safe-area-inset-top);
+    margin-top: var(--screen-top);
     padding-top: 0;
     background: var(--list-panel);
   }
