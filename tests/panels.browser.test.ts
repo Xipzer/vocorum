@@ -2843,7 +2843,7 @@ test.skipIf(!ready)('the Admin server is marked apart: last in the rail, a shiel
   await p.close()
 }, 60_000)
 
-test.skipIf(!ready)('a friend (no manage rights): Devices opens, panels close, channel settings have no Permissions page', async () => {
+test.skipIf(!ready)('a friend (no manage rights): Devices opens, panels close, a channel he may not change is not offered for editing', async () => {
   const token = readSecret(t.paths.adminToken)
   const res = await fetch(`http://127.0.0.1:${hub.port}/admin/people`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ username: 'robin2', guilds: [t.config.guildId], tailscale_login: 'robin2@example.org' }) })
   const { code } = (await res.json()) as { code: string }
@@ -2867,10 +2867,8 @@ test.skipIf(!ready)('a friend (no manage rights): Devices opens, panels close, c
   await p.getByRole('button', { name: 'Members', exact: true }).click({ timeout: 5000 })
   await p.locator('.side-panel').waitFor({ state: 'detached', timeout: 5000 })
   await p.locator('.chat-header button[aria-label="More"]').click()
-  await p.locator('.sheet-item', { hasText: 'Edit Channel' }).click()
-  const dialog = p.getByRole('dialog', { name: 'Channel settings' })
-  await dialog.getByRole('button', { name: 'Notifications', exact: true }).waitFor()
-  await expect(dialog.getByRole('button', { name: 'Permissions', exact: true }).count()).resolves.toBe(0)
+  await p.locator('.sheet-item', { hasText: 'Copy Link' }).waitFor()
+  await expect(p.locator('.sheet-item', { hasText: 'Edit Channel' }).count()).resolves.toBe(0)
   await ctx.close()
 }, 90_000)
 

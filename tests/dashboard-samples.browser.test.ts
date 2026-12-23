@@ -126,10 +126,10 @@ async function scene(tab: Tab | null, slide = false, phone?: 'browser' | 'app', 
     await frames()
     expect(errors).toEqual([])
   }
-  const open = async (next: Tab) => {
+  const open = async (next: Tab, owner = true) => {
     // On a phone the button is in the list beside the page.
     if (!await panel.count()) await p.locator('.machines-button').first().evaluate(el => (el as HTMLElement).click())
-    await panel.getByRole('tab', { name: next, exact: true }).click()
+    if (owner) await panel.getByRole('tab', { name: next, exact: true }).click()
     tab = next
     await frames()
   }
@@ -389,11 +389,11 @@ check('a member sees fleet counts without requesting advertised owner reports', 
   const s = await scene('Stats')
   const before = { ...s.reads }
   await s.state('member')
-  await s.open('Stats')
+  await s.open('Stats', false)
   expect(await s.panel.locator('.db-h').first().innerText()).toContain('1 of 2 online')
-  await s.open('Usage')
+  // The accounts are the owner's: no tab for them, nor for services and logs.
+  expect.soft(await s.panel.getByRole('tab').count()).toBe(0)
   expect.soft(await s.meters.count()).toBe(0)
-  expect.soft(await s.accounts.count()).toBe(0)
   expect(s.reads).toEqual(before)
 })
 

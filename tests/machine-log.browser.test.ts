@@ -92,11 +92,11 @@ async function scene(dark = false, slide = false) {
     if (await it.getAttribute('aria-pressed') !== 'true') await it.click()
     for (const other of await chips(panel).filter({ hasNotText: name }).all()) if (await other.getAttribute('aria-pressed') === 'true') await other.click()
   }
-  const open = async () => {
+  const open = async (owner = true) => {
     await p.locator('.chat-history').waitFor()
     // On a phone the button is in the list beside the chat.
     await p.locator('.machines-button').first().evaluate((el) => (el as HTMLElement).click())
-    await panel.getByRole('tab', { name: 'Logs', exact: true }).click()
+    if (owner) await panel.getByRole('tab', { name: 'Logs', exact: true }).click()
   }
   const update = async (...list: typeof fleet) => {
     fleet = list
@@ -297,11 +297,11 @@ check('a new viewer without owner access receives no log even when the hub adver
   await s.refresh(true, 1)
   await s.p.waitForFunction(() => location.hash === '#/channels')
   await s.p.evaluate(() => { location.hash = '#/c/510005' })
-  await s.open()
+  await s.open(false)
   await s.release(); await s.poll()
   expect(s.reads).toHaveLength(n)
   expect(await s.p.locator('.log').count()).toBe(0)
-  await s.panel.getByRole('tab', { name: 'Stats', exact: true }).click()
+  expect(await s.panel.getByRole('tab').count()).toBe(0)
   await s.panel.locator('.db-machine').first().waitFor()
   expect(await s.panel.getByRole('button', { name: /^Log of / }).count()).toBe(0)
 })

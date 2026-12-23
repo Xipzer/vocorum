@@ -5,6 +5,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { OpenForm } from '../../src/form-types.ts'
 import type { SessionSummary } from './api.ts'
+import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { EmbeddedPanels, InboxRead, Panel, PanelTabs, ScheduledPanel, type Jump } from './Panels.tsx'
 import { useKeepTab } from './tab-memory.ts'
@@ -208,15 +209,19 @@ function Usage({ onOpen }: { onOpen: Open }) {
   return <div className={`now-or-earlier${earlier ? ' earlier' : ''}`}><Accounts accounts={accounts} now={now} onOpen={onOpen} /></div>
 }
 
-function MachineTabs({ tab = 'stats', setTab, onOpen, services }: { tab?: MachineTab; setTab: (tab: MachineTab) => void; onOpen: Open; services: ReactNode }) {
+function MachineTabs({ tab: asked = 'stats', setTab, onOpen, services }: { tab?: MachineTab; setTab: (tab: MachineTab) => void; onOpen: Open; services: ReactNode }) {
+  // Services, logs and accounts are the hub owner's: anyone else is not offered what never comes.
+  const owner = useStore((d) => d.state?.hub_owner !== false), tab = owner ? asked : 'stats'
   const logs = useMachineLogs(tab === 'logs')
+  const noAgents = useStore(agentless)
   // Pressed again, Services goes back to its list from one that is open.
   const [again, setAgain] = useState(0)
   return <>
-    <div className="panel-meta dashboard-tabs"><PanelTabs instant label="Machines" value={tab} onChange={next => { if (next === tab) setAgain(n => n + 1); setTab(next) }} tabs={[
+    {owner && <div className="panel-meta dashboard-tabs"><PanelTabs instant label="Machines" value={tab} onChange={next => { if (next === tab) setAgain(n => n + 1); setTab(next) }} tabs={[
       { id: 'stats', label: 'Stats' }, { id: 'services', label: 'Services' }, { id: 'logs', label: 'Logs' }, { id: 'usage', label: 'Usage' },
-    ]} /></div>
-    {tab === 'services' ? <EmbeddedPanels key={again} value>{services}</EmbeddedPanels> : (
+    ]} /></div>}
+    {/* The hub's own computer has services with no agent on it too. */}
+    {noAgents && tab !== 'services' ? <div className="panel-body"><NoAgents icon="monitor" title="No machines yet" /></div> : tab === 'services' ? <EmbeddedPanels key={again} value>{services}</EmbeddedPanels> : (
       <div key={tab} className={`panel-body${tab === 'logs' ? ' logs-tab' : ''}`}>
         {tab === 'stats' && <Stats onOpen={onOpen} onLog={name => { selectLogs([name]); setTab('logs') }} />}
         {tab === 'logs' && (logs ? <Logs logs={logs} /> : <Empty icon="feed" title="No machine logs available" />)}

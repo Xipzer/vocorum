@@ -5,7 +5,7 @@ import { MediaExport } from './media-export.tsx'
 import { useHasDraft } from './draft.ts'
 import { ALL_MARKS, BusyHalo, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { navigationViewer } from './navigation-viewer.ts'
-import { favouriteActions, PinMark, usePinnedRows, type Pin } from './favourite-rows.tsx'
+import { favouriteActions, outputActions, PinMark, usePinnedRows, type Pin } from './favourite-rows.tsx'
 // App shell: passkey gate, channel list with sessions hung under projects,
 // message pane. On phones the list is a full screen and a thread pushes over it.
 
@@ -906,7 +906,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     if (isPicked && selection.get().ids.length > 1) return onSheet(bulkSheet('threads', at))
     const [alerts, membership] = store.data.state ? threadActions(store.data.state, thread, at, onSheet) : []
     const models = modelActions(thread.id, session?.model, (spec) => onSheet({ ...spec, at }))
-    const view: SheetAction[] = [store.isOutput(thread) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(thread, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(thread, true) }, ...elsewhereRow(`#/c/${thread.id}`, onSheet, at)]
+    const view: SheetAction[] = [...outputActions(thread), ...elsewhereRow(`#/c/${thread.id}`, onSheet, at)]
     const rename: SheetAction[] = manage ? [{ label: 'Rename', icon: 'pencil' as const, run: () => renameThread(thread.id, title) }] : []
     const link: SheetAction = { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) }
     const edit: SheetAction = { label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) }
@@ -1210,13 +1210,13 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
     const alerts = store.data.state ? alertActions(store.data.state, channel, at, onSheet) : []
     const move = manage ? moveToActions(channel, at, onSheet) : []
     const edit: SheetAction[] = [
-      { label: W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
+      ...(manage || can(P.MANAGE_ROLES, channel) ? [{ label: W.editChannel, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(channel.id) }] : []),
       ...(manage && guildId ? [
         { label: W.duplicateChannel, icon: 'copy' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory, copy: channel }) },
         { label: W.createTextChannel, icon: 'plus' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory }) },
       ] : []),
     ]
-    const view: SheetAction[] = [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }, ...elsewhereRow(`#/c/${channel.id}`, onSheet, at)]
+    const view: SheetAction[] = [...outputActions(channel), ...elsewhereRow(`#/c/${channel.id}`, onSheet, at)]
     // Its threads (not for a voice channel, which has none).
     const inside: SheetAction[] = channel.type === 2 ? [] : [
       { label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } },
@@ -3814,11 +3814,10 @@ function Main() {
             </Empty>
           ) : dmHome ? (
             <Empty icon="chat" title="No conversation open">
-              Pick someone on the left, or{' '}
+              Pick someone on the left.
               <button className="link-button" onClick={(e) => setLinkSheet(newDmSheet(state, below(e.currentTarget), open))}>
-                start a new message
+                New message
               </button>
-              .
             </Empty>
           ) : can(P.MANAGE_GUILD, null, activeGuild) ? (
             <Welcome name={state.guilds?.find((g) => g.id === activeGuild)?.name ?? state.guild.name} />

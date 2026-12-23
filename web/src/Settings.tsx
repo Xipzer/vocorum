@@ -37,6 +37,7 @@ import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, push
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { appInfo, native } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
+import { agentless } from './ConnectComputer.tsx'
 import { byChannelOrder, byId, store, THREAD_TYPES, useStore } from './store.ts'
 import { orNotDone } from './hub-away.ts'
 import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
@@ -1889,6 +1890,7 @@ function KeybindsPage() {
 
 function AdvancedPage() {
   const [on, setOn] = useState(developerMode)
+  const noAgents = useStore(agentless)
   const [holds, setHolds] = useState(holdsUnsent)
   const [joins, setJoins] = useState(joinsSends)
   const held = useHeldCount()
@@ -1902,7 +1904,7 @@ function AdvancedPage() {
         {held > 0 && <Item label={held === 1 ? '1 message is waiting to send' : `${held} messages are waiting to send`}>
           <button className="button" onClick={sendHeld}>{held === 1 ? 'Send' : 'Send all'}</button>
         </Item>}
-        {joining && <Item label="Join messages sent within seconds" note="Read together after the agent’s current step. Only the Stop button stops it at once.">
+        {joining && !noAgents && <Item label="Join messages sent within seconds" note="Read together after the agent’s current step. Only the Stop button stops it at once.">
           <Switch label="Join messages sent within seconds" checked={joins} onChange={(v) => { setJoinsSends(v); setJoins(v) }} />
         </Item>}
         <Item label="Developer Mode" note="Adds Copy Message ID and the like to menus.">
@@ -2339,6 +2341,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
     return () => { off() }
   }, [channel.id])
   const access = useStore(d => d.accessVersion)
+  const noAgents = useStore(agentless)
   const checking = useStore(d => d.pendingAccess?.has(guild) || d.pendingAccess?.has('*'))
   const pending = () => store.data.pendingAccess?.has(guild) || store.data.pendingAccess?.has('*')
   // The thread starter may edit its role without permission to rename it.
@@ -2378,7 +2381,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
         ['State', session?.state],
         ['Lifecycle', channel.lifecycle ? `${LIFECYCLE_TEXT[channel.lifecycle]}: ${LIFECYCLE_NOTE[channel.lifecycle].toLowerCase()}` : undefined],
       ]
-    : category
+    : category || noAgents
       ? []
       : [
           ['Project folder', ws.folder],
@@ -2415,7 +2418,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
           </Item>
         )}
         {!thread && !category && (
-          <TextSetting target={target} grantGuild={guild} saveMode="recover" label="Topic" note="Shown in the channel header. For a project channel, its folder goes here." value={channel.topic ?? ''} max={1024} multiline allowEmpty disabled={!editable} placeholder="What this channel is for" onSave={(v) => saveField('topic', v || null)} />
+          <TextSetting target={target} grantGuild={guild} saveMode="recover" label="Topic" note={`Shown in the channel header.${noAgents ? '' : ' For a project channel, its folder goes here.'}`} value={channel.topic ?? ''} max={1024} multiline allowEmpty disabled={!editable} placeholder="What this channel is for" onSave={(v) => saveField('topic', v || null)} />
         )}
         {!thread && !category && (
           <Item label="Category">
@@ -2589,6 +2592,7 @@ export function ChannelSettings({ channelId, initial, from, onClose }: { channel
   const [origin] = useState(() => ({ id: channelId, guild: live?.guild_id ?? state?.guild.id, type: live?.type }))
   const channel = live && live.id === origin.id && (live.guild_id ?? state?.guild.id) === origin.guild && live.type === origin.type ? live : undefined
   const phone = usePhone()
+  const noAgents = useStore(agentless)
   const [picked, setPicked] = useState<string | null>(() => initial ?? (isPhone() ? null : 'overview'))
   const closing = useRef(false)
   // Deleted here or elsewhere: nothing left to edit. Its layer goes, and its Back entry with it (layers.ts).
@@ -2607,7 +2611,7 @@ export function ChannelSettings({ channelId, initial, from, onClose }: { channel
   const items: NavItem[] = [
     { id: 'overview', label: 'Overview', icon: 'info' },
     { id: 'notifications', label: 'Notifications', icon: 'bell' },
-    ...(category ? [] : [{ id: 'output', label: 'Output view', icon: 'feed' as const }]),
+    ...(category || (noAgents && !store.isOutput(channel)) ? [] : [{ id: 'output', label: 'Output view', icon: 'feed' as const }]),
     // Overrides are for people who can change them (Discord shows the page to them only).
     ...(can(P.MANAGE_ROLES, channel) ? [{ id: 'permissions', label: 'Permissions', icon: 'key' as const }] : []),
     ...(archive ? [{ id: 'archive', label: 'Archive', icon: 'archive' as const }] : []),

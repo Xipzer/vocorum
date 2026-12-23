@@ -9,6 +9,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { useOffer } from './offer.ts'
 import { api, type SessionSummary } from './api.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
@@ -284,13 +285,14 @@ export const OverviewBody = memo(function OverviewBody({ onOpen: openLatest, onF
   })
   const row = (id: string) => ({ onOpen, onForm, names, onDismiss, arriving: known.current !== null && !known.current.has(id) })
   const { title, icon, none } = LISTS[only]
+  const noAgents = useStore(agentless)
   return (
     <div className="ov" {...hold}>
       {undo.length > 0 && <div className="panel-meta inbox-feedback ov-feedback" role="status" {...offer}>
         {undo.length === 1 ? 'Row dismissed' : `${undo.length} rows dismissed`}
         <button className="link-button" onClick={() => { for (const back of [...undo].reverse()) back(); setUndo([]) }}>Undo</button>
       </div>}
-      {!shown.length && how === 'not yet' ? <LoadingRows label="Loading agents" rows={AGENT_ROWS} className="ov-unread" /> : !shown.length ? <Empty done icon="check" title={none} /> : (
+      {!shown.length && how === 'not yet' ? <LoadingRows label="Loading agents" rows={AGENT_ROWS} className="ov-unread" /> : !shown.length ? (noAgents ? <NoAgents icon="robot" /> : <Empty done icon="check" title={none} />) : (
         // From earlier: to be read, and opened from the chats; its buttons belong to what is so now.
         <div className={`ov-section ${only}${read ? '' : ' earlier'}`} inert={!read}>
           {only === 'busy' ? (

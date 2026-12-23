@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, type DragEvent, type HTMLAttributes } from 'react'
 import type { Channel } from './api.ts'
+import { agentless } from './ConnectComputer.tsx'
 import { Icon } from './icons.tsx'
 import type { SheetAction } from './Sheet.tsx'
 import { grantGuard, isDm, store, THREAD_TYPES, useGrant, useStore } from './store.ts'
@@ -17,6 +18,13 @@ export function PinMark() {
 export function pinItem(place: Pick<Channel, 'type'>, on: boolean): Pick<SheetAction, 'label' | 'icon'> {
   if (!THREAD_TYPES.has(place.type) && !isDm(place)) return { label: on ? W.unpinChannel : W.pinChannelToTop, icon: 'pin' }
   return { label: on ? W.removeFromFavorites : W.addToFavorites, icon: 'star' }
+}
+
+/** How a chat is shown: as a conversation, or an agent's as a feed of what it puts out. Not offered where no agent is. */
+export function outputActions(chat: Channel, run: (act: () => void) => () => void = (act) => act): SheetAction[] {
+  const output = store.isOutput(chat)
+  if (!output && agentless(store.data)) return []
+  return [{ label: output ? 'Show as conversation' : 'Show as output feed', icon: output ? 'chat' : 'feed', run: run(() => void store.setOutput(chat, !output)) }]
 }
 
 export function favouriteActions(place: Channel, pin?: Pin): SheetAction[] {

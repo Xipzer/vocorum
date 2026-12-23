@@ -97,7 +97,7 @@ import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from 
 import { isFailure, isFreeLimit, isRetryOnly, resumeParts, waitLine } from './resume.ts'
 import { FreeLimitRow, LoginContext, ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { dragKeyboardDown, isDesktop, isPhone, isTablet, PHONE, useMediaQuery } from './viewport.ts'
-import { noAgentYet, NobodyAnswers, nobodyAnswers } from './ConnectComputer.tsx'
+import { agentless, noAgentYet, NobodyAnswers, nobodyAnswers } from './ConnectComputer.tsx'
 import { focusBox, typeIntoBox, usePane } from './message-box.ts'
 import { goTo, layerOpen, useLayerOpen } from './layers.ts'
 import { travellingList } from './scroll-anchor.ts'
@@ -113,7 +113,7 @@ import { because, failureText } from './failure.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 import { hubAway, isCalledOff } from './writes.ts'
-import { pinItem } from './favourite-rows.tsx'
+import { outputActions, pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
@@ -2620,6 +2620,7 @@ export function Chat({
   const manageThread = isThread && (can(P.MANAGE_THREADS, channel) || channel.owner_id === state.me.id)
   const sendOk = canSend(channel)
   const linkCount = useStore((d) => d.links[channel.id] ?? 0)
+  const noAgents = useStore(agentless)
   const newPins = usePinNews(channel.id)
   const favourite = useStore((d) => d.favourites.includes(channel.id))
   const muted = useStore((d) => (d.state ? effective(d.state, channel).mutedUntil !== null : false))
@@ -2665,17 +2666,17 @@ export function Chat({
         schedulesOn ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'clock' as const, run: () => sessionActions.scheduled?.(channel.id) }] : [],
         [
           // In a narrow header these leave the toolbar for this menu, so the title keeps room.
-          ...(!dm && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), { label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }] : []),
+          ...(!dm && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), ...(noAgents ? [] : [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }])] : []),
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => rename(title))()) }] : []),
           { ...pinItem(channel, favourite), run: () => void store.toggleFavourite(channel.id).catch(fail) },
-          store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: inChat(() => void store.setOutput(channel, false)) } : { label: 'Show as output feed', icon: 'feed', run: inChat(() => void store.setOutput(channel, true)) },
+          ...outputActions(channel, inChat),
         ],
         alerts,
         manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: inChat(() => void orNotDone(api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(fail)) }] : [],
         [
-          { label: isThread ? W.editThread : W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
+          ...(!isThread && !can(P.MANAGE_CHANNELS, channel) && !can(P.MANAGE_ROLES, channel) ? [] : [{ label: isThread ? W.editThread : W.editChannel, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(channel.id) }]),
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
           ...elsewhereRow(`#/c/${channel.id}`, setSheet, at),
         ],
@@ -3919,7 +3920,7 @@ export function Chat({
                 <Icon name="sidebar" />
               </button>
             )}
-            {!dm && (
+            {!dm && !noAgents && (
               <button className={`icon-button desk-only fold${linkCount ? ' with-count' : ''}`} onClick={onLinks} aria-pressed={open === 'links'} aria-label={`Linked sessions: ${linkCount}`} title="Linked sessions: agents this one works with">
                 <Icon name="link" />
                 {linkCount > 0 && <span className="num">{linkCount}</span>}

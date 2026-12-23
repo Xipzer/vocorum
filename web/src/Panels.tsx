@@ -61,6 +61,7 @@ import { allLines, clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, 
 import { queuedOf, sleepOf } from './busy-contract.ts'
 import { failureLine, waitsToRetry } from './retrying.ts'
 import { bellSheet, effective } from './notify.ts'
+import { agentless } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { Outlines } from './LoadingRows.tsx'
 import { known, refused, useWhenBack } from './known.ts'
@@ -1777,7 +1778,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         {!error && failed && listStatus(failed)}
       </>}
       {!reading && !failed && !error && !agentsNote && due.length === 0 && requests.length === 0 && activity.length === 0 && !list?.length && (
-        !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <Outlines of="notice" rows={8} label="Loading inbox" />
+        !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and whatever waits for you show here.</Empty> : <Outlines of="notice" rows={8} label="Loading inbox" />
       )}
     </StillRows>
   )
@@ -1916,7 +1917,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
         ))}
         {!error && failed && listStatus(failed)}
         {!failed && !error && !agentsNote && reminders.length === 0 && requests.length === 0 && needs.length === 0 && more === 0 && !list?.length && bookmarks.length === 0 && (
-          !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty> : <InboxRead error={null} retry={source.retry} />
+          !pending ? <Empty done icon="bell" title="You're all caught up">Mentions and whatever waits for you show here.</Empty> : <InboxRead error={null} retry={source.retry} />
         )}
         </>}
       </StillRows>
@@ -2212,9 +2213,7 @@ export function ScheduledPanel({ channelId, opening, onClose, onOpen, onJump }: 
         ))}
         {!first && routineCount > 0 && <p className="panel-note">Routines are edited in Kimaki.</p>}
         {status === 'ready' && !cached && routineCount === 0 && (
-          <Empty icon="clock" title="Nothing scheduled">
-            Right-click Send, or hold it on a phone, to post a message later.
-          </Empty>
+          <Empty icon="clock" title="Nothing scheduled">Messages you schedule show here.</Empty>
         )}
         {times && <Sheet spec={times} onClose={() => setTimes(null)} />}
       </div>
@@ -2639,6 +2638,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
   const entry = useStore((d) => d.messages[channelId])
+  const noAgents = useStore(agentless)
   const list = `threads:${channelId}`
   const [query, setQuery] = useState(() => placeFor<string>(list)?.extra ?? '')
   // Arrow navigation gives a card real focus. If a refresh removes it,
@@ -2704,7 +2704,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
         ) : q ? (
           <Empty icon="search" title="No matching threads" />
         ) : (
-          <Empty icon="threads" title="No threads yet">A message in{channel ? ` #${channel.name}` : ' this channel'} starts one.</Empty>
+          <Empty icon="threads" title="No threads yet">{noAgents ? 'Threads in this channel show here.' : `A message in ${channel ? `#${channel.name}` : 'this channel'} starts one.`}</Empty>
         ))}
       {open.length > 0 && (
         <div className="panel-section">

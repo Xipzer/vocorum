@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, type LocalMachine } from './api.ts'
 import { Confirm } from './Confirm.tsx'
+import { Empty } from './Empty.tsx'
+import type { IconName } from './icons.tsx'
 import { store, useStore } from './store.ts'
 
 const WORKING = new Set(['install', 'setup', 'start'])
@@ -22,16 +24,16 @@ const FAILED: Record<string, string> = {
 }
 
 /** `mends`: this computer's own agent needs it (a try goes on or stopped, or it does not run). `under`: the line under a message of Home #general the first agent will get; null while none is promised. */
-export type Connecting = { line: string; mends: boolean; under: string | null; general: string | null; /** The longest line under a message before anything is started. */ longest: string; bar: ReactNode; button: ReactNode; question: ReactNode }
+export type Connecting = { line: string; /** The line for a place that says itself that there is no agent. */ way: string; mends: boolean; under: string | null; general: string | null; /** The longest line under a message before anything is started. */ longest: string; bar: ReactNode; button: ReactNode; question: ReactNode }
 
 // The hub says it (its computers.ts): nobody here takes "none is online" for it.
-const none = (d: typeof store.data) => d.state?.agent === undefined ? d.state?.hub_owner === true && d.state.machines.length === 0 : d.state.agent === 'none' || d.state.agent === 'setup'
+export const agentless = (d: typeof store.data) => d.state?.agent === undefined ? d.state?.hub_owner === true && d.state.machines.length === 0 : d.state.agent === 'none' || d.state.agent === 'setup'
 
 /** To the hub's owner: it never had an agent, or the first one is not there yet. */
-export const noAgentYet = (d: typeof store.data) => d.state?.hub_owner === true && none(d)
+export const noAgentYet = (d: typeof store.data) => d.state?.hub_owner === true && agentless(d)
 
 /** Why nobody answers is said under a first message in this channel: to the owner anywhere, to others in Home, where the agent will be. */
-export const nobodyAnswers = (guildId?: string) => (d: typeof store.data) => none(d) && (d.state?.hub_owner === true || guildId === d.state?.input_guild_id)
+export const nobodyAnswers = (guildId?: string) => (d: typeof store.data) => agentless(d) && (d.state?.hub_owner === true || guildId === d.state?.input_guild_id)
 
 /** The app can connect the hub's computer: its owner, on a hub that has it. */
 export const connectOffered = (d: typeof store.data) => d.state?.hub_owner === true && d.state.features?.includes('machine-setup') === true
@@ -76,7 +78,7 @@ export function useConnectComputer(): Connecting | null {
   }, [working, online, read])
   if (!offered) return null
   // An older hub, or one that could not say it.
-  if (!local) return { line: 'Checking the hub computer.', mends: false, under: null, general: null, longest: `${ANSWERED} Open Vocorum on your-computer to connect it.`, bar: null, button: null, question: null }
+  if (!local) return { line: 'Checking the hub computer.', way: '', mends: false, under: null, general: null, longest: `${ANSWERED} Open Vocorum on your-computer to connect it.`, bar: null, button: null, question: null }
   const again = local.stage === 'failed'
   // It was connected before and is not running: the same press starts it.
   const stopped = !working && !again && local.state === 'away'
@@ -96,6 +98,7 @@ export function useConnectComputer(): Connecting | null {
   return {
     mends: working || again || stopped,
     line,
+    way: working || again || stopped || failed ? line : there.trim(),
     // The row above it says that there is none; here it is what becomes of the message.
     under: working ? `${line} Then it answers your message.` : again || failed || stopped ? null : ANSWERED + there,
     general: local.general,
@@ -117,6 +120,18 @@ export function useConnectComputer(): Connecting | null {
       </Confirm>
     ),
   }
+}
+
+/** In place of what only an agent fills (Agents, Machines), on a hub that never had one: the way to get one. */
+export function NoAgents({ icon, title = 'No agents yet' }: { icon: IconName; title?: string }) {
+  const connect = useConnectComputer()
+  const owner = useStore((d) => d.state?.hub_owner === true)
+  return (
+    <>
+      <Empty icon={icon} title={title}>{connect?.way || (!owner && 'The owner of this hub can connect one.')}{connect?.button}</Empty>
+      {connect?.question}
+    </>
+  )
 }
 
 /** Under a first message on a hub with no agent: why nothing answers, and the way on. */

@@ -8,6 +8,7 @@ import { useAskAgent } from './AskAgent.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { useCopyMark } from './clipboard.tsx'
 import { Icon, type IconName } from './icons.tsx'
+import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { canConfirm, confirmed } from './step-up.ts'
@@ -188,7 +189,7 @@ function Keys({ shell }: { shell: Shell }) {
 
 export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (id: string) => void }) {
   const offered = useStore((d) => d.state?.features?.includes(TERMINAL_FEATURE) === true)
-  const machines = useStore((d) => d.machines)
+  const machines = useStore((d) => d.machines), noAgents = useStore(agentless)
   const machineName = useMachineName()
   const shells = useShells(), picked = usePicked()
   const phone = useMediaQuery(PHONE)
@@ -242,7 +243,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
       )}
       {record ? <div className="tm-body"><Record machines={shell ? [shell.machine] : one} /></div>
         : shell ? <><Screen shell={shell} />{touch && live && <Keys shell={shell} />}</>
-          : !offered || !names.length ? <Empty icon="code" title={offered ? 'No machines connected' : 'This hub has no terminal'} />
+          : !offered || !names.length ? offered && noAgents ? <NoAgents icon="code" title="No machines yet" /> : <Empty icon="code" title={offered ? 'No machines connected' : 'This hub has no terminal'} />
             : (
               <div className="tm-body">
                 <div className="tm-setup">
