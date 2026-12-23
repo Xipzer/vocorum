@@ -12,11 +12,15 @@ const SLOW = 2 * 1024 * 1024
 let rate = SLOW
 const open = new Set<net.Socket>()
 /** The port of a slow line to `port`. */
+/** What has gone up to the hub, of all files and words. */
+let flowed = 0
+
 export async function slowed(port: number) {
   const server = net.createServer((from) => {
     const to = net.connect(port, '127.0.0.1')
     open.add(from)
     from.on('data', (bytes) => {
+      flowed += bytes.length
       to.write(bytes)
       from.pause()
       setTimeout(() => from.resume(), (bytes.length / rate) * 1000)
@@ -73,9 +77,19 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
     return upload
   }
   /** The message is at the hub, once, and its files are byte for byte `hashes`: the hub itself looks only at the length. */
+  // It fails when nothing has gone up for `seconds`, however slow this computer is: a busy one took longer than any fixed time.
   const whole = async (text: string, seconds: number, ...hashes: string[]) => {
     if (!hashes.length) hashes = [expected]
-    const [message] = await until('the message at the hub', async () => { const all = await messages(text); return all.length ? all : null }, seconds)
+    const began = Date.now(), had = flowed
+    let all = await messages(text)
+    for (let last = began, seen = flowed; !all.length; all = await messages(text)) {
+      await sleep(500)
+      if (flowed - seen > 100_000) [seen, last] = [flowed, Date.now()]
+      const s = Math.round((Date.now() - began) / 1000)
+      if (Date.now() - last > seconds * 1000 || s > 1800) throw new Error(`${text} is not at the hub after ${s} s: ${flowed - had} bytes went up since, none for ${Math.round((Date.now() - last) / 1000)} s`)
+    }
+    console.log(`      ${text}: there after ${Math.round((Date.now() - began) / 1000)} s, ${Math.round((flowed - had) / 1e6)} MB went up`)
+    const [message] = all
     const there = await Promise.all(message!.attachments.map(async ({ id }) => createHash('sha256').update(fs.readFileSync(A.hub.attachments.fileOf((await A.hub.attachments.known(id))!))).digest('hex')))
     assert.deepEqual(there, hashes, `${text} does not have the files he sent`)
     return message!.attachments[0]!.size
