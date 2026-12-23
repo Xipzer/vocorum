@@ -27,8 +27,8 @@ export function DockList({ current, touch, onOpen, onSheet }: { current: string 
     title: 'Docked chats',
     groups: [
       [
-        { label: 'Invite someone', icon: 'invite', run: () => openAsk({ kind: 'invite' }) },
-        { label: 'Open a link', icon: 'link', run: () => openAsk({ kind: 'accept' }) },
+        { label: 'Invite someone', icon: 'invite', leads: true, run: () => openAsk({ kind: 'invite' }) },
+        { label: 'Open a link', icon: 'link', leads: true, run: () => openAsk({ kind: 'accept' }) },
       ],
       [
         { label: 'Your devices', icon: 'monitor', run: () => show(OWN, onOpen) },

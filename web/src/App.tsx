@@ -908,7 +908,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     const [alerts, membership] = store.data.state ? threadActions(store.data.state, thread, at, onSheet) : []
     const models = modelActions(thread.id, session?.model, (spec) => onSheet({ ...spec, at }))
     const view: SheetAction[] = [...outputActions(thread), ...elsewhereRow(`#/c/${thread.id}`, onSheet, at)]
-    const rename: SheetAction[] = manage ? [{ label: 'Rename', icon: 'pencil' as const, run: () => renameThread(thread.id, title) }] : []
+    const rename: SheetAction[] = manage ? [{ label: 'Rename', icon: 'pencil' as const, leads: true, run: () => renameThread(thread.id, title) }] : []
     const link: SheetAction = { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) }
     const edit: SheetAction = { label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) }
     const ids = idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(thread.id) })
@@ -2178,7 +2178,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     const invite: SheetAction[] = canInvite(gid) ? [{ label: W.inviteToServer, icon: 'invite', run: () => there(() => sessionActions.settings?.('invite')) }] : []
     const settings: SheetAction[] = can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: W.serverSettings, icon: 'gear', run: () => there(() => sessionActions.settings?.('server')) }] : []
     // As Discord's server menu, for people who can manage channels.
-    const create: SheetAction[] = can(P.MANAGE_CHANNELS, null, gid) ? [{ label: W.createChannel, icon: 'plus', run: () => setCreating({ guildId: gid, category: false }) }, { label: W.createCategory, icon: 'menu', run: () => setCreating({ guildId: gid, category: true }) }] : []
+    const create: SheetAction[] = can(P.MANAGE_CHANNELS, null, gid) ? [{ label: W.createChannel, icon: 'plus', leads: true, run: () => setCreating({ guildId: gid, category: false }) }, { label: W.createCategory, icon: 'menu', leads: true, run: () => setCreating({ guildId: gid, category: true }) }] : []
     const alerts: SheetAction = { label: W.notificationSettings, icon: 'bell', run: () => show(notifications()), more: notifications }
     const privacy: SheetAction = { label: W.privacySettings, icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) }
     const read: SheetAction = { label: W.markAsRead, icon: 'check', run: () => store.markAllSeen(ids) }
@@ -2406,7 +2406,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                       groups: [
                         [{ label: W.markAsRead, icon: 'eye', run: () => store.markAllSeen(channels.flatMap((c) => [c.id, ...(threadList.byParent.get(c.id) ?? []).map((t) => t.id)])) }],
                         ...(can(P.MANAGE_CHANNELS, category) ? [[
-                          { label: W.createChannel, icon: 'plus' as const, run: () => setCreating({ guildId: guild, category: false, parent: category }) },
+                          { label: W.createChannel, icon: 'plus' as const, leads: true, run: () => setCreating({ guildId: guild, category: false, parent: category }) },
                           { label: W.editCategory, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(category.id) },
                         ]] : []),
                         [

@@ -28,7 +28,7 @@ export function HubRail() {
     ...(isDesktop() ? { at: { x: el.getBoundingClientRect().right + 4, y: at.y }, plain: true } : { at: beside(el.querySelector('.rail-guild') ?? el, 'right'), popover: true }),
     title: h.name,
     groups: h.here
-      ? [[{ label: 'Rename', icon: 'pencil', run: () => setAsking('name') }], [{ label: 'Remove from this app', icon: 'signout', red: true, run: () => setAsking('remove') }]]
+      ? [[{ label: 'Rename', icon: 'pencil', leads: true, run: () => setAsking('name') }], [{ label: 'Remove from this app', icon: 'signout', red: true, leads: true, run: () => setAsking('remove') }]]
       : [[{ label: `Go to ${h.name}`, icon: 'join', run: () => goTo(h.id) }]],
   })
   return (

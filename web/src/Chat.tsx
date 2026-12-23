@@ -1453,8 +1453,8 @@ const MessageItem = memo(function MessageItem({
         [
           ...(mine && message.content ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
           { label: 'Reply', icon: 'reply', run: () => onReply(message) },
-          ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, run: () => setDialog('forward') }]),
-          ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, run: () => setDialog('thread') }] : []),
+          ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, leads: true, run: () => setDialog('forward') }]),
+          ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, leads: true, run: () => setDialog('thread') }] : []),
         ],
         [
           ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
@@ -1468,7 +1468,7 @@ const MessageItem = memo(function MessageItem({
           ...idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
-        mine || canManage ? [{ label: W.deleteMessage, icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
+        mine || canManage ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at) }] : [],
       ],
     }
   }
@@ -1490,8 +1490,8 @@ const MessageItem = memo(function MessageItem({
         [
           ...(mine && message.content ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
           { label: 'Reply', icon: 'reply', run: () => onReply(message) },
-          ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, run: () => setDialog('forward') }]),
-          ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, run: () => setDialog('thread') }] : []),
+          ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, leads: true, run: () => setDialog('forward') }]),
+          ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, leads: true, run: () => setDialog('thread') }] : []),
         ],
         [
           ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
@@ -1501,10 +1501,10 @@ const MessageItem = memo(function MessageItem({
           { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(channelId, message.id) },
           { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
           // Vocorum's own, after Discord's.
-          ...(message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
+          ...(message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, leads: true, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
-        mine || canManage ? [{ label: W.deleteMessage, icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
+        mine || canManage ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at) }] : [],
         // Discord's desktop shows the ID last, in Developer Mode only.
         idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
       ],
@@ -2691,7 +2691,7 @@ export function Chat({
           ...(!dm && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), ...(noAgents ? [] : [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }])] : []),
         ],
         [
-          ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => rename(title))()) }] : []),
+          ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, leads: Boolean(renamer()), run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => rename(title))()) }] : []),
           { ...pinItem(channel, favourite), run: () => void store.toggleFavourite(channel.id).catch(fail) },
           ...outputActions(channel, inChat),
         ],

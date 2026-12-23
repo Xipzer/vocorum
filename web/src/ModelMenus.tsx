@@ -79,7 +79,7 @@ function listSpec(threadId: string, model: ThreadModel | undefined, openSheet: (
     groups: [
       categories.filter(c => c.icon).map(c => category(c.label, c.rows, c.icon)),
       categories.filter(c => !c.icon).map(c => category(c.label, c.rows)),
-      [{ label: 'Browse models', icon: 'search', run: () => { if (valid()) openBulkModel([threadId]) } }],
+      [{ label: 'Browse models', icon: 'search', leads: true, run: () => { if (valid()) openBulkModel([threadId]) } }],
     ],
   }
 }

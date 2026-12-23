@@ -75,7 +75,7 @@ export async function choices(kind: 'Model' | 'Reasoning', runs: SessionSummary[
         if (!noted && viewer()) { noted = true; notePick(m.value) }
       }),
     }))
-    return [{ label: 'Browse models', icon: 'search', run: () => { if (opened()) openBulkModel(ids) } }, ...rows]
+    return [{ label: 'Browse models', icon: 'search', leads: true, run: () => { if (opened()) openBulkModel(ids) } }, ...rows]
   }
   const available = await Promise.all(runs.map(async s => {
     return { id: s.id, ...await reasoningFor(s.id, current(s).model) }

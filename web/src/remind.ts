@@ -113,7 +113,7 @@ export function timesSheet(at: SheetAt, { now, repeat = false, choice, pick, onE
     groups: [
       ...(now ? [[{ label: 'Send now', icon: 'send' as const, run: now }]] : []),
       options.map((o) => ({ label: o.label, sub: remindTime(o.at).replace(/^Tomorrow /, ''), icon: 'clock' as const, run: () => void pick({ at: o.at }).catch((e: Error) => onError(failureText(e))) })),
-      [{ label: 'Pick a time', icon: 'pencil', run: () => whenPicker.open?.({ title: 'Schedule message', action: 'Schedule', repeat, choice, onPick: pick }) }],
+      [{ label: 'Pick a time', icon: 'pencil', leads: true, run: () => whenPicker.open?.({ title: 'Schedule message', action: 'Schedule', repeat, choice, onPick: pick }) }],
     ],
   }
 }

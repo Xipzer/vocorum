@@ -46,11 +46,11 @@ export function DockPage({ onMenu }: { onMenu: () => void }) {
 function chatMenu(dock: Dock): SheetSpec['groups'] {
   return [
     [
-      { label: 'Name and devices', icon: 'pencil', run: () => openAsk({ kind: 'people', dock: dock.id }) },
+      { label: 'Name and devices', icon: 'pencil', leads: true, run: () => openAsk({ kind: 'people', dock: dock.id }) },
       // One that stopped for all can only be ended.
-      ...(standing(dock) === 'stopped' ? [] : [{ label: 'Make the chat anew', icon: 'retry' as const, run: () => openAsk({ kind: 'repair', dock: dock.id }) }]),
+      ...(standing(dock) === 'stopped' ? [] : [{ label: 'Make the chat anew', icon: 'retry' as const, leads: true, run: () => openAsk({ kind: 'repair', dock: dock.id }) }]),
     ],
-    [{ label: 'Undock', icon: 'leave', red: true, run: () => openAsk({ kind: 'undock', dock: dock.id }) }],
+    [{ label: 'Undock', icon: 'leave', red: true, leads: true, run: () => openAsk({ kind: 'undock', dock: dock.id }) }],
   ]
 }
 
