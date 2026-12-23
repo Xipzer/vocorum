@@ -3003,19 +3003,33 @@ export function Chat({
     let row = follow.state === 'end' ? content.current?.lastElementChild : null
     for (; row && rows.length < 3; row = row.previousElementSibling) if (row instanceof HTMLElement) rows.push({ row, y: standsAt(el, row) })
     lastRows.current = { whole, width: el.clientWidth, height: el.clientHeight, rows }
+    for (const part of ways.current.keys()) ways.current.set(part, part.offsetHeight)
   }
-  // The last row, or what stands under it, is on a way of its own to another height (buttons that fold to his answer, the
-  // line under what he sent, a job's card): the chat goes with it as it is, frame by frame.
-  const growing = (el: HTMLElement, row: Element) => el.getAnimations({ subtree: true }).some(({ effect }) => effect instanceof KeyframeEffect && effect.target
-    && !(effect.target.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)
-    && effect.getKeyframes().some((k) => 'height' in k || 'minHeight' in k || 'gridTemplateRows' in k))
-  // The end of the chat has moved, by something that came or went whole: the rows go there. Not while an agent's words
-  // come in line by line in the last one. What the foot takes or gives is the foot's own way (foot-grows.ts).
+  // What in the last row, or under it, is on a way of its own to another height (buttons that fold to his answer, the line
+  // under what he sent, a job's card, a thought as it is written), and how tall it was drawn last: the chat goes with that
+  // as it is, frame by frame, its last one too.
+  const ways = useRef(new Map<HTMLElement, number>())
+  const growing = (el: HTMLElement, row: Element) => {
+    const parts = new Set<HTMLElement>()
+    for (const { effect } of el.getAnimations({ subtree: true })) if (effect instanceof KeyframeEffect && effect.target instanceof HTMLElement
+      && !(effect.target.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)
+      && effect.getKeyframes().some((k) => 'height' in k || 'minHeight' in k || 'gridTemplateRows' in k)) parts.add(effect.target)
+    return [...parts].filter((part) => { for (let e = part.parentElement; e && e !== el; e = e.parentElement) if (parts.has(e)) return false; return true })
+  }
+  // The end of the chat has moved, by something that came or went whole, an agent's next step too: the rows go there. What
+  // is on a way of its own is taken off, and what the foot takes or gives is the foot's own way (foot-grows.ts).
   const goes = (el: HTMLElement) => {
     const last = lastRows.current.whole && lastRows.current.rows.find(({ row }) => row.isConnected)
-    if (!last || last.row.querySelector('.steps-live, .live')) return
-    const by = last.y - standsAt(el, last.row) - (lastRows.current.height - el.clientHeight)
-    if (Math.abs(by) >= 1 && !growing(el, last.row)) follow.rise(el, by, fadeUnder(el))
+    if (!last) return
+    let by = last.y - standsAt(el, last.row) - (lastRows.current.height - el.clientHeight)
+    if (Math.abs(by) < 1) return
+    const were = ways.current, now = growing(el, last.row)
+    ways.current = new Map(now.map((part) => [part, part.offsetHeight]))
+    // One that sets out has shown no height yet to go by.
+    if (now.some((part) => !were.has(part))) return
+    for (const [part, height] of were) if (part.isConnected) by -= part.offsetHeight - height
+    // Two heights rounded to a pixel each.
+    if (Math.abs(by) > (were.size ? 1 : 0)) follow.rise(el, by, fadeUnder(el))
   }
   const lastWords = useRef<{ id: string; text: string } | undefined>(undefined)
   const openedAt = useRef(0)
@@ -3067,15 +3081,15 @@ export function Chat({
     if (!placeholder && entry?.list.length) drawn.current = true
     follow.keep(el)
     // What others and agents write glides in, in a chat he has before him, and so does what then changes there whole: a
-    // reaction, a thread's card, a message that is taken away. What he sends stands there at once, and what is written on
-    // in a message.
+    // reaction, a thread's card, a step that is told anew, a message that is taken away. What he sends stands there at
+    // once, and what is written on in a message.
     const now = renderedTail.current, words = lastWords.current, newest = entry?.list.findLast((m) => !m.board_carrier)
     lastWords.current = newest && { id: newest.id, text: newest.content }
     if (atNewest && page && before && now && before.channel_id === channel.id) {
       const wrote = now.author.id === state.me.id && [0, 19].includes(now.type)
       const news = snowflakeGt(now.id, before.id)
       if (news ? !wrote && !startsQueued(now) && Date.now() - new Date(snowflakeDate(now.id)).getTime() < NEWS_MS
-        : now.id !== before.id || (newest?.id === words?.id && newest?.content === words?.text)) goes(el)
+        : now.id !== before.id || (newest?.id === words?.id && (newest?.content === words?.text || isToolOnly(newest!)))) goes(el)
     }
     noteLast(el, page)
     measure(el)
