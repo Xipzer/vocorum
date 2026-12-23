@@ -1,0 +1,58 @@
+// The hearing works in a thread of its own. ONNX Runtime holds up the thread it is called on until it has
+// its answer (for the words up to half a second on a slow computer, twice a second), and the sound of the
+// reply is sent every 20 ms from the thread of the bot.
+
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
+import { Ears, type EarsEvents } from './ears.ts'
+import { loadFrom } from './libs.ts'
+import { recognizerModels } from './recognizer.ts'
+import { turnModels } from './turn.ts'
+
+type Files = Parameters<typeof recognizerModels>[0] & Parameters<typeof turnModels>[0]
+type Order = { talk: number; open?: true; sound?: Float32Array; close?: true }
+type News = { ready: true } | { talk: number; on: keyof EarsEvents; what: never }
+export type EarsLike = Pick<Ears, 'push' | 'close'>
+export type Hearing = (on: EarsEvents) => EarsLike
+
+/** `ended`: the hearing broke off, and nothing more is heard. */
+export async function openHearing(programs: string, files: Files, ended: (error: Error) => void): Promise<Hearing> {
+  const worker = new Worker(new URL(import.meta.url), { workerData: { talkHearing: true, programs, files } })
+  const talks = new Map<number, EarsEvents>()
+  await new Promise<void>((resolve, reject) => {
+    worker.on('error', (error) => (reject(error), ended(error as Error)))
+    worker.on('message', (news: News) => ('ready' in news ? resolve() : talks.get(news.talk)?.[news.on](news.what)))
+  })
+  let last = 0
+  return (on) => {
+    const talk = ++last
+    const tell = (order: Omit<Order, 'talk'>) => worker.postMessage({ talk, ...order })
+    talks.set(talk, on)
+    tell({ open: true })
+    return {
+      push: (sound) => tell({ sound }),
+      close() {
+        talks.delete(talk)
+        tell({ close: true })
+      },
+    }
+  }
+}
+
+if (!isMainThread && workerData?.talkHearing) {
+  const { programs, files } = workerData as { programs: string; files: Files }
+  loadFrom(programs)
+  const [words, turn] = await Promise.all([recognizerModels(files), turnModels(files)])
+  const open = new Map<number, Ears>()
+  parentPort!.on('message', ({ talk, ...order }: Order) => {
+    if (order.open) {
+      const tell = (on: keyof EarsEvents) => (what: string | number) => parentPort!.postMessage({ talk, on, what })
+      open.set(talk, new Ears({ words, turn }, { word: tell('word'), finished: tell('finished'), speaking: tell('speaking') }))
+    }
+    if (order.sound) open.get(talk)?.push(order.sound)
+    if (order.close) {
+      open.get(talk)?.close()
+      open.delete(talk)
+    }
+  })
+  parentPort!.postMessage({ ready: true })
+}

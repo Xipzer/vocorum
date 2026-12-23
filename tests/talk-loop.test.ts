@@ -19,14 +19,14 @@ import { waitFor } from './helpers.ts'
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let voice: http.Server
 let dir: string
-let parts: LoopParts
+let parts: Pick<LoopParts, 'voice'>
 
 beforeAll(async () => {
   // Two seconds of a tone for every sentence.
   const tone = Buffer.from(Float32Array.from({ length: 48_000 }, (_, i) => 0.3 * Math.sin(i / 10)).buffer)
   voice = http.createServer((req, res) => void req.resume().on('end', () => res.end(tone)))
   await new Promise<void>((resolve) => voice.listen(0, '127.0.0.1', resolve))
-  parts = { hearing: null as never, voice: { url: `http://127.0.0.1:${(voice.address() as AddressInfo).port}`, key: 'x' } }
+  parts = { voice: { url: `http://127.0.0.1:${(voice.address() as AddressInfo).port}`, key: 'x' } }
   // The models' library is not among the hub's packages: only its Tensor is needed here.
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'talk-loop-'))
   const put = (name: string) => path.join(dir, 'node_modules', name)
@@ -48,7 +48,7 @@ test('a sentence that is unfinished and sounds so ends all the same, within 5 s'
   const turns: string[] = []
   let ears: Ears
   const vad = { run: async (f: Record<string, { data: Float32Array }>) => ({ output: { data: Float32Array.of(Math.abs(f['input']!.data[100]!) > 0.1 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256), dims: [2, 1, 128] } }) }
-  const makeEars = (on: EarsEvents) => {
+  const hearing = (on: EarsEvents) => {
     ears = new Ears({ words: { encoder: null, decoder: null, joiner: null, pieces: [] } as never, turn: { vad: vad as never, finished: async () => 0.1 } }, on)
     let told = false
     const recognizer = {
@@ -64,7 +64,7 @@ test('a sentence that is unfinished and sounds so ends all the same, within 5 s'
     Object.assign(ears, { recognizer })
     return ears
   }
-  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onCutIn() {} }, { ...parts, makeEars })
+  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onCutIn() {} }, { ...parts, hearing })
   loop.start()
   for (let i = 0; i < 12; i++) {
     ears!.push(new Float32Array(1280).fill(0.5))
@@ -80,7 +80,7 @@ test('a sentence that is unfinished and sounds so ends all the same, within 5 s'
 test('each new word gives an unfinished sentence its longer wait anew', async () => {
   const turns: string[] = []
   let ears: EarsEvents
-  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onCutIn() {} }, { ...parts, makeEars: (on) => ((ears = on), { push() {}, close() {} }) })
+  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onCutIn() {} }, { ...parts, hearing: (on) => ((ears = on), { push() {}, close() {} }) })
   loop.start()
   const says = (text: string) => {
     for (const word of text.split(' ')) ears.word(word)
@@ -107,7 +107,7 @@ test('two short replies before his first sound are both heard', async () => {
       since = 0
     }
   })
-  const loop = new TalkLoop(connection(), out, 'me', { onTurn() {}, onCutIn() {} }, { ...parts, makeEars: () => ({ push() {}, close() {} }) })
+  const loop = new TalkLoop(connection(), out, 'me', { onTurn() {}, onCutIn() {} }, { ...parts, hearing: () => ({ push() {}, close() {} }) })
   loop.start()
   loop.say('First.')
   await loop.endReply()

@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import { openHearing } from '../src/talk/hearing.ts'
 import { loadFrom } from '../src/talk/libs.ts'
 import { mel, spectrum } from '../src/talk/mel.ts'
 import { features, FRAME, NEW_TURN_AFTER_S, Turn, type TurnModels } from '../src/talk/turn.ts'
@@ -61,6 +62,40 @@ test('what was said before is forgotten by the voice detector after a second of 
   for (let i = 0; i < 75; i++) await turn.step(silence())
   for (let i = 0; i < 4; i++) await turn.step(speech())
   expect(turn.speaking).toBe(true)
+})
+
+test('while the hearing works, the sound of the reply is not held up', async () => {
+  // A slow computer: every model holds up its thread for a while.
+  const programs = path.join(dir, 'slow')
+  const at = path.join(programs, 'node_modules/onnxruntime-node')
+  fs.mkdirSync(at, { recursive: true })
+  fs.writeFileSync(path.join(at, 'index.js'), `
+    class Tensor { constructor(type, data, dims) { this.data = data; this.dims = dims } }
+    const zeros = (...dims) => new Tensor('', new Float32Array(dims.reduce((a, b) => a * b)), dims)
+    const run = async (feeds) => {
+      const until = Date.now() + (feeds.audio_signal ? 400 : 1)
+      while (Date.now() < until);
+      if (feeds.audio_signal) return { outputs: zeros(1, 1024, 1), cache_last_channel_next: zeros(1), cache_last_time_next: zeros(1), cache_last_channel_len_next: zeros(1) }
+      if (feeds.input) return { output: new Tensor('', Float32Array.of(Math.abs(feeds.input.data[100]) > 0.1 ? 0.9 : 0.1), [1, 1]), stateN: zeros(2, 1, 128) }
+      return { outputs: new Tensor('', Float32Array.of(0, 1), [1, 1, 1, 2]), states: zeros(1), 162: zeros(1) }
+    }
+    module.exports = { Tensor, InferenceSession: { create: async () => ({ run }) } }`)
+  const tokens = path.join(programs, 'tokens')
+  fs.writeFileSync(tokens, '\u2581No 0\n<blk> 1\n')
+  const hearing = await openHearing(programs, { encoder: '', decoder: '', joiner: '', tokens, vad: '', turn: '' }, (error) => { throw error })
+  let longest = 0
+  const ears = hearing({ word() {}, finished() {}, speaking: (ms) => void (longest = Math.max(longest, ms)) })
+  let late = 0
+  let before = performance.now()
+  for (let i = 0; i < 100; i++) {
+    ears.push(new Float32Array(320).fill(0.5))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    late = Math.max(late, performance.now() - before)
+    before = performance.now()
+  }
+  ears.close()
+  expect(longest).toBeGreaterThan(300)
+  expect(late).toBeLessThan(250)
 })
 
 test('the spectrum is the Fourier transform', () => {

@@ -8,12 +8,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import tls from 'node:tls'
 import type { HubConfig, HubPaths } from './config.ts'
+import { writePid } from './folder-owner.ts'
 import { readEnv } from './platform.ts'
-import { files, talkPaths, talkReadiness } from './talk-setup.ts'
+import { files, talkKilled, talkPaths, talkReadiness } from './talk-setup.ts'
 import { TalkBot } from './talk/bot.ts'
+import { openHearing } from './talk/hearing.ts'
 import { loadFrom, log } from './talk/libs.ts'
-import { recognizerModels } from './talk/recognizer.ts'
-import { turnModels } from './talk/turn.ts'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -25,6 +25,9 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   const token = readEnv(at.env)['TALK_BOT_TOKEN']!
   const hub = `http://127.0.0.1:${config.port}`
   fs.rmSync(at.ready, { force: true })
+  const killed = talkKilled(at)
+  if (killed) log(`talk: ${killed}`)
+  writePid(at.runs, process.pid)
 
   let ending = false
   let bot: TalkBot | null = null
@@ -33,6 +36,7 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
     ending = true
     log(`talk: ending (${why})`)
     fs.rmSync(at.ready, { force: true })
+    fs.rmSync(at.runs, { force: true })
     await Promise.race([bot?.stop().catch(() => {}), wait(3000)])
     process.exit(code)
   }
@@ -64,14 +68,14 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
     })
   })
   loadFrom(at.programs)
-  const [words, turn, port] = await Promise.all([recognizerModels(files(at)), turnModels(files(at)), voicePort])
+  const [hearing, port] = await Promise.all([openHearing(at.programs, files(at), (error) => void end(1, `the hearing ended by itself (${error.message})`)), voicePort])
   if (ending) return
 
   const usual = tls.getCACertificates('default')
   bot = new TalkBot({
     hub,
     token,
-    hearing: { words, turn },
+    hearing,
     voice: { url: `http://127.0.0.1:${port}`, key: voiceKey },
     beforeJoin: () => {
       const file = path.join(paths.root, 'voice-cert.pem')

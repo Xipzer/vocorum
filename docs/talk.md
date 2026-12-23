@@ -56,6 +56,7 @@ vocorum talk status
 says whether it is ready, and where its log is. The log holds no word that was said.
 
 - **No headphones button:** Talk is off, or it is not in that server. Run `vocorum talk setup`.
+- **It stops again and again:** most often the memory of the computer runs out. `vocorum talk status` and the log then say so.
 - **Answers come late:** the first sound takes a second or two on an ordinary processor, longer when the computer is busy.
 
 ## Turn it off

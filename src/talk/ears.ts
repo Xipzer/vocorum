@@ -5,7 +5,7 @@ import { log } from './libs.ts'
 import { Recognizer, type RecognizerModels } from './recognizer.ts'
 import { FRAME, LAST_WORD_S, NEW_TURN_AFTER_S, RATE, Turn, type TurnModels } from './turn.ts'
 
-export type Hearing = { words: RecognizerModels; turn: TurnModels }
+export type HearingModels = { words: RecognizerModels; turn: TurnModels }
 export type EarsEvents = {
   word(text: string): void
   /** Every 80 ms from when he speaks until his turn is long over: how sure it is that he has finished, 0 to 1;
@@ -24,7 +24,7 @@ const QUIET_TICKS = 2
 const MOST_WAITING = 10_000 / FRAME_MS
 
 export class Ears {
-  private hearing: Hearing
+  private hearing: HearingModels
   private on: EarsEvents
   private recognizer: Recognizer
   private turn: Turn
@@ -37,7 +37,7 @@ export class Ears {
   private spelled = false
   private speakingMs = 0
 
-  constructor(hearing: Hearing, on: EarsEvents) {
+  constructor(hearing: HearingModels, on: EarsEvents) {
     this.hearing = hearing
     this.on = on
     this.recognizer = new Recognizer(hearing.words)

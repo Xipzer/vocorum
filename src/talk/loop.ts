@@ -7,7 +7,8 @@
 
 import type { AudioPlayer, VoiceConnection } from '@discordjs/voice'
 import { hear, SoundOut, VOICE_RATE, type HeardStats } from './audio.ts'
-import { Ears, type EarsEvents, type Hearing } from './ears.ts'
+import type { EarsEvents } from './ears.ts'
+import type { EarsLike, Hearing } from './hearing.ts'
 import { voiceLib } from './libs.ts'
 import { Mouth, type Voice } from './mouth.ts'
 
@@ -34,8 +35,7 @@ const WORD_AFTER_MS = 2500
 const JOIN_HOLD_MS = 3000
 
 export type LoopHooks = { onTurn(text: string): void; onCutIn(): void }
-type EarsLike = Pick<Ears, 'push' | 'close'>
-export type LoopParts = { hearing: Hearing; voice: Voice; makeEars?: (on: EarsEvents) => EarsLike }
+export type LoopParts = { hearing: Hearing; voice: Voice }
 
 export class TalkLoop {
   readonly heard: HeardStats = { starts: 0, packets: 0, lastPacketAt: 0 }
@@ -76,7 +76,7 @@ export class TalkLoop {
   start() {
     if (this.stopped) return
     const on: EarsEvents = { word: (w) => this.onWord(w), finished: (p) => this.onFinished(p), speaking: (ms) => this.onSpeaking(ms) }
-    this.ears = this.parts.makeEars?.(on) ?? new Ears(this.parts.hearing, on)
+    this.ears = this.parts.hearing(on)
     this.leave = hear(this.connection.receiver, this.userId, (sound) => this.ears?.push(sound), (rms) => (this.loudest = Math.max(this.loudest, rms)), this.heard)
     this.liveAt = Date.now()
   }

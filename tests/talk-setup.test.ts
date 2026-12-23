@@ -8,7 +8,8 @@ import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { fetchFile, makeBot, talkObstacles, talkPaths, talkRemove, talkSetup, talkTerms } from '../src/talk-setup.ts'
+import { fetchFile, makeBot, talkKilled, talkObstacles, talkPaths, talkRemove, talkSetup, talkTerms } from '../src/talk-setup.ts'
+import { writePid } from '../src/folder-owner.ts'
 import { startTestHub } from './helpers.ts'
 
 const GOOD = { platform: 'linux', arch: 'x64', trustsCerts: true, glibc: '2.39', cpu: 'sse2 avx avx2', memory: 16 * 1024 ** 3, free: 50e9 }
@@ -22,6 +23,17 @@ test('each thing in the way is said in plain words, and nothing on a computer th
   expect(talkObstacles({ ...GOOD, cpu: 'sse2 avx' })[0]).toMatch(/AVX2/)
   expect(talkObstacles({ ...GOOD, memory: 2 * 1024 ** 3 })[0]).toMatch(/2\.0 GB in all/)
   expect(talkObstacles({ ...GOOD, free: 1e9 })[0]).toMatch(/1\.0 GB are free/)
+})
+
+test('one that was killed is said, with why that is most often; one that runs, ended or stopped with the computer is not', () => {
+  const runs = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'talk-runs-')), 'runs')
+  expect(talkKilled({ runs })).toBeNull()
+  writePid(runs, process.pid)
+  expect(talkKilled({ runs })).toBeNull()
+  fs.writeFileSync(runs, '4194304\n')
+  expect(talkKilled({ runs })).toMatch(/memory runs out.*2\.5 GB/)
+  expect(talkKilled({ runs }, Date.now() + 1000)).toBeNull()
+  fs.rmSync(path.dirname(runs), { recursive: true })
 })
 
 test('what it costs and under which licences is said before the question', () => {

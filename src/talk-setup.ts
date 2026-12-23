@@ -60,6 +60,8 @@ export function talkPaths(paths: HubPaths) {
     log: path.join(root, 'talk.log'),
     pid: path.join(root, 'talk.pid'),
     ready: path.join(root, 'ready'),
+    /** Its process, from its start until it ends by itself: left behind, it was killed. */
+    runs: path.join(root, 'runs'),
     models: path.join(root, 'models'),
     programs: path.join(root, 'programs'),
     voiceSource: path.join(PACKAGES, 'voice.mjs'),
@@ -78,6 +80,13 @@ export function talkReadiness(paths: HubPaths): string | null {
   if (!readEnv(at.env)['TALK_BOT_TOKEN']) return 'Talk is not set up here. Run: vocorum talk setup'
   if (!hasPackages(at) || !Object.values(MODELS).every((m) => hasModel(at, m))) return 'Some of what talk runs on is missing or from an older version. Run: vocorum talk setup'
   return null
+}
+
+/** It was killed since this computer started: nothing else says so, as the one that is killed cannot. */
+export function talkKilled(at: Pick<TalkPaths, 'runs'>, booted = Date.now() - os.uptime() * 1000): string | null {
+  const left = fs.statSync(at.runs, { throwIfNoEntry: false })
+  if (!left || left.mtimeMs < booted || runningPid(at.runs) !== null) return null
+  return `Talk was stopped from outside while it ran. Most often that is Linux when the memory runs out: Talk needs about ${COST.memoryGb} GB for itself. Close something else, or turn Talk off: vocorum talk remove`
 }
 
 /** What is in the way on this computer, in words a person can act on. */
@@ -291,7 +300,7 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, rep
   say('Starting it')
   const where = await startAgent(talk, at.root, { service })
   for (let i = 0; !fs.existsSync(at.ready); i++) {
-    if (i === 360) throw new Error(`Talk was started but is not ready after 3 minutes. What it says is in ${at.log}`)
+    if (i === 360) throw new Error(talkKilled(at) ?? `Talk was started but is not ready after 3 minutes. What it says is in ${at.log}`)
     await new Promise((resolve) => setTimeout(resolve, 500))
   }
   return { service: where }
@@ -328,7 +337,8 @@ export async function talkRemove(config: HubConfig | null, paths: HubPaths): Pro
 export async function talkStatus(paths: HubPaths): Promise<{ set_up: boolean; running: boolean; ready: boolean; problem: string | null; log: string }> {
   const at = talkPaths(paths)
   const talk = await serviceOf(paths)
-  const problem = talkReadiness(paths)
+  const missing = talkReadiness(paths)
+  const problem = missing ?? talkKilled(at)
   const running = runningPid(at.pid) !== null || ((await serviceManager()) === 'systemd' ? await run('systemctl', ['--user', 'is-active', talk.name]).then(() => true, () => false) : (await agentServiceState(talk.name)) === 'running')
-  return { set_up: problem === null, running, ready: running && fs.existsSync(at.ready), problem, log: at.log }
+  return { set_up: missing === null, running, ready: running && fs.existsSync(at.ready), problem, log: at.log }
 }

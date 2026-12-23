@@ -103,9 +103,8 @@ beforeAll(async () => {
   options = {
     hub: `http://127.0.0.1:${t.hub.port}`,
     token: `${talkBot.clientId}:${talkBot.secret}`,
-    hearing: null as never,
     voice: { url: `http://127.0.0.1:${(voice.address() as AddressInfo).port}`, key: VOICE_KEY },
-    makeEars: (on) => {
+    hearing: (on) => {
       ears = on
       let ms = 0
       const push = (sound: Float32Array) => on.speaking((ms = Math.max(...sound) > 0.1 ? ms + (sound.length / 16_000) * 1000 : 0))
