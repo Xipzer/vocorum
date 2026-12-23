@@ -111,6 +111,70 @@ test.skipIf(!behaviour)('a right click on a name is that person\'s menu: in a me
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('on a phone a thread\'s menu has a card for each purpose, and Stop is with the agent, not beside Delete', async () => {
+  const th = await f.demo.website.threads.create({ name: 'At work' })
+  await th.send('-# ┣ read src/startup.ts')
+  await expect.poll(() => f.hub.sessions.summaryOf(th.id)?.state).toBe('busy')
+  const p = await f.page('phone')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.chat-header .menu').click()
+    const row = p.locator(`[data-nav="${th.id}"][data-thread-activity="busy"]`)
+    await row.waitFor()
+    await row.dispatchEvent('contextmenu', { button: 2, clientX: 200, clientY: 300 })
+    await p.locator('.sheet-item').first().waitFor()
+    const cards = await p.locator('.sheet-group').evaluateAll((all) => all.map((g) => [...g.querySelectorAll('.sheet-item-text')].map((t) => t.firstChild!.textContent!)))
+    expect(cards.length).toBeLessThanOrEqual(5)
+    expect(cards[0]).toEqual([expect.stringMatching(/^Mark /), 'Add to Favorites', 'Select'])
+    expect(cards.find((c) => c.includes('Stop the run'))).not.toContain('Delete Thread')
+    expect(cards[1]).toContain('Stop the run')
+    expect(cards.at(-1)!.at(-1)).toBe('Delete Thread')
+    // The server's picture, with what the agent does on its corner.
+    expect(await p.locator('.sheet-badge .st.busy').count()).toBe(1)
+    expect(await p.locator('.sheet-badge .sheet-guild').count()).toBe(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('on a phone a channel\'s and a server\'s menu have a card for each purpose, in the order of Discord\'s own', async () => {
+  const p = await f.page('phone')
+  try {
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.locator('.chat-header .menu').click()
+    const cards = async (selector: string) => {
+      await p.locator(selector).dispatchEvent('contextmenu', { button: 2, clientX: 200, clientY: 300 })
+      await p.locator('.sheet-item').first().waitFor()
+      const all = await p.locator('.sheet-group').evaluateAll((groups) => groups.map((g) => [...g.querySelectorAll('.sheet-item-text')].map((t) => t.firstChild!.textContent!)))
+      await p.keyboard.press('Escape')
+      await p.locator('.sheet-layer').waitFor({ state: 'detached' })
+      return all
+    }
+    const channel = await cards(`.sidebar [data-nav="${f.demo.website.id}"]`)
+    expect(channel.slice(0, 2)).toEqual([['Invite to Server', 'Pin Channel to Top', 'Copy Link'], [expect.stringMatching(/^Mark /), 'Mute Channel', 'Notification Settings']])
+    expect(channel[2]![0]).toBe('Threads')
+    expect(channel).toHaveLength(5)
+    expect(channel.at(-1)).toEqual(['Delete Channel'])
+    await p.locator('.side-title').click()
+    await p.locator('.sheet-item').first().waitFor()
+    const server = await p.locator('.sheet-group').evaluateAll((groups) => groups.map((g) => [...g.querySelectorAll('.sheet-item-text')].map((t) => t.firstChild!.textContent!)))
+    expect(server.at(-1)).toEqual(['Collapse All Categories', 'Hide Muted Channels'])
+    expect(server).toHaveLength(3)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const theme of ['vocorum', 'dark', 'ash', 'onyx', 'light']) {
+  test.skipIf(!behaviour)(`a server without a picture has its letters on a tile one can see at the head of a menu (${theme})`, async () => {
+    const p = await f.page('phone', { theme })
+    try {
+      await f.go(p, `#/c/${f.demo.website.id}`)
+      await p.locator('.chat-header .menu').click()
+      await p.locator(`.sidebar [data-nav="${f.demo.website.id}"]`).dispatchEvent('contextmenu', { button: 2, clientX: 200, clientY: 300 })
+      await p.locator('.sheet-badge .sheet-guild').waitFor()
+      const [tile, sheet] = await p.evaluate(() => ['.sheet-badge .sheet-guild', '.sheet-layer .sheet'].map((s) => getComputedStyle(document.querySelector(s)!).backgroundColor.match(/[\d.]+/g)!.slice(0, 3).map(Number)))
+      expect(Math.max(...tile!.map((v, i) => Math.abs(v - sheet![i]!))), `${tile} on ${sheet}`).toBeGreaterThanOrEqual(12)
+    } finally { await p.context().close() }
+  }, 60_000)
+}
+
 // Last in this file: the demo's thread is gone after it.
 test.skipIf(!behaviour)('deleting the open thread leads to its channel, and deleting the open channel to the first of its server', async () => {
   const p = await f.page('desktop')

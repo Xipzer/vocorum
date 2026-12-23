@@ -858,6 +858,9 @@ const DraftMark = memo(function DraftMark({ channelId }: { channelId: string }) 
   return useHasDraft(channelId) ? <span className="channel-draft" role="img" aria-label="Draft" title="Unsent draft"><Icon name="pencil" size={14} /></span> : null
 })
 
+/** Menus are ordered for the hand that opens them: a finger's sheet stands at half height. */
+const byFinger = () => window.matchMedia('(pointer: coarse)').matches
+
 // Memoised: a message anywhere replaces the workspace state and redraws the sidebar, and
 // each row should redraw only when its own thread, session, unread or mention count does.
 const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, muted, pin, mentions, onOpen, onSheet }: { thread: Channel; title: string; current: boolean; unread: boolean; muted: boolean; pin?: Pin; mentions: number; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
@@ -882,31 +885,40 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     if (isPicked && selection.get().ids.length > 1) return onSheet(bulkSheet('threads', at))
     const [alerts, membership] = store.data.state ? threadActions(store.data.state, thread, at, onSheet) : []
     const models = modelActions(thread.id, session?.model, (spec) => onSheet({ ...spec, at }))
+    const view: SheetAction[] = [store.isOutput(thread) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(thread, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(thread, true) }, ...elsewhereRow(`#/c/${thread.id}`, onSheet, at)]
+    const rename: SheetAction[] = manage ? [{ label: 'Rename', icon: 'pencil' as const, run: () => renameThread(thread.id, title) }] : []
+    const link: SheetAction = { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) }
+    const edit: SheetAction = { label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) }
+    const ids = idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(thread.id) })
+    const close: SheetAction[] = manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void orNotDone(api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.failed) }] : []
+    // Asks first, on the thread's own Delete page: it cannot be undone.
+    const remove: SheetAction[] = can(P.MANAGE_THREADS, thread) ? [{ label: W.deleteThread, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(thread.id, 'delete') }] : []
+    const stop: SheetAction[] = state === 'busy' && store.commandsFor(thread.id).some((c) => c.name === 'abort') ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => void orNotDone(whenHubAnswers(() => api.command(thread.id, 'abort', []), { within: STOP_WAIT_MS }), 'The run did not stop.').catch(store.failed) }] : []
     onSheet({
       of: thread.id,
       at,
       title,
       subtitle: [session?.project, session?.machine && machineName(session.machine), state && state !== 'idle' ? (retrying ? 'waiting to retry' : STATE_LABEL[state]) : null].filter(Boolean).join(' · '),
-      badge: <i className={`st ${state ?? 'idle'}`} />,
-      groups: [
-        // A finger has no Ctrl or Shift: Select starts picking, then taps add and remove.
-        window.matchMedia('(pointer: coarse)').matches ? [{ label: 'Select', icon: 'todo', run: () => selection.start('threads', thread.id) }] : [],
+      badge: <><GuildBadge channel={thread} />{(state === 'busy' || state === 'waiting' || state === 'failed') && <i className={`st ${state}`} />}</>,
+      // A finger's sheet is held at half height: what he does most is in reach there, one card for each
+      // purpose, and Stop is with the agent, away from Delete. It has no Ctrl or Shift, so Select starts
+      // picking, then taps add and remove.
+      groups: byFinger() ? [
+        [readAction(thread.id), ...favouriteActions(thread, pin), { label: 'Select', icon: 'todo', run: () => selection.start('threads', thread.id) }],
+        [...models, ...stop],
+        alerts ?? [],
+        [...rename, edit, link, ...view, ...ids],
+        [...close, ...(membership ?? []), ...remove],
+      ] : [
         [readAction(thread.id)],
         favouriteActions(thread, pin),
         models,
-        [store.isOutput(thread) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(thread, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(thread, true) }, ...elsewhereRow(`#/c/${thread.id}`, onSheet, at)],
+        view,
         alerts ?? [],
-        [
-          ...(manage ? [{ label: 'Rename', icon: 'pencil' as const, run: () => renameThread(thread.id, title) }] : []),
-          { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) },
-          { label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) },
-          ...idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(thread.id) }),
-          ...(manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void orNotDone(api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.failed) }] : []),
-        ],
+        [...rename, link, edit, ...ids, ...close],
         membership ?? [],
-        // Asks first, on the thread's own Delete page: it cannot be undone.
-        can(P.MANAGE_THREADS, thread) ? [{ label: W.deleteThread, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(thread.id, 'delete') }] : [],
-        state === 'busy' && store.commandsFor(thread.id).some((c) => c.name === 'abort') ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => void orNotDone(whenHubAnswers(() => api.command(thread.id, 'abort', []), { within: STOP_WAIT_MS }), 'The run did not stop.').catch(store.failed) }] : [],
+        remove,
+        stop,
       ],
     })
   })
@@ -1166,43 +1178,45 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
   const guildId = channel.guild_id ?? store.data.state?.guild.id
   const manage = can(P.MANAGE_CHANNELS, channel)
   const parentCategory = channel.parent_id ? store.channel(channel.parent_id) ?? undefined : undefined
-  const press = usePress((at) =>
+  const press = usePress((at) => {
+    const read = readAction(channel.id, threads)
+    // On touch the row's invite icon never shows (hover only): this is the way in, as Discord's menu has it.
+    const share: SheetAction[] = [
+      ...(canInvite(channel.guild_id) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => sessionActions.settings?.('invite') }] : []),
+      ...favouriteActions(channel, pin),
+      { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
+    ]
+    const alerts = store.data.state ? alertActions(store.data.state, channel, at, onSheet) : []
+    const move = manage ? moveToActions(channel, at, onSheet) : []
+    const edit: SheetAction[] = [
+      { label: W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
+      ...(manage && guildId ? [
+        { label: W.duplicateChannel, icon: 'copy' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory, copy: channel }) },
+        { label: W.createTextChannel, icon: 'plus' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory }) },
+      ] : []),
+    ]
+    const view: SheetAction[] = [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }, ...elsewhereRow(`#/c/${channel.id}`, onSheet, at)]
+    // Its threads (not for a voice channel, which has none).
+    const inside: SheetAction[] = channel.type === 2 ? [] : [
+      { label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } },
+      ...(guildId && threads.length && canManageMany() ? [{ label: MANY, icon: 'threads' as const, run: () => onMany({ guildId, channelId: channel.id }) }] : []),
+    ]
+    // Asks first, on the channel's own Delete page: it cannot be undone.
+    const remove: SheetAction[] = manage ? [{ label: W.deleteChannel, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(channel.id, 'delete') }] : []
+    const ids = idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(channel.id) })
     onSheet({
       at,
       of: channel.id,
       title: `#${channel.name}`,
       subtitle: topicText(channel.topic) || undefined,
       badge: <GuildBadge channel={channel} />,
-      groups: [
-        // Discord's channel menu, in its order; Vocorum's own items before Delete Channel.
-        [readAction(channel.id, threads)],
-        // On touch the row's invite icon never shows (hover only): this is the way in, as Discord's menu has it.
-        [
-          ...(canInvite(channel.guild_id) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => sessionActions.settings?.('invite') }] : []),
-          ...favouriteActions(channel, pin),
-          { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
-        ],
-        store.data.state ? alertActions(store.data.state, channel, at, onSheet) : [],
-        manage ? moveToActions(channel, at, onSheet) : [],
-        [
-          { label: W.editChannel, icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
-          ...(manage && guildId ? [
-            { label: W.duplicateChannel, icon: 'copy' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory, copy: channel }) },
-            { label: W.createTextChannel, icon: 'plus' as const, run: () => onCreate({ guildId, category: false, parent: parentCategory }) },
-          ] : []),
-        ],
-        [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }, ...elsewhereRow(`#/c/${channel.id}`, onSheet, at)],
-        // Its threads, as Discord's sheet ends (not for a voice channel, which has none).
-        channel.type === 2 ? [] : [
-          { label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } },
-          ...(guildId && threads.length && canManageMany() ? [{ label: MANY, icon: 'threads' as const, run: () => onMany({ guildId, channelId: channel.id }) }] : []),
-        ],
-        // Asks first, on the channel's own Delete page: it cannot be undone.
-        manage ? [{ label: W.deleteChannel, icon: 'trash', red: true, run: () => sessionActions.channelSettings?.(channel.id, 'delete') }] : [],
-        idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(channel.id) }),
-      ],
-    }),
-  )
+      // Discord's own rows in its order, its iPad's for a finger and its computer's for a mouse;
+      // Vocorum's own come before Delete Channel.
+      groups: byFinger()
+        ? [share, [read, ...alerts], inside, [...move, ...edit, ...view, ...ids], remove]
+        : [[read], share, alerts, move, edit, view, inside, remove, ids],
+    })
+  })
   const locked = isPrivate(channel)
   const glyph = channelIcon(channel)
   return (
@@ -2159,7 +2173,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       // Discord has the two in orders of their own: its icon's begins with what one does to a server from outside.
       groups: fromIcon
         ? [[read], invite, [serverMuteAction(state, gid, at, show), alerts, hide], [...settings, privacy], [...create, ...many, collapse], leave, copyId]
-        : [[...invite, ...settings, ...create], [alerts, privacy, read, ...many], [collapse, ...copyId], [hide], leave],
+        : [[...invite, ...settings, ...create], [alerts, privacy, read, ...many], ...(byFinger() ? [[collapse, hide, ...copyId]] : [[collapse, ...copyId], [hide]]), leave],
     }
   }
   // A long press on a server's icon (phone or tablet): its name over Mark As Read,

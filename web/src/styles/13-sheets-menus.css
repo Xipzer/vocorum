@@ -346,14 +346,24 @@ button.sheet-way-out:focus-visible {
   border-radius: inherit;
   overflow: hidden;
 }
+/* One without a picture: its letters on a tile that stands off the sheet, as it does off the server list. */
+.sheet-badge .sheet-guild:not(.has-icon) {
+  background: var(--avatar-raised);
+}
 .sheet-badge .sheet-guild img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
+/* What the agent does, on the corner of the server's icon, as a person's presence on theirs. */
+.sheet-layer.phone .sheet-badge { position: relative; }
 .sheet-layer.phone .sheet-badge .st {
-  width: 10px;
-  height: 10px;
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 12px;
+  height: 12px;
+  outline: 3px solid var(--sheet);
 }
 .sheet-layer.phone .sheet-title {
   font: 600 17px/22px var(--font);
