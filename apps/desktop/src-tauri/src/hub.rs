@@ -231,6 +231,11 @@ fn refusal(status: reqwest::StatusCode, body: &[u8]) -> HubError {
   HubError::Answered(status.as_u16(), message)
 }
 
+// The paired certificate at the wrong time: this device's clock is off, or the hub ran on for longer than it holds.
+fn out_of_date(text: &str) -> bool {
+  text.contains("certificate expired") || text.contains("certificate not valid yet")
+}
+
 fn unreachable(error: reqwest::Error) -> HubError {
   let mut text = error.to_string();
   let mut source = std::error::Error::source(&error);
@@ -239,6 +244,9 @@ fn unreachable(error: reqwest::Error) -> HubError {
     source = s.source();
   }
   eprintln!("[vocorum] hub request failed: {text}");
+  if out_of_date(&text) {
+    return HubError::Other("By this device's clock the hub's certificate is out of date. Check this device's date and time. If they are right, restart the hub.".into());
+  }
   if text.contains("certificate") || text.contains("UnknownIssuer") || text.contains("NotValidForName") {
     return HubError::Certificate("The hub's certificate has changed since this app was paired. If you didn't change the hub, don't continue. Otherwise pair the app again.".into());
   }
@@ -1074,6 +1082,19 @@ pub async fn pair(dir: &Path, link: &PairLink, device: Option<String>) -> Result
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_wrong_clock_is_not_another_certificate() {
+    use rustls::pki_types::UnixTime;
+    use rustls::CertificateError as E;
+    let said = |error: E| rustls::Error::InvalidCertificate(error).to_string();
+    let at = |seconds| UnixTime::since_unix_epoch(Duration::from_secs(seconds));
+    assert!(out_of_date(&said(E::ExpiredContext { time: at(2), not_after: at(1) })));
+    assert!(out_of_date(&said(E::NotValidYetContext { time: at(1), not_before: at(2) })));
+    for other in [E::UnknownIssuer, E::BadSignature, E::NotValidForName] {
+      assert!(!out_of_date(&said(other)));
+    }
+  }
 
   const FP: &str = "260c476ba166446e8ff8b71b92a8052eb32042b6b498b6add3cdf61df5fedc60";
 

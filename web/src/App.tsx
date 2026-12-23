@@ -3913,6 +3913,8 @@ export function App() {
   // never pile up behind one that still waits.
   const [slow, setSlow] = useState(false)
   const checking = useRef(false)
+  // He left the card to add this device again: no answer or refusal of the hub takes the page he types in away.
+  const adding = useRef(false)
   const refusedOnce = useRef(false)
   // A try is out (the first, at launch, too): the card's ring turns instead of counting.
   const [trying, setTrying] = useState(true)
@@ -3923,7 +3925,7 @@ export function App() {
     return open
   }, () => false)
   const check = async () => {
-    if (checking.current) return
+    if (checking.current || adding.current) return
     checking.current = true
     setTrying(true)
     try {
@@ -3942,6 +3944,7 @@ export function App() {
         state = store.loadState()
         state.catch(() => {})
       }
+      if (adding.current) return
       if (!status.signedIn) {
         // A revoked device keeps none of the person's chats.
         // Removed from the hub, it keeps nothing of his at all: he will not send what waits here.
@@ -3963,6 +3966,7 @@ export function App() {
       await state
       setPhase('ready')
     } catch (e) {
+      if (adding.current) return
       const locked = e instanceof ApiError && e.reason === 'key-locked'
       // Only while the hub is away: one that answers and refuses says so, over what was kept too. And a locked key is
       // his to unlock: the card says so, which what was kept would hide.
@@ -4025,7 +4029,7 @@ export function App() {
   }, [phase, kept])
   // A hub that is restarting or out of reach: try again on its own every few seconds, counted
   // from the try that failed. The card's ring shows the same clock (retry.ts).
-  const left = useRetry((phase === 'error' || (kept && phase !== 'login')) && !trying, () => void check())
+  const left = useRetry((phase === 'error' || kept) && !trying, () => void check())
   // The card: the hub did not answer, or has not yet for 3 s. When it answers, the card stays one
   // moment over what comes next (the app, or sign-in), its ring completing, and fades into it.
   const unreachable = phase === 'error' || (phase === 'loading' && slow)
@@ -4047,7 +4051,7 @@ export function App() {
       title={newCert ? NEW_CERTIFICATE.title : locked?.title}
       note={newCert ? NEW_CERTIFICATE.note : locked ? locked.note : phase !== 'error' || /can't reach the hub/i.test(error) ? 'Check this device is on your network. It tries again by itself.' : error}
       onTry={press}
-      onAdd={newCert ? () => void forgetMessages().finally(() => setPhase('login')) : undefined}
+      onAdd={newCert ? () => { adding.current = true; setPhase('login') } : undefined}
       onGone={() => setBack(false)}
     />
   )
@@ -4086,7 +4090,7 @@ export function App() {
     )
   return (
     <>
-      {phase === 'login' ? <Login again={newCert} onDone={() => (newCert ? location.reload() : void check())} /> : <Navigation />}
+      {phase === 'login' ? <Login again={newCert} onDone={() => (newCert ? void forgetMessages().finally(() => location.reload()) : void check())} /> : <Navigation />}
       {card}
     </>
   )

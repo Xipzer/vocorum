@@ -355,6 +355,23 @@ test.skipIf(!behaviour)('a hub whose certificate changed is said as such, in an 
   await p.context().close()
 }, 90_000)
 
+test.skipIf(!behaviour)('adding the device again is left in peace, and takes the kept chats only once it is added', async () => {
+  const { p, lose, refuse } = await kept()
+  await lose()
+  await p.reload()
+  await chat(p).waitFor({ timeout: 6000 })
+  await refuse(502, { error: 'The certificate is another one.', reason: 'certificate' })
+  await p.getByRole('button', { name: 'Add this device again' }).click({ timeout: 25_000 })
+  const login = p.locator('.login')
+  await login.waitFor()
+  // The network changed, as when he comes back from the app that shows the code.
+  await p.evaluate(() => window.dispatchEvent(new Event('online')))
+  await p.waitForTimeout(7000)
+  expect([await login.count(), await p.locator('.hub-unreachable').count()]).toEqual([1, 0])
+  expect(await start(p)).not.toBe(null)
+  await p.context().close()
+}, 90_000)
+
 // Last here: the window's device, which every test above shares, is gone after it.
 test.skipIf(!behaviour)('an open window whose device is signed out from another one leaves the chat at once, and keeps none of it', async () => {
   const { p } = await kept()
