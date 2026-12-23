@@ -549,7 +549,12 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain }: SheetProps & {
     close()
   }
 
-  const item = (action: SheetAction, depth: number) => {
+  // One column of words: where a group has icons, a row without one keeps its place free.
+  const items = (group: SheetAction[], depth: number) => {
+    const lined = group.some((a) => a.art || a.icon)
+    return group.map((a) => item(a, depth, lined))
+  }
+  const item = (action: SheetAction, depth: number, lined: boolean) => {
     // Rows on their way, or that could not be read: neither is a choice.
     if (action.loading) return <Outlines key={action.label} of="choice" rows={3} label={action.label} />
     if (action.failed) return <PanelError key={action.label} retry={(depth ? path[depth - 1]?.spec : spec)?.again && (() => (depth ? flyAgain(depth - 1) : onAgain()))}>{action.label}</PanelError>
@@ -585,7 +590,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain }: SheetProps & {
           else if (!closing.current && !spec.signal?.aborted) action.run()
         }}
       >
-        {action.art ?? (action.icon && <Icon name={action.icon} size={isPhone ? 22 : 18} solid={isPhone && spec.messageActions} />)}
+        {action.art ?? (action.icon ? <Icon name={action.icon} size={isPhone ? 22 : 18} solid={isPhone && spec.messageActions} /> : lined && <svg aria-hidden="true" />)}
         <span className="sheet-item-text">
           {action.label}
           {action.sub && <span className="sheet-sub-label">{action.sub}</span>}
@@ -732,7 +737,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain }: SheetProps & {
           .map(({ group, heading }, i) => [
             heading && <div key={`h${i}`} className="sheet-heading" role="presentation">{heading}</div>,
             <div key={i} className="sheet-group" role={heading ? 'group' : undefined} aria-label={heading}>
-              {group.map((action) => item(action, 0))}
+              {items(group, 0)}
             </div>,
           ])}
         {!picker && spec.wide && (
@@ -744,7 +749,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain }: SheetProps & {
         {path.map((fly, i) => (
           <div key={`${i}:${fly.label}`} ref={el => { panels.current[i] = el }} className="sheet plain sheet-fly" role="menu" aria-label={fly.spec.title} onPointerEnter={() => window.clearTimeout(flyTimer.current)}>
             {fly.spec.groups.filter((group) => group.length).map((group, g) => (
-              <div key={g} className="sheet-group">{group.map((action) => item(action, i + 1))}</div>
+              <div key={g} className="sheet-group">{items(group, i + 1)}</div>
             ))}
           </div>
         ))}

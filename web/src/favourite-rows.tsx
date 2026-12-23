@@ -81,8 +81,8 @@ export function usePinnedRows(previous: string[], scope: string, editable: boole
         const target = peers[at + dir]
         if (target && current()) move(previous, peers, id, target, dir > 0)
       }
-      if (at) moves.push({ label: 'Move pin up', run: () => step(-1) })
-      if (at < peers.length - 1) moves.push({ label: 'Move pin down', run: () => step(1) })
+      if (at) moves.push({ label: 'Move pin up', icon: 'arrowUp', run: () => step(-1) })
+      if (at < peers.length - 1) moves.push({ label: 'Move pin down', icon: 'arrowDown', run: () => step(1) })
       props['aria-keyshortcuts'] = 'Control+Shift+ArrowUp Control+Shift+ArrowDown'
       props.onKeyDown = e => {
         if (!e.ctrlKey || !e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
