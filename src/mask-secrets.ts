@@ -807,7 +807,7 @@ function argued(text: string, page: boolean, reads: Reads): Span[] {
 
 // A literal beside a secret's name with neither "=" nor ":" between them: password == "x", token || "x", IDENTIFIED BY 'x',
 // #define WIFI_PASSWORD "x"; also without quotes when it has letters and digits: password is x1y2z3w4.
-const BESIDE = /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]{0,159})(?:["'`]\]?)?[ \t]{0,8}(?:(?:[!=]==?|\|\||\?\?|-|is|was|BY)[ \t]{1,8}|(?<=[ \t]))(?:(["'`])(?=\S)|(?<!["'`]\]?[ \t]{0,8})(?=[^\s"'`]{0,40}\d)(?=[^\s"'`]{0,40}[A-Za-z])(?=[A-Za-z0-9_!@#$%^&*+/-]{8,256}(?:[\s,;.)]|$)))/g
+const BESIDE = /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]{0,159})(?:["'`]\]?)?[ \t]{0,8}(?:(?:[!=]==?|\|\||\?\?|-|->|=>|→|⇒|is|was|BY)[ \t]{1,8}|(?<=[ \t]))(?:(["'`])(?=\S)|(?<!["'`]\]?[ \t]{0,8})(?=[^\s"'`]{0,40}\d)(?=[^\s"'`]{0,40}[A-Za-z])(?=[A-Za-z0-9_!@#$%^&*+/-]{8,256}(?:[\s,;.)]|$)))/g
 // <password>x</password>, <property name="password">x<, <input type="password" value="x">.
 const MARKUP = /<(?:([A-Za-z_][\w.:-]{0,80})(?=>)|[A-Za-z][\w.:-]{0,40}(?=[ \t])[^<>\n]{0,200}?[ \t](?:name|key|id|type)=["']([A-Za-z_][\w.:-]{0,80})["'])(?:[^<>\n]{0,200}?[ \t]value=(["'])(?=[^"'\s])|[^<>\n]{0,200}>(?=[^<\s]))/g
 function besides(text: string): Span[] {
@@ -831,6 +831,72 @@ function besides(text: string): Span[] {
     const end = at + upTo(text, at, m[3] ?? '<'), value = text.slice(at, end).trimEnd()
     if (!value.startsWith(REDACTED) && !STAND_IN.test(value) && !/^[{$]/.test(value) && secretLike(value, strength, false)) spans.push([at, at + value.length])
   }
+  return spans
+}
+// A value that stands under its name with nothing between them: below a heading or a name in bold, or in the column of a
+// table. Under a word that is common in a sentence, as a token and a key are, only what is random by its look.
+const TITLE = /(?:^|\n)[ \t>]{0,8}(?:#{1,6}[ \t]{1,4}[*_]{0,3}|[*_]{2,3})([A-Za-z_](?:[\w -]{0,60}\w)?)[*_]{0,3}:?[*_]{0,3}[ \t]{0,40}\r?(?=\n)/g
+const TABLE_RULE = /\n[ \t>]{0,8}(?=[^\n]{0,2000}\|)\|?[ \t]{0,40}:?-{1,200}:?[ \t]{0,40}(?:\|[ \t]{0,40}(?::?-{1,200}:?[ \t]{0,40})?){0,60}\r?(?=\n)/g
+const TABLE_ROWS = 1000, TABLE_LENGTH = 64_000
+function underName(name: string, value: string, code: boolean) {
+  const said = name.trim(), strength = nameStrength(said.replace(/[ -]+/g, '_'))
+  if (!strength || !value || /\s/.test(value) || value.includes(REDACTED) || STAND_IN.test(value) || /^0x[\da-f]+$/i.test(value)) return false
+  if (RANDOM.test(value)) return true
+  // A long heading speaks of something else, and what is cut short with … hides itself.
+  if (strength !== STRONG || /^(?:\w*[a-z])?tokens?$/i.test(said) || said.split(/[ _-]+/).length > 4 || value.includes('…') || (!code && /^[\d.,]+(?:e[+-]?\d+)?$/i.test(value))) return false
+  const mixed = value.length >= 6 && /\d/.test(value) && /[A-Za-z]/.test(value)
+  return mixed || (code && CREDENTIAL.test(said) && secretLike(value, strength, true) && !/^[A-Z]+(?:_[A-Z]+)+$/.test(value))
+}
+// What a cell or a line holds without the marks around it.
+const bare = (text: string, from: number, to: number): [number, number, boolean] => {
+  const said = text.slice(from, to).trimEnd(), lead = /^[\s>]*[*_]{0,3}[`"']?/.exec(said)![0].length, tail = /[`"']?[*_]{0,3}$/.exec(said.slice(Math.max(lead, said.length - 8)))![0].length
+  return [from + lead, Math.max(from + lead, from + said.length - tail), /[`"']$/.test(said.slice(0, lead))]
+}
+// The cells of a table's row.
+const cells = (text: string, from: number, to: number) => {
+  const out: Span[] = []
+  let a = from + /^[ \t>]*\|?/.exec(text.slice(from, Math.min(to, from + 80)))![0].length
+  for (let i = a; i <= to && out.length < 60; i++) if (i === to || (text[i] === '|' && text[i - 1] !== '\\')) { out.push([a, i]); a = i + 1 }
+  return out
+}
+const ofSecret = (name: string) => /^[A-Za-z_][\w -]*$/.test(name) && nameStrength(name.replace(/[ -]+/g, '_')) > 0
+const heads = (text: string, from: number, to: number) => cells(text, from, to).map(([a, b]) => { const [start, end] = bare(text, a, b); return text.slice(start, end) })
+function titled(text: string, reads: Reads): Span[] {
+  const spans: Span[] = []
+  TITLE.lastIndex = 0
+  for (let m = TITLE.exec(text); m; m = TITLE.exec(text)) {
+    const strength = nameStrength(m[1]!.replace(/[ -]+/g, '_')), at = TITLE.lastIndex
+    if (!strength) continue
+    const block = fenced(text, at, m[1]!, strength)
+    if (block) { spans.push(...block.hide); reads(m.index + 1, block.end); continue }
+    let from = at + 1, eol = text.indexOf('\n', from)
+    if (eol >= 0 && !text.slice(from, eol).trim()) { from = eol + 1; eol = text.indexOf('\n', from) }
+    const [start, end, code] = bare(text, from, eol < 0 ? text.length : eol)
+    if (underName(m[1]!, text.slice(start, end), code)) spans.push([start, end])
+    reads(m.index + 1, eol < 0 ? text.length : from)
+  }
+  TABLE_RULE.lastIndex = 0
+  for (let m = TABLE_RULE.exec(text); m; m = TABLE_RULE.exec(text)) {
+    const begin = text.lastIndexOf('\n', m.index - 1) + 1
+    if (m.index - begin > 4000) continue
+    const names = heads(text, begin, m.index)
+    if (!names.some(ofSecret)) continue
+    let line = TABLE_RULE.lastIndex + 1, end = TABLE_RULE.lastIndex
+    for (let row = 0; row < TABLE_ROWS && line <= text.length && line - begin < TABLE_LENGTH; row++) {
+      const newline = text.indexOf('\n', line), eol = newline < 0 ? text.length : newline, said = text.slice(line, eol)
+      if (newline >= 0 && !said.includes('|')) break
+      cells(text, line, eol).forEach(([a, b], n) => { const [start, stop, code] = bare(text, a, b); if (names[n] && underName(names[n]!, text.slice(start, stop), code)) spans.push([start, stop]) })
+      end = eol
+      if (newline < 0) break
+      line = eol + 1
+      if (line >= text.length) { end = text.length; break }
+    }
+    reads(begin, end)
+    TABLE_RULE.lastIndex = Math.max(TABLE_RULE.lastIndex, end)
+  }
+  // The head of a table whose line below is still being written.
+  const last = text.lastIndexOf('\n'), before = last > 0 ? text.lastIndexOf('\n', last - 1) + 1 : 0
+  if (last > 0 && last - before < 4000 && text.length - last < 2000 && /^[\s>|:-]*$/.test(text.slice(last)) && text.slice(before, last).includes('|') && heads(text, before, last).some(ofSecret)) reads(before, text.length)
   return spans
 }
 // How far a value goes to the mark that ends it, on its line.
@@ -871,7 +937,7 @@ function maskPlain(text: string, at = 0, blocks?: Span[], page = false) {
   // From where to where each statement was read that is longer than its line.
   const read: Span[] = [], reads: Reads = (start, end) => { read.push([start, end]) }
   // Both read the same text and what either hides is hidden: a mark of the one, put in first, would change what the other finds.
-  const spans = [...argued(safe, page, reads), ...assigned(safe, page, reads), ...besides(safe)], start = blocks ? stillOpen(safe, read) : -1
+  const spans = [...argued(safe, page, reads), ...assigned(safe, page, reads), ...besides(safe), ...titled(safe, reads)], start = blocks ? stillOpen(safe, read) : -1
   // A value that goes on below is not over at the end of the text. The same line in the text as it came: only a key
   // block takes lines away, and with one in it the whole part is read again.
   if (blocks && start >= 0) {

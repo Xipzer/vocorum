@@ -268,6 +268,14 @@ const hostile: Record<string, Shape> = {
   'tags of a secret': fill('<password>'),
   'one tag of many attributes': fill(' name="a"', '<property'),
   'open brackets of tags': fill('<a '),
+  'headings of a password': fill('### Password\n', '\n'),
+  'headings with nothing below': fill('**Password**\n\n', '\n'),
+  'a long cell under a password': fill(' ', '\n| password |\n|---|\n| a', 'b |\n'),
+  'rows under a password': fill('| a | b2c3d4e |\n', '\n| user | password |\n|---|---|\n', ''),
+  'tables of passwords': fill('| a | password |\n|---|---|\n| b | c1d2e3f |\n\n', '\n', ''),
+  'rules of a table': fill('|---|---|\n', '\n| a | password |\n', ''),
+  'a rule that never ends': fill('---|', '\n| password |\n|', 'x\n'),
+  'dashes': fill('-', '\n| password |\n|', '|\n'),
   'logins without a tool': fill('-u me:'),
   'addresses with a key': fill('https://rpc.x.io/v2/a1b2c3d4e5f6a1b2c3d4e5f6 '),
   'one long address': fill('a1/', 'https://rpc.x.io/'),
@@ -669,6 +677,15 @@ test.each(ways)('a literal beside a sure name goes also without = or :, in a sen
     for (const secret of ['hunter2hunter2', 'hunter']) { const text = line.replace('@', () => secret); if (masked(`## Now\n${text}\n`).includes('hunter')) shown.push(text) }
   expect(shown).toEqual([])
   for (const line of ['the token "PEPE-2"', 'token 0x12ab34cd56ef', 'a password is needed', 'password or passkey', 'pass `--dry-run-2` first', "if (e.key === 'ArrowUp-2') x", "typeof client_secret === 'string'", 'The password was changed on 12-Dec-2026', '<key>Label-2</key>', '<token>', '<input type="password" placeholder="Your-word-1">', 'tokens "abc-12"', "grep 'secret' src/x1.ts", "grep -v 'token|secret' notes-12.md", '| Password resets | **1,204** |', '| password | 80% |', 'password is required', '<password>${PW}</password>', 'docker run -v $PWD /src/app-1', 'cp -r $PWD ~/old-12x', 'pwd - /srv/me/app-12']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
+})
+
+test.each(ways)('a value goes that stands under its name, as a heading or the head of a column, or behind an arrow: %s', (_, masked) => {
+  const shown: string[] = []
+  for (const text of ['### Password\n@', '**Password**\n@', '**Password**\n\n@', '**Password:**\n`@`', '## API key\n`@`', '#### Password\n\n```\n@\n```', '> ### Password\n> @', 'password → @', 'Password -> @', 'password => @', 'password ⇒ `@`', '| user | password |\n|---|---|\n| me | @ |', '| Service | API key | Note |\n| --- | :---: | --- |\n| x | `@` | y |\n| z | @ | w |', '| password | user |\n|---|---|\n| @ | me |', 'user | password\n--- | ---\nme | @'])
+    for (const secret of ['hunter2hunter2', 'hunter2x9']) if (/hunter/.test(masked(`## Now\n\n${text.replaceAll('@', () => secret)}\n`))) shown.push(text)
+  expect(shown).toEqual([])
+  expect(masked('## Now\n| Name-1 | Password | Note |\n|---|---|---|\n| me-12 | hunter2x9 | since 12-Dec |\n\nNext-12\n')).toBe('## Now\n| Name-1 | Password | Note |\n|---|---|---|\n| me-12 | [redacted] | since 12-Dec |\n\nNext-12\n')
+  for (const text of ['### Password\nChoose a long one of 12 signs.', '**Password**\nRequired', '## Token\nPEPE-2', '**Tokens**\n1,204', '| Token | Price |\n|---|---|\n| PEPE-2 | 12.5 |', '| Tokens | Cost |\n|---|---|\n| 12000 | $3 |', '| password | user |\n|---|---|\n| yes | me |', 'token → PEPE-2', '**Password**\n\n## Next-12', '| Key | Action |\n|---|---|\n| Ctrl-2 | open |', '| Tests that failed before and pass now | n |\n|---|---|\n| `item-12-x` | 1 |', '| Password source | n |\n|---|---|\n| `ADMIN_PASSWORD` | 1 |']) expect(masked(`## Now\n\n${text}\n`)).toBe(`## Now\n\n${text}\n`)
 })
 
 test.each(ways)('a login behind -u without its curl, and a key inside an address, go: %s', (_, masked) => {
