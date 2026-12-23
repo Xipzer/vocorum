@@ -27,7 +27,7 @@ const press = (p: Page, at: number[]) => p.evaluate(async (at) => {
     return {
       line: top(line), next: top(next), above: top(row.previousElementSibling!), foot: pane.scrollHeight - pane.clientHeight - pane.scrollTop, scroll: pane.scrollTop, height: pane.scrollHeight,
       moving: pane.getAnimations({ subtree: true }).filter((a) => !(a instanceof CSSTransition) && !(a instanceof CSSAnimation)).length,
-      lit: (getComputedStyle(row).clipPath.match(/[\d.]+px/g) ?? []).reduce<number | null>((n, v) => (n ?? 0) + parseFloat(v), null),
+      lit: (row as HTMLElement).offsetHeight - parseFloat(getComputedStyle(row).backgroundSize.split(' ')[1] ?? 'NaN'),
       words: fold && top(fold.firstElementChild!) - line.getBoundingClientRect().bottom + pane.getBoundingClientRect().top, cut: fold && fold.getBoundingClientRect().bottom - next.getBoundingClientRect().top,
     }
   }
