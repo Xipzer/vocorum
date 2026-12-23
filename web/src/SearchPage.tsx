@@ -21,6 +21,7 @@ import { Empty } from './Empty.tsx'
 import { memberGroup, memberName, memberStatus, Panel, revealTab, Snippet, RosterNote, useThreadRoster, useWhere, when, withMachines, type Jump, type MemberRow } from './Panels.tsx'
 import { STATUS_TEXT } from './Status.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
+import { parentName } from './guests/frames.ts'
 import { byId, DM_GUILD, dmName, isDm, nameOfUser, store, THREAD_TYPES, useLasts, useMachineName, usePresences, useSearchState, useStore } from './store.ts'
 import { called, matchesTitle } from './thread-names.ts'
 import { focusBack, focusNow } from './layers.ts'
@@ -427,7 +428,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
         return [...channels, ...options.slice(0, 8 - channels.length).map(t => {
           const name = t.name ?? '', key = name.toLowerCase()
           const unique = name && !/^#|"/.test(name) && !places.some(c => c.id !== t.id && called(c, key))
-          const parent = byId(state.channels, t.parent_id ?? '')?.name
+          const parent = parentName(state, t)
           const server = !guildId && store.guilds().find(g => g.id === t.guild_id)?.name
           return { value: unique ? name : t.id, label: plain(name), hint: [parent, server].filter(Boolean).join(' · ') }
         })]

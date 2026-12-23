@@ -17,6 +17,7 @@ import { ChannelTopic } from './ChannelTopic.tsx'
 import { can, P } from './perms.ts'
 import { below, PageMenus, sessionActions, Sheet, type SheetSpec } from './Sheet.tsx'
 import { channelSettingsFrom } from './Settings.tsx'
+import { parentName } from './guests/frames.ts'
 import { store, useStore } from './store.ts'
 import { plain, topicText } from './text.ts'
 import { isTablet } from './viewport.ts'
@@ -46,7 +47,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
   const thread = state?.threads.find((t) => t.id === channelId)
   const channel = thread ?? state?.channels.find((c) => c.id === channelId)
   if (!state || !channel) return null
-  const parent = thread ? state.channels.find((c) => c.id === thread.parent_id) : undefined
+  const parent = thread ? state.channels.find((c) => c.id === thread.parent_id) : undefined, inName = thread && parentName(state, thread)
   const topic = topicText(channel.topic)
   const mark = thread ? 'threadCrumb' : channel.type === 15 ? 'threads' : channel.type === 2 ? 'speaker' : channel.type === 5 ? 'megaphone' : 'hash'
   const tabs = CHANNEL_TABS.filter((id) => !(thread && id === 'threads')).map((id) => ({ id, label: CHANNEL_TAB_LABEL[id] }))
@@ -71,7 +72,7 @@ export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onOpenThr
         <div className="channel-page-names">
           <h2 className="channel-page-name"><E>{thread ? plain(channel.name ?? '') : (channel.name ?? '')}</E></h2>
           <div className={`channel-page-kind${thread ? ' thread' : ''}`}>
-            {thread ? <>Thread in {parent ? <button className="link-button" onClick={() => onOpen(parent.id)}>#{parent.name}</button> : 'a channel'}</> : (CHANNEL_KIND[channel.type] ?? 'Text Channel')}
+            {thread ? <>Thread in {parent ? <button className="link-button" onClick={() => onOpen(parent.id)}>#{parent.name}</button> : inName ? `#${inName}` : 'a channel'}</> : (CHANNEL_KIND[channel.type] ?? 'Text Channel')}
           </div>
         </div>
       </div>

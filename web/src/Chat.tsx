@@ -39,6 +39,7 @@ import { useThreadAge } from './message-age.ts'
 import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
+import { parentName, useGuest } from './guests/frames.ts'
 import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
 import { useWorkspaceWaiting } from './Workspace.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
@@ -1217,6 +1218,8 @@ const MessageItem = memo(function MessageItem({
     return () => { lifetime.current?.abort(); lifetime.current = null }
   }, [viewer, channelId, message.id, message.author.id, message.content, message.edited_timestamp])
   const dmsOn = useStore((d) => Boolean(d.state?.private_channels))
+  // A guest reads: nothing here answers, reacts, forwards or keeps (guests/frames.ts).
+  const reads = useGuest()
   const [dialog, setDialog] = useState<'thread' | 'forward' | null>(null)
   // Forward and Create Thread confirm the message he saw, as the delete confirmation does. A
   // started forward keeps its own saved plan (MessageDialogs.tsx) and is offered again on reopening.
@@ -1278,7 +1281,7 @@ const MessageItem = memo(function MessageItem({
   }
   const toggle = (emoji: string) => { haptic('light'); return react(emoji, !mineOn(emoji)) }
   const canManage = can(P.MANAGE_MESSAGES, channelId)
-  const pinOk = can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)
+  const pinOk = !reads && (can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId))
   const bookmarked = useStore(() => store.isBookmarked(message.id))
   const toggleBookmark = () => void store.toggleBookmark(channelId, message.id).catch(onError)
   const name = authorName(bots, message.author, message.author.bot ? botName : null)
@@ -1341,7 +1344,7 @@ const MessageItem = memo(function MessageItem({
   // Keep the heading beside a playable note. When only words are available,
   // leave them in full, even for a long transcript.
   const foldTranscript = player && (message.content.length > 160 || message.content.split('\n', 4).length === 4)
-  const needs = !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || speaksTo(message.content, me))
+  const needs = !reads && !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || speaksTo(message.content, me))
   useNeedsLight(message.id, Boolean(needs))
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
   // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.
@@ -1430,14 +1433,14 @@ const MessageItem = memo(function MessageItem({
   // order: reply and forward; copy, unread, pin, bookmark, reminder, message and mention the author,
   // link; delete in red. What Vocorum has and that sheet lacks comes after Discord's own in its card.
   const phoneMenu = (at: SheetAt): SheetSpec => {
-    const person = !message.author.bot && !mine && dmsOn
+    const person = !reads && !message.author.bot && !mine && dmsOn
     return {
       at,
       title: name,
       headless: true,
       // Discord's stands with its top 40% down the screen (measured on its iPhone app: 382 of 956pt).
       half: { shown: 0.6 },
-      lead: (finish) => [
+      lead: reads ? undefined : (finish) => [
         <PhoneReactions key="quick" channelId={channelId} draw={emoji => (
           <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`}>
             <Emoji immediate emoji={emoji} />
@@ -1452,7 +1455,7 @@ const MessageItem = memo(function MessageItem({
         </p>,
       ],
       groups: [
-        [
+        reads ? [] : [
           ...(mine && message.content ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
           { label: 'Reply', icon: 'reply', run: () => onReply(message) },
           ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, leads: true, run: () => setDialog('forward') }]),
@@ -1462,15 +1465,15 @@ const MessageItem = memo(function MessageItem({
           ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
           { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(channelId, message.id) },
           ...pinAction(at),
-          ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
-          ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, chevron: true, run: () => remind(at), more: () => reminder(at) }] : []),
+          ...(!reads && bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
+          ...(!reads && store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, chevron: true, run: () => remind(at), more: () => reminder(at) }] : []),
           ...(person ? [{ label: 'Message', icon: 'chat' as const, run: () => void store.openDm({ recipient_id: message.author.id }).then((c) => goTo(`#/c/${c.id}`)).catch(() => {}) }] : []),
-          ...(message.local ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
+          ...(reads || message.local ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
           { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
           ...idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
-        mine || canManage ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at) }] : [],
+        !reads && (mine || canManage) ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at) }] : [],
       ],
     }
   }
@@ -1479,17 +1482,17 @@ const MessageItem = memo(function MessageItem({
     !isDesktop() ? onSheet(phoneMenu(at)) : onSheet({
       at,
       title: name,
-      lead: (finish) => menuQuick().map((emoji) => (
+      lead: reads ? undefined : (finish) => menuQuick().map((emoji) => (
         <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
           <Emoji immediate emoji={emoji} />
         </button>
       )),
       subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || undefined,
       groups: [
-        [
+        reads ? [] : [
           { label: W.addReaction, icon: 'smile', more: true, run: () => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)) },
         ],
-        [
+        reads ? [] : [
           ...(mine && message.content ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
           { label: 'Reply', icon: 'reply', run: () => onReply(message) },
           ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, leads: true, run: () => setDialog('forward') }]),
@@ -1498,15 +1501,15 @@ const MessageItem = memo(function MessageItem({
         [
           ...(message.content ? [{ label: W.copyText, icon: 'copy' as const, run: () => void copyText(message.content) }] : []),
           ...pinAction(at),
-          ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
-          ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindSaid(r.at)}.`))), more: () => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindSaid(r.at)}.`)) }] : []),
+          ...(!reads && bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
+          ...(!reads && store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindSaid(r.at)}.`))), more: () => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindSaid(r.at)}.`)) }] : []),
           { label: W.markUnread, icon: 'markUnread', run: () => store.markUnread(channelId, message.id) },
           { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
           // Vocorum's own, after Discord's.
-          ...(message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, leads: true, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
+          ...(!reads && message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, leads: true, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
-        mine || canManage ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at) }] : [],
+        !reads && (mine || canManage) ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at) }] : [],
         // Discord's desktop shows the ID last, in Developer Mode only.
         idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
       ],
@@ -1553,7 +1556,7 @@ const MessageItem = memo(function MessageItem({
     // what its sender can do with it (Retry, Copy Text or Save audio, Delete), as Discord's.
     const unsent = isPhone() && message.local && (message.local_failed !== undefined || waits) && !(e.target as Element).closest('button, a') ? unsentActions(message) : null
     if (unsent) return onSheet(unsentSheet(message, unsent))
-    if (!isPhone() || message.local || (e.target as Element).closest('button, a, input, textarea, video, audio, img, pre, [role=button], .sheet-layer')) return
+    if (!isPhone() || reads || message.local || (e.target as Element).closest('button, a, input, textarea, video, audio, img, pre, [role=button], .sheet-layer')) return
     const now = performance.now(), last = lastTap.current
     lastTap.current = last && now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30 ? null : { t: now, x: e.clientX, y: e.clientY }
     if (lastTap.current) return
@@ -1587,6 +1590,7 @@ const MessageItem = memo(function MessageItem({
     const all = () => [...(el.closest('.messages')?.querySelectorAll('.message[tabindex]') ?? [])]
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
     if (key === 'ArrowUp' || key === 'ArrowDown') go(all()[all().indexOf(el) + (key === 'ArrowUp' ? -1 : 1)])
+    else if (reads) return
     else if (key === 'r') onReply(message)
     else if (key === 'q' && !e.shiftKey && message.content) {
       // The focused row owns the destination, including in a split. Quote above
@@ -1648,7 +1652,7 @@ const MessageItem = memo(function MessageItem({
     <ScopeChannel.Provider value={channelId}><MessagePlace.Provider value={{ channelId, messageId: message.id }}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!message.local && !privateReply && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" onClick={() => onJump(reference.id)}>
@@ -1723,7 +1727,7 @@ const MessageItem = memo(function MessageItem({
             ))}
           </div>
         )}
-        {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} onFirstOpened={pickerOpened} />}
+        {components && <Components components={components} ctx={ctx} interact={interact} disabled={reads} channelId={message.channel_id} files={message.attachments} onFirstOpened={pickerOpened} />}
         </Answers>
         {(savedEdit !== null || unfinished !== null) && editing === null && <div className="send-waiting" role="status">Edit saved on this device <button className="link-button" onClick={beginEdit}>Review edit</button></div>}
         {pendingReactions.map(({ emoji, on, nonce }) => (
@@ -1743,11 +1747,11 @@ const MessageItem = memo(function MessageItem({
         {reactionsShown?.length ? (
           <div className="reactions" {...focusHome}>
             {reactionsShown.map((r) => (
-              <ReactionPill key={r.emoji} reaction={r} channelId={channelId} messageId={message.id} onToggle={() => toggle(r.emoji)} onList={() => showReactions(r.emoji)} />
+              <ReactionPill key={r.emoji} reaction={r} channelId={channelId} messageId={message.id} onToggle={() => toggle(r.emoji)} onList={() => showReactions(r.emoji)} still={reads} />
             ))}
-            <button className="reaction add" onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction">
+            {!reads && <button className="reaction add" onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction">
               <Icon name="smile" size={20} />
-            </button>
+            </button>}
           </div>
         ) : null}
         {picker && <EmojiPicker multiple anchor={picker} guildId={store.guildOf(channelId)} onPick={(e) => { if (!mineOn(e)) void toggle(e) }} onClose={() => setPicker(null)} />}
@@ -1764,22 +1768,24 @@ const MessageItem = memo(function MessageItem({
         <button onClick={() => store.markUnread(channelId, message.id)} aria-label={W.markUnread} title={W.markUnread}><Icon name="markUnread" size={20} /></button>
         {bookmarks && <button onClick={toggleBookmark} aria-label={bookmarked ? 'Remove Bookmark' : 'Bookmark Message'} title={bookmarked ? 'Remove Bookmark' : 'Bookmark Message'}><Icon name={bookmarked ? 'bookmarked' : 'bookmark'} size={20} /></button>}
         {pinOk && <button onClick={() => changePin(null)} aria-label={message.pinned ? W.unpinMessage : W.pinMessage} title={message.pinned ? W.unpinMessage : W.pinMessage}><Icon name="pin" size={20} /></button>}
-        <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction"><Icon name="smile" size={20} /></button>
-        <button onClick={() => onReply(message, false)} aria-label="Reply" title="Reply"><Icon name="reply" size={20} /></button>
-        <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward"><Icon name="forward" size={20} /></button>
+        {!reads && <>
+          <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction"><Icon name="smile" size={20} /></button>
+          <button onClick={() => onReply(message, false)} aria-label="Reply" title="Reply"><Icon name="reply" size={20} /></button>
+          <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward"><Icon name="forward" size={20} /></button>
+        </>}
         {(mine || canManage) && <button className="danger" onClick={() => deleteAfterUndo(channelId, message)} aria-label={W.deleteMessage} title={W.deleteMessage}><Icon name="trash" size={20} /></button>}
       </div> : hot && !privateReply && editing === null && <div className="message-actions" role="toolbar" aria-label="Message actions">
-        {quickEmoji(3).map((emoji) => (
+        {!reads && quickEmoji(3).map((emoji) => (
           <button key={emoji} className={`quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => toggle(emoji)} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
             <Emoji emoji={emoji} />
           </button>
         ))}
-        <i className="actions-rule" />
-        <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction">
+        {!reads && <i className="actions-rule" />}
+        {!reads && <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction">
           <Icon name="smile" size={20} />
-        </button>
+        </button>}
         {/* As Discord's: Reply on another person's message, Edit on your own, then Forward; Pin is under More. */}
-        {mine && message.content ? (
+        {reads ? null : mine && message.content ? (
           <button onClick={beginEdit} aria-label="Edit" title="Edit">
             <Icon name="pencil" size={20} />
           </button>
@@ -1788,7 +1794,7 @@ const MessageItem = memo(function MessageItem({
             <Icon name="reply" size={20} />
           </button>
         )}
-        {!message.local && (
+        {!reads && !message.local && (
           <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward">
             <Icon name="forward" size={20} />
           </button>
@@ -1823,7 +1829,7 @@ function withPressed(all: ReactionSummary[] | undefined, pressed: PressedReactio
   return shown.filter((r) => r.count > 0)
 }
 
-function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList }: { reaction: ReactionSummary; channelId: string; messageId: string; /** Answers whether it was refused. */ onToggle: () => Promise<boolean>; onList: () => void }) {
+function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList, still }: { reaction: ReactionSummary; channelId: string; messageId: string; /** Seen, not pressed. */ still: boolean; /** Answers whether it was refused. */ onToggle: () => Promise<boolean>; onList: () => void }) {
   const [tip, setTip] = useState<DOMRect | null>(null)
   const timer = useRef(0)
   const touch = useRef(false)
@@ -1834,6 +1840,7 @@ function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList }: {
   return (
     <button
       className={`reaction${r.me ? ' me' : ''}${refused ? ' refused' : ''}`}
+      disabled={still}
       onClick={() => { setRefused(false); void onToggle().then((no) => { if (no) setRefused(true) }) }}
       onAnimationEnd={() => setRefused(false)}
       aria-pressed={r.me}
@@ -2502,6 +2509,8 @@ function stillList(pane: HTMLElement, done: () => void) {
 
 const undrawn = (m: Message) => Boolean(m.board_carrier) || (m.type === 21 && !m.content)
 
+const CrumbName = ({ name }: { name: string }) => <><Icon name="hash" size={18} /><span className="crumb-parent-label">{name}</span></>
+
 export function Chat({
   channel,
   state,
@@ -2648,6 +2657,7 @@ export function Chat({
   const sendOk = canSend(channel)
   const linkCount = useStore((d) => d.links[channel.id] ?? 0)
   const noAgents = useStore(agentless)
+  const guest = useGuest()
   const newPins = usePinNews(channel.id)
   const favourite = useStore((d) => d.favourites.includes(channel.id))
   const muted = useStore((d) => (d.state ? effective(d.state, channel).mutedUntil !== null : false))
@@ -2671,14 +2681,14 @@ export function Chat({
       at,
       plain: true,
       title,
-      subtitle: [parent ? `#${parent.name}` : null, topic].filter(Boolean).join(' · ') || undefined,
+      subtitle: [inName ? `#${inName}` : null, topic].filter(Boolean).join(' · ') || undefined,
       groups: [
         [
           ...(list.length ? [{ label: W.jumpToTop, icon: 'arrowUp' as const, run: inChat(() => void toTop()) }] : []),
           ...(!selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select messages', icon: 'check' as const, run: inChat(() => selection.start()) }] : []),
         ],
         // Everywhere the header holds only the title and Search: a phone and a touch tablet.
-        (!isDesktop()
+        guest ? (isDesktop() ? [] : [{ label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setSheet)), more: () => bellSheet(state, channel, at, setSheet) }]) : (!isDesktop()
           ? [
               // A thread's page has no Threads.
               ...(!page || isThread ? [{ label: 'Threads', icon: 'threads', run: onThreads }] : []),
@@ -2690,20 +2700,20 @@ export function Chat({
               ]),
             ]
           : []) as SheetAction[],
-        schedulesOn ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'calendar' as const, run: () => sessionActions.scheduled?.(channel.id) }] : [],
+        schedulesOn && !guest ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'calendar' as const, run: () => sessionActions.scheduled?.(channel.id) }] : [],
         [
           // In a narrow header these leave the toolbar for this menu, so the title keeps room.
-          ...(!dm && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), ...(noAgents ? [] : [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, run: onLinks }])] : []),
+          ...(!dm && !guest && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), ...(noAgents ? [] : [{ label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'linked' as const, run: onLinks }])] : []),
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, leads: Boolean(renamer()), run: () => (renamer() ? renameThread(channel.id, title) : inChat(() => rename(title))()) }] : []),
-          { ...pinItem(channel, favourite), run: () => void store.toggleFavourite(channel.id).catch(fail) },
+          ...(guest ? [] : [{ ...pinItem(channel, favourite), run: () => void store.toggleFavourite(channel.id).catch(fail) }]),
           ...outputActions(channel, inChat),
         ],
         alerts,
         manageThread ? [{ label: channel.thread_metadata?.archived ? W.openThread : W.closeThread, icon: channel.thread_metadata?.archived ? 'unarchive' : 'archive', run: inChat(() => void orNotDone(api.patchThread(channel.id, { archived: !channel.thread_metadata?.archived }), channel.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(fail)) }] : [],
         [
-          ...(!isThread && !can(P.MANAGE_CHANNELS, channel) && !can(P.MANAGE_ROLES, channel) ? [] : [{ label: isThread ? W.editThread : W.editChannel, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(channel.id) }]),
+          ...(guest || (!isThread && !can(P.MANAGE_CHANNELS, channel) && !can(P.MANAGE_ROLES, channel)) ? [] : [{ label: isThread ? W.editThread : W.editChannel, icon: 'gear' as const, run: () => sessionActions.channelSettings?.(channel.id) }]),
           { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
           ...elsewhereRow(`#/c/${channel.id}`, setSheet, at),
         ],
@@ -2785,6 +2795,8 @@ export function Chat({
   }, [entry])
   useEffect(() => () => store.release(channel.id), [channel.id])
   const parent = isThread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
+  // The channel's name alone, where he has the thread and not the channel.
+  const inName = isThread ? parentName(state, channel) : null
   const project = parent ?? channel
   const topic = topicText(project.topic)
   const privateReplies = useStore((d) => d.privateReplies[channel.id])
@@ -3894,12 +3906,11 @@ export function Chat({
             />
           ) : (
             <div className="crumbs" role="heading" aria-level={1}>
-              {parent && !split && (
+              {inName && !split && (
                 <>
-                  <a className="crumb-parent desk-only wide-only" href={`#/c/${parent.id}`} title={`Go to #${parent.name}`}>
-                    <Icon name="hash" size={18} />
-                    <span className="crumb-parent-label">{parent.name}</span>
-                  </a>
+                  {parent
+                    ? <a className="crumb-parent desk-only wide-only" href={`#/c/${parent.id}`} title={`Go to #${inName}`}><CrumbName name={inName} /></a>
+                    : <span className="crumb-parent desk-only wide-only"><CrumbName name={inName} /></span>}
                   <Icon name="chevron" size={14} className="crumb-sep desk-only wide-only" />
                 </>
               )}
@@ -3932,9 +3943,9 @@ export function Chat({
           )}
           {/* A channel with no topic says who is online in it, on a phone, as Discord's ("● 3 Online"). */}
           {!topic && !isThread && !dm && <OnlineHere channel={channel} />}
-          {((topic && !isThread) || (isThread && (parent || channel.role_line))) && (
+          {((topic && !isThread) || (isThread && (inName || channel.role_line))) && (
             <span className="chat-sub">
-              {isThread && parent && <span className="sub-parent">{parent.name}</span>}
+              {isThread && inName && <span className="sub-parent">{inName}</span>}
               {topic && !isThread && <ChannelTopic topic={topic} />}
               {/* A thread's role line stands where a channel's topic does. */}
               {isThread && channel.role_line && <span className="sub-topic sub-role">{channel.role_line}</span>}
@@ -3963,11 +3974,11 @@ export function Chat({
             {isThread && <TalkButton channel={channel} />}
             {dm && <CallButton channel={channel} state={state} />}
             <ReadersMark id={channel.id} onSheet={setSheet} />
-            <button className="icon-button phone-only-button" onClick={onSearch} aria-label="Search messages">
+            {!guest && <button className="icon-button phone-only-button" onClick={onSearch} aria-label="Search messages">
               <Icon name="search" />
-            </button>
+            </button>}
             {/* Discord's own, in Discord's order (Threads, Notification settings, Pinned messages, Members); then ours. */}
-            {!dm && (
+            {!dm && !guest && (
               <button className="icon-button desk-only" onClick={onThreads} aria-pressed={open === 'threads'} aria-label="Threads" title="Threads">
                 <Icon name="threads" />
               </button>
@@ -3975,20 +3986,20 @@ export function Chat({
             <button className={`icon-button desk-only${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notification settings" title="Notification settings">
               <Icon name="bell" />
             </button>
-            <button className={`icon-button desk-only${newPins ? ' with-dot' : ''}`} onClick={onPins} aria-pressed={open === 'pins'} aria-label="Pinned messages" aria-description={newPins ? 'New pins' : undefined} title={newPins ? 'Pinned messages: new pins' : 'Pinned messages'}>
+            {!guest && <button className={`icon-button desk-only${newPins ? ' with-dot' : ''}`} onClick={onPins} aria-pressed={open === 'pins'} aria-label="Pinned messages" aria-description={newPins ? 'New pins' : undefined} title={newPins ? 'Pinned messages: new pins' : 'Pinned messages'}>
               <Icon name="pin" />
-            </button>
-            {!dm && (
+            </button>}
+            {!dm && !guest && (
               <button className="icon-button desk-only" onClick={onMembers} aria-pressed={open === 'members'} aria-label="Members" title="Members">
                 <Icon name="members" />
               </button>
             )}
-            {onWorkspace && !dm && (
+            {onWorkspace && !dm && !guest && (
               <button className={`icon-button desk-only fold${waiting ? ' with-dot' : ''}`} onClick={onWorkspace} aria-pressed={open === 'workspace'} aria-label={asked ? 'Workspace: the agent asks you to look' : 'Workspace'} title={asked ? 'Workspace: the agent asks you to look at its board' : 'Workspace: what this thread made and what it waits on'}>
                 <Icon name="sidebar" />
               </button>
             )}
-            {!dm && !noAgents && (
+            {!dm && !noAgents && !guest && (
               <button className={`icon-button desk-only fold${linkCount ? ' with-count' : ''}`} onClick={onLinks} aria-pressed={open === 'links'} aria-label={`Linked sessions: ${linkCount}`} title="Linked sessions: agents this one works with">
                 <Icon name="linked" />
                 {linkCount > 0 && <span className="num">{linkCount}</span>}
@@ -3997,7 +4008,7 @@ export function Chat({
             <button className={`icon-button desk-only${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => threadSheet(below(e.currentTarget))} aria-label="More" title="More">
               <Icon name="more" />
             </button>
-            <SearchField onSearch={onSearch} guildId={dm ? null : (channel.guild_id ?? state.guild.id)} />
+            {!guest && <SearchField onSearch={onSearch} guildId={dm ? null : (channel.guild_id ?? state.guild.id)} />}
           </span>
         )}
       </header>}
@@ -4138,7 +4149,7 @@ export function Chat({
             </div>
           )}
           {entry && !entry.initialPending && !entry.initialFailed && !entry.hasMore && !dm && !split?.headless && (
-            <ChannelStart channel={channel} title={title} topic={topic} parentName={parent?.name} firstRun={firstRun}
+            <ChannelStart channel={channel} title={title} topic={topic} parentName={inName ?? undefined} firstRun={firstRun}
               started={list[0] && !owner ? when(list[0].timestamp) : undefined}
               startedBy={owner && <b style={{ color: facts.nameColor(owner.id, owner.bot ? botName : null) ?? undefined }}>{authorName(state.machine_bots, owner, botName)}</b>} />
           )}

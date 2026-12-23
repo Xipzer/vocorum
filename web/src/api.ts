@@ -102,6 +102,8 @@ export type DmPreview = { id: string; author_id: string; content: string; attach
 export type ThreadCardSummary = { id: string; message_count: number; last_message_id: string | null; count_epoch?: string; count_revision?: number }
 export type ChannelIn = Channel & { last_message_id?: string | null; last_author_id?: string; last_message?: DmPreview | null }
 export type Channel = {
+  /** To a guest: the name its agent is shown by, since no category tells it there. */
+  agent_name?: string | null
   id: string
   type: number
   guild_id?: string
@@ -176,7 +178,12 @@ export type HubStateIn = HubState & { presence?: Record<string, Presence>; /** M
 export type InboxAlerts = { revision: number; keys: string[] }
 // none: it never had a computer. setup: its own is being connected, or that stopped half-way. away: none runs now.
 export type AgentState = 'none' | 'setup' | 'connected' | 'away'
+/** The channel of a thread he was given without it: a name to stand under, never one of `channels` (guests/frames.ts). */
+export type Frame = { id: string; guild_id: string; type: number; name: string }
 export type HubState = {
+  /** Begins from nothing and reads only what the owner shares (R170). Then `frames` holds the channels of single threads. */
+  guest?: boolean
+  frames?: Frame[]
   // Home #general, where the first machine's agent answers (no channel of its own), and that machine.
   general_agent?: { channel_id: string; machine: string } | null
   /** Whether this hub has an agent (the hub's computers.ts); a hub from before this does not say. */

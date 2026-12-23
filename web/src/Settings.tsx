@@ -39,6 +39,7 @@ import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { appInfo, native } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
 import { agentless } from './ConnectComputer.tsx'
+import { isGuest, parentName } from './guests/frames.ts'
 import { machineName, byChannelOrder, byId, store, THREAD_TYPES, useStore } from './store.ts'
 import { orNotDone } from './hub-away.ts'
 import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
@@ -974,7 +975,7 @@ function scopeName(state: HubState, id: string): { name: string; where?: string 
   const c = store.channel(id)
   // The hub names only chats that are there: one the app does not hold is a thread closed long ago.
   if (!c) return { name: 'A closed thread' }
-  if (THREAD_TYPES.has(c.type)) return { name: plain(c.name ?? '') || 'untitled', where: `Thread in #${store.channel(c.parent_id ?? '')?.name ?? 'channel'}` }
+  if (THREAD_TYPES.has(c.type)) return { name: plain(c.name ?? '') || 'untitled', where: `Thread in #${parentName(store.data.state, c) ?? 'channel'}` }
   if (c.type === 4) return { name: c.name ?? '', where: 'Category' }
   return { name: `#${c.name}`, where: 'Channel' }
 }
@@ -1864,6 +1865,8 @@ const SERVER_SECTIONS: NavItem[] = [
   { id: 'members', label: 'Members', icon: 'members', keywords: 'invite a person people kick' },
   { id: 'permissions', label: 'Permissions', icon: 'key', keywords: 'everyone manage channels roles send messages administrator' },
 ]
+// What a guest has settings for: his device and what he sees. The rest asks the hub for things it keeps from him.
+const GUEST_SECTIONS = new Set(['devices', 'appearance', 'accessibility', 'notifications', 'advanced', 'keybinds', 'updates', 'server-notifications'])
 const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account', invite: 'members' }
 const toSection = (id?: string) => {
   const s = id ? (ALIASES[id] ?? id) : undefined
@@ -1899,18 +1902,19 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   // A tablet can cross the phone breakpoint while Keybinds is open. Keep
   // its selection for the wide layout but never show a page missing from
   // the phone list (it would be titled just “Settings”).
-  const section = phone && picked === 'keybinds' ? null : picked ?? (phone ? null : 'account')
+  const section = phone && picked === 'keybinds' ? null : picked ?? (phone ? null : isGuest(state) ? 'devices' : 'account')
   const guild = currentGuild(state)
+  const kept = (i: NavItem) => !isGuest(state) || GUEST_SECTIONS.has(i.id)
   const user: NavGroup[] = [
     // Link previews and the owner's recording switch are not on everyone's Privacy: search knows their words only where they are.
     // Setup and health: the hub owner's alone, on a hub that has it.
-    { heading: 'User Settings', items: USER_SECTIONS.filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, canLock() && 'app lock face id touch id windows hello passcode', showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches erase what was recorded felt wrong'].filter(Boolean).join(' ') } : i)) },
+    { heading: 'User Settings', items: USER_SECTIONS.filter(kept).filter((i) => i.id !== 'health' || (state.hub_owner === true && state.features?.includes('setup-health') === true)).map((i) => (i.id === 'privacy' ? { ...i, keywords: [i.keywords, canLock() && 'app lock face id touch id windows hello passcode', showsPreviews(state) && 'link previews notes on previews', recordsUse(state) && 'how you use the app record how i use the app recording show touches erase what was recorded felt wrong'].filter(Boolean).join(' ') } : i)) },
     // Updates: this app's on desktop, the hub's own for its owner.
-    { heading: 'App Settings', items: APP_SECTIONS.filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
+    { heading: 'App Settings', items: APP_SECTIONS.filter(kept).filter((i) => i.id === 'keybinds' ? !phone : i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
     ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
   ]
   // Channels, roles and permissions only for people who may manage them, like Discord.
-  const server: NavGroup = { heading: guild.name, items: SERVER_SECTIONS.filter((i) => (i.id === 'channels' ? can(P.MANAGE_CHANNELS, null, guild.id) : i.id === 'roles' || i.id === 'permissions' ? can(P.MANAGE_ROLES, null, guild.id) : true)) }
+  const server: NavGroup = { heading: guild.name, items: SERVER_SECTIONS.filter(kept).filter((i) => (i.id === 'channels' ? can(P.MANAGE_CHANNELS, null, guild.id) : i.id === 'roles' || i.id === 'permissions' ? can(P.MANAGE_ROLES, null, guild.id) : true)) }
   // Desktop splits them as Discord does: user settings in a dialog, server settings full-screen
   // (opened from the server menu). On a touch screen both are the whole page, as Discord's iPad
   // app (Xipz, 19 Dec). Phones keep one list with both, or the server's alone from its menu.

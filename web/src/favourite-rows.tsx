@@ -3,6 +3,7 @@ import type { Channel } from './api.ts'
 import { agentless } from './ConnectComputer.tsx'
 import { Icon } from './icons.tsx'
 import type { SheetAction } from './Sheet.tsx'
+import { isGuest } from './guests/frames.ts'
 import { grantGuard, isDm, store, THREAD_TYPES, useGrant, useStore } from './store.ts'
 import { useDesktop } from './viewport.ts'
 import { W } from './menu-words.ts'
@@ -23,11 +24,12 @@ export function pinItem(place: Pick<Channel, 'type'>, on: boolean): Pick<SheetAc
 /** How a chat is shown: as a conversation, or an agent's as a feed of what it puts out. Not offered where no agent is. */
 export function outputActions(chat: Channel, run: (act: () => void) => () => void = (act) => act): SheetAction[] {
   const output = store.isOutput(chat)
-  if (!output && agentless(store.data)) return []
+  if (!output && (agentless(store.data) || isGuest(store.data.state))) return []
   return [{ label: output ? 'Show as conversation' : 'Show as output feed', icon: output ? 'chat' : 'feed', run: run(() => void store.setOutput(chat, !output)) }]
 }
 
 export function favouriteActions(place: Channel, pin?: Pin): SheetAction[] {
+  if (isGuest(store.data.state)) return []
   const granted = grantGuard(), id = place.id
   return [{ ...pinItem(place, Boolean(pin)), run: () => {
     if (granted() && store.data.favourites.includes(id) === Boolean(pin)) void store.toggleFavourite(id).catch(store.failed)

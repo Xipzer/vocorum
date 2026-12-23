@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { api, reportFocus, type Channel, type HubState, type NotifyLevel } from './api.ts'
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 import { sessionActions } from './session-actions.ts'
+import { isGuest } from './guests/frames.ts'
 import { byId, store, THREAD_TYPES } from './store.ts'
 import { native, nativeAlertsOn, setNativeAlerts } from './native.ts'
 import { isDesktop } from './viewport.ts'
@@ -198,7 +199,7 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, open: 
   const now = effective(state, channel)
   const set = setter(channel.id)
   const subscribed = state.notifications?.push_subscribed
-  const mentions: SheetAction[] = channel.type !== -1 ? [{ label: 'Mentions in this chat', icon: 'at', run: () => sessionActions.mentions?.(channel.id) }] : []
+  const mentions: SheetAction[] = channel.type !== -1 && !isGuest(state) ? [{ label: 'Mentions in this chat', icon: 'at', run: () => sessionActions.mentions?.(channel.id) }] : []
   const levels = levelActions(state, channel, set, true)
   const device: SheetAction[] = subscribed
     ? [
@@ -250,6 +251,6 @@ export function threadActions(state: HubState, thread: Channel, at: SheetAt, ope
   const member = (on: boolean) => void store.setThreadMember(thread.id, on).catch((e) => store.fail(e, { chat: thread.id }))
   return [
     alertActions(state, thread, at, open),
-    !left ? [{ label: W.leaveThread, icon: 'leave', red: true, run: () => member(false) }] : thread.thread_metadata?.archived ? [] : [{ label: W.joinThread, icon: 'join', run: () => member(true) }],
+    isGuest(state) ? [] : !left ? [{ label: W.leaveThread, icon: 'leave', red: true, run: () => member(false) }] : thread.thread_metadata?.archived ? [] : [{ label: W.joinThread, icon: 'join', run: () => member(true) }],
   ]
 }

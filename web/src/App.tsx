@@ -60,6 +60,7 @@ import { forgetMessages } from './message-cache.ts'
 import { IncomingCalls } from './friends/DmCall.tsx'
 import { missed } from './friends/call-words.ts'
 import { FullAccessLine } from './friends/FullAccess.tsx'
+import { isGuest, useGuest } from './guests/frames.ts'
 import { shareAction } from './guests/share-action.ts'
 import { ShareHost } from './guests/ShareWith.tsx'
 import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
@@ -406,6 +407,7 @@ function useBarItems(): BarItem[] {
   const oldCopies = useCopyTrouble()
   const machines = [services.label, oldCopies.length > 0 && (oldCopies.length === 1 ? 'a hub backup needs you' : `${oldCopies.length} hub backups need you`)].filter(Boolean).join(', ')
   const inbox = useInboxCount().bell
+  if (useGuest()) return []
   return [
     { kind: 'agents', name: 'Agents', icon: 'robot', label: waiting ? `Agents: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Agents', count: waiting, open: () => {
       // His own last tab, unless an agent began waiting since he last had Agents open: then Waiting.
@@ -461,6 +463,7 @@ function PanelMore() {
 
 function UserPanel({ state }: { state: HubState }) {
   const [open, setOpen] = useState(false)
+  const guest = useGuest()
   const [customOpen, setCustomOpen] = useState(false)
   // Phones: his own profile as a sheet, as Discord's iPhone app opens it, in place of the menu.
   const [self, setSelf] = useState<SheetSpec | null>(null)
@@ -529,7 +532,9 @@ function UserPanel({ state }: { state: HubState }) {
   }
   return (
     <div className={`user-panel${desktop && !alerts ? ' with-global-controls' : ''}`} ref={panel}>
-      <button ref={trigger} className="user-panel-me" {...statusPress} onClick={() => {
+      <button ref={trigger} className="user-panel-me" {...(!guest && statusPress)} onClick={() => {
+        // What is his here is all in Settings.
+        if (guest) return void sessionActions.settings?.()
         // A phone's own profile, and an iPad's in a form sheet as Discord's iPad app shows it (its stills
         // of 12 Dec: a card 936pt wide, not a popover on the user bar).
         if ((isPhone() || isTablet()) && me) return setSelf({ ...selfSheet(me, {
@@ -560,8 +565,8 @@ function UserPanel({ state }: { state: HubState }) {
       {statusSheet && createPortal(<Sheet spec={statusSheet} onClose={() => setStatusOpen(false)} />, document.body)}
       {alerts ? createPortal(<><HubUpdateBadge /><DashboardButtons /><InboxButton desktop /></>, alerts) : <><DashboardButtons /><InboxButton /></>}
       {!alerts && <HubUpdateBadge />}
-      {desktop && !alerts && <PanelMore />}
-      {desktop && <UserAudioControls />}
+      {desktop && !alerts && !guest && <PanelMore />}
+      {desktop && !guest && <UserAudioControls />}
       {open && (
         <SelfCard name={name} device={state.device.name} handle={me?.username} status={pending ? 'Status unavailable' : STATUS_TEXT[status]} mark={pending ? 'unknown' : status} custom={custom?.text}
           face={<><Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} immediate /><SystemLight status={status} /></>}
@@ -709,9 +714,10 @@ function useSwell(count: number) {
 
 // The inbox bell: what is waiting on him, but for the agents (the robot's).
 function InboxButton({ desktop = false }: { desktop?: boolean }) {
-  const inbox = useBarItems().find((i) => i.kind === 'inbox')!
-  const count = inbox.count
+  const inbox = useBarItems().find((i) => i.kind === 'inbox')
+  const count = inbox?.count ?? 0
   const button = useSwell(count)
+  if (!inbox) return null
   if (desktop) return (
     <button ref={button} className="icon-button inbox-button" title="Inbox" aria-label={count ? `Inbox: ${count} waiting for you` : 'Inbox'} onClick={() => sessionActions.inbox?.()}>
       <Icon name="inbox" size={20} />
@@ -916,7 +922,8 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     const view: SheetAction[] = [...outputActions(thread), ...elsewhereRow(`#/c/${thread.id}`, onSheet, at)]
     const rename: SheetAction[] = manage ? [{ label: 'Rename', icon: 'pencil' as const, leads: true, run: () => renameThread(thread.id, title) }] : []
     const link: SheetAction = { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${thread.id}`) }
-    const edit: SheetAction = { label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) }
+    const guest = isGuest(store.data.state)
+    const edit: SheetAction[] = guest ? [] : [{ label: W.editThread, icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) }]
     const ids = idItems({ label: W.copyChannelId, icon: 'copyId' as const, run: () => void copyText(thread.id) })
     const close: SheetAction[] = manage ? [{ label: thread.thread_metadata?.archived ? W.openThread : W.closeThread, icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void orNotDone(api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.failed) }] : []
     // Asks first, on the thread's own Delete page: it cannot be undone.
@@ -932,10 +939,10 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       // purpose, and Stop is with the agent, away from Delete. It has no Ctrl or Shift, so Select starts
       // picking, then taps add and remove.
       groups: byFinger() ? [
-        [readAction(thread.id), ...favouriteActions(thread, pin), ...shareAction('thread', thread), { label: 'Select', icon: 'todo', run: () => selection.start('threads', thread.id) }],
+        [readAction(thread.id), ...favouriteActions(thread, pin), ...shareAction('thread', thread), ...(guest ? [] : [{ label: 'Select', icon: 'todo' as const, run: () => selection.start('threads', thread.id) }])],
         [...models, ...stop],
         alerts ?? [],
-        [...rename, edit, link, ...view, ...ids],
+        [...rename, ...edit, link, ...view, ...ids],
         [...close, ...(membership ?? []), ...remove],
       ] : [
         [readAction(thread.id)],
@@ -943,7 +950,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
         models,
         view,
         alerts ?? [],
-        [...rename, ...shareAction('thread', thread), link, edit, ...ids, ...close],
+        [...rename, ...shareAction('thread', thread), link, ...edit, ...ids, ...close],
         membership ?? [],
         remove,
         stop,
@@ -1201,6 +1208,15 @@ function readAction(id: string, threads: Channel[] = []): SheetAction {
 
 // A channel row's glyph sizes, so each draws as tall as the # beside it.
 const LIST_GLYPH: Partial<Record<IconName, number>> = { threads: 18, 'threads-lock': 18, megaphone: 18, 'megaphone-lock': 18, speaker: 21, 'voice-lock': 21 }
+
+const newest = (list: Channel[]): Channel | undefined => [...list].sort((a, b) => (snowflakeGt(store.lasts[a.id] ?? a.id, store.lasts[b.id] ?? b.id) ? -1 : 1))[0]
+// What a server opens with: its first text channel, or for a guest who has threads alone the one written in last.
+const firstChat = (state: HubState, here: (c: Channel) => boolean) => state.channels.find((c) => c.type === 0 && here(c)) ?? (isGuest(state) ? newest(state.threads.filter(here)) : undefined)
+
+/** The channel of threads he has without it: their heading, and nothing to press. */
+function FrameRow({ name }: { name: string }) {
+  return <div className="channel frame-row" role="heading" aria-level={4}><span className="hash">#</span><span className="channel-name"><E>{name}</E></span></div>
+}
 
 function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, drag, onOpen, onSheet, onCreate, onMany }: { channel: Channel; current: boolean; unread: boolean; muted: boolean; threads: Channel[]; mentions: number; pin?: Pin; drag?: React.HTMLAttributes<HTMLElement>; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void; onCreate: (spec: Creating) => void; onMany: (scope: Scope) => void }) {
   const guildId = channel.guild_id ?? store.data.state?.guild.id
@@ -2018,7 +2034,9 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   // Kimaki can make its own voice channel before an import brings Discord's of the same
   // name: one row for the two, unless the later one is open or has people in it.
   const inCall = new Set((state.voice_states ?? []).map((v) => v.channel_id))
-  const text = state.channels
+  // A frame (guests/frames.ts) stands in the list as a heading of its threads.
+  const frames = (state.frames ?? []).filter((c) => c.guild_id === guild).map((c, i): Channel => ({ ...c, position: i, parent_id: null }))
+  const text = [...state.channels, ...frames]
     .filter((c) => (c.type === 0 || c.type === 2 || c.type === 5 || c.type === 15) && inGuild(c))
     .sort(byChannelOrder)
     .filter((c, i, all) => c.type !== 2 || c.id === current || inCall.has(c.id) || !all.slice(0, i).some((o) => o.type === 2 && o.name === c.name && o.parent_id === c.parent_id))
@@ -2187,13 +2205,13 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     // As Discord's server menu, for people who can manage channels.
     const create: SheetAction[] = can(P.MANAGE_CHANNELS, null, gid) ? [{ label: W.createChannel, icon: 'plus', leads: true, run: () => setCreating({ guildId: gid, category: false }) }, { label: W.createCategory, icon: 'menu', leads: true, run: () => setCreating({ guildId: gid, category: true }) }] : []
     const alerts: SheetAction = { label: W.notificationSettings, icon: 'bell', run: () => show(notifications()), more: notifications }
-    const privacy: SheetAction = { label: W.privacySettings, icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) }
+    const privacy: SheetAction[] = isGuest(state) ? [] : [{ label: W.privacySettings, icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) }]
     const read: SheetAction = { label: W.markAsRead, icon: 'check', run: () => store.markAllSeen(ids) }
     const many: SheetAction[] = canManageMany() && state.threads.some((t) => (t.guild_id ?? state.guild.id) === gid) ? [{ label: MANY, icon: 'threads', run: () => setMany({ guildId: gid }) }] : []
     const collapse: SheetAction = { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) }
     const copyId = idItems({ label: W.copyServerId, icon: 'copyId' as const, run: () => void copyText(gid) })
     const it = guilds.find((x) => x.id === gid)
-    const leave: SheetAction[] = it?.owner_id && it.owner_id !== state.me.id ? [{ label: W.leaveServer, icon: 'signout', red: true, run: () => setLeaving(it) }] : []
+    const leave: SheetAction[] = !isGuest(state) && it?.owner_id && it.owner_id !== state.me.id ? [{ label: W.leaveServer, icon: 'signout', red: true, run: () => setLeaving(it) }] : []
     const hide: SheetAction = { label: W.hideMutedChannels, icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.failed) }
     return {
       at,
@@ -2201,8 +2219,8 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       title: it?.name ?? state.guild.name,
       // Discord has the two in orders of their own: its icon's begins with what one does to a server from outside.
       groups: fromIcon
-        ? [[read], invite, [serverMuteAction(state, gid, at, show), alerts, hide], [...settings, privacy], [...create, ...many, collapse], leave, copyId]
-        : [[...invite, ...settings, ...create], [alerts, privacy, read, ...many], ...(byFinger() ? [[collapse, hide, ...copyId]] : [[collapse, ...copyId], [hide]]), leave],
+        ? [[read], invite, [serverMuteAction(state, gid, at, show), alerts, hide], [...settings, ...privacy], [...create, ...many, collapse], leave, copyId]
+        : [[...invite, ...settings, ...create], [alerts, ...privacy, read, ...many], ...(byFinger() ? [[collapse, hide, ...copyId]] : [[collapse, ...copyId], [hide]]), leave],
     }
   }
   // A long press on a server's icon (phone or tablet): its name over Mark As Read,
@@ -2319,7 +2337,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
             </button>
           )}
           {/* The thread filter, ours, takes the place Discord gives Events: there it is a square like Invite. */}
-          <span className={desktop ? 'side-filter' : 'side-filter side-tool field-box'}><ThreadFilter key={guild} mask={mask} change={changeMask}/></span></div>
+          {!isGuest(state) && <span className={desktop ? 'side-filter' : 'side-filter side-tool field-box'}><ThreadFilter key={guild} mask={mask} change={changeMask}/></span>}</div>
       </div>
       <ListPills list={listRef} edge="top" />
       <div className="channel-list" ref={listRef} {...holdHandlers}>
@@ -2352,7 +2370,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
             if (hidden && !needsRow(channel) && visible.length === 0) return []
             if (!kept(channel) && visible.length === 0) return []
             const unfolded = !hidden && foldable.length > 0 && showOlder[channel.id]
-            const heading = active(channel, threads, <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} pin={channelPin(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} onCreate={setCreating} onMany={setMany} />)
+            const heading = frames.includes(channel) ? <FrameRow name={channel.name ?? ''} /> : active(channel, threads, <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} pin={channelPin(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} onCreate={setCreating} onMany={setMany} />)
             const fold = (e: React.MouseEvent) => {
               const button = e.currentTarget, list = listRef.current
               const block = button.closest<HTMLElement>('[data-unfolded]')
@@ -3155,7 +3173,9 @@ function Main() {
   useListSwipe(drawer && !linkSheet && !modal, closeDrawer)
   // Scheduled is a popover now, not a docked column. Restore it on a desktop reload in
   // this tab only: a new window must never open covered by another window’s popover.
-  const [panel, setPanel] = useState<PanelState>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
+  const [asked, setPanel] = useState<PanelState>(() => (!isPhone() && sessionStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'agents', tab: 'scheduled' } : null))
+  // To a guest there is only the chat, its page and a thread beside it.
+  const panel = isGuest(store.data.state) && asked && asked.kind !== 'channel' && asked.kind !== 'split' ? null : asked
   // The chat whose own page is open: alone, or on an iPad under the Search opened from it.
   const pageOf = panel?.kind === 'channel' || (panel?.kind === 'search' && panel.page) ? panel.channelId : undefined
   const showDashboard = useCallback((view: DashboardView) => setPanel(p => p?.kind === view.kind ? null : view), [])
@@ -3382,7 +3402,7 @@ function Main() {
   // Not while the lists are the ones this device kept: only the hub can say that a chat is not there.
   const kept = useStore((d) => d.keptAt !== undefined)
   useEffect(() => {
-    if (current && /^\d+$/.test(current) && state && !kept && !routeListed && !takenAway?.[current]) void store.openById(current)
+    if (current && /^\d+$/.test(current) && state && !kept && !routeListed && !takenAway?.[current] && !(isGuest(state) && takenAway && current in takenAway)) void store.openById(current)
   }, [current, Boolean(state), kept, routeListed, lookupAccess])
   // Discord's navigation keys. Alt+arrows walk the sidebar rows in the order shown.
   useEffect(() => {
@@ -3499,6 +3519,8 @@ function Main() {
       // In a shell Ctrl+F goes forward one letter.
       if (e.ctrlKey && !e.shiftKey && inShell(e.target)) return
       if (e.key.toLowerCase() === 'f') {
+        // Without a search of ours the browser's own finds what is on the page.
+        if (isGuest(store.data.state)) return
         e.preventDefault()
         const field = document.querySelector<HTMLInputElement>('.search-panel .search-page-field input')
         if (field) {
@@ -3669,13 +3691,15 @@ function Main() {
   const jumpNow = kept && jumpTo?.link && !store.data.messages[jumpTo.channelId]?.list.some((m) => m.id === jumpTo.messageId) ? null : jumpTo
   // Direct messages picked with none open: their own empty page, not some server's channel.
   const unresolved = Boolean(current && /^\d+$/.test(current) && !routed)
+  // Shared until now. Asking again would not bring it back.
+  const unshared = Boolean(unresolved && isGuest(state) && takenAway && current! in takenAway)
   const dmHome = !page && guildPick === DM_GUILD && !routed && !unresolved
   // A link to a chat no list has: nothing in its place until the hub says what it is.
-  const asking = unresolved && current && current.length <= 20 && opened[current] === undefined
+  const asking = unresolved && !unshared && current && current.length <= 20 && opened[current] === undefined
   const guildIds = [...store.guilds().map((g) => g.id), ...(state.private_channels ? [DM_GUILD] : [])]
   // An empty server must not inherit another server's chat or search target.
   const chooseChannel = !current && location.hash === '#/channels'
-  const channel = page || dmHome || unresolved || chooseChannel ? undefined : routed || state.channels.find((c) => c.type === 0 && (!guildIds.includes(guildPick) || (c.guild_id ?? state.guild.id) === guildPick))
+  const channel = page || dmHome || unresolved || chooseChannel ? undefined : routed || firstChat(state, (c) => !guildIds.includes(guildPick) || (c.guild_id ?? state.guild.id) === guildPick)
   searchHere.current = channel?.id ?? null
   // The server shown in the sidebar: the open channel's, else the one picked last.
   const activeGuild = guildIds.includes(guildPick) ? guildPick : channel?.guild_id && guildIds.includes(channel.guild_id) ? channel.guild_id : state.guild.id
@@ -3689,10 +3713,9 @@ function Main() {
     setRailLeft(current)
     if (isPhone()) return
     const last = JSON.parse(localStorage.getItem(lastKey) ?? '{}')[id] as string | undefined
-    const newest = (list: Channel[]) => [...list].sort((a, b) => (snowflakeGt(store.lasts[a.id] ?? a.id, store.lasts[b.id] ?? b.id) ? -1 : 1))[0]
     const belongs = (c: Channel) => (c.guild_id ?? state.guild.id) === id
     const available = (c: Channel) => !isDm(c) || !dmClosed(c.id, store.data.closedDms, store.lasts)
-    const target = [...state.channels, ...state.threads].find((c) => c.id === last && belongs(c) && available(c)) ?? (id === DM_GUILD ? newest(state.channels.filter(c => isDm(c) && available(c))) : state.channels.find((c) => c.type === 0 && belongs(c)))
+    const target = [...state.channels, ...state.threads].find((c) => c.id === last && belongs(c) && available(c)) ?? (id === DM_GUILD ? newest(state.channels.filter(c => isDm(c) && available(c))) : firstChat(state, belongs))
     // The server's own press: also a chat a rail entry owns is the server's now.
     if (target) {
       setRailLeft(target.id)
@@ -3818,7 +3841,7 @@ function Main() {
       ) : (
         <section className="chat no-channel">
           <ChannelsButton onMenu={showChannels} />
-          {chooseChannel ? <Empty icon="hash" title="Choose a channel" /> : unresolved && current ? (
+          {chooseChannel ? <Empty icon="hash" title="Choose a channel" /> : unshared ? <Empty icon="hash" title="This is no longer shared with you" /> : unresolved && current ? (
             asking ? <LoadingMark /> : <Empty icon="hash" title="Channel unavailable">
               Check the link or your access.{' '}
               {current.length <= 20 && <button className="link-button" onClick={() => void store.openById(current, true)}>Try again</button>}
@@ -3832,6 +3855,8 @@ function Main() {
             </Empty>
           ) : can(P.MANAGE_GUILD, null, activeGuild) ? (
             <Welcome name={state.guilds?.find((g) => g.id === activeGuild)?.name ?? state.guild.name} />
+          ) : isGuest(state) ? (
+            <Empty icon="hash" title="Nothing shared yet">What is shared with you shows here.</Empty>
           ) : (
             <Empty icon="hash" title="No channels yet">Channels shared with you show here.</Empty>
           )}

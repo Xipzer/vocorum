@@ -13,6 +13,7 @@ import { Icon } from './icons.tsx'
 import { bellSheet, effective } from './notify.ts'
 import { can, P } from './perms.ts'
 import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
+import { frameOf } from './guests/frames.ts'
 import { authorName, byId, dmName, isDm, machineOf, mentionsUser, onIncoming, rolesHere, store, THREAD_TYPES, useStore } from './store.ts'
 import { plain } from './text.ts'
 import { handling } from './perf.ts'
@@ -28,7 +29,7 @@ function destination(state: HubState, id: string) {
   if (!channel || pending?.has('*') || pending?.has(channel.guild_id ?? state.guild?.id)) return
   if (THREAD_TYPES.has(channel.type)) {
     const parent = channel.parent_id && byId(state.channels, channel.parent_id)
-    if (!parent || !can(P.VIEW_CHANNEL, parent)) return
+    if (parent ? !can(P.VIEW_CHANNEL, parent) : !frameOf(state, channel.parent_id)) return
   }
   if (can(P.VIEW_CHANNEL, channel)) return channel
 }

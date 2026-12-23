@@ -12,6 +12,7 @@ import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { hasStart, keepStart, keptStart, type KeptStart } from './kept-start.ts'
 import { bits, canSend, P } from './perms.ts'
+import { frameOf, isGuest } from './guests/frames.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_AUTO_OPEN } from './board-route.ts'
 import { facesRead } from './kept-faces.ts'
@@ -1022,6 +1023,8 @@ class Store {
     if (switched || handoff) {
       for (const id of this.shown.keys()) if (this.channel(id)) void this.loadMessages(id).catch(() => {})
     }
+    // A guest has no machines, sessions, reminders or bookmarks to ask for.
+    if (isGuest(state)) return
     void this.loadOverview()
     void this.loadInboxList('reminders').catch(() => {})
     void this.loadInboxList('bookmarks').catch(() => {})
@@ -2615,7 +2618,7 @@ class Store {
     }
     if (!Object.keys(gone).length) return
     this.set({ withdrawn: gone })
-    if (open) this.fail('That conversation is no longer available to you.')
+    if (open && !isGuest(after)) this.fail('That conversation is no longer available to you.')
   }
 
   // A chat the lists do not have, asked for by id (#/c/<id>): kept apart from them, so it shows
@@ -2897,7 +2900,7 @@ class Store {
       return viewer() && !this.data.pendingAccess && this.data.accessVersion === accessVersion &&
         now?.type === channel.type && now.guild_id === channel.guild_id && now.parent_id === channel.parent_id &&
         now.permissions === channel.permissions && (before.channel_id === channelId ||
-          (before.channel_id === now.parent_id && readable(this.channel(before.channel_id))))
+          (before.channel_id === now.parent_id && (readable(this.channel(before.channel_id)) || frameOf(state, before.channel_id) !== undefined)))
     }
     if (!current()) return
     const inbox = after.author.id === state.me.id ? latestReceipt(before.inbox, after.inbox) : undefined
@@ -3543,6 +3546,8 @@ class Store {
   // Slash commands registered in the channel's guild.
   commandsFor(channelId: string): Command[] {
     const state = this.data.state
+    // A guest gives an agent no word, by no way.
+    if (isGuest(state)) return []
     const guild = this.guildOf(channelId)
     return (guild ? state?.guildCommands?.[guild] : undefined) ?? state?.commands ?? []
   }
@@ -3885,6 +3890,7 @@ class Store {
 
   private linkReads = new Map<string, symbol>()
   async loadLinks(channelId: string) {
+    if (isGuest(this.data.state)) return
     const access = this.data.accessVersion
     const read = Symbol()
     this.linkReads.set(channelId, read)
@@ -4367,6 +4373,7 @@ export function sameValues<T>(a: Record<string, T>, b: Record<string, T>) {
 // no machine's category (a server several machines share) is its session's machine, as the hub knows it.
 export function machineOf(state: HubState | null | undefined, channel: Channel | null | undefined): string | null {
   if (!state || !channel) return null
+  if (channel.agent_name) return channel.agent_name
   const thread = THREAD_TYPES.has(channel.type)
   const project = thread ? ((channel.parent_id ? byId(state.channels, channel.parent_id) : undefined) ?? channel) : channel
   const category = project.parent_id ? byId(state.channels, project.parent_id) : undefined
