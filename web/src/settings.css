@@ -1029,7 +1029,7 @@ select.settings-input {
 .settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions, > .button) > .settings-item-text {
   flex-basis: calc(100% - var(--lead, 0px));
 }
-.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions, > .button) > .settings-item-text + * {
+.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions, > .button) > .settings-item-text + :is(.settings-actions, .button) {
   margin-left: var(--lead, 0px);
 }
 /* What stands before the words, with the gap after it: it keeps its place beside them. */
