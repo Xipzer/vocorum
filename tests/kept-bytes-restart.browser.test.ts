@@ -123,7 +123,7 @@ beforeAll(async () => {
             keep: async () => {
               api.upload = () => new Promise(() => {})
               draftFiles.add(draft, [new File(['a file waiting'], 'shot.txt', { type: 'text/plain' })])
-              const { saved } = sendFiles({ channelId: channel, content: 'words' }, draftFiles.list(draft), draft, 'words')
+              const { saved } = sendFiles({ channelId: channel, content: 'words' }, draftFiles.list(draft), draft)
               await pause(500)
               if (!saved || (await loadFiles(draft))?.length) throw new Error('Not taken from the box')
             },

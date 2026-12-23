@@ -727,9 +727,10 @@ export function takeBack(nonce: string, files: (o: Outgoing, box: string) => Pro
   returned(was, files)
   void drain()
 }
-const wordsBack = (o: Outgoing) => {
+// Into the open message box, or into the chat's kept draft when its box is not open, ahead of what is typed there.
+const wordsBack = (o: Outgoing, cause: Error | null = null, files: DraftFile[] = []) => {
   const listening = boxes.get(o.channelId), box = draftOf(o.channelId), words = o.typed ?? o.content
-  if (listening?.size) for (const l of listening) l(words, '', null, o, [])
+  if (listening?.size) for (const l of listening) l(words, cause?.message ?? '', cause, o, files)
   else if (words) {
     const typed = readDraft(box)
     writeDraft(box, typed ? `${words}\n${typed}` : words)
@@ -966,9 +967,9 @@ async function spellOut(o: Outgoing) {
     if (error instanceof ApiError && error.status === 0 && !late.signal.aborted) throw error
     return o.content
   })
-  if (!update(o.nonce, ({ emoji: _, ...row }) => (sameAttempt(row, o) ? { ...row, content } : undefined))) return
-  const changed = content !== o.content
-  o.content = content
+  const changed = content !== o.content, typed = o.typed ?? (changed ? o.content : undefined)
+  if (!update(o.nonce, ({ emoji: _, ...row }) => (sameAttempt(row, o) ? { ...row, content, ...(typed !== undefined && { typed }) } : undefined))) return
+  Object.assign(o, { content }, typed !== undefined && { typed })
   delete o.emoji
   if (changed) store.redrawNonce(o.channelId, o, () => true)
 }
@@ -1120,16 +1121,10 @@ async function refuse(o: Outgoing, error: Error, confirmedDenial = false) {
   }
   update(o.nonce, () => null)
   store.dropNonce(o.channelId, o.nonce)
-  // Its words go back where he wrote them, ahead of anything typed there since: into the open
-  // message box, or into the chat's kept draft when its box is not open.
+  // Its words go back where he wrote them.
   answersAgain(o)
-  if (listening?.size) for (const l of listening) l(o.content, error.message, error, o, files)
-  else {
-    const key = draftOf(o.channelId)
-    const typed = readDraft(key)
-    writeDraft(key, typed ? `${o.content}\n${typed}` : o.content)
-    store.fail(error)
-  }
+  wordsBack(o, error, files)
+  if (!listening?.size) store.fail(error)
 }
 
 // A nonce present in both storage formats is ambiguous. Never let an

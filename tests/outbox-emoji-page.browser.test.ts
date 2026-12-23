@@ -67,6 +67,20 @@ test.skipIf(!behaviour)('a reload before the list has come keeps the message, an
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('refused after its emoji came late, a message comes back with the emoji as it was typed', async () => {
+  const p = await f.page('desktop'), thread = f.demo.thread.id
+  try {
+    const list = await held(p)
+    await p.route('**/client/channels/*/messages', (r) => r.request().method() !== 'POST' ? r.fallback()
+      : r.fulfill({ status: 409, json: { error: 'Held', reason: 'looks_secret', spans: [{ kind: 'test', start: 0, end: 4 }] } }))
+    await f.go(p, `#/c/${thread}`)
+    await write(p, 'zz-back :party:')
+    await list.come()
+    await p.locator('.secret-bar').waitFor()
+    expect(await box(p).inputValue()).toBe('zz-back :party:')
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('a list that never comes lets the words go as typed, and what follows them', async () => {
   const p = await f.page('phone'), thread = f.demo.thread.id
   try {

@@ -75,13 +75,13 @@ const picture = (u: DraftFile) => {
   if (from) keepPicture(uploadId(u.key), from)
 }
 
-/** Sends a message with files out of the box `draft`, where he typed `typed`: it is in the chat from now on, and
- *  the box is free. Not kept: everything is still in the box. */
-export function sendFiles(o: Parameters<typeof outbox.send>[0], files: DraftFile[], draft: string, typed: string, replyTo?: Message) {
+/** Sends a message with files out of the box `draft`: it is in the chat from now on, and the box is free. Not kept:
+ *  everything is still in the box. */
+export function sendFiles(o: Parameters<typeof outbox.send>[0], files: DraftFile[], draft: string, replyTo?: Message) {
   const owner = outbox.sender(), nonce = outbox.nonceNow(), fileKey = `send:${owner}:${nonce}`
   files.forEach(picture)
   carry({ nonce, fileKey, files: files.map(sent) }, true)
-  const result = outbox.send({ ...o, fileKey, files: files.map(sent), ...(typed !== o.content && { typed }) }, replyTo, nonce)
+  const result = outbox.send({ ...o, fileKey, files: files.map(sent) }, replyTo, nonce)
   if (!result.saved) {
     drop(nonce)
     for (const u of files) letGo(uploadId(u.key))

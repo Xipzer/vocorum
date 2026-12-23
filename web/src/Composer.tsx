@@ -1254,6 +1254,7 @@ export function Composer({
       draftFiles.putBack(draftKey, files)
       void draftFiles.flushed().then(() => outbox.returnedFiles(key, draftKey, files)).catch(() => onError('Could not save the restored draft. Keep this window open.'))
     }
+    // In the box they are as he typed them, "@silent " and all; the guard speaks of the words that went.
     const returned = beforeInvite(content)
     if (returned) recoverText(returned, 'before')
     if (returned !== content) return onError(error)
@@ -1266,7 +1267,7 @@ export function Composer({
       attachmentsChanged(draftKey, files, sent.attachments, reviewing.current)
     setGuard({
       nonce: sent.nonce,
-      text: content,
+      text: sent.content,
       spans,
       resend: async (body, secretOk) => {
         if (!current() || sending.current) return
@@ -1275,7 +1276,8 @@ export function Composer({
           return onError(outbox.attachmentChanged)
         }
         const revision = textRevision.current
-        const intent = { channelId, content: body, ...(sent.flags && { flags: sent.flags }), ...(sent.reply && { reply: sent.reply }), ...(sent.delivery && { delivery: sent.delivery }), ...(sent.attachments && { attachments: sent.attachments, descriptions: sent.descriptions }), ...(secretOk && { secretOk }) }
+        const typed = body === sent.content ? content : `${SILENT_PREFIX.exec(content)?.[0] ?? ''}${body}`
+        const intent = { channelId, content: body, ...(typed !== body && { typed }), ...(sent.flags && { flags: sent.flags }), ...(sent.reply && { reply: sent.reply }), ...(sent.delivery && { delivery: sent.delivery }), ...(sent.attachments && { attachments: sent.attachments, descriptions: sent.descriptions }), ...(secretOk && { secretOk }) }
         handOver()
         let ok = false
         try {
@@ -2069,13 +2071,14 @@ export function Composer({
       const named = emojiNow(body, guildId)
       const intent = {
         channelId, content: named ?? body,
+        ...(content !== (named ?? body) && { typed: content }),
         ...(named === null && { emoji: guildId }),
         ...(flags && { flags }),
         ...(replyTo && { reply: { id: replyTo.id, ping: replyPing } }),
         ...going,
       }
       // With files too it is the outbox's from here, and in the chat: its box is free, however long they take.
-      const result = files.length ? sendFiles(intent, files, draftKey, content, replyTo ?? undefined) : outbox.send(intent, replyTo ?? undefined)
+      const result = files.length ? sendFiles(intent, files, draftKey, replyTo ?? undefined) : outbox.send(intent, replyTo ?? undefined)
       if (!result.saved) return onError(result.error)
       setText((t) => (t === content ? '' : t))
       if (replyTo) onCancelReply()

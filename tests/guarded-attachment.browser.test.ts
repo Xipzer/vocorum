@@ -115,6 +115,6 @@ for (const change of [
         expect(await tile.count()).toBe(change.startsWith('remove') ? 0 : 1)
         if (change.startsWith('reply')) expect(await p.getByRole('button', { name: 'Cancel reply' }).count()).toBe(1)
       }
-    } finally { await p.context().close() }
+    } finally { await p.unrouteAll({ behavior: 'wait' }); await p.context().close() }
   }, 25_000)
 }

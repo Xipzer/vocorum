@@ -811,6 +811,41 @@ test.skipIf(!ready)('a refused file remains recoverable after Cancel on the guar
   } finally { await ctx.close() }
 }, 45_000)
 
+// "@silent " is not among the words that go: they came back without it, and sent from the box they rang after all.
+for (const how of ['sent from the box again', 'sent all the same'] as const) test.skipIf(!ready)(`a send held back as a secret comes back as it was typed, and ${how} it is still silent`, async () => {
+  const { ctx, page, owner } = await open(`outbox-silent-${how.length}`)
+  try {
+    const words = `zz-quiet-${how.length} words`
+    const box = page.locator('.composer textarea'), sent: Array<{ content: string; flags?: number; secret_ok?: boolean }> = []
+    let held = true
+    await sends(page, async (route) => {
+      sent.push(route.request().postDataJSON())
+      if (held) return route.fulfill({ status: 409, json: { error: 'Held', reason: 'looks_secret', spans: [{ kind: 'test', start: 3, end: 8 }] } })
+      return route.fallback()
+    })
+    await write(page, `@silent ${words}`)
+    const bar = page.locator('.secret-bar')
+    await bar.waitFor()
+    expect(await box.inputValue()).toBe(`@silent ${words}`)
+    if (how === 'sent all the same') {
+      const all = bar.getByRole('button', { name: 'Send anyway' })
+      await all.click()
+      await expect.poll(() => sent.length).toBe(2)
+      await bar.waitFor()
+      expect(await box.inputValue(), 'held back once more').toBe(`@silent ${words}`)
+      held = false
+      await all.click()
+    } else {
+      held = false
+      await bar.getByRole('button', { name: 'Cancel' }).click()
+      await box.press('Enter')
+    }
+    await expect.poll(() => onHub(owner, words)).toEqual([words])
+    expect(sent.map((x) => [x.content, x.flags])).toEqual(sent.map(() => [words, 4096]))
+    await expect.poll(() => box.inputValue()).toBe('')
+  } finally { await ctx.close() }
+}, 45_000)
+
 test.skipIf(!ready)('a file lost at the hub after upload is rebuilt from the pending send across reload', async () => {
   const { ctx, page, owner } = await open('outbox-file-recovery')
   try {
