@@ -27,6 +27,7 @@ import { sessionActions } from './Sheet.tsx'
 import { explain } from './Tooltip.tsx'
 import { onLayer, useLayer } from './layers.ts'
 import { authorName, machineOf, store, useAgentName, useGrant, useStore } from './store.ts'
+import { noMessageBox } from './takes-message.ts'
 import { failureText } from './failure.ts'
 import { clock, plain, untilTime } from './text.ts'
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
@@ -625,9 +626,10 @@ export function AddedState({ message }: { message: Message }) {
     default: return null
   }
 }
-const SendAgainButton = ({ message }: { message: Message }) => (
-  <button type="button" className="queue-again" onClick={() => window.dispatchEvent(new CustomEvent(SEND_AGAIN, { detail: { thread: message.channel_id, text: message.content } }))}>Send again</button>
-)
+const SendAgainButton = ({ message }: { message: Message }) => {
+  const closed = useStore(() => { const chat = store.channel(message.channel_id); return !chat || Boolean(noMessageBox(chat)) })
+  return !closed && <button type="button" className="queue-again" onClick={() => window.dispatchEvent(new CustomEvent(SEND_AGAIN, { detail: { thread: message.channel_id, text: message.content } }))}>Send again</button>
+}
 // "Send again" puts a message's text back in its thread's message box; it never sends by itself.
 export const SEND_AGAIN = 'vocorum:send-again'
 export type SendAgain = { thread: string; text: string }

@@ -12,7 +12,8 @@ import { ApiError, call } from './api.ts'
 import { store, useStore } from './store.ts'
 import { failureText } from './failure.ts'
 import { navigationViewer } from './navigation-viewer.ts'
-import { can, canSend, P } from './perms.ts'
+import { can, P } from './perms.ts'
+import { refusesMessage } from './takes-message.ts'
 import { answersOf, answersText, carryPicks, checkBriefing, checkPicks, NEWEST_ONLY, type Picks, type Sent } from '../../src/briefing.ts'
 import { Dialog } from './Dialog.tsx'
 import { highlight } from './highlight.tsx'
@@ -75,7 +76,9 @@ function reader(thread: string) {
 }
 function sendRefusal(thread: string, item: WorkspaceItem) {
   const channel = store.channel(thread)
-  if (!channel || !canSend(channel) || channel.thread_metadata?.archived) return 'You cannot send answers here.'
+  const closed = channel && refusesMessage(channel)
+  if (closed && closed.by !== 'rights') return `${closed.words}.`
+  if (!channel || closed || channel.thread_metadata?.archived) return 'You cannot send answers here.'
   return answerTargetReady(thread, item) ? null : REFRESHING
 }
 function draftKey(viewer: string, thread: string, item: WorkspaceItem, id: string, v: number) {

@@ -40,7 +40,7 @@ import { snowflakeTime } from './thread-list.ts'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { parentName, useGuest } from './guests/frames.ts'
-import { agentName, authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
+import { authorName, byId, dmName, dmUser, givenBack as historyGiven, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useDmPreview, useLastWriter, useStore, useTyping, usePresences, reaches, userById, type ChannelMessages, type Gap, mentionTotal } from './store.ts'
 import { useWorkspaceWaiting } from './Workspace.tsx'
 import { ChannelsButton } from './ChannelsButton.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
@@ -93,6 +93,7 @@ import { ReadersMark } from './guests/ReadersMark.tsx'
 import { bellSheet, effective, threadActions } from './notify.ts'
 import { HoldsLayers, below, belowInChat, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
+import { noMessageBox } from './takes-message.ts'
 import { swipeToReply } from './swipe-reply.ts'
 import { drawn, handling, landed, listen, mark, ownScroll, rendered, timed } from './perf.ts'
 import { keptPage } from './message-cache.ts'
@@ -998,6 +999,7 @@ const MessageItem = memo(function MessageItem({
   ctx,
   channelId,
   reference,
+  closed,
   onReply,
   onDraw,
   onJump,
@@ -1035,6 +1037,8 @@ const MessageItem = memo(function MessageItem({
   channelId: string
   /** The message this one replies to, when it is loaded. */
   reference?: Message
+  /** Why nothing can be written here (takes-message.ts): Reply and Mention say it instead. */
+  closed?: string
   onReply: (m: Message, ping?: boolean) => void
   /** Draw on a picture of a message and answer with it; none where nothing can be sent. */
   onDraw?: (m: Message, picture: { url: string; name: string }) => void
@@ -1391,6 +1395,7 @@ const MessageItem = memo(function MessageItem({
     }
   }
   const addReaction = (at: SheetAt) => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0))
+  const replyRow: SheetAction = { label: 'Reply', icon: 'reply', run: () => onReply(message), ...(closed && { disabled: true, sub: closed }) }
   const mention = () => { typeIntoBox(`<@${message.author.id}> `) }
   const reminder = (at: SheetAt) => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindSaid(r.at)}.`))
   const remind = (at: SheetAt) => onSheet(reminder(at))
@@ -1458,7 +1463,7 @@ const MessageItem = memo(function MessageItem({
       groups: [
         reads ? [] : [
           ...(mine && message.content ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
-          { label: 'Reply', icon: 'reply', run: () => onReply(message) },
+          replyRow,
           ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, leads: true, run: () => setDialog('forward') }]),
           ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, leads: true, run: () => setDialog('thread') }] : []),
         ],
@@ -1469,7 +1474,7 @@ const MessageItem = memo(function MessageItem({
           ...(!reads && bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
           ...(!reads && store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, chevron: true, run: () => remind(at), more: () => reminder(at) }] : []),
           ...(person ? [{ label: 'Message', icon: 'chat' as const, run: () => void store.openDm({ recipient_id: message.author.id }).then((c) => goTo(`#/c/${c.id}`)).catch(() => {}) }] : []),
-          ...(reads || message.local ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
+          ...(reads || message.local || closed ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
           { label: W.copyMessageLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
           ...idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
@@ -1495,7 +1500,7 @@ const MessageItem = memo(function MessageItem({
         ],
         reads ? [] : [
           ...(mine && message.content ? [{ label: W.editMessage, icon: 'pencil' as const, run: beginEdit }] : []),
-          { label: 'Reply', icon: 'reply', run: () => onReply(message) },
+          replyRow,
           ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, leads: true, run: () => setDialog('forward') }]),
           ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: W.createThread, icon: 'thread' as const, leads: true, run: () => setDialog('thread') }] : []),
         ],
@@ -1592,6 +1597,7 @@ const MessageItem = memo(function MessageItem({
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key
     if (key === 'ArrowUp' || key === 'ArrowDown') go(all()[all().indexOf(el) + (key === 'ArrowUp' ? -1 : 1)])
     else if (reads) return
+    else if (closed && (key === 'r' || (key === 'q' && !e.shiftKey && message.content))) store.fail(`${closed}.`)
     else if (key === 'r') onReply(message)
     else if (key === 'q' && !e.shiftKey && message.content) {
       // The focused row owns the destination, including in a split. Quote above
@@ -1653,7 +1659,7 @@ const MessageItem = memo(function MessageItem({
     <ScopeChannel.Provider value={channelId}><MessagePlace.Provider value={{ channelId, messageId: message.id }}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : waits ? ' waiting' : goingUp(message) ? ' uploading' : ' sending') : ''}${replying ? ' replying' : ''}${lit ? ' highlight' : ''}${lastRead ? ' last-read' : ''}`} data-agent={message.author.bot && !mine ? '' : undefined} data-reply={!reads && !message.local && !privateReply && !closed && editing === null ? message.id : undefined} {...focusHome} data-row-action="" {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" onClick={() => onJump(reference.id)}>
@@ -1771,7 +1777,7 @@ const MessageItem = memo(function MessageItem({
         {pinOk && <button onClick={() => changePin(null)} aria-label={message.pinned ? W.unpinMessage : W.pinMessage} title={message.pinned ? W.unpinMessage : W.pinMessage}><Icon name="pin" size={20} /></button>}
         {!reads && <>
           <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction"><Icon name="smile" size={20} /></button>
-          <button onClick={() => onReply(message, false)} aria-label="Reply" title="Reply"><Icon name="reply" size={20} /></button>
+          {!closed && <button onClick={() => onReply(message, false)} aria-label="Reply" title="Reply"><Icon name="reply" size={20} /></button>}
           <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward"><Icon name="forward" size={20} /></button>
         </>}
         {(mine || canManage) && <button className="danger" onClick={() => deleteAfterUndo(channelId, message)} aria-label={W.deleteMessage} title={W.deleteMessage}><Icon name="trash" size={20} /></button>}
@@ -1790,7 +1796,7 @@ const MessageItem = memo(function MessageItem({
           <button onClick={beginEdit} aria-label="Edit" title="Edit">
             <Icon name="pencil" size={20} />
           </button>
-        ) : (
+        ) : !closed && (
           <button onClick={(e) => onReply(message, !e.shiftKey)} aria-label="Reply" title="Reply">
             <Icon name="reply" size={20} />
           </button>
@@ -2657,7 +2663,6 @@ export function Chat({
   const firstRun = useStore(noAgentYet)
   const unanswered = useStore(nobodyAnswers(channel.guild_id))
   const manageThread = isThread && (can(P.MANAGE_THREADS, channel) || channel.owner_id === state.me.id)
-  const sendOk = canSend(channel)
   const linkCount = useStore((d) => d.links[channel.id] ?? 0)
   const noAgents = useStore(agentless)
   const guest = useGuest()
@@ -3830,10 +3835,9 @@ export function Chat({
   const dm = isDm(channel)
   const dmWith = dm ? dmUser(channel, state.me.id) : undefined
   const title = dm ? dmName(channel, state.me.id) : plain(channel.name ?? '', ctx.userName, ctx.channelName)
-  // Why this channel takes no messages, with the machine named as everywhere else.
-  const note = channel.note ? (channel.machine ? channel.note.replace(channel.machine, agentName(state.machine_bots, channel.machine)) : channel.note) : null
-  // The message box is shown: the chat keeps room at its end for the line above it.
-  const composing = !(output || note) && sendOk
+  // No message box, and why; with one, the chat keeps room at its end for the line above it.
+  const closed = noMessageBox(channel)
+  const composing = !closed
 
   // Row callbacks that never change identity, so a memoised row skips redrawing when
   // nothing it shows has changed. They call the latest versions of these functions.
@@ -3878,7 +3882,7 @@ export function Chat({
   unseenWhole.current = unseen.whole
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
-    const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
+    const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} closed={closed?.words} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
     const row = <Failsafe key={m.id} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, m.author.bot ? botName : null)} />}><Found.Provider value={found.get(m.id)}>{item}</Found.Provider></Failsafe>
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
@@ -4261,17 +4265,17 @@ export function Chat({
           )}
         </div>
         {selection.picked && <SelectionDock selection={selection} />}
-        {output || note ? (
+        {closed?.by === 'output' || closed?.by === 'note' ? (
           <div className="output-bar" {...liveRows}>
             <NoticeSlot chat={channel.id} />
-            <span>{note ?? 'Output only. Agents post here; there is nothing to reply to.'}</span>
-            {!note && (
+            <span>{closed.by === 'note' ? closed.words : 'Output only. Agents post here; there is nothing to reply to.'}</span>
+            {closed.by === 'output' && (
               <button className="link-button" onClick={() => void store.setOutput(channel, false)}>
                 Allow replies
               </button>
             )}
           </div>
-        ) : !sendOk && channel.thread_metadata?.locked ? null : !sendOk ? (
+        ) : closed?.by === 'locked' ? null : closed ? (
           <div className="archived-bar" role="status">
             <NoticeSlot chat={channel.id} />
             <Icon name="info" size={18} />

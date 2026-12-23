@@ -620,7 +620,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
         {item.output ? (
           <FileFrame key={`${item.id}:${item.output.kind}`} output={item.output} positions={positions} v={v} ctx={ctx} onV={(nv) => show(item, nv, false)} onJump={(m) => onJump(channelId, m.id)} head={head} covered={covered} onAsk={(a) => { if (box.current?.contains(document.activeElement)) box.current.focus({ preventScroll: true }); setAsked(new Set(asked).add(a.id)) }} />
         ) : item.hub!.site ? (
-          <SiteFrame key={item.id} item={item.hub!} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
+          <SiteFrame key={item.id} thread={channelId} item={item.hub!} onCompose={() => (phone ? setStop(0) : setMode('panel'))} head={head} />
         ) : item.hub!.kind === 'email' ? (
           <MailFrame key={item.id} thread={channelId} item={item.hub!} v={v} onV={(nv) => show(item, nv, false)} head={head} />
         ) : (
@@ -711,8 +711,8 @@ function PageFrame({ thread, item, v, display, onV, onCompose, head }: { thread:
 }
 
 // An agent's live site: the path bar under the header, the site below it.
-function SiteFrame({ item, onCompose, head }: { item: WorkspaceItem; onCompose: () => void; head: (tools: ReactNode) => ReactNode }) {
-  const site = useSite({ item, onCompose })
+function SiteFrame({ thread, item, onCompose, head }: { thread: string; item: WorkspaceItem; onCompose: () => void; head: (tools: ReactNode) => ReactNode }) {
+  const site = useSite({ thread, item, onCompose })
   return (
     <>
       {head(site.tools)}

@@ -14,6 +14,8 @@ import type { WorkspaceItem } from './workspace-items.ts'
 import { WorkspaceLink } from './WorkspaceAction.tsx'
 import { haptic } from './haptics.ts'
 import { Outlines } from './LoadingRows.tsx'
+import { store, useStore } from './store.ts'
+import { noMessageBox } from './takes-message.ts'
 
 // It runs as itself on its own origin: same-origin there is its own, not the app's.
 const SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-same-origin'
@@ -39,7 +41,7 @@ const HISTORY = 'vocorum/site-history'
 const frameable = (url: URL | null) => Boolean(url && /^https?:$/.test(url.protocol) && url.origin !== location.origin)
 
 /** The tools in the header, the bar and the body for a live site. `onCompose`: words went into the message box. */
-export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: () => void }) {
+export function useSite({ thread, item, onCompose }: { thread: string; item: WorkspaceItem; onCompose: () => void }) {
   const site = item.site!
   // Where the frame loads it from: the hub's address in a browser; in the app, its proxy on this
   // device (the app's web view does not trust the hub's CA), asked of the app for this site.
@@ -127,6 +129,7 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
     trail.current = []
     setTold(null)
   }
+  const closed = useStore(() => { const chat = store.channel(thread); return chat && noMessageBox(chat)?.words })
   const ask = () => {
     if (typeIntoBox(`[${item.title}] The site has stopped (port ${site.port}). Please start it again.`)) onCompose()
   }
@@ -177,10 +180,10 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
       <div className="wsp-empty">
         <LitIcon icon="stop" />
         <p>The site has stopped.</p>
-        <p className="ws-meta">Nothing answers on port {site.port} on the agent's machine. Ask the agent to start it again; the words go into your message box for you to send.</p>
-        <button className="button medium wsp-download" onClick={ask}>
+        <p className="ws-meta">Nothing answers on port {site.port} on the agent's machine. {closed ? `${closed}.` : 'Ask the agent to start it again; the words go into your message box for you to send.'}</p>
+        {!closed && <button className="button medium wsp-download" onClick={ask}>
           Ask to restart
-        </button>
+        </button>}
       </div>
     ) : !frames ? (
       <div className="wsp-empty">
