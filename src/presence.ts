@@ -125,6 +125,7 @@ export class Presence {
     await this.hub.store.setProfile(userId, update)
     const was = this.chosen.get(userId) ?? { status: 'online' as const, customStatus: null, at: 0 }
     this.chosen.set(userId, { status: update.status ?? was.status, customStatus: update.customStatus === undefined ? was.customStatus : update.customStatus, at: update.customStatus === undefined ? was.at : Date.now() })
+    if (update.status === 'dnd') this.hub.dmCalls.hush(userId)
     this.scheduleExpiry()
     this.changed()
   }

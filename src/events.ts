@@ -507,7 +507,7 @@ export class ClientEvents {
   // sends, per thread and stream, so a slow reader cannot rewind a newer state.
   private streams = new Map<string, { issued: number; pending: number; written: WeakMap<WebSocket, number> }>()
   private async deliver(event: string, data: unknown, audience: Audience) {
-    let id = event === 'SESSION_STATE' ? (data as Data).id : event === 'THREAD_LIVE' ? audience.live : undefined
+    let id = event === 'SESSION_STATE' ? (data as Data).id : event === 'THREAD_LIVE' ? audience.live : event === 'DM_CALL' ? (data as Data).channel_id : undefined
     if (event === 'THREAD_JOB') {
       // A deletion has no run id. Order both shapes by the card that a new run may reuse.
       const frame = data as { thread_id: string; id?: string; deleted?: boolean; job?: { id: string } }

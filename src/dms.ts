@@ -7,10 +7,11 @@
 // receives a DM (the twin's directAudience hook).
 
 import type http from 'node:http'
-import { ChannelType } from 'discord-api-types/v10'
+import { ChannelType, MessageType } from 'discord-api-types/v10'
 import { generateSnowflake } from 'discord-digital-twin/src/snowflake'
 import { channelToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
 import { HttpError } from './auth.ts'
+import { callOf } from './dm-calls.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
@@ -40,6 +41,10 @@ export class DirectMessages {
 
   get(channelId: string) {
     return this.channels.get(channelId) ?? null
+  }
+
+  ids() {
+    return [...this.channels.keys()]
   }
 
   // For the twin: which bot clients may see this channel (none: agents do not
@@ -77,10 +82,11 @@ export class DirectMessages {
 
   // The newest message still there, for the Messages list's line under the name (as Discord's iPhone
   // list): who sent it, its words cut to a line's worth, and how many files it carries. A deletion
-  // carries it too (events.ts), so neither side re-reads the list for it.
+  // carries it too (events.ts), so neither side re-reads the list for it. A call's line has no words:
+  // it comes with its type and its call, as the message does.
   async lastMessage(channelId: string) {
-    const row = await this.hub.twin.prisma.message.findFirst({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { id: true, authorId: true, content: true, attachments: true, components: true } })
-    return row ? messagePreview(row) : null
+    const row = await this.hub.twin.prisma.message.findFirst({ where: { channelId }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { id: true, authorId: true, content: true, attachments: true, components: true, type: true, extra: true } })
+    return row && { ...messagePreview(row), ...(row.type === MessageType.Call && { type: row.type, call: callOf(row.extra) }) }
   }
 
   // Opens (or returns) the DM with a person who shares a server, or with a machine the viewer can see.

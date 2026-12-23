@@ -174,7 +174,7 @@ export class Access {
     const peers = dms.some((dm) => !dm.machine) ? new Set((await prisma.guildMember.findMany({ where: { guildId: { in: [...view.guilds.keys()] } }, select: { userId: true } })).map((m) => m.userId)) : new Set<string>()
     for (const dm of dms) {
       const other = dm.users.find((id) => id !== userId) ?? userId
-      view.channels.set(dm.id, dm.machine || peers.has(other) ? DM_PERMS : P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY)
+      view.channels.set(dm.id, dm.machine ? DM_PERMS : peers.has(other) ? DM_PERMS | P.CONNECT | P.SPEAK : P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY)
     }
     for (const [id, bits] of view.channels) if (!fixtures.has(id)) view.listed.set(id, bits)
     if (this.isCurrent(view)) this.views.set(userId, view)

@@ -66,6 +66,7 @@ import { PROJECTS_FEATURE, PROJECT_REGISTRATION_FEATURE } from './machine-projec
 import type { KeptRows } from 'discord-digital-twin/src/kept-rows'
 import { messagePreview } from './preview-text.ts'
 import { ADMIN_MACHINE } from './admin.ts'
+import { DM_CALL_FEATURE } from './dm-calls.ts'
 import { TALK_MACHINE } from './talk-post.ts'
 import { writeWhole } from './whole-file.ts'
 import { SERVICE_VERBS } from './services.ts'
@@ -734,6 +735,17 @@ export class ClientApi {
       const ended = await this.hub.fullAccess.handle(req, pathname, v)
       if (ended !== undefined) return ended === null ? send(204, undefined) : send(200, ended)
     }
+    // A call in a direct message (dm-calls.ts). Joining it is /client/voice.
+    if (method === 'POST' && (params = match('/client/channels/:id/call/decline', pathname))) {
+      await this.channel(v, params['id']!)
+      this.hub.dmCalls.decline(params['id']!, v.userId)
+      return send(204, undefined)
+    }
+    if (method === 'POST' && (params = match('/client/channels/:id/call/ring', pathname))) {
+      await this.channel(v, params['id']!)
+      this.hub.dmCalls.ring(params['id']!, v.userId)
+      return send(204, undefined)
+    }
     if (method === 'GET' && pathname === '/client/routines') return send(200, await this.hub.routines.list(v.userId))
     let scheduled: unknown
     try {
@@ -1024,7 +1036,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [FULL_ACCESS_FEATURE, MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
+      features: [FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [FULL_ACCESS_FEATURE, MAKE_SERVER_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -1074,6 +1086,8 @@ export class ClientApi {
       ...(this.hub.access.isHubOwner(userId) && { full_access: await this.hub.fullAccess.list() }),
       // Who is in which voice channel (people and bots), where the viewer can see it.
       voice_states: await this.hub.voice.statesFor(userId),
+      // Calls in this person's direct messages (dm-calls.ts), which voice_states leaves out.
+      dm_calls: this.hub.dmCalls.for(userId),
       // The Talk bot's user while one is live: a thread can be talked to aloud (voice.ts talk rooms).
       talk: this.hub.voice.talkBot,
       notifications: await this.sharedNotifications(userId),

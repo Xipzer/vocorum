@@ -12,6 +12,10 @@
 // message}; binary: one byte length of the speaker's user id, the id in
 // ASCII, then one Opus packet.
 //
+// A direct message (/client/voice?channel=<dm>) is a room for its two people. It has no guild, and
+// nothing of it reaches the twin, whose voice states go to guilds and bots: dm-calls.ts tells the
+// two of it, rings and writes the line in the chat.
+//
 // A talk room (/client/voice?channel=<thread>&talk=1): a person talks to a thread's agent. It is
 // his alone while he is in it: it needs only that he can read the thread, nobody else sees it or
 // gets in, and the one bot let in is the Talk bot (the own bot user of the machine named "talk",
@@ -42,7 +46,8 @@ type Connection = {
   ws: WebSocket
   userId: string
   deviceId: string
-  guildId: string
+  // null: a call in a direct message.
+  guildId: string | null
   channelId: string
   selfMute: boolean
   selfDeaf: boolean
@@ -101,8 +106,9 @@ export class VoiceRooms {
       voice.record = false
       voice.onAudio = (frame) => this.relay(frame.userId, frame.guildId, frame.channelId, frame.opus, { fromBot: true })
       // Into a talk room comes the Talk bot only, and only while its person is in it; the Talk bot
-      // goes into nothing else (a voice channel, a thread whose room is closed).
-      voice.admit = ({ channelId, userId }) => (userId === this.talkBot ? this.talkRooms.has(channelId) : !this.talkRooms.has(channelId))
+      // goes into nothing else (a voice channel, a thread whose room is closed). No bot is ever let
+      // into a direct message.
+      voice.admit = ({ channelId, userId }) => !this.hub.dms.get(channelId) && (userId === this.talkBot ? this.talkRooms.has(channelId) : !this.talkRooms.has(channelId))
       // Who is in a talk room is told to the Talk bot only, not to every bot on the hub.
       voice.audience = (channelId) => (this.talkRooms.has(channelId) ? this.talkTokens() : null)
     }
@@ -136,6 +142,10 @@ export class VoiceRooms {
     return out
   }
 
+  peopleIn(channelId: string) {
+    return [...this.connections].filter((c) => c.channelId === channelId && this.byUser.get(c.userId) === c).map((c) => ({ user_id: c.userId, self_mute: c.selfMute, self_deaf: c.selfDeaf }))
+  }
+
   async upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer) {
     try {
       await this.hub.checkHuman(req, '/client/voice')
@@ -154,7 +164,10 @@ export class VoiceRooms {
         const owner = this.talkOwner(channelId)
         if (owner !== undefined && owner !== userId) throw new HttpError(409, 'Someone is talking in this thread')
       } else {
-        if (!channel?.guildId || channel.type !== VOICE_CHANNEL || !(await this.hub.access.can(userId, channelId, 0n))) throw new HttpError(404, 'Unknown voice channel')
+        const direct = this.hub.dms.isMember(userId, channelId)
+        if (!channel || !(direct || (channel.guildId && channel.type === VOICE_CHANNEL)) || !(await this.hub.access.can(userId, channelId, 0n))) throw new HttpError(404, 'Unknown voice channel')
+        const closed = this.hub.dms.closedNote(channelId)
+        if (closed) throw new HttpError(409, closed)
         if (!(await this.hub.access.can(userId, channelId, P.CONNECT))) throw new HttpError(403, 'You cannot join this voice channel')
         canSpeak = await this.hub.access.can(userId, channelId, P.SPEAK)
       }
@@ -177,8 +190,14 @@ export class VoiceRooms {
     }
     this.connections.add(c)
     this.byUser.set(c.userId, c)
+    // The room he moved out of is told, when his new place does not say it by itself: a voice state
+    // is one per guild, and a direct message has none.
+    if (previous) {
+      this.setSpeaking(c.userId, previous.channelId, false)
+      if ((previous.guildId ?? previous.channelId) !== (c.guildId ?? c.channelId)) this.publish(previous, null)
+    }
     if (c.talk) this.openTalk(c)
-    debug(`user ${c.userId} device ${c.deviceId} joined channel ${c.channelId}`)
+    debug(c, `joined channel ${c.channelId}`)
     void this.publish(c)
     c.ws.on('error', () => c.ws.terminate())
     keepPulse(c.ws)
@@ -193,7 +212,7 @@ export class VoiceRooms {
   private leave(c: Connection) {
     if (this.connections.delete(c)) {
       this.resumed(c)
-      debug(`user ${c.userId} device ${c.deviceId} left channel ${c.channelId}`)
+      debug(c, `left channel ${c.channelId}`)
     }
     c.encoder?.delete()
     c.encoder = null
@@ -201,7 +220,7 @@ export class VoiceRooms {
     if (this.byUser.get(c.userId) === c) {
       this.byUser.delete(c.userId)
       this.setSpeaking(c.userId, c.channelId, false)
-      void this.hub.twin.setUserVoiceChannel({ userId: c.userId, guildId: c.guildId, channelId: null }).catch(() => {})
+      this.publish(c, null)
     }
     if (c.talk) this.closeTalk(c)
   }
@@ -218,7 +237,7 @@ export class VoiceRooms {
   // His talk room opens: a bot already sitting in that thread (none is let in while it is closed,
   // but one may have joined before) that is not the Talk bot is put out.
   private openTalk(c: Connection) {
-    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId })
+    this.talkRooms.set(c.channelId, { userId: c.userId, guildId: c.guildId! })
     for (const s of this.hub.twin.voiceStates()) {
       if (s.channel_id === c.channelId && s.user_id !== c.userId && s.user_id !== this.talkBot && s.guild_id) this.putOut(s.guild_id, s.user_id)
     }
@@ -241,8 +260,10 @@ export class VoiceRooms {
     void this.hub.twin.setUserVoiceChannel({ userId, guildId, channelId: null }).catch(() => {})
   }
 
-  private publish(c: Connection) {
-    return this.hub.twin.setUserVoiceChannel({ userId: c.userId, guildId: c.guildId, channelId: c.channelId, selfMute: c.selfMute, selfDeaf: c.selfDeaf }).catch((error) => console.error('[voice]', error))
+  // Where he is now, or with null that he is no longer there.
+  private publish(c: Connection, channelId: string | null = c.channelId) {
+    if (!c.guildId) return this.hub.dmCalls.sync(c.channelId)
+    void this.hub.twin.setUserVoiceChannel({ userId: c.userId, guildId: c.guildId, channelId, ...(channelId && { selfMute: c.selfMute, selfDeaf: c.selfDeaf }) }).catch((error) => console.error('[voice]', error))
   }
 
   private control(c: Connection, text: string) {
@@ -259,7 +280,7 @@ export class VoiceRooms {
     c.selfMute = selfMute
     c.selfDeaf = selfDeaf
     if (selfMute) this.setSpeaking(c.userId, c.channelId, false)
-    void this.publish(c)
+    this.publish(c)
   }
 
   private audio(c: Connection, frame: Buffer) {
@@ -288,7 +309,7 @@ export class VoiceRooms {
   }
 
   // One frame from a speaker to everyone else in that channel.
-  private relay(userId: string, guildId: string, channelId: string, opus: Buffer, { fromBot }: { fromBot: boolean }) {
+  private relay(userId: string, guildId: string | null, channelId: string, opus: Buffer, { fromBot }: { fromBot: boolean }) {
     const id = Buffer.from(userId, 'ascii')
     const out = Buffer.concat([Buffer.from([id.length]), id, opus])
     // What the frame takes in a socket: the hub's WebSocket header is 2 bytes, or 4 from 126 bytes.
@@ -299,7 +320,7 @@ export class VoiceRooms {
       c.ws.send(out)
     }
     // Bots in the channel hear people; a bot's own audio is not sent back to bots.
-    if (!fromBot) this.hub.twin.voice?.sendFrame({ guildId, channelId, userId, opus })
+    if (!fromBot && guildId) this.hub.twin.voice?.sendFrame({ guildId, channelId, userId, opus })
     this.setSpeaking(userId, channelId, true)
   }
 
@@ -315,7 +336,7 @@ export class VoiceRooms {
     if (waitingMs >= MAX_WAITING_AUDIO_MS) {
       if (!c.dropping) {
         c.dropping = { since: performance.now(), frames: 0 }
-        debug(`user ${c.userId} device ${c.deviceId} in channel ${c.channelId}: ${Math.round(waitingMs)} ms of audio waiting, dropping new frames`)
+        debug(c, `in channel ${c.channelId}: ${Math.round(waitingMs)} ms of audio waiting, dropping new frames`)
       }
       c.dropping.frames++
       return false
@@ -328,7 +349,7 @@ export class VoiceRooms {
 
   private resumed(c: Connection) {
     if (!c.dropping) return
-    debug(`user ${c.userId} device ${c.deviceId} in channel ${c.channelId}: resumed, dropped ${c.dropping.frames} frames over ${Math.round(performance.now() - c.dropping.since)} ms`)
+    debug(c, `in channel ${c.channelId}: resumed, dropped ${c.dropping.frames} frames over ${Math.round(performance.now() - c.dropping.since)} ms`)
     c.dropping = null
   }
 
@@ -389,9 +410,9 @@ export class VoiceRooms {
 }
 
 // VOCORUM_DEBUG=1: one line when a connection joins or leaves, and when a listener starts and
-// stops losing frames.
-function debug(line: string) {
-  if (process.env['VOCORUM_DEBUG'] === '1') console.log(`[voice] ${line}`)
+// stops losing frames. Never of a direct message: the log is read by others than its two people.
+function debug(c: Connection, line: string) {
+  if (process.env['VOCORUM_DEBUG'] === '1' && c.guildId) console.log(`[voice] user ${c.userId} device ${c.deviceId} ${line}`)
 }
 
 // opusscript is plain JavaScript (no native build).

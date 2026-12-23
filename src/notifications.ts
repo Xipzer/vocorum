@@ -7,6 +7,7 @@
 import { getMessageVisibleText } from 'discord-digital-twin/src'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { P } from './access.ts'
+import { callOf, type CallLine } from './dm-calls.ts'
 import type { DeviceConnection } from './events.ts'
 import type { Hub } from './hub.ts'
 import { appleAddress, ApplePush, APPLE_HOSTS, type AppleKeyState, type AppleResult, type AppleService } from './apple-push.ts'
@@ -30,12 +31,14 @@ const LEARNING_MS = 2 * 60_000
 const COUNTED = 100
 const SUPPRESS_NOTIFICATIONS = 1 << 12
 const LOADING = 1 << 7
+// Discord's message type of a call.
+const CALL = 3
 // Discord's deferred reply to an interaction (DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE).
 const DEFERRED = 5
 // Discord's interaction tokens last 15 minutes: a deferral still thinking by then is never answered.
 const THINKING_TTL_MS = 15 * 60_000
 
-export type PushKind = 'message' | 'mention' | 'needs_you' | 'reminder' | 'security'
+export type PushKind = 'message' | 'mention' | 'needs_you' | 'reminder' | 'security' | 'call'
 export type PushPayload = { kind: PushKind; title: string; body: string; tag: string; url: string; channel_id: string; guild_id: string | null; message_id: string | null; alert_id?: string }
 // What a notice tells of: whether it still stands, asked just before it is handed over.
 export type NoticeSource = { current: () => boolean; check?: () => Promise<boolean> }
@@ -339,6 +342,8 @@ export class Notifications {
     const byRole = new Set(await this.holders(message.channel_id, message.mention_roles ?? []))
     return (userId) => {
       if (userId === message.author?.id) return null
+      // A call's line is news once the call is over, to whoever was not in it. Its ringing is `calling`.
+      if (direct && message.type === CALL) return message.call?.ended_timestamp && !message.call.participants.includes(userId) ? { kind: 'mention', title: `Missed call from ${author}`, body: '', message_id: message.id } : null
       const you = new RegExp(`<@!?${userId}>`, 'g')
       const mention = direct || message.mention_everyone || byRole.has(userId) || (message.mentions ?? []).some((u) => u.id === userId) || you.test(`${message.content ?? ''}\n${text}`)
       if (!mention && ![0, 19].includes(message.type ?? 0)) return null
@@ -384,6 +389,10 @@ export class Notifications {
     if (owed.kind === 'reminder') return this.hub.schedules.reminderAgain(owed.userId, owed.about)
     const where = await this.chain(owed.channelId)
     if (!where) return null
+    if (owed.kind === 'call') {
+      const call = await this.call(owed.userId, owed.channelId, owed.about)
+      return call && (await this.wanted(owed.userId, where, 'call')) ? this.payloadOf(where, call) : null
+    }
     const read = (await this.hub.store.readState(owed.userId))[owed.channelId] ?? '0'
     let n: News | null | undefined
     if (owed.kind === 'message') n = await this.newsSince(owed, where, read)
@@ -395,6 +404,28 @@ export class Notifications {
     }
     if (!n) return n
     return (await this.wanted(owed.userId, where, n.kind)) ? this.payloadOf(where, n) : null
+  }
+
+  // It rings for him (dm-calls.ts): one alert, when no window of his is in front to show it.
+  calling(userId: string, channelId: string, line: Promise<string | null>, current: () => boolean) {
+    this.enqueue(async () => {
+      const [messageId, where] = [await line, await this.chain(channelId)]
+      const n = where && (await this.call(userId, channelId, messageId))
+      if (!n || this.hub.presence.visibleDevices(userId).size) return
+      await this.deliver(userId, where, { ...n, source: { current } })
+    })
+  }
+
+  private async call(userId: string, channelId: string, messageId: string | null): Promise<News | null> {
+    if (!this.hub.dmCalls.rings(channelId, userId)) return null
+    const caller = await this.hub.twin.prisma.user.findUnique({ where: { id: this.hub.dms.people(channelId).find((id) => id !== userId) } })
+    return { kind: 'call', title: `${caller?.globalName ?? caller?.username ?? 'Someone'} is calling`, body: '', message_id: messageId }
+  }
+
+  // The call is over and he was not in it: its line is told as any message to him is.
+  async missedCall(messageId: string) {
+    const row = await this.hub.twin.prisma.message.findUnique({ where: { id: messageId } })
+    if (row) this.queueMessage(await this.asMessage(row))
   }
 
   private async questionAgain(owed: Owed): Promise<News | null | undefined> {
@@ -427,11 +458,12 @@ export class Notifications {
     return newest && { ...newest, body: count > 1 ? `${newest.body} (and ${count - 1} more)` : newest.body }
   }
 
-  private async asMessage(row: { id: string; channelId: string; authorId: string; type: number; content: string; flags: number; components: string; mentions: string; mentionEveryone: boolean; mentionRoles: string }): Promise<MessageData> {
+  private async asMessage(row: { id: string; channelId: string; authorId: string; type: number; content: string; flags: number; components: string; mentions: string; mentionEveryone: boolean; mentionRoles: string; extra: string | null }): Promise<MessageData> {
     const author = await this.hub.twin.prisma.user.findUnique({ where: { id: row.authorId } })
     return {
       id: row.id, channel_id: row.channelId, type: row.type, content: row.content, flags: row.flags, components: JSON.parse(row.components), mentions: JSON.parse(row.mentions),
       mention_everyone: row.mentionEveryone, mention_roles: JSON.parse(row.mentionRoles), author: { id: row.authorId, username: author?.username, global_name: author?.globalName },
+      ...(row.type === CALL && { call: callOf(row.extra) }),
     }
   }
 
@@ -492,8 +524,8 @@ export class Notifications {
     const previous = this.lastPush.get(key)
     // On the monotonic clock: a wall clock set forward must not let the same thing buzz twice.
     const attempt = { at: performance.now(), kind: payload.kind, about: payload.message_id }
-    // Another question is not the same thing.
-    const another = payload.kind === 'needs_you' && payload.message_id !== previous?.about
+    // Another question is not the same thing, and neither is a call or what follows it.
+    const another = payload.kind === 'call' || previous?.kind === 'call' || (payload.kind === 'needs_you' && payload.message_id !== previous?.about)
     // The chat buzzed a moment ago: this one is only kept for the apps that are asleep.
     if (previous && attempt.at - previous.at < REPEAT_MS && RANK[attempt.kind] <= RANK[previous.kind] && !another) return this.handoff(payload, only, routes, { quiet, silent: true })
     this.lastPush.set(key, attempt)
@@ -629,4 +661,5 @@ type MessageData = {
   author?: { id: string; username?: string; global_name?: string | null; bot?: boolean }
   origin?: string
   attachments?: Array<{ filename?: string }>
+  call?: CallLine
 }

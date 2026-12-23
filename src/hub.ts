@@ -67,6 +67,7 @@ import { MessageFiles } from './message-files.ts'
 import { Mirror } from './mirror.ts'
 import { Requests } from './requests.ts'
 import { DirectMessages } from './dms.ts'
+import { DmCalls } from './dm-calls.ts'
 import { VoiceRooms } from './voice.ts'
 import { Schedules } from './schedules.ts'
 import { Vault } from './vault.ts'
@@ -194,6 +195,7 @@ export class Hub {
   readonly members: Members
   readonly requests: Requests
   readonly dms: DirectMessages
+  readonly dmCalls: DmCalls
   readonly voice: VoiceRooms
   readonly schedules: Schedules
   readonly vault: Vault
@@ -405,6 +407,7 @@ export class Hub {
     this.members = new Members(this)
     this.requests = new Requests(this)
     this.dms = new DirectMessages(this)
+    this.dmCalls = new DmCalls(this)
     this.voice = new VoiceRooms(this)
     this.schedules = new Schedules(this)
     this.vault = new Vault(this)
@@ -557,6 +560,7 @@ export class Hub {
     await timed('file index', () => this.files.init())
     void this.files.fill()
     await timed('direct messages', () => this.dms.start())
+    await timed('calls left open', () => this.dmCalls.start())
     await timed('boards as documents', () => this.boards.documents())
     // Before the port opens: no list is sent before the hub knows what to leave out of it.
     await timed('test fixtures', () => this.fixtures.start())
@@ -581,6 +585,7 @@ export class Hub {
     this.listeningAt = Date.now()
     // Without it the rest would write, and tell others. He can read meanwhile.
     if (charge) await timed('permission to write', () => charge.permitted())
+    await this.dmCalls.endLeftOpen()
     await timed('sessions', () => this.sessions.start())
     await timed('search', () => this.search.start())
     await timed('presence', () => this.presence.start())
@@ -676,6 +681,7 @@ export class Hub {
     this.sessions.stop()
     this.queues.stop()
     this.voice.stop()
+    await this.dmCalls.stop()
     this.events.stop()
     await this.twin.stop()
     for (const file of [this.options.paths.twinDb, this.options.paths.hubDb]) await closeAside(file)

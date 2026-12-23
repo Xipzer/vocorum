@@ -11,15 +11,16 @@
 // just before it is told, so nothing that changes one of those has to know about this table.
 
 import { randomUUID } from 'node:crypto'
+import { RING_MS } from './dm-calls.ts'
 import type { DeviceConnection } from './events.ts'
 import type { Hub } from './hub.ts'
 import type { PushKind, PushPayload } from './notifications.ts'
 
 // An alert older than this is not told any more, by a push service or to an app that was away.
 const DAY_MS = 24 * 3600_000
-export const ALERT_LIFE_MS: Record<PushKind, number> = { message: 3600_000, mention: DAY_MS, needs_you: DAY_MS, reminder: DAY_MS, security: DAY_MS }
+export const ALERT_LIFE_MS: Record<PushKind, number> = { message: 3600_000, mention: DAY_MS, needs_you: DAY_MS, reminder: DAY_MS, security: DAY_MS, call: RING_MS }
 // Which comes first.
-export const RANK: Record<PushKind, number> = { message: 0, mention: 1, needs_you: 2, reminder: 2, security: 3 }
+export const RANK: Record<PushKind, number> = { message: 0, mention: 1, needs_you: 2, reminder: 2, security: 3, call: 4 }
 // A device not used for this long is owed nothing.
 const IN_USE_MS = 14 * DAY_MS
 // What is told one by one on return; the rest is named in one line, so a phone that was away all day
@@ -91,7 +92,7 @@ export class OwedAlerts {
     if (!devices.length) return null
     const id = randomUUID()
     const at = Date.now()
-    const single = alert.kind === 'mention' || alert.kind === 'needs_you'
+    const single = alert.kind === 'mention' || alert.kind === 'needs_you' || alert.kind === 'call'
     const key = about && single ? `message:${about}` : single ? `asks:${alert.tag}` : alert.tag
     void this.db.batch([
       { sql: "DELETE FROM owed_alerts WHERE at < CASE kind WHEN 'message' THEN ? ELSE ? END", args: [at - ALERT_LIFE_MS.message, at - DAY_MS] },
