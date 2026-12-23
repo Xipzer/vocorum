@@ -306,7 +306,7 @@ export function editIds(channel: string) {
 // the server has applied the change. Other emoji on this row are independent.
 type ReactionChange = { emoji: string; on: boolean; nonce: string }
 // Those this page is sending: not yet something to offer again. And the last one of each emoji of a message.
-const reacting = new Set<string>(), lastReaction = new Map<string, Promise<void>>()
+const reacting = new Set<string>(), lastReaction = new Map<string, Promise<boolean>>()
 export function reactionDrafts(channel: string, id: string) {
   const generation = inputGeneration(), owner = sender(), installed = installedSender()
   const key = `outbox:react:${owner}:${channel}:${id}`
@@ -348,6 +348,7 @@ export function reactionDrafts(channel: string, id: string) {
     const found = rows.find(r => r.nonce === nonce)
     return found && { emoji: found.emoji }
   })
+  /** True: the hub took it. False: a later press took its place before it went, or it failed after that. */
   const send = async (emoji: string, on: boolean, retry?: string) => {
     const nonce = nonceNow(), lane = `${key}:${emoji}`
     // Pressed again since: that press says what he wants, and this one's end is nobody's concern.
@@ -359,13 +360,15 @@ export function reactionDrafts(channel: string, id: string) {
         return { emoji, next: { emoji, on, nonce } }
       })
       // One at a time and in the order pressed, or on and off could reach the hub the other way round.
-      const turn = (lastReaction.get(lane) ?? Promise.resolve()).catch(() => {}).then(async () => {
+      const turn = (lastReaction.get(lane) ?? Promise.resolve(false)).catch(() => {}).then(async () => {
         if (!active()) throw new Error('The active account changed.')
-        if (wanted()) await api.react(channel, id, emoji, on).catch(e => { if (wanted()) throw e })
+        return wanted() && api.react(channel, id, emoji, on).then(() => true, e => { if (wanted()) throw e; return false })
       })
       lastReaction.set(lane, turn)
-      try { await turn } finally { if (lastReaction.get(lane) === turn) lastReaction.delete(lane) }
+      let took: boolean
+      try { took = await turn } finally { if (lastReaction.get(lane) === turn) lastReaction.delete(lane) }
       await forget(nonce)
+      return took
     } finally { reacting.delete(nonce) }
   }
   return { read, forget, send }

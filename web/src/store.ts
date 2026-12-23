@@ -2947,6 +2947,11 @@ class Store {
     this.set({ mentions })
   }
 
+  /** The hub took his reaction, or had it already: its news then changes nothing, or never comes. */
+  reacted(channelId: string, messageId: string, emoji: string, on: boolean) {
+    this.batch(() => this.applyEvent(on ? 'MESSAGE_REACTION_ADD' : 'MESSAGE_REACTION_REMOVE', { user_id: this.data.state?.me.id, channel_id: channelId, message_id: messageId, emoji: { id: null, name: emoji } }))
+  }
+
   private applyEvent(t: string, d: any, replay = false) {
     // The removed member can receive their own removal but no longer be in
     // the audience for the server's subsequent ACCESS_CHANGED.

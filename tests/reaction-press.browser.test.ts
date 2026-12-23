@@ -90,3 +90,21 @@ test.skipIf(!behaviour)('a reaction the hub refuses goes again, and offers Retry
     expect([await s.pills(), await s.kept()]).toEqual([[], 0])
   } finally { await s.p.context().close() }
 }, 45_000)
+
+// Put on where this page did not hear of it (its news and its answer were lost): asked again, the hub has no news to tell.
+test.skipIf(!behaviour)('a reaction the hub had already stays on the screen, and the next press takes it off', async () => {
+  const s = await scene()
+  try {
+    const id = (await s.row.getAttribute('id'))!.slice(2)
+    await s.pick(0)
+    await expect.poll(() => s.said.length).toBe(1)
+    await f.hub.twin.prisma.reaction.create({ data: { messageId: id, userId: f.owner, emoji: s.said[0]!.split(' ')[1]! } })
+    await s.answer()
+    await s.p.waitForTimeout(3500)
+    expect([await s.pills(), await s.kept()]).toEqual([['mine 1'], 1])
+    await s.row.locator('.reaction.me').click()
+    await s.answer()
+    await expect.poll(s.kept).toBe(0)
+    expect(await s.pills()).toEqual([])
+  } finally { await s.p.context().close() }
+}, 45_000)

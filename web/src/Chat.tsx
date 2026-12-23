@@ -1193,7 +1193,7 @@ const MessageItem = memo(function MessageItem({
     try { return reactions.read() } catch { return [] }
   })
   // The answer: whether the hub refused it.
-  const changeReaction = async (action: Promise<void>): Promise<boolean> => {
+  const changeReaction = async (action: Promise<unknown>): Promise<boolean> => {
     let refused = false
     try { await action } catch (e) { refused = e instanceof ApiError && e.status >= 400 && e.status < 500; onError(e) }
     try { setPendingReactions(reactions.read()) } catch { onError('Could not read reactions on this device.') }
@@ -1206,8 +1206,8 @@ const MessageItem = memo(function MessageItem({
     const mine = (then: (all: PressedReactions) => PressedReactions) => setPressed((all) => all[emoji]?.n === n ? then(all) : all)
     const drop = () => mine(({ [emoji]: _gone, ...rest }) => Object.keys(rest).length ? rest : NOT_PRESSED)
     const sent = reactions.send(emoji, on, retry)
-    // The hub's news of it comes by another way, and may be the later one.
-    sent.then(() => { mine((all) => ({ ...all, [emoji]: { on, n, answered: true } })); setTimeout(drop, 3_000) }, drop)
+    // The hub's news of it comes by another way, may be the later one, and never comes when it was so already.
+    sent.then((took) => { if (took) store.reacted(channelId, message.id, emoji, on); mine((all) => ({ ...all, [emoji]: { on, n, answered: true } })); setTimeout(drop, 3_000) }, drop)
     return changeReaction(sent)
   }
   const toggle = (emoji: string) => { haptic('light'); return react(emoji, !mineOn(emoji)) }
