@@ -45,6 +45,8 @@ export function SecretAskCard({ threadId, ask }: { threadId: string; ask: Secret
     // He may have gone to another chat meanwhile: there is nothing left to fold.
     if (head.current) unfold(head.current, () => setShown(next))
   }
+  // Also when it ended while he was elsewhere, and nothing folds here any more.
+  useEffect(() => { if (ask.state !== 'open') askForms.drop(ask.id) }, [ask])
   useEffect(() => {
     if (ask.state === shown.state) return
     if (ask.state === 'open') return

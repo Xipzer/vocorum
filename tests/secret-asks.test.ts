@@ -120,6 +120,14 @@ test('dismissed, asked again, and what is there already', async () => {
   expect(await ask(['NEW_KEY'])).toEqual({ id: null, had: ['NEW_KEY'] })
 })
 
+test('a card that is deleted while it waits counts as dismissed: its agent does not wait for ever', async () => {
+  const { id, message_id } = await ask(['GONE_KEY'])
+  expect((await owner.fetch(`/client/channels/${thread}/messages/${message_id}`, { method: 'DELETE' })).status).toBeLessThan(300)
+  await vi.waitFor(() => expect(woken).toContain(id))
+  expect((await ended()).find((a: { id: string }) => a.id === id)).toMatchObject({ state: 'dismissed', missing: ['GONE_KEY'] })
+  expect((await press(owner, id, 'save', { rows: [{ asked: 'GONE_KEY', name: 'GONE_KEY', value: 'x' }] })).status).toBe(409)
+})
+
 test('who may ask, and who may answer', async () => {
   expect((await bot('/hub/secret-asks', { thread, names: ['A'] }, 'nobody:x')).status).toBe(401)
   for (const names of [[], ['small'], ['A B'], Array.from({ length: 13 }, (_, i) => `K${i}`)]) expect((await bot('/hub/secret-asks', { thread, names })).status).toBe(400)

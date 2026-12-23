@@ -193,8 +193,9 @@ export class SecretAsks {
     const rows = (await this.db.execute({ sql: `SELECT thread, json, by_user FROM secret_asks WHERE machine = ? COLLATE NOCASE AND told = 0 AND state != 'open' ORDER BY at`, args: [machine] })).rows
     return { asks: await Promise.all(rows.map(async (row) => {
       const ask = JSON.parse(String(row['json'])) as SecretAsk, given = new Set(ask.saved?.map((s) => s.asked))
-      const user = await this.hub.twin.prisma.user.findUnique({ where: { id: String(row['by_user']) }, select: { username: true, globalName: true } })
-      return { id: ask.id, thread: String(row['thread']), state: ask.state, saved: ask.saved ?? [], missing: ask.state === 'saved' ? ask.names.filter((n) => !given.has(n)) : ask.names, user: { id: String(row['by_user']), name: user?.globalName || user?.username || 'user' } }
+      const by = row['by_user'] === null ? null : String(row['by_user'])
+      const user = by && (await this.hub.twin.prisma.user.findUnique({ where: { id: by }, select: { username: true, globalName: true } }))
+      return { id: ask.id, thread: String(row['thread']), state: ask.state, saved: ask.saved ?? [], missing: ask.state === 'saved' ? ask.names.filter((n) => !given.has(n)) : ask.names, user: { id: by, name: (user && (user.globalName || user.username)) || 'Someone' } }
     })) }
   }
 
@@ -209,6 +210,22 @@ export class SecretAsks {
       return {}
     }
     throw new HttpError(404, 'Not found')
+  }
+
+  /** A card deleted while it waits can be answered by nobody: its agent hears that it was dismissed. */
+  async deleted(messages: string[]) {
+    for (const message of messages) {
+      const row = (await this.db.execute({ sql: `SELECT id, thread FROM secret_asks WHERE message = ? AND state = 'open'`, args: [message] })).rows[0]
+      if (!row) continue
+      const thread = String(row['thread'])
+      await this.serial(thread, async () => {
+        const { machine, ask } = await this.find(thread, String(row['id']))
+        if (ask.state !== 'open') return
+        const done: SecretAsk = { ...ask, state: 'dismissed' }
+        await this.db.execute(this.settle(done, null))
+        await this.settled(thread, machine, message, done)
+      })
+    }
   }
 
   /** The thread is gone, and with it everything asked in it. */
