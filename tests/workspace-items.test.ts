@@ -139,6 +139,14 @@ test('what is refused: a secret in the text, a wrong type or id, another machine
   expect((await put(thread.id, 'notes', '# Later', { 'content-type': 'text/markdown' })).status).toBe(409)
 })
 
+test('a film and a sound are kept, and downloaded, with the ending of what they are', async () => {
+  const thread = await session('films')
+  const types = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/x-flac': 'flac', 'audio/vnd.made-up': 'bin' }
+  for (const [i, type] of Object.keys(types).entries()) expect((await put(thread.id, `launch-${i}`, Buffer.from([0, 1, 2, i]), { 'content-type': type, 'x-ws-kind': 'doc' })).status).toBe(200)
+  const names = (await items(thread.id)).map((x) => [x.versions[0]!.content_type, x.versions[0]!.filename.split('.').pop()])
+  expect(Object.fromEntries(names)).toEqual(types)
+})
+
 test('closing an item removes it and its files; a deleted thread takes its items with it', async () => {
   const thread = await session('closing')
   await put(thread.id, 'one', '# One', { 'content-type': 'text/markdown', 'x-ws-kind': 'doc' })

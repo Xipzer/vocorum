@@ -51,7 +51,10 @@ export const ACTION_PREFIX = 'ws:'
 type Action = { thread: string; item: string; v: number; attachment: string; name: string; data: unknown; user: string; machine: string; at: number; /** His decision on an email, taken in an archived thread too. */ mail?: true }
 // What each kind may be. A page is one self-contained HTML file.
 const DOC_TYPES = /^(text\/(markdown|plain|csv)|application\/(pdf|json)|image\/(png|jpeg|gif|webp)|audio\/[\w.+-]+|video\/[\w.+-]+)$/
-const EXTENSIONS: Record<string, string> = { 'text/html': 'html', 'text/markdown': 'md', 'text/plain': 'txt', 'text/csv': 'csv', 'application/pdf': 'pdf', 'application/json': 'json', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
+const EXTENSIONS: Record<string, string> = { 'text/html': 'html', 'text/markdown': 'md', 'text/plain': 'txt', 'text/csv': 'csv', 'application/pdf': 'pdf', 'application/json': 'json', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
+  'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wave': 'wav', 'video/quicktime': 'mov', 'video/mpeg': 'mpg', 'video/x-matroska': 'mkv', 'video/x-msvideo': 'avi' }
+// The ending he downloads it with. A sound or a film not named above has its type's own name for one.
+const extension = (type: string) => EXTENSIONS[type] ?? /^(?:audio|video)\/(?:x-)?([a-z0-9]{2,5})$/.exec(type)?.[1] ?? 'bin'
 // Text is read for pasted secrets before it is kept; larger text is read in pieces.
 const TEXT = /^(text\/|application\/json$)/
 const SCAN_PIECE = 4 * 1024 * 1024
@@ -417,7 +420,7 @@ export class WorkspaceItems {
 
     const file = briefing
       ? await this.hub.attachments.save({ id: generateSnowflake(), filename: `${id}.html`, contentType: 'text/html', data: Buffer.from(briefingPage(briefing, title)), uploadedBy: `workspace:${thread}` })
-      : await this.hub.attachments.saveStream(req, { id: generateSnowflake(), filename: `${id}.${EXTENSIONS[type] ?? 'bin'}`, contentType: type, uploadedBy: `workspace:${thread}` })
+      : await this.hub.attachments.saveStream(req, { id: generateSnowflake(), filename: `${id}.${extension(type)}`, contentType: type, uploadedBy: `workspace:${thread}` })
     if (file.size === 0) {
       await this.drop(file.id)
       bad('The file is empty')
