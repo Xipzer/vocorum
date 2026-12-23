@@ -39,13 +39,19 @@ test.skipIf(!behaviour)('computer: pins wait as an outline, and are there at onc
     const button = p.locator('.chat-header').getByRole('button', { name: 'Pinned messages' })
     const moment = p.evaluate(() => new Promise<{ hiddenFor: number; high: number }>((done) => {
       let from = 0, high = 0
+      // From when it is put on the page, not from the next frame: that one is late on a busy computer.
       const look = () => {
         const el = document.querySelector('.pins-panel .outlines')
         if (el && !from) { from = performance.now(); high = el.getBoundingClientRect().height }
-        if (el && getComputedStyle(el).visibility === 'visible') return done({ hiddenFor: performance.now() - from, high })
-        requestAnimationFrame(look)
+        return el
       }
-      look()
+      new MutationObserver(look).observe(document.body, { childList: true, subtree: true })
+      const frame = () => {
+        const el = look()
+        if (el && getComputedStyle(el).visibility === 'visible') return done({ hiddenFor: performance.now() - from, high })
+        requestAnimationFrame(frame)
+      }
+      frame()
     }))
     await button.click()
     await read.asked()
