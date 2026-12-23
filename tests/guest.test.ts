@@ -137,6 +137,8 @@ test('no change a guest sends to what is not shared with him is taken', async ()
   for (const route of routes.filter((r) => r.includes(':') && !r.startsWith('/client/docks'))) {
     for (const address of addresses(route, own)) {
       for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+        // Taking back what he himself has waiting: nothing, so nothing is done.
+        if (method === 'DELETE' && address.includes('/when-uploaded/')) continue
         const r = await sam.device.fetch(address, { method, json: { content: 'from a guest', name: 'from-a-guest', username: 'eve', recipient_id: own.person, allow: String(P.ADMINISTRATOR), deny: '0', type: 1, roles: [own.role], v: 1 } })
         await r.arrayBuffer()
         // Taking something out of his own list, where it never was, is no change to anything of the owner's.

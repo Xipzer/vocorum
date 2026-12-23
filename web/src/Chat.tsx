@@ -2025,7 +2025,7 @@ function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: Reac
       <Icon name="threadCrumb" size={14} />
       <div className="clip">
         <span>
-          {who} started a thread: <strong>{threadName}</strong>. See all{' '}
+          {who} started a thread{threadName && <>: <strong>{threadName}</strong></>}. See all{' '}
           <button className="line-link" aria-label="See all threads" onClick={() => sessionActions.threads?.(message.channel_id)}><strong>threads</strong></button>.
         </span>
         <SystemTime timestamp={message.timestamp} />

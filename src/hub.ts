@@ -395,7 +395,7 @@ export class Hub {
       const audience: Audience =
         event === 'SESSION_STATE'
           ? state.removed
-            ? {}
+            ? { channelId: state.id }
             : { channelId: state.id, shape: async (userId) => ((await this.access.can(userId, state.id, P.READ_MESSAGE_HISTORY)) ? sent : withoutWords(sent as SessionSummary)) }
           : event === 'SESSION_LINKS'
             ? { shape: async (userId) => { const visible = await this.access.listedChannels(userId); return Object.fromEntries(Object.entries(data as Record<string, number>).filter(([id]) => visible.has(id))) } }
@@ -954,6 +954,11 @@ export class Hub {
     return false
   }
 
+  // A file messages carry, none of them his to see. One no message carries (yet, or any more) is kept from nobody.
+  private async keptFrom(userId: string, attachmentId: string) {
+    return !(await this.canSeeAttachment(userId, attachmentId)) && (await this.messagesWithAttachment(attachmentId)).length > 0
+  }
+
   /** A file as a message of this channel carries it (its spoiler mark is the message's), or null when none does. */
   async fileIn(channelId: string, attachmentId: string): Promise<{ filename: string; flags?: number; spoiler?: boolean } | null> {
     const carriers = (await this.messagesWithAttachment(attachmentId)).filter((m) => m.channelId === channelId)
@@ -1128,8 +1133,9 @@ export class Hub {
         }
         // By id alone (no name in the address): a signed-in device that can see it, nothing else.
         if (pathname.split('/').length === 3) return await this.attachments.serve(req, res, { authorized: device !== null && (await this.canSeeAttachment(this.userOf(device), attachmentId)) })
-        // A valid signed URL grants the file by itself: nothing is looked up for it.
-        const authorized = this.attachments.signed(req) || (machine ? await this.botCanSeeAttachment(machine, attachmentId) : device !== null && (await this.canSeeAttachment(this.userOf(device), attachmentId)))
+        // A valid signed URL grants the file by itself, but not to a signed-in person who may see no
+        // message that carries it: a link outlives being taken out of a thread.
+        const authorized = (this.attachments.signed(req) && !(device && (await this.keptFrom(this.userOf(device), attachmentId)))) || (machine ? await this.botCanSeeAttachment(machine, attachmentId) : device !== null && (await this.canSeeAttachment(this.userOf(device), attachmentId)))
         return await this.attachments.serve(req, res, { authorized })
       }
       // Everything else is for humans: the private listener or a proxy on loopback.

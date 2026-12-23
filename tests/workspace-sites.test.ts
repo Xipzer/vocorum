@@ -231,6 +231,24 @@ test('the bot lists all it launched, every thread; a device lists what it can re
   expect(mine.items.map((i) => [i.id, i.machine, i.thread_name]).sort()).toEqual([['app', machine, 'dev server'], ['web', machine, 'moving server']])
 })
 
+test('what is open to a site ends when the person may not open it any more', async () => {
+  const thread = await session('watched')
+  const { url } = (await (await put(thread.id, 'app', { port: sitePort })).json()) as { url: string }
+  const ws = new WebSocket(url.replace('https', 'wss'), { ca: ca() })
+  await once(ws, 'open')
+  const closed = vi.fn()
+  ws.on('close', closed).on('error', () => {})
+  hub.access.invalidate()
+  ws.send('still here')
+  await once(ws, 'message')
+  expect(closed).not.toHaveBeenCalled()
+  allowed = false
+  hub.access.invalidate()
+  await waitFor(() => closed.mock.calls.length > 0)
+  allowed = true
+  await hub.workspace.sites.removed(thread.id)
+})
+
 test('bad input, a full range, and the real gate refuse', async () => {
   const thread = await session('limits')
   expect((await put(thread.id, 'x', { port: 'five' })).status).toBe(400)

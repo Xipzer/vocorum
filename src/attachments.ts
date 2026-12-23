@@ -380,7 +380,7 @@ export class AttachmentStore {
     return this.verify(id, filename, url.searchParams.get('ex'), url.searchParams.get('hm'))
   }
 
-  // GET /attachments/:id/:name. `authorized` = device session or bot token.
+  // GET /attachments/:id/:name. `authorized` = device session, bot token or signed(), as the hub decided.
   // GET /attachments/:id?width=w (or ?poster=1): a picture by its id alone, for a device session only
   // (`authorized` is then that alone), so the name is in neither the address nor the reply: a
   // spoilered picture drawn blurred does not give its name away. Only a picture made by the hub (a
@@ -396,7 +396,7 @@ export class AttachmentStore {
     const row = /^\d+$/.test(id) ? await this.store.getAttachment(id) : null
     const waves = !byId && url.searchParams.get('waves') === '1'
     const width = waves ? 'waves' : url.searchParams.get('poster') === '1' ? 'poster' : previewWidth(url.searchParams.get('width'))
-    const allowed = byId ? authorized && width !== null : row?.filename === filename && (authorized || this.verify(id, filename, url.searchParams.get('ex'), url.searchParams.get('hm')))
+    const allowed = byId ? authorized && width !== null : row?.filename === filename && authorized
     if (!row || !allowed) {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found')
       return

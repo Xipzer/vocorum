@@ -22,6 +22,7 @@ import path from 'node:path'
 import { readReplicaStatus } from './replica-status.ts'
 import type http from 'node:http'
 import { isDeepStrictEqual } from 'node:util'
+import { mayKnow, threadIn, withoutThread } from './thread-marks.ts'
 import { ChannelType, MessageFlags, MessageType } from 'discord-api-types/v10'
 import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import { generateSnowflake, knownSender, SentBefore, withThreads, type DigitalDiscordModalComponent } from 'discord-digital-twin/src'
@@ -1403,7 +1404,7 @@ export class ClientApi {
     // Where the viewer's own messages to an agent stand (inbox.ts); nobody else's.
     const inboxes = await this.hub.inbox.forAuthor(v.userId, rows)
     // The thread started from a message rides on it, as on Discord.
-    return withThreads(this.prisma, await this.tinted(rows.map((row) => {
+    const messages: ClientMessage[] = await withThreads(this.prisma, await this.tinted(rows.map((row) => {
       const author = authors.get(row.authorId)
       if (!author) throw new Error(`missing author ${row.authorId}`)
       const summary = new Map<string, ClientReaction>()
@@ -1429,6 +1430,10 @@ export class ClientApi {
       api.mentions = [...api.mentions, ...mentioned(row).flatMap((id) => (authors.has(id) && !listed.has(id) ? [userToAPI(authors.get(id)!)] : []))]
       return { ...api, ...(summary.size > 0 && { reactions_summary: [...summary.values()] }), ...origins.get(row.id), ...(carriers.has(row.id) && { board_carrier: true }), ...inboxes.get(row.id) }
     })))
+    return Promise.all(messages.map(async (message) => {
+      const thread = threadIn(message)
+      return thread && !(await mayKnow(this.hub.access, v.userId, thread)) ? withoutThread(message) : message
+    }))
   }
 
   // Each picture's colours, drawn in its place until it is there (attachments.ts). Never a spoiler's. Nor by the id

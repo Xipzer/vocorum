@@ -4,8 +4,10 @@
 // a new port on the agent's machine or a compacted session it is the same. A request there is
 // passed to the site through the machine's hub bot (a relay over the connection the bot already
 // holds), never to anything else. Who may open it: a person whose Tailscale login the hub knows
-// and who can read the thread. No cookie and no signed link: the address is another site to the
-// browser (the hub app lives at its names), which keeps the hub's own cookies out of reach, and
+// and who may write in the thread, since a site acts on the agent's computer. It is asked at every
+// request, and again for what is open whenever somebody's access changes. No cookie and no signed
+// link: the address is another site to the browser (the hub app lives at its names), which keeps
+// the hub's own cookies out of reach, and
 // WebKit sends no cookie to a cross-site frame anyway.
 
 import type http from 'node:http'
@@ -82,8 +84,19 @@ export class WorkspaceSites {
     await this.db.execute('CREATE TABLE IF NOT EXISTS workspace_sites (thread TEXT NOT NULL, id TEXT NOT NULL, machine TEXT NOT NULL, port INTEGER NOT NULL UNIQUE, target INTEGER NOT NULL, path TEXT NOT NULL, status TEXT NOT NULL, checked_at INTEGER, open INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (thread, id))')
   }
 
+  // What is open to a site now: a socket, or an answer that still runs.
+  private open = new Map<Duplex | http.ServerResponse, { req: http.IncomingMessage; thread: string }>()
+  private async recheck() {
+    for (const [line, { req, thread }] of this.open) if (!(await this.admit(req, thread).catch(() => false))) line.destroy()
+  }
+  private hold(line: Duplex | http.ServerResponse, req: http.IncomingMessage, thread: string) {
+    this.open.set(line, { req, thread })
+    line.once('close', () => this.open.delete(line))
+  }
+
   // Every open site gets its port back at start.
   async start() {
+    this.hub.access.onChange(() => { if (this.open.size) void this.recheck() })
     for (const row of await this.rows('WHERE open = 1')) await this.listen(row).catch((error) => console.error(`[workspace] site port ${row.port} could not open:`, error instanceof Error ? error.message : error))
   }
 
@@ -183,14 +196,14 @@ export class WorkspaceSites {
     )
   }
 
-  // Who may open a site: a person whose Tailscale login the hub knows and who can read its thread.
+  // Who may open a site: a person whose Tailscale login the hub knows and who may write in its thread.
   // Replaceable in tests (there is no tailnet there).
   admit = async (req: http.IncomingMessage, thread: string): Promise<boolean> => {
     const listener = this.hub.privateListener
     if (!listener) return false
     const login = await listener.checkPeer(req)
     const user = typeof login === 'string' ? this.hub.tailscaleLogins.get(login) : undefined
-    return Boolean(user && (await this.hub.access.can(user, thread, P.READ_MESSAGE_HISTORY)))
+    return Boolean(user && (await this.hub.access.can(user, thread, P.READ_MESSAGE_HISTORY | P.SEND_MESSAGES_IN_THREADS)))
   }
 
   // The gate knows the person's device, not which page of its browser asks, and any website open
@@ -208,12 +221,13 @@ export class WorkspaceSites {
     if (this.fromElsewhere(req)) throw new HttpError(403, 'Only the site itself may do this')
     const [row] = await this.rows('WHERE port = ? AND open = 1', [port])
     if (!row) throw new HttpError(404, 'No site here')
-    if (!(await this.admit(req, row.thread))) throw new HttpError(403, 'This device may not open this site')
+    if (!(await this.admit(req, row.thread))) throw new HttpError(403, 'Only someone who may write in its thread can open this site')
     return row
   }
 
   private async request(port: number, req: http.IncomingMessage, res: http.ServerResponse) {
     const row = await this.current(port, req)
+    this.hold(res, req, row.thread)
     if (!this.relay) return this.fail(res, 502, 'The agent machine has not connected its sites yet')
     // A document loaded into a frame (the Workspace's): the bot adds the script that tells the view where the site is.
     const framed = req.headers['sec-fetch-dest'] === 'iframe' && req.method === 'GET'
@@ -230,6 +244,7 @@ export class WorkspaceSites {
     socket.on('error', () => socket.destroy())
     const row = await this.current(port, req).catch(() => null)
     if (!row || !this.relay) return void socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
+    this.hold(socket, req, row.thread)
     const headers = sent(req.headers)
     headers.connection = 'Upgrade'
     headers.upgrade = String(req.headers.upgrade ?? 'websocket')

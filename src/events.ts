@@ -19,6 +19,8 @@ import { traceInteraction } from './interaction-trace.ts'
 import { PLATFORMS } from './telemetry.ts'
 import { messagePreview } from './preview-text.ts'
 import { Writing } from './writing.ts'
+import { AccessNews } from './access-news.ts'
+import { mayKnow, threadIn, withoutThread } from './thread-marks.ts'
 
 const LOG_LARGE = process.env['VOCORUM_DEBUG'] === '1'
 // With VOCORUM_DEBUG=1, as the request lines are: one line when a device's socket opens or closes,
@@ -250,6 +252,7 @@ export class ClientEvents {
     return timer
   }
   private unobserve: (() => void) | null = null
+  private unlisten: (() => void) | null = null
   private check: NodeJS.Timeout | null = null
   private queue: Promise<void> = Promise.resolve()
   // Frames built outside the Twin's dispatches keep their place among the queued ones.
@@ -258,7 +261,9 @@ export class ClientEvents {
   }
 
   private writing: Writing
+  private accessNews: AccessNews
   constructor(private readonly hub: Hub) {
+    this.accessNews = new AccessNews(hub, () => new Set([...this.sockets.values()].map((c) => c.userId)), (look) => this.inOrder(look))
     this.writing = new Writing(hub, this.sockets, (socket, t, d) => this.write(socket, JSON.stringify({ t, d })))
   }
 
@@ -311,6 +316,7 @@ export class ClientEvents {
       this.queue = this.queue.then(() => this.dispatch(event, data as Data)).catch((error) => console.error('[events]', error))
       if (COUNTED.has(event) && id) this.counted()
     })
+    this.unlisten = this.hub.access.onChange(() => this.accessNews.changed())
     this.check = setInterval(() => {
       this.largeTick = (this.largeTick + 1) % 2
       if (this.largeTick === 0) this.reportLarge()
@@ -332,6 +338,8 @@ export class ClientEvents {
 
   stop() {
     this.writing.stop()
+    this.unlisten?.()
+    this.accessNews.stop()
     this.unobserve?.()
     if (this.check) clearInterval(this.check)
     // A line that was waiting is written now: the hub's last word on that message.
@@ -547,7 +555,7 @@ export class ClientEvents {
       if (audience.lacks && connection.takes.has(audience.lacks)) continue
       if (!decisions.has(userId)) {
         grants?.set(userId, jobGrant ?? this.hub.access.generation)
-        decisions.set(userId, (await this.allowed(userId, audience)) && (!audience.channelId || (await this.hearsChange(userId, event, data as Data, audience.channelId))) ? (audience.shape ? await audience.shape(userId) : data) : null)
+        decisions.set(userId, (await this.allowed(userId, audience)) && (!audience.channelId || (await this.hearsChange(userId, event, data as Data, audience.channelId))) ? await this.forReader(userId, event, audience.shape ? await audience.shape(userId) : data) : null)
       }
       if (audience.channelId && connection.channelId !== audience.channelId && (await this.hub.access.fixture(userId, audience.channelId))) continue
       let payload = decisions.get(userId)
@@ -559,7 +567,7 @@ export class ClientEvents {
           const next = this.hub.access.generation
           if (next !== grants.get(userId)! + 1 || !audience.channelId || !await this.allowed(userId, audience) || !await this.hearsChange(userId, event, data as Data, audience.channelId)) continue
           if (connection.channelId !== audience.channelId && await this.hub.access.fixture(userId, audience.channelId)) continue
-          payload = audience.shape ? await audience.shape(userId) : data
+          payload = await this.forReader(userId, event, audience.shape ? await audience.shape(userId) : data)
           if (payload == null || next !== this.hub.access.generation) continue
         }
         if (audience.live && connection.live && !connection.live.has(audience.live)) continue
@@ -571,6 +579,8 @@ export class ClientEvents {
         this.traceWritten(to, connection)
       }
     }
+    // They read their lists again on these: what they may open is known to them.
+    if (event === 'ACCESS_CHANGED' || event === 'CHANNEL_PERMISSIONS_UPDATE') for (const [userId, heard] of decisions) if (heard != null) await this.accessNews.told(userId)
     if (event === 'PRIVATE_REPLY') this.traceMessage(data, sent, true)
     if (event === 'MESSAGE_UPDATE') this.traceUpdate(data, to, true, audience.channelId)
   }
@@ -608,6 +618,14 @@ export class ClientEvents {
     const m = data as { id?: string; channel_id?: string; edited_timestamp?: string; interaction_metadata?: { id?: string } }
     const id = m.interaction_metadata?.id
     if (id && /^\d{15,20}$/.test(id)) traceInteraction(edited || m.edited_timestamp ? 'edited' : 'published', id, { message: m.id, channel: m.channel_id, recipients, private: privateReply, elapsedMs: Math.max(0, Date.now() - Number(BigInt(id) >> 22n) - 1420070400000) })
+  }
+
+  // A message as this person may have it: without a thread it names that is not his to see (thread-marks.ts).
+  private async forReader(userId: string, event: string, payload: unknown) {
+    if (event !== 'MESSAGE_UPDATE' || !payload) return payload
+    const message = payload as Parameters<typeof withoutThread>[0]
+    const thread = threadIn(message)
+    return thread && !(await mayKnow(this.hub.access, userId, thread)) ? withoutThread(message) : payload
   }
 
   private async allowed(userId: string, audience: Audience) {
@@ -709,6 +727,7 @@ export class ClientEvents {
     // Visibility, fixture and receipt lookups may span a revocation, even
     // when the same reader is later allowed back into the channel.
     const message = event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE'
+    const mark = message ? threadIn(data as Parameters<typeof threadIn>[0]) : null
     const grants = message ? new Map<string, number>() : undefined
     // A live channel is usable before the next full state read. Its effective
     // permissions belong to the reader, never to the raw gateway payload.
@@ -752,6 +771,7 @@ export class ClientEvents {
           if (connection.channelId !== where && await this.hub.access.fixture(connection.userId, where)) continue
           if (next !== this.hub.access.generation) continue
         }
+        if (mark && !(await mayKnow(this.hub.access, connection.userId, mark))) outgoing = this.hub.relativize(JSON.stringify({ t: event, d: withoutThread((JSON.parse(outgoing) as { d: Data }).d as Parameters<typeof withoutThread>[0]) }))
         this.large(event, outgoing.length)
         this.write(socket, outgoing)
         sent++
@@ -802,6 +822,7 @@ export class ClientEvents {
       this.wss.handleUpgrade(req, socket, head, (ws) => {
         const connection: DeviceConnection & { sequence: number; since: number } = { sequence: 0, since: Date.now(), deviceId: device.id, userId, name: device.name, kind: device.kind, channelId: null, visible: true, live: null, typing: null, takes: new Set(), session: this.hub.auth.session(req) ?? undefined }
         this.sockets.set(ws, connection)
+        void this.accessNews.connected(userId).catch((error) => console.error('[access news]', error))
         this.used.set(ws, ++this.uses)
         keepPulse(ws, () => {
           ws.ping()

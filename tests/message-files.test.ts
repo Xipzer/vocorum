@@ -59,19 +59,22 @@ test('a file forwarded many times loads for someone who can read only the last f
   expect(await load(file)).toBe(200)
 })
 
-test('a signed address is served without asking who holds the file; without one the index is asked, not the messages', async () => {
+test('who holds a file is asked of the index, not the messages; a signed address asks it of nobody but a signed-in member', async () => {
   const room = await chat('index-asked')
   const file = await upload('picture.txt')
   await postFile(room, file)
   const naming = vi.spyOn(t.hub.files, 'naming')
   const reads = vi.spyOn(t.hub.twin.prisma.message, 'findMany')
   try {
-    expect((await member.fetch(file.url)).status).toBe(200)
+    expect((await owner.fetch(file.url)).status).toBe(200)
+    expect((await fetch(`${t.hub.localUrl}${file.url}`)).status).toBe(200)
     expect(naming).not.toHaveBeenCalled()
-    expect(await load(file)).toBe(200)
+    expect((await member.fetch(file.url)).status).toBe(200)
     expect(naming).toHaveBeenCalledTimes(1)
+    expect(await load(file)).toBe(200)
+    expect(naming).toHaveBeenCalledTimes(2)
     // The messages are read by id: no search through their text.
-    expect(reads.mock.calls.map(([query]) => Object.keys(query?.where ?? {}))).toEqual([['id']])
+    expect(reads.mock.calls.map(([query]) => Object.keys(query?.where ?? {}))).toEqual([['id'], ['id']])
   } finally {
     naming.mockRestore()
     reads.mockRestore()
