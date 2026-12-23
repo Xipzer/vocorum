@@ -3,6 +3,8 @@
 //   bundles with their minisign signatures, as `cargo tauri build` made and
 //   signed them. The hub never signs anything; the apps check updates against
 //   the publisher key built into them.
+// - A hub without releases of its own gets the public ones from the publisher's signed
+//   list (friend-releases.ts): those stand in the same folder, marked as listed.
 // - Signed-in devices ask for updates (Tauri's updater format) and download them.
 // - A device holding a valid pairing code can download the first installer
 //   from the setup page, with its size and SHA-256 shown.
@@ -12,22 +14,25 @@ import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
 import { HttpError } from './auth.ts'
+import { writeWhole } from './whole-file.ts'
 
 export type Release = {
   version: string
   notes: string
   pub_date: string
   files: Record<string, { update?: string; install?: string }>
+  // From the publisher's list, not published here.
+  listed?: true
 }
 type Manifest = Record<string, { size: number; sha256: string }>
 
-const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z.-]{1,40})?$/
+export const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z.-]{1,40})?$/
 // <os>-<arch>, or with a bundle suffix (Tauri's bundle names) when one OS has
 // several update formats, e.g. linux-x86_64-appimage next to linux-x86_64-deb.
-const PLATFORM = /^(windows|darwin|linux)-(x86_64|aarch64|i686|armv7)(?:-(appimage|deb|rpm|nsis|msi|app))?$/
+export const PLATFORM = /^(windows|darwin|linux)-(x86_64|aarch64|i686|armv7)(?:-(appimage|deb|rpm|nsis|msi|app))?$/
 const BUNDLE = /^(appimage|deb|rpm|nsis|msi|app|unknown)$/
 const DEFAULT_BUNDLE: Record<string, string> = { linux: 'appimage', windows: 'nsis', darwin: 'app' }
-const FILE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}$/
+export const FILE = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}$/
 
 // The public release (Devices publishes each app version there, with version-free copies of its
 // installers). The Mac file is for Apple Silicon until a universal build replaces it.
@@ -76,7 +81,15 @@ function readRelease(file: string): Release {
     if (!PLATFORM.test(platform)) throw new Error(`release.json: unknown platform ${platform} (e.g. windows-x86_64, darwin-aarch64, linux-x86_64, linux-x86_64-deb)`)
     for (const name of [entry?.update, entry?.install]) if (name !== undefined && (typeof name !== 'string' || !FILE.test(name))) throw new Error(`release.json: bad file name ${String(name)}`)
   }
-  return { version: raw.version, notes: typeof raw.notes === 'string' ? raw.notes : '', pub_date: typeof raw.pub_date === 'string' ? raw.pub_date : new Date().toISOString(), files: raw.files as Release['files'] }
+  return { version: raw.version, notes: typeof raw.notes === 'string' ? raw.notes : '', pub_date: typeof raw.pub_date === 'string' ? raw.pub_date : new Date().toISOString(), files: raw.files as Release['files'], ...(raw.listed === true && { listed: true as const }) }
+}
+
+// The names a system's file can have in a release, the closest first.
+export function platformKeys(target: string, arch: string, bundle?: string | null): string[] {
+  const platform = `${target}-${arch}`
+  if (!PLATFORM.test(platform) || platform.split('-').length !== 2) throw new HttpError(400, 'Unknown target or arch')
+  if (bundle != null && !BUNDLE.test(bundle)) throw new HttpError(400, 'Unknown bundle')
+  return !bundle || bundle === 'unknown' ? [platform] : bundle === DEFAULT_BUNDLE[target] ? [`${platform}-${bundle}`, platform] : [`${platform}-${bundle}`]
 }
 
 export class AppReleases {
@@ -87,7 +100,9 @@ export class AppReleases {
   publish(source: string) {
     const release = readRelease(path.join(source, 'release.json'))
     const target = path.join(this.dir, release.version)
-    if (fs.existsSync(target)) throw new Error(`Version ${release.version} is already published. Remove it first: vocorum apps remove ${release.version}`)
+    // One's own take the place of the publisher's.
+    const listed = this.list().filter((r) => r.listed)
+    if (fs.existsSync(target) && !listed.some((r) => r.version === release.version)) throw new Error(`Version ${release.version} is already published. Remove it first: vocorum apps remove ${release.version}`)
     const names = new Set<string>()
     for (const entry of Object.values(release.files)) {
       if (entry.update) {
@@ -121,6 +136,7 @@ export class AppReleases {
     fs.writeFileSync(path.join(staging, 'release.json'), JSON.stringify(release, null, 1))
     fs.writeFileSync(path.join(staging, 'files.json'), JSON.stringify(manifest, null, 1))
     fs.chmodSync(staging, 0o700)
+    for (const old of listed) this.remove(old.version)
     fs.renameSync(staging, target)
     return { version: release.version, files: Object.keys(manifest).length }
   }
@@ -142,6 +158,41 @@ export class AppReleases {
       .sort((a, b) => compareVersions(b.version, a.version))
   }
 
+  // --- from the publisher's list (friend-releases.ts)
+
+  /** Whether this hub has releases published here: then those alone count. */
+  own() {
+    return this.list().some((r) => !r.listed)
+  }
+
+  isListed(version: string) {
+    return this.list().some((r) => r.version === version && r.listed)
+  }
+
+  has(version: string, platform: string) {
+    const name = this.list().find((r) => r.version === version)?.files[platform]?.update
+    return Boolean(name && this.file(version, name))
+  }
+
+  // One checked file of a listed version, moved in from `part`; the systems it is for are offered it from then on.
+  addListed(list: { version: string; notes: string; pub_date: string; files: Record<string, { name: string; size: number; sha256: string; signature: string }> }, file: { name: string; size: number; sha256: string; signature: string }, part: string) {
+    const dir = path.join(this.dir, list.version)
+    const before = this.list().find((r) => r.version === list.version)
+    const manifest: Manifest = before ? { ...this.manifest(list.version) } : {}
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const signature = Buffer.from(file.signature)
+    fs.renameSync(part, path.join(dir, file.name))
+    writeWhole(path.join(dir, `${file.name}.sig`), signature)
+    manifest[file.name] = { size: file.size, sha256: file.sha256 }
+    manifest[`${file.name}.sig`] = { size: signature.length, sha256: crypto.createHash('sha256').update(signature).digest('hex') }
+    const files = { ...before?.files }
+    for (const [platform, f] of Object.entries(list.files)) if (f.name === file.name) files[platform] = { update: file.name }
+    const release: Release = { version: list.version, notes: list.notes, pub_date: list.pub_date, files, listed: true }
+    writeWhole(path.join(dir, 'release.json'), JSON.stringify(release, null, 1))
+    // Last: a version without it is not there yet (list).
+    writeWhole(path.join(dir, 'files.json'), JSON.stringify(manifest, null, 1))
+  }
+
   private manifest(version: string): Manifest {
     // No prototype: a name like "constructor" is not a listed file.
     return Object.assign(Object.create(null), JSON.parse(fs.readFileSync(path.join(this.dir, version, 'files.json'), 'utf8'))) as Manifest
@@ -155,10 +206,7 @@ export class AppReleases {
   // of that kind, of an unknown kind, or that do not say (older apps) fall back
   // to it. A .deb app is never offered an AppImage.
   update(target: string, arch: string, current: string, origin: string, bundle?: string | null) {
-    const platform = `${target}-${arch}`
-    if (!PLATFORM.test(platform) || platform.split('-').length !== 2) throw new HttpError(400, 'Unknown target or arch')
-    if (bundle != null && !BUNDLE.test(bundle)) throw new HttpError(400, 'Unknown bundle')
-    const keys = !bundle || bundle === 'unknown' ? [platform] : bundle === DEFAULT_BUNDLE[target] ? [`${platform}-${bundle}`, platform] : [`${platform}-${bundle}`]
+    const keys = platformKeys(target, arch, bundle)
     const pick = (r: Release) => keys.map((k) => r.files[k]?.update).find(Boolean)
     const latest = this.list().find(pick)
     if (!latest || (VERSION.test(current) && compareVersions(latest.version, current) <= 0)) return null

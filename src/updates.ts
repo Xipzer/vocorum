@@ -27,7 +27,7 @@ import { backstage, CommandError, git, history, run, type Release } from './git.
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { forgetCompressed } from './static.ts'
-import { handOver, SIGNED_BRANCH, signedVersion, trust } from './update-trust.ts'
+import { handOver, SIGNED_BRANCH, signedFiles, signedVersion, trust } from './update-trust.ts'
 import { writeWhole } from './whole-file.ts'
 
 // pid and beat_at: the updater process and its last heartbeat, so a run whose updater died reads as ended.
@@ -667,6 +667,16 @@ export class Updates {
     this.stop()
     if (this.following) clearTimeout(this.following)
     this.following = null
+  }
+
+  // For the apps of this hub's devices (friend-releases.ts): whether it asks the publisher at all, and what he signed.
+  readonly publisher = {
+    asks: () => this.mode !== 'off' && trust.keys !== null && source(this.repo) === gitCheckout,
+    keys: () => trust.keys,
+    files: async () => {
+      const from = await upstream(this.repo)
+      return typeof from === 'string' ? null : signedFiles(this.repo, from.remote)
+    },
   }
 
   summary() {

@@ -78,6 +78,7 @@ import { Fixtures } from './fixtures.ts'
 import { LinkPreviews, PREVIEW_UPLOAD } from './link-previews.ts'
 import { Telemetry } from './telemetry.ts'
 import { AppReleases, sendDownload } from './app-releases.ts'
+import { FriendReleases } from './friend-releases.ts'
 import { Routines } from './routines.ts'
 import { FullAccess, drivesAgents } from './full-access.ts'
 import { ThreadNames } from './thread-names.ts'
@@ -208,6 +209,7 @@ export class Hub {
   readonly linkPreviews: LinkPreviews
   readonly telemetry: Telemetry
   readonly apps: AppReleases
+  readonly friendApps: FriendReleases
   readonly routines: Routines
   readonly fullAccess: FullAccess
   extensions: HubExtension[]
@@ -435,6 +437,7 @@ export class Hub {
     this.mirror = new Mirror(this)
     this.community = new Community(this)
     this.updates = new Updates(this)
+    this.friendApps = new FriendReleases(this.apps, paths.apps, this.updates.publisher)
     this.agentUpdate = new AgentUpdate(this)
     this.liveRuns = new LiveRuns(this)
     this.jobs = new Jobs(this)

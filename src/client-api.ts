@@ -374,12 +374,18 @@ export class ClientApi {
       const listener = this.hub.privateListener
       const own = listener && [...listener.config.names, listener.config.address].includes(host.replace(/:\d+$/, '').toLowerCase())
       const origin = listener?.owns(req) ? (own ? `https://${host}` : `https://${listener.config.names[0] ?? listener.config.address}:${listener.port}`) : (this.hub.options.config.publicUrl ?? `http://${host}`)
-      const bundle = new URL(req.url ?? '/', 'http://x').searchParams.get('bundle')
-      const update = this.hub.apps.update(params['target']!, params['arch']!, decodeURIComponent(params['current']!), origin, bundle)
+      const asked = new URL(req.url ?? '/', 'http://x').searchParams
+      const update = await this.hub.friendApps.update(params['target']!, params['arch']!, decodeURIComponent(params['current']!), origin, asked.get('bundle'), asked.get('now') === '1')
       return update ? send(200, update) : send(204, undefined)
+    }
+    // The publisher's signed list by itself, for an app that is up to date; 204 where the hub has releases of its own.
+    if (method === 'GET' && pathname === '/client/app/list') {
+      const list = this.hub.friendApps.list()
+      return list ? send(200, list) : send(204, undefined)
     }
     if ((method === 'GET' || method === 'HEAD') && (params = match('/client/app/files/:version/:file', pathname))) {
       const name = decodeURIComponent(params['file']!)
+      await this.hub.friendApps.beforeFile()
       const file = this.hub.apps.file(params['version']!, name)
       if (!file) throw new HttpError(404, 'Unknown file')
       return sendDownload(req, res, file, name)

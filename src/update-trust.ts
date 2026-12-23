@@ -51,12 +51,12 @@ export function signText(first: string, says: Record<string, unknown>, key: cryp
   return { text, signature: `${crypto.sign(null, Buffer.from(text), key).toString('base64')}\n` }
 }
 
+export type Files = (name: string) => Promise<string | null>
 export type Signed = { commit: string; at: string }
 
-/** The signed version in these files. wrong: something is there, and it is not the publisher's. */
-export async function readVersion(file: (name: string) => Promise<string | null>, built: Pair): Promise<Signed | 'missing' | 'wrong'> {
+/** The keys in use by these files: upward from the pair this version knows, each change signed by the spare before it. */
+export async function keysNow(file: Files, built: Pair): Promise<Pair> {
   let keys = built
-  // Upward from the pair this version knows, each change signed by the spare before it.
   while (keys.spare) {
     const name = `keys/${keys.pair + 1}`
     const [text, signature] = [await file(`${name}.txt`), await file(`${name}.sig`)]
@@ -64,6 +64,12 @@ export async function readVersion(file: (name: string) => Promise<string | null>
     if (!next || next['pair'] !== keys.pair + 1 || !KEY.test(String(next['key'])) || !KEY.test(String(next['spare']))) break
     keys = { pair: keys.pair + 1, key: String(next['key']), spare: String(next['spare']) }
   }
+  return keys
+}
+
+/** The signed version in these files. wrong: something is there, and it is not the publisher's. */
+export async function readVersion(file: Files, built: Pair): Promise<Signed | 'missing' | 'wrong'> {
+  const keys = await keysNow(file, built)
   const [text, signature] = [await file('update.txt'), await file('update.sig')]
   if (text === null && signature === null) return 'missing'
   const said = text !== null && signature !== null ? readSigned(text, signature, UPDATE, keys.key) : null
@@ -71,13 +77,11 @@ export async function readVersion(file: (name: string) => Promise<string | null>
   return said && at && COMMIT.test(String(said['commit'])) ? { commit: String(said['commit']), at } : 'wrong'
 }
 
-type Files = (name: string) => Promise<string | null>
-
-const fetched = (repo: string): Files => async (name) => {
-  const size = Number(await git(repo, ['cat-file', '-s', `${SIGNED}:${name}`]).catch(() => 'none'))
+const fetched = (repo: string, ref = SIGNED): Files => async (name) => {
+  const size = Number(await git(repo, ['cat-file', '-s', `${ref}:${name}`]).catch(() => 'none'))
   if (!(size >= 0)) return null
   // Too large to be one of ours, but there: not the same as missing.
-  return size > TEXT_MAX ? '' : `${await git(repo, ['cat-file', 'blob', `${SIGNED}:${name}`])}\n`
+  return size > TEXT_MAX ? '' : `${await git(repo, ['cat-file', 'blob', `${ref}:${name}`])}\n`
 }
 
 /** Fetches the signatures the remote has. `there`: whether it has their branch. Throws when it cannot be asked now. */
@@ -85,6 +89,12 @@ export async function signedVersion(repo: string, remote: string, there: boolean
   if (!there) return 'missing'
   await git(repo, ['fetch', '--quiet', '--no-tags', remote, `+refs/heads/${SIGNED_BRANCH}:${SIGNED}`], 60_000)
   return readVersion(fetched(repo), built)
+}
+
+/** The signed files as they are on the page now, for what else is signed there (friend-releases.ts). A ref of its own: a look for a new version may be fetching too. */
+export async function signedFiles(repo: string, remote: string): Promise<Files> {
+  await git(repo, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', remote, `+refs/heads/${SIGNED_BRANCH}:${SIGNED}-apps`], 15_000)
+  return fetched(repo, `${SIGNED}-apps`)
 }
 
 // A new version that could not accept the one after it would lock the hub out. So its trial start is
