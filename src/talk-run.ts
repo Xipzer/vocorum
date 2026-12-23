@@ -10,10 +10,12 @@ import tls from 'node:tls'
 import type { HubConfig, HubPaths } from './config.ts'
 import { writePid } from './folder-owner.ts'
 import { readEnv } from './platform.ts'
-import { files, talkKilled, talkPaths, talkReadiness } from './talk-setup.ts'
+import { files, type Speed, talkKilled, talkPaths, talkReadiness } from './talk-setup.ts'
+import { VOICE_RATE } from './talk/audio.ts'
 import { TalkBot } from './talk/bot.ts'
-import { openHearing } from './talk/hearing.ts'
+import { openHearing, type Hearing } from './talk/hearing.ts'
 import { loadFrom, log } from './talk/libs.ts'
+import type { Voice } from './talk/mouth.ts'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -71,6 +73,12 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   const [hearing, port] = await Promise.all([openHearing(at.programs, files(at), (error) => void end(1, `the hearing ended by itself (${error.message})`)), voicePort])
   if (ending) return
 
+  if (!fs.existsSync(at.speed)) {
+    const speed = await measure(hearing, { url: `http://127.0.0.1:${port}`, key: voiceKey }).catch(() => null)
+    if (speed) fs.writeFileSync(at.speed, JSON.stringify(speed))
+    if (ending) return
+  }
+
   const usual = tls.getCACertificates('default')
   bot = new TalkBot({
     hub,
@@ -92,4 +100,24 @@ export async function talkRun(config: HubConfig, paths: HubPaths) {
   })
   fs.writeFileSync(at.ready, `${process.pid}\n`)
   log('talk: ready')
+}
+
+// As in a talk: it listens all the while.
+async function measure(hearing: Hearing, voice: Voice): Promise<Speed> {
+  const ears = hearing({ word() {}, finished() {}, speaking() {} })
+  try {
+    await wait(1000)
+    const began = performance.now()
+    const response = await fetch(`${voice.url}/speak`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${voice.key}` },
+      body: JSON.stringify({ text: 'I changed the shipping page, so it shows the full price before the last step.' }),
+      signal: AbortSignal.timeout(60_000),
+    })
+    if (!response.ok) throw new Error(`the voice answered ${response.status}`)
+    const sound = await response.arrayBuffer()
+    return { made: (performance.now() - began) / 1000, sounds: sound.byteLength / 4 / VOICE_RATE }
+  } finally {
+    ears.close()
+  }
 }

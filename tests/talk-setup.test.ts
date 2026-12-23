@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { fetchFile, makeBot, talkKilled, talkObstacles, talkPaths, talkRemove, talkSetup, talkTerms } from '../src/talk-setup.ts'
+import { fetchFile, makeBot, talkKilled, talkObstacles, talkPaths, talkSlow, talkRemove, talkSetup, talkTerms } from '../src/talk-setup.ts'
 import { writePid } from '../src/folder-owner.ts'
 import { startTestHub } from './helpers.ts'
 
@@ -34,6 +34,12 @@ test('one that was killed is said, with why that is most often; one that runs, e
   expect(talkKilled({ runs })).toMatch(/memory runs out.*2\.5 GB/)
   expect(talkKilled({ runs }, Date.now() + 1000)).toBeNull()
   fs.rmSync(path.dirname(runs), { recursive: true })
+})
+
+test('a slow computer is told what that means for him, and is no obstacle', () => {
+  expect(talkSlow({ made: 1.2, sounds: 4.5 })).toBeNull()
+  expect(talkSlow({ made: 3.4, sounds: 4.5 })).toMatch(/a little slow.*about 3 seconds\.$/)
+  expect(talkSlow({ made: 8.1, sounds: 4.5 })).toMatch(/about 8 seconds, and there are breaks.*use it all the same/)
 })
 
 test('what it costs and under which licences is said before the question', () => {

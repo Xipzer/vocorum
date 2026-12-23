@@ -755,7 +755,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
       }
       const done = await talkSetup(requireConfig(), paths, { agree, replace: flags['replace'] === true, service: flags['no-service'] !== true, say: (line) => { if (!json) console.log(line) } })
       await emit(done ?? { cancelled: true }, () => console.log(done
-        ? `Talk is on: ${done.service}.\nOpen a thread in the app and press the headphones button in its header. The browser or app asks for the microphone the first time.\nAfter you add a server, run this again so that it can be used there too.`
+        ? `Talk is on: ${done.service}.\n${done.slow ? `${done.slow}\n` : ''}Open a thread in the app and press the headphones button in its header. The browser or app asks for the microphone the first time.\nAfter you add a server, run this again so that it can be used there too.`
         : 'Nothing was changed. To go on without the question: vocorum talk setup --yes'))
       return true
     }
@@ -766,7 +766,7 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     }
     if (sub === 'status') {
       const status = await talkStatus(paths)
-      await emit(status, () => console.log(status.ready ? 'Talk is on and ready.' : status.running ? 'Talk is starting.' : (status.problem ?? `Talk is set up but does not run. What it said is in ${status.log}. To start it: vocorum talk setup`)))
+      await emit(status, () => console.log(status.ready ? `Talk is on and ready.${status.slow ? ` ${status.slow}` : ''}` : status.running ? 'Talk is starting.' : (status.problem ?? `Talk is set up but does not run. What it said is in ${status.log}. To start it: vocorum talk setup`)))
       return true
     }
     throw new Error('usage: talk setup [--yes] [--replace] [--no-service] | talk status | talk remove')

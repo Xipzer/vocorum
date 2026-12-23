@@ -62,6 +62,8 @@ export function talkPaths(paths: HubPaths) {
     ready: path.join(root, 'ready'),
     /** Its process, from its start until it ends by itself: left behind, it was killed. */
     runs: path.join(root, 'runs'),
+    /** How fast this computer speaks (Speed), measured the first time after a setup. */
+    speed: path.join(root, 'speed.json'),
     models: path.join(root, 'models'),
     programs: path.join(root, 'programs'),
     voiceSource: path.join(PACKAGES, 'voice.mjs'),
@@ -87,6 +89,25 @@ export function talkKilled(at: Pick<TalkPaths, 'runs'>, booted = Date.now() - os
   const left = fs.statSync(at.runs, { throwIfNoEntry: false })
   if (!left || left.mtimeMs < booted || runningPid(at.runs) !== null) return null
   return `Talk was stopped from outside while it ran. Most often that is Linux when the memory runs out: Talk needs about ${COST.memoryGb} GB for itself. Close something else, or turn Talk off: vocorum talk remove`
+}
+
+/** Making one sentence while it also listens: how long it took, and how long that sentence sounds, in seconds. */
+export type Speed = { made: number; sounds: number }
+
+/** What a slow computer means for him, or null. */
+export function talkSlow({ made, sounds }: Speed): string | null {
+  const late = `the first words of an answer come after about ${Math.max(2, Math.round(made))} seconds`
+  if (made > sounds * 0.9) return `This computer is slow for Talk: ${late}, and there are breaks between its sentences. You can use it all the same.`
+  if (made > 3) return `This computer is a little slow for Talk: ${late}.`
+  return null
+}
+
+function measured(at: TalkPaths): string | null {
+  try {
+    return talkSlow(JSON.parse(fs.readFileSync(at.speed, 'utf8')) as Speed)
+  } catch {
+    return null
+  }
 }
 
 /** What is in the way on this computer, in words a person can act on. */
@@ -265,7 +286,7 @@ async function serviceOf(paths: HubPaths) {
 
 // --- the commands
 
-export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, replace = false, service = true, say }: { agree: (terms: string) => Promise<boolean>; replace?: boolean; service?: boolean; say: (line: string) => void }): Promise<{ service: string } | null> {
+export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, replace = false, service = true, say }: { agree: (terms: string) => Promise<boolean>; replace?: boolean; service?: boolean; say: (line: string) => void }): Promise<{ service: string; slow: string | null } | null> {
   const at = talkPaths(paths)
   // What is there already needs no room.
   const { bavail, bsize } = fs.statfsSync(paths.root)
@@ -297,13 +318,14 @@ export async function talkSetup(config: HubConfig, paths: HubPaths, { agree, rep
   const talk = await serviceOf(paths)
   await stopAgent(talk)
   fs.rmSync(at.ready, { force: true })
-  say('Starting it')
+  fs.rmSync(at.speed, { force: true })
+  say('Starting it, and trying how fast this computer speaks')
   const where = await startAgent(talk, at.root, { service })
   for (let i = 0; !fs.existsSync(at.ready); i++) {
     if (i === 360) throw new Error(talkKilled(at) ?? `Talk was started but is not ready after 3 minutes. What it says is in ${at.log}`)
     await new Promise((resolve) => setTimeout(resolve, 500))
   }
-  return { service: where }
+  return { service: where, slow: measured(at) }
 }
 
 export async function talkRemove(config: HubConfig | null, paths: HubPaths): Promise<string[]> {
@@ -334,11 +356,11 @@ export async function talkRemove(config: HubConfig | null, paths: HubPaths): Pro
   return done
 }
 
-export async function talkStatus(paths: HubPaths): Promise<{ set_up: boolean; running: boolean; ready: boolean; problem: string | null; log: string }> {
+export async function talkStatus(paths: HubPaths): Promise<{ set_up: boolean; running: boolean; ready: boolean; problem: string | null; slow: string | null; log: string }> {
   const at = talkPaths(paths)
   const talk = await serviceOf(paths)
   const missing = talkReadiness(paths)
   const problem = missing ?? talkKilled(at)
   const running = runningPid(at.pid) !== null || ((await serviceManager()) === 'systemd' ? await run('systemctl', ['--user', 'is-active', talk.name]).then(() => true, () => false) : (await agentServiceState(talk.name)) === 'running')
-  return { set_up: missing === null, running, ready: running && fs.existsSync(at.ready), problem, log: at.log }
+  return { set_up: missing === null, running, ready: running && fs.existsSync(at.ready), problem, slow: measured(at), log: at.log }
 }
