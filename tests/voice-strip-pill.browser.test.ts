@@ -66,9 +66,16 @@ test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))(
     }
     if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: path.join(process.env['HUB_SCREENSHOTS'], 'voice-strip-pill.png'), clip: { x: 0, y: 560, width: 360, height: 240 } })
 
+    // The server the call is in says so in the rail, inside its own tile's corner.
+    const mark = p.locator('.rail .rail-item .rail-speaker')
+    expect(await mark.count()).toBe(1)
+    expect(await mark.evaluate(el => { const m = el.getBoundingClientRect(), r = el.closest('.rail')!.getBoundingClientRect(); return m.width > 0 && m.left >= r.left && m.right <= r.right })).toBe(true)
+    if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: path.join(process.env['HUB_SCREENSHOTS'], 'rail-speaker.png'), clip: { x: 0, y: 0, width: 160, height: 180 }, scale: 'device' })
+
     // The strip's own button ends the call; the pill drops back to the panel.
     await p.locator('.voice-strip').getByRole('button', { name: 'Leave voice' }).click()
     await p.locator('.voice-strip').waitFor({ state: 'detached' })
+    await expect.poll(() => mark.count()).toBe(0)
     await expect.poll(() => gap(p, '.user-panel')).toBe(6)
   } finally {
     await browser?.close()
