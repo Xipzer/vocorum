@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import type { Kit, Page } from './homes.ts'
 
-export async function buttons({ A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, stop }: Kit) {
+export async function buttons({ A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, lid, stop }: Kit) {
   // What he sees and presses, by the words on it. The press comes after the answer: it may take the page away.
   const FIND = `const vis = (el) => el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden'; const named = (el) => (el.getAttribute('aria-label') || el.innerText || el.title || '').trim(); const btn = (w, root = document) => [...root.querySelectorAll('button, [role=menuitem], a')].filter(vis).find((el) => w instanceof RegExp ? w.test(named(el)) : named(el) === w);`
   const ui = <T>(page: Page, body: string) => on<T>(page, `(() => { ${FIND} ${body} })()`)
@@ -13,7 +13,12 @@ export async function buttons({ A, B, work, room, ownerUserId, on, until, state,
   const type = (page: Page, sel: string, v: string) => until('field ' + sel, () => ui<number>(page, `const i = [...document.querySelectorAll(${JSON.stringify(sel)})].filter(vis).pop(); if (!i) return 0; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(v)}); i.dispatchEvent(new Event('input', { bubbles: true })); return 1`), 15)
   const text = (page: Page, sel = 'body') => ui<string>(page, `return [...document.querySelectorAll(${JSON.stringify(sel)})].filter(vis).map((e) => e.innerText).join(' / ').replace(/\\s+/g, ' ')`)
   const says = (page: Page, w: string, sel = 'body') => until('words ' + w, async () => (await text(page, sel))?.includes(w), 15)
-  const front = async () => ((await seen('own')) === 'visible' ? 'own' : 'further')
+  // Which one he has in front, by the app; and that page is seen. A Mac with its lid closed says of a window opened anew
+  // that it is not seen, so there the app's word is enough.
+  const front = async () => {
+    const page: Page = (await list()).some((h) => h.own && h.front) ? 'own' : 'further'
+    return lid || (await seen(page)) === 'visible' ? page : null
+  }
   const born = async (page: Page) => (await state(page))?.born
 
   await check('one hub: no switch, the title without a hub, and the plus offers another', async () => {
@@ -101,7 +106,7 @@ export async function buttons({ A, B, work, room, ownerUserId, on, until, state,
     await until('begun and never added: gone at the next start', async () => (await list()).length === 2)
   })
   await check('thrown out by that hub: its screen has its name, the way to the other, and Remove takes it alone', async () => {
-    if ((await front()) === 'own') await press('own', '/^Bob/', '.rail-hubs')
+    if ((await front()) !== 'further') await press('own', '/^Bob/', '.rail-hubs')
     await until('there', async () => (await front()) === 'further' && (await state('further'))?.text.includes('work'), 40)
     await B.hub.store.revokeDevice((await B.devices())[0]!.id); B.hub.disconnectDevice?.((await B.hub.store.listDevices())[0]!.id)
     await until('its first screen', () => ui('further', `return !!document.querySelector('.login-card') && !!btn('Go to Loft')`), 60)

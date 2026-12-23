@@ -133,7 +133,7 @@ async function check(what: string, does: () => Promise<unknown>) {
   try { const said = await does(); console.log(`pass  ${what}${typeof said === 'string' ? `: ${said}` : ''}`) } catch (e) { failed++; console.log(`FAIL  ${what}: ${(e as Error).message.slice(0, 1200)}`) }
 }
 
-const kit = { A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, stop: () => run.stop() }
+const kit = { A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, lid: !!mac, stop: () => run.stop() }
 export type Kit = typeof kit
 
 win?.prepareWindows()
