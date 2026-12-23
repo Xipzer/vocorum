@@ -5,13 +5,14 @@ import { SECRET_NAME, SECRET_PATTERNS } from './discord/local.ts'
 // of it can), so the time grows with the size of the text; tests/workspace-board-masking
 // measures every shape. Kimaki keeps a copy of these rules: change them together.
 export const REDACTED = '[redacted]'
+type Span = [start: number, end: number]
 // A private key block, its material included (the import scanner flags only the header).
 export const PEM = /-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\s\S]*?(?:-----END \1-----|$)/g
 // A name, then "=", ":" or ":=", wherever a name can start: at the start of the text, after
 // any character that is not part of a name (an indent, a diff mark, a list or quote marker, a
 // prompt, a timestamp, a table pipe, a backtick, a quote), or after an escaped line end or tab
-// in raw JSON. Not "==", "=>", "=~" or "::". An optional field's "?" may stand before the colon.
-const ASSIGNED = /(?:(?<![A-Za-z0-9_])|(?<=\\[ntr]))([A-Za-z_][A-Za-z0-9_]{0,159})["'`]?\??[ \t]*(:=|[=:])(?![=>~:])[ \t]*/g
+// in raw JSON. The quote behind it may be escaped, as in JSON that stands in a string. Not "==", "=>", "=~" or "::". An optional field's "?" may stand before the colon.
+const ASSIGNED = /(?:(?<![A-Za-z0-9_])|(?<=\\[ntr]))([A-Za-z_][A-Za-z0-9_]{0,159})(?:\\{0,7}["'`])?\??[ \t]*(:=|[=:])(?![=>~:])[ \t]*/g
 const HYPHENATED = /[A-Za-z0-9_-]/
 // The name rule shared with the import scanner, in any letter case, and its short words
 // (KEY, PASS, PWD, SEED) as the last or a middle word of a camelCase name: apiKey, sshKeyFile.
@@ -71,6 +72,20 @@ const labelStrength = (label: unknown) => { const m = typeof label === 'string' 
 // to the next space, less the punctuation that closes what it stands in.
 const QUOTED: Record<string, RegExp> = { '"': /(?:[^"\\\n]|\\.)*/y, "'": /(?:[^'\\\n]|\\.)*/y, '`': /(?:[^`\\\n]|\\.)*/y }
 const BARE = /[^\s]*/y
+// In JSON written without spaces a number, a state, a list or an object ends at its mark: what follows is the next name.
+const SCALAR = /(?:-?\d[\d.eE+-]{0,30}|true|false|null)(?=[ \t]{0,8}(?:,[ \t]{0,8}(?:\\{0,7}["'`{[]|\n|$)|[}\]]{1,20}(?:[\s,"'`\\]|$)))/y
+function jsonEnd(text: string, at: number, stop: number) {
+  let depth = 0, quote = ''
+  for (let i = at, from = at; i < stop; i++) {
+    const c = text[i]!
+    if (c === '\\') continue
+    // A quote with the backslashes before it: a string ends at the same.
+    if (c === '"') { from = i; while (from > at && text[from - 1] === '\\') from--; const mark = text.slice(from, i + 1); quote = !quote ? mark : quote === mark ? '' : quote }
+    else if (!quote && (c === '[' || c === '{')) depth++
+    else if (!quote && (c === ']' || c === '}') && !--depth) return /^(?:,\\{0,7}["{[]|[}\]])/.test(text.slice(i + 1, i + 11)) ? i + 1 : stop
+  }
+  return stop
+}
 // A closing mark is part of the value when the value holds what it closes: fn(x), <token>.
 const CLOSERS: Record<string, string> = { ',': '', ';': '', '|': '', ')': '(', ']': '[', '}': '{', '>': '<', '"': '"', "'": "'", '`': '`' }
 // What a value can be without being a secret. A state, under any name. Text with no letter or
@@ -154,6 +169,21 @@ const TEMPLATE = /^`[^`\\\n]{0,100}\$\{/
 const OBJECT = /^\{(?:[ \t]{0,8}[A-Za-z_$][\w$]{0,40}[ \t]{0,8}:[ \t]{0,8}(?:-?\d{1,6}(?:\.\d{1,6})?|true|false|null)[ \t]{0,8},?){1,8}[ \t]{0,8}\}/
 // A key's bytes, in the marks a wallet writes them with: hidden to the end of the list.
 const BYTES = /(?:(?:new[ \t])?[A-Za-z_][\w.]{0,40}\([ \t]{0,8})?\[(?:[ \t]{0,8}(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10})[ \t]{0,8},){3}(?:[ \t]{0,8}(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10})[ \t]{0,8},?)*\]?/y
+// A value in quotes that are escaped themselves, as a log writes JSON inside a string: \"token\": \"...\". It ends at the
+// same quote behind as many backslashes, or with its line.
+const ESCAPED = /\\{1,7}["'`]/y
+function escaped(text: string, at: number): Span | null {
+  ESCAPED.lastIndex = at
+  const mark = ESCAPED.exec(text)?.[0]
+  if (!mark) return null
+  let i = at + mark.length
+  for (let slashes = 0; i < text.length && text[i] !== '\n'; i++) {
+    if (text[i] === '\\') { slashes++; continue }
+    if (text[i] === mark.at(-1) && slashes === mark.length - 1) return [at + mark.length, i - slashes]
+    slashes = 0
+  }
+  return [at + mark.length, i]
+}
 const PLACEHOLDER = /\$\{[A-Za-z_$][\w$.]{0,60}\}/g
 const CODE_LENGTH = 400
 const codeWord = (word: string) => /^[A-Za-z_$]{1,32}\d{0,2}$/.test(word) && (word.length <= 8 || word.length >= 2 * words(word).length)
@@ -273,7 +303,7 @@ function literals(text: string, at: number, name: string, strength: number, show
 }
 // An Authorization header's credential (after its scheme, if it names one), a bearer token
 // anywhere, and the password in a URL.
-const AUTHORIZATION = /\b((?:Proxy-)?Authorization["'`]?[ \t]*[:=][ \t]*["'`]?(?:[A-Za-z][A-Za-z0-9_-]{0,19}[ \t]+)?)([^\s"'`,;|]{4,})/gi
+const AUTHORIZATION = /\b((?:Proxy-)?Authorization(?:\\{0,7}["'`])?[ \t]*[:=][ \t]*(?:\\{0,7}["'`])?(?:[A-Za-z][A-Za-z0-9_-]{0,19}[ \t]+)?)((?:[^\s"'`,;|\\]|\\(?!["'`\\])){4,})/gi
 const BEARER = /\b(Bearer[ \t]+)[A-Za-z0-9._~+/=-]{16,}/g
 const URL_PASSWORD = /\b([a-z][a-z0-9+.-]{1,30}:\/\/[^\s:@/]{0,256}:)[^\s@/]{1,1024}(?=@)/gi
 
@@ -300,8 +330,15 @@ function maskAssigned(text: string, page: boolean) {
       if (after) { at = TYPE.lastIndex + after[0].length; sep = '=' }
     }
     if (sep === ':' && passOutcome(name)) strength = WEAK
+    const held = escaped(text, at)
+    if (held) {
+      if (secretLike(text.slice(...held), strength, true) && !text.startsWith(REDACTED, held[0])) { out += text.slice(from, held[0]) + REDACTED; from = held[1] }
+      ASSIGNED.lastIndex = held[1]
+      continue
+    }
     const quote = QUOTED[text[at] ?? '']
-    const start = quote ? at + 1 : at, rest = quote ?? BARE
+    SCALAR.lastIndex = at
+    const start = quote ? at + 1 : at, json = /["'`]/.test(m[0]), rest = quote ?? (json && SCALAR.test(text) ? SCALAR : BARE)
     // Masked already (a key shape, or text the hub kept before): leave it as it is, but not a literal that stands after it.
     if (text.startsWith(REDACTED, start)) {
       const far = literals(text, at, name, strength, false), end = start + REDACTED.length
@@ -312,7 +349,7 @@ function maskAssigned(text: string, page: boolean) {
     if ((!quote || text[at] === '`') && isCode(text, lead, name, at, sep, strength, page)) { ASSIGNED.lastIndex = at; continue }
     rest.lastIndex = start
     rest.exec(text)
-    let end = rest.lastIndex
+    let end = json && (text[at] === '[' || text[at] === '{') ? jsonEnd(text, at, rest.lastIndex) : rest.lastIndex
     if (!quote) for (let n = 0; n < 8 && end > start; n++, end--) {
       const opener = CLOSERS[text[end - 1]!]
       if (opener === undefined || (opener && text.slice(start, end - 1).includes(opener))) break
@@ -351,7 +388,6 @@ export const encodedRuns = (text: string) => [...text.matchAll(BASE64_RUN)].filt
 
 // Where a key block stood in the text, from its first character to past its last. `blocks`,
 // when given, is told of each one.
-type Span = [start: number, end: number]
 // `page`: a page's own file, where a script is read for what it does: there a number beside a seed, a short plain word in
 // quotes, the name itself in quotes and a plain remark are part of the code. Everywhere else a line with any of them is judged as before.
 export function mask(text: string, blocks?: Span[], page = false) {

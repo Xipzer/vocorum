@@ -229,6 +229,9 @@ const hostile: Record<string, Shape> = {
   'the header with its scheme repeated': fill('Authorization: Bearer '),
   'half the header name': fill('Proxy-Author'),
   'the word Bearer': fill('Bearer '),
+  'escaped quotes that never close': fill('\\\\"token\\\\":\\\\"a'),
+  'long runs of backslashes after a name': fill('\\\\', '"token":'),
+  'lists in JSON that never close': fill('"token":['),
   'Bearer and one long token': fill('a', 'Bearer ', '!\n'),
   'Bearer and tokens one short of the length': fill('Bearer aaaaaaaaaaaaaaa '),
   'URL schemes': fill('a://'),
@@ -507,6 +510,16 @@ test('a literal still being written never shows, nor one behind a value that is 
   if (masked(`## Now\nconst token = f(${'a.b, '.repeat(75)}'${secret.repeat(4)}')\n`).includes('hunter')) shown.push('over the length that is read')
   expect(shown).toEqual([])
   for (const line of ["{ sql: 'DELETE FROM sessions WHERE token_hash = ?', args: [hash] },", "[{ text: 'PASSWORD=[redacted]', level: 'info' }]", '<button onclick="token = opts.token">Read it again</button>']) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
+})
+
+test.each(ways)('JSON written without spaces, and JSON inside a string, however deep, lose each secret and nothing else: %s', (_, masked) => {
+  const secret = 'two hunter2hunter2', all = [
+    { token: secret, name: 'Jane-Doe-12' }, { password: `a"b\\${secret}` }, { apiKey: `it's ${secret}`, x: 1 }, { tokens: 1200, password: secret }, { key: true, token: secret }, { secret: null, password: secret }, { tokens: [1, 2, 3], password: secret },
+    { keys: ['a'], password: secret }, { keys: ['}]'], token: secret }, { usage: { tokens: { in: 1 } }, password: secret }, { secret: { a: secret } }, { password: [secret, secret] }, { Authorization: 'Basic hunter2hunter2', x: 1 }, { a: [{ db_password: 482913, api_key: secret }] },
+  ]
+  for (const value of all) for (let text = JSON.stringify(value), deep = 0; deep < 4; deep++, text = JSON.stringify({ msg: text })) expect(masked(`## Now\n${text}\n`), text).not.toMatch(/hunter2|482913/)
+  for (let text = JSON.stringify({ tokens: 1200, name: 'Jane Doe-12', steps: ['a', 'b'], ok: true }), deep = 0; deep < 4; deep++, text = JSON.stringify({ msg: text })) expect(masked(`## Now\n${text}\n`)).toBe(`## Now\n${text}\n`)
+  expect(masked('## Now\n{"password":482913,"name":"Jane Doe-12"}\n')).toBe('## Now\n{"password":[redacted],"name":"Jane Doe-12"}\n')
 })
 
 test.each(ways)('a plain setting has its value there and no name, so a word without quotes is hidden: %s', (_, masked) => {
