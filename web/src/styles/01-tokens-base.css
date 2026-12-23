@@ -270,9 +270,11 @@
      logo is. Set here only, never per theme; a mark with none is drawn in the text colour. */
   --maker-anthropic: #d97757;
   --maker-google: #4e8df5;
-  --maker-mistral-top: #f7d046;
-  --maker-mistral-mid: #f2a73b;
-  --maker-mistral-low: #ee792f;
+  --maker-mistral-1: #ffd800;
+  --maker-mistral-2: #ffaf00;
+  --maker-mistral-3: #ff8205;
+  --maker-mistral-4: #fa500f;
+  --maker-mistral-5: #e10500;
   --maker-deepseek: #4d6bfe;
   --maker-meta: #0a7cff;
   /* Discord's channel and server headers: 49 (--custom-channel-header-height). */

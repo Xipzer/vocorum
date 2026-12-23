@@ -23,15 +23,11 @@
 .sheet-item > .provider-mark.meta {
   color: var(--maker-meta);
 }
-.provider-mark .mistral-top {
-  fill: var(--maker-mistral-top);
-}
-.provider-mark .mistral-mid {
-  fill: var(--maker-mistral-mid);
-}
-.provider-mark .mistral-low {
-  fill: var(--maker-mistral-low);
-}
+.provider-mark .mistral-1 { fill: var(--maker-mistral-1); }
+.provider-mark .mistral-2 { fill: var(--maker-mistral-2); }
+.provider-mark .mistral-3 { fill: var(--maker-mistral-3); }
+.provider-mark .mistral-4 { fill: var(--maker-mistral-4); }
+.provider-mark .mistral-5 { fill: var(--maker-mistral-5); }
 
 /* Threads picked for a bulk action (bulk.ts): the same faint accent as picked messages. */
 .channel.picked,

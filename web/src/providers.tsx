@@ -54,12 +54,13 @@ export function ProviderMark({ model, size = 16, decorative = false }: { model: 
       )}
       {maker === 'xai' && <path d="M3 2.5l10 11M13 2.5l-4 4.4M7 9.1l-4 4.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />}
       {maker === 'mistral' && (
+        // Their M in blocks, on seven columns and five rows, each row a deeper orange.
         <g>
-          <rect className="mistral-top" x="1.5" y="2" width="4" height="4" />
-          <rect className="mistral-top" x="10.5" y="2" width="4" height="4" />
-          <rect className="mistral-mid" x="1.5" y="6" width="13" height="4" />
-          <rect className="mistral-low" x="1.5" y="10" width="4" height="4" />
-          <rect className="mistral-low" x="10.5" y="10" width="4" height="4" />
+          <path className="mistral-1" d="M3 3h2v2H3zM11 3h2v2h-2z" />
+          <path className="mistral-2" d="M3 5h4v2H3zM9 5h4v2H9z" />
+          <path className="mistral-3" d="M3 7h10v2H3z" />
+          <path className="mistral-4" d="M3 9h2v2H3zM7 9h2v2H7zM11 9h2v2h-2z" />
+          <path className="mistral-5" d="M1 11h6v2H1zM9 11h6v2H9z" />
         </g>
       )}
       {maker === 'deepseek' && <path d="M2 9.5c2.5 3.5 8.5 3.8 11-.5.7-1.3 1-2.6 1-4-1.2 1.2-2.6 1.7-4 1.5-2.7-.3-5 1-8 3Z" fill="currentColor" />}
