@@ -95,6 +95,8 @@ export function cleanWindows() {
     // Device keys that older releases kept in Credential Manager for their test profiles.
     ps(`foreach ($c in (cmdkey /list | Select-String 'target=(\\S*dev\\.xipz\\.vocorum\\S*)' | % { $_.Matches[0].Groups[1].Value })) { cmdkey /delete:$c | Out-Null }; exit 0`)
   }
+  // Windows lets go of the web view's files a moment after its processes: WSL calls that by several names.
+  ps(`foreach ($n in 1..20) { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue ${quote(work)}; if (!(Test-Path ${quote(work)})) { break }; Start-Sleep -Milliseconds 500 }; exit 0`)
   fs.rmSync(toWsl(work), { recursive: true, force: true })
 }
 
