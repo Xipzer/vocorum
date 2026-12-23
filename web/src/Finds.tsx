@@ -238,7 +238,7 @@ export function LinkRows({ results, onOpen }: { results: SearchResult[]; onOpen:
     <div className="find-rows">
       {results.flatMap((r) =>
         linksOf(r.message).map((link) => (
-          <button key={`${r.message.id} ${link.url}`} data-place={r.message.id} className="find-row" onClick={() => onOpen(r)}>
+          <button key={`${r.message.id} ${link.url}`} data-place={r.message.id} data-opens={r.channel.id} className="find-row" onClick={() => onOpen(r)}>
             <LinkMark link={link} />
             <span className="find-text">
               <b>{link.title ?? host(link.url)}</b>
@@ -256,7 +256,7 @@ export function FileRows({ results, onOpen }: { results: SearchResult[]; onOpen:
   return (
     <div className="find-rows">
       {filesOf(results).map(({ a, r }: { a: Attachment; r: SearchResult }) => (
-        <button key={a.id} data-place={r.message.id} className="find-row" onClick={() => onOpen(r)}>
+        <button key={a.id} data-place={r.message.id} data-opens={r.channel.id} className="find-row" onClick={() => onOpen(r)}>
           <span className="find-mark find-file">
             <FileGlyph kind={kindOf(a)} />
           </span>

@@ -145,7 +145,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
             const unread = snowflakeGt(lasts[post.id], seen[post.id])
             const applied = postTags(channel, post)
             return (
-              <button key={post.id} className={`forum-post${post.thread_metadata?.archived ? ' archived' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(post.id)}>
+              <button key={post.id} data-opens={post.id} className={`forum-post${post.thread_metadata?.archived ? ' archived' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(post.id)}>
                 {applied.length > 0 && (
                   <span className="forum-post-tags">
                     {applied.map((t) => (

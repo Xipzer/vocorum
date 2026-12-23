@@ -46,11 +46,13 @@ export type NotificationProps = {
   /** Nothing was said that can be shown: the sentence stands alone, with no colon and no quote. */
   wordless?: boolean
   onOpen: () => void
+  /** The chat a press opens, asked for as the finger goes down (App.tsx). */
+  opens?: string
   /** The hold's menu: Remove Notification first, then the row's own actions. */
   actions: RowAction[]
 }
 
-export function NotificationItem({ id, avatar, who, did, where, at, children, wordless, onOpen, actions }: NotificationProps) {
+export function NotificationItem({ id, avatar, who, did, where, at, children, wordless, onOpen, opens, actions }: NotificationProps) {
   const face = useRef<HTMLDivElement>(null)
   const age = useMessageAge(at, shortAgo)
   useLayoutEffect(() => {
@@ -62,7 +64,7 @@ export function NotificationItem({ id, avatar, who, did, where, at, children, wo
   return (
     <div className="notif" data-mention={id}>
       <HoldRow label={sentence} title={sentence} headless actions={actions}>
-        <div ref={face} className="notif-open" role="button" tabIndex={0} aria-label={`${sentence}${age ? `, ${age}` : ''}`}
+        <div ref={face} className="notif-open" data-opens={opens} role="button" tabIndex={0} aria-label={`${sentence}${age ? `, ${age}` : ''}`}
           onClick={(e) => { if (!(e.target as HTMLElement).closest('a, button, [role=button]:not(.notif-open)')) onOpen() }}
           onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen() } }}>
           <span className="notif-avatar" aria-hidden="true">{avatar}</span>
@@ -102,7 +104,7 @@ export function MentionNotification({ m, ctx, onJump, extra }: { m: Mention; ctx
   // On screen here, as on the Inbox's cards: its notice goes, and no notice comes for it.
   usePreviewedMessage(m.message.id)
   return (
-    <NotificationItem id={m.message.id} avatar={<AuthorAvatar author={m.message.author} channel={store.channel(m.channel.id)} name={author} size="panel" />}
+    <NotificationItem id={m.message.id} opens={m.channel.id} avatar={<AuthorAvatar author={m.message.author} channel={store.channel(m.channel.id)} name={author} size="panel" />}
       who={author} did="mentioned you in" where={mentionPlace(m)} at={m.message.timestamp} onOpen={onJump} actions={extra}>
       <Markdown text={m.message.content} ctx={ctx} />
       {!m.message.content && summary(m.message, ctx.userName)}

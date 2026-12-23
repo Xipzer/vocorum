@@ -45,7 +45,7 @@ const Run = memo(function Run({ s, names, onOpen, onDismiss, age, selected, sele
       <button className="run-pick" role="checkbox" aria-label={`Select ${title}`} aria-checked={selected} onClick={() => toggle([s])}>
         <i className="st busy" /><span className="run-box">{selected && <Icon name="tick" size={14} />}</span>
       </button>
-      <button className="ov-main" {...(desktop ? press : {})} onClick={() => selecting ? toggle([s]) : onOpen(s.id)}>
+      <button className="ov-main" data-opens={selecting ? undefined : s.id} {...(desktop ? press : {})} onClick={() => selecting ? toggle([s]) : onOpen(s.id)}>
         <span className="ov-title">{title}</span>
         {!desktop && clock}
         <span className="ov-line">{s.lastStep ? names(s.lastStep) : 'Working'}</span>

@@ -151,7 +151,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
   const where = <span className="ov-where">{[session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · ')}</span>
   const body = (
     <>
-      <button className="ov-main" onClick={open}>
+      <button className="ov-main" data-opens={formsOnly ? undefined : session.id} onClick={open}>
         <i className={`st ${session.state}`} />
         <span className="ov-title">
           {title}
@@ -173,7 +173,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
             ))}
           </div>
         ) : (
-          <button className="ov-open" onClick={() => onOpen(session.id)}>
+          <button className="ov-open" data-opens={session.id} onClick={() => onOpen(session.id)}>
             Open to answer <Icon name="chevron" size={14} />
           </button>
         ))}

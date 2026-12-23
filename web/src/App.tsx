@@ -1103,7 +1103,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
               const state = states[link.id]
               const quiet = !state || state === 'idle' || state === 'done'
               return (
-                <button key={link.id} className="threads-popout-row" onClick={() => { peek.close(); onOpen(link.id) }} title={[LINK_LABEL[link.kind], !quiet && STATE_LABEL[state]].filter(Boolean).join('\n')}>
+                <button key={link.id} data-opens={link.id} className="threads-popout-row" onClick={() => { peek.close(); onOpen(link.id) }} title={[LINK_LABEL[link.kind], !quiet && STATE_LABEL[state]].filter(Boolean).join('\n')}>
                   <Icon name="link" size={16} />
                   <span className="threads-popout-name"><E>{thread ? title(thread) : 'A thread not on this hub'}</E></span>
                   {quiet ? <span className="threads-popout-age">{SHORT_KIND[link.kind]}</span> : <i className={`st ${state}`} aria-label={STATE_LABEL[state]} />}
@@ -1130,7 +1130,7 @@ function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string
   const row = useRef<HTMLButtonElement>(null)
   useRowLight(row, state === 'waiting')
   return (
-    <button ref={row} {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
+    <button ref={row} data-opens={link.id} {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
       {state === 'busy' && <BusyHalo />}
       <Icon name="link" size={14} />
       <span className="channel-name"><E>{name}</E></span>
@@ -1522,7 +1522,7 @@ function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpe
           <div ref={pop} className="threads-popout" role="dialog" aria-label={title} onMouseEnter={enter} onMouseLeave={leave}>
             <div className="threads-popout-title">{title}</div>
             {list.map((t) => (
-              <button key={t.id} className="threads-popout-row" onClick={() => { close(); onOpen(t.id) }}>
+              <button key={t.id} data-opens={t.id} className="threads-popout-row" onClick={() => { close(); onOpen(t.id) }}>
                 <ThreadStarter thread={t} />
                 <span className="threads-popout-name">{plain(t.name ?? '')}</span>
                 <span className="threads-popout-dot" aria-hidden="true">•</span>
@@ -3046,15 +3046,16 @@ function Main() {
       for (const r of [...snapshots.keys()].slice(0, -3)) snapshots.delete(r)
     }, page)
   }, [current, drawer])
-  // Phones: a finger down on a row asks for its chat's messages, so the chat is ready to slide in
+  // Phones: a finger down on whatever opens a chat (a row of the list, a panel's row, a thread's card, a link in a
+  // message) asks for its messages, so the chat is ready to slide in
   // when the tap ends, not loading as it slides (Xipz, item 40: prepared before the slide starts).
   // A chat already loaded asks for nothing (store.loadMessages).
   useEffect(() => {
     const down = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' || !isPhone()) return
-      const row = (e.target as Element | null)?.closest?.<HTMLElement>('[data-nav]:not([data-voice-channel])')
-      const id = row?.dataset['nav']
-      if (id && /^\d+$/.test(id)) void store.loadMessages(id).catch(() => {})
+      const row = (e.target as Element | null)?.closest?.<HTMLElement>('[data-nav]:not([data-voice-channel]), [data-opens], a[href*="#/c/"]')
+      const id = row?.dataset['nav'] ?? row?.dataset['opens'] ?? (row instanceof HTMLAnchorElement && row.origin === location.origin ? /^#\/c\/(\d+)/.exec(row.hash)?.[1] : undefined)
+      if (id && /^\d+$/.test(id) && store.channel(id)) void store.loadMessages(id).catch(() => {})
     }
     document.addEventListener('pointerdown', down, { capture: true, passive: true })
     return () => document.removeEventListener('pointerdown', down, { capture: true })
@@ -3228,9 +3229,26 @@ function Main() {
   const members = (channelId: string) => (isPhone() ? setPanel({ kind: 'members', channelId, modal: true }) : togglePanel({ kind: 'members', channelId }))
   sessionActions.members = (channelId) => (isPhone() ? members(channelId) : setPanel({ kind: 'members', channelId }))
   sessionActions.channelPage = (channelId) => setPanel({ kind: 'channel', channelId })
+  // Phones, from the list or a thread's card: a chat with no messages here yet slides in once they are (or after
+  // OPEN_WAIT_MS), not as an empty skeleton they then land on mid-slide or after it (Xipz: the
+  // chat not in memory shows its skeleton while it slides in). The finger down on the row has
+  // asked for them already. A later tap wins.
+  const whenReady = (id: string, go: () => void) => {
+    const turn = ++opening.current
+    if (isPhone() && id !== current && /^\d+$/.test(id) && !store.data.messages[id]?.list.length) {
+      // The selected row can disappear before its page is ready. An
+      // unrelated deletion elsewhere should not cancel this tap.
+      const viewer = store.data.viewerVersion, known = store.channel(id)
+      void store.messagesReady(id, OPEN_WAIT_MS).then(() => {
+        if (turn === opening.current && viewer === store.data.viewerVersion && (!known || store.channel(id))) go()
+      })
+      return
+    }
+    go()
+  }
   // A thread opened from its channel sits beside it on desktop (Discord's split view).
   sessionActions.openThread = (id) => {
-    if (isPhone() || current === id) setCurrent(id)
+    if (isPhone() || current === id) whenReady(id, () => setCurrent(id))
     else setPanel({ kind: 'split', channelId: id })
   }
   sessionActions.services = () => setPanel({ kind: 'machines', tab: 'services' })
@@ -3591,12 +3609,12 @@ function Main() {
     if (panel && RETURNING.has(panel.kind)) leaving.current = { panel, route: current, entry: entries.at, same: channelId === current }
   }
   // A thread picked in a channel's Threads. A computer's popout is no place to come back to.
-  const openThread = (id: string) => {
+  const openThread = (id: string) => whenReady(id, () => {
     if (isPhone() || panelCoversChat()) leaveList(id)
     setCurrent(id)
     setDrawer(false)
     setPanel(null)
-  }
+  })
   const jump = (channelId: string, messageId: string) => {
     leaveList(channelId)
     setJumpTo({ channelId, messageId, nonce: Date.now() })
@@ -3647,20 +3665,8 @@ function Main() {
   }
   pickGuildRef.current = pickGuild
   const open = (id: string) => {
-    // Phones, from the list: a chat with no messages here yet slides in once they are (or after
-    // OPEN_WAIT_MS), not as an empty skeleton they then land on mid-slide or after it (Xipz: the
-    // chat not in memory shows its skeleton while it slides in). The finger down on the row has
-    // asked for them already. A later tap wins.
-    const turn = ++opening.current
-    if (isPhone() && drawer && id !== current && /^\d+$/.test(id) && !store.data.messages[id]?.list.length) {
-      // The selected row can disappear before its page is ready. An
-      // unrelated deletion elsewhere should not cancel this tap.
-      const viewer = store.data.viewerVersion, known = store.channel(id)
-      void store.messagesReady(id, OPEN_WAIT_MS).then(() => {
-        if (turn === opening.current && viewer === store.data.viewerVersion && (!known || store.channel(id))) openNow(id)
-      })
-      return
-    }
+    if (drawer) return whenReady(id, () => openNow(id))
+    opening.current++
     openNow(id)
   }
   const openNow = (id: string) => {

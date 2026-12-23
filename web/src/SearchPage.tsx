@@ -658,7 +658,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
       ? <Snippet text={r.snippet} source={m.content} userName={nameOfUser} channelName={channelName} />
       : <span className="snippet">{plain(m.content, nameOfUser, channelName).slice(0, cards ? 600 : 200) || listedFiles(m).map(shownFileName).join(', ') || 'View message'}</span>
     const avatar = <AuthorAvatar author={m.author} channel={latest} name={name} size="inline" />
-    return <button key={m.id} data-result={m.id} className="result" aria-busy={opening?.hit === r} onClick={() => open(r)}>
+    return <button key={m.id} data-result={m.id} data-opens={r.channel.id} className="result" aria-busy={opening?.hit === r} onClick={() => open(r)}>
       <span className="result-where" title={context}>{cards ? <>
         <Icon name={thread ? 'thread' : 'hash'} size={16} />
         <b>{plain(place.name ?? '') || 'Conversation'}</b>
@@ -833,7 +833,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           <>
             {matchedThreads.length === 0 && <Empty icon="thread" title="No threads">{text ? 'No thread here is named so.' : 'Threads in this channel show here.'}</Empty>}
             {matchedThreads.map((t) => (
-              <button key={t.id} className="search-place" onClick={() => onOpen?.(t.id)}>
+              <button key={t.id} data-opens={t.id} className="search-place" onClick={() => onOpen?.(t.id)}>
                 <Icon name="thread" size={20} />
                 <span>
                   <b>{plain(t.name ?? '')}</b>

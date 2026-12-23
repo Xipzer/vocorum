@@ -385,7 +385,7 @@ function Strip({ state, channel, on, onOpen }: { state: HubState; channel: Chann
   const micOff = voice.mute || voice.listenOnly
   return (
     <div className="voice-strip">
-      <button className="voice-strip-where" onClick={() => channel && onOpen(channel.id)}>
+      <button className="voice-strip-where" data-opens={channel?.id} onClick={() => channel && onOpen(channel.id)}>
         <span className={`voice-strip-status${voice.status === 'connecting' ? ' connecting' : ''}`}><WaitLine done={voice.status !== 'connecting'}>{connectionLabel(voice)}</WaitLine></span>
         <span className="voice-strip-channel">
           <span className="voice-strip-place">
@@ -434,7 +434,7 @@ function Pill({ id, name, dm, onOpen }: { id: string; name: string; dm?: boolean
   const micOff = voice.mute || voice.listenOnly
   return (
     <div className="voice-strip call-pill" role="group" aria-label="Voice call" data-swipe="off">
-      <button className="voice-strip-where" onClick={() => onOpen(id)} aria-label={`Return to ${name}`}>
+      <button className="voice-strip-where" data-opens={id} onClick={() => onOpen(id)} aria-label={`Return to ${name}`}>
         <span className={`voice-strip-status${voice.status === 'connecting' ? ' connecting' : ''}`}>
           <E>{name}</E>
         </span>

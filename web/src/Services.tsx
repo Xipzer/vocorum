@@ -600,7 +600,7 @@ function ServiceDetail({ unit, signal, service, all, clears, outcome, onOutcome,
               return (
                 <Fragment key={id}>
                   {i < 2 && <h3 className="db-list-head service-head">{i === 0 ? 'Agent' : 'Also worked on it'}</h3>}
-                  <button type="button" className="service-agent linked-row" onClick={() => onOpen(id)} title={i === 0 ? 'The agent that last started, restarted or changed this service' : undefined}>
+                  <button type="button" className="service-agent linked-row" data-opens={id} onClick={() => onOpen(id)} title={i === 0 ? 'The agent that last started, restarted or changed this service' : undefined}>
                     <Icon name="thread" size={16} />
                     <span className="channel-name">{thread ? plain(thread.name ?? '') : 'A thread that is not in your list'}</span>
                     <Icon name="chevron" size={14} />

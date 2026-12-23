@@ -88,7 +88,7 @@ export function useStopStarted(told: (programs: StartedProgram[]) => void) {
 export function StartedRows({ rows, onOpen, onAsk, onStop }: { rows: Started[]; onOpen: (thread: string) => void; onAsk: (p: Started, from: Element) => void; onStop: (p: Started, from: Element) => void }) {
   return rows.map((p) => (
     <HoldRow key={p.key} className="service-hold" label={p.name} actions={[p.ids && { id: 'stop', label: 'Stop', name: `Stop ${p.name}`, icon: 'stop', tone: 'destructive', costly: true, run: (row) => onStop(p, row) }, { id: 'ask', label: 'Ask agent', name: `Ask agent about ${p.name}`, icon: 'robot', run: (row) => onAsk(p, row) }]}>
-      <button type="button" className="service-row started" disabled={!p.thread} onClick={() => p.thread && onOpen(p.thread)}>
+      <button type="button" className="service-row started" data-opens={p.thread || undefined} disabled={!p.thread} onClick={() => p.thread && onOpen(p.thread)}>
         <span className="service-line">
           <i className={`st ${p.closed ? 'left' : 'ok'}`} role="img" aria-label={p.closed ? 'Left running' : 'Running'} />
           <b>{p.name}</b>
