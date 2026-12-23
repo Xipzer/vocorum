@@ -100,6 +100,8 @@ test('the key is one the hub takes, its own for each file and name', () => {
   for (const key of keys) expect(key).toMatch(/^[A-Za-z0-9:_-]{8,100}$/)
   expect(new Set(keys).size).toBe(4)
   expect(partsKey(long, 'a.png')).toBe(keys[0])
+  // It goes in an address, and an address can end in a log.
+  expect(partsKey('Payslip March.pdf-0.8412', 'Payslip March.pdf')).toMatch(/^0-8412:[a-z0-9]{7}$/)
 })
 
 test("the page's upload in parts arrives through the app, which hands on only the headers it knows", async () => {

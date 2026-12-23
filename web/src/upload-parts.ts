@@ -20,8 +20,9 @@ export const nextPart = (size: number, tookMs: number, largest = LARGEST) => too
 
 // The same file under another name is another upload: the hub takes the name when it begins.
 const mark = (text: string) => { let h = 0; for (const c of text) h = (Math.imul(h, 31) + c.codePointAt(0)!) >>> 0; return h.toString(36).padStart(7, '0') }
-/** What the hub knows an upload by: this file of this message box, under this name. */
-export const partsKey = (key: string, name: string) => `${key.replace(/[^A-Za-z0-9:_-]/g, '-').slice(-80)}:${mark(key + name)}`
+/** What the hub knows an upload by: this file of this message box, under this name. It stands in an address, so it
+ *  does not say the name: of the box's key only the random end (draft.ts). */
+export const partsKey = (key: string, name: string) => `${key.slice(key.lastIndexOf('-') + 1).replace(/[^A-Za-z0-9:_-]/g, '-').slice(-80)}:${mark(key + name)}`
 
 /** `moved`: told how far this one request's body has gone, 0 to 1, where the web view can say. */
 type Ask = <T>(path: string, init: RequestInit, moved?: (part: number) => void) => Promise<T>
