@@ -1289,6 +1289,8 @@ const MessageItem = memo(function MessageItem({
   }
   const toggle = (emoji: string) => { haptic('light'); return react(emoji, !mineOn(emoji)) }
   const canManage = can(P.MANAGE_MESSAGES, channelId)
+  // The hub takes a reaction, his own emoji beside another's too, only with the right to add one.
+  const mayReact = !reads && can(P.ADD_REACTIONS, channelId)
   const pinOk = !reads && (can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId))
   const bookmarked = useStore(() => store.isBookmarked(message.id))
   const toggleBookmark = () => void store.toggleBookmark(channelId, message.id).catch(onError)
@@ -1449,7 +1451,7 @@ const MessageItem = memo(function MessageItem({
       headless: true,
       // Discord's stands with its top 40% down the screen (measured on its iPhone app: 382 of 956pt).
       half: { shown: 0.6 },
-      lead: reads ? undefined : (finish) => [
+      lead: !mayReact ? undefined : (finish) => [
         <PhoneReactions key="quick" channelId={channelId} draw={emoji => (
           <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`}>
             <Emoji immediate emoji={emoji} />
@@ -1498,14 +1500,14 @@ const MessageItem = memo(function MessageItem({
     return !isDesktop() ? onSheet(phoneMenu(at)) : onSheet({
       at,
       title: name,
-      lead: reads ? undefined : (finish) => menuQuick().map((emoji) => (
+      lead: !mayReact ? undefined : (finish) => menuQuick().map((emoji) => (
         <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
           <Emoji immediate emoji={emoji} />
         </button>
       )),
       subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || undefined,
       groups: [
-        reads ? [] : [
+        !mayReact ? [] : [
           { label: W.addReaction, icon: 'smile', more: true, run: () => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)) },
         ],
         reads ? [] : [
@@ -1569,7 +1571,7 @@ const MessageItem = memo(function MessageItem({
     // what its sender can do with it (Retry, Copy Text or Save audio, Delete), as Discord's.
     const unsent = isPhone() && !(e.target as Element).closest('button, a') ? unsentOf(message, waits) : null
     if (unsent) return onSheet(unsentSheet(message, unsent))
-    if (!isPhone() || reads || message.local || (e.target as Element).closest('button, a, input, textarea, video, audio, img, pre, [role=button], .sheet-layer')) return
+    if (!isPhone() || !mayReact || message.local || (e.target as Element).closest('button, a, input, textarea, video, audio, img, pre, [role=button], .sheet-layer')) return
     const now = performance.now(), last = lastTap.current
     lastTap.current = last && now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30 ? null : { t: now, x: e.clientX, y: e.clientY }
     if (lastTap.current) return
@@ -1620,7 +1622,7 @@ const MessageItem = memo(function MessageItem({
     }
     else if (key === 'e' && mine && message.content) beginEdit()
     else if (key === 'p' && pinOk) changePin(below(el))
-    else if (key === '+' || key === '=') setPicker(el.getBoundingClientRect())
+    else if ((key === '+' || key === '=') && mayReact) setPicker(el.getBoundingClientRect())
     else if ((key === 'Delete' || key === 'Backspace') && (mine || canManage)) confirmDelete(below(el))
     else if (key === 'Escape') el.closest('.chat')?.querySelector<HTMLElement>('.composer textarea')?.focus()
     else return
@@ -1764,9 +1766,9 @@ const MessageItem = memo(function MessageItem({
         {reactionsShown?.length ? (
           <div className="reactions" {...focusHome}>
             {reactionsShown.map((r) => (
-              <ReactionPill key={r.emoji} reaction={r} channelId={channelId} messageId={message.id} onToggle={() => toggle(r.emoji)} onList={() => showReactions(r.emoji)} still={reads} />
+              <ReactionPill key={r.emoji} reaction={r} channelId={channelId} messageId={message.id} onToggle={() => toggle(r.emoji)} onList={() => showReactions(r.emoji)} still={!mayReact && (reads || !r.me)} />
             ))}
-            {!reads && <button className="reaction add" onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction">
+            {mayReact && <button className="reaction add" onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction">
               <Icon name="smile" size={20} />
             </button>}
           </div>
@@ -1786,19 +1788,19 @@ const MessageItem = memo(function MessageItem({
         {bookmarks && <button onClick={toggleBookmark} aria-label={bookmarked ? 'Remove Bookmark' : 'Bookmark Message'} title={bookmarked ? 'Remove Bookmark' : 'Bookmark Message'}><Icon name={bookmarked ? 'bookmarked' : 'bookmark'} size={20} /></button>}
         {pinOk && <button onClick={() => changePin(null)} aria-label={message.pinned ? W.unpinMessage : W.pinMessage} title={message.pinned ? W.unpinMessage : W.pinMessage}><Icon name="pin" size={20} /></button>}
         {!reads && <>
-          <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction"><Icon name="smile" size={20} /></button>
+          {mayReact && <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction"><Icon name="smile" size={20} /></button>}
           {!closed && <button onClick={() => onReply(message, false)} aria-label="Reply" title="Reply"><Icon name="reply" size={20} /></button>}
           <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward"><Icon name="forward" size={20} /></button>
         </>}
         {(mine || canManage) && <button className="danger" onClick={() => deleteAfterUndo(channelId, message)} aria-label={W.deleteMessage} title={W.deleteMessage}><Icon name="trash" size={20} /></button>}
       </div> : hot && !privateReply && !message.local && editing === null && <div className="message-actions" role="toolbar" aria-label="Message actions">
-        {!reads && quickEmoji(3).map((emoji) => (
+        {mayReact && quickEmoji(3).map((emoji) => (
           <button key={emoji} className={`quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => toggle(emoji)} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
             <Emoji emoji={emoji} />
           </button>
         ))}
-        {!reads && <i className="actions-rule" />}
-        {!reads && <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction">
+        {mayReact && <i className="actions-rule" />}
+        {mayReact && <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction">
           <Icon name="smile" size={20} />
         </button>}
         {/* As Discord's: Reply on another person's message, Edit on your own, then Forward; Pin is under More. */}

@@ -163,6 +163,7 @@ function Controls({ state, channel, here, chat }: { state: HubState; channel: Ch
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const dm = isDm(channel)
   const canSpeak = dm || can(P.SPEAK, channel)
+  const mayJoin = dm || can(P.CONNECT, channel)
   const micOff = voice.mute || voice.listenOnly || !canSpeak
   // Phones only: on desktop the header's button shows the chat.
   const chatButton = chat && (
@@ -190,8 +191,8 @@ function Controls({ state, channel, here, chat }: { state: HubState; channel: Ch
         </>
       ) : (
         <>
-          <button className="voice-join" onClick={() => dm ? call(channel) : void join(channel.id, state.me.id)} disabled={voice.status === 'connecting'}>
-          {voice.channelId && voice.channelId !== channel.id ? 'Move here' : dm ? 'Join call' : 'Join voice'}
+          <button className="voice-join" onClick={() => dm ? call(channel) : void join(channel.id, state.me.id)} disabled={!mayJoin || voice.status === 'connecting'}>
+          {!mayJoin ? 'You can’t join here' : voice.channelId && voice.channelId !== channel.id ? 'Move here' : dm ? 'Join call' : 'Join voice'}
           </button>
           {chatButton}
         </>

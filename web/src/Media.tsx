@@ -8,6 +8,7 @@ import type { Attachment, Embed, EmbedMedia, Poll, Snapshot, StickerItem } from 
 import { playOnOpen } from './display.ts'
 import { api, ApiError } from './api.ts'
 import { store, useAccessScope, useStore } from './store.ts'
+import { can, P } from './perms.ts'
 import { Dialog } from './Dialog.tsx'
 import { highlight } from './highlight.tsx'
 import { openInWorkspace, openItemInWorkspace, showsInWorkspace } from './board-route.ts'
@@ -1845,6 +1846,8 @@ const deniedPoll = (error: unknown) => error instanceof ApiError && [401, 403, 4
 function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollProps & { useInitial: boolean }) {
   const [result, setPoll] = useState<Poll | null>(useInitial ? initial : null)
   const poll = readOnly ? initial : result
+  // The hub counts a vote as a reaction.
+  const mayVote = useStore(() => can(P.ADD_REACTIONS, channel))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const revision = useRef(0)
@@ -1884,7 +1887,7 @@ function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollPro
     return () => { unsubscribe() }
   }, [initial, channel, message, readOnly])
   async function vote(id: number) {
-    if (!poll || voting.current || pollClosed(poll) || readOnly || store.data.pendingAccess || !store.channel(channel)) return
+    if (!poll || voting.current || pollClosed(poll) || readOnly || !mayVote || store.data.pendingAccess || !store.channel(channel)) return
     const mine = [...counts.values()].filter(c => c.me_voted).map(c => c.id)
     const answers = mine.includes(id) ? mine.filter(a => a !== id) : poll.allow_multiselect ? [...mine, id] : [id]
     voting.current = true
@@ -1896,7 +1899,8 @@ function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollPro
       if (current === revision.current) setPoll(next)
     } catch (e) {
       if (current !== revision.current) return
-      if (deniedPoll(e)) { refreshAfter.current = false; setPoll(null) }
+      // The vote was refused; whether he may still see the poll is for the next read to say.
+      if (deniedPoll(e)) { refreshAfter.current = true; setPoll(null) }
       else if (e instanceof ApiError && e.status === 409) { setPoll(null); refreshAfter.current = true }
       else setError('Could not confirm your vote. Check the results and try again.')
     } finally {
@@ -1915,14 +1919,14 @@ function ViewerPoll({ initial, channel, message, readOnly, useInitial }: PollPro
   return (
     <div className={`poll${closed ? ' closed' : ''}`}>
       <div className="poll-question">{poll.question.text}</div>
-      <div className="poll-hint">{closed ? 'Final results' : readOnly ? 'Read-only poll' : poll.allow_multiselect ? 'Select one or more answers' : 'Select one answer'}</div>
+      <div className="poll-hint">{closed ? 'Final results' : readOnly ? 'Read-only poll' : !mayVote ? 'You can’t vote here' : poll.allow_multiselect ? 'Select one or more answers' : 'Select one answer'}</div>
       <FormError>{error}</FormError>
       <div className="poll-answers">
         {poll.answers.map((a) => {
           const c = counts.get(a.answer_id)
           const pct = total ? Math.round(((c?.count ?? 0) / total) * 100) : 0
           return (
-            <button type="button" key={a.answer_id} disabled={busy || closed || readOnly} aria-pressed={!!c?.me_voted} onClick={e => { e.stopPropagation(); void vote(a.answer_id) }} className={`poll-answer${c?.me_voted ? ' mine' : ''}${closed && top > 0 && c?.count === top ? ' winner' : ''}`} style={{ '--pct': `${pct}%` } as CSSProperties}>
+            <button type="button" key={a.answer_id} disabled={busy || closed || readOnly || !mayVote} aria-pressed={!!c?.me_voted} onClick={e => { e.stopPropagation(); void vote(a.answer_id) }} className={`poll-answer${c?.me_voted ? ' mine' : ''}${closed && top > 0 && c?.count === top ? ' winner' : ''}`} style={{ '--pct': `${pct}%` } as CSSProperties}>
               <span className="poll-fill" />
               {a.poll_media.emoji?.name && !a.poll_media.emoji.id && <span>{a.poll_media.emoji.name}</span>}
               <span className="poll-text">{a.poll_media.text}</span>

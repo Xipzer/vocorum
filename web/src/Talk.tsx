@@ -26,6 +26,7 @@ import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
 import { SpeedButton } from './VoiceSpeed.tsx'
 import { useGuest } from './guests/frames.ts'
+import { refusesMessage } from './takes-message.ts'
 
 const NONE: Message[] = []
 
@@ -38,6 +39,8 @@ const useTalk = (channel: Channel) => {
 export function TalkButton({ channel }: { channel: Channel }) {
   const offered = useStore((d) => Boolean(d.state?.talk)), guest = useGuest()
   const on = useTalk(channel)
+  // What he says is posted as his messages.
+  const refused = useStore(() => refusesMessage(channel)?.words)
   if (!offered || guest) return null
   const name = channel.name ?? 'this thread'
   return (
@@ -45,7 +48,8 @@ export function TalkButton({ channel }: { channel: Channel }) {
       className={`icon-button talk-button${on ? ' on' : ''}`}
       aria-pressed={Boolean(on)}
       aria-label={`Talk to ${name}`}
-      title={on ? 'Stop talking' : 'Talk: say it, hear the reply'}
+      disabled={Boolean(refused) && !on}
+      title={on ? 'Stop talking' : refused ?? 'Talk: say it, hear the reply'}
       onClick={() => {
         if (on) return leave()
         const me = store.data.state?.me.id

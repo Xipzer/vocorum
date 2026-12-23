@@ -65,6 +65,8 @@ import { liveRows } from './live-rows.ts'
 import { emojiData } from './emoji-data.ts'
 import { WaitLine } from './WaitRing.tsx'
 
+const NO_FILES = 'You can’t attach files here'
+
 // How far above where it pressed a holding finger is off Send's square (half its 36pt): rising to the lock.
 const RISE_PX = 18
 // How far the lock itself goes up with that finger.
@@ -1033,7 +1035,8 @@ export function Composer({
     return () => { live = false }
   }, [recorded, recording, text])
   // Not while a note waits to be sent or is on its way.
-  const takesVoice = !target || Boolean(target.voice)
+  const takesFiles = useStore(() => can(P.ATTACH_FILES, channelId))
+  const takesVoice = takesFiles && (!target || Boolean(target.voice))
   const voiceSelection = useRef<ReturnType<typeof keepSelection>>(null)
   useLayoutEffect(() => {
     if (recording) return
@@ -1619,6 +1622,7 @@ export function Composer({
       else if (!slash.takeFile(files[0]!)) store.fail('File not added. Choose a file option in the command.')
       return
     }
+    if (!takesFiles) return void store.fail(`${NO_FILES}.`)
     glideRow.current = true
     draftFiles.add(draftKey, files)
   }
@@ -1633,7 +1637,7 @@ export function Composer({
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const localInput = inviting || inviteInput !== null || typedInvite
   const canSchedule = schedulesOn && !target && !localInput
-  const canAttachText = !command && !localInput && text.trim()
+  const canAttachText = takesFiles && !command && !localInput && text.trim()
   const scheduleChoice = useStore((d) => threadTakesDelivery(d.state, d.sessions[channelId]))
   // Even if a peer changes the draft back to the submitted words, an
   // observed replacement invalidates any earlier permission to remove it.
@@ -1748,7 +1752,7 @@ export function Composer({
       title: 'Add to message',
       plain: true,
       groups: [[
-        { label: 'Upload a file', icon: 'file', run: () => fileInput.current?.click() },
+        ...(takesFiles || command ? [{ label: 'Upload a file', icon: 'file' as const, run: () => fileInput.current?.click() }] : [{ label: 'Upload a file', icon: 'file' as const, disabled: true, sub: NO_FILES, run: () => {} }]),
         // Discord's, offered once there are words: the draft leaves the box and stands in it as message.txt.
         ...(canAttachText ? [{ label: 'Upload your message as a file', icon: 'file' as const, run: attachText }] : []),
         ...(canSchedule ? [{ label: 'Schedule message', icon: 'calendar' as const, run: () => scheduleTyped(at, origin), more: () => origin ? scheduleSheet(at, origin) : null }] : []),
@@ -2379,7 +2383,7 @@ export function Composer({
             onDone={(file) => { addFiles([file]); onDrawn(true) }}
           />
         )}
-        {dropping && <DropNotice to={/^Message (.+)$/.exec(placeholder)?.[1] ?? null} />}
+        {dropping && (takesFiles || command) && <DropNotice to={/^Message (.+)$/.exec(placeholder)?.[1] ?? null} />}
           <div
             className={`composer${dragging ? ' dropping' : ''}${recorded && !recording ? ' rec-back' : ''}`}
             onDragOver={(e) => {
@@ -2403,7 +2407,7 @@ export function Composer({
             ) : (
               !desktop ? (
                 // The box keeps the keyboard until the sheet takes its place in the same frame.
-                canOpenDrawer && <button ref={attach} onPointerDown={(e) => { e.preventDefault(); void warmPhotos(library) }} className={`icon-button attach${openedAs === 'attach' ? ' on' : ''}`} onClick={() => toggleDrawer('attach')} aria-label="Add to message" aria-controls={openedAs === 'attach' ? attachId : undefined} aria-expanded={openedAs === 'attach'}>
+                canOpenDrawer && <button ref={attach} onPointerDown={(e) => { e.preventDefault(); void warmPhotos(library) }} className={`icon-button attach${openedAs === 'attach' ? ' on' : ''}`} onClick={() => (takesFiles ? toggleDrawer('attach') : openPlusMenu())} aria-label="Add to message" aria-controls={openedAs === 'attach' ? attachId : undefined} aria-expanded={openedAs === 'attach'}>
                   <Icon name="attach" size={20} />
                 </button>
               ) : (
