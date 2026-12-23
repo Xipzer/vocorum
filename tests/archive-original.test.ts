@@ -17,7 +17,7 @@ for (const short of [false, true]) test(`an explicitly supplied ${short ? 'short
   const saved: unknown[] = [], changes: string[] = []
   const attachments = new AttachmentStore(dir, 'fixture', { addAttachment: async (info: unknown) => saved.push(info) } as never, () => 'https://fixture.invalid')
   const message = { findUnique: async () => row, update: async ({ data }: { data: object }) => Object.assign(row, data) }
-  const mirror = new Mirror({ twin: { prisma: { message } }, attachments, events: { importedHistory: (id: string) => changes.push(id) } } as never)
+  const mirror = new Mirror({ store: { getAttachment: async () => null }, twin: { prisma: { message } }, attachments, events: { importedHistory: (id: string) => changes.push(id) } } as never)
   mirror.download = async () => { throw new Error('Unexpected retrieval') }
   try {
     const stream = Object.assign(Readable.from([short ? data.subarray(1) : data]), { method: 'POST' })
@@ -60,7 +60,7 @@ for (const [says, comes, size, takes] of [
   const row = { id: '41', channelId: '40', flags: 0, components: '[]', attachments: JSON.stringify([{ id: '42', filename: 'picture.png', content_type: says, size: 6, url: '', proxy_url: '' }]) }
   const attachments = new AttachmentStore(dir, 'fixture', { addAttachment: async () => {} } as never, () => 'https://fixture.invalid')
   const message = { findUnique: async () => row, update: async ({ data }: { data: object }) => Object.assign(row, data) }
-  const mirror = new Mirror({ twin: { prisma: { message } }, attachments, events: { importedHistory: () => {} } } as never)
+  const mirror = new Mirror({ store: { getAttachment: async () => null }, twin: { prisma: { message } }, attachments, events: { importedHistory: () => {} } } as never)
   try {
     const stream = Object.assign(Readable.from([Buffer.alloc(size, 1)]), { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...(comes && { 'x-file-type': comes }) } })
     const write = mirror.handleAdmin(stream as never, '/admin/mirror/attachments/41/42')

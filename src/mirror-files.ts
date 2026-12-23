@@ -19,6 +19,19 @@ const FILE_PATH = /\/attachments\/\d{1,20}\/(\d{1,20})\/([^/]+)$/
 type Shown = { url?: unknown; proxy_url?: unknown; attachment_id?: unknown; content_type?: unknown; width?: unknown; height?: unknown }
 type Options = { isCdn?: (url: string | undefined) => boolean }
 
+// Whether the hub has this file of the message: only then does its id let the message's readers load it. Before that the id
+// is only what its sender calls it.
+export const hasCopy = (a: MirrorFile) => Boolean(a.url) && !a.missing && !isDiscordCdn(a.url)
+
+// A file as another computer sent it. What says that the hub has it is never the sender's to say.
+export function asSent<T extends MirrorFile>(a: T): T {
+  const { missing: _missing, gone: _gone, restored: _restored, mirror_voice_source: _voice, mirror_source: _source, ...file } = a
+  return (isDiscordCdn(a.url) ? file : { ...file, url: '', proxy_url: '', missing: true }) as T
+}
+
+// Its id on Discord.
+export const sentId = (a: MirrorFile) => a.mirror_source ?? a.id
+
 // Every object under a `file` or `media` key, with the component that holds it.
 function* shown(value: unknown): Generator<{ file: Shown; holder: Record<string, unknown> }> {
   if (!value || typeof value !== 'object') return
@@ -71,13 +84,13 @@ export function componentFiles(components: unknown, { isCdn = isDiscordCdn }: Op
 // The message's attachments with the files its components show added, each once.
 export function withComponentFiles(message: { attachments?: MirrorFile[]; components?: unknown }, options: Options = {}): MirrorFile[] {
   const attachments = message.attachments ?? []
-  const have = new Set(attachments.map((a) => a.id))
+  const have = new Set(attachments.map(sentId))
   return [...attachments, ...componentFiles(message.components, options).filter((f) => !have.has(f.id))]
 }
 
 // The components with every shown file that has a hub copy among the attachments pointing at it.
 export function pointAtCopies<T>(components: T, attachments: MirrorFile[], { isCdn = isDiscordCdn }: Options = {}): T {
-  const copies = new Map(attachments.filter((a) => a.url && !a.missing && !isCdn(a.url)).map((a) => [a.id, a.url!]))
+  const copies = new Map(attachments.filter((a) => a.url && !a.missing && !isCdn(a.url)).map((a) => [sentId(a), a.url!]))
   if (!copies.size) return components
   const out = JSON.parse(JSON.stringify(components)) as T
   for (const { file } of shown(out)) {

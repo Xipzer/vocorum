@@ -40,6 +40,7 @@ import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts
 import { serveStatic } from './static.ts'
 import { PrivateListener } from './private-listener.ts'
 import { SearchIndex } from './search.ts'
+import { hasCopy } from './mirror-files.ts'
 import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
 import { Presence } from './presence.ts'
 import type { AppleService } from './apple-push.ts'
@@ -95,9 +96,10 @@ function fileIds(list: unknown): string[] {
   return Array.isArray(list) ? list.flatMap((a: { id?: unknown } | null) => (typeof a?.id === 'string' ? [a.id] : [])) : []
 }
 
-// File ids in a message's attachments column.
+// The files a message holds, from its attachments column. One the hub could not fetch is none: its id is the sender's word.
 function attachmentIdsOf(raw: string | null | undefined): string[] {
-  return fileIds(parseJson(raw))
+  const list = parseJson<unknown>(raw)
+  return Array.isArray(list) ? fileIds(list.filter((a) => a && hasCopy(a))) : []
 }
 
 // File ids in a forward's message_snapshots, as the API gives them or from the message's extra column.

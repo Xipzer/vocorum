@@ -16,7 +16,7 @@ import path from 'node:path'
 import { createClient } from '@libsql/client'
 import type { HubConfig, HubPaths } from '../config.ts'
 import { findSecrets, jobDir, openHubDb, openTwin, readJson, writeJson } from './local.ts'
-import { componentFiles } from '../mirror-files.ts'
+import { componentFiles, sentId } from '../mirror-files.ts'
 import { isVoice, type MirrorFile } from '../mirror-voice.ts'
 import { DISCORD_API, DiscordRest, snowflakeTime, THREAD_TYPES } from './rest.ts'
 
@@ -103,7 +103,7 @@ async function holdsFiles(hubDb: ReturnType<typeof openHubDb>, paths: HubPaths) 
     if (!files.every((f) => f.gone === true || (!f.missing && !CDN.test(f.url ?? '') && whole(String(f.id))))) return false
     if (isVoice(Number(row['flags'])) && !files.some((f) => f.mirror_voice_source !== undefined || f.content_type?.startsWith('audio/'))) return false
     const shown = String(row['components'] ?? '').includes('discordapp') ? componentFiles(JSON.parse(String(row['components']))) : []
-    return shown.every((s) => files.some((f) => f.id === s.id))
+    return shown.every((s) => files.some((f) => sentId(f) === s.id))
   }
 }
 const FILE_COLUMNS = 'flags, components, attachments'

@@ -18,7 +18,7 @@ import { aliasKey, machineTrust } from './machine-trust.ts'
 import { discordAliases, hubUserOfDiscord } from './config.ts'
 import { match, readBody, readJson } from './http.ts'
 import { isVoice, projectVoice, storedVoiceFile, type MirrorFile, type MirrorVoiceNote } from './mirror-voice.ts'
-import { componentFiles, isDiscordCdn, pointAtCopies, withComponentFiles } from './mirror-files.ts'
+import { asSent, componentFiles, hasCopy, isDiscordCdn, pointAtCopies, sentId, withComponentFiles } from './mirror-files.ts'
 import { fillMirroredWaveforms } from './voice-waveforms.ts'
 import type { Hub } from './hub.ts'
 
@@ -51,7 +51,7 @@ export type DiscordMessage = {
 const PASSTHROUGH = ['message_snapshots', 'poll', 'sticker_items', 'call', 'interaction_metadata', 'interaction', 'activity', 'application_id', 'webhook_id']
 // Incoming attachments, with the hub's copy kept where one exists.
 function keepCopies(stored: string, incoming: string) {
-  const copies = new Map((JSON.parse(stored) as DiscordAttachment[]).filter((a) => a.missing || (a.url && !isDiscordCdn(a.url))).map((a) => [a.id, a]))
+  const copies = new Map((JSON.parse(stored) as DiscordAttachment[]).filter((a) => a.missing || hasCopy(a)).map((a) => [sentId(a), a]))
   return JSON.stringify((JSON.parse(incoming) as DiscordAttachment[]).map((a) => copies.get(a.id) ?? a))
 }
 
@@ -77,6 +77,8 @@ const staleEdit = (stored: Date | null | undefined, incoming: Date | null) => !!
 // parent channel. It is the same message, and its copy stays where the hub has it.
 const ownCopy = (before: { channelId: string }, message: { id: string; channel_id: string }, origin: unknown) =>
   origin === 'discord' && (before.channelId === message.channel_id || before.channelId === message.id)
+// A message as another computer sent it: every way in goes through here.
+const received = (m: DiscordMessage): DiscordMessage => (m.attachments ? { ...m, attachments: m.attachments.map(asSent) } : m)
 const passthrough = (m: DiscordMessage) => Object.fromEntries(PASSTHROUGH.filter((k) => m[k] !== undefined && m[k] !== null).map((k) => [k, m[k]]))
 export type DiscordChannel = { id: string; guild_id?: string; type: number; name?: string | null; topic?: string | null; parent_id?: string | null; position?: number; owner_id?: string | null; last_message_id?: string | null; thread_metadata?: { archived?: boolean; locked?: boolean; auto_archive_duration?: number; archive_timestamp?: string | null }; available_tags?: unknown[]; applied_tags?: unknown[] }
 
@@ -330,7 +332,7 @@ export class Mirror {
   // Live delivery, a reconnect and an edit may arrive together for one source ID.
   // Read the last committed evidence for that ID before merging the next delivery.
   private putOne(machine: string | null, message: DiscordMessage, options: { files?: Map<string, Buffer>; quiet?: boolean }) {
-    return this.withMessage(message.id, () => this.writeMessage(machine, message, options))
+    return this.withMessage(message.id, () => this.writeMessage(machine, received(message), options))
   }
 
   // One write at a time to a message: every writer of its attachments takes this (the mirror's own, and
@@ -383,10 +385,10 @@ export class Mirror {
     // Files shown only through components (mirror-files.ts) are the message's files too. A copy
     // from before they were kept is not "the same" until it has them.
     const incoming = withComponentFiles(shown)
-    const kept = incoming.slice(message.attachments?.length ?? 0).every((a) => stored.some((s) => s.id === a.id))
+    const kept = incoming.slice(message.attachments?.length ?? 0).every((a) => stored.some((s) => sentId(s) === a.id))
     if (!voice && same && !files.size && kept) return { change: 'same' }
     const attachments: DiscordAttachment[] = voice?.file ? [voice.file] : []
-    const copies = new Map(stored.filter((a) => a.missing || !isDiscordCdn(a.url)).map((a) => [a.id, a]))
+    const copies = new Map(stored.filter((a) => a.missing || hasCopy(a)).map((a) => [sentId(a), a]))
     for (const a of voice?.others ?? incoming) {
       if (!files.has(a.id) && copies.has(a.id)) {
         attachments.push(copies.get(a.id)!)
@@ -400,6 +402,7 @@ export class Mirror {
       // Discord's id, unless the hub already has a file under it (never overwrite another message's file).
       const free = /^\d{1,20}$/.test(a.id) && !(await this.hub.store.getAttachment(a.id))
       const fileId = free ? a.id : generateSnowflake()
+      const { missing: _missing, ...file } = a
       const saved = !Buffer.isBuffer(data)
         ? await this.hub.attachments.saveStream(data, { id: fileId, filename: a.filename, contentType: a.content_type ?? 'application/octet-stream', uploadedBy: 'mirror' }).catch(() => null)
         : await this.hub.attachments.save({ id: fileId, filename: a.filename, contentType: a.content_type ?? 'application/octet-stream', data, uploadedBy: 'mirror', durationSecs: a.duration_secs ?? null, waveform: a.waveform ?? null })
@@ -408,7 +411,7 @@ export class Mirror {
         attachments.push(a)
         continue
       }
-      attachments.push({ ...a, id: saved.id, url: saved.url, proxy_url: saved.url, size: saved.size })
+      attachments.push({ ...file, id: saved.id, url: saved.url, proxy_url: saved.url, size: saved.size, ...(!free && { mirror_source: a.id }) })
     }
     if (voice && same && before.attachments === JSON.stringify(attachments) && before.extra === JSON.stringify(extra)) return { change: 'same' }
     const authorId = await this.user(guildId, message.author, machine)
@@ -513,7 +516,7 @@ export class Mirror {
         }
         for (const a of all) {
           if (a.gone) continue
-          if (a.missing) files.push({ message_id: id, id: a.mirror_voice_source ?? a.id, url: '', size: null })
+          if (a.missing) files.push({ message_id: id, id: a.mirror_voice_source ?? sentId(a), url: '', size: null })
           else if (isDiscordCdn(a.url)) files.push({ message_id: id, id: a.id, url: a.url!, size: a.size ?? null })
         }
       })
@@ -526,7 +529,8 @@ export class Mirror {
   // An import batch, written in a few statements: new messages in one insert,
   // changed ones updated, unchanged ones skipped, and the new and changed ones
   // indexed for search before answering (back-pressure for the importer).
-  async bulk(messages: DiscordMessage[]) {
+  async bulk(sent: DiscordMessage[]) {
+    let messages = sent.map(received)
     const prisma = this.prisma
     // Messages in the Discord copy of a hub thread are already in the hub thread.
     const copies = new Set<string>()
@@ -730,7 +734,7 @@ export class Mirror {
         const list: MirrorFile[] = JSON.parse(message.attachments)
         const extra = JSON.parse(message.extra ?? '{}')
         const audio = isVoice(message.flags) ? storedVoiceFile(list, extra.voice_note) : undefined
-        const index = list.findIndex((a) => a.id === sourceId || (audio === a && a.mirror_voice_source === sourceId))
+        const index = list.findIndex((a) => sentId(a) === sourceId || (audio === a && a.mirror_voice_source === sourceId))
         if (index < 0) throw new HttpError(404, 'Unknown attachment')
         // Discord saying again that it lost the file takes no restored copy away; the file itself is measured by what was lost.
         if (missing && list[index]!.restored) return { missing: true }
@@ -752,8 +756,10 @@ export class Mirror {
           // Discord's message names the smaller picture it makes of one (often a webp: its type and its size), and its
           // file server hands out the picture itself. So a larger picture is whole, and one that comes instead of the webp.
           const came = original.content_type?.startsWith('image/') ? /^image\/[\w.+-]+/.exec(String(req.headers?.['x-file-type'] ?? ''))?.[0] : undefined
-          const saved = await this.hub.attachments.saveStream(req, { id: sourceId, filename: original.filename, contentType: came ?? original.content_type ?? 'application/octet-stream', uploadedBy: 'mirror', durationSecs: original.duration_secs ?? null, waveform: original.waveform ?? null, expectedSize: original.size, whole: (size) => !!came && (size > (original.size ?? 0) || (original.content_type === 'image/webp' && came !== 'image/webp')) })
-          list[index] = { ...original, url: saved.url, proxy_url: saved.url, size: saved.size, ...(came && { content_type: came }) }
+          // Written over only when it is this message's own copy.
+          const free = hasCopy(original) || !(await this.hub.store.getAttachment(original.id))
+          const saved = await this.hub.attachments.saveStream(req, { id: free ? original.id : generateSnowflake(), filename: original.filename, contentType: came ?? original.content_type ?? 'application/octet-stream', uploadedBy: 'mirror', durationSecs: original.duration_secs ?? null, waveform: original.waveform ?? null, expectedSize: original.size, whole: (size) => !!came && (size > (original.size ?? 0) || (original.content_type === 'image/webp' && came !== 'image/webp')) })
+          list[index] = { ...original, id: saved.id, url: saved.url, proxy_url: saved.url, size: saved.size, ...(!free && { mirror_source: sourceId }), ...(came && { content_type: came }) }
           delete list[index]!.missing
           delete list[index]!.gone
         } else list[index] = { ...original, url: '', proxy_url: '', missing: true, gone: true }
