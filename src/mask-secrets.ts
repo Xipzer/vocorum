@@ -21,7 +21,7 @@ const HYPHENATED = /[A-Za-z0-9_-]/
 const SECRET_WORD = new RegExp(`^${SECRET_NAME}$`, 'i')
 const SECRET_CAMEL = /[a-z0-9](?:Keys?|Pass(?:wd|wds|phrase|code)?|Pwd|Seeds?)(?![a-z])/
 // The words of a name, in lower case: db_pass, dbPass and DBPass are "db" and "pass".
-const words = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase().split('_').filter(Boolean)
+export const words = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2').toLowerCase().split('_').filter(Boolean)
 // How much a name says about its value.
 //   STRONG   The value is a credential whatever it looks like: a name with PASSWORD, SECRET,
 //            MNEMONIC or TOKEN (not TOKENS) anywhere in it, or with the word PASSWD, PWD,
@@ -32,17 +32,20 @@ const words = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').repl
 //            (random_seed): a credential unless the value is a number or an outcome.
 //   WEAK     Often something else: bare KEY and KEYS, PRIVATE, TOKENS, and a key, a token or a
 //            seed whose other words are all plainly harmless (sort_key, token_count), and key_id.
-const NOT_SECRET = 0, WEAK = 1, COUNTED = 2, STRONG = 3
-const CREDENTIAL = /PASSWORD|SECRET|MNEMONIC/i
+export const NOT_SECRET = 0, WEAK = 1, COUNTED = 2, STRONG = 3
+export const CREDENTIAL = /PASSWORD|SECRET|MNEMONIC/i
 const ONE_TOKEN = /TOKEN(?!S)/i
-const CREDENTIAL_WORDS = new Set(['passwd', 'passwds', 'pwd', 'passcode', 'passphrase'])
+export const CREDENTIAL_WORDS = new Set(['passwd', 'passwds', 'pwd', 'passcode', 'passphrase'])
 const HARMLESS_KEYS = new Set(['sort', 'primary', 'foreign', 'partition', 'cache', 'public', 'index', 'group', 'row', 'map', 'lookup', 'shortcut', 'hot'])
 const HARMLESS_TOKENS = new Set(['count', 'counts', 'limit', 'limits', 'usage', 'budget', 'total'])
 const HARMLESS_SEEDS = new Set(['random', 'rand', 'rng', 'np', 'numpy', 'torch', 'manual', 'shuffle', 'sample', 'noise'])
 // Written as one word, or without one of the words above.
 const KNOWN_NAME = /^(?:rediscli_auth|sshpass|(?:x_)?apikey|storepass|keypass|oauth2_bearer)$/i
-function nameStrength(name: string) {
+// The words of a wallet, as code names them: seedPhrase, recoveryWords.
+const PHRASE_CODE = /(?:^|_|[a-z\d](?=[A-Z]))(?:seed|recovery|backup|secret)_?(?:phrase|words?)$/i
+export function nameStrength(name: string) {
   if (KNOWN_NAME.test(name)) return STRONG
+  if (PHRASE_CODE.test(name)) return SECRET_WORD.test(name) ? STRONG : COUNTED
   if (!SECRET_WORD.test(name) && !SECRET_CAMEL.test(name)) return NOT_SECRET
   const parts = words(name), besides = (...own: string[]) => parts.filter(part => !own.includes(part))
   const only = (others: string[], harmless: Set<string>) => others.length > 0 && others.every(part => harmless.has(part))
@@ -69,7 +72,7 @@ const passOutcome = (name: string) => { const parts = words(name); return parts.
 const PART = '[A-Z0-9_]{0,64}'
 const PHRASE_WORD = new RegExp(`^(?:${PART}MNEMONIC${PART}|(?:${PART}_)?(?:PASSPHRASE|SEEDS?)(?:_${PART})?)$`, 'i')
 const PHRASE_CAMEL = /[a-z0-9](?:Passphrase|Seeds?)(?![a-z])/
-const phraseName = (name: string) => PHRASE_WORD.test(name) || PHRASE_CAMEL.test(name)
+export const phraseName = (name: string) => PHRASE_WORD.test(name) || PHRASE_CAMEL.test(name) || PHRASE_CODE.test(name)
 // A label or a table cell that is nothing but a name (an HTTP header's hyphens count as "_").
 const NAME_ONLY = /^[ \t]*["'`]?([A-Za-z_][A-Za-z0-9_-]{0,159})["'`]?[ \t]*:?[ \t]*$/
 const labelStrength = (label: unknown) => { const m = typeof label === 'string' && label.length <= 200 ? NAME_ONLY.exec(label) : null; return m ? nameStrength(m[1]!.replace(/-/g, '_')) : NOT_SECRET }
@@ -96,9 +99,9 @@ const CLOSERS: Record<string, string> = { ',': '', ';': '', '|': '', ')': '(', '
 // What a value can be without being a secret. A state, under any name. Text with no letter or
 // digit in it ("-", "***"), under any name. A number (with separators, a date or time, a unit
 // of up to three letters) or a test's outcome, under a name that is not strong.
-const STATE = /^(?:true|false|yes|no|on|off|ok|null|none|nil|undefined|enabled|disabled|required|optional|unset)$/i
+export const STATE = /^(?:true|false|yes|no|on|off|ok|null|none|nil|undefined|enabled|disabled|required|optional|unset)$/i
 const OUTCOME = /^(?:pass|passed|fail|failed|skipped)$/i
-const NO_TEXT = /^[^\p{L}\p{N}]+$/u
+export const NO_TEXT = /^[^\p{L}\p{N}]+$/u
 const NUMBER = /^[-+]?[$£€]?\d[\d.,_:/TZ+-]*[A-Za-z%]{0,3}$/
 // A number, a state or an outcome, the last two also with the mark that ends their sentence.
 // (Only short values are looked at for that.)
@@ -114,7 +117,7 @@ function count(value: string) {
 //            eight with something other than letters; and eight letters when it is `literal`
 //            (written in quotes or after "="), where a word is a value and not the next word
 //            of a sentence.
-function secretLike(value: string, strength: number, literal: boolean) {
+export function secretLike(value: string, strength: number, literal: boolean) {
   if (!value || NO_TEXT.test(value)) return false
   if (strength === STRONG) return !STATE.test(value)
   if (count(value)) return false
@@ -293,7 +296,7 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
 // that could be a secret, or 0. Beside a value that shows by itself (`shown`: an object, a state) a bare key asks for one that is a key by its look,
 // and any name but a password's asks that a string looks like a secret.
 // Long, and of letters and digits as they come: a key by its look, whatever stands before it.
-const RANDOM = /^(?=(?:\D*\d){3})(?=\d*[A-Za-z_+/=.-])[\w+/=.-]{20,}$/
+export const RANDOM = /^(?=(?:\D*\d){3})(?=\d*[A-Za-z_+/=.-])[\w+/=.-]{20,}$/
 function literals(text: string, at: number, name: string, strength: number, shown: boolean) {
   const sure = !shown || CREDENTIAL.test(name) || words(name).some((part) => part.startsWith('pass') || part === 'pwd')
   const could = (value: string) => value !== REDACTED && (shown && strength === WEAK ? RANDOM.test(value) : sure ? secretLike(value, strength, true) : secretLike(value, WEAK, false))
@@ -351,7 +354,7 @@ const GOES_ON = /^[+-]?(?:[ \t]{0,40}(?:\?\??=?|:|\|\||&&)(?=\s)|[ \t]{1,40}\+(?
 const MAY_GO_ON = /^[+-]?[ \t]{0,40}(?:\?{0,2}=?|:|\|{1,2}|&{1,2}|\+|\.(?:[A-Za-z_]\w{0,40})?)$/
 const LIST_ITEM = /^[ \t]*-[ \t]+\S/
 // Its last word may still be being written.
-const SEED_PHRASE = /^[a-z]{3,8}(?:[ ,\t]+[a-z]{3,8}){3,}(?:[ ,\t]+[a-z]{1,2})?[ ,\t]*$/
+export const SEED_PHRASE = /^[a-z]{3,8}(?:[ ,\t]+[a-z]{3,8}){3,}(?:[ ,\t]+[a-z]{1,2})?[ ,\t]*$/
 // The same name in words: Seed phrase, Your recovery phrase, Backup words.
 const PHRASE_NAMED = /(?:^|[ _-])(?:seed|recovery|backup|secret)[ _-](?:phrase|words?)$/i
 const phraseTitle = (name: string) => PHRASE_NAMED.test(name) || phraseName(name.replace(/[ -]+/g, '_'))
@@ -681,7 +684,7 @@ const FLAG = /(?<![\w-])(?:(?<=^|[\s"'`(\[])--?([A-Za-z]\w{0,40}(?:-\w{1,40}){0,
 // A flag that says where the secret is, or that there is none.
 const ELSEWHERE = /(?:^no|[_-](?:file|path|dir|env|stdin|fd))(?=$|[_-])|(?:^|_)key_(?:id|name)$|_(?:length|type|ttl)$/i
 // What stands in its place: a variable, a command's output, a placeholder.
-const STAND_IN = /^(?:\$[A-Za-z_]\w{0,60}|\$\{[^}\s]{1,80}\}|\$\([^\n]{0,300}|%\w{1,60}%|<[^>\n]{0,80}>?|\[[^\]\n]{0,80}\]?|\{\{[^}\n]{0,80}\}\}|\.{2,3}|…|\*+)$/
+export const STAND_IN = /^(?:\$[A-Za-z_]\w{0,60}|\$\{[^}\s]{1,80}\}|\$\([^\n]{0,300}|%\w{1,60}%|<[^>\n]{0,80}>?|\[[^\]\n]{0,80}\]?|\{\{[^}\n]{0,80}\}\}|\.{2,3}|…|\*+)$/
 // The words that follow a flag in a sentence about it.
 const SENTENCE = /^(?:a|an|and|are|as|at|be|but|by|can|does|flag|flags|for|from|goes|has|if|in|into|is|it|its|must|needs|not|of|on|option|options|or|shows|so|takes|that|the|then|to|was|when|which|will|with|without)[.,:]?$/i
 const ARGUMENT = /(?:[^\s"'`;|<>()\\]|\\ |\\(?!["'`\\nrt])[^\s]?)+/y
@@ -811,7 +814,7 @@ function argued(text: string, page: boolean, reads: Reads): Span[] {
 
 // A literal beside a secret's name with neither "=" nor ":" between them: password == "x", token || "x", IDENTIFIED BY 'x',
 // #define WIFI_PASSWORD "x"; also without quotes when it has letters and digits: password is x1y2z3w4.
-const BESIDE = /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]{0,159})(?:["'`]\]?)?(?:\*{2,3}(?=[ \t]{0,8}(?:->|=>|→|⇒)))?[ \t]{0,8}(?:(?:[!=]==?|\|\||\?\?|-|->|=>|→|⇒|is|was|BY)[ \t]{1,8}|(?<=[ \t]))(?:(["'`])(?=\S)|(?<!["'`]\]?[ \t]{0,8})(?=[^\s"'`]{0,40}\d)(?=[^\s"'`]{0,40}[A-Za-z])(?=[A-Za-z0-9_!@#$%^&*+/-]{8,256}(?:[\s,;.)]|$)))/g
+const BESIDE = /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]{0,159})(?:["'`]\]?)?(?:\*{2,3}(?=[ \t]{0,8}(?:->|=>|→|⇒)))?[ \t]{0,8}(?:(?:[!=]==?|\|\||\?\?|-|->|=>|→|⇒|is|was|BY)[ \t]{1,8}|(?<![ \t])(?:[!=]==?|\|\||\?\?)(?=["'`])|(?<=[ \t]))(?:(["'`])(?=\S)|(?<!["'`]\]?[ \t]{0,8})(?=[^\s"'`]{0,40}\d)(?=[^\s"'`]{0,40}[A-Za-z])(?=[A-Za-z0-9_!@#$%^&*+/-]{8,256}(?:[\s,;.)]|$)))/g
 // <password>x</password>, <property name="password">x<, <input type="password" value="x">.
 const MARKUP = /<(?:([A-Za-z_][\w.:-]{0,80})(?=>)|[A-Za-z][\w.:-]{0,40}(?=[ \t])[^<>\n]{0,200}?[ \t](?:name|key|id|type)=["']([A-Za-z_][\w.:-]{0,80})["'])(?:[^<>\n]{0,200}?[ \t]value=(["'])(?=[^"'\s])|[^<>\n]{0,200}>(?=[^<\s]))/g
 // Seed phrase: twelve words, on one line with its name: behind a colon, an arrow, in the next cell, or in quotes. Up to eleven
@@ -929,8 +932,23 @@ function upTo(text: string, at: number, mark: string) {
 // in it (an inlined picture, a font). In a megabyte of it the key and token shapes match by
 // chance, and no one reads a secret out of it, so it is not scanned. A web token's parts are
 // base64url (no + or /) and are still read; PEM keys are found before this (broken into lines).
-const BASE64_RUN = /(?:data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[\w.+-]+)*;base64,)?[A-Za-z0-9+/]{1024,}={0,2}/g
-export const encodedRuns = (text: string) => [...text.matchAll(BASE64_RUN)].filter((m) => m[0].startsWith('data:') || /[+/]/.test(m[0]))
+const BASE64_RUN = /[A-Za-z0-9+/]{1024}/g, BASE64_LETTER = /[A-Za-z0-9+/]/, DATA_URL = /data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[\w.+-]+)*;base64,$/
+// Its end is found letter by letter: one expression over a picture of some megabytes runs out of its own memory.
+export function encodedRuns(text: string) {
+  const runs: Array<{ index: number; 0: string }> = []
+  let from = 0
+  BASE64_RUN.lastIndex = 0
+  for (let m = BASE64_RUN.exec(text); m; m = BASE64_RUN.exec(text)) {
+    let end = BASE64_RUN.lastIndex
+    while (end < text.length && BASE64_LETTER.test(text[end]!)) end++
+    const lead = DATA_URL.exec(text.slice(Math.max(from, m.index - 300), m.index))?.[0].length ?? 0
+    for (let n = 0; n < 2 && text[end] === '='; n++) end++
+    const run = text.slice(m.index - lead, end)
+    if (lead || /[+/]/.test(run)) runs.push({ index: m.index - lead, 0: run })
+    BASE64_RUN.lastIndex = from = end
+  }
+  return runs
+}
 
 // `blocks`, when given, is told where each key block stood in the text, from its first character to past its last, and
 // where a value that goes on below began.
@@ -946,18 +964,34 @@ export function mask(text: string, blocks?: Span[], page = false) {
   return from ? out + maskPlain(text.slice(from), from, blocks, page) : maskPlain(text, 0, blocks, page)
 }
 
-// `at` is where this part starts in the whole text.
-function maskPlain(text: string, at = 0, blocks?: Span[], page = false) {
+// What is a secret by its own shape, whatever stands beside it.
+export function maskShapes(text: string, at = 0, blocks?: Span[]) {
   let safe = text.replace(PEM, (block, _label, index: number) => { blocks?.push([at + index, at + index + block.length]); return REDACTED })
   // The scanner's key and token shapes. Its NAME=value rule is for its rotate list; here the rule above decides.
   for (const [kind, regex] of Object.entries(SECRET_PATTERNS)) if (kind !== 'env_secret') safe = safe.replace(regex, REDACTED)
   safe = safe.replace(AUTHORIZATION, (all, lead: string, value: string) => (secretLike(value, WEAK, false) ? lead + REDACTED : all))
   safe = safe.replace(BEARER, `$1${REDACTED}`).replace(URL_PASSWORD, `$1${REDACTED}`)
-  safe = maskRows(maskAddresses(safe)).replace(URL_USER, (all, user: string) => all.slice(0, -user.length) + REDACTED)
+  return maskRows(maskAddresses(safe)).replace(URL_USER, (all, user: string) => all.slice(0, -user.length) + REDACTED)
+}
+
+// A remark between a name and its mark, or between the mark and the value, parts neither: password/**/ = "x". It is read
+// once more as spaces, and what either reading hides is hidden.
+const REMARK_BETWEEN = /(?<=([=:,(|?][ \t]{0,8})?)\/\*(?:[^*\n]|\*(?!\/)){0,400}\*\/(?=([ \t]{0,8}(?:[=:|?!\]]|\/\*))?)/g
+const withoutRemarks = (text: string) => (text.includes('/*') ? text.replace(REMARK_BETWEEN, (remark, before?: string, after?: string) => (before ?? after ? ' '.repeat(remark.length) : remark)) : text)
+const spansOf = (text: string, page: boolean, reads: Reads): Span[] => [...argued(text, page, reads), ...assigned(text, page, reads), ...besides(text), ...titled(text, reads)]
+// What is hidden for the name beside it or the command it stands in.
+export function spansIn(text: string, page = false, reads: Reads = () => {}): Span[] {
+  const plain = withoutRemarks(text), spans = spansOf(text, page, reads)
+  return plain === text ? spans : [...spans, ...spansOf(plain, page, reads)]
+}
+
+// `at` is where this part starts in the whole text.
+function maskPlain(text: string, at = 0, blocks?: Span[], page = false) {
+  const safe = maskShapes(text, at, blocks)
   // From where to where each statement was read that is longer than its line.
   const read: Span[] = [], reads: Reads = (start, end) => { read.push([start, end]) }
   // Both read the same text and what either hides is hidden: a mark of the one, put in first, would change what the other finds.
-  const spans = [...argued(safe, page, reads), ...assigned(safe, page, reads), ...besides(safe), ...titled(safe, reads)], start = blocks ? stillOpen(safe, read) : -1
+  const spans = spansIn(safe, page, reads), start = blocks ? stillOpen(safe, read) : -1
   // A value that goes on below is not over at the end of the text. The same line in the text as it came: only a key
   // block takes lines away, and with one in it the whole part is read again.
   if (blocks && start >= 0) {

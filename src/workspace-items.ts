@@ -15,6 +15,7 @@ import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
 import type { InStatement } from './sqlite.ts'
 import { encodedRuns, maskSecrets } from './mask-secrets.ts'
+import { pageSecrets, textSecrets } from './page-secrets.ts'
 import { WorkspaceSites, type SiteInfo } from './workspace-sites.ts'
 import { WorkspaceForms, type ItemForm } from './workspace-forms.ts'
 import { MAIL_KIND, MAIL_LIMIT, WorkspaceMail } from './workspace-mail.ts'
@@ -62,9 +63,14 @@ const extension = (type: string) => {
 }
 // Text is read for pasted secrets before it is kept; larger text is read in pieces.
 const TEXT = /^(text\/|application\/json$)/
-const SCAN_PIECE = 4 * 1024 * 1024
+const SCAN_PIECE = 4 * 1024 * 1024, PAGE_PIECE = 64 * 1024 * 1024
 // The margin of a piece that the next or previous piece judges instead (the pieces overlap by 4 KB).
 const EDGE = 1024
+// line 12 beside "apiKey", line 40 and 3 more
+const inWords = (places: Array<{ line: number; name: string }>) => {
+  const said = [...new Set(places.map(({ line, name }) => `line ${line}${name && ` beside "${name}"`}`))], shown = said.slice(0, 5)
+  return shown.join(', ') + (said.length > 5 ? ` and ${said.length - 5} more` : '')
+}
 
 const KIT_TYPES: Record<string, string> = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml' }
 // The desktop and phone apps' own page origins (their built-in UI frames the page).
@@ -430,10 +436,11 @@ export class WorkspaceItems {
       await this.drop(file.id)
       bad('The file is empty')
     }
-    if ((TEXT.test(type) || fromJson) && (await this.holdsSecret(path.join(this.hub.options.paths.attachments, file.id, file.filename), type === 'text/html'))) {
+    const places = TEXT.test(type) || fromJson ? await this.secretPlaces(path.join(this.hub.options.paths.attachments, file.id, file.filename), type === 'text/html') : []
+    if (places.length) {
       await this.drop(file.id)
       // Refused whole: masking inside code or data would hand him a page that silently differs.
-      throw new HttpError(422, 'The file holds what looks like a secret (a key, token or password). Remove it and publish again.')
+      throw new HttpError(422, `The file holds what looks like a secret (a key, token or password): ${inWords(places)}. Remove it and publish again.`)
     }
     const v = (before ? Number(before['v']) : 0) + 1
     const at = Date.now()
@@ -592,16 +599,18 @@ export class WorkspaceItems {
     return first
   }
 
-  private async holdsSecret(file: string, page: boolean) {
+  // Where the file holds what looks like a secret: its lines, each with the name beside it, never a value. Empty when there is none.
+  private async secretPlaces(file: string, page: boolean) {
     const handle = await fs.promises.open(file, 'r')
     try {
-      const piece = Buffer.alloc(SCAN_PIECE)
+      // A page is read whole when it can be: a script is code only when its beginning is in sight.
+      const piece = Buffer.alloc(page ? Math.min((await handle.stat()).size + 1, PAGE_PIECE) : SCAN_PIECE)
       // Pieces overlap, so a secret across a boundary is still seen whole.
       const overlap = 4096
-      let position = 0
+      let position = 0, lines = 1
       for (;;) {
         const { bytesRead } = await handle.read(piece, 0, piece.length, position)
-        if (bytesRead === 0) return false
+        if (bytesRead === 0) return []
         const last = bytesRead < piece.length
         // Encoded data is blanked first (same length, so places stay), then only the middle is
         // judged: a piece may cut a base64 run short at either end, and that stub is judged whole
@@ -614,8 +623,11 @@ export class WorkspaceItems {
         }
         text += raw.slice(from)
         const judged = text.slice(position === 0 ? 0 : EDGE, last ? text.length : text.length - EDGE)
-        if (maskSecrets(judged, page) !== judged) return true
-        if (last) return false
+        const places = page ? pageSecrets(judged) : textSecrets(judged)
+        const linesTo = (at: number) => { let n = 0; for (let i = judged.indexOf('\n'); i >= 0 && i < at; i = judged.indexOf('\n', i + 1)) n++; return n }
+        if (places.length) return places.map(({ at, name }) => ({ line: lines + linesTo(at), name }))
+        if (last) return []
+        lines += linesTo(judged.length - overlap + 2 * EDGE)
         position += bytesRead - overlap
       }
     } finally {

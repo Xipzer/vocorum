@@ -145,6 +145,13 @@ test('a page is taken with a script that works a seed out, and refused with a se
   const html = { 'content-type': 'text/html', 'x-ws-kind': 'html' }
   expect((await put(thread.id, 'dots', page('let seed = 1337'), html)).status).toBe(200)
   for (const script of ['seed = "correct horse battery"', 'const apiKey = "abc12345"', '// DB_PASSWORD=hunter2', "const apiKey = decode(\n  'hunter2hunter2')", 'const secretKey = [174, 47, 154, 16, 202, 9, 77, 31]']) expect((await put(thread.id, 'dots', page(script), html)).status, script).toBe(422)
+  // What a 3D engine writes is taken; a refusal tells the line and the name, never the value.
+  expect((await put(thread.id, 'dots', page('this.mapPass=null;defines.HORIZONTAL_PASS="";e.cacheKey=n;t={keys:["a"],seed:1337}'), html)).status).toBe(200)
+  const told = await (await put(thread.id, 'dots', page('let a = 1\nconst apiKey = "abc12345"\nconst b = { password: "hunter2x9" }'), html)).text()
+  expect(told).toContain('line 3 beside \\"apiKey\\", line 4 beside \\"password\\"')
+  expect(told).not.toMatch(/abc12345|hunter2/)
+  const notes = await (await put(thread.id, 'notes', '# Notes\n\nPassword: hunter2x9\n', { 'content-type': 'text/markdown', 'x-ws-kind': 'doc' })).text()
+  expect(notes).toContain('line 3 beside \\"Password\\"')
 })
 
 test('a film and a sound are kept, and downloaded, with the ending of what they are', async () => {

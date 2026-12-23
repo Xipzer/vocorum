@@ -40,7 +40,10 @@ card per version). It answers `{id, v, card}`.
 Refused: a thread outside the machine's servers (404), another machine's session or item (403), an
 archived thread (409), a type the kind does not take (400), an empty file (400), and text (the file
 or its title) that holds what looks like a secret (422): it is refused whole, never masked, so a
-page never silently differs from what was sent.
+page never silently differs from what was sent. The refusal names each line and the name beside the
+value, never the value. In a page's scripts a name alone is no secret (`mapPass = null`, `cacheKey`,
+`seed: 1337`): a value counts when it is a literal string that looks like a key or a password, or a
+key's bytes (`src/page-secrets.ts`).
 
 ## Reading (a device)
 

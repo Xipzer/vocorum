@@ -872,3 +872,15 @@ test('every line the old rule blanked still loses its value, except the lines li
   expect(blanked).toBe(text * 2)
   expect(shown).toBe(Object.values(readable).reduce((n, list) => n + list.length, 0) * forms * 2)
 })
+
+test.each(ways)('a remark between a name and its mark, or between the mark and the value, parts neither: %s', (_, masked) => {
+  for (const line of ['password/**/ = "@"', 'password/**/="@"', 'password /* old */: "@"', 'const token /* a */ /* b */ = "@"', '"password"/**/: "@"', 'password: /**/ @', 'PASSWORD/**/=@', 'password = /* prod */ "@"', 'set("token", /**/ "@")', 'token /**/ || "@"', 'const token/**/: string/**/ = "@"', 'if(e.password==="@")go()', 'secret??"@"'])
+    for (const secret of ['hunter2hunter2', 'hunter2x']) expect(masked(`## Now\n${line.replace('@', () => secret)}\n`), line).not.toMatch(/hunter/)
+  for (const line of ['cp src/**/*.ts lib/**/: ok', 'a /* the token */ = 12', '/* token */ name = "Jane-Doe-12"', "print('=== Check the secrets ==='); print('Jane-Doe-12')"]) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
+})
+
+test('a seed phrase goes by the names code has for it too', () => {
+  const phrase = 'abandon ability able about above absent absorb abstract absurd abuse access accident'
+  for (const line of ['const seedPhrase = "@"', 'seedPhrase: @', '"recoveryPhrase": "@"', "backupWords = '@'", 'const RECOVERY_WORDS = "@"']) expect(masked(`## Now\n${line.replace('@', phrase)}\n`), line).not.toMatch(/abandon|absent|accident/)
+  for (const line of ['backupWords: 12', 'seedPhrase: string', 'const seedPhrase = null']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
+})
