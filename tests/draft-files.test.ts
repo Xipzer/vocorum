@@ -217,6 +217,44 @@ test('renamed before its bytes have come, it waits for the hub and goes up under
   expect([s.one()!.attachment!.id, s.one()!.waiting]).toEqual(['10', undefined])
 })
 
+for (const how of ['its bytes only at the hub', 'too big to keep here'] as const) test(`renamed while the hub is away, ${how}, and the app is started again: it goes up under its new name once the hub is back`, async () => {
+  const disk = new Map<string, KeptFile[]>(), up: Array<[string, number]> = [], big = how === 'too big to keep here'
+  const size = big ? FILE_KEPT_MAX + 1 : 12, hub = { away: false }
+  if (!big) disk.set('draft:a', [{ key: 'k', name: 'big.mov', description: '', spoiler: false, file: { name: 'big.mov', type: 'video/quicktime', lastModified: 7 }, attachment: { id: '9', filename: 'big.mov', size, url: '/x' } }])
+  const start = async () => {
+    const files = createDraftFiles({
+      upload: async (file, filename) => { if (hub.away) throw new Error('away'); up.push([filename, file.size]); return { id: String(9 + up.length), filename, size: file.size, url: '/x' } },
+      fetchBack: async (_a, bytes) => hub.away ? undefined : new Blob(bytes ? [new Uint8Array(size)] : []),
+      unreached: (e) => (e as Error).message === 'away',
+      keep: { load: async (d) => disk.get(d), save: async (d, f) => void (f.length ? disk.set(d, f) : disk.delete(d)) },
+    })
+    await files.restore('draft:a')
+    await files.flushed()
+    return files
+  }
+  hub.away = !big
+  let files = await start()
+  if (big) files.add('draft:a', [new File([new Uint8Array(size)], 'big.mov', { type: 'video/quicktime' })])
+  await new Promise((r) => setTimeout(r, 0))
+  up.length = 0
+  hub.away = true
+  files.change('draft:a', files.list('draft:a')[0]!.key, { spoiler: true })
+  await new Promise((r) => setTimeout(r, 0))
+  await files.flushed()
+  expect(files.list('draft:a')[0]!.unsaved).toBeFalsy()
+
+  files = await start()
+  const one = () => files.list('draft:a')[0]
+  expect([one()?.name, one()?.spoiler, one()?.waiting, one()?.attachment]).toEqual(['big.mov', true, true, undefined])
+  hub.away = false
+  files.resume()
+  await new Promise((r) => setTimeout(r, 0))
+  await files.flushed()
+  expect(up).toEqual([['SPOILER_big.mov', size]])
+  expect([one()!.attachment!.filename, one()!.waiting, one()!.file!.size]).toEqual(['SPOILER_big.mov', undefined, size])
+  expect(disk.get('draft:a')!.map((k) => [k.attachment!.filename, k.renamed])).toEqual([['SPOILER_big.mov', undefined]])
+})
+
 test('the hub is back and has it no more: it goes, and that is said', async () => {
   const s = await atHub(null)
   await s.back()

@@ -137,10 +137,10 @@ export type LibraryItem = { id: string; kind: 'image' | 'video'; width: number; 
  *  `progress`: the part of a library item sent so far, 0 to 1. `waiting`: its upload could not
  *  reach the hub; it goes again by itself when the hub can be reached, and a send waits for it.
  *  `retryAt`: while it waits, when its timer tries again by itself (performance.now(): a clock corrected meanwhile moves nothing).
- *  `there`: in place of `file`, one whose bytes only the hub has and could not be asked for yet: what it is, and where. */
+ *  `there`: what it is and where the hub has it, for one whose bytes could not be asked for yet, or that goes up again under a new name. */
 export type DraftFile = { key: string; file?: File; there?: { file: NonNullable<KeptFile['file']>; at: Attachment }; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string; /** That stands however often it is tried (unreadable-file.ts): no Retry. */ final?: boolean; progress?: number; waiting?: boolean; retryAt?: number; unsaved?: boolean }
 /** What a reload finds of it. No bytes: no room to keep them, it comes back from the hub. */
-export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; /** The device has its bytes, also while it does not give them. */ ref?: string; attachment?: Attachment; library?: LibraryItem }
+export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; /** The device has its bytes, also while it does not give them. */ ref?: string; attachment?: Attachment; /** The hub has it under the name from before: it goes up again. */ renamed?: true; library?: LibraryItem }
 /** The photo library as the draft needs it (photos.ts): a thumbnail's address, which ids are
  *  still there, and the upload of one, with a way to stop it. */
 export type DraftLibrary = { thumb: (id: string) => string; still: (ids: string[]) => Promise<string[]>; upload: (id: string, filename: string, progress: (part: number) => void, key: string) => { done: Promise<Attachment>; cancel: () => void } }
@@ -167,6 +167,7 @@ export const uploading = (u: DraftFile) => !u.attachment && !u.error && !u.waiti
 /** Another account's: nothing of it goes up under this one. */
 const foreign = (draft: string) => Boolean(writer()) && /^(draft|send):/.test(draft) && !draft.startsWith(`draft:${writer()}:`) && !draft.startsWith(`send:${writer()}:`)
 const visual = (type: string) => /^(image|video)\//.test(type)
+const whatOf = ({ name, type, lastModified }: File): NonNullable<KeptFile['file']> => ({ name, type, lastModified })
 const NONE: DraftFile[] = []
 const AWAY = new Error('The hub could not be reached.')
 const bytesOf = (files: KeptFile[]) => files.reduce((sum, k) => sum + (k.blob?.size ?? 0), 0)
@@ -251,11 +252,11 @@ export function createDraftFiles(deps: {
       fitting.add(u.key)
     }
     return files.flatMap((u): KeptFile[] => {
-      if (!u.file && u.there) return u.attachment ? [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, file: u.there.file, attachment: u.attachment }] : []
-      if (!u.file) return u.library ? [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, library: u.library, ...(u.attachment && { attachment: u.attachment }) }] : []
       const fits = fitting.has(u.key)
+      if (!fits && !u.library && u.there) return [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, file: u.there.file, attachment: u.attachment ?? u.there.at, ...(!u.attachment && { renamed: true as const }) }]
+      if (!u.file) return u.library ? [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, library: u.library, ...(u.attachment && { attachment: u.attachment }) }] : []
       if (!fits && !u.attachment) return []
-      return [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, file: { name: u.file.name, type: u.file.type, lastModified: u.file.lastModified }, ...(fits && { blob: u.file }), ...(u.attachment && { attachment: u.attachment }) }]
+      return [{ key: u.key, name: u.name, description: u.description, spoiler: u.spoiler, file: whatOf(u.file), ...(fits && { blob: u.file }), ...(u.attachment && { attachment: u.attachment }) }]
     })
   }
   // One write at a time per draft, in order, each with the draft as it is by then; never
@@ -389,7 +390,7 @@ export function createDraftFiles(deps: {
         timers.delete(key)
         copies.delete(key)
         const at = home(draft, key)
-        patch(at, key, { attachment, progress: undefined })
+        patch(at, key, { attachment, there: undefined, progress: undefined })
         if (!quiet && list(at).every((f) => f.attachment || awaitsSend(f))) deps.uploaded?.()
         return attachment
       },
@@ -469,6 +470,7 @@ export function createDraftFiles(deps: {
       return { key: k.key, library: k.library, name: k.name, description: k.description, spoiler: k.spoiler, preview: library.thumb(k.library.id), ...(attachment && { attachment }) }
     }
     if (!k.file) return null
+    if (k.renamed && attachment) return { key: k.key, there: { file: k.file, at: attachment }, name: k.name, description: k.description, spoiler: k.spoiler }
     if (attachment) {
       const gone = !blob || await damaged(blob).catch(() => true)
       const back = await deps.fetchBack(attachment, gone)
@@ -524,7 +526,7 @@ export function createDraftFiles(deps: {
         set(draft, [...fresh, ...list(draft)], fresh.length !== saved.length)
         for (const u of fresh) {
           if (u.attachment) jobs.set(u.key, Promise.resolve(u.attachment))
-          else if (u.file) start(draft, u.key, true)
+          else if (u.file || u.there) start(draft, u.key, true)
         }
       })().catch(() => {})
       restored.set(draft, done)
@@ -563,7 +565,7 @@ export function createDraftFiles(deps: {
       const name = u.file && file.name !== u.file.name ? file.name : u.name
       copies.delete(key)
       halt(key, true)
-      patch(draft, key, { file, library: undefined, name, preview: visual(file.type) ? URL.createObjectURL(file) : undefined, attachment: undefined, error: undefined, final: undefined, progress: undefined })
+      patch(draft, key, { file, there: undefined, library: undefined, name, preview: visual(file.type) ? URL.createObjectURL(file) : undefined, attachment: undefined, error: undefined, final: undefined, progress: undefined })
       start(draft, key)
     },
     /** Sending: every library item that has not gone up yet starts now. `settled` waits for each. */
@@ -627,7 +629,7 @@ export function createDraftFiles(deps: {
         patch(draft, key, { ...change, ...((renamed || u.error) && { attachment: undefined, error: undefined, final: undefined, progress: undefined, waiting: undefined, retryAt: undefined }) })
         return
       }
-      patch(draft, key, change)
+      patch(draft, key, { ...change, ...(renamed && u.file && u.attachment && { there: { file: whatOf(u.file), at: u.attachment } }) })
       if (renamed) halt(key, true)
       if (renamed || u.error) start(draft, key)
     },
