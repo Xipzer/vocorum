@@ -35,6 +35,10 @@
   .message .codeblock-tools {
     margin: -2px -3px -2px 4px;
   }
+  /* 44 to a finger, as far as the block's edge and no further: past it the block would scroll. */
+  .message .codeblock .codeblock-copy::after {
+    inset: -3px -3px -19px -19px;
+  }
   /* A phone's bullets run in the text column. Wrapped lines return to the
      message edge and each item follows on the next line, without a gap. */
   .message-body .markdown > ul,
