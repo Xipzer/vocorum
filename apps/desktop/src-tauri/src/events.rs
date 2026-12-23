@@ -604,6 +604,7 @@ fn notify(app: &AppHandle, d: Value) {
     if let Some(chat) = d.get("channel_id").and_then(Value::as_str) {
       alert = alert.group(chat);
     }
+    #[cfg(target_os = "ios")]
     if let Some(id) = place_of(&d) {
       alert = alert.id(id);
     }
