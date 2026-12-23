@@ -99,7 +99,9 @@ export async function handOver(repo: string, into: string, commit: string): Prom
 /** In a trial start. Nothing handed over (a hub from before signatures, or none was there): nothing to prove. */
 export async function provesItself(env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const [dir, commit] = [env['VOCORUM_SIGNED'], env['VOCORUM_SIGNED_COMMIT']]
-  if (!trust.keys || !dir) return
+  if (!dir) return
+  // Handed over by a hub that has keys: a version that lost them would take anything from now on.
+  if (!trust.keys) throw new Error('This version has no key of its publisher in it, so it would take any version after it unchecked.')
   const read = await readVersion(async (name) => (fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), 'utf8') : null), trust.keys)
   if (typeof read === 'string' || read.commit !== commit) throw new Error('This version cannot read the signature it came with, so it could never take the next one.')
 }

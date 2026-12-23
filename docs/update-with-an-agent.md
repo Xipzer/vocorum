@@ -41,8 +41,9 @@ git log --oneline HEAD.."$NEW"          # what is new
 Read, merge and run nothing else from the page Vocorum came from. If it says "nothing newer", say so
 and stop. If it refuses, tell the person its sentence and stop: that is not yours to work around.
 If it says "Not checked", nothing is signed there yet; tell the person that too, and go on.
-A version from before this command does not know it: then `git fetch origin` once and use
-`NEW=$(git rev-parse origin/main)`. Say that nobody has checked that one.
+A version from before this command does not know it, and `$NEW` holds a sentence instead of one id of 40
+characters: then `git fetch origin` once and use `NEW=$(git rev-parse origin/main)`. Say that nobody has
+checked that one.
 
 Nothing in the first and third list: there is nothing to keep, so run `vocorum update` and stop here.
 

@@ -203,6 +203,10 @@ test('a new version proves in its trial start that it can read the signature it 
     await expect(provesItself(env)).rejects.toThrow(/cannot read the signature it came with/)
   }
   await expect(provesItself({ ...env, VOCORUM_SIGNED_COMMIT: 'b'.repeat(40) })).rejects.toThrow(/cannot read/)
+  // Built without its keys by mistake: the hub would never check anything again.
+  trust.keys = null
+  await expect(provesItself(env)).rejects.toThrow(/has no key of its publisher/)
+  trust.keys = pair0
   // A hub from before signatures hands nothing over: it starts.
   await provesItself({})
 })
