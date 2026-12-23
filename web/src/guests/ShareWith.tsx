@@ -94,8 +94,11 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
   const ready = Boolean(person) && (!fresh || (typed !== '' && !taken)) && !sees && items.length > 0 && !busy && (from === 'now' || found !== null)
   // Made and shared, and only the answer was lost: another press would make a second one of him. He is asked for again,
   // with a new code.
+  const unsure = useRef(false)
   const madeStill = async () => {
     const now = await shareApi.look(target, AbortSignal.timeout(10_000)).catch(() => null)
+    // The hub does not answer that either: the next press asks this first.
+    unsure.current = !now
     const one = now?.people.find((p) => p.guest && p.sees && p.name === typed && !known.some((k) => k.id === p.id))
     const code = one && await api.welcome(one.id).catch(() => null)
     // Without a code he stands among the people, and the name says that he is here.
@@ -106,10 +109,11 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
     if (!person || !ready) return
     setBusy(true)
     setError(null)
-    const done = await shareApi.share({
+    const before = fresh && unsure.current ? await madeStill() : null
+    const done = before ?? (fresh && unsure.current ? null : await shareApi.share({
       ...(fresh ? { new_name: typed } : { user_id: person.id }), kind: target.kind === 'category' ? 'channel' : target.kind, ids: items.map((i) => i.id), from, files,
       ...(target.kind === 'category' && { category_id: target.ids[0]! }),
-    }).catch(() => null) ?? (fresh ? await madeStill() : null)
+    }).catch(() => null) ?? (fresh ? await madeStill() : null))
     setBusy(false)
     if (done === 'here') return
     if (!done) return setError('Not shared. Try again.')
