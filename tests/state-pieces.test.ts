@@ -167,6 +167,11 @@ test('the name of an answer is known to the device that got it alone', () => {
   expect(hub.lost(`v3-${checkpoint.name}`, 'me', 'phone')).toBe(false)
   expect(hub.lost(`v3-${checkpoint.name}`, 'me', 'laptop')).toBe(true)
   expect(hub.lost(`v3-${checkpoint.name}`, 'robin', 'phone')).toBe(true)
+  // A hundred devices awake do not push it out; newer answers to this one do.
+  for (let i = 0; i < 100; i++) hub.replyPieces({ ...ids, threads: rows(20, i * 100) }, {}, 'me', `other ${i}`, 'v3')
+  expect(hub.lost(`v3-${checkpoint.name}`, 'me', 'phone')).toBe(false)
+  for (let i = 0; i < 4; i++) hub.replyPieces({ ...ids, threads: rows(20, i * 100) }, {}, 'me', 'phone', 'v3')
+  expect(hub.lost(`v3-${checkpoint.name}`, 'me', 'phone')).toBe(true)
 })
 
 test('a right taken while the app was closed: the chat is in no list, and in no piece kept afterwards; a role that changes permissions alone is told', async () => {

@@ -131,11 +131,11 @@ export class StateCheckpoints {
     return made
   }
 
-  // The last answers by name, so a return on an open page need not send what it holds. Prints only.
-  private named = new Map<string, { user: string; steps: string; tags: string[] }>()
+  // The last answers by name, so a return on an open page need not send what it holds. Tags only. A few for each
+  // device, one for each of its windows: many devices awake never push out one another's.
+  private named = new Map<string, Array<{ name: string; user: string; steps: string; tags: string[] }>>()
   private byName(name: string, user: string, device: string) {
-    const known = this.named.get(`${device} ${name}`)
-    return known?.user === user ? known : undefined
+    return this.named.get(device)?.find((known) => known.name === name && known.user === user)
   }
 
   /** Whether an app that asks by `since` has to say piece by piece what it holds: the hub was restarted since. */
@@ -172,10 +172,10 @@ export class StateCheckpoints {
       refs.push(`${JSON.stringify(key)}:[${list.join()}]`)
     }
     const name = hash('sha256', orderText(order), 'base64url')
-    const slot = `${device} ${name}`
-    this.named.delete(slot)
-    this.named.set(slot, { user, steps: steps.join(''), tags: order.map(([, print]) => print.slice(0, TAG)) })
-    if (this.named.size > 64) this.named.delete(this.named.keys().next().value!)
+    const others = this.named.get(device)?.filter((known) => known.name !== name) ?? []
+    this.named.delete(device)
+    this.named.set(device, [...others.slice(-3), { name, user, steps: steps.join(''), tags: order.map(([, print]) => print.slice(0, TAG)) }])
+    if (this.named.size > 256) this.named.delete(this.named.keys().next().value!)
     return `{${[...texts, `"checkpoint":{"v":3,"name":"${name}","steps":"${steps.join('')}","pieces":{${refs.join()}}}`].join()}}`
   }
 }
