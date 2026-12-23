@@ -539,9 +539,6 @@ export class Mirror {
     return { files, copies }
   }
 
-  // An import batch, written in a few statements: new messages in one insert,
-  // changed ones updated, unchanged ones skipped, and the new and changed ones
-  // indexed for search before answering (back-pressure for the importer).
   // Imported messages are old news: where the owner had read everything, he still has. A place with something
   // unread keeps it, and one he never opened is settled at the end of the import (/admin/mirror/finish).
   private async oldNews(sent: DiscordMessage[]) {
@@ -558,6 +555,9 @@ export class Mirror {
     return answer
   }
 
+  // An import batch, written in a few statements: new messages in one insert,
+  // changed ones updated, unchanged ones skipped, and the new and changed ones
+  // indexed for search before answering (back-pressure for the importer).
   async bulk(sent: DiscordMessage[]) {
     let messages = sent.map(received)
     const prisma = this.prisma

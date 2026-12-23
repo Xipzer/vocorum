@@ -35,7 +35,7 @@ beforeEach(async () => {
     },
   }
   mirror = new Mirror({ store, twin, localUrl, guildIds: new Set(['8']), options: { config: {}, paths: { attachments: dir } },
-    attachments: new AttachmentStore(dir, 'synthetic', store, () => localUrl), events: { importedHistory() {} }, search: { queueIndex() {} },
+    attachments: new AttachmentStore(dir, 'synthetic', store, () => localUrl), events: { importedHistory() {} }, community: { hasLeft: () => false }, search: { queueIndex() {} },
   } as unknown as Hub)
   mirror.download = async () => { throw Error('unexpected download') }
 })
