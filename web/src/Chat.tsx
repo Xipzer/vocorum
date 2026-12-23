@@ -18,6 +18,7 @@ import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.t
 import { AnswerScope, Components, unshown, type Interact } from './components.tsx'
 import { clickedLabel } from './chosen.ts'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
+import { NotShared } from './guests/NotShared.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers, WorkspaceCard } from './Media.tsx'
 import { jobMessage } from './JobCard.tsx'
 import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
@@ -1724,6 +1725,7 @@ const MessageItem = memo(function MessageItem({
         {spoken && !player && (message.voice_note || attachments.length > 0) && (
           <div className="voice-unavailable" role="status">Recording unavailable</div>
         )}
+        {message.not_shared?.length ? <NotShared what={message.not_shared} /> : null}
         <Attachments attachments={spoken ? attachments.filter(a => a.id !== message.voice_note?.attachment_id && !/^(audio\/|application\/ogg)/i.test(a.content_type ?? '') && !/\.(ogg|opus|mp3|m4a|wav|webm)$/i.test(a.filename)) : attachments} ctx={ctx} posted={posted} />
         {message.sticker_items?.length ? <Stickers items={message.sticker_items} /> : null}
         {message.poll && <PollCard key={message.id} initial={message.poll} channel={message.channel_id} message={message.id} readOnly={reads || !!message.origin || !!message.discord_echo} />}

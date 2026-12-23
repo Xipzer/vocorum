@@ -712,7 +712,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
   }, [])
   useLayoutEffect(() => () => { request.current = null; tracking.current?.stop() }, [])
   const members = new Set(ctx.members.map((m) => m.user_id))
-  const candidates = state.users.filter((u) => !u.bot && !members.has(u.id))
+  const candidates = state.users.filter((u) => !u.bot && !u.guest && !members.has(u.id))
   const invite = (source: HTMLElement, person?: string) => {
     const visible = () => source.isConnected && !source.closest('[inert], [aria-hidden="true"], [data-leaving]')
     if (request.current || !visible() || !current()) return

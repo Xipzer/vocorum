@@ -33,6 +33,8 @@
 .readers-rows .settings-label { flex: 1; min-width: 0; }
 .readers-rows svg { flex: none; color: var(--text-muted); }
 .bot-tag.guest-tag { background: var(--bg-3); color: var(--text); }
+/* What a message has and he does not get. */
+.not-shared { margin: 0; font: 400 13px/18px var(--font); color: var(--text-muted); }
 /* The choices of a question, read and not pressed. */
 .choice-plain { font: 400 14px/20px var(--font); color: var(--text-muted); }
 .choice-plain + .choice-plain::before { content: '·'; margin-inline-end: 8px; }

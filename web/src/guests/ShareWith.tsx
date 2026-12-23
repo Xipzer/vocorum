@@ -172,7 +172,7 @@ function InIt({ found, who, messages, onLook, onAgain }: { found: Total | null |
   const covered = found && found.keys > 0 && ` ${count(found.keys, 'key')} ${found.keys === 1 ? 'stays' : 'stay'} covered.`
   return (
     <div className={`share-found${warns || found === false ? ' warns' : ''}`} role="status">
-      <span>{found === false ? 'It could not be looked through.' : <>{who} gets all {count(messages, 'message')}{warns && `, with ${warns}`}.{covered}</>}</span>
+      <span>{found === false ? 'It could not be looked through.' : <>{who} gets {messages === 1 ? 'the one message' : `all ${count(messages, 'message')}`}{warns && `, with ${warns}`}.{covered}</>}</span>
       {found === false ? <button type="button" className="button small" onClick={onAgain}>Try again</button> : (warns || covered) && <button type="button" className="button small" onClick={onLook}>Look</button>}
     </div>
   )

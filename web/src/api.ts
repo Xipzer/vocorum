@@ -70,6 +70,8 @@ export type Message = {
   components?: Component[]
   message_reference?: { type?: number; message_id?: string; channel_id?: string; guild_id?: string }
   message_snapshots?: Array<{ message: Snapshot }>
+  // To a guest: what stood here and is not given to him.
+  not_shared?: Array<'files' | 'forward'>
   sticker_items?: StickerItem[]
   poll?: Poll
   mentions?: User[]

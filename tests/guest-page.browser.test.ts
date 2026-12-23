@@ -195,6 +195,20 @@ check('without the hub’s switch there is no guest’s window, whatever else th
   await p.context().close()
 })
 
+check('what he does not get of a message is said in one quiet line', async () => {
+  const { p } = await guest('desktop')
+  await p.route('**/client/channels/*/messages*', async (r) => {
+    const response = await r.fetch(), json = await response.json()
+    const last = json.messages.length - 1
+    await r.fulfill({ response, json: { ...json, messages: json.messages.map((m: any, i: number) => i === last ? { ...m, content: '', attachments: [], not_shared: ['files'] } : i === last - 1 ? { ...m, not_shared: ['files', 'forward'] } : m) } })
+  })
+  await p.goto(`${f.origin}/#/c/${f.demo.thread.id}`)
+  await p.reload()
+  await p.getByText('A file here is not shared with you.', { exact: true }).waitFor()
+  expect(await p.locator('.not-shared').allInnerTexts()).toEqual(['Files and a forwarded message here are not shared with you.', 'A file here is not shared with you.'])
+  await p.context().close()
+})
+
 test.skipIf(!stills)('pictures', async () => {
   for (const size of ['desktop', 'phone'] as const) {
     const { p, refused } = await guest(size, { threads: () => [f.demo.thread.id, second.id], at: size === 'phone' ? '' : `c/${f.demo.thread.id}` })
