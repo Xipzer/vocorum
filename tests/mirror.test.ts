@@ -645,3 +645,31 @@ test('import: a copied file of any size is written as it arrives', async () => {
   expect(copied.url).toMatch(/\/attachments\/990000000000000121\/old\.mov\?ex=/)
   expect((await t.hub.store.getAttachment('990000000000000121'))?.size).toBe(body.length)
 })
+
+test('import: what he has not read stays unread, imported history does not add to it', async () => {
+  const admin = async (path: string, body: unknown) => expect((await fetch(`${t.hub.localUrl}/admin/mirror/${path}`, { method: 'POST', headers: { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status).toBe(200)
+  const [waiting, read, fresh] = ['920000000000000021', '920000000000000022', '920000000000000023'] as const
+  // The same moment in each of the three, under ids of their own.
+  const at = (ms: number, id: string) => String(((BigInt(ms) - 1420070400000n) << 22n) + BigInt(id.slice(-2)))
+  const now = Date.now()
+  const says = (channel_id: string, ms: number) => ({ id: at(ms, channel_id), channel_id, author: { id: '960000000000000001', username: 'Desktop PC', bot: true }, content: `at ${ms}`, timestamp: new Date(ms).toISOString() })
+  for (const id of [waiting, read, fresh]) {
+    await put(`/channels/${id}`, { guild_id: GUILD, type: 0, name: `news-${id.slice(-2)}` })
+    await admin('messages', [says(id, now - 60_000)])
+  }
+  // One of two messages read in the first, all of them in the second, never opened: the third.
+  await admin('messages', [says(waiting, now - 50_000)])
+  const marks = async () => (await phone.json('/client/state')).read as Record<string, string>
+  expect((await phone.fetch('/client/read', { method: 'PUT', json: { read: { [waiting]: at(now - 60_000, waiting), [read]: at(now - 60_000, read) } } })).status).toBe(204)
+  await admin('messages', [says(waiting, now - 40_000), says(read, now - 40_000), says(fresh, now - 40_000)])
+  // A thread of the hub's own, in the same server, with an answer he has not seen.
+  const own = '920000000000000024'
+  await t.hub.twin.simulateChannelCreate({ id: own, guildId: GUILD, name: 'Own', type: 11, parentId: CHANNEL })
+  await t.hub.twin.prisma.channel.update({ where: { id: own }, data: { lastMessageId: at(now, own) } })
+  await admin('finish', { threads: [], guild_id: GUILD })
+  const after = await marks()
+  expect(after[waiting]).toBe(at(now - 60_000, waiting))
+  expect(after[read]).toBe(at(now - 40_000, read))
+  expect(after[fresh]).toBe(at(now - 40_000, fresh))
+  expect(after[own]).toBeUndefined()
+})

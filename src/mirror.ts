@@ -542,6 +542,22 @@ export class Mirror {
   // An import batch, written in a few statements: new messages in one insert,
   // changed ones updated, unchanged ones skipped, and the new and changed ones
   // indexed for search before answering (back-pressure for the importer).
+  // Imported messages are old news: where the owner had read everything, he still has. A place with something
+  // unread keeps it, and one he never opened is settled at the end of the import (/admin/mirror/finish).
+  private async oldNews(sent: DiscordMessage[]) {
+    const owner = this.hub.options.config.ownerUserId
+    const seen = await this.hub.store.readState(owner)
+    const ids = [...new Set(sent.map((m) => m.channel_id))].filter((id) => seen[id])
+    const last = () => this.prisma.channel.findMany({ where: { id: { in: ids }, lastMessageId: { not: null } }, select: { id: true, lastMessageId: true } })
+    const read = new Set((await last()).filter((c) => BigInt(seen[c.id]!) >= BigInt(c.lastMessageId!)).map((c) => c.id))
+    const answer = await this.bulk(sent)
+    // Only as far as what was sent: a message that came by itself meanwhile is news.
+    const newest = new Map<string, bigint>()
+    for (const m of sent) if (read.has(m.channel_id) && BigInt(m.id) > (newest.get(m.channel_id) ?? 0n)) newest.set(m.channel_id, BigInt(m.id))
+    await this.hub.store.markRead(owner, [...newest].map(([id, message]) => [id, String(message)]))
+    return answer
+  }
+
   async bulk(sent: DiscordMessage[]) {
     let messages = sent.map(received)
     const prisma = this.prisma
@@ -742,7 +758,7 @@ export class Mirror {
       await write()
       return { channels: channels.length, copies, ...(deleted.length && { deleted }) }
     }
-    if (pathname === '/admin/mirror/messages') return this.bulk(await readJson<DiscordMessage[]>(req))
+    if (pathname === '/admin/mirror/messages') return this.oldNews(await readJson<DiscordMessage[]>(req))
     if (pathname === '/admin/mirror/pins') {
       const body = await readJson<{ channel_id?: unknown; pinned?: unknown }>(req)
       const ids = Array.isArray(body.pinned) && body.pinned.every((id) => typeof id === 'string' && /^\d{1,20}$/.test(id)) ? (body.pinned as string[]) : null
@@ -834,11 +850,15 @@ export class Mirror {
         if (i % 20 === 19) await new Promise((resolve) => setImmediate(resolve))
       }
       // Imported history is old news: read for the owner, so it shows no unread or mention
-      // badges. A whole guild, or only the channels given (history added later).
+      // badges. A whole guild, or only the channels given (history added later). Only a place that came from
+      // Discord and that nobody has read here yet: this comes every night, and what he has not read stays so.
       const only = Array.isArray(body['channels']) ? (body['channels'] as unknown[]).filter((id): id is string => typeof id === 'string') : null
       if (typeof body['guild_id'] === 'string' || only) {
         const channels = await this.prisma.channel.findMany({ where: { ...(only ? { id: { in: only } } : { guildId: body['guild_id'] as string }), lastMessageId: { not: null } }, select: { id: true, lastMessageId: true } })
-        await this.hub.store.markRead(this.hub.options.config.ownerUserId, channels.map((c) => [c.id, c.lastMessageId!] as [string, string]))
+        const owner = this.hub.options.config.ownerUserId
+        const seen = await this.hub.store.readState(owner)
+        const came = new Set((await this.hub.store.db.execute('SELECT channel_id FROM mirrored_channels')).rows.map((r) => String(r['channel_id'])))
+        await this.hub.store.markRead(owner, channels.flatMap((c): Array<[string, string]> => (came.has(c.id) && !seen[c.id] ? [[c.id, c.lastMessageId!]] : [])))
       }
       await this.hub.search.flush()
       this.hub.access.invalidate()
