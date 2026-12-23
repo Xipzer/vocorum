@@ -307,6 +307,29 @@ test.skipIf(!behaviour || engine === 'webkit')('a call here goes on while he is 
   await p.context().close()
 })
 
+check('a hub without a name of his asks for one once he sees it, not behind the other', async () => {
+  const asks = (named: boolean) => ({ place: { id: 'a1', name: 'attic', named, others: 1, new: false } })
+  const { p } = await app(IPAD, { places: [ATTIC], info: asks(false) })
+  await fold.go(p, '')
+  const dialog = p.getByRole('dialog', { name: 'Name this Vocorum' })
+  // Another was added: that one shows, and this page is behind it.
+  await tell(p, [{ ...ATTIC, front: false }, { ...STUDIO, front: true }])
+  await p.waitForTimeout(500)
+  expect(await dialog.count()).toBe(0)
+  await tell(p, [ATTIC, STUDIO])
+  await dialog.waitFor()
+  expect(await dialog.getByLabel('Name in this app').inputValue()).toBe('attic')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await dialog.waitFor({ state: 'detached' })
+  // Closed, it keeps the name it had, and is not asked for again.
+  expect(await asked(p, 'hub_name')).toEqual([{ name: 'attic' }])
+  await tell(p, [{ ...ATTIC, front: false }, { ...STUDIO, front: true }])
+  await tell(p, [ATTIC, STUDIO])
+  await p.waitForTimeout(500)
+  expect(await dialog.count()).toBe(0)
+  await p.context().close()
+})
+
 check('kept in its window for a call while he is at the other hub, the page knows it is not seen, and what it must not lose', async () => {
   const { p } = await app(IPAD)
   await fold.go(p, '')

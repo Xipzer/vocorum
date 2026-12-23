@@ -12,7 +12,7 @@ import { Waits } from '../WaitRing.tsx'
 import { signOut } from '../signout.ts'
 import { isDesktop } from '../viewport.ts'
 import { store } from '../store.ts'
-import { addHub, dropNewHub, hubFailure, hubOfLink, hubsReady, nameHub, onOtherCall, showHub, useHubs, useOtherHubs, type HubPlace } from './hubs.ts'
+import { addHub, dropNewHub, hubFailure, hubOfLink, nameHub, onOtherCall, showHub, useHubs, useOtherHubs, type HubPlace } from './hubs.ts'
 
 export const ADD_HUB = 'Add another Vocorum'
 
@@ -221,10 +221,18 @@ function useAsk(failed: string) {
   return { busy, error, run }
 }
 
-/** Added by a code or a picture of one, it has only the name its computer gives itself: asked for once. */
+/** Added by a code or a picture of one, or his only hub until now, it has only the name its computer gives itself: asked for once, when he sees this page. */
 export function NameNewHub() {
   const [was, setWas] = useState<string | null>(null)
-  const saved = useRef(false)
-  useEffect(() => void hubsReady.then(appInfo).then((i) => { if (i.place && !i.place.named && i.place.others) setWas(i.place.name) }).catch(() => {}), [])
+  const saved = useRef(false), asked = useRef(false)
+  const hubs = useHubs(), seen = hubs.length > 1 && hubs.some((h) => h.here && h.front)
+  useEffect(() => {
+    if (!seen || asked.current) return
+    void appInfo().then((i) => {
+      if (asked.current || !i.place || i.place.named) return
+      asked.current = true
+      setWas(i.place.name)
+    }).catch(() => {})
+  }, [seen])
   return was === null ? null : <NameHub was={was} onSaved={() => { saved.current = true }} onClose={() => { setWas(null); if (!saved.current) void nameHub(was).catch(() => {}) }} />
 }
