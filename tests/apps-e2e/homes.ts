@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac>
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -376,6 +376,23 @@ try {
 
   // Its folder beside his own hub's record, as `sh` finds it from the profile.
   const its = `config/hubs/${id}`
+  // --older <an earlier app without this>: he goes back to it, and forward again.
+  const older = arg('older')
+  if (linux && older) await check('an older app started after it: signed in to his own hub, and the other is untouched when he comes back', async () => {
+    await run.stop()
+    const old = await linux.launchLinux({ app: older, link: '', profile, args: [] })
+    try {
+      await until('the older app signed in', () => old.eval<boolean>(`document.body.innerText.includes('work')`), 60)
+      assert.deepEqual(await old.eval(`fetch('/app/info').then((r) => r.json()).then((i) => [localStorage.getItem('mine'), 'place' in i, i.features.includes('two-hubs')])`), ['of A', false, false])
+    } finally { await old.stop() }
+    await open(true); await signedIn()
+    assert.equal(await mine('own'), 'of A')
+    assert.equal((await invoke('own', 'hub_show', { id }))!.e, undefined)
+    await until('its page', async () => (await state('further'))?.text.includes('work'), 40)
+    assert.equal(await mine('further'), 'of B')
+    assert.equal((await A.devices()).length + (await B.devices()).length, 2)
+  })
+
   await check('the further hub removes this device: his own stays signed in', async () => {
     assert.equal(run.sh(`ls ${its}/hub.json`), `${its}/hub.json`)
     await B.hub.store.revokeDevice((await B.devices())[0]!.id)
