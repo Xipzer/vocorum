@@ -1,0 +1,25 @@
+// The quick switcher on a narrow screen: the name he looks for is whole; its channel and server give way.
+// (They kept their full width, and every thread of a project read "Vocorum pa…".)
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
+
+let f: Fold
+beforeAll(async () => { if (behaviour) f = await startFold() }, 60_000)
+afterAll(async () => { await f?.stop() })
+
+for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${size}: a thread's name is whole beside a long channel and server`, async () => {
+  await f.demo.kimaki.threads.create({ name: 'Harbour ferry and island' })
+  const p = await f.page(size)
+  try {
+    await rewriteState(p, (s) => ({ ...s, guild: { ...s.guild, name: 'The Harbour Workshop' }, guilds: [{ ...s.guild, name: 'The Harbour Workshop', icon: null }, { ...s.guild, id: '123456789012345678', name: 'Friends', icon: null }],
+      channels: s.channels.map((c) => c.id === f.demo.kimaki.id ? { ...c, name: 'harbour-timetable' } : c) }))
+    await p.reload()
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await p.keyboard.press('Control+k')
+    await p.locator('.switcher input').fill('Harbour')
+    const row = p.locator('.switcher-item', { hasText: 'Harbour ferry and island' }).first()
+    await row.locator('.switcher-side', { hasText: 'The Harbour Workshop' }).waitFor()
+    expect(await row.evaluate((el) => { const l = el.querySelector('.switcher-label')!, r = el.getBoundingClientRect(); return { whole: l.scrollWidth <= l.clientWidth, inside: [...el.children].every((c) => c.getBoundingClientRect().right <= r.right) } })).toEqual({ whole: true, inside: true })
+  } finally { await p.context().close() }
+}, 60_000)

@@ -88,7 +88,8 @@
   flex: none;
 }
 .switcher-sub {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   position: relative;
   top: 2px;
   margin-left: -2px;
@@ -200,6 +201,13 @@
   }
   .switcher-item {
     height: 36px;
+  }
+  /* The name is what he looks for: the channel gives way first, and the server is a hint. */
+  .switcher-sub {
+    flex-shrink: 1000;
+  }
+  .switcher-side {
+    max-width: 96px;
   }
 }
 @media (pointer: coarse) {
