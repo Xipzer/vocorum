@@ -168,7 +168,7 @@ check('a thing that is done is said at the head, clear of the newest message and
       }, { timeout: 8000 }).toBe(1)
       await p.waitForTimeout(700)
       await press(hour)
-      const said = p.locator('.copy-notice[role=status]', { hasText: /^Reminder set for \d/ })
+      const said = p.locator('.copy-notice[role=status]', { hasText: /^Reminder set for (tomorrow )?\d/ })
       await said.waitFor()
       expect(await p.locator('.snackbar').count()).toBe(0)
       const at = async (l: Locator) => (await l.boundingBox())!
