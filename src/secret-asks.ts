@@ -184,7 +184,8 @@ export class SecretAsks {
         await this.show(old.message, done)
       }
       void this.hub.sessions.recompute(thread)
-      return { id: ask.id, message_id: sent.id, names, had }
+      const { publicUrl } = this.hub.options.config
+      return { id: ask.id, message_id: sent.id, ...(publicUrl && { url: `${publicUrl}/#/c/${thread}/${sent.id}` }), names, had }
     })
   }
 

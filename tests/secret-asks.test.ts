@@ -121,7 +121,11 @@ test('dismissed, asked again, and what is there already', async () => {
 })
 
 test('a card that is deleted while it waits counts as dismissed: its agent does not wait for ever', async () => {
-  const { id, message_id } = await ask(['GONE_KEY'])
+  // On a hub with a public address the agent's side has a link to the card, for Discord.
+  t.config.publicUrl = 'https://hub.test'
+  const { id, message_id, url } = await ask(['GONE_KEY'])
+  t.config.publicUrl = null
+  expect(url).toBe(`https://hub.test/#/c/${thread}/${message_id}`)
   expect((await owner.fetch(`/client/channels/${thread}/messages/${message_id}`, { method: 'DELETE' })).status).toBeLessThan(300)
   await vi.waitFor(() => expect(woken).toContain(id))
   expect((await ended()).find((a: { id: string }) => a.id === id)).toMatchObject({ state: 'dismissed', missing: ['GONE_KEY'] })

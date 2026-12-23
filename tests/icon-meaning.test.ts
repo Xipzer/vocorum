@@ -12,7 +12,7 @@ test('the bolt is Interrupt, and nothing else wears it', () => {
 })
 
 test('the server is a machine: a place that is not about a computer does not wear it', () => {
-  expect(having(/(icon|name)(=|: )[^\n]*['"]server['"]/)).toEqual(['App.tsx', 'Dashboard.tsx', 'FirstSteps.tsx', 'TerminalPage.tsx', 'account-actions.ts', 'dock/DockDialogs.tsx'])
+  expect(having(/(icon|name)(=|: )[^\n]*['"]server['"]/)).toEqual(['App.tsx', 'Dashboard.tsx', 'FirstSteps.tsx', 'SecretAsk.tsx', 'TerminalPage.tsx', 'account-actions.ts', 'dock/DockDialogs.tsx'])
 })
 
 test('no two names in the set are one drawing', () => {

@@ -1,6 +1,6 @@
 // An agent asks for keys (src/secret-asks.ts): a row for each, with its name and a covered field, and one Save for all.
 // The values go from here into his vault and nowhere else; saved or dismissed, the card folds to one line.
-import { useEffect, useId, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import type { SecretAsk } from '../../src/secret-ask-types.ts'
 import { api, ApiError, type SecretInfo } from './api.ts'
 import { useConfirmers } from './elsewhere.tsx'
@@ -21,11 +21,26 @@ const purpose = (why: string | null) => (!why ? '' : /^(?:for|to)\b/i.test(why) 
 
 const Names = ({ names }: { names: string[] }) => <span className="secret-ask-names">{names.map((name) => <code key={name}>{name}</code>)}</span>
 
-function Outcome({ ask }: { ask: SecretAsk }) {
-  if (ask.state === 'saved') return <>
-    <Icon name="check" size={16} /><b>{keys(ask.saved?.length ?? 0)} saved</b><Names names={ask.saved?.map((s) => s.name) ?? []} />
+// One line, whatever the number: up to two names stand in it where they fit, the rest come out from under it at a press.
+function Outcome({ ask, names, open, onOpen }: { ask: SecretAsk; names: string[]; open: boolean; onOpen: () => void }) {
+  const [cut, setCut] = useState(false)
+  const line = useRef<HTMLSpanElement>(null)
+  const few = names.length <= 2
+  useLayoutEffect(() => {
+    const el = line.current
+    if (!el) return
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1 || [...el.children].some((c) => c.scrollWidth > c.clientWidth + 1))
+    measure()
+    const seen = new ResizeObserver(measure)
+    seen.observe(el)
+    return () => seen.disconnect()
+  }, [few])
+  return <>
+    <Icon name={ask.state === 'saved' ? 'check' : 'key'} size={16} />
+    <b>{ask.state === 'saved' ? `${keys(names.length)} saved` : ask.state === 'replaced' ? 'Asked again below' : 'Dismissed'}</b>
+    {few && <span className="secret-ask-names in-line" ref={line}>{names.map((name) => <code key={name}>{name}</code>)}</span>}
+    {(!few || cut || open) && <button type="button" className="secret-ask-more" aria-label={open ? 'Hide names' : 'Show names'} aria-expanded={open} onClick={onOpen}><Icon name="chevron" size={14} /></button>}
   </>
-  return <><Icon name="key" size={16} /><b>{ask.state === 'replaced' ? 'Asked again below' : 'Dismissed'}</b><Names names={ask.names} /></>
 }
 
 export function SecretAskCard({ threadId, ask }: { threadId: string; ask: SecretAsk }) {
@@ -75,13 +90,15 @@ export function SecretAskCard({ threadId, ask }: { threadId: string; ask: Secret
       if (viewer()) setBusy(null)
     }
   }
+  const [listed, setListed] = useState(false)
+  const names = shown.state === 'saved' ? (shown.saved?.map((s) => s.name) ?? []) : shown.names
   const open = shown.state === 'open', mine = !guest && (owner || me === ask.user_id)
   return (
     <div className={`secret-ask fold-frame ${shown.state}`} data-edge={open ? 'waiting' : undefined} data-row-action="">
       <div className="secret-ask-head" ref={head}>
         {open ? <><Icon name="key" size={16} /><b>{keys(ask.names.length)}{purpose(ask.why)}</b>
           {mine && <button type="button" className="icon-button secret-ask-close" aria-label="Dismiss" title="Dismiss" disabled={Boolean(busy)} onClick={() => void act('dismiss', async () => (await api.dismissSecretAsk(threadId, ask.id)).ask)}><Icon name="close" size={16} /></button>}
-        </> : <Outcome ask={shown} />}
+        </> : <Outcome ask={shown} names={names} open={listed} onOpen={() => unfold(head.current!, () => setListed(!listed))} />}
       </div>
       {open && (mine ? <Form threadId={threadId} ask={ask} busy={busy} error={error} onError={setError} act={act} /> : (
         <div className="unfolds"><div className="secret-ask-body">
@@ -89,6 +106,7 @@ export function SecretAskCard({ threadId, ask }: { threadId: string; ask: Secret
           <p className="secret-ask-note">{asked ? `Waits for ${displayName(asked)}` : 'Waits for the owner'}</p>
         </div></div>
       ))}
+      {!open && listed && <div className="unfolds"><div className="secret-ask-body"><Names names={names} /></div></div>}
     </div>
   )
 }

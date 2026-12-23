@@ -210,6 +210,35 @@ test.skipIf(!behaviour)('a key is shown only while he is in its field: covered a
   await p.context().close()
 }, 60_000)
 
+for (const width of [390, 1280]) test.skipIf(!behaviour)(`answered, it is one line at ${width}: two names where they fit, all of them at a press`, async () => {
+  const size = { width, height: 800 }, line = async (p: Page) => (await card(p).locator('.secret-ask-head').boundingBox())!.height
+  const names = [`M${width}_ONE`, `M${width}_TWO`], more = Array.from({ length: 6 }, (_, i) => `M${width}_A_NAME_OF_SOME_LENGTH_${i}`)
+  const settled = async (names: string[]) => {
+    const { p } = await asked(size, names)
+    for (const n of names) await value(p, n).fill('x')
+    await card(p).getByRole('button', { name: 'Save' }).click()
+    await card(p).getByText('saved').waitFor()
+    await p.waitForTimeout(500)
+    expect(await line(p)).toBeLessThanOrEqual(44)
+    return p
+  }
+  const two = await settled(names)
+  expect(await card(two).locator('code').allInnerTexts()).toEqual(names)
+  expect(await card(two).getByRole('button').count()).toBe(0)
+  await two.context().close()
+  const six = await settled(more)
+  expect(await card(six).locator('code').count()).toBe(0)
+  await card(six).getByRole('button', { name: 'Show names' }).click()
+  await expect.poll(() => card(six).locator('code').allInnerTexts()).toEqual(more)
+  await card(six).getByRole('button', { name: 'Hide names' }).click()
+  await expect.poll(() => card(six).locator('code').count()).toBe(0)
+  await six.context().close()
+  // Two that have no room beside it.
+  const long = await settled([`M${width}_${'LONG_'.repeat(10)}A`, `M${width}_${'LONG_'.repeat(10)}B`])
+  await card(long).getByRole('button', { name: 'Show names' }).waitFor()
+  await long.context().close()
+}, 90_000)
+
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!stills)(`stills: one key and six, ${size}`, async () => {
   for (const [name, names, why] of [['one', ['STRIPE_SECRET_KEY'], 'the payments'], ['six', ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'POSTMARK_SERVER_TOKEN', 'CLOUDFLARE_API_TOKEN'], 'to deploy the shop']] as const) {
     const { p } = await asked(size, [...names], { why })
@@ -217,18 +246,17 @@ for (const size of ['desktop', 'phone'] as const) test.skipIf(!stills)(`stills: 
     await p.waitForTimeout(600)
     await still(p, `n-${name}-${size}`, card(p))
     if (name === 'six') {
+      for (const n of names) await value(p, n).fill('x')
       await card(p).getByRole('button', { name: 'Save' }).click()
-      await card(p).getByText('1 key saved').waitFor()
-      const all = await asked(size, names.map((n) => `${n}_2`), { why })
-      for (const n of names) await value(all.p, `${n}_2`).fill('x')
-      await card(all.p).getByRole('button', { name: 'Save' }).click()
-      await card(all.p).getByText('6 keys saved').waitFor()
-      await all.p.waitForTimeout(600)
-      await still(all.p, `n-saved-${size}`, card(all.p))
-      await all.p.context().close()
+      await card(p).getByText('6 keys saved').waitFor()
+      await p.waitForTimeout(600)
+      await still(p, `n-saved-${size}`, card(p))
+      await card(p).getByRole('button', { name: 'Show names' }).click()
+      await p.waitForTimeout(600)
+      await still(p, `n-names-${size}`, card(p))
     }
     // The next size asks for the same names.
-    await p.evaluate((names) => Promise.all(names.flatMap((n) => [n, `${n}_2`]).map((n) => fetch(`/client/secrets/${n}`, { method: 'DELETE' }))), [...names])
+    await p.evaluate((names) => Promise.all(names.map((n) => fetch(`/client/secrets/${n}`, { method: 'DELETE' }))), [...names])
     await p.context().close()
   }
 }, 90_000)
