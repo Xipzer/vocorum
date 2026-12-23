@@ -575,8 +575,27 @@ const STAND_IN = /^(?:\$[A-Za-z_]\w{0,60}|\$\{[^}\s]{1,80}\}|\$\([^\n]{0,300}|%\
 // The words that follow a flag in a sentence about it.
 const SENTENCE = /^(?:a|an|and|are|as|at|be|but|by|can|does|flag|flags|for|from|goes|has|if|in|into|is|it|its|must|needs|not|of|on|option|options|or|shows|so|takes|that|the|then|to|was|when|which|will|with|without)[.,:]?$/i
 const ARGUMENT = /(?:[^\s"'`;|<>()\\]|\\ |\\(?!["'`\\nrt])[^\s]?)+/y
-// curl -u name:secret, sshpass -p secret.
-const LOGIN = /\b(?:curl\b[^\n]{0,400}?[ \t](?:-u|--(?:proxy-)?user)[ \t=]{0,8}\\{0,7}["']?[^\s:"'\\]{1,80}:|sshpass[ \t]{1,8}-p[ \t]{0,8}(?=[^\s]))/g
+// The tools that take a secret behind a flag whose name does not say so, or with none: each up to where the secret begins.
+const USER = `\\\\{0,7}["']?[^\\s:"'\\\\]{1,80}:`, GAP = '[^\\n]{0,400}?[ \\t]'
+const LOGIN = new RegExp(`(?:${[
+  `\\bcurl\\b${GAP}(?:-u|--(?:proxy-)?user)[ \\t=]{0,8}${USER}`, `\\b(?:https?|xh)[ \\t](?:${GAP})?(?:-a|--auth)[ \\t=]{1,8}${USER}`, `\\bsshpass[ \\t]{1,8}-p[ \\t]{0,8}(?=\\S)`,
+  `\\b(?:mysql|mariadb)(?:dump|admin|import|check)?[ \\t](?:${GAP})?-p(?=[^\\s])`, `\\b(?:docker|podman|helm|skopeo|buildah|oras)(?:[ \\t][\\w-]{1,40}){0,3}[ \\t]login\\b${GAP}-p[ \\t]{1,8}(?=\\S)`,
+  `\\bmongo(?:sh|dump|restore|export|import)?[ \\t](?:${GAP})?-p[ \\t]{0,8}(?=\\S)`, `\\bredis-cli[ \\t](?:${GAP})?-a[ \\t]{1,8}(?=\\S)`, `\\bssh-keygen[ \\t](?:${GAP})?-[NP][ \\t]{1,8}(?=\\S)`,
+  `\\bopenssl[ \\t]${GAP}-(?:k|K)[ \\t]{1,8}(?=\\S)`, `\\bgh[ \\t]secret[ \\t]set[ \\t]${GAP}(?:-b|--body)[ \\t=]{1,8}(?=\\S)`,
+].join('|')})`, 'g')
+// echo x | docker login --password-stdin.
+const PIPED = /\b(?:echo|printf)[ \t]{1,8}(?:-n[ \t]{1,8})?(?=[^\n|]{1,400}\|[^\n]{0,200}--[\w-]{1,40}-stdin\b)/g
+// fish and Windows set a variable without "=": set -x API_TOKEN x.
+const SETS = /\b(?:set[ \t]{1,8}-\w{0,4}x\w{0,4}|setx)[ \t]{1,8}([A-Za-z_]\w{0,80})[ \t]{1,8}(?=\S)/g
+// A header in quotes ends with them, whatever it holds: -H "X-Auth-Token: two words".
+const HEADER = /(?:-H|--header)[ \t=]{0,8}(\\{0,7}["'])([A-Za-z][\w-]{0,60}):[ \t]{0,8}(?:(?:Basic|Bearer|Token|Digest)[ \t]{1,8})?/gi
+// Cookie: a=x; b=y, and curl's own flag for it.
+const COOKIE = /(?:\b(?:Set-)?Cookie(?:\\{0,7}["'`])?[ \t]{0,8}:|--cookie\b)[ \t=]{0,8}(?:\\{0,7}["'`])?(?=[\w.-]{1,80}=)/gi
+const COOKIE_VALUE = /([\w.-]{1,80})=([^;\s"'`\\]{0,4096})(?:;[ \t]{0,8})?/y
+const COOKIE_RULE = /^(?:domain|path|expires|max-age|samesite|priority)$/i
+const COOKIE_NAME = /^(?:.*[_.-])?(?:s?sid|sess|session|sessionid|auth|jwt|csrf|xsrf|remember|login)(?:[_.-].*)?$/i
+// A token where a URL has its user: https://x@github.com.
+const URL_USER = /\bhttps?:\/\/(?=[^\s:@/"'`]{0,255}\d)([^\s:@/"'`]{8,256})(?=@)/gi
 function argument(text: string, at: number): Span {
   const held = escaped(text, at)
   if (held) return held
@@ -589,7 +608,7 @@ function argument(text: string, at: number): Span {
 }
 function maskArguments(text: string, page: boolean) {
   const spans: Span[] = []
-  FLAG.lastIndex = LOGIN.lastIndex = 0
+  FLAG.lastIndex = 0
   for (let m = FLAG.exec(text); m; m = FLAG.exec(text)) {
     const at = FLAG.lastIndex, call = m[3] !== undefined, name = (m[1] ?? m[3]!).replace(/-/g, '_'), strength = nameStrength(name)
     if (!strength || (!call && ELSEWHERE.test(name))) continue
@@ -601,10 +620,30 @@ function maskArguments(text: string, page: boolean) {
     if (secretLike(value, page && call ? WEAK : strength, quoted && !(page && call))) spans.push([start, end])
     FLAG.lastIndex = Math.max(at, end)
   }
-  for (let m = LOGIN.exec(text); m; m = LOGIN.exec(text)) {
-    const [start, end] = argument(text, LOGIN.lastIndex), value = text.slice(start, end)
-    if (value && !value.startsWith(REDACTED) && !STAND_IN.test(value)) spans.push([start, end])
-    LOGIN.lastIndex = Math.max(LOGIN.lastIndex, end)
+  const given = (at: number, strength = STRONG) => {
+    const [start, end] = argument(text, at), value = text.slice(start, end)
+    if (value && !value.startsWith(REDACTED) && !STAND_IN.test(value) && secretLike(value, strength, true)) spans.push([start, end])
+    return Math.max(at, end)
+  }
+  for (const rule of [LOGIN, PIPED]) for (rule.lastIndex = 0; rule.exec(text); ) rule.lastIndex = given(rule.lastIndex)
+  SETS.lastIndex = 0
+  for (let m = SETS.exec(text); m; m = SETS.exec(text)) { const strength = nameStrength(m[1]!); if (strength) SETS.lastIndex = given(SETS.lastIndex, strength) }
+  HEADER.lastIndex = 0
+  for (let m = HEADER.exec(text); m; m = HEADER.exec(text)) {
+    if (!/^(?:proxy-)?authorization$/i.test(m[2]!) && nameStrength(m[2]!.replace(/-/g, '_')) !== STRONG) continue
+    // The rest of what the header's own quote opened.
+    const [, end] = argument(text, m.index + m[0].indexOf(m[1]!)), start = HEADER.lastIndex, value = text.slice(start, end)
+    if (end > start && value !== REDACTED && !STAND_IN.test(value)) spans.push([start, end])
+    HEADER.lastIndex = Math.max(start, end)
+  }
+  COOKIE.lastIndex = 0
+  while (COOKIE.exec(text)) {
+    COOKIE_VALUE.lastIndex = COOKIE.lastIndex
+    for (let m = COOKIE_VALUE.exec(text); m; m = COOKIE_VALUE.exec(text)) {
+      const start = m.index + m[1]!.length + 1
+      if (!COOKIE_RULE.test(m[1]!) && !STAND_IN.test(m[2]!) && secretLike(m[2]!, COOKIE_NAME.test(m[1]!) || nameStrength(m[1]!.replace(/[.-]/g, '_')) === STRONG ? STRONG : WEAK, false)) spans.push([start, start + m[2]!.length])
+      COOKIE.lastIndex = COOKIE_VALUE.lastIndex
+    }
   }
   return spans.length ? hideSpans(text, spans) : text
 }
@@ -637,7 +676,7 @@ function maskPlain(text: string, at = 0, blocks?: Span[], page = false) {
   for (const [kind, regex] of Object.entries(SECRET_PATTERNS)) if (kind !== 'env_secret') safe = safe.replace(regex, REDACTED)
   safe = safe.replace(AUTHORIZATION, (all, lead: string, value: string) => (secretLike(value, WEAK, false) ? lead + REDACTED : all))
   safe = safe.replace(BEARER, `$1${REDACTED}`).replace(URL_PASSWORD, `$1${REDACTED}`)
-  safe = maskArguments(safe, page)
+  safe = maskArguments(safe.replace(URL_USER, (all, user: string) => all.slice(0, -user.length) + REDACTED), page)
   return maskAssigned(safe, page, blocks && ((start) => {
     // A value that goes on below is not over at the end of the text. The same line in the text as it came: only a key
     // block takes lines away, and with one in it the whole part is read again.

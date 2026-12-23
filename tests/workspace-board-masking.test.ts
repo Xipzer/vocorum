@@ -229,6 +229,13 @@ const hostile: Record<string, Shape> = {
   'the header with its scheme repeated': fill('Authorization: Bearer '),
   'half the header name': fill('Proxy-Author'),
   'the word Bearer': fill('Bearer '),
+  'a tool and many flags': fill('-u ', 'curl '),
+  'tools without a flag': fill('mysql redis-cli gh secret set docker login '),
+  'echo and pipes': fill('echo a | '),
+  'cookies': fill('a1b2=c3d4;', 'Cookie: '),
+  'the word cookie': fill('Cookie: a='),
+  'headers in quotes that never close': fill('-H "X-Token: '),
+  'addresses with a user': fill('https://a1b2c3d4'),
   'pairs without a value': fill('name: token\n'),
   'pairs on one line': fill('{"name":"token","value":'),
   'a pair and one long name': fill('a', 'name: '),
@@ -579,6 +586,14 @@ test.each(ways)('code and pages of JSON that a log writes as a string lose each 
   expect(masked('## Now\n{"msg":"const token = \\"abc12345\\" + \\"hunter2hunter2\\"","name":"Jane Doe-12"}\n')).toBe('## Now\n{"msg":"const token = [redacted]","name":"Jane Doe-12"}\n')
   expect(masked('## Now\n{\\"token\\": \\"[redacted]; password=hunter2hunter2\\"}\n')).not.toMatch(/hunter2/)
   for (const plain of ['{"msg":"{\\"token\\": \\"\\", \\"name\\": \\"Jane Doe-12\\"}"}', '{"msg":"token = \\"\\"\\nnext \\"Jane Doe-12\\""}']) expect(masked(`## Now\n${plain}\n`)).toBe(`## Now\n${plain}\n`)
+})
+
+test.each(ways)('a password given to a tool, in a header, a cookie or an address goes: %s', (_, masked) => {
+  const shown: string[] = []
+  for (const line of [`login --password=@`, `login --password='two @'`, 'x --password="@"', `x -password=@`, `curl -H "Authorization: Basic @" x`, `curl -H 'Authorization: @' x`, `curl -H "X-Api-Key: @" x`, `curl -H "X-Auth-Token: two @" x`, `curl -H 'Private-Token: @' x`, `curl -H "Cookie: session=@; a=b" x`, 'Cookie: sid=@', 'Set-Cookie: sid=@; Path=/', `curl --cookie "sid=@" x`, 'https://me:@@host/x', 'https://:@@host/x', 'postgres://a:@@h/db', 'mysql -u root -p@ db', 'docker login -u me -p @ reg', 'mongosh -u a -p @', 'redis-cli -a @ ping', 'sshpass -p @ x', `git clone https://oauth2:@@git.host/x`, `wget --user=a --password=@ x`, `http --auth a:@ x`, 'curl -ua:@ x', 'curl --user=a:@ x', 'fetch(u, { headers: { "x-api-key": "@" } })', 'https://h/x?token=@&a=b', 'https://h/x?api_key=@', 'ssh-keygen -N @', 'openssl enc -k @ x', 'openssl enc -pass pass:@ x', 'set -x API_TOKEN @', 'setx API_TOKEN @', 'gh secret set TOKEN --body @', 'gh secret set API_KEY -b "@"', "TOKEN='@' cmd", 'echo @ | docker login --password-stdin']) for (const secret of ['hunter2hunter2', 'hunter']) { const text = line.replace('@', () => secret); if (masked(`## Now\n${text}\n`).includes('hunter')) shown.push(text) }
+  expect(shown).toEqual([])
+  expect(masked('## Now\nhttps://hunter2hunter2@github.com/x\n')).toBe('## Now\nhttps://[redacted]@github.com/x\n')
+  for (const line of ['mkdir -p dir/x', 'psql -p 5432', 'docker run -p 80:80 x', 'mysql -u root -p', 'tar -u a:b', 'cp -p a b', 'tsc -p tsconfig.json', 'claude -p "say hello"', 'docker login -u me -p $PW reg', 'curl -u $U:$P x', 'curl -u "$U:$P" x', 'curl -H "Accept: text/html" -H "X-Total: 12" x', 'curl -H "Authorization: Bearer $TOKEN" x', 'Cookie: theme=dark; lang=en', 'Set-Cookie: theme=dark; Max-Age=0; Domain=chat.example-1.test; Path=/a1b2c3d4', 'echo "$PW" | docker login --password-stdin', 'https://me@bitbucket.org/x', 'ssh://git@host/x', 'set -x EDITOR vim-9', 'set -euo pipefail', 'https://example.test/@name/12345']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
 })
 
 test.each(ways)('a pair of a name and a value loses the value when the name is a secret\'s: %s', (_, masked) => {
