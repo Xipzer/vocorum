@@ -643,8 +643,8 @@ class Store {
   // the oldest request's events could add a channel back after access was lost.
   private stateLoads = new Map<number, Array<[string, any]>>()
   private acceptedStateRead = 0
-  // Each chat's newest message in the last state taken: its mention counts have every mention up to there.
-  private countedTo: Record<string, string> = {}
+  // The mentions the last state taken has counted that may be told only now.
+  private justCounted: ReadonlySet<string> = new Set()
 
   // Only a successfully applied read begun after this point can disprove
   // a committed write. Older in-flight reads and failed reads cannot.
@@ -826,6 +826,8 @@ class Store {
     state.threads = apart(state.threads)
     const presence = state.presence
     delete state.presence
+    const justCounted = new Set(state.mentions_just_counted)
+    delete state.mentions_just_counted
     // Read state lives on the hub so every device agrees; localStorage is the offline copy.
     // The hub's positions win (one may have moved back: mark unread), except what this person
     // read or marked unread here that the hub may not have had when it answered.
@@ -926,7 +928,7 @@ class Store {
       }
       this.snapshots++
       this.newest.replace(lasts)
-      this.countedTo = lasts
+      this.justCounted = justCounted
       this.writers.replace(writers)
       this.previews.replace(previews)
       this.present.replace(presence ?? {})
@@ -3047,8 +3049,7 @@ class Store {
           this.duringStateLoad(t, channel && preview && !isDm(channel) && !this.data.pendingAccess
             ? { ...arrival, thread: channel, access: this.data.accessVersion, preview } : arrival)
         }
-        // One the state has counted already can be told only now.
-        if (mention && snowflakeGt(message.id, this.data.seen[message.channel_id]) && snowflakeGt(message.id, this.countedTo[message.channel_id]))
+        if (mention && !this.justCounted.has(message.id) && snowflakeGt(message.id, this.data.seen[message.channel_id]))
           this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
         this.receiveMessage(message)
         if (news) this.bumpLastMessage(message.channel_id, message.id, message.author.id)

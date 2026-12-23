@@ -59,7 +59,7 @@ const BOUND_CAP = 20_000
 const FEW = 5000
 
 const WRITE_AFTER_MS = 1000
-const UNTOLD_MS = 10_000
+const FRESH_MS = 10_000
 
 const PAGE = 500
 
@@ -254,7 +254,7 @@ export class SearchIndex {
 
   private pending = new Set<string>()
 
-  private untold = new Map<string, number>()
+  private fresh = new Map<string, { at: number; told: boolean }>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private writing: Promise<void> = Promise.resolve()
   private backfilling: Promise<void> = Promise.resolve()
@@ -284,8 +284,8 @@ export class SearchIndex {
     this.hub.twin.watchNewMessages((id) => {
       if (this.stopped) return
       const now = performance.now()
-      this.untold.set(id, now)
-      for (const [old, at] of this.untold) if (now - at > UNTOLD_MS) this.untold.delete(old)
+      this.fresh.set(id, { at: now, told: false })
+      for (const [old, { at }] of this.fresh) if (now - at > FRESH_MS) this.fresh.delete(old)
       else break
     })
     this.unobserve = this.hub.twin.observeDispatches((event, data) => {
@@ -302,7 +302,8 @@ export class SearchIndex {
   }
 
   queueIndex(messageId: string) {
-    this.untold.delete(messageId)
+    const fresh = this.fresh.get(messageId)
+    if (fresh) fresh.told = true
     this.pending.add(messageId)
     if (!this.stopped) this.timer ??= setTimeout(() => void this.settle(), WRITE_AFTER_MS)
   }
@@ -374,7 +375,7 @@ export class SearchIndex {
 
   async writeMany(rows: Row[]) {
     if (rows.length) await this.db.batch(await this.statementsFor(rows), 'write')
-    for (const { id } of rows) this.untold.delete(id)
+    for (const { id } of rows) this.fresh.delete(id)
   }
 
   private async statementsFor(rows: Row[]): Promise<InStatement[]> {
@@ -521,16 +522,17 @@ export class SearchIndex {
       .slice(0, limit)
   }
 
-  async mentionCounts(userId: string, read: Record<string, string>, channels: Set<string>, upTo?: ReadonlyMap<string, string | null>): Promise<Record<string, number>> {
-    if (upTo) for (const id of this.untold.keys()) this.pending.add(id)
-    const untold = upTo ? null : new Set(this.untold.keys())
+  async mentionCounts(userId: string, read: Record<string, string>, channels: Set<string>, upTo?: ReadonlyMap<string, string | null>, just?: string[]): Promise<Record<string, number>> {
+    if (upTo) for (const [id, { told }] of this.fresh) if (!told) this.pending.add(id)
     await this.settle()
     const rows = await this.db.execute({ sql: `SELECT message_id, channel_id FROM message_mentions WHERE user_id = ? AND ${NOT_CARRIER} AND ${NOT_DISMISSED}`, args: [userId] })
     const counts: Record<string, number> = {}
     for (const r of rows.rows) {
       const channel = String(r['channel_id']), message = String(r['message_id'])
-      if (untold?.has(message) || (upTo && compareSnowflakes(message, upTo.get(channel) ?? '') > 0)) continue
-      if (channels.has(channel) && compareSnowflakes(message, read[channel] ?? '') > 0) counts[channel] = (counts[channel] ?? 0) + 1
+      if (upTo ? compareSnowflakes(message, upTo.get(channel) ?? '') > 0 : this.fresh.get(message)?.told === false) continue
+      if (!channels.has(channel) || compareSnowflakes(message, read[channel] ?? '') <= 0) continue
+      counts[channel] = (counts[channel] ?? 0) + 1
+      if (this.fresh.has(message)) just?.push(message)
     }
     return counts
   }

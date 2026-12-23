@@ -171,7 +171,7 @@ export const toReminder = (s: Schedule): Reminder => ({ id: s.id, channel_id: s.
 export type VoiceState = { guild_id?: string; channel_id: string | null; user_id: string; self_mute?: boolean; self_deaf?: boolean }
 // The state as the hub sends it: with everyone's presence, which the store keeps apart from it
 // (store.presences, usePresence, usePresences), since it moves whenever anyone's does.
-export type HubStateIn = HubState & { presence?: Record<string, Presence> }
+export type HubStateIn = HubState & { presence?: Record<string, Presence>; /** Messages `mentions` has counted that may be told only now. */ mentions_just_counted?: string[] }
 export type InboxAlerts = { revision: number; keys: string[] }
 // none: it never had a computer. setup: its own is being connected, or that stopped half-way. away: none runs now.
 export type AgentState = 'none' | 'setup' | 'connected' | 'away'

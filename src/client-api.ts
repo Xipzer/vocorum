@@ -1007,6 +1007,7 @@ export class ClientApi {
     const machines = await this.hub.sessions.machines()
     const computers = await this.hub.sessions.computers(machines)
     const dms = await Promise.all(this.hub.dms.of(userId).map((dm) => this.hub.dms.toAPI(dm, userId)))
+    const justCounted: string[] = []
     const categoryMachines = new Set(channels.filter((c) => c.type === ChannelType.GuildCategory).map((c) => this.hub.sessions.machineOf(c.name ?? '', c.guildId)?.toLowerCase()))
     const state = {
       history: this.hub.events.history((id) => ((view.listed.get(id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n, userId),
@@ -1054,7 +1055,9 @@ export class ClientApi {
         && machines.some(m => m.name === general.machine) && await this.hub.machineInGuild(general.machine, config.guildId)
         ? { channel_id: general.channelId, machine: general.machine } : null,
       read: Object.fromEntries(Object.entries(read).filter(([id]) => visible.has(id))),
-      mentions: await this.hub.search.mentionCounts(userId, read, visible, new Map([...channels.map((c) => [c.id, c.lastMessageId] as const), ...dms.map((d) => [d.id, 'last_message_id' in d ? d.last_message_id ?? null : null] as const)])),
+      mentions: await this.hub.search.mentionCounts(userId, read, visible, new Map([...channels.map((c) => [c.id, c.lastMessageId] as const), ...dms.map((d) => [d.id, 'last_message_id' in d ? d.last_message_id ?? null : null] as const)]), justCounted),
+      // The newest of those: an app may be told of them only after this answer.
+      mentions_just_counted: justCounted,
       // Absent for the seconds after a start in which they are not known yet: SESSION_LINKS follows.
       ...(links && { links: Object.fromEntries(Object.entries(links).filter(([id]) => visible.has(id))) }),
       sessionThreads: Object.fromEntries(Object.entries(await this.hub.sessions.links.sessionThreads()).filter(([, thread]) => visible.has(thread))),
