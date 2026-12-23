@@ -22,7 +22,7 @@ import { can, canInvite, P } from './perms.ts'
 import { STATUS_TEXT } from './Status.tsx'
 import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever } from './notify.ts'
 import { remindOptions, remindSaid, remindTime } from './remind.ts'
-import { authorName, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useLinkedSessions, useStore } from './store.ts'
+import { agentTalks, authorName, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useLinkedSessions, useStore } from './store.ts'
 import { toReminder, type NotifyLevel } from './api.ts'
 import { onBack } from './hub-away.ts'
 import { useWorkspaceItems, useWorkspaceRead, type WorkspaceItem } from './workspace-items.ts'
@@ -466,8 +466,8 @@ export const VOCORUM_COMMANDS: VocorumCommand[] = [
   define({ name: 'remind', description: 'Remind me of this chat later', icon: 'clock', offered: () => store.data.reminders !== null, Card: RemindCard }),
   define({ name: 'members', description: 'Who is in this chat', icon: 'members', run: ({ channelId }) => sessionActions.members?.(channelId) }),
   define({ name: 'scheduled', description: 'Messages scheduled to post here', icon: 'calendar', offered: () => store.data.reminders !== null, run: ({ channelId }) => sessionActions.scheduled?.(channelId) }),
-  define({ name: 'workspace', description: 'What this thread’s agent published: pages, documents and sites', icon: 'sidebar', offered: (id) => !agentless(store.data) && workspaceOn() && THREAD_TYPES.has(chatOf(id)?.type ?? -1), Card: WorkspaceCard }),
-  define({ name: 'links', description: 'Sessions linked to this thread and how each is doing', icon: 'linked', offered: (id) => !agentless(store.data) && THREAD_TYPES.has(chatOf(id)?.type ?? -1), Card: LinksCard }),
+  define({ name: 'workspace', description: 'What this thread’s agent published: pages, documents and sites', icon: 'sidebar', offered: (id) => !agentless(store.data) && workspaceOn() && agentTalks(chatOf(id)), Card: WorkspaceCard }),
+  define({ name: 'links', description: 'Sessions linked to this thread and how each is doing', icon: 'linked', offered: (id) => !agentless(store.data) && agentTalks(chatOf(id)), Card: LinksCard }),
   define({ name: 'shortcuts', anywhere: true, description: 'Keyboard shortcuts', icon: 'keyboard', run: () => sessionActions.shortcuts?.() }),
 ]
 

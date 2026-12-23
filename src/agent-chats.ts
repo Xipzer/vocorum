@@ -63,5 +63,6 @@ export class AgentChats {
     for (const id of gone) this.channels.delete(id)
     for (const id of come) this.channels.set(id, name)
     for (const id of [...gone, ...come]) await this.hub.sessions.recompute(id)
+    void this.hub.sessions.links.chatsChanged().catch((error) => console.error('[links]', error))
   }
 }

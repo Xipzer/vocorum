@@ -38,6 +38,17 @@ test('a channel has an agent as long as its computer says so, and only that comp
   expect(t.hub.sessions.summaryOf(app)?.machine).toBe('desk')
 })
 
+test('what is written about it elsewhere points at it, as at a thread', async () => {
+  await t.hub.sessions.links.whenReady()
+  await t.hub.twin.simulateUserMessage({ channelId: plain, userId: t.config.ownerUserId!, content: `see <#${app}>` })
+  const linked = () => t.hub.sessions.links.counts()?.[app] ?? 0
+  await waitFor(() => linked() === 1)
+  await desk.hello(FEATURES, [])
+  await waitFor(() => linked() === 0)
+  await desk.hello(FEATURES, [app])
+  await waitFor(() => linked() === 1)
+})
+
 test('kept over a restart of the hub', async () => {
   const again = new AgentChats(t.hub)
   await again.start()

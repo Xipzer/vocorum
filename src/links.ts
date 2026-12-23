@@ -178,6 +178,17 @@ export class Links {
     await this.look()
   }
 
+  // An agent talks there (agent-chats.ts).
+  private known(id: string) {
+    return this.threads.has(id) || this.hub.agentChats.machineOf(id) !== null
+  }
+
+  /** A channel became one conversation, or is none any more: what points at it counts, or no longer does. */
+  async chatsChanged() {
+    await this.named
+    await this.reindex()
+  }
+
   // Messages with references: only the references are kept (from the text and
   // from embeds, apart, so an edit of one keeps the other), never the text.
   private candidates = new Map<string, Candidate>()
@@ -191,7 +202,7 @@ export class Links {
     for (const pair of this.kimakiLinks) {
       const from = this.sessionThread.get(pair.from)
       const to = pair.toThread ?? this.sessionThread.get(pair.to)
-      if (from && to && from !== to && this.threads.has(from) && this.threads.has(to)) rows.push({ from, to, parent: false, messageId: '', at: pair.at })
+      if (from && to && from !== to && this.known(from) && this.known(to)) rows.push({ from, to, parent: false, messageId: '', at: pair.at })
     }
     if (rows.length) this.byMessage.set('kimaki:session_links', rows)
     this.changed()
@@ -227,7 +238,7 @@ export class Links {
     const rows: Row[] = []
     for (const ref of [...m.text, ...m.embeds]) {
       const to = ref.thread ?? this.sessionThread.get(ref.session!)
-      if (!to || to === m.channelId || !this.threads.has(to)) continue
+      if (!to || to === m.channelId || !this.known(to)) continue
       rows.push({ from: m.channelId, to, parent: !!ref.parent, messageId, at: m.at })
     }
     if (rows.length) this.byMessage.set(messageId, rows)
@@ -241,13 +252,13 @@ export class Links {
   // Every Kimaki session whose thread is on this hub, for session-ID chips.
   async sessionThreads(): Promise<Record<string, string>> {
     await this.named
-    return Object.fromEntries([...this.sessionThread].filter(([, thread]) => this.threads.has(thread)))
+    return Object.fromEntries([...this.sessionThread].filter(([, thread]) => this.known(thread)))
   }
 
   // The thread of a Kimaki session, if that thread is on this hub.
   threadOf(sessionId: string): string | undefined {
     const thread = this.sessionThread.get(sessionId)
-    return thread && this.threads.has(thread) ? thread : undefined
+    return thread && this.known(thread) ? thread : undefined
   }
 
   // Called for each dispatch; cheap when the message has no references.

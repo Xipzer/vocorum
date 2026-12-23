@@ -204,6 +204,8 @@ export const DM_GUILD = '@me'
 const NO_COMMANDS: Command[] = []
 export const isDm = (c: { type: number } | undefined) => c?.type === 1 || c?.type === 3
 // Chats whose newest message the hub says, and that keep it live: a DM's row, a thread's card.
+/** An agent talks in a thread, and in a channel that is one conversation: that one has a session. */
+export const agentTalks = (c: { id: string; type: number } | null | undefined) => Boolean(c && (THREAD_TYPES.has(c.type) || store.data.sessions[c.id]))
 const hasPreview = (c: { type: number } | undefined) => isDm(c) || (c !== undefined && THREAD_TYPES.has(c.type))
 const replyPreview = (m: Message): DmPreview => ({
   id: m.id, author_id: m.author.id, content: previewText(runWords(m.components, m.content ?? '')), attachments: m.attachments?.length ?? 0, ...(m.call && { call: m.call }),

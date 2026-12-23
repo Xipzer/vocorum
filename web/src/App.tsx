@@ -66,7 +66,7 @@ import { framesOf, isGuest, useGuest } from './guests/frames.ts'
 import { shareAction } from './guests/share-action.ts'
 import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
-import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
+import { agentTalks, byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
@@ -2841,8 +2841,7 @@ function ServicesForView({ page, channel, ...props }: { page?: ClientExtension; 
   const pageAgent = (page?.useAgent ?? NO_AGENT)()
   // A machine's direct messages belong to its agent.
   const agent = page ? pageAgent : channel && isDm(channel) ? (channel.machine ?? null) : null
-  // An agent talks in a thread, and in a channel that is one conversation: that one has a session.
-  const talks = useStore((d) => Boolean(channel && (THREAD_TYPES.has(channel.type) || d.sessions[channel.id])))
+  const talks = useStore(() => agentTalks(channel))
   const scope: ServicesScope | undefined = !page && channel && talks ? { thread: channel.id } : agent ? { agent } : undefined
   return <ServicesPanel {...props} scope={scope} />
 }
