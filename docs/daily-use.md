@@ -104,10 +104,13 @@ last line to avoid leaving a single word there.
 On a computer, scroll the server icons or press Tab to move through them.
 The last icon stays within reach above the account panel, even during a call.
 
-Settings > Appearance has the themes, named as Discord's row: **Vocorum** (ours, the
-default), then Discord's **Ash**, **Dark** and **Onyx**. The accent colour is its own
-choice: a row of presets or a colour of your own. The chat can have a dot pattern, a
-gradient or a wallpaper picture from your device.
+Settings > Appearance has the themes: **Vocorum** (ours), then Discord's own by their
+names, and Discord's colour themes. A new device starts in Discord's **Dark**. The accent
+colour is its own choice: a row of presets or a colour of your own. The chat can have a
+dot pattern, a gradient or a wallpaper picture from your device. **App icon** offers the
+logo in several colourways, for the Direct Messages button (**In app**) and for the app
+itself (**On device**; in a browser that is the tab's icon). All of this is kept on that
+device.
 
 ## Updates
 
