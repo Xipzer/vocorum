@@ -90,6 +90,12 @@ export class Settings {
     if (pathname === '/client/confirm/elsewhere' && method === 'POST') return this.elsewhere.toConfirm(v, (await readJson(req))['url'])
     if (pathname === '/client/confirm/opened' && method === 'POST') return this.elsewhere.opened(v, (await readJson(req))['url'])
     if ((params = match('/client/devices/:id/open', pathname)) && method === 'POST') return this.openOn(params['id']!, await readJson(req), v)
+    // An app whose approval key is gone (the passcode was turned off) says so of itself: it is no longer one that can
+    // approve, and his other devices are offered instead. Nothing here gives the right back: that is pairing again.
+    if (pathname === '/client/devices/current/approval-key' && method === 'DELETE') {
+      await this.hub.store.dropApprovalKey(v.device.id)
+      return { approves: await this.hub.store.canConfirm(v.device.id) }
+    }
     if ((params = match('/client/devices/:id', pathname)) && method === 'PATCH') return this.renameDevice(params['id']!, await readJson(req), v)
     if ((params = match('/client/devices/:id', pathname)) && method === 'DELETE') return this.revokeDevice(params['id']!, v)
     if (pathname === '/client/guilds' && method === 'POST') return this.createGuild(v, await readJson(req))

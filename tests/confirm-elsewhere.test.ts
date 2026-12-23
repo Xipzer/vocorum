@@ -142,3 +142,17 @@ test('only the places that need a confirm, and a request only by the hub\'s owne
   const { challengeId } = (await (await bare.fetch(`/client/requests/${r.id}/approve/options`, { method: 'POST', json: {} })).json()) as any
   expect((await bare.fetch(`/client/requests/${r.id}/approve`, { method: 'POST', json: { challengeId, response: {} } })).status).toBeGreaterThanOrEqual(400)
 })
+
+test('an app that lost its key says so of itself alone: it is offered no more, his others are, and no word gives it back', async () => {
+  const one = await app('Lost', true), two = await app('Keeps', true)
+  const { token } = await t.hub.store.createSession(one, 60_000, 'bearer')
+  const said = (path: string, method: string, json?: unknown) => fetch(`${t.hub.localUrl}${path}`, { method, headers: { 'tailscale-user-login': LOGIN, authorization: `Bearer ${token}`, ...(json !== undefined && { 'content-type': 'application/json' }) }, ...(json !== undefined && { body: JSON.stringify(json) }) })
+  const on = async () => names(await (await said('/client/state', 'GET')).json() as never)
+  expect(await t.hub.store.confirmers([one, two])).toEqual(new Set([one, two]))
+  expect(await (await said('/client/devices/current/approval-key', 'DELETE')).json()).toEqual({ approves: false })
+  expect(await t.hub.store.confirmers([one, two])).toEqual(new Set([two]))
+  expect(await on()).toContain('Keeps')
+  for (const method of ['PUT', 'POST', 'PATCH']) await said('/client/devices/current/approval-key', method, { approvalKey: 'x' })
+  expect((await said(`/client/devices/${two}/approval-key`, 'DELETE')).status).toBe(404)
+  expect(await t.hub.store.confirmers([one, two])).toEqual(new Set([two]))
+})

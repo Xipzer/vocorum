@@ -1390,6 +1390,12 @@ export class HubStore {
     this.onDevices()
   }
 
+  /** The device can approve no more. The key its app signs in with stays. */
+  async dropApprovalKey(deviceId: string) {
+    await this.db.execute({ sql: 'UPDATE app_keys SET approval_key = NULL WHERE device_id = ?', args: [deviceId] })
+    this.onDevices()
+  }
+
   async getAppKey(keyId: string): Promise<{ deviceId: string; publicKey: Buffer; approvalKey: Buffer | null } | null> {
     const [row] = await this.rows('SELECT * FROM app_keys WHERE key_id = ?', [keyId])
     if (!row) return null
