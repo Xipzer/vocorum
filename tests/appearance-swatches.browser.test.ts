@@ -97,9 +97,6 @@ for (const size of ['phone', 'windows'] as const)
       }))
       expect(marks).toEqual([[0, 0], null, null, null, null])
       expect(await row.getByRole('radio').first().getAttribute('aria-label')).toBe('Vocorum')
-      // The colour themes' note is one line on a phone.
-      const note = p.locator('.settings-subhead + .settings-note')
-      expect(await note.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))).toBeCloseTo(1, 1)
       for (const name of THEMES) {
         await square(name).click()
         await expect.poll(() => row.getByRole('radio', { name, exact: true }).isChecked()).toBe(true)

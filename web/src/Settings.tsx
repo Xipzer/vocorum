@@ -1063,14 +1063,13 @@ function NotificationsPage({ state }: { state: HubState }) {
 // to a screen reader, the one in use ringed and ticked. A finger has no tooltip and four of the
 // themes are dark squares, so the row's heading names the one in use, and ours carries the V.
 type Swatch = { id: string; label: string; fill: string; ours?: boolean }
-function Swatches({ title, note, label, name, items, value, onChange }: { title: string; note?: string; label: string; name: string; items: Swatch[]; value: string; onChange: (id: string) => void }) {
+function Swatches({ title, label, name, items, value, onChange }: { title: string; label: string; name: string; items: Swatch[]; value: string; onChange: (id: string) => void }) {
   return (
     <>
       <h4 className="settings-subhead">
         {title}
         <span className="settings-subhead-value">{items.find((s) => s.id === value)?.label}</span>
       </h4>
-      {note && <p className="settings-note">{note}</p>}
       <div className="settings-themes swatches" role="radiogroup" aria-label={label}>
         {items.map((s) => (
           <label key={s.id} className={`settings-theme${value === s.id ? ' on' : ''}`} title={s.label}>
@@ -1226,7 +1225,7 @@ function AppearancePage() {
         )}
         <Swatches title="Default themes" label="Theme" name="theme" items={offered.map((t) => ({ id: t.id, label: t.label, fill: t.chat, ours: t.id === 'vocorum' }))} value={theme} onChange={pickTheme} />
         {colourThemes.length > 0 && (
-          <Swatches title="Colour themes" note="Discord’s, each over the theme it was made for." label="Colour theme" name="theme-gradient" value={gradient ?? ''} onChange={(id) => pickGradient(id || null)}
+          <Swatches title="Colour themes" label="Colour theme" name="theme-gradient" value={gradient ?? ''} onChange={(id) => pickGradient(id || null)}
             items={[{ id: '', label: 'None', fill: 'var(--bg-2)' }, ...colourThemes.map((g) => ({ id: g.id, label: g.label, fill: g.base === 'light' ? `linear-gradient(rgb(255 255 255 / 0.49) 0 0), ${g.swatch}` : g.swatch }))]} />
         )}
       </Group>

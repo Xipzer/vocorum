@@ -1009,9 +1009,6 @@ select.settings-input {
   font-weight: 400;
   color: var(--text-muted);
 }
-.settings-subhead + .settings-note {
-  margin-bottom: 4px;
-}
 .settings-theme-label {
   font: 500 14px/18px var(--font);
   color: var(--text-muted);
