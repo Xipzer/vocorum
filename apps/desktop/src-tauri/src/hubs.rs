@@ -99,8 +99,28 @@ fn save(app: &AppHandle) -> Result<(), String> {
       listed.more.push(One { id: home.id().into(), name: home.name(), left: false });
     }
   }
-  listed.more.extend(before.more.into_iter().filter(|one| one.left));
+  // Those that go, and one whose record could not be read at this start: what is there of it stays.
+  let here: Vec<String> = listed.more.iter().map(|one| one.id.clone()).collect();
+  listed.more.extend(before.more.into_iter().filter(|one| !here.contains(&one.id)));
   write(&shell, &listed)
+}
+
+/// What becomes of a hub of the list at the start.
+enum Fate {
+  Stays(Box<HubConfig>),
+  /// He left it, or it was never paired.
+  Goes,
+  /// Its record is there and cannot be read: as with his own hub's, nothing of it is deleted.
+  Unread,
+}
+
+fn fate(one: &One, dir: &std::path::Path) -> Fate {
+  match HubConfig::load(dir) {
+    _ if one.left => Fate::Goes,
+    Some(config) => Fate::Stays(Box::new(config)),
+    None if HubConfig::written(dir) => Fate::Unread,
+    None => Fate::Goes,
+  }
 }
 
 /// At the start: the hubs he added. One he left, or never paired, goes now, when none of its page runs any more.
@@ -114,9 +134,10 @@ pub fn start(app: &AppHandle) {
   let (mut stay, mut go) = (Vec::new(), Vec::new());
   for one in listed.more.into_iter().filter(|one| good_id(&one.id)) {
     let dir = folder(&shell, &one.id);
-    match HubConfig::load(&dir).filter(|_| !one.left) {
-      Some(config) => stay.push((one, dir, config)),
-      None => go.push(One { left: true, ..one }),
+    match fate(&one, &dir) {
+      Fate::Stays(config) => stay.push((one, dir, *config)),
+      Fate::Goes => go.push(One { left: true, ..one }),
+      Fate::Unread => eprintln!("[vocorum] a further hub's record cannot be read; it stays on the disk"),
     }
   }
   for (at, (one, dir, config)) in stay.into_iter().enumerate() {
@@ -151,6 +172,7 @@ pub fn start(app: &AppHandle) {
 async fn clear(app: &AppHandle, gone: Vec<One>) {
   let shell = shell(app);
   let mut left = Vec::new();
+  let asked: Vec<String> = gone.iter().map(|one| one.id.clone()).collect();
   for one in gone {
     let dir = folder(&shell, &one.id);
     // Ended in the middle of leaving it: the keys are still there.
@@ -174,7 +196,8 @@ async fn clear(app: &AppHandle, gone: Vec<One>) {
     }
   }
   let mut listed = read(&shell);
-  listed.more.retain(|one| !one.left);
+  // By name: one he left meanwhile is not cleared yet.
+  listed.more.retain(|one| !asked.contains(&one.id));
   listed.more.extend(left);
   if let Err(error) = write(&shell, &listed) {
     eprintln!("[vocorum] the list of hubs was not written: {error}");
@@ -220,6 +243,8 @@ pub fn show(home: &Home) -> Result<(), String> {
   }
   shell.set_front(home);
   home.bundles.shown();
+  // Its process may have ended for good while it was out of sight.
+  crate::page::again(home);
   for other in shell.all().into_iter().filter(|h| h.label != home.label) {
     let resting = other.clone();
     tauri::async_runtime::spawn(async move { resting.events.set_away(true).await });
@@ -356,23 +381,37 @@ fn free(app: &AppHandle, but: Option<&Home>, name: &str) -> Result<(), String> {
   if taken { Err("NAME_TAKEN".into()) } else { Ok(()) }
 }
 
-/// A hub was left (Log Out, Forget). Another hub's place goes with it; with his own left, the next one shows.
+/// A hub was left (Log Out, Forget). Another hub's place goes with it; with his own left, the next one shows. He may
+/// have gone on to another page meanwhile, or closed the window: then he stays where he is.
 pub fn left(home: &Home) {
   if !can() {
     return;
   }
   let shell = shell(&home.app);
   if home.is_own() {
-    if let Some(next) = shell.all().into_iter().find(|h| h.hub().is_some()) {
-      let _ = show(&next);
+    match shell.all().into_iter().find(|h| h.hub().is_some()) {
+      Some(next) if home.is_front() => instead(&next),
+      _ => changed(&home.app),
     }
     return;
   }
   remove(home);
 }
 
+/// `next` in the place of a page that goes; in the tray it only is the one the window opens on.
+fn instead(next: &Home) {
+  let shell = shell(&next.app);
+  if shell.own().window().is_some() {
+    let _ = show(next);
+  } else {
+    shell.set_front(next);
+    changed(&next.app);
+  }
+}
+
 fn remove(home: &Home) {
   let (app, shell) = (&home.app, shell(&home.app));
+  let shown = home.is_front();
   shell.drop_home(home);
   let mut listed = read(&shell);
   for one in listed.more.iter_mut().filter(|one| one.id == home.id()) {
@@ -381,8 +420,9 @@ fn remove(home: &Home) {
   if let Err(error) = write(&shell, &listed) {
     eprintln!("[vocorum] the list of hubs was not written: {error}");
   }
-  let next = shell.all().into_iter().find(|h| h.hub().is_some()).unwrap_or_else(|| shell.own());
-  let _ = show(&next);
+  if shown {
+    instead(&shell.all().into_iter().find(|h| h.hub().is_some()).unwrap_or_else(|| shell.own()));
+  }
   if let Some(window) = home.window() {
     stage::forget(&window);
   }
@@ -564,6 +604,18 @@ mod tests {
   fn a_list_from_a_newer_or_damaged_app_is_read_as_far_as_it_goes() {
     let listed: Listed = serde_json::from_str(r#"{"more":[{"id":"a","colour":3}],"later":1}"#).unwrap();
     assert!(listed.own_name.is_none() && !listed.more[0].left);
+  }
+
+  #[test]
+  fn only_a_hub_he_left_or_never_paired_is_cleared() {
+    let dir = std::env::temp_dir().join(format!("vocorum-hubs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let one = |left| One { id: "00112233445566778899aabbccddeeff".into(), name: None, left };
+    assert!(matches!(fate(&one(false), &dir), Fate::Goes), "never paired");
+    std::fs::write(dir.join("hub.json"), "{\"name\":").unwrap();
+    assert!(matches!(fate(&one(false), &dir), Fate::Unread), "a damaged record deletes nothing");
+    assert!(matches!(fate(&one(true), &dir), Fate::Goes), "he left it");
+    std::fs::remove_dir_all(&dir).unwrap();
   }
 
   #[test]

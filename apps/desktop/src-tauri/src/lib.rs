@@ -439,6 +439,10 @@ fn watch_front(window: &tauri::WebviewWindow) {
   // Of all pages together: from one to the other he does not leave.
   static AWAY: Mutex<Option<std::time::Instant>> = Mutex::new(None);
   let target = window.clone();
+  // A window made anew was never left: only a further page comes into one that may have been.
+  if target.label() == MAIN {
+    *AWAY.lock().unwrap() = None;
+  }
   window.on_window_event(move |event| {
     if let tauri::WindowEvent::Focused(focused) = event {
       let back = {

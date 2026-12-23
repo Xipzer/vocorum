@@ -144,6 +144,11 @@ pub fn loaded(home: &Home) {
 pub fn front(home: &Home) {
   #[cfg(target_os = "ios")]
   crate::stay::back(home);
+  again(home);
+}
+
+/// He sees this page now: one that was left is loaded once more.
+pub fn again(home: &Home) {
   if !home.page.0.lock().ok().is_some_and(|mut losses| losses.front()) {
     return;
   }

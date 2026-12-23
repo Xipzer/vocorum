@@ -68,6 +68,11 @@ impl HubConfig {
     serde_json::from_slice(&std::fs::read(Self::file(dir)).ok()?).ok()
   }
 
+  /// Whether a record is there, or may be: also one that cannot be read.
+  pub fn written(dir: &Path) -> bool {
+    Self::file(dir).try_exists().unwrap_or(true)
+  }
+
   pub fn save(&self, dir: &Path) -> Result<(), String> {
     secrets::write_private(&Self::file(dir), &serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?)
   }
