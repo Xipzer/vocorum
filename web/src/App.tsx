@@ -64,6 +64,7 @@ import { missed } from './friends/call-words.ts'
 import { FullAccessLine } from './friends/FullAccess.tsx'
 import { framesOf, isGuest, useGuest } from './guests/frames.ts'
 import { shareAction } from './guests/share-action.ts'
+import { PersonHost } from './guests/PersonPage.tsx'
 import { ShareHost } from './guests/ShareWith.tsx'
 import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
@@ -3893,6 +3894,7 @@ function Main() {
       <NameNewHub />
       <OtherCallHost />
       <ShareHost />
+      <PersonHost />
       <DeleteNotices />
       <OpenHereNotice />
       <ConfirmHereNotice />

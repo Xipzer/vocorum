@@ -1,0 +1,232 @@
+// Somebody's own page (R170): all that is shared with one person, over every server, in one list. Each line can be
+// stopped by itself, with Undo in its place; what is new since then waits here for his yes, and asks nowhere else; and
+// End access closes all of it at once. The hub counts and decides, the page shows.
+
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ApiError, type EndedAccess } from '../api.ts'
+import { Avatar } from '../Avatar.tsx'
+import { Dialog } from '../Dialog.tsx'
+import { FormError } from '../ErrorNote.tsx'
+import { count, Ended, useUndoTime } from '../friends/Ended.tsx'
+import { Icon } from '../icons.tsx'
+import { focusHome } from '../live-rows.ts'
+import { LoadingMark } from '../LoadingRows.tsx'
+import { sessionActions } from '../session-actions.ts'
+import { store } from '../store.ts'
+import { headTime } from '../text.ts'
+import { Waits } from '../WaitRing.tsx'
+import { mayShare } from './guests.ts'
+import { personApi, type Later, type PersonShare, type PersonShares, type Undoing } from './person.ts'
+
+/** Mounted once. `sessionActions.person(id)` opens it, from wherever a name stands. */
+export function PersonHost() {
+  const [id, setId] = useState<string | null>(null)
+  useEffect(() => {
+    sessionActions.person = (userId) => { if (mayShare()) setId(userId) }
+    return () => { sessionActions.person = undefined }
+  }, [])
+  return id && <Person key={id} id={id} onClose={() => setId(null)} />
+}
+
+/** What the hub says of him: null while it is asked for, false when no answer came, 'gone' when he is not here. */
+function usePerson(id: string) {
+  const [person, setPerson] = useState<PersonShares | null | false | 'gone'>(null)
+  const asks = useRef(0)
+  const read = () => {
+    const mine = ++asks.current
+    return personApi.shares(id).then(
+      (now) => { if (mine === asks.current) setPerson(now) },
+      // What stands there stays: a page he reads is not emptied by one answer that did not come.
+      (e) => { if (mine === asks.current) setPerson((was) => e instanceof ApiError && e.status === 404 ? 'gone' : was || false) },
+    )
+  }
+  useEffect(() => {
+    void read()
+    const off = store.onEvent((type, d) => { if (type === 'PERSON_SHARES' && d.user_id === id) void read() })
+    return () => { asks.current = -1; off() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id])
+  return [person, () => { setPerson(null); void read() }, read] as const
+}
+
+function Person({ id, onClose }: { id: string; onClose: () => void }) {
+  const [person, again, read] = usePerson(id)
+  const [ending, setEnding] = useState(false)
+  const [ended, setEnded] = useState<{ who: PersonShares; ended: EndedAccess | null; undoBy: number } | null>(null)
+  const end = async (who: PersonShares) => {
+    if (ending) return
+    setEnding(true)
+    const now = await personApi.end(who.id).catch(() => null)
+    setEnding(false)
+    setEnded({ who, ended: now, undoBy: performance.now() + (now?.undo_ms ?? 0) })
+  }
+  // It stays until he leaves it: closed, Undo would have no place.
+  if (ended) return <Ended {...ended} guest={ended.who.guest} busy={ending} onAgain={() => void end(ended.who)} onClose={onClose} />
+  if (!person || person === 'gone') return (
+    <Dialog title="Shared" className="person-page" onClose={onClose} footer={(close) => person !== null && <>
+      <button type="button" className="button medium" onClick={close}>Close</button>
+      {person === false && <button type="button" className="button medium primary" onClick={again}>Try again</button>}
+    </>}>
+      {person === null ? <LoadingMark /> : person === false ? <FormError>The hub did not answer.</FormError> : <p>This person is no longer here.</p>}
+    </Dialog>
+  )
+  const { name, guest, devices, last_seen, code } = person
+  const here = devices.length ? `signed in on ${count(devices.length, 'device')}` : code && code.expires_at < Date.now() ? 'the code has run out' : 'not signed in yet'
+  return (
+    <Dialog title={name} className="person-page" onClose={onClose} heading={
+      <span className="person-head">
+        <Avatar id={id} name={name} size="panel" />
+        <span>{name}<small>{[guest ? 'Guest' : 'Member', here, last_seen !== null && `last here ${headTime(new Date(last_seen).toISOString())}`].filter(Boolean).join(' · ')}</small></span>
+      </span>
+    }>
+      <div className="person-does">
+        <button type="button" className="button medium soft-danger" disabled={ending} onClick={() => void end(person)}><Waits on={ending} failed={null}>End access</Waits></button>
+      </div>
+      {person.later.length > 0 && <New id={id} later={person.later} onDone={read} />}
+      {/* Drawn for an empty list too: the last line he stopped still offers Undo in it. */}
+      <Shares shares={person.shares} read={read}>
+        <p>Nothing is shared with {name}. Share with… is in the menu of a thread or channel.</p>
+      </Shares>
+      {person.shares.length > 0 && <p>{name} can only read. What was read cannot be taken back.</p>}
+    </Dialog>
+  )
+}
+
+/** New channels and threads: each is shut until he says yes, and a no is remembered. */
+function New({ id, later, onDone }: { id: string; later: Later[]; onDone: () => Promise<void> }) {
+  const [asked, setAsked] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const answer = async (key: string, rows: Later[], yes: boolean) => {
+    if (asked) return
+    setAsked(key)
+    setFailed(false)
+    const ids = rows.map((l) => l.id)
+    const done = await personApi.later(id, { yes: yes ? ids : [], no: yes ? [] : ids }).then(() => true, () => false)
+    if (done) await onDone()
+    setFailed(!done)
+    setAsked(null)
+  }
+  const press = (key: string, rows: Later[], yes: boolean, words: string, of?: string) => (
+    <button type="button" className="button small" aria-label={of && `${words}: ${of}`} disabled={asked !== null} onClick={() => void answer(key, rows, yes)}><Waits on={asked === key} failed={null}>{words}</Waits></button>
+  )
+  return (
+    <section className="person-new" aria-label="New since then" {...focusHome}>
+      <div className="person-row">
+        <h3>{later.length} new since then</h3>
+        {later.length > 1 && <>{press('all', later, true, 'Share all')}{press('none', later, false, 'None')}</>}
+      </div>
+      <ul>
+        {later.map((l) => (
+          <li key={l.id} className="person-row">
+            <Icon name={l.kind === 'channel' ? 'hash' : 'thread'} size={18} />
+            <span><b>{l.name}</b>{l.in && <small>In {l.in}</small>}</span>
+            {press(`yes ${l.id}`, [l], true, 'Share', l.name)}{press(`no ${l.id}`, [l], false, 'No', l.name)}
+          </li>
+        ))}
+      </ul>
+      {failed && <FormError>That was not saved. Try again.</FormError>}
+    </section>
+  )
+}
+
+/** Stopped, and still in its place while it can be undone: `at` is where it stood. */
+type Kept<T> = { row: T; at: number; undo: string; until: number }
+function useStops<T extends { id: string }>(rows: T[], ask: (row: T) => Promise<Undoing>, read: () => Promise<void>) {
+  const [kept, setKept] = useState<Kept<T>[]>([])
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set())
+  const mark = (id: string, on: boolean) => (was: ReadonlySet<string>) => { const now = new Set(was); if (on) now.add(id); else now.delete(id); return now }
+  const stopped = new Map(kept.map((k) => [k.row.id, k]))
+  const shown = rows.filter((r) => !stopped.has(r.id))
+  for (const k of [...kept].sort((a, b) => a.at - b.at)) shown.splice(k.at, 0, k.row)
+  const stop = async (row: T) => {
+    const at = shown.indexOf(row)
+    setBusy(mark(row.id, true))
+    setFailed(mark(row.id, false))
+    const done = await ask(row).catch(() => null)
+    setBusy(mark(row.id, false))
+    if (done) setKept((was) => [...was, { row, at, undo: done.undo, until: performance.now() + done.undo_ms }])
+    else setFailed(mark(row.id, true))
+  }
+  // Undone: read first, so the line does not go and come.
+  const over = async (id: string, back: boolean) => {
+    if (back) await read()
+    setKept((was) => was.filter((k) => k.row.id !== id))
+  }
+  return { shown, stopped, busy, failed, stop, over }
+}
+
+function Shares({ shares, read, children: none }: { shares: PersonShare[]; read: () => Promise<void>; children: ReactNode }) {
+  const { shown, stopped, busy, failed, stop, over } = useStops(shares, (s) => personApi.stop(s.id), read)
+  if (!shown.length) return none
+  return (
+    <ul className="person-shares" aria-label="Shared" {...focusHome}>
+      {shown.map((s) => {
+        const k = stopped.get(s.id)
+        return <Share key={s.id} share={s} kept={k} busy={busy.has(s.id)} failed={failed.has(s.id)} read={read} onStop={() => void stop(s)} onOver={(back) => void over(s.id, back)} />
+      })}
+    </ul>
+  )
+}
+
+const KIND = { category: 'folder', channel: 'hash', thread: 'thread' } as const
+const since = (from: number | null) => {
+  if (from === null) return 'everything so far'
+  const day = new Date(from)
+  return `from ${day.toDateString() === new Date().toDateString() ? 'today' : day.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} on`
+}
+
+function Share({ share: s, kept, busy, failed, read, onStop, onOver }: { share: PersonShare; kept?: Kept<PersonShare>; busy: boolean; failed: boolean; read: () => Promise<void>; onStop: () => void; onOver: (back: boolean) => void }) {
+  const [open, setOpen] = useState(false)
+  const items = s.items && s.items.length > 1 ? s.items : null
+  const words = [s.in && `In ${s.in}`, s.count !== null && s.of !== null && `${s.count} of ${count(s.of, 'channel')}`, since(s.from), s.files ? 'with files' : 'no files'].filter(Boolean).join(' · ')
+  const said = <><b>{s.name}</b><small>{words.charAt(0).toUpperCase() + words.slice(1)}</small></>
+  return (
+    <li>
+      <div className="person-row">
+        <Icon name={KIND[s.kind]} size={18} />
+        {kept ? <Stopped name={s.name} kept={kept} onOver={onOver} /> : <>
+          {items ? <button type="button" className="person-more" aria-expanded={open} onClick={() => setOpen(!open)}><span>{said}</span><Icon name="chevron" size={16} /></button> : <span>{said}</span>}
+          <button type="button" className="button small" aria-label={`Stop sharing: ${s.name}`} disabled={busy} onClick={onStop}><Waits on={busy} failed={null}>Stop sharing</Waits></button>
+        </>}
+      </div>
+      {failed && <FormError>{s.name} is still shared. Try again.</FormError>}
+      {items && open && !kept && <Items share={s.id} items={items} read={read} />}
+    </li>
+  )
+}
+
+/** Several threads that were shared in one press: each can go alone. */
+function Items({ share, items, read }: { share: string; items: { id: string; name: string }[]; read: () => Promise<void> }) {
+  const { shown, stopped, busy, failed, stop, over } = useStops(items, (i) => personApi.stop(share, i.id), read)
+  return (
+    <ul className="person-items">
+      {shown.map((i) => {
+        const k = stopped.get(i.id)
+        return (
+          <li key={i.id}>
+            <div className="person-row">
+              {k ? <Stopped name={i.name} kept={k} onOver={(back) => void over(i.id, back)} /> : <>
+                <span><b>{i.name}</b></span>
+                <button type="button" className="button small" aria-label={`Stop sharing: ${i.name}`} disabled={busy.has(i.id)} onClick={() => void stop(i)}><Waits on={busy.has(i.id)} failed={null}>Stop sharing</Waits></button>
+              </>}
+            </div>
+            {failed.has(i.id) && <FormError>{i.name} is still shared. Try again.</FormError>}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function Stopped<T>({ name, kept, onOver }: { name: string; kept: Kept<T>; onOver: (back: boolean) => void }) {
+  const { undo, notBack, back } = useUndoTime(kept.until, () => personApi.undo(kept.undo))
+  const button = useRef<HTMLButtonElement>(null)
+  // It takes the place of the button he pressed.
+  useEffect(() => { if (document.activeElement === document.body) button.current?.focus({ preventScroll: true }) }, [])
+  useEffect(() => { if (undo === 'done') onOver(true); else if (undo === null && !notBack) onOver(false) }, [undo, notBack])
+  return <>
+    <span role="status"><b>{name}</b><small>{notBack ? (undo ? 'That was not undone. Try again.' : 'That could not be undone. Share it again.') : 'No longer shared'}</small></span>
+    {undo !== null && <button ref={button} type="button" className="button small" aria-label={`Undo: ${name}`} disabled={undo !== 'may'} onClick={() => void back()}>Undo</button>}
+  </>
+}

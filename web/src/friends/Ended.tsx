@@ -39,14 +39,15 @@ export function useUndoTime(undoBy: number, ask: () => Promise<unknown>) {
   return { undo, notBack, back, alive }
 }
 
-export function Ended({ who, ended, undoBy, busy, onAgain, onClose }: EndedShown & { busy: boolean; onAgain: () => void; onClose: () => void }) {
+/** `guest`: somebody who only read what was shared. */
+export function Ended({ who, ended, undoBy, guest = false, busy, onAgain, onClose }: EndedShown & { guest?: boolean;  busy: boolean; onAgain: () => void; onClose: () => void }) {
   const { undo, notBack, back, alive } = useUndoTime(undoBy, () => api.undoEndAccess(who.id))
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
   const [failed, setFailed] = useState<string | null>(null)
   const step = (name: EndedAccess['steps'][number]['step']) => ended?.steps.find((s) => s.step === name)
   // Out is said only once he is signed out and in no server: until then he can still give orders.
   const out = Boolean(step('sign-out')?.ok && step('servers')?.ok)
-  const left = ended?.steps.filter((s) => !s.ok).map((s) => LEFT[s.step] + (s.failed?.length ? ` (${s.failed.join(', ')})` : '')) ?? []
+  const left = ended?.steps.filter((s) => !s.ok).map((s) => (guest && s.step === 'servers' ? 'closing what was shared' : LEFT[s.step]) + (s.failed?.length ? ` (${s.failed.join(', ')})` : '')) ?? []
   const remove = async (a: EndedAccess['added'][number]) => {
     setFailed(null)
     const ok = await api.removeAdded(who.id, a).then(() => true, () => false)
@@ -54,6 +55,11 @@ export function Ended({ who, ended, undoBy, busy, onAgain, onClose }: EndedShown
     if (ok) setGone((g) => new Set(g).add(a.kind + a.id))
     else setFailed(`${a.name} was not removed. Try again.`)
   }
+  if (undo === 'done' && guest) return (
+    <Dialog title={`${who.name} is back`} className="access-sheet" onClose={onClose} footer={(close) => <button type="button" className="button primary" onClick={close}>Done</button>}>
+      <p>Everything is shared again as it was. Their devices need a new code.</p>
+    </Dialog>
+  )
   if (undo === 'done') return (
     <Dialog title={`${who.name} is back in your servers`} className="access-sheet" onClose={onClose} footer={(close) => <button type="button" className="button primary" onClick={close}>Done</button>}>
       <p>What was stopped does not go on, and their devices stay signed out.</p>
@@ -69,10 +75,13 @@ export function Ended({ who, ended, undoBy, busy, onAgain, onClose }: EndedShown
     </>}>
       {!ended ? <FormError>The hub did not say that it ended.</FormError> : <>
         {ended.already ? <p>{who.name} was out already.</p>
-          : out && <p>{`Signed out on ${count(step('sign-out')!.count ?? 0, 'device')}, taken out of ${count(step('servers')!.count ?? 0, 'server')}.`}</p>}
+          : out && <p>{guest ? `Signed out on ${count(step('sign-out')!.count ?? 0, 'device')}. ${count(step('servers')!.count ?? 0, 'share')} closed.` : `Signed out on ${count(step('sign-out')!.count ?? 0, 'device')}, taken out of ${count(step('servers')!.count ?? 0, 'server')}.`}</p>}
         {left.length > 0 && <FormError>{`Not done: ${left.join(', ')}.`}</FormError>}
-        {notBack && <FormError>{undo ? 'That was not undone. Try again.' : `That could not be undone. Invite ${who.name} again in Settings, Members.`}</FormError>}
-        {out && <>
+        {notBack && <FormError>{undo ? 'That was not undone. Try again.' : guest ? 'That could not be undone. Share with… makes a new guest.' : `That could not be undone. Invite ${who.name} again in Settings, Members.`}</FormError>}
+        {out && guest && ended.tailscale && <ul className="access-list">
+          <li><span>Stop sharing in Tailscale too</span><button type="button" className="button small" onClick={() => void window.open(TAILSCALE, '_blank', 'noopener')}>Open Tailscale</button></li>
+        </ul>}
+        {out && !guest && <>
           <h3>{ended.from_discord ? 'Two things only you can do' : 'One thing only you can do'}</h3>
           <ul className="access-list">
             <li><span>Stop sharing this computer in Tailscale</span><button type="button" className="button small" onClick={() => void openOutside(TAILSCALE)}>Open Tailscale</button></li>

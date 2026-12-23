@@ -269,6 +269,8 @@ export type EndedAccess = {
   /** For how long it can be undone, in ms. */
   undo_ms: number | null
   from_discord: boolean
+  /** A guest who came in through Tailscale. */
+  tailscale?: boolean
   /** When the hub first saw this access; null: not known. */
   since: number | null
   added: { kind: 'device' | 'code' | 'person' | 'role' | 'bot' | 'routine'; id: string; name: string; guild_id: string | null; at: number }[]
