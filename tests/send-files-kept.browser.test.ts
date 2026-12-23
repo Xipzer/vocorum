@@ -235,6 +235,25 @@ test.skipIf(!behaviour)('no room because of the page\'s own timings: an edit and
   } finally { await s.end() }
 }, 60_000)
 
+test.skipIf(!behaviour)('no room because of the page\'s own timings: a message is forwarded too', async () => {
+  const s = await scene('Timings make room for a forward')
+  const { p } = s
+  try {
+    const target = await f.demo.kimaki.threads.create({ name: 'Where it is forwarded' })
+    await target.send('Ready')
+    await say(p, 'Pass this on')
+    await expect.poll(s.hub).toEqual([['Pass this on']])
+    await row(p, 'Pass this on').click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Forward' }).click()
+    const dialog = p.getByRole('dialog', { name: 'Forward To' })
+    await dialog.getByRole('textbox', { name: 'Search' }).fill('Where it is')
+    await dialog.getByRole('option', { name: /Where it is forwarded/ }).click()
+    await fill(p, 'perf')
+    await dialog.getByRole('button', { name: 'Send' }).click()
+    await p.getByText('Message forwarded.').waitFor()
+  } finally { await s.end() }
+}, 60_000)
+
 test.skipIf(!behaviour)('the device is full before its files are up: it goes all the same, once, and a refusal after that is said', async () => {
   const s = await scene('Full on the way')
   const { p } = s

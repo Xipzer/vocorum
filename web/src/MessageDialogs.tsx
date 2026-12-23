@@ -7,6 +7,7 @@ import { DmAvatar } from './Avatar.tsx'
 import { useDestinations } from './destinations.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon, Tick } from './icons.tsx'
+import { keepText } from './keep-text.ts'
 import { useKept } from './kept.ts'
 import { hideSpoilers } from '../../src/spoiler-text.ts'
 import type { MarkdownContext } from './markdown.tsx'
@@ -111,7 +112,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
       const next = pending.length ? { ...plan, pending } : null
       try {
         if (localStorage.getItem(key) !== JSON.stringify(plan)) throw new Error()
-        if (next) localStorage.setItem(key, JSON.stringify(next))
+        if (next) keepText(key, JSON.stringify(next))
         else localStorage.removeItem(key)
         setPlan(next)
       } catch { return setError('Could not update the saved forward. Reopen Forward to continue.') }
@@ -140,7 +141,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
         const save = () => {
           check()
           const next = pending.length ? { note: content, pending: pending.map((p) => ({ ...p })) } : null
-          if (next) localStorage.setItem(key, JSON.stringify(next))
+          if (next) keepText(key, JSON.stringify(next))
           else localStorage.removeItem(key)
           setPlan(next)
         }
