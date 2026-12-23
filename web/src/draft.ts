@@ -459,6 +459,7 @@ export function createDraftFiles(deps: {
         // without them. What never could be read is not permission to replace an older draft.
         let saved: KeptFile[] | undefined
         await onceRead(async () => {
+          saved = undefined // what a try before gave without its bytes is no answer either
           saved = (await deps.keep.load(draft)) ?? []
           return saved.every((k) => !k.file || k.blob || k.attachment) || undefined
         })

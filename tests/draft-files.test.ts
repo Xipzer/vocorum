@@ -515,6 +515,26 @@ for (const [how, late] of [['refuses the read', () => { throw new Error('lost') 
   expect(disk.get('draft:a')!.map((k) => [k.name, k.blob!.size])).toEqual([['shot.png', 10], ['notes.txt', 5]])
 })
 
+test('storage that gives a row before its bytes and then nothing more: the row stays as it is on the device', async () => {
+  vi.useFakeTimers()
+  try {
+    const row: KeptFile[] = [{ key: 'k', name: 'shot.png', description: '', spoiler: false, file: { name: 'shot.png', type: 'image/png', lastModified: 1 }, blob: png('shot.png') }]
+    const disk = new Map([['draft:a', row]]), lost: string[] = []
+    let asked = 0
+    const files = createDraftFiles({
+      upload: () => new Promise(() => {}), fetchBack: async () => undefined,
+      keep: { load: async (d) => { if (asked++) throw new Error('lost'); return disk.get(d)!.map(({ blob: _, ...f }) => f) }, save: async (d, f) => void (f.length ? disk.set(d, f) : disk.delete(d)) },
+      onLost: (_d, name) => lost.push(name),
+    })
+    const read = files.restore('draft:a')
+    await vi.advanceTimersByTimeAsync(20_000)
+    await read
+    await files.flushed()
+    expect(lost).toEqual([])
+    expect(disk.get('draft:a')).toBe(row)
+  } finally { vi.useRealTimers() }
+})
+
 test('an edited picture is another upload than the one it was made from, and a try again of it is the same one', async () => {
   const keys: string[] = []
   const files = createDraftFiles({
