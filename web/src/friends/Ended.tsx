@@ -79,7 +79,7 @@ export function Ended({ who, ended, undoBy, guest = false, busy, onAgain, onClos
         {left.length > 0 && <FormError>{`Not done: ${left.join(', ')}.`}</FormError>}
         {notBack && <FormError>{undo ? 'That was not undone. Try again.' : guest ? 'That could not be undone. Share with… makes a new guest.' : `That could not be undone. Invite ${who.name} again in Settings, Members.`}</FormError>}
         {out && guest && ended.tailscale && <ul className="access-list">
-          <li><span>Stop sharing in Tailscale too</span><button type="button" className="button small" onClick={() => void window.open(TAILSCALE, '_blank', 'noopener')}>Open Tailscale</button></li>
+          <li><span>Stop sharing in Tailscale too</span><button type="button" className="button small" onClick={() => void openOutside(TAILSCALE)}>Open Tailscale</button></li>
         </ul>}
         {out && !guest && <>
           <h3>{ended.from_discord ? 'Two things only you can do' : 'One thing only you can do'}</h3>
