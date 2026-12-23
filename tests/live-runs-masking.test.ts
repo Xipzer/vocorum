@@ -93,7 +93,7 @@ const secrets: Array<[line: string, secret: string]> = [
   [`const token = "${S} and more";`, S],
   [`let dbPassword = '${S}'`, S],
   [`"apiKey": "${S}",`, S],
-  [`{\\"token\\": \\"a ${S}\\"}`, S], [`{"tokens":1200,"password":"a ${S}"}`, S],
+  [`const token = decode(\n  '${S}',\n)`, S], [`password:\n  ${S}`, S], [`{\\"token\\": \\"a ${S}\\"}`, S], [`{"tokens":1200,"password":"a ${S}"}`, S], [`password:\n  - other\n  - ${S}`, S], [`const apiKey = opts.key ||\n  '${S}'`, S],
   [`run --api-key=${S} now`, S],
   [`curl -H "X-Api-Key: ${S}" https://example.com`, S],
   [`secret: str = "${S}"`, S],
@@ -206,6 +206,7 @@ test('a delta sent again from before lines the hub has set aside is read from th
 const awkward = [
   '', ' ', 'Then the next step.', `API_KEY=${S}`, 'API_KEY=', 'API_KEY', 'export API_KEY =', '=', `= ${S}`, S, `${S} two words`, 'export', '  + export ', 'KEY="an open quote', 'and its end"', `KEY='${S}`, "'",
   'seed: abandon ability', 'able about above', 'password: string', 'ent', 'password: str =', `token?: string | undefined`, '| null', 'secret: Optional[', 'str]',
+  'const token = f(', `  '${S}',`, `'${S}')`, ')', '};', 'password =', 'mnemonic: [', '1148, 8512, 2003', 'const seed = opts.a ||', 'token: {', 'password:', '- hunter', '  - ', '-',
   'Authorization:', 'Authorization: Bearer', `Bearer ${S}`, 'Bearer', 'postgres://app:', `${S}@db.example.test/x`, `@host`, 'sk-', `proj-${'a1B2c3D4'.repeat(5)}`, 'eyJ' + 'a1B2c3D4'.repeat(3), '.eyJ' + 'a1B2c3D4'.repeat(3) + '.' + 'a1B2c3D4'.repeat(3),
   'AKIA', 'ABCDEFGH'.repeat(2), '1'.repeat(9), `:AA${'a1B2c3D4'.repeat(4)}x`, 'x-api-', `key: ${S}`, '--api', `-key=${S}`, 'context\\', `nDB_PASSWORD=${S}`, `\\nDB_PASSWORD=${S}`, '[redacted]', 'KEY=[redacted]', `[redacted]${S}`,
   '-----BEGIN PRIVATE KEY-----', '-----BEGIN ', 'PRIVATE KEY-----', KEY_LINE, '-----END PRIVATE KEY-----', '-----END PRIVATE KEY----- and -----BEGIN PRIVATE KEY-----', '-----END RSA PRIVATE KEY-----', '-----END ',
@@ -238,7 +239,7 @@ function random(seed: number) {
 const parts = [
   ' ', ' ', ' ', '\n', '\n', '\n', '\n\n', '\t', 'the ', 'next step ', 'reads', 'x', '=', '=', ':', ': ', ' = ', ':=', '"', "'", '`', '-', '--', '\\n', '\\', ',', ';', ')', '(', '|', '@', '/', '.', '#', '?', '+ ',
   'API_KEY', 'export ', 'DB_PASSWORD', 'token', 'seed', 'passphrase', 'mnemonic', 'key', 'KEY', 'pass', 'sort_key', 'apiKey', 'x-api-key', 'secret', 'password', 'string', 'Optional[str]', 'str | None',
-  '\\"', '\\"token\\": \\"', '\\" + \\"', '\\\\n', '"tokens":1200,', '"keys":[',
+  '\\"', '\\"token\\": \\"', '\\" + \\"', '\\\\n', '"tokens":1200,', '"keys":[', 'token = f(\n', 'password:\n', 'password: |-\n', '  hunter\n', '# ', 'secret = [\n', 'key = {\n', '\n})\n', ' ||\n', `'${S}'`, '1148, 8512', '{', '}', ']', '[', '// ',
   S, 'abc12345', 'abc', '42', 'true', 'none', 'two words here', 'abandon ability able about', 'Authorization', 'Proxy-', 'Bearer ', 'Basic ', 'postgres://app:', '@db.example.test/x', 'https://',
   'sk-', 'proj-', 'ant-', 'a1B2c3D4'.repeat(3), 'a1B2c3D4'.repeat(5), 'ghp_', 'A1b2C3d4E5'.repeat(4), 'github_pat_', 'AKIA', 'ABCDEFGH'.repeat(2), 'AIza', 'a1B2c3D'.repeat(5), 'xoxb-', '1'.repeat(9), ':AA', 'eyJ', '.eyJ', 'M',
   '-----BEGIN ', 'RSA ', 'PRIVATE KEY', '-----', '-----END ', '-----BEGIN PRIVATE KEY-----\n', '-----END PRIVATE KEY-----', '-----BEGIN RSA PRIVATE KEY-----', '-----END RSA PRIVATE KEY-----\n', `${KEY_LINE}\n`, KEY_LINE,

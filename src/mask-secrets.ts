@@ -318,6 +318,103 @@ function literals(text: string, at: number, name: string, strength: number, show
   }
   return last && at + last
 }
+// A statement that its line leaves open (a bracket, a mark that wants more, nothing at all after "=" or ":") has its value
+// on the lines below: const token = decode( and the string under it. Those lines are judged as part of it, to where it
+// closes: what is in quotes, a number of some length, a list of numbers, and after a bare "=" or ":" the word that stands
+// there alone. A body of code (") {", "=> {") is not a value: each statement in it is judged by its own name.
+const BELOW_LINES = 200, BELOW_LENGTH = 8000
+// Of this many names on one line each reads the line to its end, any further one only its last characters.
+const LINE_NAMES = 40
+const WANTS_MORE = /(?:^|[\s)\]"'`])(?:=>|:?=|:|\+|\|\|?|\?\??|&&?)$/
+const BODY = /(?:\)|=>)[ \t]*\{$/
+const LOOKS_SECRET = /(?<![\w-])(?=[\w-]{0,40}\d)(?=[\w-]{0,40}[A-Za-z])[\w-]{6,}|[\w+/=-]{20,}/
+const LIST_ITEM = /^[ \t]*-[ \t]+\S/
+const SEED_PHRASE = /^[a-z]{3,8}(?:[ ,\t]+[a-z]{3,8}){3,}[ ,\t]*$/
+type Below = { hide: Span[]; end: number }
+// YAML's text over several lines (password: |, >-, also with a type before it), or a type alone: every line set in deeper.
+const BLOCK = /^(?:(?:!{1,2}[\w-]{1,20}|&[\w-]{1,40})[ \t]+){0,2}(?:[|>][\d+-]{0,2}|!{1,2}[\w-]{1,20}|&[\w-]{1,40})(?:[ \t]+#.*)?$/
+function yamlBlock(text: string, at: number, lineEnd: number, strength: number): Below | null {
+  if (text[lineEnd] !== '\n' || lineEnd - at > 200 || !BLOCK.test(text.slice(at, lineEnd).trimEnd())) return null
+  const set = (from: number) => /^[ \t]*(?:-[ \t]+)?/.exec(text.slice(from, from + 200))![0].length
+  const depth = set(text.lastIndexOf('\n', at) + 1), hide: Span[] = [], stop = Math.min(text.length, at + BELOW_LENGTH)
+  let end = lineEnd
+  for (let line = 0; line < BELOW_LINES && end < stop; line++) {
+    const from = end + 1, newline = text.indexOf('\n', from), eol = newline < 0 ? text.length : newline, first = from + /^[ \t]*/.exec(text.slice(from, from + 200))![0].length
+    if (first < eol) {
+      if (first - from <= depth) break
+      const value = text.slice(first, eol).trimEnd()
+      if (value !== REDACTED && secretLike(value, strength, false)) hide.push([first, first + value.length])
+    }
+    end = eol
+  }
+  return { hide, end }
+}
+// Whether what stands in the brackets is taken for the secret itself, and not only what looks like one.
+const sureOf = (text: string, at: number, name: string) => text[at] !== '{' || CREDENTIAL.test(name) || words(name).some((part) => part.startsWith('pass') || part === 'pwd')
+function below(text: string, lead: number, at: number, name: string, strength: number, page: boolean, covered: boolean, lineEnd: number, tail: boolean): Below | null {
+  const block = yamlBlock(text, at, lineEnd, strength)
+  if (block) return block
+  const sure = sureOf(text, at, name)
+  const could = (value: string) => value !== REDACTED && (strength === WEAK && inside ? RANDOM.test(value) : sure ? secretLike(value, strength, true) : secretLike(value, WEAK, false))
+  const hide: Span[] = [], stop = Math.min(text.length, at + BELOW_LENGTH), near = text.slice(0, stop)
+  // The brackets open so far.
+  let i = tail ? Math.max(at, Math.min(lineEnd, stop) - CODE_LENGTH) : at, inside = ''
+  for (let line = 0; line < BELOW_LINES; line++) {
+    const newline = line ? text.indexOf('\n', i) : lineEnd < text.length ? lineEnd : -1, eol = newline < 0 || newline > stop ? stop : newline, from = i
+    let last = from, over = false
+    // A list of numbers, each on a line or many. An argument that stands alone on its line may be a small one.
+    if (line && inside && (inside.endsWith('[') || /\d\s*,\s*\d/.test(text.slice(i, Math.min(eol, i + CODE_LENGTH)))) && /^[\s,]*(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10})(?:\s*,\s*(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10}))*[\s,]*$/.test(text.slice(i, Math.min(eol, i + CODE_LENGTH)))) {
+      hide.push([i + /^[\s,]*/.exec(text.slice(i, eol))![0].length, eol - /[\s,]*$/.exec(text.slice(i, eol))![0].length])
+      last = i = eol
+    }
+    for (; i < eol; i++) {
+      const c = text[i]!, before = i > from ? text[i - 1]! : ''
+      if (/\s/.test(c)) continue
+      if ((i === from ? c !== '#' || /\s/.test(text[i + 1] ?? ' ') : /[\s;,)\]}]/.test(before)) && (text.startsWith('//', i) || text.startsWith('/*', i) || c === '#')) {
+        // On a line of its own it speaks of what follows, so only what looks like a secret in it goes.
+        const remark = text.slice(i, Math.min(eol, i + CODE_LENGTH))
+        if (line && (last > from ? notes(remark, 0, strength) : LOOKS_SECRET.test(remark))) hide.push([i, eol])
+        break
+      }
+      last = i + 1
+      if (c === '"' || c === "'" || c === '`') {
+        const rest = QUOTED[c]!
+        rest.lastIndex = i + 1
+        const holds = rest.exec(near)?.[0] ?? '', closed = i + 1 + holds.length < eol && text[i + 1 + holds.length] === c
+        if (!closed && /[\w)\]}]/.test(before)) continue
+        const end = closed ? i + holds.length + 2 : eol
+        if (line && could(c === '`' ? holds.replace(PLACEHOLDER, '') : holds)) hide.push([i, end])
+        i = (last = end) - 1
+      } else if ('([{'.includes(c)) inside += c
+      else if (')]}'.includes(c)) { if (!inside) { over = true; break } inside = inside.slice(0, -1) }
+      else if (!inside && (c === ';' || c === ',')) { over = true; break }
+      else if (line && c >= '0' && c <= '9' && !/[\w$.]/.test(before)) {
+        CODE_DIGITS.lastIndex = i
+        const digits = CODE_DIGITS.exec(text)![0]
+        if (digits.length > 3 && strength === STRONG) hide.push([i, i + digits.length])
+        i += digits.length - 1
+        last = i + 1
+      }
+    }
+    const said = text.slice(Math.max(from, last - 40), last).trimEnd(), end = newline < 0 || newline > stop ? stop : newline
+    // One item of a list of values, and another below it, or a line that may still become one.
+    const more = line && !inside && LIST_ITEM.test(text.slice(from, from + 40)) && (LIST_ITEM.test(text.slice(end + 1, end + 41)) || (text.length < end + 41 && /^[ \t]*-?[ \t]*$/.test(text.slice(end + 1))))
+    if (over || BODY.test(said) || !more && (said ? !inside && !WANTS_MORE.test(said) : line > 0 && !inside)) return line ? { hide, end: last } : null
+    i = end + 1
+    if (i > stop || i > text.length) return { hide, end }
+    // Inside a statement that was read already only the word straight below is still to judge.
+    if (covered && (inside || line > 0)) return { hide, end: last }
+    // Straight after "=", ":" or a mark: the value may stand below without quotes.
+    if (!inside && !/=>$/.test(said)) {
+      const next = text.indexOf('\n', i), whole = text.slice(i, Math.min(next < 0 ? text.length : next, i + CODE_LENGTH)), lead2 = /^[ \t]*(?:[-|][ \t]+)?/.exec(whole)![0].length
+      const value = whole.slice(lead2).trimEnd().replace(/[;,]$/, ''), first = value.split(/\s/)[0]!, alone = first === value
+      const phrase = SEED_PHRASE.test(value) && phraseName(name)
+      if (value && !/^["'`([{]/.test(value) && !/[:=]$/.test(first) && !isCode(text, lead, name, i + lead2, '=', strength, page) && (phrase || secretLike(first, alone ? strength : WEAK, alone && strength !== WEAK)))
+        hide.push([i + lead2, i + lead2 + (phrase ? value : first).length])
+    }
+  }
+  return { hide, end: i }
+}
 // An Authorization header's credential (after its scheme, if it names one), a bearer token
 // anywhere, and the password in a URL.
 const AUTHORIZATION = /\b((?:Proxy-)?Authorization(?:\\{0,7}["'`])?[ \t]*[:=][ \t]*(?:\\{0,7}["'`])?(?:[A-Za-z][A-Za-z0-9_-]{0,19}[ \t]+)?)((?:[^\s"'`,;|\\]|\\(?!["'`\\])){4,})/gi
@@ -326,8 +423,14 @@ const URL_PASSWORD = /\b([a-z][a-z0-9+.-]{1,30}:\/\/[^\s:@/]{0,256}:)[^\s@/]{1,1
 
 // name=value, name: value and "name": "value": the name stays, a value that could be a secret
 // goes. The scan moves on from the end of each value it has judged, so nothing is read twice.
-function maskAssigned(text: string, page: boolean) {
-  let out = '', from = 0
+function maskAssigned(text: string, page: boolean, going?: (start: number) => void) {
+  const spans: Span[] = []
+  // How far the lines below were read, for names of each strength, so none is read over and over.
+  const read = new Map<string, number>()
+  // Where the statements that hang together began, and the end of the last line they read.
+  let chain = 0, reach = -1
+  // The end of the line the names stand on, and how many it had.
+  let lineEnd = -1, names = 0
   ASSIGNED.lastIndex = 0
   for (let m = ASSIGNED.exec(text); m; m = ASSIGNED.exec(text)) {
     // A name written with hyphens (--api-key, x-api-key) is judged with the words before it.
@@ -347,12 +450,24 @@ function maskAssigned(text: string, page: boolean) {
       if (after) { at = TYPE.lastIndex + after[0].length; sep = '=' }
     }
     if (sep === ':' && passOutcome(name)) strength = WEAK
+    if (strength) {
+      if (at > lineEnd) { const eol = text.indexOf('\n', at); lineEnd = eol < 0 ? text.length : eol; names = 0 }
+      const kind = `${strength} ${sureOf(text, at, name)}`, covered = at < (read.get(kind) ?? -1), under = below(text, lead, at, name, strength, page, covered, lineEnd, names++ > LINE_NAMES)
+      if (under) {
+        spans.push(...under.hide)
+        if (!covered) read.set(kind, under.end)
+        // One that begins on a line another still reads belongs to that one: they are cut apart nowhere.
+        if (m.index > reach) chain = m.index
+        if (under.end > reach) { const eol = text.indexOf('\n', under.end); reach = eol < 0 ? Infinity : eol }
+        if (reach === Infinity) going?.(chain)
+      }
+    }
     const held = escaped(text, at)
     if (held) {
       const mark = text.slice(at, held[0]), hidden = secretLike(text.slice(...held), strength, true) && !text.startsWith(REDACTED, held[0])
       const far = text.startsWith(mark, held[1]) ? beyond(text, held[1] + mark.length, mark, name, strength, !hidden) : 0
-      if (far) { out += text.slice(from, at) + REDACTED; from = far }
-      else if (hidden) { out += text.slice(from, held[0]) + REDACTED; from = held[1] }
+      if (far) spans.push([at, far])
+      else if (hidden) spans.push(held)
       ASSIGNED.lastIndex = far || held[1]
       continue
     }
@@ -362,7 +477,7 @@ function maskAssigned(text: string, page: boolean) {
     // Masked already (a key shape, or text the hub kept before): leave it as it is, but not a literal that stands after it.
     if (text.startsWith(REDACTED, start)) {
       const far = literals(text, at, name, strength, false), end = start + REDACTED.length
-      if (far > end + (quote ? 1 : 0)) { out += text.slice(from, at) + REDACTED; from = far }
+      if (far > end + (quote ? 1 : 0)) spans.push([at, far])
       ASSIGNED.lastIndex = Math.max(end, far)
       continue
     }
@@ -392,11 +507,18 @@ function maskAssigned(text: string, page: boolean) {
     BYTES.lastIndex = start
     if (hidden && !quote && BYTES.test(text)) end = Math.max(end, BYTES.lastIndex)
     // Of a value in quotes with nothing after it the quotes stay.
-    if (far > end + (quote ? 1 : 0)) { out += text.slice(from, at) + REDACTED; from = end = far }
-    else if (hidden) { out += text.slice(from, start) + REDACTED; from = end }
+    if (far > end + (quote ? 1 : 0)) spans.push([at, end = far])
+    else if (hidden) spans.push([start, end])
     ASSIGNED.lastIndex = end
   }
-  return from ? out + text.slice(from) : text
+  if (!spans.length) return text
+  spans.sort((a, b) => a[0] - b[0] || b[1] - a[1])
+  let out = '', from = 0
+  for (const [start, end] of spans) {
+    if (start >= from) out += text.slice(from, start) + REDACTED
+    from = Math.max(from, end)
+  }
+  return out + text.slice(from)
 }
 
 // Encoded data: a data: URL's base64, or any unbroken base64 run of 1 KB or more with a + or /
@@ -406,8 +528,8 @@ function maskAssigned(text: string, page: boolean) {
 const BASE64_RUN = /(?:data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[\w.+-]+)*;base64,)?[A-Za-z0-9+/]{1024,}={0,2}/g
 export const encodedRuns = (text: string) => [...text.matchAll(BASE64_RUN)].filter((m) => m[0].startsWith('data:') || /[+/]/.test(m[0]))
 
-// Where a key block stood in the text, from its first character to past its last. `blocks`,
-// when given, is told of each one.
+// `blocks`, when given, is told where each key block stood in the text, from its first character to past its last, and
+// where a value that goes on below began.
 // `page`: a page's own file, where a script is read for what it does: there a number beside a seed, a short plain word in
 // quotes, the name itself in quotes and a plain remark are part of the code. Everywhere else a line with any of them is judged as before.
 export function mask(text: string, blocks?: Span[], page = false) {
@@ -427,16 +549,24 @@ function maskPlain(text: string, at = 0, blocks?: Span[], page = false) {
   for (const [kind, regex] of Object.entries(SECRET_PATTERNS)) if (kind !== 'env_secret') safe = safe.replace(regex, REDACTED)
   safe = safe.replace(AUTHORIZATION, (all, lead: string, value: string) => (secretLike(value, WEAK, false) ? lead + REDACTED : all))
   safe = safe.replace(BEARER, `$1${REDACTED}`).replace(URL_PASSWORD, `$1${REDACTED}`)
-  return maskAssigned(safe, page)
+  return maskAssigned(safe, page, blocks && ((start) => {
+    // A value that goes on below is not over at the end of the text. The same line in the text as it came: only a key
+    // block takes lines away, and with one in it the whole part is read again.
+    if (blocks.some(([from]) => from >= at)) { blocks.push([at, at + text.length]); return }
+    let line = text.length
+    for (let i = safe.indexOf('\n', start); i >= 0; i = safe.indexOf('\n', i + 1)) line = text.lastIndexOf('\n', line - 1)
+    blocks.push([Math.max(at, at + line - 1), at + text.length])
+  }))
 }
 
 export const maskSecrets = (text: string, page = false) => mask(text, undefined, page)
 
 // --- A text that grows a piece at a time (a live run's reasoning), masked as it grows and not
-// from its start each time. Of the rules above only a key block reads past the end of a line:
-// it hides everything up to its end line, or to the end of the text while that has not come.
+// from its start each time. Of the rules above two read past the end of a line: a key block
+// hides everything up to its end line, or to the end of the text while that has not come, and a
+// statement of a secret's name that its line leaves open is read to where it closes (below).
 // Every other rule reads inside one line, and encoded data stands on one line. So the text can
-// be cut at the start of any line that is in no key block: the two parts masked apart are the
+// be cut at the start of any line that is in neither: the two parts masked apart are the
 // whole masked, whatever is written after. What is before the last such cut is `kept` and never
 // read again; what is after it (the line being written, or a key block from its first line on)
 // is `open` and is masked whole with every piece.

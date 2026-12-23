@@ -234,6 +234,19 @@ const hostile: Record<string, Shape> = {
   'one escaped literal and a long line': fill('\\\\"token\\\\"=\\\\"\\\\" + b '),
   'long runs of backslashes after a name': fill('\\\\', '"token":'),
   'lists in JSON that never close': fill('"token":['),
+  'names whose lines stay open': fill('token = f(\n'),
+  'names with nothing behind them': fill('token:\n'),
+  'names in a string that never ends, on one line': fill('//\\"token\\": \\"'),
+  'names with a YAML block mark behind them': fill('token: |\n'),
+  'one YAML block of many lines': fill('  abc def\n', 'token: |\n'),
+  'a name with nothing behind it and long words below': fill(`password:\n${'x'.repeat(300)} y\n`),
+  'a name with nothing behind it and short words below': fill(`mnemonic:\n${'abc '.repeat(90)}1\n`),
+  'names of every strength whose lines stay open': fill('token = [\nseed: {\nkey = f(\nsecretNames: {\n'),
+  'names one after another on one line': fill('key: '),
+  'names and brackets one after another on one line': fill('token = ( '),
+  'names in one long open line': fill('token=(', 'a\n'),
+  'an open line and a long one of quotes': fill("'a',", 'token = f(\n'),
+  'open lines and long lines in turn': fill(`token = [\n${'x '.repeat(500)}\n`),
   'Bearer and one long token': fill('a', 'Bearer ', '!\n'),
   'Bearer and tokens one short of the length': fill('Bearer aaaaaaaaaaaaaaa '),
   'URL schemes': fill('a://'),
@@ -512,6 +525,24 @@ test('a literal still being written never shows, nor one behind a value that is 
   if (masked(`## Now\nconst token = f(${'a.b, '.repeat(75)}'${secret.repeat(4)}')\n`).includes('hunter')) shown.push('over the length that is read')
   expect(shown).toEqual([])
   for (const line of ["{ sql: 'DELETE FROM sessions WHERE token_hash = ?', args: [hash] },", "[{ text: 'PASSWORD=[redacted]', level: 'info' }]", '<button onclick="token = opts.token">Read it again</button>']) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
+})
+
+test.each(ways)('a line that ends open after the name of a secret has its value on the lines below: %s', (_, masked) => {
+  const shown: string[] = [], hidden: string[] = []
+  for (const name of ['password', 'const token', 'let apiKey', 'client_secret', 'const wallet_seed']) for (const secret of ['hunter2hunter2', 'q7Zx-91kd', 'correcthorsebattery']) {
+    for (const form of ["N = f(\n  '@'\n)", "N = f(a,\n  b,\n  '@',\n)", "N =\n  '@'", 'N =\n  @', 'N:\n  @', 'N:\n  "@"', 'N: |\n  @', 'N: >-\n  @', 'N: |2-\n  other\n\n  @', 'N: !!str\n  @', 'N: &p >\n  two @', 'N: # old\n  @', 'N:\n  - @', 'N:\n  - a.b\n  - @', "N = a.b ||\n  '@'", "N = a.b ??\n  '@'", "N = [\n  '@',\n]", "N = a.b +\n  '@'", "N = f(g(\n  a.b),\n  '@')", "N = f( // of the vault\n  '@')", "N = f(\n\n  '@')", 'N = f(\r\n  `@`\r\n)', "N = f(\n  '@"])
+      if (masked(`## Now\n${form.replace('N', () => name).replace('@', () => secret)}`).includes(secret)) shown.push(form.replace('N', () => name))
+  }
+  for (const name of ['const password', 'passphrase']) if (masked(`## Now\n${name} = {\n  ...a,\n  b: 'correcthorsebattery',\n}\n`).includes('horse')) shown.push(name)
+  for (const list of ['const secretKey = [\n  1148,\n  8512,\n  2003,\n]', 'const wallet_seed = Uint8Array.from([\n  11, 48, 85,\n  12, 49, 86\n])']) if (/1148|8512|2003|48, 85|49, 86/.test(masked(`## Now\n${list}\n`))) shown.push(list)
+  if (masked('## Now\nmnemonic:\nabandon ability able about above absent\n').includes('ability')) shown.push('phrase')
+  expect(shown).toEqual([])
+  for (const text of [
+    'Token:\n\nThe token is kept in the vault.', 'The password:\nThe vault holds it.', 'const token =\n  config.token;', 'const token = await read(\n  opts.path,\n  3,\n)', "onToken: (e) => {\n  say('Hello-World-1')\n}", "function token(a) {\n  return 'Hello-World-1'\n}",
+    "const token = a.b\nsay('Hello-World-1')", "const token = read(a)\nconst name = 'Jane-Doe-12'", "const key = [\n  'Enter',\n  'Space',\n]", 'tokens:\n  input: 1200\n  output: 340', 'token: >-\nsay Jane-Doe-12', 'notes: |\n  Jane-Doe-12 came', "const token = read(\n  a.b,\n)\nsay('Hello-World-1')", 'const token = f(\n  // From the vault, not from the settings.\n  a.b)',
+    // The first line itself may be hidden, as it is without the others.
+  ]) if (masked(`## Now\n${text}\n`).split('\n').slice(2).join('\n') !== `${text}\n`.split('\n').slice(1).join('\n')) hidden.push(masked(text))
+  expect(hidden).toEqual([])
 })
 
 test.each(ways)('JSON written without spaces, and JSON inside a string, however deep, lose each secret and nothing else: %s', (_, masked) => {
