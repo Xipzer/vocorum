@@ -83,6 +83,49 @@ test('a place written, a height changed and a row taken away on the way are name
   } finally { await p.context().close() }
 })
 
+test('a write of the app names the place in its own scripts that wrote', async () => {
+  const { p, list, told } = await open()
+  try {
+    await p.mouse.wheel(0, -1500)
+    const jump = p.getByRole('button', { name: /Jump to present/i }).first()
+    await jump.waitFor()
+    await p.waitForTimeout(400)
+    await f.hub.telemetry.erase()
+    await list.hover({ position: { x: 300, y: 300 } })
+    await p.mouse.wheel(0, -20)
+    await jump.evaluate((el: HTMLElement) => el.click())
+    const s = (await told(1)).find((e) => e.by?.some((b) => b.w === 'write'))
+    const at = s?.by?.find((b) => b.w === 'write')?.at?.[0]
+    expect(at?.f).toMatch(/\.js$/)
+    const script = fs.readFileSync(path.join(import.meta.dirname, '../web/dist/assets', at!.f!), 'utf8').split('\n')[at!.l - 1]!
+    expect(script.slice(at!.c - 40, at!.c + 40)).toMatch(/\.scroll(?:Top|To|By|IntoView)?\b/)
+  } finally { await p.context().close() }
+})
+
+test.skipIf(process.env['FOLD_ENGINE'] === 'webkit')('a finger that stops a glide and does not move is named', async () => {
+  const { p, list, told } = await open()
+  try {
+    await list.evaluate(async (el) => {
+      const row = el.querySelector('.message')!
+      const touch = (type: string, y: number) => {
+        const touches = type === 'touchend' ? [] : [new Touch({ identifier: 1, target: row, clientX: 300, clientY: y })]
+        row.dispatchEvent(new TouchEvent(type, { bubbles: true, touches, changedTouches: touches }))
+      }
+      const frame = () => new Promise((done) => requestAnimationFrame(done))
+      touch('touchstart', 300)
+      touch('touchmove', 340)
+      touch('touchend', 340)
+      for (let n = 0; n < 4; n++) { el.scrollTop -= 20; await frame() }
+      touch('touchstart', 300)
+      touch('touchend', 300)
+    })
+    const [s, ...more] = await told(1)
+    expect(more).toEqual([])
+    expect(s).toMatchObject({ k: 'touch-stroke', c: 1 })
+    expect(s!.by!.find((b) => b.w === 'next')).toMatchObject({ c: 1 })
+  } finally { await p.context().close() }
+})
+
 test('strokes in quick succession are told apart, and the page scrolls as before once recording is off', async () => {
   const { p, list, told } = await open()
   try {

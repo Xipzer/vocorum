@@ -10,7 +10,7 @@ import { listen, type MoveEvents } from './perf.ts'
 
 /** What happened to a list while it moved: its place written by the app (`write`), its content or itself another height
  *  (`height`, `pane`), rows put in or taken out (`rows`), what lay under the pointer taken out (`under`), one of its own
- *  attributes or one around it changed, the input refused (`refused`), or his next stroke (`next`). `across`: the pointer
+ *  attributes or one around it changed, the input refused (`refused`), or his hand again (`next`). `across`: the pointer
  *  lay on something that scrolls sideways. */
 export const WHYS = ['write', 'height', 'pane', 'rows', 'under', 'around', 'refused', 'next', 'across', 'class', 'style', 'data-scrolling', 'data-wheeling', 'data-prepending', 'data-held', 'data-lit-waits', 'attribute'] as const
 export type Why = (typeof WHYS)[number]
@@ -138,6 +138,8 @@ export function watchStrokes(tell: (s: Stroke) => void) {
     moved(e.timeStamp, e.deltaY, e)
   })
   on('touchstart', (e) => {
+    // A finger laid on a list that glides stops it, also when it then does not move.
+    note('next', e.timeStamp)
     const t = e.touches[0]
     finger = e.touches.length === 1 && t && e.target instanceof Element ? { y: t.clientY, target: e.target } : null
   })
