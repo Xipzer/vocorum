@@ -135,6 +135,80 @@ for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`the o
   } finally { await p.context().close() }
 }, 60_000)
 
+for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`the offer turns into its form, and back, from height to height, on a ${size}`, async () => {
+  const { thread, last } = await talk(`Its form ${size}`)
+  const p = await look(thread.id, last.id, size)
+  try {
+    await p.route('**/channels/*/messages', (r) => r.request().method() !== 'POST' ? r.continue()
+      : r.fulfill({ status: 409, json: { reason: 'looks_secret', message: 'Held', spans: [{ kind: 'sample', start: 0, end: 7 }] } }))
+    await p.route('**/client/secrets**', (r) => r.request().method() === 'GET' ? r.continue() : r.fulfill({ status: 500, json: { error: 'The vault is locked.' } }))
+    const box = p.locator('.composer textarea').first(), bar = p.locator('.secret-bar')
+    const button = (name: string | RegExp) => bar.getByRole('button', { name }).evaluate((el: HTMLElement) => el.click())
+    await box.fill('sample1 is the word')
+    await (size === 'phone' ? p.locator('.composer .send').first().tap() : box.press('Enter'))
+    await bar.waitFor({ state: 'attached' })
+    await some(p)
+    await finish(p)
+    const offer = await stands(p, last.id)
+    await button('Move to vault')
+    await some(p)
+    // He called it up: it is quick, and he writes in it from its first frame.
+    const start = await stands(p, last.id, 0), half = await stands(p, last.id, 0.5)
+    expect(start.for).toEqual([150])
+    expect(Math.abs(start.foot - offer.foot)).toBeLessThanOrEqual(1)
+    expect(half.foot).toBeLessThan(offer.foot - 30)
+    expect(half.short).toBeLessThanOrEqual(1)
+    expect(Math.abs(half.words - offer.words)).toBeLessThanOrEqual(1)
+    await p.keyboard.type('X')
+    expect(await bar.getByRole('textbox').first().inputValue()).toMatch(/X/)
+    // Back before it is there: from where it stands.
+    await button('Back')
+    await expect.poll(async () => (await stands(p, last.id)).moving).toBe(1)
+    const turned = await stands(p, last.id, 0)
+    expect(Math.abs(turned.foot - half.foot)).toBeLessThanOrEqual(1)
+    await finish(p)
+    expect(Math.abs((await stands(p, last.id)).foot - offer.foot)).toBeLessThanOrEqual(1)
+    await button('Move to vault')
+    await some(p)
+    await finish(p)
+    const form = await stands(p, last.id)
+    expect(form.foot).toBeLessThan(offer.foot - 60)
+    // Why it failed is read whole at once; only its place glides.
+    await button('Save to vault and send')
+    const why = p.locator('.secret-error')
+    await why.waitFor({ state: 'attached' })
+    await some(p)
+    const said = await stands(p, last.id, 0)
+    expect(said.for).toEqual([300])
+    expect(Math.abs(said.foot - form.foot)).toBeLessThanOrEqual(1)
+    expect(await why.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.top + 2, r.bottom - 2].every((y) => document.elementFromPoint(r.left + 4, y) === el) })).toBe(true)
+    await finish(p)
+    const end = await stands(p, last.id)
+    expect(end.foot).toBeLessThan(form.foot - 5)
+    expect(Math.abs(end.words - offer.words)).toBeLessThanOrEqual(1)
+    expect(end.short).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`a card whose list arrives while it still comes goes on to its new height, and not there at the end, on a ${size}`, async () => {
+  const { thread, last } = await talk(`Its list ${size}`)
+  const p = await look(thread.id, last.id, size)
+  try {
+    const box = p.locator('.composer textarea').first(), was = await stands(p, last.id)
+    await box.fill('/agent')
+    if (size === 'phone') await p.locator('.palette [role=option]').first().tap()
+    else { await p.locator('.palette [role=option]').first().waitFor(); await box.press('Enter') }
+    await p.locator('.vcard-body .vcard-line').first().waitFor({ state: 'attached' })
+    await some(p)
+    const start = await stands(p, last.id, 0), there = await stands(p, last.id, 0.999)
+    expect(start.moving).toBe(1)
+    expect(Math.abs(start.foot - was.foot)).toBeLessThanOrEqual(2)
+    expect(there.foot).toBeLessThan(was.foot - 30)
+    await finish(p)
+    expect(Math.abs((await stands(p, last.id)).foot - there.foot)).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
 test.skipIf(!behaviour)('the reply bar he asks for is there in half the time, and he writes from its first frame', async () => {
   const { thread, last } = await talk('A reply')
   const p = await look(thread.id, last.id, 'desktop')
