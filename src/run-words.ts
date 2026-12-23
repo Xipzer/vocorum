@@ -1,6 +1,7 @@
 // A run that stopped, or waits to try again, as a line elsewhere says it: a list, an alert, a reminder, Agents.
 // The chat keeps the provider's own words. Read from Kimaki's Resume controls alone, ordinary components whose
 // custom_id is `run-resume:<attempt>:<cause>`, a model button adding `:<providerID/modelID>`; never from the error text.
+import { modelWords } from './thread-model.ts'
 
 export type ResumeCause = 'network' | 'blocked' | 'login' | 'request' | 'wait' | 'account' | 'model'
 export type ResumeControl = { attempt: string; cause: ResumeCause; model: string | null }
@@ -29,15 +30,17 @@ export function resumeControl(customId: unknown): ResumeControl | null {
 const RETRY = /^\s*(?:-#\s+)?retrying\s+(in \d+[dhms](?: \d+[hms])?)[^(]*\(attempt #?(\d+)\)/
 
 /** `content` as a line elsewhere says it: `components` are the message's, parsed or as stored. Only a bot's message has any. */
-export function runWords(components: unknown, content: string): string {
+export const runWords = (components: unknown, content: string) => stopWords(components, content) ?? modelWords(content)
+
+function stopWords(components: unknown, content: string): string | null {
   if (typeof components === 'string') {
-    if (!components.includes('run-resume:')) return content
-    try { components = JSON.parse(components) } catch { return content }
+    if (!components.includes('run-resume:')) return null
+    try { components = JSON.parse(components) } catch { return null }
   }
-  if (!Array.isArray(components)) return content
+  if (!Array.isArray(components)) return null
   const found = new Set(components.flatMap((row) => row?.type === 1 && Array.isArray(row.components) ? row.components : []).map((c: any) => resumeControl(c?.custom_id)?.cause))
   const cause = CAUSES.find((c) => found.has(c))
-  if (!cause) return content
+  if (!cause) return null
   const retry = cause === 'wait' ? RETRY.exec(content) : null
   return retry ? `Trying again ${retry[1]} (attempt ${retry[2]}).` : WORDS[cause]
 }

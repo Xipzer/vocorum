@@ -6,6 +6,7 @@ import { coverBoxes, cutText, hideSpoilers, SPOILER_WORD } from '../../src/spoil
 import { dropMarks, holdLiterals } from '../../src/plain-marks.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { mediaType } from '../../src/media-type.ts'
+import { modelWords } from '../../src/thread-model.ts'
 import { goes } from './gesture.ts'
 import { clock, formatted, shortDate } from './time-format.ts'
 import { voiceClock } from './waveform.ts'
@@ -52,7 +53,7 @@ function preview(text: string, userName: Name = known.user, channelName: Name = 
 }
 
 export function plain(text: string, userName?: Name, channelName?: Name): string {
-  const { body, restore } = preview(text, userName, channelName)
+  const { body, restore } = preview(modelWords(text), userName, channelName)
   return restore(dropMarks(body
     .replace(/<t:(-?\d+)(?::([tTdDfFR]))?>/g, (tag, s: string) => {
       const date = timestampDate(s)

@@ -192,6 +192,10 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   await general.send({ content: 'a silent status line', flags: MessageFlags.SuppressNotifications })
   await general.send('now every message counts')
   expect((await expectPush('message')).payload.body).toBe('now every message counts')
+  // A run's model by name, as the chat has it.
+  await laterOn()
+  await general.send('Tests pass\n-# *kimaki ⋅ 12s ⋅ 4% ⋅ claude-opus-5-6#high*')
+  expect((await expectPush('message')).payload.body).toContain('4% ⋅ Claude Opus 5.6 high')
   await laterOn()
   await general.send({ flags: 1 << 15, files: [{ attachment: Buffer.from('x'), name: 'zebra.png' }], components: [{ type: 12, items: [{ media: { url: 'attachment://zebra.png' } }] }] } as never)
   expect((await expectPush('message')).payload.body).toBe('(attachment)')

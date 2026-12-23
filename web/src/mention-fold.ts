@@ -20,6 +20,7 @@
 
 import type { Component, Mention } from './api.ts'
 import { hideSpoilers } from '../../src/spoiler-text.ts'
+import { modelWords } from '../../src/thread-model.ts'
 import { plain } from './text.ts'
 
 const MONTHS = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)\b/g
@@ -50,7 +51,7 @@ const lines = (content: string) => content.split('\n').map((l) => l.trim()).filt
 /** The first line, as one plain line (the row), with people and channels named as the chat names them; the whole text is shown when opened. */
 export const firstLine = (content: string) => plain(lines(hideSpoilers(content))[0] ?? '')
 /** Its lines as plain text, the way they were written. Spoilers first: one can run over several lines. */
-export const allLines = (content: string) => hideSpoilers(content).split('\n').map((l) => plain(l)).filter(Boolean).join('\n')
+export const allLines = (content: string) => modelWords(hideSpoilers(content)).split('\n').map((l) => plain(l)).filter(Boolean).join('\n')
 
 const ANSWERED = new Set([5]) // a link button opens a page; it does not answer anything
 /** Buttons or menus that still take an answer: not disabled, and not links. */

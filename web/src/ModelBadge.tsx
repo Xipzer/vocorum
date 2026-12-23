@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
 import { modelName } from './providers.tsx'
-import { footerItems, parseReceipt, switchedLine } from '../../src/thread-model.ts'
+import { footerItems, parseReceipt, RECEIPT_WORDS, switchedLine } from '../../src/thread-model.ts'
 
 // The model and its optional effort travel together. Keep the exact identifier
 // available even when the visible model name is easier to read.
@@ -45,12 +45,6 @@ export function footerModel(items: string[]): { at: number; model: Model } | nul
 }
 export { switchedLine }
 
-const SCOPES = {
-  session: { lead: 'Switched to', tail: 'this session' },
-  channel: { lead: 'New sessions use', tail: 'this channel' },
-  global: { lead: 'New sessions use', tail: 'all channels' },
-} as const
-
 // The /model reply that a matching "Switched model to" line can fold into.
 export function isModelReceipt(text: string) {
   return parseReceipt(text) !== null
@@ -63,7 +57,7 @@ export function isModelReceipt(text: string) {
 export function modelReceipt(text: string, switched?: { name: string; effort?: string } | null) {
   const parsed = parseReceipt(text)
   if (!parsed) return null
-  const r = { ...parsed, scope: SCOPES[parsed.scope] }
+  const r = { ...parsed, scope: RECEIPT_WORDS[parsed.scope] }
   const name = switched && switched.effort === r.effort ? switched.name : undefined
   return (
     <div className="model-receipt model-conclusion" title={`${r.text.replace(/\*\*|`/g, '')}${switched ? `\nSwitched model to ${switched.name}${switched.effort ? ` (${switched.effort})` : ''}` : ''}`}>

@@ -26,6 +26,24 @@ export function usingItem(item: string) {
   const m = USING.exec(`-# *${item}*`)
   return m && { id: m[2]!, effort: m[3] }
 }
+
+/** A model id as people write it: claude-opus-5-5 is Claude Opus 5.5, gpt-6.2-astra GPT-6.2 Astra; a router's vendor/model
+ *  is the model. */
+export function modelName(model: Pick<ThreadModel, 'id' | 'name'>) {
+  if (model.name) return model.name
+  const id = model.id.slice(model.id.lastIndexOf('/') + 1)
+  const gpt = /^gpt-(\d+(?:\.\d+)*)(?:-([a-z][a-z\d-]*))?$/i.exec(id)
+  if (gpt) return `GPT-${gpt[1]}${gpt[2] ? ' ' + gpt[2].split('-').map(cap).join(' ') : ''}`
+  const named = /^(claude|gemini|grok|mistral|deepseek|llama)-(.+)$/i.exec(id)
+  if (!named) return id
+  // Trailing number parts are a version, opus-5-5 is Opus 5.5; the day it was made is not.
+  const words = named[2]!.replace(/-\d{8}$/, '').split('-')
+  const version: string[] = []
+  while (words.length && /^\d+$/.test(words.at(-1)!)) version.unshift(words.pop()!)
+  return [cap(named[1]!), ...words.map(cap), version.join('.')].filter(Boolean).join(' ')
+}
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
 const ELAPSED = /^(?:\d+h\s*)?(?:\d+m\s*)?(?:<?\d+(?:\.\d+)?s)?$/
 
 /** A run footer's items ("main", "2m 30s", "31%", "model#level", "agent"): where the model is and what it says. */
@@ -40,11 +58,13 @@ export function footerItems(items: string[]): { at: number; id: string; effort?:
   return { at, id: m[1]!, ...(m[2] && { effort: m[2] }), source: source!, ...(agent && /^[a-z][\w-]*$/i.test(agent) && { agent }) }
 }
 
+const FOOTER = /^(?:-#|>) [*_]([^*\n]+)[*_](?:\s*<@!?\d+>)?\s*$/
+const BETWEEN = /\s+[⋅·•]\s+/
 /** A whole run footer line: "-# *main ⋅ 2m 30s ⋅ 31% ⋅ model#level ⋅ agent*", or its "> *…* <@owner>" form. */
 export function footerModel(content: string): Seen | null {
-  const m = /^(?:-#|>) [*_]([^*\n]+)[*_](?:\s*<@!?\d+>)?\s*$/.exec(content.trim())
+  const m = FOOTER.exec(content.trim())
   if (!m) return null
-  const found = footerItems(m[1]!.replace(/\\_/g, '_').split(/\s+[⋅·•]\s+/))
+  const found = footerItems(m[1]!.replace(/\\_/g, '_').split(BETWEEN))
   return found && { id: found.id, ...(found.effort && { effort: found.effort }), ...(found.agent && { agent: found.agent }) }
 }
 
@@ -76,6 +96,30 @@ export function parseReceipt(text: string) {
   const raw = /^`([^`]+)`$/.exec(lines[2]!)?.[1]
   if (!scope || !display || !raw || !raw.endsWith(`/${display[2]}${display[3] ? ` (${display[3]})` : ''}`) || !lines[3]) return null
   return { scope, provider: raw.slice(0, raw.indexOf('/')), id: display[2]!, effort: display[3], raw, note: lines[3], text: lines.join('\n') }
+}
+
+/** What a /model reply says it did, before the model and after it. */
+export const RECEIPT_WORDS = {
+  session: { lead: 'Switched to', tail: 'this session' },
+  channel: { lead: 'New sessions use', tail: 'this channel' },
+  global: { lead: 'New sessions use', tail: 'all channels' },
+} as const
+
+const named = (id: string, effort?: string) => `${modelName({ id })}${effort ? ` ${effort}` : ''}`
+/** A message with the models in Kimaki's own lines by name, as the chat's chips have them: for every place that shows a
+ *  message outside its chat (a thread's card, a reply, the Inbox, a pin, a notification). An id in a sentence stays. */
+export function modelWords(content: string): string {
+  if (!/[⋅·•]|\*using |^\s*Model /.test(content)) return content
+  const receipt = parseReceipt(content)
+  if (receipt) return `${RECEIPT_WORDS[receipt.scope].lead} ${named(receipt.id, receipt.effort)} · ${RECEIPT_WORDS[receipt.scope].tail}`
+  return content.split('\n').map((line) => {
+    const text = line.trim().replace(/\\_/g, '_'), using = USING.exec(text)
+    if (using) return `-# *using ${named(using[2]!, using[3])}${using[4] ? ` ⋅ ${using[4]}` : ''}*`
+    const items = FOOTER.exec(text)?.[1]!.split(BETWEEN), found = items && footerItems(items)
+    if (!found) return line
+    items[found.at] = named(found.id, found.effort)
+    return text.replace(FOOTER, (all, was: string) => all.replace(was, () => items.join(' ⋅ ')))
+  }).join('\n')
 }
 
 /** A line that names a thread's model: a run's start, a session /model receipt, a run footer. */

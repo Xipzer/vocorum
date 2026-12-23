@@ -15,7 +15,7 @@ import { hourCycle, plain, timestampDate } from './text.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
 import { footerModel, ModelBadge } from './ModelBadge.tsx'
 import { modelName } from './providers.tsx'
-import { usingItem } from '../../src/thread-model.ts'
+import { modelWords, usingItem } from '../../src/thread-model.ts'
 import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
 import { listen } from './perf.ts'
 import { useFold } from './found.ts'
@@ -994,7 +994,7 @@ function isJumbo(text: string) {
 
 // Memoised: a chat redraws on every hub event, and parsing text again is the costly part.
 // The context from App only changes when a name it resolves does.
-type MarkdownProps = { text: string; ctx: MarkdownContext; runFooter?: boolean; limit?: number; /** Quotes around it. */ depth?: number; /** A file, not a message (document-text.ts): rules and all six headings are drawn. */ document?: boolean }
+type MarkdownProps = { text: string; ctx: MarkdownContext; /** In its chat: an agent's message has its models as chips, a person's words stay as typed. Elsewhere (left out) a model is its name. */ runFooter?: boolean; limit?: number; /** Quotes around it. */ depth?: number; /** A file, not a message (document-text.ts): rules and all six headings are drawn. */ document?: boolean }
 export const Markdown = memo(function Markdown(props: MarkdownProps) {
   if (!props.text) return null
   // Not readable as Markdown: its words, as they were typed.
@@ -1004,7 +1004,8 @@ export const Markdown = memo(function Markdown(props: MarkdownProps) {
     </Failsafe>
   )
 })
-function MarkdownBody({ text, ctx, runFooter = false, limit, depth = 0, document = false }: MarkdownProps) {
+function MarkdownBody({ text, ctx, runFooter, limit, depth = 0, document = false }: MarkdownProps) {
+  if (runFooter === undefined && !document) text = modelWords(text)
   text = displayText(document && !depth ? documentText(text) : text)
   if (limit !== undefined && text.length > limit) text = cutText(text, limit, '…')
   if (!ctx.jumbo && isJumbo(text.trim())) ctx = { ...ctx, jumbo: true }
@@ -1018,7 +1019,7 @@ function MarkdownBody({ text, ctx, runFooter = false, limit, depth = 0, document
           case 'quote':
             return (
               <blockquote key={key}>
-                {depth < DEEPEST ? <Markdown text={block.text} ctx={ctx} depth={depth + 1} document={document} /> : <div className="paragraph">{hideSpoilers(block.text)}</div>}
+                {depth < DEEPEST ? <Markdown text={block.text} ctx={ctx} runFooter={runFooter} depth={depth + 1} document={document} /> : <div className="paragraph">{hideSpoilers(block.text)}</div>}
               </blockquote>
             )
           case 'heading': {
@@ -1028,7 +1029,7 @@ function MarkdownBody({ text, ctx, runFooter = false, limit, depth = 0, document
           case 'spoiler':
             return (
               <Spoiler key={key} block>
-                <Markdown text={block.text} ctx={ctx} />
+                <Markdown text={block.text} ctx={ctx} runFooter={runFooter} />
               </Spoiler>
             )
           case 'table':
@@ -1064,7 +1065,7 @@ function MarkdownBody({ text, ctx, runFooter = false, limit, depth = 0, document
             const hex = block.accent
             return (
               <div key={key} className={`container${hex ? ' accented' : ''}`} style={hex ? ({ '--bar': `#${hex}` } as React.CSSProperties) : undefined}>
-                <Markdown text={block.text} ctx={ctx} />
+                <Markdown text={block.text} ctx={ctx} runFooter={runFooter} />
               </div>
             )
           }

@@ -11,21 +11,7 @@ import type { ThreadModel } from './api.ts'
 // Who made a model, without its marks: makers.ts, which plain .ts code (plans.ts) reads too.
 import { makerName, makerOf, type Maker } from './makers.ts'
 export { makerName, makerOf, type Maker } from './makers.ts'
-
-/** A model id as people write it: claude-opus-5-5 is Claude Opus 5.5, gpt-6.2-astra GPT-6.2 Astra. */
-export function modelName(model: Pick<ThreadModel, 'id' | 'name'>) {
-  if (model.name) return model.name
-  const gpt = /^gpt-(\d+(?:\.\d+)*)(?:-([a-z][a-z\d-]*))?$/i.exec(model.id)
-  if (gpt) return `GPT-${gpt[1]}${gpt[2] ? ' ' + gpt[2].split('-').map(cap).join(' ') : ''}`
-  const named = /^(claude|gemini|grok|mistral|deepseek|llama)-(.+)$/i.exec(model.id)
-  if (!named) return model.id
-  // Trailing number parts are a version, opus-5-5 is Opus 5.5; the day it was made is not.
-  const words = named[2]!.replace(/-\d{8}$/, '').split('-')
-  const version: string[] = []
-  while (words.length && /^\d+$/.test(words.at(-1)!)) version.unshift(words.pop()!)
-  return [cap(named[1]!), ...words.map(cap), version.join('.')].filter(Boolean).join(' ')
-}
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+export { modelName } from '../../src/thread-model.ts'
 
 /** The maker's mark: 16px by default, in its own colour on any theme. */
 /** `decorative`: its maker's name stands beside it. */
