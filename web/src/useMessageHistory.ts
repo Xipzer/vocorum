@@ -28,6 +28,11 @@ function capture(el: HTMLElement, boundary?: string, target?: HTMLElement): Anch
   return { rows: nearby.map(node => ({ node, y: node.getBoundingClientRect().top + offset })) }
 }
 
+const inView = (a: Anchor, el: HTMLElement) => {
+  const view = el.getBoundingClientRect(), at = a.rows.find(({ node }) => el.contains(node))?.node.getBoundingClientRect()
+  return !at || (at.bottom > view.top && at.top < view.bottom)
+}
+
 // Older history is asked for while the reader is still this far from the top (as Discord
 // does), so a page is usually in before they reach the edge: no stop and bounce at the top,
 // then a jump of the scroll bar when the page lands. Where the system runs the glide (follow.ts) a
@@ -223,7 +228,9 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     anchor.current.scroll = scroller.current.scrollTop
     // He can have read on across the gap while its page was on its way. What he sees now is held: the
     // rows he saw when it was asked for are on its other side, and would take him back to them.
-    const since = anchor.current.gap ?? anchor.current.ran
+    // Nor a row he has since left below: one between them that grows as the page lands (an answer that finds what it
+    // answers) would push up what he reads.
+    const since = anchor.current.gap ?? anchor.current.ran ?? (inView(anchor.current, scroller.current) ? undefined : span.current.first)
     if (since && entry && !entry.loading) anchor.current.rows = capture(scroller.current, since).rows
   }
   // As it stands now: the list can have been put at his place since the pane was full.

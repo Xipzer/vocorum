@@ -85,6 +85,27 @@ for (const phone of [true, false]) test.skipIf(!behaviour)(`${phone ? 'phone' : 
   } finally { await p.context().close() }
 }, 90_000)
 
+// Seen on a copy of his hub: he read on while the page was on its way, and an answer further down, under what he sees,
+// got a line more as the page landed with the message it answers. All he read went up by that line.
+test.skipIf(!behaviour)('phone: a row under what he sees that grows as the page lands moves nothing he reads', async () => {
+  const t = await open('Grows', true), { p } = t
+  try {
+    await up(p)
+    await pane(p).locator('.history-skeleton').first().waitFor()
+    // Down to the first messages, under the outlines.
+    await pane(p).evaluate((el) => { const by = el.querySelector('.history-skeleton')!.getBoundingClientRect().bottom - el.getBoundingClientRect().top - 60; el.dispatchEvent(new WheelEvent('wheel', { deltaY: by, bubbles: true })); el.scrollTop += by })
+    await p.waitForTimeout(400)
+    // The page was asked for two screens further down: a row just under his view is between that place and this one.
+    const under = await pane(p).evaluate((el) => { const foot = el.getBoundingClientRect().bottom; return [...el.querySelectorAll('[id^="m-"]')].find((r) => r.getBoundingClientRect().top > foot)!.id })
+    await p.addStyleTag({ content: `.chat-history:not(:has(.history-skeleton)) [id="${under}"] { padding-bottom: 60px !important; }` })
+    const first = await oldest(p), read = await row(p), at = await y(p, read)
+    await t.free()
+    await expect.poll(() => oldest(p)).not.toBe(first)
+    expect(await p.evaluate((id) => getComputedStyle(document.getElementById(id)!).paddingBottom, under)).toBe('60px')
+    expect(Math.abs(await y(p, read) - at)).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 90_000)
+
 test.skipIf(!behaviour)('a fast answer shows no V', async () => {
   const t = await open('Fast', false), { p } = t
   try {
@@ -135,6 +156,8 @@ test.skipIf(!behaviour)('a page that failed: the note with Retry in its place, n
     const note = pane(p).locator('.fetching-room .error-note')
     await note.waitFor()
     expect(await note.innerText()).toContain("Couldn't load earlier messages.")
+    // The gap's own quiet line turns its arrow up: not the note's sign.
+    expect(await note.locator('svg').first().evaluate((el) => getComputedStyle(el).transform)).toBe('none')
     expect(await v(p)).toBeNull()
     expect(Math.abs(await y(p, first) - before)).toBeLessThanOrEqual(1)
     t.late(0)

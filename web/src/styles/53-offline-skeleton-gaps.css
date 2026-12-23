@@ -14,8 +14,8 @@
 /* On a touch screen the list keeps the line by the message box itself (Chat.tsx noteStood), in every engine. */
 @media (pointer: coarse) { .chat-history { overflow-anchor: none; } }
 .history-edge { display: flex; justify-content: center; }
-.history-edge button { display: inline-flex; align-items: center; gap: 4px; min-height: var(--control); color: var(--text-muted); font: 500 13px/18px var(--font); }
-.history-edge svg { transform: rotate(90deg); }
+.history-edge > button { display: inline-flex; align-items: center; gap: 4px; min-height: var(--control); color: var(--text-muted); font: 500 13px/18px var(--font); }
+.history-edge > button svg { transform: rotate(90deg); }
 /* Earlier pages load by themselves: the button is not shown, but kept for a keyboard (MES0004). */
 .history-edge.quiet button:not(:focus-visible) { opacity: 0; }
 /* Discord's loading rows (f-09), its tones measured: over the background, white at 13.6% for the name,
