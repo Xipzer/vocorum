@@ -47,6 +47,8 @@ test('devices at the door share a build although nothing else runs while one is 
   const t = await startTestHub({ extensions: [] })
   try {
     const phone = await pairedDevice(t.hub)
+    // The first state of a process compiles its code, so its requests come in drops: not what is counted here.
+    await phone.json('/client/state')
     const builds = vi.spyOn(t.hub.settings, 'privacy')
     await Promise.all(Array.from({ length: 12 }, () => phone.json('/client/state')))
     expect(builds.mock.calls.length).toBeLessThan(6)

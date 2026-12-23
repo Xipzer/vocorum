@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { P } from '../src/access.ts'
 import { StateCheckpoints } from '../src/state-checkpoints.ts'
-import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
+import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
 
 type Snapshot = Record<string, unknown> & { checkpoint?: { id: string; base?: string; reuse?: string[]; rows?: Record<string, ([number, number] | { id: string })[]> } }
 const read = (device: TestDevice, since?: string) => device.json<Snapshot>('/client/state', since ? { headers: { 'x-vocorum-state': since } } : {})
@@ -53,6 +53,8 @@ test('reconnecting transfers only changed sections and reconstructs a fresh stat
   const t = await startTestHub({ extensions: [] })
   try {
     const owner = await pairedDevice(t.hub)
+    // What the hub knows of its own computer takes a moment, and comes into the state when it is there.
+    if (process.platform === 'linux') await waitFor(async () => (await read(owner)).local_machine)
     const plain = await read(owner)
     expect(plain.checkpoint).toBeUndefined()
     const initial = await read(owner, 'v1')
