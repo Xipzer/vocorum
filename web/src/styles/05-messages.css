@@ -95,6 +95,10 @@
   font: inherit;
   color: inherit;
 }
+/* Its full stop does not start the next line. */
+.with-stop {
+  white-space: nowrap;
+}
 /* A finger gets more than the line's own height. */
 @media (pointer: coarse) {
   .line-link {

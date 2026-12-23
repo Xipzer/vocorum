@@ -16,6 +16,7 @@ import { CustomEmoji, emojify } from './emoji.tsx'
 import { footerModel, ModelBadge } from './ModelBadge.tsx'
 import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
 import { listen } from './perf.ts'
+import { useFold } from './found.ts'
 import { shareOrigin } from './native.ts'
 
 export type MarkdownContext = {
@@ -434,7 +435,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     setTimeout(() => { if (id === attempt.current) setResult(null) }, 1500)
   }
   const lines = code.split('\n').length
-  const [open, setOpen] = useState(lines <= FOLD)
+  const [open, setOpen] = useFold(lines <= FOLD)
   return (
     <div className={`codeblock${open ? '' : ' folded'}${/^(diff|patch)$/i.test(lang) ? ' diff' : ''}`}>
       <pre>
@@ -823,7 +824,7 @@ let relaySizes: ResizeObserver | undefined
 // Each shared observer is made out here: made within a row it would hold that row, and its whole chat, for good.
 const relayWatch = () => (relaySizes ??= new ResizeObserver(entries => { for (const e of entries) relayChecks.get(e.target)?.() }))
 function Relay({ lines, ctx, id }: { lines: string[]; ctx: MarkdownContext; id: string }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useFold(false)
   const [clipped, setClipped] = useState(false)
   const preview = useRef<HTMLDivElement>(null)
   const first = lines[0]!

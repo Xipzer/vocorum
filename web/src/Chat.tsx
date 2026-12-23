@@ -6,7 +6,7 @@ import { motionAt, reducedMotion } from './motion.ts'
 import { copyText } from './clipboard.tsx'
 import { isMac } from './columns.ts'
 import { createContext, Fragment, memo, Profiler, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { api, ApiError, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
 import { Avatar, DmAvatar, DmPresence } from './Avatar.tsx'
 import { BotTag } from './BotTag.tsx'
@@ -119,6 +119,7 @@ import { outputActions, pinItem } from './favourite-rows.tsx'
 import { W } from './menu-words.ts'
 import { focusHome, liveRows } from './live-rows.ts'
 import { raises, ringed } from './last-input.ts'
+import { Found, FOLDED } from './found.ts'
 import { foldsIn, unfold, unfolded, unfolding } from './unfold.ts'
 import { comesFromQueue, listOpened, useNeedsLight, useStepArrives } from './arrivals.ts'
 import { elsewhereRow } from './elsewhere.tsx'
@@ -441,6 +442,19 @@ const foldTheirs = (e: React.MouseEvent<HTMLElement>) => {
   e.preventDefault()
   const details = e.currentTarget.parentElement as HTMLDetailsElement
   unfold(e.currentTarget, () => { details.open = !details.open })
+}
+
+// A voice note's words, folded under it while they are long.
+function VoiceWords({ words }: { words: string }) {
+  const found = useContext(Found)
+  const details = useRef<HTMLDetailsElement>(null)
+  useLayoutEffect(() => { if (found !== undefined) details.current!.open = true }, [found])
+  return (
+    <details ref={details} className="voice-words">
+      <summary className="steps" onClick={foldTheirs}><Icon name="chevron" size={14} />Transcript</summary>
+      <div className="unfolds"><div className="voice-transcript">{words}</div></div>
+    </details>
+  )
 }
 
 const StepToggle = ({ shown, label, onClick }: { shown: boolean; label: string; onClick: () => void }) => (
@@ -1613,7 +1627,7 @@ const MessageItem = memo(function MessageItem({
       <SystemLine message={message} icon="pin" lit={lit}>
         {who} pinned{' '}
         {target ? <button className="line-link" onClick={() => onJump(target)}><strong>a message</strong></button> : 'a message'} to this {inThread ? 'thread' : 'channel'}. See all{' '}
-        <button className="line-link" aria-label="See all pinned messages" onClick={onPins}><strong>pinned messages</strong></button>.
+        <span className="with-stop"><button className="line-link" aria-label="See all pinned messages" onClick={onPins}><strong>pinned messages</strong></button>.</span>
       </SystemLine>
     )
   }
@@ -1693,10 +1707,7 @@ const MessageItem = memo(function MessageItem({
         {player && playback !== null && <VoiceMessage key={JSON.stringify([playback, channelId, message.id, message.author.id, player.url])} channelId={channelId} messageId={message.id} sender={name} url={player.url} duration={player.duration_secs ?? message.voice_note?.duration_secs} waveform={player.waveform} originalSize={recording?.size} />}
         {/* Under the note, so the words that come later do not move it. */}
         {player && !foldTranscript && message.content && <div className="voice-transcript">{message.content}</div>}
-        {foldTranscript && <details className="voice-words">
-          <summary className="steps" onClick={foldTheirs}><Icon name="chevron" size={14} />Transcript</summary>
-          <div className="unfolds"><div className="voice-transcript">{message.content}</div></div>
-        </details>}
+        {foldTranscript && <VoiceWords words={message.content} />}
         {spoken && !player && (message.voice_note || attachments.length > 0) && (
           <div className="voice-unavailable" role="status">Recording unavailable</div>
         )}
@@ -2032,7 +2043,7 @@ function ThreadCreated({ message, who, ctx, lit }: { message: Message; who: Reac
       <div className="clip">
         <span>
           {who} started a thread{threadName && <>: <strong>{threadName}</strong></>}. See all{' '}
-          <button className="line-link" aria-label="See all threads" onClick={() => sessionActions.threads?.(message.channel_id)}><strong>threads</strong></button>.
+          <span className="with-stop"><button className="line-link" aria-label="See all threads" onClick={() => sessionActions.threads?.(message.channel_id)}><strong>threads</strong></button>.</span>
         </span>
         <SystemTime timestamp={message.timestamp} />
         {id && (thread || !known) && <ThreadCard id={id} name={threadName} thread={thread} ctx={ctx} />}
@@ -2583,6 +2594,8 @@ export function Chat({
   // its light holds (data-lit-waits on the list) while a smooth scroll or the chat's arrival slide is
   // still moving it, so a slow device does not spend the light before the message stands still.
   const [lit, setLit] = useState<string>()
+  // The messages jumped to, each with the number of its last jump: what is folded in them is open (found.ts).
+  const [found, setFound] = useState<ReadonlyMap<string, number>>(() => new Map())
   const litOut = useRef(0)
   const lighting = useRef(0)
   const light = (id: string) => {
@@ -3661,6 +3674,13 @@ export function Chat({
     // A same-turn link can be visible again before the cover observer runs.
     history.supersede(el)
     if (top) return onTop()
+    // Opened before it is measured. A jump to the first new message is a place to read on from, not words he looked for.
+    if (!unreadAfter && el.querySelector(FOLDED)) {
+      // Not within the effect that may have started the jump: nothing can be drawn at once in there.
+      await null
+      if (!current()) return void retired()
+      flushSync(() => setFound(was => new Map(was).set(id, (was.get(id) ?? 0) + 1)))
+    }
     follow.show(pane, ...landing(el), () => arrived(opened), !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
     light(id)
   }
@@ -3788,7 +3808,7 @@ export function Chat({
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
     const item = <MessageItem facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} onDraw={composing ? setDrawingOn : undefined} replying={replyTo?.id === m.id} lit={!inPanel && lit === m.id} lastRead={!inPanel && lastRead === m.id} onJump={rowJump} onPins={rowPins} onResult={rowResult} onError={fail} switched={switched} />
-    const row = <Failsafe key={m.id} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, m.author.bot ? botName : null)} />}>{item}</Failsafe>
+    const row = <Failsafe key={m.id} of={m} instead={() => <PlainMessage message={m} name={authorName(facts.bots, m.author, m.author.bot ? botName : null)} />}><Found.Provider value={found.get(m.id)}>{item}</Found.Provider></Failsafe>
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
 
