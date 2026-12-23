@@ -65,6 +65,7 @@ import { Jobs } from './jobs.ts'
 import { StepUp } from './step-up.ts'
 import { MachineLive } from './machine-live.ts'
 import { ChannelAgents } from './channel-agent.ts'
+import { ChannelCoordinator } from './channel-coordinator.ts'
 import { MachineProjects } from './machine-projects.ts'
 import { Terminal, TERMINAL_CLIENT_PATH, TERMINAL_RELAY_PATH } from './terminal.ts'
 import { LiveRuns } from './live-runs.ts'
@@ -236,6 +237,7 @@ export class Hub {
   readonly threadSteps: ThreadStepsReader
   readonly machineProjects: MachineProjects
   readonly channelAgents: ChannelAgents
+  readonly channelCoordinator = new ChannelCoordinator(this)
   readonly threadNames: ThreadNames
   readonly workspace: WorkspaceItems
   readonly planUsage: PlanUsage

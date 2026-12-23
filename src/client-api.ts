@@ -768,6 +768,8 @@ export class ClientApi {
       const view = await this.hub.access.view(v.userId)
       return send(200, { links: (await this.hub.sessions.links.of(params['id']!, readable(view))).filter((link) => view.listed.has(link.id)) })
     }
+    const mode = await this.hub.channelCoordinator.handleClient(req, pathname, v)
+    if (mode !== undefined) return send(200, mode)
     const handled = await this.hub.settings.handle(req, res, pathname, v)
     if (handled === null) return
     if (handled !== undefined) return send(200, handled)

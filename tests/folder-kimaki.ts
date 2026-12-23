@@ -22,6 +22,8 @@ export async function folderKimaki(hub: Hub, machine: string, root = '/srv/work'
     /** Before each answer. */
     pause: 0,
     copiedTo: null as string | null,
+    /** Channels of its projects, and whether one conversation is on in each (feature projects-coordinator). */
+    modes: new Map<string, boolean>(),
     onMessage: (_content: string) => {},
     ops: () => asked.map((d) => d['op']),
     hello: async (features: string[]) => {
@@ -55,6 +57,11 @@ export async function folderKimaki(hub: Hub, machine: string, root = '/srv/work'
       if (row?.made) folders.delete(row.directory)
       rows.delete(d['channel_id']!)
       return [200, {}]
+    },
+    coordinator: (d) => {
+      const { channel_id: id, on } = d as { channel_id: string; on?: unknown }
+      if (it.modes.has(id) && typeof on === 'boolean') it.modes.set(id, on)
+      return [200, { on: it.modes.get(id) ?? null }]
     },
     root: (d) => {
       it.root = d['path']!
