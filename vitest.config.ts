@@ -15,9 +15,11 @@ export const workers = Number(process.env['VITEST_MAX_WORKERS']) || Math.max(2, 
 export const onUnhandledError = (error: { message?: string }) =>
   /(Response has been disposed|Target page, context or browser has been closed)/.test(error.message ?? '') ? false : undefined
 
+// A poll waits for something to become so and returns the moment it is: its limit is when to
+// give up, not a measure of speed. Vitest's default second is past on a loaded machine before
+// a page has drawn what was asked for.
+export const poll = { timeout: 15_000 }
+
 export default defineConfig({
-  // A poll waits for something to become so and returns the moment it is: its limit is when to
-  // give up, not a measure of speed. Vitest's default second is past on a loaded machine before
-  // a page has drawn what was asked for.
-  test: { onUnhandledError, maxWorkers: workers, testTimeout: 30_000, hookTimeout: 30_000, expect: { poll: { timeout: 15_000 } }, include: ['tests/**/*.test.ts'], globalSetup: ['tests/global-setup.ts'], setupFiles: ['tests/offline-setup.ts'] },
+  test: { onUnhandledError, maxWorkers: workers, testTimeout: 30_000, hookTimeout: 30_000, expect: { poll }, include: ['tests/**/*.test.ts'], globalSetup: ['tests/global-setup.ts'], setupFiles: ['tests/offline-setup.ts'] },
 })
