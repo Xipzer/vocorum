@@ -11,6 +11,9 @@
   /* One backdrop for the whole chat, so the floating composer sits on it too. The gradient
      is the top layer, over the dots; each is a device setting on every theme (Settings >
      Appearance). Until he chooses, the Vocorum theme shows its gradient and other themes neither. */
+  /* The gradient's colour: the chat's own (Chat.tsx), and the accent on a screen that is no chat (a voice room, a
+     forum, a first look). With none the whole background fell away, and on a phone the list showed through. */
+  --wall: var(--accent-rgb);
   --chat-gradient: none;
   --chat-dots: none;
   /* A picture of his own under both (chat-wallpaper.ts sets --chat-wallpaper on <html>), with
