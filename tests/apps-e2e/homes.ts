@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>]
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -70,7 +70,7 @@ const A = await serve(t.paths, token), B = await serve(hubPaths(second), token)
 // What a page is asked with (e2e.rs): `door` is that folder.
 // The page says it is hidden when it is not the one in front (web/src/hubs): `seen` is what the web view says.
 const KIT = `window.__t ??= (() => { const t = { born: Date.now(), frames: 0 }; const beat = () => { t.frames++; requestAnimationFrame(beat) }; beat(); return t })()`
-type Page = 'own' | 'further'
+export type Page = 'own' | 'further'
 type Seen = { born: number; frames: number; size: [number, number]; seen: string; text: string }
 let run!: Pick<AppRun, 'stop' | 'notified'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string }
 let asked = 0
@@ -133,11 +133,16 @@ async function check(what: string, does: () => Promise<unknown>) {
   try { const said = await does(); console.log(`pass  ${what}${typeof said === 'string' ? `: ${said}` : ''}`) } catch (e) { failed++; console.log(`FAIL  ${what}: ${(e as Error).message.slice(0, 1200)}`) }
 }
 
+const kit = { A, B, work, room, ownerUserId, on, until, state, list, seen, sleep, check, open, signedIn, stop: () => run.stop() }
+export type Kit = typeof kit
+
 win?.prepareWindows()
 let id = ''
 try {
   await open()
   await signedIn()
+  if (process.argv.includes('--ui')) await (await import('./homes-ui.ts')).buttons(kit)
+  else {
   await on('own', `(localStorage.setItem('mine', 'of A'), location.hash = '#/c/${work}', 1)`)
   await check('one hub: the page is told of no other', async () => assert.deepEqual((await list()).map((h) => [h.id, h.own, h.front]), [['own', true, true]]))
   const device = (await A.devices())[0]!.id
@@ -475,6 +480,7 @@ try {
     const { v, e } = (await invoke('further', 'check_app_update'))!
     assert.ok(e || !v, JSON.stringify(v))
   })
+  }
 } catch (e) {
   failed++
   console.log(`FAIL  ${(e as Error).stack}`)
