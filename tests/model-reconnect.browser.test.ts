@@ -12,7 +12,7 @@ beforeAll(async () => {
   if (!behaviour) return
   f = await startFold()
   calls = await kimakiModel(f.demo)
-  ids = (await seedThreads(f.demo, ['Picked after, phone', 'Picked after, computer', 'Read after', 'Level after'].map((name) => ({ name, model: 'anthropic/claude-opus-5-5', level: 'high' })))).map((t) => t.id)
+  ids = (await seedThreads(f.demo, ['Picked after, phone', 'Picked after, computer', 'Read after', 'Level after', 'Working, picked after', 'Working, dialog'].map((name) => ({ name, model: 'anthropic/claude-opus-5-5', level: 'high' })))).map((t) => t.id)
 }, 60_000)
 afterAll(async () => { if (f) await f.stop() })
 
@@ -63,5 +63,30 @@ test.skipIf(!behaviour)('phone: a list on its way as the connection went says th
     await hub.back()
     await sheet(p).getByRole('menuitem', { name: 'Anthropic', exact: true }).waitFor()
     expect(await note.count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+// The start of a run is not known from a lost connection until the list of sessions is read again.
+for (const [n, what] of [[4, 'a model picked before its run is known again is set'], [5, 'the dialog with every model stays open']] as const) test.skipIf(!behaviour)(`a working agent: ${what}`, async () => {
+  const id = ids[n]!, p = await f.page('desktop'), start = Date.now() - 600_000
+  try {
+    let hold = false
+    await p.route('**/client/overview*', async (r) => {
+      if (hold) return
+      const body = await (await r.fetch()).json() as { sessions: Array<Record<string, unknown>> }
+      const sessions = body.sessions.map((s) => (s['id'] === id ? { ...s, activity: undefined, state: 'busy', since: new Date().toISOString(), runStartedAt: start } : s))
+      await r.fulfill({ json: { ...body, sessions } })
+    })
+    const hub = await hubGap(f, p)
+    await f.go(p, `#/c/${id}`)
+    await chip(p).click()
+    await sheet(p).getByRole('menuitem', { name: n === 4 ? 'Anthropic' : 'Browse models', exact: true }).click()
+    const model = n === 4 ? p.getByRole('menuitemradio', { name: 'Claude Fable 5.2' }) : p.locator('.bulk-model-row', { hasText: 'Claude Fable 5.2' })
+    await model.waitFor()
+    hold = n === 4
+    await gap(p, hub)
+    await model.click()
+    if (n === 5) await p.locator('.bulk-model').getByRole('button', { name: 'Change', exact: true }).click()
+    await expect.poll(() => calls.filter((c) => c.channelId === id).at(-1)?.model).toBe('anthropic/claude-fable-5-2')
   } finally { await p.context().close() }
 }, 60_000)

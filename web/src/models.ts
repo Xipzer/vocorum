@@ -266,25 +266,32 @@ const keyOf = (threadId: string) => {
 // The viewer can keep the same identity across an access refresh. Bind a
 // lookup to the original thread and route, not just the account or model id.
 export function catalogueKey(id: string) {
+  const s = store.data.sessions[id]
+  return JSON.stringify([askedUnder(id), s?.state === 'busy' ? s.runStartedAt ?? s.since : null])
+}
+const askedUnder = (id: string) => {
   const { accessVersion, viewerVersion, pendingAccess } = store.data
   return JSON.stringify([accessVersion, viewerVersion, !!pendingAccess, routeOf(id)])
 }
 const routeOf = (id: string) => {
   const s = store.data.sessions[id]
-  return [id, keyOf(id), s?.machine, s?.projectId, s?.model?.provider, s?.model?.id, s?.state === 'busy' ? s.runStartedAt ?? s.since : null]
+  return [id, keyOf(id), s?.machine, s?.projectId, s?.model?.provider, s?.model?.id]
+}
+// A run by its start: null for none, undefined while its start is not known, as from a lost connection until the list of
+// sessions is read again. `since` does not stand in for it: it moves with every step.
+const runOf = (id: string) => (store.data.sessions[id]?.state === 'busy' ? store.data.sessions[id]!.runStartedAt ?? undefined : null)
+const sameRun = (a: number | null | undefined, b: number | null | undefined) => a === b || (a === undefined ? b !== null : b === undefined && a !== null)
+
+const guard = (ids: string[], key: (id: string) => string) => {
+  const viewer = store.viewerGuard(), keys = ids.map(key), runs = ids.map(runOf)
+  return () => viewer() && !store.data.pendingAccess && ids.every((id, i) => key(id) === keys[i] && sameRun(runs[i], runOf(id)))
 }
 
-export function catalogueGuard(ids: string[]) {
-  const viewer = store.viewerGuard(), keys = ids.map(catalogueKey)
-  return () => viewer() && !store.data.pendingAccess && ids.every((id, i) => catalogueKey(id) === keys[i])
-}
+export const catalogueGuard = (ids: string[]) => guard(ids, askedUnder)
 
-/** What a list he has open stands on: the thread, its route and his rights there. A read is retired by a lost
+/** What a list he has open stands on: the thread, its route, its run and his rights there. A read is retired by a lost
  *  connection (catalogueGuard); a list that was read is not, and what he picks from it is still set. */
-export function openedGuard(ids: string[]) {
-  const viewer = store.viewerGuard(), key = (id: string) => JSON.stringify([grantOf(store.data, id), routeOf(id)]), keys = ids.map(key)
-  return () => viewer() && !store.data.pendingAccess && ids.every((id, i) => key(id) === keys[i])
-}
+export const openedGuard = (ids: string[]) => guard(ids, (id) => JSON.stringify([grantOf(store.data, id), routeOf(id)]))
 
 // Logos and display names can coincide across providers.
 export function choiceName(m: ModelChoice, list: ModelChoice[]) {
