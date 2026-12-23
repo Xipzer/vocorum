@@ -240,7 +240,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const words = searchWords(text)
   const query = searching ? scoped(words) : ''
   const cards = desktop && (tab === 'messages' || tab === 'pins')
-  const found = useFinds(query, order, 250, within, cards && tools)
+  const found = useFinds(query, order, 250, within, cards && tools, undefined, tab)
   const { busy, error } = found
   const access = useStore(d => d.accessVersion)
   // The search response can predate a deletion, move or change of access.
@@ -397,8 +397,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   useEffect(() => () => focusBack(opener), [opener])
   useEffect(() => input.current?.focus(), [])
   useEffect(() => {
-    if (total !== null && query === messagesQuery) setCounted({ query, within, access, n: `${total}${found.capped ? '+' : ''}` })
-  }, [query, messagesQuery, within, access, total, found.capped])
+    if (total !== null && !found.held && query === messagesQuery) setCounted({ query, within, access, n: `${total}${found.capped ? '+' : ''}` })
+  }, [query, messagesQuery, within, access, total, found.capped, found.held])
 
   // Recent, with nothing typed: the newest pictures and videos here, as Discord's Photos & Media.
   const previewQuery = tab === 'recent' && !text ? scoped('', 'media') : ''
@@ -697,7 +697,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           <Icon name="arrowDown" size={16} className={order === 'oldest' ? 'reverse' : undefined} />{order === 'newest' ? 'Sort' : SORT[order]}
         </button>}
       </div>}
-      <div className="panel-body search-body" ref={body}>
+      <div className="panel-body search-body" aria-busy={found.held || undefined} ref={body}>
         {retry && destination(retry) && <PanelError className="search-error" retry={() => open(retry)}>Could not open that message.</PanelError>}
         {typing && suggestions.length > 0 && (
           <div className="search-suggest" role="listbox" aria-label="Search options">

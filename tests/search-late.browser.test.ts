@@ -212,3 +212,46 @@ test.skipIf(!ready)('phone: the panel back arrow while a result is loading leave
     expect(await p.locator(`#m-${hit.id}`).count()).toBe(0)
   } finally { release(); await p.context().close() }
 }, 40_000)
+
+for (const [kind, app] of layouts) test.skipIf(!ready)(`${kind}: what the last words found stays while the next are looked up, and no grey lines come`, async () => {
+  const word = `Rowan${kind}`
+  const both = await f.demo.website.send(`${word} berries`), one = await f.demo.website.send(`${word} bark`)
+  await f.hub.search.flush()
+  const p = await open(kind, app)
+  let release!: () => void
+  const held = new Promise<void>(r => { release = r })
+  try {
+    let paused = false
+    await p.route('**/client/search?*', async route => {
+      if (new URL(route.request().url()).searchParams.get('q') !== `${word} ber`) return route.fallback()
+      paused = true
+      await held
+      await route.continue()
+    })
+    await f.go(p, `#/c/${f.demo.website.id}`)
+    await search(p, word)
+    await p.locator(`[data-result="${both.id}"]`).waitFor()
+    await p.locator(`[data-result="${one.id}"]`).waitFor()
+    await p.evaluate(() => {
+      const seen = { fewest: 99, lines: 0 }
+      Object.assign(window, { seen })
+      const look = () => {
+        seen.fewest = Math.min(seen.fewest, document.querySelectorAll('[data-result]').length)
+        seen.lines = Math.max(seen.lines, document.querySelectorAll('.search-body [aria-label="Loading results"], .panel-body [aria-label="Loading results"]').length)
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await search(p, `${word} ber`)
+    await expect.poll(() => paused).toBe(true)
+    await p.waitForTimeout(200)
+    expect(await p.evaluate(() => (window as unknown as { seen: object }).seen)).toEqual({ fewest: 2, lines: 0 })
+    release()
+    await p.locator(`[data-result="${one.id}"]`).waitFor({ state: 'detached' })
+    expect(await p.locator('[data-result]').count()).toBe(1)
+    expect(await p.evaluate(() => (window as unknown as { seen: { lines: number } }).seen.lines)).toBe(0)
+    // Cleared, nothing of it stays; and words that find nothing say so.
+    await search(p, '')
+    await expect.poll(() => p.locator('[data-result]').count()).toBe(0)
+  } finally { release(); await p.context().close() }
+}, 60_000)

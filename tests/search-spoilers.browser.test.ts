@@ -22,7 +22,8 @@ const words = async (el: ReturnType<Page['locator']>) => (await el.innerText()).
 async function search(p: Page, words: string) {
   await field(p).fill(words)
   await p.keyboard.press('Enter')
-  await p.locator('.search-panel .result').first().waitFor()
+  // What the last words found stays until these are answered.
+  await p.locator('.search-body:not([aria-busy]) .result').first().waitFor()
   return p.locator('.search-panel .result').first()
 }
 

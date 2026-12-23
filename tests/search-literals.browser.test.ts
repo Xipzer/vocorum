@@ -47,6 +47,8 @@ test.skipIf(!ready)('real marked hits and filter-only excerpts resolve live tags
         const names = access ? `@${access}User #${access}Room` : '@someone #channel'
         for (const [kind, query] of [['marked', 'Grove'], ['fallback', 'in:website ']] as const) {
           await field.fill(query)
+          // What the last words found stays until these are answered.
+          await p.locator('.search-body:not([aria-busy]) .result').first().waitFor()
           await first.waitFor()
           await second.waitFor()
           expect.soft((await first.innerText()).replace(/\s+/g, ' ')).toBe(`Grove @here <@71> <#72> ${names} ••••••`)

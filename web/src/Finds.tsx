@@ -67,7 +67,7 @@ store.onEvent((type, data) => {
 })
 
 /** `keep`: the chat this is a list of; opened again it starts from what it held last, while it is read anew. */
-export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0, within?: SearchWithin, context = false, keep?: string) {
+export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0, within?: SearchWithin, context = false, keep?: string, hold?: string) {
   const access = useStore(d => d.accessVersion)
   const [view, setView] = useState<{ access?: number; query: string; order: SearchOrder; within?: SearchWithin; page?: Page; offset: number; busy: boolean; error?: string; before?: boolean }>()
   const seq = useRef(0)
@@ -105,11 +105,22 @@ export function useFinds(query: string, order: SearchOrder = 'newest', delay = 0
   }, [query, delay, load])
   const current = view?.query === query && view.access === access && view.order === order && view.within === within ? view : undefined
   const page = current ? current.page : keep ? kept.get(query) : undefined
+  // `hold`: while other words are looked up, what the last ones found stays until the answer is there, in a list of the
+  // same kind (`hold`) and under the same access: each letter typed took the results away for grey lines.
+  const last = useRef<{ page: Page; query: string; access?: number; hold: string } | null>(null)
+  useLayoutEffect(() => {
+    if (!query || current?.error) last.current = null
+    else if (hold && current?.page) last.current = { page: current.page, query, access, hold }
+  })
+  const before = last.current
+  const held = hold && query && !page && !current?.error && before && before.query !== query && before.hold === hold && before.access === access && before.page.results.length ? before.page : undefined
   useWhenBack(Boolean(keep && current?.error), () => { if (current?.before || !current?.page) void load() })
   return {
-    results: page?.results ?? [],
-    total: page?.total ?? null,
-    capped: Boolean(page?.total_capped),
+    results: (page ?? held)?.results ?? [],
+    total: (page ?? held)?.total ?? null,
+    capped: Boolean((page ?? held)?.total_capped),
+    /** The results are the last words' still. */
+    held: Boolean(held),
     offset: current?.offset ?? 0,
     numbered: Boolean(current?.page && current.page.total > PAGE_SIZE && (current.offset || current.page.results.length === PAGE_SIZE)),
     page: Math.floor((current?.offset ?? 0) / PAGE_SIZE),
