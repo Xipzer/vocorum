@@ -174,7 +174,8 @@ export class Recorder {
 
   /** `t` and `m`: when it happened, if not now (a gesture is timed from its touch). */
   add(e: Omit<Ev, 't' | 'm' | 'v'> & { t?: number; m?: number }) {
-    if (!this.running) return
+    // What began before he erased may be told only after: a gesture's measurement, a stroke whose glide ends later.
+    if (!this.running || (e.m !== undefined && e.m <= this.erasedThrough)) return
     if (this.waiting.length >= WAITING_MOST) {
       this.waiting.shift()
       this.dropped++
@@ -341,7 +342,7 @@ export class Recorder {
     on('focusin', (e) => this.add({ k: 'focus', n: named(e.target) }))
 
     // How each of his gestures felt (perf.ts), as it is done.
-    this.off.push(onFeel((r) => { if (r.m > this.erasedThrough) this.add(felt(r)) }))
+    this.off.push(onFeel((r) => this.add(felt(r))))
 
     // The line that says who works went, or began again, in the middle of a run (run-line.ts).
     this.off.push(onLineFault((fault) => this.add({ k: 'run-line', ...fault })))

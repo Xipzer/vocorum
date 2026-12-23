@@ -71,6 +71,25 @@ test("what the iPad's own app says iOS did with a stroke is kept beside it", asy
   } finally { await p.context().close() }
 })
 
+test('a stroke he made before he erased is not kept when its glide ends after', async () => {
+  const { p } = await open()
+  try {
+    const say = (ago: number, c: number) => p.evaluate(({ ago, c }) => void window.dispatchEvent(new CustomEvent('vocorum:native-glide', { detail: { at: Date.now() - ago, fine: 1, s: 'end', c, ms: 40, tail: ago - 40 } })), { ago, c })
+    const leave = () => p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+    const heard = p.waitForResponse((r) => r.url().endsWith('/client/telemetry') && r.request().method() === 'POST')
+    await say(100, 1)
+    await leave()
+    await heard
+    await f.hub.telemetry.erase()
+    await p.waitForTimeout(600)
+    await say(1500, 2)
+    await say(100, 3)
+    await leave()
+    await waitFor(() => events().some((e) => e.k === 'native-glide' && e.c === 3))
+    expect(events().filter((e) => e.k === 'native-glide').map((e) => e.c)).toEqual([3])
+  } finally { await p.context().close() }
+})
+
 test('a place written, a height changed and a row taken away on the way are named, with when', async () => {
   const { p, list, told } = await open()
   try {
