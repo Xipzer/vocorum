@@ -9,7 +9,7 @@ beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
 for (const [width, height] of [[320, 568], [834, 390]] as const) {
-  test.skipIf(!behaviour)(`browser ${width}: first server menu holds focus until dismissal or a real disconnect`, async () => {
+  test.skipIf(!behaviour)(`browser ${width}: first server menu holds focus until dismissal, also over a lost connection`, async () => {
     // A phone on its side is a phone too (breakpoints.ts): its list is behind the menu button.
     const phone = width < 768 || height < 600
     const p = await f.page({ width, height }, { theme: 'dark', 'reduce-motion': width >= 768 ? 'on' : 'off' }, { touch: true })
@@ -66,9 +66,15 @@ for (const [width, height] of [[320, 568], [834, 390]] as const) {
       }
       await returned()
       await open()
+      const again = p.waitForEvent('websocket', w => w.url().includes('/client/events'))
       await f.hub.events.close(250)
-      await returned()
+      await again
       if (hellos) await expect.poll(hellos).toBeGreaterThan(1)
+      // The check of his access that follows a greeting.
+      await p.waitForTimeout(500)
+      expect(await menu.locator('.sheet-item:focus').count()).toBe(1)
+      await p.keyboard.press('Escape')
+      await returned()
     } finally { await p.context().close() }
   }, 60_000)
 }
