@@ -662,7 +662,7 @@ async fn ui_loaded(home: Home, place: Option<bool>) -> Result<Loaded, String> {
 #[tauri::command]
 async fn approve_request(home: Home, id: String) -> Result<Value, String> {
   let hub = home.hub().ok_or("Not signed in")?;
-  hub.approve(&id).await.map_err(|e| e.message())
+  hub.approve(&home, &id).await.map_err(|e| e.message())
 }
 
 /// A secret in the hub's vault, seen (action "reveal") or changed ("change", body { value, machines }),
@@ -679,7 +679,7 @@ async fn hub_fresh(home: Home) -> Result<(), String> {
 #[tauri::command]
 async fn confirm_step_up(home: Home, route: String, action: String, body: Option<Value>) -> Result<Value, String> {
   let hub = home.hub().ok_or("Not signed in")?;
-  hub.step_up(&route, &action, body.unwrap_or(Value::Null)).await.map_err(|e| e.message())
+  hub.step_up(&home, &route, &action, body.unwrap_or(Value::Null)).await.map_err(|e| e.message())
 }
 
 /// His answer here to a Dock act on another device of his: the number that one shows, then this device's approval key
@@ -689,7 +689,7 @@ async fn confirm_step_up(home: Home, route: String, action: String, body: Option
 async fn dock_answer(home: Home, id: String, digits: String) -> Result<(), Value> {
   let no = |code: &str, detail: String| serde_json::json!({ "code": code, "detail": detail });
   let hub = home.hub().ok_or_else(|| no("hub-away", String::new()))?;
-  match hub.dock_answer(&id, &digits).await {
+  match hub.dock_answer(&home, &id, &digits).await {
     Ok(_) => Ok(()),
     Err(hub::HubError::Answered(status, words)) => Err(no(&format!("hub-{status}"), words)),
     Err(hub::HubError::Unreachable(words)) => Err(no("hub-away", words)),
@@ -730,7 +730,7 @@ async fn hub_socket_close(home: Home, id: u64) -> Result<(), String> {
 #[tauri::command]
 async fn confirm_secret(home: Home, name: String, action: String, body: Option<Value>) -> Result<Value, String> {
   let hub = home.hub().ok_or("Not signed in")?;
-  hub.confirm_secret(&name, &action, body.unwrap_or(Value::Null)).await.map_err(|e| e.message())
+  hub.confirm_secret(&home, &name, &action, body.unwrap_or(Value::Null)).await.map_err(|e| e.message())
 }
 
 #[tauri::command]
@@ -1135,6 +1135,9 @@ fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
 // VOCORUM_DATA_DIR keeps everything of one app run (pairing, web storage) in that
 // folder, so the end-to-end tests never touch the person's own app.
 pub(crate) fn data_dir() -> Option<std::path::PathBuf> {
+  if cfg!(target_os = "ios") {
+    return None; // Each Simulator has a disk of its own, and there his own page's store has no id (PhotosPlugin.swift, Ear).
+  }
   std::env::var_os("VOCORUM_DATA_DIR").filter(|d| !d.is_empty()).map(std::path::PathBuf::from)
 }
 

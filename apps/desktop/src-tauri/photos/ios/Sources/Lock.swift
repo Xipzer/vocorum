@@ -104,6 +104,10 @@ final class Lock: NSObject {
   /// he could never come in again.
   private func ask(_ reason: String, _ answer: @escaping (_ yes: Bool, _ ended: Bool) -> Void) {
     guard !asking else { return answer(false, false) }
+    #if targetEnvironment(simulator)
+    // What a test answers in his place (tests/apps-e2e/homes.ts): the system's own question cannot be refused there.
+    if let said = UserDefaults.standard.string(forKey: "vocorum-lock-said") { return answer(said == "yes", false) }
+    #endif
     (asking, again) = (true, false)
     let context = LAContext()
     context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason.prefix(1).uppercased() + reason.dropFirst()) { yes, error in

@@ -74,9 +74,9 @@ type Page = 'own' | 'further'
 type Seen = { born: number; frames: number; size: [number, number]; seen: string; text: string }
 let run!: Pick<AppRun, 'stop' | 'notified'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string }
 let asked = 0
-async function on<T>(page: Page | 'app' | 'link' | 'rested', expression: string): Promise<T | null> {
+async function on<T>(page: Page | 'app' | 'link' | 'rested' | 'leave' | 'face' | 'keys', expression: string): Promise<T | null> {
   const n = ++asked
-  const answer = await run.ask(n, page === 'link' ? `link\n${expression}` : `${page}\n${KIT}; (async () => (${expression}))().then((v) => ({ v }), (e) => ({ e: String(e) })).then((out) => fetch('/app/e2e/answer/${n}', { method: 'POST', body: JSON.stringify(out) }))`)
+  const answer = await run.ask(n, page === 'link' || page === 'face' ? `${page}\n${expression}` : `${page}\n${KIT}; (async () => (${expression}))().then((v) => ({ v }), (e) => ({ e: String(e) })).then((out) => fetch('/app/e2e/answer/${n}', { method: 'POST', body: JSON.stringify(out) }))`)
   if (answer === null) throw new Error(`the ${page} page did not answer: ${expression.slice(0, 120)}`)
   const { v, e, none } = JSON.parse(answer) as { v?: T; e?: string; none?: boolean }
   if (e) throw new Error(e)
@@ -120,6 +120,11 @@ async function open(again = false) {
   const app_ = linux ? await linux.launchLinux({ app, link, env, profile, ...(again ? { args: [] } : {}) }) : await win!.launchWindows({ link, env, profile })
   profile = app_.profile!
   run = { ...app_, ...doorOf(dir), sh: (script) => execFileSync('sh', ['-c', script], { cwd: profile, encoding: 'utf8' }).trim() }
+}
+/** The other hub's page, in front. */
+const toOther = async () => {
+  await invoke('own', 'hub_show', { id: (await list()).find((h) => !h.own)!.id })
+  await until('its page', async () => (await state('further'))?.text.includes('work') && (await seen('further')) === 'visible', 40)
 }
 const signedIn = () => until('his own hub signed in', async () => (await state('own'))?.text.includes('work'), 60)
 
@@ -376,6 +381,52 @@ try {
 
   // Its folder beside his own hub's record, as `sh` finds it from the profile.
   const its = `config/hubs/${id}`
+  const lockedHere = 'locked, an alert of the other hub opens its page below the cover: not seen, not read there, and without the keys'
+  if (ios) await check(lockedHere, async () => {
+    // Locked, the question was refused: the cover stands there with its button, and the app is in front.
+    const kept = (on: boolean) => run.sh(on
+      ? 'xcrun simctl spawn "$udid" defaults write dev.xipz.vocorum vocorum-lock-minutes -int 5; xcrun simctl spawn "$udid" defaults write dev.xipz.vocorum vocorum-lock-said no'
+      : 'for k in minutes said; do xcrun simctl spawn "$udid" defaults delete dev.xipz.vocorum vocorum-lock-$k; done')
+    await run.stop(); await open(true); await signedIn()
+    assert.equal(await on('keys', ''), true, 'without the lock he can type')
+    kept(true)
+    try {
+      await run.stop(); await open(true); await signedIn()
+      assert.equal(await on('keys', ''), false)
+      await on('link', `vocorum://open/h/${B.short}/c/${work}`)
+      await until('its page', async () => (await state('further'))?.text.includes('work'), 40)
+      await sleep(1500)
+      assert.equal(await on('keys', ''), false)
+    } finally { kept(false); await run.stop(); await open(true); await signedIn() }
+    await toOther()
+    assert.equal(await on('keys', ''), true, 'there he can type once it is open')
+  })
+  if (mac || win) await check(lockedHere, async () => {
+    // In front of him: what B was told last by any of his windows, watched the whole time.
+    let read = false
+    const watch = setInterval(() => { read ||= B.hub.events.connections().some((c) => c.kind === 'app' && c.visible) }, 20)
+    for (const loaded of [false, true]) {
+      await run.stop(); run.sh('d=.; [ -d config ] && d=config; printf 0 > "$d/lock"')
+      try {
+        // It starts locked, and the first answer is yes.
+        await open(true); await signedIn()
+        if (loaded) { await toOther(); await invoke('further', 'hub_show', { id: 'own' }) }
+        await sleep(1500)
+        await on('face', 'no'); await on('leave', ''); await sleep(1500); read = false
+        await on('link', `vocorum://open/h/${B.short}/c/${work}`)
+        await until('its page', async () => (await state('further'))?.text.includes('work'), 40)
+        await sleep(2000)
+        assert.deepEqual([await seen('own'), await seen('further'), read], ['hidden', 'hidden', false], `loaded before: ${loaded}`)
+        await on('face', 'yes'); await on('app', '')
+        await until('it shows', async () => (await seen('further')) === 'visible')
+        await invoke('further', 'hub_show', { id: 'own' })
+        await until('his own shows', async () => (await seen('own')) === 'visible' && (await seen('further')) !== 'visible')
+      } finally { run.sh('rm -f lock config/lock') }
+    }
+    clearInterval(watch)
+    await run.stop(); await open(true); await signedIn(); await toOther()
+  })
+
   // --older <an earlier app without this>: he goes back to it, and forward again.
   const older = arg('older')
   if (linux && older) await check('an older app started after it: signed in to his own hub, and the other is untouched when he comes back', async () => {

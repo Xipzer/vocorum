@@ -107,6 +107,8 @@ mod os {
       let Some(web) = web(window) else { continue };
       rests(web, false);
       let _: () = msg_send![web, setFrame: bounds];
+      // The lock may have hidden it as it covered the window (lock.rs), before another page came in front.
+      let _: () = msg_send![web, setHidden: false];
       // Width and height follow the window.
       let _: () = msg_send![web, setAutoresizingMask: 18usize];
       // Above the others; one that stands in the window already moves without leaving it.

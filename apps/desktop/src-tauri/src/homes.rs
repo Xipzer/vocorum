@@ -33,6 +33,10 @@ pub struct Shell {
   pub show_update_check: std::sync::atomic::AtomicBool,
 }
 
+fn at_hub(act: &str, hub: Option<&str>) -> String {
+  hub.map_or(act.to_string(), |hub| format!("{act} at {hub}"))
+}
+
 impl Shell {
   pub fn new(app: &AppHandle, dir: PathBuf) -> Shell {
     Shell {
@@ -170,6 +174,12 @@ impl Home {
   pub fn called(&self) -> String {
     let host = || self.hub().map(|hub| hub.config.name.split('.').next().unwrap_or_default().to_string());
     self.name().or_else(host).unwrap_or_else(|| "New".into())
+  }
+
+  /// What the system asks him to confirm for this hub ("Vocorum is trying to <act>"). With more than one hub it says at
+  /// which: he must not confirm for a friend's and take it for his own.
+  pub fn asks(&self, act: &str) -> String {
+    at_hub(act, crate::hubs::several(&self.app).then(|| self.called()).as_deref())
   }
 
   /// The window's title while this page shows: as the page last said it.
@@ -374,5 +384,24 @@ pub fn drop_keys(dir: &std::path::Path, config: &HubConfig) {
   secrets::delete(dir, config.key_entry());
   if let Some(tag) = &config.approval_tag {
     crate::approval::delete(tag);
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::at_hub;
+
+  #[test]
+  fn the_systems_question_names_the_hub_when_there_is_more_than_one() {
+    assert_eq!(at_hub("show the secret api-key", None), "show the secret api-key");
+    assert_eq!(at_hub("show the secret api-key", Some("Bob")), "show the secret api-key at Bob");
+  }
+
+  /// Every question of the app's goes through `Home::asks` or is about the app itself.
+  #[test]
+  fn no_question_is_asked_without_the_hub() {
+    let hub = include_str!("hub.rs");
+    let signs = hub.matches("approval::sign(").count();
+    assert!(signs > 0 && signs == hub.matches("home.asks(").count());
   }
 }

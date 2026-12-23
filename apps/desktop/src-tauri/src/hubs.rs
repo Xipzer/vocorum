@@ -258,7 +258,10 @@ pub fn show(home: &Home) -> Result<(), String> {
   let _ = main.set_title(&home.title());
   let seen = home.clone();
   tauri::async_runtime::spawn(async move {
-    seen.events.set_away(false).await;
+    // Below the lock's cover he does not see it: `lock::lift` says when he does.
+    if !covered(&seen.app) {
+      seen.events.set_away(false).await;
+    }
     // A line that is waiting out a retry is tried now, as when the app itself comes to the front.
     if seen.signed_in().is_some() && !seen.events.connected().await {
       let _ = seen.refresh().await;
@@ -278,6 +281,16 @@ fn arrange(home: &Home) {
     }
   }
   stage::arrange(&home.app, main, front, under, out);
+  #[cfg(any(target_os = "macos", windows))]
+  crate::lock::arranged(&home.app);
+}
+
+/// The lock's cover stands in the place of the app's window.
+fn covered(_app: &AppHandle) -> bool {
+  #[cfg(any(target_os = "macos", windows))]
+  return crate::lock::covers(_app);
+  #[cfg(not(any(target_os = "macos", windows)))]
+  false
 }
 
 /// A further page has loaded (`show`).

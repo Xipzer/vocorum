@@ -213,6 +213,11 @@ mod imp {
     if lock(app).asking.swap(true, Ordering::SeqCst) {
       return false;
     }
+    #[cfg(debug_assertions)]
+    if let Some(said) = crate::e2e::face() {
+      lock(app).asking.store(false, Ordering::SeqCst);
+      return said;
+    }
     let on = app.clone();
     let yes = tauri::async_runtime::spawn_blocking(move || system::ask(&on, over, reason)).await.unwrap_or(false);
     lock(app).asking.store(false, Ordering::SeqCst);
@@ -231,8 +236,25 @@ mod imp {
     true
   }
 
+  /// The cover stands in the place of the app's window.
+  pub fn covers(app: &AppHandle) -> bool {
+    app.get_webview_window(COVER).is_some()
+  }
+
+  /// Another page came in front (hubs.rs): below the cover it is as little on screen as the one before it.
+  pub fn arranged(app: &AppHandle) {
+    let on = app.clone();
+    let _ = app.run_on_main_thread(move || {
+      if covers(&on) {
+        page_seen(&on, false);
+      }
+    });
+  }
+
   /// The main window is back: the cover has nothing left to hide.
   pub fn lift(app: &AppHandle) {
+    let front = crate::homes::shell(app).front();
+    tauri::async_runtime::spawn(async move { front.events.set_away(false).await });
     if let Some(cover) = app.get_webview_window(COVER) {
       let _ = cover.destroy();
     }
@@ -296,6 +318,15 @@ mod imp {
     });
   }
 
+  /// Nothing on this computer can ask him.
+  fn nothing() -> bool {
+    #[cfg(debug_assertions)]
+    if crate::e2e::face().is_some() {
+      return false;
+    }
+    system::nothing()
+  }
+
   fn unlock(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -303,7 +334,7 @@ mod imp {
         return;
       }
       // With nothing left to ask with (Hello or the password was taken away) it opens, or he could never come in.
-      if !asked(&app, COVER, "open Vocorum").await && !system::nothing() {
+      if !asked(&app, COVER, "open Vocorum").await && !nothing() {
         lock(&app).gate().not_now();
         return;
       }

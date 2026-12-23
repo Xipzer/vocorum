@@ -2,9 +2,10 @@
 //! files. A WebDriver sees his own hub's page only, and there is none for the Mac's and iOS's web views.
 //!
 //! In the folder of `VOCORUM_E2E_DOOR` the test puts `ask-<n>.js`, whose first line names the page ("own", "further");
-//! the page runs it and posts what came out to /app/e2e/answer/<n>, which is `answer-<n>.json` there. Three more words:
+//! the page runs it and posts what came out to /app/e2e/answer/<n>, which is `answer-<n>.json` there. More words:
 //! "app" shows the window, "link" gives the app the address in the second line, "rested" says that the pages which only
-//! rest have done so for long enough.
+//! rest have done so for long enough, "leave" is his leaving the computer (lock.rs), "face" with "yes" or "no" is his
+//! answer to the lock's question from then on (at first "yes"), "keys" asks an iPhone or iPad whether the page in front has the keyboard.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -32,6 +33,31 @@ pub fn start(app: &AppHandle) {
         answer(n, b"{}");
         continue;
       }
+      #[cfg(any(target_os = "macos", windows))]
+      if page == "leave" || page == "face" {
+        if page == "face" {
+          *FACE.lock().unwrap() = script.trim() == "yes";
+        } else {
+          let on = app.clone();
+          let _ = app.run_on_main_thread(move || crate::lock::leave(&on));
+        }
+        answer(n, b"{}");
+        continue;
+      }
+      #[cfg(target_os = "ios")]
+      if page == "keys" {
+        let n = n.to_string();
+        let told = shell(&app).front().window().is_some_and(|window| window.with_webview(move |web| unsafe {
+          let web: *mut objc2::runtime::AnyObject = web.inner().cast();
+          let window: *mut objc2::runtime::AnyObject = objc2::msg_send![web, window];
+          let key: bool = !window.is_null() && objc2::msg_send![window, isKeyWindow];
+          answer(&n, format!("{{\"v\":{key}}}").as_bytes());
+        }).is_ok());
+        if !told {
+          eprintln!("[vocorum] no page is in front");
+        }
+        continue;
+      }
       // As the tray, the Dock and an alert do it, and the system with a link he presses.
       if page == "app" || page == "link" {
         let (app, link) = (app.clone(), tauri::Url::parse(script).ok());
@@ -46,6 +72,15 @@ pub fn start(app: &AppHandle) {
       }
     }
   });
+}
+
+#[cfg(any(target_os = "macos", windows))]
+static FACE: std::sync::Mutex<bool> = std::sync::Mutex::new(true);
+
+/// What the test answers in his place to the lock's question: with a test the system never asks. None: no test.
+#[cfg(any(target_os = "macos", windows))]
+pub fn face() -> Option<bool> {
+  folder().map(|_| *FACE.lock().unwrap())
 }
 
 /// Written whole, or the test reads half of it.

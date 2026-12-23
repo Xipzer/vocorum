@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
+use crate::homes::Home;
 use crate::secrets::{self, Unreadable};
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -437,7 +438,7 @@ impl Hub {
   }
 
   // A request approval, signed with the approval key after the OS asks the person.
-  pub async fn approve(&self, request_id: &str) -> Result<serde_json::Value, HubError> {
+  pub async fn approve(&self, home: &Home, request_id: &str) -> Result<serde_json::Value, HubError> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Options {
@@ -468,7 +469,8 @@ impl Hub {
     let options: Options = serde_json::from_value(read(self.send(reqwest::Method::POST, &format!("/client/requests/{request_id}/approve/options"), headers, body).await?).await?)
       .map_err(|e| HubError::Other(e.to_string()))?;
     let message = format!("vocorum-app-approve\n{}\n{}\n{}", options.challenge, request_id, self.config.key_id);
-    let mut signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes(), "approve an agent's request"))
+    let reason = home.asks("approve an agent's request");
+    let mut signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes(), &reason))
       .await
       .map_err(|e| HubError::Other(e.to_string()))?
       .map_err(HubError::Other)?;
@@ -482,29 +484,29 @@ impl Hub {
   /// this device's approval key, signed as an approval with the hub's `purpose` in place of a request id.
   /// `action` is reveal (POST .../reveal) or change (PUT /client/secrets/<name>); `body` carries the
   /// rest of the change (value, machines). Returns the hub's answer.
-  pub async fn confirm_secret(&self, name: &str, action: &str, body: serde_json::Value) -> Result<serde_json::Value, HubError> {
-    self.step_up(&format!("/client/secrets/{name}/confirm"), action, body).await
+  pub async fn confirm_secret(&self, home: &Home, name: &str, action: &str, body: serde_json::Value) -> Result<serde_json::Value, HubError> {
+    self.step_up(home, &format!("/client/secrets/{name}/confirm"), action, body).await
   }
 
   /// One confirm path for every step-up the hub asks for (secrets, the Dashboard's terminal): the
   /// hub's confirm route gives a challenge, this device's approval key signs it (Face ID, Touch ID,
   /// Windows Hello), and the follow-up call goes with the signature. Only the routes and actions of
   /// `step_up_route` can be confirmed, so a page cannot have the key sign anything else.
-  pub async fn step_up(&self, route: &str, action: &str, body: serde_json::Value) -> Result<serde_json::Value, HubError> {
+  pub async fn step_up(&self, home: &Home, route: &str, action: &str, body: serde_json::Value) -> Result<serde_json::Value, HubError> {
     let (method, path) = step_up_route(route, action).map_err(HubError::Other)?;
-    self.confirmed(route, serde_json::json!({ "action": action }), None, step_up_reason(route, action), method, &path, body).await
+    self.confirmed(home, route, serde_json::json!({ "action": action }), None, &step_up_reason(route, action), method, &path, body).await
   }
 
   /// The number another device of his shows for a Dock act, and then his press here for it (dock-protocol.md 6e). Only what
   /// the hub calls a confirm for another device is signed this way.
-  pub async fn dock_answer(&self, id: &str, digits: &str) -> Result<serde_json::Value, HubError> {
+  pub async fn dock_answer(&self, home: &Home, id: &str, digits: &str) -> Result<serde_json::Value, HubError> {
     let (ask, act) = dock_answer_routes(id).map_err(HubError::Other)?;
-    self.confirmed(&ask, serde_json::json!({ "digits": digits }), Some("dock-for:"), "confirm a change to your docked chats".into(), reqwest::Method::POST, &act, serde_json::Value::Null).await
+    self.confirmed(home, &ask, serde_json::json!({ "digits": digits }), Some("dock-for:"), "confirm a change to your docked chats", reqwest::Method::POST, &act, serde_json::Value::Null).await
   }
 
   // Asks `route` for a challenge with `ask`, has the approval key sign it, and makes the call it is for.
   #[allow(clippy::too_many_arguments)]
-  async fn confirmed(&self, route: &str, ask: serde_json::Value, only: Option<&str>, reason: String, method: reqwest::Method, path: &str, body: serde_json::Value) -> Result<serde_json::Value, HubError> {
+  async fn confirmed(&self, home: &Home, route: &str, ask: serde_json::Value, only: Option<&str>, act: &str, method: reqwest::Method, path: &str, body: serde_json::Value) -> Result<serde_json::Value, HubError> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Confirm {
@@ -536,6 +538,7 @@ impl Hub {
       return Err(HubError::Other("The hub asked for another confirm than this".into()));
     }
     let message = format!("vocorum-app-approve\n{}\n{}\n{}", confirm.challenge, confirm.purpose, self.config.key_id);
+    let reason = home.asks(act);
     let signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes(), &reason))
       .await
       .map_err(|e| HubError::Other(e.to_string()))?
