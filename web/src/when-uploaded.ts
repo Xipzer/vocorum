@@ -1,0 +1,67 @@
+// He presses Send and puts the phone away: the page stands still then, and it is what sends a message once its files are
+// up. So the hub is told of the message as soon as every file of it has a place there (upload-parts.ts), and sends it by
+// itself when they are whole (src/waiting-sends.ts). The page goes on as if it had not: both use the one nonce, so the
+// message is there once, whoever was first (outbox.ts `handOver`, uploads.ts `tell`).
+//
+// What he takes back after that the hub has to let go of, or the last byte sends it all the same. Until the hub has said
+// that it did, that is kept here and on this device, and no byte of those files goes up (`freed`).
+import { ApiError, api, within } from './api.ts'
+import { keepText } from './keep-text.ts'
+import { store } from './store.ts'
+
+/** The hub's word for it, among its features. */
+export const WHEN_UPLOADED = 'send-when-uploaded'
+/** How the hub is told of a file that is still on its way there. */
+export const stillUp = (upload: string) => `upload:${upload}`
+
+const PREFIX = 'outbox:let-go:'
+const ANSWER_WAIT = 20_000
+/** `keys`: its files, by the message box's name for each (draft.ts). */
+export type TakenBack = { owner: string; nonce: string; channelId: string; keys: string[] }
+
+// Those a full device had no room for: known for this page's life.
+const unkept = new Map<string, TakenBack>()
+const open = (owner: string | null | undefined): TakenBack[] => {
+  const kept = Object.keys(localStorage).filter((key) => key.startsWith(PREFIX)).flatMap((key): TakenBack[] => {
+    try {
+      const t = JSON.parse(localStorage.getItem(key)!) as Partial<TakenBack> | null
+      return typeof t?.nonce === 'string' && typeof t.channelId === 'string' && typeof t.owner === 'string' && Array.isArray(t.keys) ? [t as TakenBack] : []
+    } catch { return [] }
+  })
+  return [...kept, ...unkept.values()].filter((t) => t.owner === owner)
+}
+
+const asking = new Map<string, Promise<'free' | 'sent'>>()
+function ask(t: TakenBack) {
+  const now = asking.get(t.nonce) ?? within(ANSWER_WAIT, (signal) => api.notWhenUploaded(t.channelId, t.nonce, signal)).then(() => 'free' as const, (e: unknown) => {
+    if (e instanceof ApiError && e.status === 409) return 'sent' as const
+    // No such chat for him any more, or a hub that does not know of this: nothing is sent from there.
+    if (e instanceof ApiError && [404, 410].includes(e.status)) return 'free' as const
+    throw e
+  }).then((said) => {
+    localStorage.removeItem(PREFIX + t.nonce)
+    unkept.delete(t.nonce)
+    if (said === 'sent') store.fail('It was already sent.')
+    return said
+  }).finally(() => asking.delete(t.nonce))
+  asking.set(t.nonce, now)
+  return now
+}
+
+/** The hub is not to send this one. Its answer: it will not, or it has ('sent', which he is told). None yet: it is
+ *  asked again (`letGoAgain`), also after a reload. */
+export function letGo(t: TakenBack) {
+  try { keepText(PREFIX + t.nonce, JSON.stringify(t)) } catch { unkept.set(t.nonce, t) }
+  return ask(t)
+}
+/** Whether the hub still has to answer that for this one. */
+export const lettingGo = (nonce: string) => unkept.has(nonce) || localStorage.getItem(PREFIX + nonce) !== null
+/** The hub can be reached again. `not`: those whose message is still on the list here (uploads.ts takes them back whole). */
+export function letGoAgain(owner: string | null | undefined, not: (nonce: string) => boolean) {
+  for (const t of open(owner)) if (!not(t.nonce)) void ask(t).catch(() => {})
+}
+/** A file may go up: nothing, or what it has to wait for first. */
+export function freed(owner: string | null | undefined, key: string): Promise<unknown> | undefined {
+  const by = open(owner).filter((t) => t.keys.includes(key))
+  return by.length ? Promise.all(by.map(ask)) : undefined
+}

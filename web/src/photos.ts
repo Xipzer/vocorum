@@ -38,7 +38,7 @@ export type PhotoLibrary = {
   edit?: (id: string, name: string) => Promise<File>
   /** Sends the original to the hub. `progress`: the part sent so far, 0 to 1. `parts`: as in api.ts `upload`; an app
    *  that cannot go on with one sends it whole. */
-  upload(id: string, filename: string, progress?: (part: number) => void, parts?: string): PhotoUpload
+  upload(id: string, filename: string, progress?: (part: number) => void, parts?: string, begun?: (upload: string) => void): PhotoUpload
   /** iOS's own picker, any number; resolves when it closes with what was chosen (none if
    *  cancelled), nothing read yet. Absent in an app without it: then the file input. */
   pick?: () => Promise<Photo[]>
@@ -122,7 +122,7 @@ function library(features?: string[]): PhotoLibrary {
         return new File([await r.blob()], name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: Date.now() })
       },
     }),
-    upload(id, filename, progress, parts) {
+    upload(id, filename, progress, parts, begun) {
       const token = `${Date.now().toString(36)}-${++uploads}-${Math.random().toString(36).slice(2)}`
       let stopped = false
       const end = () => void invoke(COMMANDS.cancel, { token }).catch(() => {})
@@ -130,8 +130,9 @@ function library(features?: string[]): PhotoLibrary {
       const done = within(null, async (signal, wait) => {
         signal.addEventListener('abort', end, { once: true })
         const { Channel, invoke } = await core()
-        const channel = new Channel<{ sent: number; total: number }>()
-        channel.onmessage = ({ sent, total }) => {
+        const channel = new Channel<{ sent: number; total: number; upload?: string }>()
+        channel.onmessage = ({ sent, total, upload }) => {
+          if (typeof upload === 'string' && upload) begun?.(upload)
           if (!(total > 0)) return
           const part = Math.min(1, Math.max(0, sent / total))
           wait(movedWait(part))

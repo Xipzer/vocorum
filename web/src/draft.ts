@@ -137,13 +137,14 @@ export type LibraryItem = { id: string; kind: 'image' | 'video'; width: number; 
  *  `progress`: the part of a library item sent so far, 0 to 1. `waiting`: its upload could not
  *  reach the hub; it goes again by itself when the hub can be reached, and a send waits for it.
  *  `retryAt`: while it waits, when its timer tries again by itself (performance.now(): a clock corrected meanwhile moves nothing).
+ *  `upload`: the hub's name for its upload on its way, where it has one (upload-parts.ts).
  *  `there`: what it is and where the hub has it, for one whose bytes could not be asked for yet, or that goes up again under a new name. */
-export type DraftFile = { key: string; file?: File; there?: { file: NonNullable<KeptFile['file']>; at: Attachment }; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string; /** That stands however often it is tried (unreadable-file.ts): no Retry. */ final?: boolean; progress?: number; waiting?: boolean; retryAt?: number; unsaved?: boolean }
+export type DraftFile = { key: string; file?: File; there?: { file: NonNullable<KeptFile['file']>; at: Attachment }; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; upload?: string; error?: string; /** That stands however often it is tried (unreadable-file.ts): no Retry. */ final?: boolean; progress?: number; waiting?: boolean; retryAt?: number; unsaved?: boolean }
 /** What a reload finds of it. No bytes: no room to keep them, it comes back from the hub. */
 export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; /** The device has its bytes, also while it does not give them. */ ref?: string; attachment?: Attachment; /** The hub has it under the name from before: it goes up again. */ renamed?: true; library?: LibraryItem }
 /** The photo library as the draft needs it (photos.ts): a thumbnail's address, which ids are
  *  still there, and the upload of one, with a way to stop it. */
-export type DraftLibrary = { thumb: (id: string) => string; still: (ids: string[]) => Promise<string[]>; upload: (id: string, filename: string, progress: (part: number) => void, key: string) => { done: Promise<Attachment>; cancel: () => void } }
+export type DraftLibrary = { thumb: (id: string) => string; still: (ids: string[]) => Promise<string[]>; upload: (id: string, filename: string, progress: (part: number) => void, key: string, begun: (upload: string) => void) => { done: Promise<Attachment>; cancel: () => void } }
 /** `mine`: whether this page has had that file in the draft. One it never had is another window's, and stays. */
 export type FileKeep = {
   load: (draft: string) => Promise<KeptFile[] | undefined>
@@ -173,8 +174,10 @@ const AWAY = new Error('The hub could not be reached.')
 const bytesOf = (files: KeptFile[]) => files.reduce((sum, k) => sum + (k.blob?.size ?? 0), 0)
 
 export function createDraftFiles(deps: {
-  /** `progress`: told the part sent so far, 0 to 1. `stop`: ends it. */
-  upload: (file: Blob, filename: string, progress: (part: number) => void, stop: AbortController, key: string) => Promise<Attachment>
+  /** `progress`: told the part sent so far, 0 to 1. `stop`: ends it. `begun`: told the hub's name for it. */
+  upload: (file: Blob, filename: string, progress: (part: number) => void, stop: AbortController, key: string, begun: (upload: string) => void) => Promise<Attachment>
+  /** What an upload of this file waits for before it may go; nothing, as a rule. */
+  freed?: (key: string) => Promise<unknown> | undefined
   /** `bytes`: the file itself is wanted; otherwise only whether the hub still has it. */
   fetchBack: (a: Attachment, bytes: boolean) => Promise<Fetched>
   keep: FileKeep
@@ -319,6 +322,11 @@ export function createDraftFiles(deps: {
     const u = files.find((x) => x.key === key)
     if (still() && u && !u.attachment && !u.error && !u.waiting && part <= 1 && Math.floor(part * 100) > Math.floor((u.progress ?? 0) * 100)) set(draft, files.map((x) => (x.key === key ? { ...x, progress: part } : x)), false)
   }
+  // The hub's name for that upload; not kept either, a next one has the same.
+  const namer = (from: string, key: string, still: () => boolean) => (upload: string) => {
+    const draft = home(from, key), files = list(draft)
+    if (still() && files.some((x) => x.key === key && x.upload !== upload)) set(draft, files.map((x) => (x.key === key ? { ...x, upload } : x)), false)
+  }
   // A library item goes from the app straight to the hub: its progress shows, and is not kept.
   const fromLibrary = (draft: string, key: string, item: LibraryItem, filename: string): Promise<Attachment> => {
     let stopped = false
@@ -326,13 +334,14 @@ export function createDraftFiles(deps: {
     const cancel = () => { stopped = true; stop?.() }
     stops.set(key, cancel)
     // Native reports can arrive after the result or during a later retry.
-    const sent = reporter(draft, key, () => stops.get(key) === cancel)
+    const still = () => stops.get(key) === cancel, sent = reporter(draft, key, still)
     return (async () => {
       const library = await deps.library?.()
       if (foreign(draft)) throw new Error('The active account changed.')
       if (!library) throw new Error('The photo library is not available.')
+      await deps.freed?.(key)
       if (stopped) throw new Error('cancelled')
-      const up = library.upload(item.id, filename, sent, key)
+      const up = library.upload(item.id, filename, sent, key, namer(draft, key, still))
       stop = up.cancel
       return up.done
     })()
@@ -373,13 +382,17 @@ export function createDraftFiles(deps: {
     halt(key)
     const waited = timers.get(key)
     if (waited) { clearTimeout(waited.timer); waited.early = false }
-    patch(draft, key, { attachment: undefined, error: undefined, final: undefined, waiting: undefined, retryAt: undefined, progress: u.library ? 0 : undefined })
+    patch(draft, key, { attachment: undefined, upload: undefined, error: undefined, final: undefined, waiting: undefined, retryAt: undefined, progress: u.library ? 0 : undefined })
     const release = deps.hold?.()
-    const sent = reporter(draft, key, () => jobs.get(key) === job)
+    const still = () => jobs.get(key) === job, sent = reporter(draft, key, still)
     const stop = new AbortController()
     if (!u.library) stops.set(key, (gone) => stop.abort(gone ? DROPPED : undefined))
     // An edited picture keeps its key: with the time of its bytes, one never goes on where another stopped.
-    const send = (bytes: Blob) => deps.upload(bytes, uploadName(u), sent, stop, `${key}:${(u.file ?? u.there!.file).lastModified}`)
+    const go = (bytes: Blob) => deps.upload(bytes, uploadName(u), sent, stop, `${key}:${(u.file ?? u.there!.file).lastModified}`, namer(draft, key, still))
+    const send = (bytes: Blob) => {
+      const freed = deps.freed?.(key)
+      return freed ? freed.then(() => { if (stop.signal.aborted) throw new Error('cancelled'); return go(bytes) }) : go(bytes)
+    }
     const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : u.file ? send(copies.get(key) ?? u.file) : fetched(draft, key).then((bytes) => {
       if (stop.signal.aborted) throw new Error('cancelled')
       if (!bytes) throw bytes === null ? new Error('The original attachment is no longer available.') : AWAY
@@ -614,6 +627,10 @@ export function createDraftFiles(deps: {
         halt(u.key)
         patch(draft, u.key, { progress: undefined, waiting: undefined, retryAt: undefined })
       }
+    },
+    /** What is on its way of these stops, and goes on once it is `freed`. */
+    restart(draft: string, keys: readonly string[]) {
+      for (const u of list(draft)) if (keys.includes(u.key) && uploading(u)) start(draft, u.key, true)
     },
     change(draft: string, key: string, change: Pick<Partial<DraftFile>, 'name' | 'description' | 'spoiler'>) {
       const u = list(draft).find((x) => x.key === key)

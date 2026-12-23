@@ -20,7 +20,8 @@
 // A message with files is on the list, and in the chat, from Send on (`files`), and its box is free.
 // Its files go up from there (uploads.ts); once all are the hub's the message names them by id
 // (`attachments`) and goes the same way as any other, and a resend with the same nonce never posts
-// them twice. What he sends after it in that chat waits behind it, unless one of its files failed.
+// them twice. What he sends after it in that chat waits behind it, unless one of its files failed. The hub is told of it
+// before that, and sends it by itself when this page cannot (`handOver`, when-uploaded.ts).
 import { ApiError, api, within, type Attachment, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Going } from './busy-contract.ts'
 import { keptDraft, writeDraft, readDraft, type DraftFile } from './draft.ts'
@@ -35,9 +36,10 @@ import { keepText } from './keep-text.ts'
 import { snowflakeGt, store } from './store.ts'
 import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { sendFeedback } from './haptics.ts'
-import { keptPicture, pictureIs, uploadId } from './sent-files.ts'
+import { cameUp, keptPicture, pictureIs, uploadId, upSince } from './sent-files.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
 import { UnreadableFile } from './unreadable-file.ts'
+import { letGo } from './when-uploaded.ts'
 import { HOLD_AFTER, heldChanged, heldCount, holdsSends, holdsUnsent, onHeld, ownsUnsent, sendHeld } from './unsent.ts'
 
 export type Outgoing = Going & {
@@ -70,6 +72,9 @@ export type Outgoing = Going & {
   files?: SentFile[]
   /** One of them failed and waits for his Retry: what he sent after it goes meanwhile. */
   stalled?: boolean
+  /** The hub was told of it before its files were up, and sends it itself once it has them (when-uploaded.ts): what it
+   *  was told each file is called there. */
+  handed?: string[]
   /** He took it back: its words are in the box again, its files on their way there. `files` then has their keys alone,
    *  and `content` is empty once the device has the words in the box. */
   back?: boolean
@@ -116,6 +121,7 @@ function complete(o: Outgoing | null): o is Outgoing {
   const sent = o.files
   if (sent !== undefined && (!o.fileKey || !Array.isArray(sent) || !sent.length || (files && files.length !== sent.length) || sent.some(f => typeof f?.key !== 'string' || !o.back && (typeof f.filename !== 'string' || !f.filename || !Number.isFinite(f.size))))) return false
   if (o.typed !== undefined && typeof o.typed !== 'string') return false
+  if (o.handed !== undefined && (!Array.isArray(o.handed) || o.handed.some(v => typeof v !== 'string'))) return false
   if (o.fileKey !== undefined && (!(files ?? sent)?.length || (o.fileKey !== `send:${sender()}:${o.nonce}` && !installedFile(o)))) return false
   if (o.descriptions !== undefined && (!o.descriptions || typeof o.descriptions !== 'object' || Array.isArray(o.descriptions) || Object.entries(o.descriptions).some(([key, value]) => typeof value !== 'string' || !files?.some(a => a.id === key)))) return false
   return Boolean(o.content || (files ?? sent)?.length)
@@ -673,6 +679,15 @@ export const strayFiles = (draft: string) => read().filter((o) => o.files && !o.
   const box = draftOf(o.channelId), keys = o.files!.map((f) => f.key)
   return o.back ? { from: o.fileKey!, to: box, keys } : { from: box, to: o.fileKey!, keys }
 })
+// The hub has its files: their pictures in the row are drawn from the ones he sent, and each ring has its tick.
+const picturesAre = (o: Outgoing, now: Attachment[]) => {
+  if (o.files?.length !== now.length) return
+  o.files.forEach((f, i) => {
+    const here = uploadId(f.key), there = now[i]!.id
+    pictureIs(here, there)
+    cameUp([here, there], upSince(here))
+  })
+}
 /** A message whose files are all at the hub now: it takes its turn. */
 export function filesUp(nonce: string, attachments: Attachment[]) {
   let up: Outgoing | undefined
@@ -684,10 +699,45 @@ export function filesUp(nonce: string, attachments: Attachment[]) {
   if (!up) return
   const answer = answers.get(nonce)
   if (answer) answer.intent = up
-  up.files!.forEach((f, i) => pictureIs(uploadId(f.key), attachments[i]!.id))
+  picturesAre(up, attachments)
   store.redrawNonce(up.channelId, up, () => true)
   void drain()
 }
+/** Tells the hub of it before its files are up: once it has them whole it sends the message by itself, whatever has
+ *  become of this page (when-uploaded.ts). `files`: what each is called there. Here it goes on as if the hub had not been
+ *  told: both use the one nonce. 'sent': the hub has it, and it is done with here. 'waits': it will. 'later': it is not
+ *  its turn, or the hub was not reached. 'refused': as it will be when the page sends it, and he is told of it then. */
+export async function handOver(nonce: string, files: string[], limit = ANSWER_WAIT): Promise<'sent' | 'waits' | 'later' | 'refused'> {
+  const o = selected(nonce), generation = inputGeneration()
+  if (!o || !goingUp(o) || !activeWriter(o.owner, generation) || !keepsNonces()) return 'later'
+  // What he sent before it in that chat is still on its way: the smaller of the two would be whole, and sent, first. One
+  // the hub was told of had its turn: a start asks about that before the voice notes of the device are read.
+  if (!o.handed && (waitsTurn('typed', o.channelId, nonce) || onTheirWay(o.channelId).some((n) => snowflakeGt(nonce, n)))) return 'later'
+  const answer = answers.get(nonce)
+  if (answer && sameIntent(answer.intent, o)) answer.intent = o
+  try {
+    if (o.emoji) await spellOut(o)
+    // Kept before it leaves: a page that ends in between leaves word that the hub may have it.
+    if (!update(nonce, (row) => (goingUp(row) && sameAttempt(row, o) ? { ...row, handed: files } : undefined), true)) return 'later'
+    const said = await within(limit, (signal) => api.sendWhenUploaded(o.channelId, bodyOf({ ...o, attachments: undefined,
+      descriptions: Object.fromEntries(files.flatMap((name, i) => (o.files![i]?.description ? [[name, o.files![i]!.description!]] : []))) }, files), signal))
+    if (!activeWriter(o.owner, generation)) return 'later'
+    if ('waiting' in said) return 'waits'
+    done(o, said)
+    void drain()
+    return 'sent'
+  } catch (e) {
+    return unreached(e) ? 'later' : 'refused'
+  }
+}
+/** What the hub has to let go of, for one of these he takes back. */
+export function handed(nonce: string) {
+  const o = selected(nonce)
+  return o?.handed && goingUp(o) ? ofHub(o) : undefined
+}
+const ofHub = ({ owner, nonce, channelId, files }: Outgoing) => ({ owner, nonce, channelId, keys: files!.map((f) => f.key) })
+// It leaves the list and was not sent: the hub is not to send it either.
+const notSent = (o: Outgoing) => { if (o.handed && o.files) void letGo(ofHub(o)).catch(() => {}) }
 /** A file of it failed (`on`), or goes up again: what he sent after it need not wait for his Retry. */
 export function filesStall(nonce: string, on: boolean) {
   if (update(nonce, ({ stalled, ...o }) => (goingUp(o) && Boolean(stalled) !== on ? { ...o, ...(on && { stalled: true }) } : undefined)) && on) void drain()
@@ -767,10 +817,13 @@ export function arrived(nonce: string, m: Message) {
     received?.()
   }
   settle(original, m)
+  picturesAre(original, m.attachments)
   claim(m.id)
   if (!update(nonce, row => sameIntent(row, original) ? null : undefined)) return
   sendFeedback(nonce, 'success')
   forgetFiles(original.fileKey)
+  // The hub sent it by itself (handOver): what waited behind it here goes now.
+  if (!flight) void drain()
 }
 
 let running: Promise<void> | null = null
@@ -803,7 +856,8 @@ const mine = () => read().filter((o) => o.author === store.data.state?.me.id && 
 const behind = (o: Outgoing, rows: Outgoing[]) => rows.slice(0, rows.indexOf(o)).some((r) => r.channelId === o.channelId && r.author === o.author && goingUp(r) && !r.failed && !r.stalled)
 // And behind a voice note he sent before it (turns.ts). `parked`: some do, and nothing else is left to go.
 let parked = false
-takesTurns('typed', (channelId) => read().filter((o) => o.channelId === channelId && o.author === store.data.state?.me.id && o.owner === sender() && !o.failed && !o.back && !o.stalled && !isHeld(o)).map((o) => o.nonce))
+const onTheirWay = (channelId: string) => read().filter((o) => o.channelId === channelId && o.author === store.data.state?.me.id && o.owner === sender() && !o.failed && !o.back && !o.stalled && !isHeld(o)).map((o) => o.nonce)
+takesTurns('typed', onTheirWay)
 onTurns(() => {
   if (!parked) return
   parked = false
@@ -946,16 +1000,17 @@ async function sendAll() {
   }
 }
 
-const post = (o: Outgoing) => Promise.race([new Promise<undefined>(seen => { received = () => seen(undefined) }), within(ANSWER_WAIT + o.content.length / 2, (signal) => api.send(o.channelId, {
+const bodyOf = (o: Outgoing, attachmentIds = o.attachments?.map((a) => a.id)) => ({
   content: o.content,
   ...once(o.nonce),
-  ...(o.attachments?.length && { attachmentIds: o.attachments.map((a) => a.id) }),
+  ...(attachmentIds?.length && { attachmentIds }),
   ...(o.descriptions && Object.keys(o.descriptions).length && { descriptions: o.descriptions }),
   ...(o.flags && { flags: o.flags }),
   ...(o.reply && { message_reference: { message_id: o.reply.id }, allowed_mentions: { replied_user: o.reply.ping } }),
   ...deliveryFields(o),
   ...(o.secretOk && { secret_ok: true }),
-}, signal), (asked = { page: performance.now(), device: Date.now() }, asking = new AbortController()))])
+})
+const post = (o: Outgoing) => Promise.race([new Promise<undefined>(seen => { received = () => seen(undefined) }), within(ANSWER_WAIT + o.content.length / 2, (signal) => api.send(o.channelId, bodyOf(o), signal), (asked = { page: performance.now(), device: Date.now() }, asking = new AbortController()))])
 
 // Words that may name one of the server's emoji (":party:") are kept and shown as typed until its list has come.
 // They wait only a moment for it: a list that does not come, or is refused, lets them go as they are.
@@ -971,7 +1026,7 @@ async function spellOut(o: Outgoing) {
   if (!update(o.nonce, ({ emoji: _, ...row }) => (sameAttempt(row, o) ? { ...row, content, ...(typed !== undefined && { typed }) } : undefined))) return
   Object.assign(o, { content }, typed !== undefined && { typed })
   delete o.emoji
-  if (changed) store.redrawNonce(o.channelId, o, () => true)
+  if (changed) store.redrawNonce(o.channelId, shownRow(o), () => true)
 }
 
 async function postWithRecovery(o: Outgoing, generation: number) {
@@ -1022,6 +1077,7 @@ class Unconfirmed extends Error {
 
 function done(o: Outgoing, posted: Message) {
   settle(o, posted)
+  picturesAre(o, posted.attachments)
   if (!update(o.nonce, row => sameAttempt(row, o) ? null : undefined)) return
   sendFeedback(o.nonce, 'success')
   claim(posted.id)
@@ -1121,6 +1177,7 @@ async function refuse(o: Outgoing, error: Error, confirmedDenial = false) {
     return
   }
   update(o.nonce, () => null)
+  notSent(o)
   store.dropNonce(o.channelId, o.nonce)
   // Its words go back where he wrote them.
   answersAgain(o)
@@ -1152,6 +1209,7 @@ function act(o: Outgoing, generation: number, retrying: boolean) {
     void drain()
   } else {
     settle(o, new Gone('This send was cancelled.'))
+    notSent(o)
     sendFeedback(o.nonce, 'cancel')
     forgetFiles(o.fileKey)
     store.dropNonce(o.channelId, o.nonce)
@@ -1232,6 +1290,8 @@ if (typeof window !== 'undefined') {
       turnsMoved()
       return heldChanged()
     }
+    // The hub sent it by itself and that window heard of it first, or he took it back there: nothing of it goes up here.
+    if (goingUp(was)) void releases(was.fileKey!)
     heldChanged()
     turnsMoved()
     const gone = () => {

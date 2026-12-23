@@ -549,6 +549,8 @@ export const threadsFrom = (channelId: string, messageId: string) => `/client/ch
 // The names this page gave each thread: his own, where a rename that waited asks whether somebody gave another.
 const named = new Map<string, string[]>()
 
+type SendBody = { content: string; nonce?: string; enforce_nonce?: boolean; attachmentIds?: string[]; descriptions?: Record<string, string>; message_reference?: { message_id: string }; allowed_mentions?: { replied_user: boolean }; voice?: boolean; flags?: number; secret_ok?: boolean }
+
 export const api = {
   poll: (channel: string, message: string, answers?: number[]) => { const path = `/client/channels/${channel}/messages/${message}/poll`; return answers ? repeated<Poll>(path, { method: 'PUT', json: { answers } }) : call<Poll>(path) },
   /** `reason` 'not-a-member': nobody here has this account any more, nor is the device signed in. A guest who has yet to
@@ -581,8 +583,13 @@ export const api = {
   messagesAfter: (channelId: string, after: string, limit = 100, signal?: AbortSignal) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=${limit}&after=${after}`, { signal }),
   dismissReply: (channelId: string, id: string) => repeated(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
-  send: (channelId: string, body: { content: string; nonce?: string; enforce_nonce?: boolean; attachmentIds?: string[]; descriptions?: Record<string, string>; message_reference?: { message_id: string }; allowed_mentions?: { replied_user: boolean }; voice?: boolean; flags?: number; secret_ok?: boolean }, signal?: AbortSignal) =>
+  send: (channelId: string, body: SendBody, signal?: AbortSignal) =>
     call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body, signal }),
+  /** The hub sends it by itself once its files are whole (when-uploaded.ts). The message, where it is sent already. */
+  sendWhenUploaded: (channelId: string, body: SendBody, signal?: AbortSignal) =>
+    call<Message | { waiting: true }>(`/client/channels/${channelId}/messages/when-uploaded`, { method: 'POST', json: body, signal }),
+  notWhenUploaded: (channelId: string, nonce: string, signal?: AbortSignal) =>
+    call<void>(`/client/channels/${channelId}/messages/when-uploaded/${nonce}`, { method: 'DELETE', signal }),
   edit: (channelId: string, messageId: string, content: string, edited_timestamp: string | null, secretOk = false) => call<Message>(`/client/channels/${channelId}/messages/${messageId}`, { method: 'PATCH', json: { content, edited_timestamp, ...(secretOk && { secret_ok: true }) } }),
   suppressEmbeds: (channelId: string, message: Message) => sentOnce(`/client/channels/${channelId}/messages/${message.id}`, { method: 'PATCH', json: { suppress_embeds: true, edited_timestamp: message.edited_timestamp ?? null } }),
   remove: (channelId: string, messageId: string) => call(`/client/channels/${channelId}/messages/${messageId}`, { method: 'DELETE' }),
@@ -611,15 +618,16 @@ export const api = {
   },
   /** `progress`: told the part sent so far, 0 to 1, as it goes. `stop`: ends it early. One that has stopped moving
    *  ends by itself, as a hub not reached: never two uploads of one file at once. `parts`: the name this upload goes
-   *  on under where it stopped (upload-parts.ts), for a hub that can. */
-  upload: (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, stop?: AbortController, parts?: string) => within(unseen(file.size), async (signal, wait) => {
+   *  on under where it stopped (upload-parts.ts), for a hub that can; `begun`: told the hub's name for it then. */
+  upload: (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, stop?: AbortController, parts?: string, begun?: (upload: string) => void) => within(unseen(file.size), async (signal, wait) => {
     await whole(file, voice ? 'voice note' : 'file')
     const moved = (part: number) => { wait(movedWait(part)); progress?.(part) }
     // Any size: the file is the body, which the hub writes straight to disk. The Mac app's web
     // view drops a Blob body as it drops a form (see call), so the app sends the bytes.
     const headers = { 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(filename) }
     if (!voice && parts && file.size > PARTS_FROM) return sendParts(file, parts, headers, (path, init, going) => going && !native
-      ? post(path, init.headers as Record<string, string>, init.body as ArrayBuffer, going, signal, init.method) : call(path, { ...init, signal }), wait, progress, (drop) => {
+      ? post(path, init.headers as Record<string, string>, init.body as ArrayBuffer, going, signal, init.method) : call(path, { ...init, signal }), wait, progress, (upload, drop) => {
+      begun?.(upload)
       const now = () => { if (stop?.signal.reason === DROPPED) drop((path, init) => call(path, init)) }
       stop?.signal.aborted ? now() : stop?.signal.addEventListener('abort', now)
     })

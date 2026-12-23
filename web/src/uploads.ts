@@ -15,14 +15,17 @@ import { photoLibrary, THUMB } from './photos.ts'
 import { cameUp, forgetSent, keepPicture, letGo, uploadId, uploadKey } from './sent-files.ts'
 import { store } from './store.ts'
 import { snowflakeTime } from './thread-list.ts'
+import { onTurns } from './turns.ts'
 import { PARTS, partsKey } from './upload-parts.ts'
 import { loadFiles, moveFiles, onFilesGone, saveFiles, tellFilesGone } from './voiceDraft.ts'
+import { freed, letGo as hubLetGo, letGoAgain, lettingGo, stillUp, WHEN_UPLOADED } from './when-uploaded.ts'
 
 const inParts = (key: string, name: string) => (store.data.state?.features?.includes(PARTS) ? partsKey(key, name) : undefined)
 
 export const draftFiles = createDraftFiles({
   uploaded: () => haptic('soft'),
-  upload: (file, filename, progress, stop, key) => api.upload(file, filename, undefined, progress, stop, inParts(key, filename)),
+  upload: (file, filename, progress, stop, key, begun) => api.upload(file, filename, undefined, progress, stop, inParts(key, filename), begun),
+  freed: (key) => freed(outbox.sender(), key),
   fetchBack: async (a, bytes): Promise<Fetched> => {
     try {
       const r = await fetch(`/attachments/${a.id}/${encodeURIComponent(a.filename)}`, { method: bytes ? 'GET' : 'HEAD', credentials: 'same-origin' })
@@ -59,13 +62,17 @@ export const draftFiles = createDraftFiles({
   unreached: outbox.unreached,
   library: async () => {
     const library = await photoLibrary()
-    return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: (id, filename, progress, key) => library.upload(id, filename, progress, inParts(key, filename)) }
+    return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: (id, filename, progress, key, begun) => library.upload(id, filename, progress, inParts(key, filename), begun) }
   },
 })
 
 onFilesGone((draft, keys) => draftFiles.remove(draft, keys, true))
 store.onViewerChange(forgetSent)
-outbox.onRelease((key) => draftFiles.release(key))
+outbox.onRelease((key) => {
+  // The hub had them whole and sent it, or he deleted it: nothing of it goes up any more.
+  for (const [nonce, c] of carried) if (c.fileKey === key) drop(nonce)
+  return draftFiles.release(key)
+})
 
 const sent = (u: DraftFile): outbox.SentFile => ({
   key: u.key, filename: uploadName(u), size: u.file?.size ?? u.there?.at.size ?? 0,
@@ -102,8 +109,16 @@ type Going = { nonce: string; fileKey?: string; files?: outbox.SentFile[] }
 // The messages whose files this window sends up, or would if the window that does were gone (`here`: it does).
 // `leaving`: on the device its files are still in the box. It does not go before they have left it: a page ended in
 // between would find them there again, sent already. Storage that does not answer holds it no longer than LEAVE_WAIT.
-const carried = new Map<string, { fileKey: string; files: outbox.SentFile[]; here: boolean; leaving?: boolean; stalled?: boolean; looked?: boolean; done: () => void }>()
+// `back`: he takes it back, and nothing becomes of it until the hub has answered. `told`: the hub sends it once it has
+// its files, or is being told; not again before `tellAt`.
+type Carried = { fileKey: string; files: outbox.SentFile[]; here: boolean; leaving?: boolean; stalled?: boolean; looked?: boolean; back?: boolean; told?: boolean; tellAt?: number; done: () => void }
+const carried = new Map<string, Carried>()
 const LEAVE_WAIT = 5_000
+const TELL_AGAIN = 3_000
+// How long a start asks the hub about a message before its files go up anew.
+const ASK_FIRST = 5_000
+// How long Cancel waits for the hub's word. Without it he has his words back, and the hub is asked on.
+const CANCEL_WAIT = 1_500
 
 function carry({ nonce, fileKey, files }: Going, here = false) {
   if (carried.has(nonce) || !fileKey || !files) return
@@ -127,12 +142,22 @@ const drop = (nonce: string) => {
 async function adopt(nonce: string) {
   const c = carried.get(nonce), o = outbox.uploadingNow().find((o) => o.nonce === nonce)
   if (!c || !o) return void carried.delete(nonce)
+  const leaves = lettingGo(nonce)
+  // The hub may have sent it while no page was open: begun again, its files would go up for nothing.
+  if (o.handed && !leaves) {
+    const said = await outbox.handOver(nonce, o.handed, ASK_FIRST)
+    if (carried.get(nonce) !== c) return
+    if (said === 'sent') return drop(nonce)
+    c.told = said === 'waits'
+  }
   await draftFiles.restore(c.fileKey)
   const there = draftFiles.list(c.fileKey)
   there.forEach(picture)
   c.here = true
   // Refused in the page before: it goes up again now, and what he sends after it waits again (look).
   c.stalled = o.stalled
+  // Taken back in the page before, which ended without the hub's answer.
+  if (leaves) { cancelSend(nonce); return true }
   const lost = c.files.find((f) => !there.some((u) => u.key === f.key))
   if (lost) {
     cancelSend(nonce)
@@ -149,7 +174,7 @@ async function adopt(nonce: string) {
 function look(nonce: string) {
   const c = carried.get(nonce)
   // Another account is signed in here: his goes when he is back (scan).
-  if (!c?.here || !c.fileKey.startsWith(`send:${outbox.sender()}:`)) return
+  if (!c?.here || c.back || !c.fileKey.startsWith(`send:${outbox.sender()}:`)) return
   const now = draftFiles.list(c.fileKey)
   const up = c.files.flatMap((f) => now.find((u) => u.key === f.key)?.attachment ?? [])
   for (const u of now) if (u.attachment) cameUp([uploadId(u.key), u.attachment.id], c.looked ? undefined : -Infinity)
@@ -161,6 +186,7 @@ function look(nonce: string) {
     void draftFiles.release(c.fileKey)
     return
   }
+  tell(nonce, c, now)
   const stalled = now.some((u) => u.error)
   if (Boolean(c.stalled) === stalled) return
   c.stalled = stalled
@@ -168,18 +194,52 @@ function look(nonce: string) {
 }
 draftFiles.subscribe(() => { for (const nonce of carried.keys()) look(nonce) })
 
-const goBack = async ({ fileKey, files }: { fileKey?: string; files?: outbox.SentFile[] }, box: string) => {
+// Every file of it has a place at the hub: from here on the hub can send it by itself. Not while the device still has
+// them in the box: a page ended then would find them there again, sent already.
+function tell(nonce: string, c: Carried, now: DraftFile[]) {
+  if (c.told || c.leaving || performance.now() < (c.tellAt ?? 0) || !store.data.state?.features?.includes(WHEN_UPLOADED)) return
+  const names = c.files.flatMap((f) => {
+    const u = now.find((u) => u.key === f.key)
+    return u?.attachment?.id ?? (u?.upload ? stillUp(u.upload) : [])
+  })
+  if (names.length !== c.files.length) return
+  c.told = true
+  void outbox.handOver(nonce, names).then((said) => {
+    if (said !== 'later') return
+    c.told = false
+    c.tellAt = performance.now() + TELL_AGAIN
+  })
+}
+// The one before it is out: this one is the next.
+onTurns(() => { for (const [nonce, c] of carried) { c.tellAt = 0; look(nonce) } })
+
+const goBack = async ({ nonce, fileKey, files }: Going, box: string) => {
   const keys = files!.map((f) => f.key), here = draftFiles.list(fileKey!)
   for (const key of keys) letGo(uploadId(key))
   if (!here.length) return moveFiles(fileKey!, box, keys)
   draftFiles.unbegin(fileKey!, keys)
   draftFiles.move(fileKey!, box, draftFiles.list(fileKey!))
+  // The last byte of them would still send it.
+  if (lettingGo(nonce)) draftFiles.restart(box, keys)
   return draftFiles.flushed()
 }
 /** Cancel, while its files are going up: words and files are in the box again. */
 export function cancelSend(nonce: string) {
-  drop(nonce)
-  outbox.takeBack(nonce, goBack)
+  const back = () => {
+    drop(nonce)
+    outbox.takeBack(nonce, goBack)
+  }
+  const o = outbox.handed(nonce), c = carried.get(nonce)
+  if (!o) return back()
+  if (c?.back) return
+  if (c) c.back = true
+  // It is the hub's to say whether it is too late.
+  const said = hubLetGo(o).catch(() => undefined), late = new Promise<undefined>((resolve) => { window.setTimeout(resolve, store.data.online ? CANCEL_WAIT : 0) })
+  void Promise.race([said, late]).then((said) => {
+    if (said !== 'sent') return back()
+    if (c) c.back = false
+    look(nonce)
+  })
 }
 
 let begun: string | null | undefined
@@ -199,7 +259,12 @@ onBytesLost(() => void draftFiles.renew().then(() => {
 if (typeof window !== 'undefined') {
   // The hub can be reached again, or the store has just learnt who he is: what waited goes, and what an
   // earlier page left goes on.
-  outbox.onBack(() => { draftFiles.resume(); scan() })
+  outbox.onBack(() => {
+    const here = outbox.uploadingNow()
+    letGoAgain(outbox.sender(), (nonce) => here.some((o) => o.nonce === nonce))
+    draftFiles.resume()
+    scan()
+  })
   window.addEventListener('storage', (e) => { if (e.newValue && e.key?.startsWith('outbox:send:')) scan() })
   // The hub never left, and has just answered something else: a waiting file goes without its long wait.
   onAnswered(() => draftFiles.answered())

@@ -56,6 +56,12 @@ async function open(size: 'phone' | 'desktop') {
   return { p, box }
 }
 
+// What the hub has of these, in its order: it may have posted one by itself, as its last file came (when-uploaded.ts).
+const atHub = (p: Page, ...texts: string[]) => p.evaluate(async ([id, texts]) => {
+  const { messages } = await fetch(`/client/channels/${id}/messages`).then((r) => r.json()) as { messages: Array<{ content: string; attachments: unknown[] }> }
+  return messages.filter((m) => texts.includes(m.content)).map((m) => ({ content: m.content, files: m.attachments.length }))
+}, [f.demo.thread.id, texts] as const)
+
 const pick = (p: Page, files = shots) => p.locator('.composer > input[type=file]').first().setInputFiles(files)
 
 test.skipIf(!behaviour)('cancelling an upload returns its words and file ahead of a newer draft, even after reopening the chat', async () => {
@@ -190,12 +196,6 @@ test.skipIf(!behaviour || !chromium)('desktop: a second message sent while the f
   const { p, box } = await open('desktop')
   try {
     await slowLink(p)
-    // The hub's answers to the messages posted, in the order they came.
-    const answered: string[] = []
-    p.on('response', async (r) => {
-      if (r.request().method() !== 'POST' || !r.url().endsWith(`/client/channels/${f.demo.thread.id}/messages`)) return
-      answered.push(String(((await r.json().catch(() => ({}))) as { content?: string }).content ?? ''))
-    })
     const first = 'Thirteen shots, then a follow-up', second = 'and one more thing about them'
     await pick(p)
     await box.fill(first)
@@ -215,9 +215,10 @@ test.skipIf(!behaviour || !chromium)('desktop: a second message sent while the f
     const [a, b] = await order()
     expect(a).toBeGreaterThanOrEqual(0)
     expect(b).toBeGreaterThan(a!)
-    // It goes only when the first has: the hub has them in that order.
-    await expect.poll(() => answered.length, { timeout: 150_000 }).toBe(2)
-    expect(answered).toEqual([first, second])
+    // It goes only when the first has: the hub has them in that order, each once.
+    const sent = () => atHub(p, first, second)
+    await expect.poll(async () => (await sent()).length, { timeout: 150_000 }).toBe(2)
+    expect(await sent()).toEqual([{ content: first, files: 13 }, { content: second, files: 0 }])
     const [x, y] = await order()
     expect(y).toBeGreaterThan(x!)
   } finally { await p.context().close() }
@@ -227,12 +228,6 @@ test.skipIf(!behaviour || !chromium)('desktop: a second message with files of it
   const { p, box } = await open('desktop')
   try {
     await slowLink(p)
-    const answered: { content: string; files: number }[] = []
-    p.on('response', async (r) => {
-      if (r.request().method() !== 'POST' || !r.url().endsWith(`/client/channels/${f.demo.thread.id}/messages`)) return
-      const m = (await r.json().catch(() => ({}))) as { content?: string; attachments?: unknown[] }
-      answered.push({ content: String(m.content ?? ''), files: m.attachments?.length ?? 0 })
-    })
     const first = 'Thirteen shots first', second = 'two more after them'
     await pick(p)
     await box.fill(first)
@@ -245,8 +240,9 @@ test.skipIf(!behaviour || !chromium)('desktop: a second message with files of it
     await next.locator('.upload-state').filter({ hasText: /Uploading \d+ of 2 files/ }).waitFor({ timeout: 3000 })
     expect(await box.inputValue()).toBe('')
     expect(await p.getByText('Wait until the message above').count()).toBe(0)
-    await expect.poll(() => answered.length, { timeout: 180_000 }).toBe(2)
-    expect(answered).toEqual([{ content: first, files: 13 }, { content: second, files: 2 }])
+    const sent = () => atHub(p, first, second)
+    await expect.poll(async () => (await sent()).length, { timeout: 180_000 }).toBe(2)
+    expect(await sent()).toEqual([{ content: first, files: 13 }, { content: second, files: 2 }])
   } finally { await p.context().close() }
 }, 240_000)
 
