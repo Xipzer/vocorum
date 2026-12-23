@@ -7,7 +7,8 @@
 import { SecretsPage } from './SettingsSecrets.tsx'
 import { SetupHealthPage, takeSetupReturn } from './SettingsHealth.tsx'
 import { developerMode, setDeveloperMode } from './developer.ts'
-import { useKept } from './kept.ts'
+import { CreateChannelDialog } from './CreateChannel.tsx'
+import { useWorksIn } from './channel-agent.ts'
 import { joiningOffered } from './busy-contract.ts'
 import { joinsSends, setJoinsSends } from './join.ts'
 import { holdsUnsent, sendHeld, setHoldsUnsent, useHeldCount } from './unsent.ts'
@@ -15,7 +16,7 @@ import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useSt
 import { Outlines } from './LoadingRows.tsx'
 import { knownDevices, useKnown, useWhenBack } from './known.ts'
 import { createPortal } from 'react-dom'
-import { newChannelsIn, api, ApiError, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
+import { api, ApiError, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
 import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, useShownTheme, useThemeLabel, type Theme } from './themes.ts'
 import { APP_ICONS, iconUrl, THEME_ICON, useAppIcon, useHomeIcon } from './app-icon.ts'
 import { setShowTouches, showingTouches } from './telemetry.ts'
@@ -38,7 +39,7 @@ import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { appInfo, native } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
 import { agentless } from './ConnectComputer.tsx'
-import { byChannelOrder, byId, store, THREAD_TYPES, useStore } from './store.ts'
+import { machineName, byChannelOrder, byId, store, THREAD_TYPES, useStore } from './store.ts'
 import { orNotDone } from './hub-away.ts'
 import { clock, leave, motion, plain, saveTimeFormat, topicText, useTimeFormat } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
@@ -59,18 +60,11 @@ import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 import { listen } from './perf.ts'
 import { away, followSwipe } from './gesture.ts'
 import { pullsAway } from './sheet-move.ts'
-import { Waits } from './WaitRing.tsx'
 
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
   { id: 'all', label: 'All messages', note: 'Every new message notifies you.' },
   { id: 'mentions', label: 'Only @mentions', note: 'Only messages that mention you.' },
   { id: 'nothing', label: 'Nothing', note: 'No notifications.' },
-]
-const CHANNEL_TYPES: Array<{ id: 0 | 2 | 5 | 15; label: string }> = [
-  { id: 0, label: 'Text' },
-  { id: 2, label: 'Voice' },
-  { id: 5, label: 'Announcement' },
-  { id: 15, label: 'Forum' },
 ]
 
 type NavItem = { id: string; label: string; icon?: IconName; red?: boolean; run?: () => void; keywords?: string }
@@ -1594,80 +1588,6 @@ function ServerPage({ state }: { state: HubState }) {
   )
 }
 
-function CreateChannel({ guildId, categories, category, onDone }: { guildId: string; categories: Channel[]; category: boolean; onDone: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const allowed = can(P.MANAGE_CHANNELS, null, guildId)
-  const { value: { name, type, parent, secret }, change, send, cancel, waiting } = useKept(`settings-${category ? 'category' : 'channel'}:${guildId}`, () => ({ name: '', type: 0 as 0 | 2 | 5 | 15, parent: '', secret: false }), newChannelsIn(guildId))
-  const feedback = useFeedback()
-  const me = store.data.state?.me.id ?? ''
-  // Private: @everyone can't view it, you can; add roles or members in its Permissions.
-  const permission_overwrites = secret ? [{ id: guildId, type: 0 as const, allow: '0', deny: String(P.VIEW_CHANNEL) }, { id: me, type: 1 as const, allow: String(P.VIEW_CHANNEL), deny: '0' }] : undefined
-  const create = () => {
-    if (busy || !allowed || !name.trim() || (parent && !categories.some(c => c.id === parent))) return
-    setBusy(true)
-    void feedback.run(async () => {
-      const channel = await send(api.createChannel(guildId, category ? { name: name.trim(), type: 4, permission_overwrites } : { name: name.trim(), type, parent_id: parent || null, permission_overwrites }), `The ${category ? 'category' : 'channel'} was not created.`)
-      if (store.data.state?.me.id !== me || !can(P.MANAGE_CHANNELS, null, guildId)) return
-      store.apply('CHANNEL_CREATE', channel)
-      onDone()
-    }).finally(() => setBusy(false))
-  }
-  return (
-    <form
-      className="settings-create"
-      aria-label={category ? 'Create category' : 'Create channel'}
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (name.trim()) create()
-      }}
-    >
-      <div className="settings-heading">{category ? 'Create category' : 'Create channel'}</div>
-      <label className="settings-field">
-        <span className="settings-label">{category ? 'Category name' : 'Channel name'}</span>
-        <input className="settings-input" disabled={busy} value={name} maxLength={100} autoFocus placeholder={category ? 'New category' : 'new-channel'} onChange={(e) => change({ name: e.target.value })} />
-        {!category && <span className="settings-item-note">Lower case with dashes: “My Project” becomes my-project.</span>}
-      </label>
-      {!category && (
-        <div className="settings-two">
-          <label className="settings-field">
-            <span className="settings-label">Type</span>
-            <select className="settings-input" disabled={busy} value={type} onChange={(e) => change({ type: Number(e.target.value) as 0 | 2 | 5 | 15 })}>
-              {CHANNEL_TYPES.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="settings-field">
-            <span className="settings-label">Category</span>
-            <select className="settings-input" disabled={busy} value={parent} onChange={(e) => change({ parent: e.target.value })}>
-              <option value="">No category</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-      <Item label={category ? 'Private category' : 'Private channel'} note="Only you can see it at first. Add roles or members in its Permissions.">
-        <Switch label={category ? 'Private category' : 'Private channel'} checked={secret} disabled={busy} onChange={(secret) => change({ secret })} />
-      </Item>
-      <Feedback text={feedback.text} />
-      <div className="settings-actions">
-        <button type="button" className="button medium" onClick={() => { cancel(); onDone() }}>
-          Cancel
-        </button>
-        <button type="submit" className="button medium success" disabled={busy || !allowed || !name.trim() || Boolean(parent && !categories.some(c => c.id === parent))}>
-          <Waits on={busy} failed={feedback.text?.ok === false}>{waiting ? 'Waiting for the hub' : 'Create'}</Waits>
-        </button>
-      </div>
-    </form>
-  )
-}
-
 function channelGroups(state: HubState, guild: string) {
   const inGuild = (c: Channel) => (c.guild_id ?? state.guild.id) === guild
   const categories = state.channels.filter(c => c.type === 4 && inGuild(c)).sort(byChannelOrder)
@@ -1731,7 +1651,7 @@ function ChannelsPage({ state }: { state: HubState }) {
     <Page title="Channels">
       <Group
         note={`Channels and categories in ${guild.name}.`}
-        action={!creating && (
+        action={(
           <>
             <button className="button small" onClick={() => setCreating('category')}>
               Create category
@@ -1742,7 +1662,6 @@ function ChannelsPage({ state }: { state: HubState }) {
           </>
         )}
       >
-        {creating && <CreateChannel guildId={guild.id} categories={categories} category={creating === 'category'} onDone={() => setCreating(null)} />}
         <Feedback text={feedback.text} />
       </Group>
       {groups.map(({ category, list }) =>
@@ -1754,6 +1673,7 @@ function ChannelsPage({ state }: { state: HubState }) {
           </section>
         ),
       )}
+      {creating && <CreateChannelDialog guildId={guild.id} category={creating === 'category'} categories={categories} onClose={() => setCreating(null)} />}
     </Page>
   )
 }
@@ -2370,6 +2290,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   }
   const categories = state.channels.filter((c) => c.type === 4 && (c.guild_id ?? state.guild.id) === guild).sort(byChannelOrder)
   const ws = workspace(state, channel)
+  const works = useWorksIn(channel)
   const editable = !checking && mayEdit(channel)
   const tagsFeedback = useFeedback({ target: `tags:${target}` })
   const parent = thread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
@@ -2384,8 +2305,8 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
     : category || noAgents
       ? []
       : [
-          ['Project folder', ws.folder],
-          ['Machine', ws.machine],
+          ['Project folder', works?.directory ?? ws.folder],
+          ['Machine', works ? machineName(works.machine) : ws.machine],
           ['Model', ws.model],
           ['Agent', ws.agent],
           ['Sessions', String(state.threads.filter((t) => t.parent_id === channel.id).length)],
@@ -2418,7 +2339,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
           </Item>
         )}
         {!thread && !category && (
-          <TextSetting target={target} grantGuild={guild} saveMode="recover" label="Topic" note={`Shown in the channel header.${noAgents ? '' : ' For a project channel, its folder goes here.'}`} value={channel.topic ?? ''} max={1024} multiline allowEmpty disabled={!editable} placeholder="What this channel is for" onSave={(v) => saveField('topic', v || null)} />
+          <TextSetting target={target} grantGuild={guild} saveMode="recover" label="Topic" note="Shown in the channel header." value={channel.topic ?? ''} max={1024} multiline allowEmpty disabled={!editable} placeholder="What this channel is for" onSave={(v) => saveField('topic', v || null)} />
         )}
         {!thread && !category && (
           <Item label="Category">
@@ -2452,7 +2373,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
         </Group>
       )}
       {shown.length > 0 && (
-        <Group title="Workspace" note={thread ? 'The agent session in this thread, from Kimaki.' : 'Read from the topic and the category.'}>
+        <Group title="Workspace" note={thread ? 'The agent session in this thread, from Kimaki.' : works ? undefined : 'Read from the topic and the category.'}>
           <dl className="settings-facts">
             {shown.map(([k, v]) => (
               <div key={k}>

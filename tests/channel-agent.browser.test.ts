@@ -221,6 +221,52 @@ test.skipIf(!behaviour)('while no computer opens folders for channels, nothing o
   }
 }, 90_000)
 
+test.skipIf(!behaviour)('Duplicate Channel starts with the folder of the one it copies', async () => {
+  const { p, d, name, line, create } = await opened()
+  try {
+    await name.fill('Atlas')
+    await expect.poll(() => shownText(line)).toMatch(/Projects\/atlas$/)
+    await create.click()
+    await expect.poll(() => d.count()).toBe(0)
+    await p.locator('.channel', { hasText: 'atlas' }).first().click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Duplicate Channel' }).click()
+    await expect.poll(() => shownText(line)).toMatch(/Projects\/atlas\s+Same folder as #atlas\./)
+    await name.fill('atlas-two')
+    await create.click()
+    await expect.poll(() => d.count()).toBe(0)
+    const [two] = await channelsNamed('atlas-two')
+    expect(maple.rows.get(two!.id)?.directory).toBe('/srv/Projects/atlas')
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)('Server settings: the same dialog, with the category to choose; Edit Channel says where its agent works', async () => {
+  const { p, d } = await opened()
+  try {
+    await p.keyboard.press('Escape')
+    await p.locator('.side-title').click()
+    await p.locator('.sheet-item', { hasText: 'Server Settings' }).click()
+    const settings = p.locator('.settings-layer')
+    await settings.getByRole('button', { name: 'Channels', exact: true }).click()
+    await settings.getByRole('button', { name: 'Create channel' }).click()
+    await d.waitFor()
+    await d.getByLabel('Channel Name').fill('Roadmap')
+    await expect.poll(() => shownText(d.locator('.channel-agent-head'))).toBe('Add an agent')
+    await d.getByRole('combobox', { name: 'Category' }).selectOption({ label: 'maple' })
+    await expect.poll(() => shownText(d.locator('.channel-agent-head'))).toMatch(/Projects\/roadmap$/)
+    await shot(p, '9-settings')
+    await d.getByRole('button', { name: 'Create Channel' }).click()
+    await expect.poll(() => d.count()).toBe(0)
+    await settings.getByRole('button', { name: 'Edit roadmap' }).click()
+    const facts = p.locator('.settings-facts')
+    await expect.poll(() => shownText(facts)).toMatch(/Project folder\s+\/srv\/Projects\/roadmap\s+Machine\s+Maple/)
+    await shot(p, '10-edit')
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 test.skipIf(!behaviour)('the projects folder of a computer is changed in Setup and health, and new channels follow at once', async () => {
   const p = await f.page('desktop')
   try {

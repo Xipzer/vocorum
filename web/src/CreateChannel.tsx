@@ -31,10 +31,11 @@ const TYPES = [
 ] as const
 type TypeId = (typeof TYPES)[number]['id']
 
-export function CreateChannelDialog({ guildId, category = false, parent, copy, machine, onClose }: { guildId: string; category?: boolean; /** The category the new channel goes in: its "+" opened this. */ parent?: { id: string; name?: string | null }; copy?: Channel; machine?: string; onClose: () => void }) {
-  const { value: { name, type, secret, plan }, change, send, cancel, waiting } = useKept(`${category ? 'category' : 'channel'}:${guildId}:${parent?.id ?? ''}:${copy?.id ?? ''}${machine ? `:${machine}` : ''}`, () => ({
-    name: copy?.name ?? '', type: TYPES.find((t) => Number(t.id) === copy?.type)?.id ?? ('0' as TypeId), secret: false, plan: null as AgentPlan,
+export function CreateChannelDialog({ guildId, category = false, parent: given, categories, copy, machine, onClose }: { /** Server settings: which of them it goes in is chosen here, and he stays there. */ categories?: Channel[]; guildId: string; category?: boolean; /** The category the new channel goes in: its "+" opened this. */ parent?: { id: string; name?: string | null }; copy?: Channel; machine?: string; onClose: () => void }) {
+  const { value: { name, type, secret, plan, into }, change, send, cancel, waiting } = useKept(`${category ? 'category' : 'channel'}:${guildId}:${given?.id ?? ''}:${copy?.id ?? ''}${machine ? `:${machine}` : ''}`, () => ({
+    name: copy?.name ?? '', type: TYPES.find((t) => Number(t.id) === copy?.type)?.id ?? ('0' as TypeId), secret: false, plan: null as AgentPlan, into: '',
   }), newChannelsIn(guildId))
+  const parent = given ?? categories?.find((c) => c.id === into)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Cancelled while the hub was still creating it: it exists, but nobody is taken there.
@@ -76,7 +77,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, m
         store.apply('CHANNEL_CREATE', channel)
         if (!open.current) return
         close()
-        if (!category && channel.type !== 2) goTo(`#/c/${channel.id}`)
+        if (!category && !categories && channel.type !== 2) goTo(`#/c/${channel.id}`)
       },
       (e: Error) => {
         const why = works ? notMade(e, works.name) : ''
@@ -90,7 +91,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, m
   return (
     <Dialog
       title={`Create ${what}`}
-      sub={parent && !category ? `in ${parent.name ?? ''}` : undefined}
+      sub={given && !category ? `in ${given.name ?? ''}` : undefined}
       className="create-channel"
       onClose={() => { cancel(); onClose() }}
       onSubmit={create}
@@ -115,6 +116,15 @@ export function CreateChannelDialog({ guildId, category = false, parent, copy, m
         <span className="field-label">{what} Name</span>
         <input value={name} maxLength={100} autoFocus placeholder={category ? 'New Category' : 'new-channel'} onChange={(e) => change({ name: e.target.value })} />
       </label>
+      {!category && categories && (
+        <label className="field">
+          <span className="field-label">Category</span>
+          <select value={parent?.id ?? ''} onChange={(e) => change({ into: e.target.value })}>
+            <option value="">No category</option>
+            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </label>
+      )}
       {!category && type === '0' && <ChannelAgent agent={agent} guildId={guildId} onChange={(plan) => { setError(null); change({ plan }) }} done={done} />}
       {!copy && <Item label={`Private ${what}`} note={`Only selected members and roles will be able to view this ${what.toLowerCase()}.`}>
         <Switch label={`Private ${what}`} checked={secret} onChange={(secret) => change({ secret })} />

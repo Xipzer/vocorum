@@ -157,6 +157,30 @@ export function notMade(error: unknown, machine: string): string | null {
   return ''
 }
 
+/** The folder a channel's agent works in, and on which computer: as that computer's Kimaki says it, whoever made the channel. */
+export function useWorksIn(channel: Channel): { machine: string; directory: string } | null {
+  const [found, setFound] = useState<{ channel: string; machine: string; directory: string } | null>(null)
+  const machines = useStore((d) => d.machines)
+  const guild = channel.guild_id ?? store.data.state?.guild.id
+  const its = machineOf(store.data.state, channel)
+  const targets = channel.type === 0 && guild ? agentMachines(machines, guild).filter((m) => m.online).sort((a, b) => Number(!!its && same(b.name, its)) - Number(!!its && same(a.name, its))) : []
+  const key = targets.map((m) => m.name).join()
+  useEffect(() => {
+    let live = true
+    void (async () => {
+      for (const m of targets) {
+        const list = await api.machineProjects({ machine: m.name, registration: m.registration_id }).catch(() => null)
+        if (!live) return
+        const directory = list?.projects.find((p) => p.channel_id === channel.id)?.directory
+        if (directory) return setFound({ channel: channel.id, machine: m.name, directory })
+      }
+    })()
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channel.id, key])
+  return found?.channel === channel.id ? found : null
+}
+
 /** The folders of a computer: those of its channels, and those it could add. Read once he looks for one. */
 export function useFolders(target: ChannelAgentPlan['target'], open: boolean) {
   const [list, setList] = useState<{ of: string; projects: MachineProjects } | null>(null)

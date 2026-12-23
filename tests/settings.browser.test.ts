@@ -249,9 +249,10 @@ test.skipIf(!ready)('settings: display name, then a channel created, edited and 
   await openServerSettings(page)
   await dialog(page).getByRole('button', { name: 'Channels', exact: true }).click()
   await dialog(page).getByRole('button', { name: 'Create channel' }).click()
-  await dialog(page).getByRole('textbox', { name: 'Channel name' }).fill('Release Notes')
-  await dialog(page).getByRole('combobox', { name: 'Category' }).selectOption({ label: 'workstation' })
-  await dialog(page).getByRole('button', { name: 'Create', exact: true }).click()
+  const create = page.getByRole('dialog', { name: 'Create Channel' })
+  await create.getByRole('textbox', { name: 'Channel Name' }).fill('Release Notes')
+  await create.getByRole('combobox', { name: 'Category' }).selectOption({ label: 'workstation' })
+  await create.getByRole('button', { name: 'Create Channel' }).click()
   await page.locator('.sidebar .channel', { hasText: 'release-notes' }).waitFor()
 
   // Edit opens the channel's own settings.
@@ -867,9 +868,10 @@ test.skipIf(!ready)('people: a role with a permission, a private channel, an inv
   // A private channel: @everyone can't view it, the creator can.
   await dialog(page).getByRole('button', { name: 'Channels', exact: true }).click()
   await dialog(page).getByRole('button', { name: 'Create channel' }).click()
-  await dialog(page).getByRole('textbox', { name: 'Channel name' }).fill('secret-plans')
-  await dialog(page).getByRole('switch', { name: 'Private channel' }).click()
-  await dialog(page).getByRole('button', { name: 'Create', exact: true }).click()
+  const create = page.getByRole('dialog', { name: 'Create Channel' })
+  await create.getByRole('textbox', { name: 'Channel Name' }).fill('secret-plans')
+  await create.getByRole('switch', { name: 'Private Channel' }).click()
+  await create.getByRole('button', { name: 'Create Channel' }).click()
   await page.locator('.sidebar .channel', { hasText: 'secret-plans' }).waitFor()
   const secret = (await state(page)).channels.find((c: { name: string }) => c.name === 'secret-plans')
   const everyone = secret.permission_overwrites.find((o: { id: string }) => o.id === guildId)
