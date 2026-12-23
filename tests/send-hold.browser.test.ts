@@ -367,6 +367,10 @@ for (const theme of ['vocorum', 'dark']) {
       f.incoming()
       await f.p.getByText('A new line', { exact: true }).first().waitFor()
       await f.menu.waitFor()
+      // The hint lies over the chat: on a ground of its own, one the text under it does not show through.
+      const hint = f.menu.locator('.hold-hint')
+      expect(await hint.innerText()).toBe('Slide to choose')
+      expect(await hint.evaluate(el => getComputedStyle(el).backgroundColor)).toMatch(/^rgb\(/)
       await f.move('queue')
       expect(await f.menu.locator('[data-way=queue][data-over]').count()).toBe(1)
       await f.touch('touchCancel')

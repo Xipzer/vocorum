@@ -210,7 +210,7 @@ export function useHoldWays(on: boolean, busy: boolean, adds: boolean, pick: (wa
     <>
       <div className="hold-scrim" data-gone={gone} aria-hidden="true" />
       <div ref={menu} className="hold-ways" data-gone={gone} aria-hidden={gone} role="menu" aria-label="Send as" style={{ right: window.innerWidth - drawn.at.right, bottom: window.innerHeight - drawn.at.top + 10 }}>
-        <span className="hold-hint">{drawn.over ? 'Let go to send' : 'Slide to a way'}</span>
+        <span className="hold-hint">{drawn.over ? 'Let go to send' : 'Slide to choose'}</span>
         {[...drawn.ways].reverse().map((w) => (
           <div key={w.way} role="menuitem" className="hold-way" data-way={w.way} data-over={drawn.over === w.way || undefined} aria-disabled={w.off || undefined}>
             <span className="hold-way-face">
