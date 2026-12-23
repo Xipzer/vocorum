@@ -606,6 +606,26 @@ mod tests {
     assert!(listed.own_name.is_none() && !listed.more[0].left);
   }
 
+  // The release build's own tests run this: no link, page or file on the disk can switch a second hub on.
+  #[cfg(not(feature = "two-hubs"))]
+  #[test]
+  fn without_the_feature_there_is_one_hub_whoever_asks() {
+    assert!(!can() && on().is_err());
+    let (code, _) = include_str!("hubs.rs").split_once("\nmod tests {").unwrap();
+    // The two places that add one: the list at the start, and the command.
+    assert_eq!(code.matches("shell.add(").count(), 2);
+    assert!(code.split_once("shell.add(").unwrap().0.contains("  if !can() {\n    return"));
+    for command in code.split("#[tauri::command]").skip(1) {
+      let (_, body) = command.split_once("{\n").unwrap();
+      assert!(body.starts_with("  on()?;\n"), "{}", command.lines().nth(1).unwrap_or_default());
+    }
+    for other in [include_str!("lib.rs"), include_str!("homes.rs"), include_str!("e2e.rs"), include_str!("place.rs")] {
+      assert!(!other.contains("shell.add(") && !other.contains(").add("));
+    }
+    let manifest = include_str!("../Cargo.toml");
+    assert!(!manifest.contains("\ndefault = "), "a default feature could bring it in");
+  }
+
   #[test]
   fn only_a_hub_he_left_or_never_paired_is_cleared() {
     let dir = std::env::temp_dir().join(format!("vocorum-hubs-{}", std::process::id()));
