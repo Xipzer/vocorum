@@ -57,7 +57,7 @@ beforeAll(async () => {
   await t.hub.refreshLogins()
   sam = new TestDevice(t.hub, { 'tailscale-user-login': login })
   await sam.pair(await t.hub.store.createPairing('sam', { userId: id }))
-  await t.hub.guests.share({ userId: id, kind: 'thread', refs: [shared.thread!], items: [shared.thread!], from: null, files: false })
+  await t.hub.guests.add(id, [{ kind: 'thread', guildId: t.config.guildId, refs: [shared.thread!], items: [shared.thread!], from: null, files: false }])
   ws = await connect(sam, login, heard)
 }, 60_000)
 
@@ -202,7 +202,7 @@ test('he reads it with its first message, keys covered; files are not shared and
   expect(link).toContain('?')
   expect((await owner.fetch(link)).status).toBe(200)
   expect((await sam.fetch(link)).status).toBe(404)
-  await t.hub.guests.share({ userId: id, kind: 'thread', refs: [shared.thread!], items: [shared.thread!], from: null, files: true })
+  await t.hub.guests.add(id, [{ kind: 'thread', guildId: t.config.guildId, refs: [shared.thread!], items: [shared.thread!], from: null, files: true }])
   const [, second] = (await sam.json(`/client/channels/${shared.thread}/messages`)).messages
   expect(second.attachments[0].url).toMatch(/^\/attachments\/[^?]+$/)
   expect(await (await sam.fetch(second.attachments[0].url)).text()).toBe('the plan')
@@ -225,8 +225,8 @@ test('his devices are his own, and signing one out ends its window', async () =>
 
 test('a private thread cannot be shared, a guest is made and let in only with the switch on', async () => {
   const secret = await t.hub.twin.prisma.channel.create({ data: { id: '9001', guildId: t.config.guildId, type: 12, name: 'private', parentId: shared.channel } })
-  await expect(t.hub.guests.share({ userId: id, kind: 'thread', refs: [secret.id], items: [secret.id], from: null, files: false })).rejects.toThrow('private')
-  await expect(t.hub.guests.share({ userId: t.config.ownerUserId, kind: 'thread', refs: [shared.thread!], items: [shared.thread!], from: null, files: false })).rejects.toThrow('Unknown guest')
+  await expect(t.hub.guests.add(id, [{ kind: 'thread', guildId: t.config.guildId, refs: [secret.id], items: [secret.id], from: null, files: false }])).rejects.toThrow('private')
+  await expect(t.hub.guests.add(t.config.ownerUserId, [{ kind: 'thread', guildId: t.config.guildId, refs: [shared.thread!], items: [shared.thread!], from: null, files: false }])).rejects.toThrow('Unknown guest')
   t.config.guests = undefined
   t.hub.access.invalidate()
   expect((await sam.fetch('/client/state')).status).toBe(404)

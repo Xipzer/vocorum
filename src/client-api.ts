@@ -42,6 +42,7 @@ import { endJson, match, readBody, readJson, sendJson, TEXT_LIMIT } from './http
 import type { Hub } from './hub.ts'
 import { BOOKMARKS_MAX, sha256, type AttachmentRow, type DeviceRow, type NotificationSetting } from './store.ts'
 import { DEFAULT_LEVEL } from './notifications.ts'
+import { GUESTS_FEATURE } from './shares.ts'
 import { readable, P, THREAD_TYPES } from './access.ts'
 import { SharedReads } from './shared-reads.ts'
 import { StateCheckpoints } from './state-checkpoints.ts'
@@ -770,6 +771,10 @@ export class ClientApi {
     if (icon !== undefined) return send(200, icon)
     const direct = await this.hub.dms.handleClient(req, pathname, v)
     if (direct !== undefined) return send(200, direct)
+    if (pathname.startsWith('/client/shares') || pathname.startsWith('/client/people/')) {
+      const shared = await this.hub.shares.handle(req, pathname, v)
+      if (shared !== undefined) return shared === null ? send(204, undefined) : send(200, shared)
+    }
     if (pathname.startsWith('/client/people/')) {
       const ended = await this.hub.fullAccess.handle(req, pathname, v)
       if (ended !== undefined) return ended === null ? send(204, undefined) : send(200, ended)
@@ -1021,7 +1026,7 @@ export class ClientApi {
       .sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1))
     const overwrites = await this.hub.store.overwrites()
     const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } } })
-    const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set([...members.map((m) => m.userId), userId, config.botUserId])] } } })
+    const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set([...members.map((m) => m.userId), userId, config.botUserId, ...(this.hub.guests.on && this.hub.access.isHubOwner(userId) ? this.hub.guests.all() : [])])] } } })
     const activeMachines = new Set((await this.hub.store.listBots()).filter((b) => !b.revokedAt).map((b) => b.machine))
     // Each machine's guilds, as syncBots puts its bot in them.
     const agentGuilds = new Set((await Promise.all([...activeMachines].map((machine) => this.hub.guildsOf(machine)))).flat())
@@ -1069,7 +1074,7 @@ export class ClientApi {
       inbox_alerts: await this.hub.store.inboxAlerts(userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [FULL_ACCESS_FEATURE, MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
+      features: [FEATURE, BIO_FEATURE, PROGRAMS_FEATURE, SERVICE_LOG_FEATURE, MACHINE_SERVICES_FEATURE, ADD_FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, ATTEMPTS_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, FORMS_FEATURE, MAIL_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, STEPS_FEATURE, PLAN_ACCOUNT_FEATURE, MENTIONS_DISMISS_FEATURE, ROLE_POSITIONS_FEATURE, PRIVATE_CHANNEL_FEATURE, SERVER_ORDER_FEATURE, 'suppress-embeds', OPEN_ELSEWHERE_FEATURE, 'threads-touched', 'delete-if-unchanged', SOUND_WAVES_FEATURE, VIDEO_COPIES_FEATURE, UPLOAD_PARTS_FEATURE, SEND_WHEN_UPLOADED_FEATURE, SEND_IN_ORDER_FEATURE, SCHEDULE_EDIT_FEATURE, SEARCH_MEDIA_FEATURE, SEARCH_SCOPE_FEATURE, SEARCH_TOOLS_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, DM_CALL_FEATURE, ...(this.hub.access.isHubOwner(userId) ? [...(this.hub.guests.on ? [GUESTS_FEATURE] : []), FULL_ACCESS_FEATURE, MAKE_SERVER_FEATURE, CHANNEL_AGENT_FEATURE, TELEMETRY_FEATURE, JOB_CANCEL_FEATURE, SETUP_HEALTH_FEATURE, PROJECT_REGISTRATION_FEATURE, ...(this.hub.dock ? [DOCK_FEATURE] : []), ...(setsUpHere() ? [MACHINE_SETUP_FEATURE] : []), ...(this.hub.discordServers.ready ? [DISCORD_SERVERS_FEATURE] : [])] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
@@ -1091,7 +1096,7 @@ export class ClientApi {
       // bio: what they say of themselves, for those who wrote one.
       // pending: never had a device (imported from Discord, or invited and not joined yet).
       // discord: pending and brought from Discord by a machine's mirror; their presence is not known here.
-      users: users.map((u) => ({ ...userToAPI(u), color: profiles[u.id]?.color ?? null, ...(profiles[u.id]?.bio && { bio: profiles[u.id]!.bio }), ...(pending.has(u.id) && { pending: true }), ...(onDiscord.has(u.id) && { discord: true }) })),
+      users: users.map((u) => ({ ...userToAPI(u), color: profiles[u.id]?.color ?? null, ...(profiles[u.id]?.bio && { bio: profiles[u.id]!.bio }), ...(pending.has(u.id) && { pending: true }), ...(onDiscord.has(u.id) && { discord: true }), ...(this.hub.guests.is(u.id) && { guest: true }) })),
       // Per guild: roles (highest first) and members with their roles.
       roles: Object.fromEntries(guilds.map((g) => [g.id, roles.filter((r) => r.guildId === g.id).map(roleToAPI)])),
       // The agents' bot only where a machine's agent is (not in a server of friends).

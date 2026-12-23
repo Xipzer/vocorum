@@ -64,8 +64,9 @@ const SCHEMA = [
   )`,
   // What the hub adds to a user's Discord profile: the name colour.
   // Guests and what was shared with each (guests.ts). A guest's row is never deleted: without it he would be a member.
-  'CREATE TABLE IF NOT EXISTS guests (user_id TEXT PRIMARY KEY, made_at INTEGER NOT NULL)',
-  // refs: what was pressed; items: every channel and thread it opens; from_at: nothing before it, null everything.
+  'CREATE TABLE IF NOT EXISTS guests (user_id TEXT PRIMARY KEY, made_at INTEGER NOT NULL, ended_at INTEGER)',
+  // refs: what was pressed; items: every channel and thread it opens; declined: what stays shut there; from_at: nothing
+  // before it, null everything.
   `CREATE TABLE IF NOT EXISTS shares (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -73,6 +74,7 @@ const SCHEMA = [
     guild_id TEXT NOT NULL,
     refs TEXT NOT NULL,
     items TEXT NOT NULL,
+    declined TEXT NOT NULL,
     from_at INTEGER,
     files INTEGER NOT NULL,
     made_at INTEGER NOT NULL
@@ -544,8 +546,8 @@ export class HubStore {
 
   // --- guests (guests.ts)
 
-  async guests(): Promise<string[]> {
-    return (await this.rows('SELECT user_id FROM guests')).map((r) => String(r['user_id']))
+  async guests(): Promise<Array<{ id: string; endedAt: number | null }>> {
+    return (await this.rows('SELECT user_id, ended_at FROM guests')).map((r) => ({ id: String(r['user_id']), endedAt: r['ended_at'] == null ? null : Number(r['ended_at']) }))
   }
 
   async addGuest(userId: string) {
@@ -553,15 +555,22 @@ export class HubStore {
   }
 
   async shares(): Promise<Share[]> {
-    return (await this.rows('SELECT * FROM shares ORDER BY made_at, id')).map((r) => ({ id: String(r['id']), userId: String(r['user_id']), kind: String(r['kind']) as Share['kind'], guildId: String(r['guild_id']), refs: JSON.parse(String(r['refs'])) as string[], items: JSON.parse(String(r['items'])) as string[], from: r['from_at'] === null ? null : Number(r['from_at']), files: Number(r['files']) === 1, madeAt: Number(r['made_at']) }))
+    return (await this.rows('SELECT * FROM shares ORDER BY made_at, id')).map((r) => ({ id: String(r['id']), userId: String(r['user_id']), kind: String(r['kind']) as Share['kind'], guildId: String(r['guild_id']), refs: JSON.parse(String(r['refs'])) as string[], items: JSON.parse(String(r['items'])) as string[], declined: JSON.parse(String(r['declined'])) as string[], from: r['from_at'] === null ? null : Number(r['from_at']), files: Number(r['files']) === 1, madeAt: Number(r['made_at']) }))
   }
 
-  // All of it or none: a share that moves an item out of another changes both.
-  async putShares(shares: Share[], gone: string[]) {
+  // All of a guest's shares at once, or none: what moves from one into another is never in both or in neither.
+  async putShares(userId: string, shares: Share[], ended?: boolean) {
     await this.db.batch([
-      ...gone.map((id) => ({ sql: 'DELETE FROM shares WHERE id = ?', args: [id] })),
-      ...shares.map((s) => ({ sql: 'INSERT OR REPLACE INTO shares (id, user_id, kind, guild_id, refs, items, from_at, files, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', args: [s.id, s.userId, s.kind, s.guildId, JSON.stringify(s.refs), JSON.stringify(s.items), s.from, s.files ? 1 : 0, s.madeAt] })),
+      { sql: 'DELETE FROM shares WHERE user_id = ?', args: [userId] },
+      ...shares.map((s) => ({ sql: 'INSERT INTO shares (id, user_id, kind, guild_id, refs, items, declined, from_at, files, made_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', args: [s.id, userId, s.kind, s.guildId, JSON.stringify(s.refs), JSON.stringify(s.items), JSON.stringify(s.declined), s.from, s.files ? 1 : 0, s.madeAt] })),
+      ...(ended === undefined ? [] : [{ sql: 'UPDATE guests SET ended_at = ? WHERE user_id = ?', args: [ended ? Date.now() : null, userId] }]),
     ], 'write')
+  }
+
+  // The code that would sign this person's first device in, while it can.
+  async openCode(userId: string): Promise<number | null> {
+    const [row] = await this.rows('SELECT max(expires_at) AS at FROM pairings WHERE user_id = ? AND used_at IS NULL AND expires_at > ?', [userId, Date.now()])
+    return row?.['at'] == null ? null : Number(row['at'])
   }
 
   // --- bots

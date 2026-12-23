@@ -24,8 +24,10 @@ import type { DeviceRow } from './store.ts'
 
 export type ShareKind = 'category' | 'channel' | 'thread'
 // `items`: every channel and thread it opens, each named: one made later is not among them.
+// `refs`: what was pressed: the area, the channel, the threads. `declined`: what stands in it and stays shut.
 // `from`: nothing written before it; null: everything so far.
-export type Share = { id: string; userId: string; kind: ShareKind; guildId: string; refs: string[]; from: number | null; files: boolean; madeAt: number; items: string[] }
+export type Share = { id: string; userId: string; kind: ShareKind; guildId: string; refs: string[]; from: number | null; files: boolean; madeAt: number; items: string[]; declined: string[] }
+export type NewShare = Omit<Share, 'id' | 'userId' | 'madeAt' | 'declined'> & { declined?: string[] }
 type Rule = { from: number | null; files: boolean }
 type Json = Record<string, any>
 
@@ -83,10 +85,13 @@ function components(list: Json[], files: boolean, next: () => string) {
 }
 
 export class Guests {
-  private people = new Set<string>()
+  // Everyone who was ever made a guest, and since when his access is ended.
+  private people = new Map<string, number | null>()
   private shares = new Map<string, Share>()
   // Per guest: what each channel or thread opens to him.
   private rules = new Map<string, Map<string, Rule>>()
+  // One change at a time: each is made from what the one before left.
+  private last: Promise<unknown> = Promise.resolve()
 
   constructor(readonly hub: Hub) {}
 
@@ -96,7 +101,7 @@ export class Guests {
   }
 
   async load() {
-    this.people = new Set(await this.hub.store.guests())
+    this.people = new Map((await this.hub.store.guests()).map((g) => [g.id, g.endedAt]))
     this.shares = new Map((await this.hub.store.shares()).map((s) => [s.id, s]))
     this.reckon()
   }
@@ -114,37 +119,117 @@ export class Guests {
     return this.people.has(userId)
   }
 
+  /** The guests there are now, the one shared with last first. */
+  all() {
+    const last = (id: string) => Math.max(0, ...this.of(id).map((s) => s.madeAt))
+    return [...this.people].filter(([, ended]) => ended === null).map(([id]) => id).sort((a, b) => last(b) - last(a))
+  }
+
+  here(userId: string) {
+    return this.people.get(userId) === null
+  }
+
+  of(userId: string) {
+    return [...this.shares.values()].filter((s) => s.userId === userId)
+  }
+
+  share(id: string) {
+    return this.shares.get(id)
+  }
+
+  opens(userId: string, channelId: string): Rule | null {
+    return this.rules.get(userId)?.get(channelId) ?? null
+  }
+
+  private turn<T>(act: () => Promise<T>): Promise<T> {
+    const done = this.last.then(act)
+    this.last = done.catch(() => {})
+    return done
+  }
+
+  // His shares as they are from now on: kept first, then in force, then told. Nothing of it half way.
+  private async put(userId: string, next: Share[], ended?: boolean) {
+    const was = this.of(userId)
+    const now = next.filter((s) => s.items.length)
+    await this.hub.store.putShares(userId, now, ended)
+    for (const s of was) this.shares.delete(s.id)
+    for (const s of now) this.shares.set(s.id, s)
+    if (ended !== undefined) this.people.set(userId, ended ? Date.now() : null)
+    this.reckon()
+    this.hub.access.invalidate()
+    // His windows read everything again, also when only the start or the files changed.
+    for (const guild_id of new Set([...was, ...now].map((s) => s.guildId))) this.hub.events.send('ACCESS_CHANGED', { guild_id }, { userId })
+    this.told(userId)
+  }
+
+  /** The owner's windows read his page again. */
+  told(userId: string) {
+    this.hub.events.send('PERSON_SHARES', { user_id: userId }, { hubOwner: true })
+  }
+
+  // What another share opens now no longer belongs to these, and is not asked about again in them.
+  private without(shares: Share[], taken: Share[]) {
+    const items = new Set(taken.flatMap((s) => s.items))
+    return shares.map((s) => (s.items.some((id) => items.has(id)) ? { ...s, items: s.items.filter((id) => !items.has(id)), declined: [...new Set([...s.declined, ...s.items.filter((id) => items.has(id))])] } : s))
+  }
+
   /** The only way a guest is made: a new person of this hub, in none of its servers. */
   async make(username: string, name: string) {
     if (!this.on) throw new HttpError(404, 'Not found')
     const id = await this.hub.twin.createUser({ username, globalName: name })
     await this.hub.store.addGuest(id)
-    this.people.add(id)
+    this.people.set(id, null)
     this.hub.access.invalidate()
     return id
   }
 
-  /** Opens channels and threads to a guest. One that was open to him already now follows this share. */
-  async share({ userId, kind, refs, items, from, files }: Pick<Share, 'userId' | 'kind' | 'refs' | 'items' | 'from' | 'files'>): Promise<Share> {
-    if (!this.on || !this.is(userId)) throw new HttpError(404, 'Unknown guest')
-    const rows = await this.hub.twin.prisma.channel.findMany({ where: { id: { in: items } }, select: { id: true, type: true, guildId: true } })
-    const guildId = rows[0]?.guildId
-    if (!items.length || rows.length !== new Set(items).size || !guildId || !this.hub.guildIds.has(guildId) || rows.some((r) => r.guildId !== guildId)) throw new HttpError(404, 'Unknown channel')
-    if (rows.some((r) => r.type === PRIVATE_THREAD)) throw new HttpError(400, 'A private thread cannot be shared')
-    const share: Share = { id: randomUUID(), userId, kind, guildId, refs, from, files, madeAt: Date.now(), items: [...new Set(items)] }
-    const moved = [...this.shares.values()].filter((s) => s.userId === userId && s.items.some((id) => share.items.includes(id))).map((s) => ({ ...s, items: s.items.filter((id) => !share.items.includes(id)) }))
-    await this.hub.store.putShares([share, ...moved.filter((s) => s.items.length)], moved.filter((s) => !s.items.length).map((s) => s.id))
-    for (const s of moved) if (s.items.length) this.shares.set(s.id, s); else this.shares.delete(s.id)
-    this.shares.set(share.id, share)
-    this.changed(userId, guildId)
-    return share
+  /** Opens channels and threads to a guest, all or none. What was open to him already follows the new share. */
+  async add(userId: string, made: NewShare[]): Promise<Share[]> {
+    if (!this.on || !this.here(userId)) throw new HttpError(404, 'Unknown guest')
+    const items = made.flatMap((s) => s.items.map((id) => [id, s.guildId] as const))
+    const rows = new Map((await this.hub.twin.prisma.channel.findMany({ where: { id: { in: items.map(([id]) => id) } }, select: { id: true, type: true, guildId: true } })).map((r) => [r.id, r]))
+    if (!items.length || items.some(([id, guild]) => rows.get(id)?.guildId !== guild || !this.hub.guildIds.has(guild))) throw new HttpError(404, 'Unknown channel')
+    if ([...rows.values()].some((r) => r.type === PRIVATE_THREAD)) throw new HttpError(400, 'A private thread cannot be shared')
+    return this.turn(async () => {
+      if (!this.here(userId)) throw new HttpError(404, 'Unknown guest')
+      const madeAt = Date.now()
+      const shares = made.map((s) => ({ ...s, declined: s.declined ?? [], items: [...new Set(s.items)], id: randomUUID(), userId, madeAt }))
+      await this.put(userId, [...this.without(this.of(userId), shares), ...shares])
+      return shares
+    })
   }
 
-  // His windows read everything again, also when only the start or the files changed.
-  private changed(userId: string, guildId: string) {
-    this.reckon()
-    this.hub.access.invalidate()
-    this.hub.events.send('ACCESS_CHANGED', { guild_id: guildId }, { userId })
+  /** Changes one share: `now` gets it as it is and gives it back, or null to end it. What it was is the answer. */
+  async change(id: string, now: (share: Share) => Share | null): Promise<Share> {
+    return this.turn(async () => {
+      const share = this.shares.get(id)
+      if (!share) throw new HttpError(404, 'Unknown share')
+      const next = now(share)
+      await this.put(share.userId, this.of(share.userId).flatMap((s) => (s.id !== id ? [s] : next ? [next] : [])))
+      return share
+    })
+  }
+
+  /** A share as it was before, but for what was shared anew since. */
+  async restore(was: Share) {
+    return this.turn(async () => {
+      if (!this.here(was.userId)) throw new HttpError(410, 'It is too late to undo this')
+      const others = this.of(was.userId).filter((s) => s.id !== was.id)
+      await this.put(was.userId, [...others, ...this.without([was], others)])
+    })
+  }
+
+  /** End access: every share closed. Answers what there was, for Undo. */
+  async end(userId: string): Promise<Share[]> {
+    return this.turn(async () => {
+      const was = this.of(userId)
+      await this.put(userId, [], true)
+      return was
+    })
+  }
+
+  async back(userId: string, was: Share[]) {
+    return this.turn(() => this.put(userId, was, false))
   }
 
   /** What Access answers for a guest: he may view what is shared and holds no other right, not even to read what was
@@ -267,7 +352,7 @@ export class Guests {
 
   /** The guests who hear of a message by an alert (notifications.ts asks beside the members). */
   alerted(message: { id: string; channel_id: string }) {
-    return this.on ? [...this.people].filter((id) => this.rules.get(id)?.has(message.channel_id)) : []
+    return this.on ? this.all().filter((id) => this.rules.get(id)?.has(message.channel_id)) : []
   }
 
   /** Nobody but a guest is asked anything here: is this message one he may read at all? By the time its id was made. */
@@ -328,7 +413,8 @@ export class Guests {
       anchor = rows.at(-1)?.id ?? anchor
       if (!after) rows.reverse()
       const starter = !after && !hasMore && !rows.some((r) => r.id === channel.starterMessageId) ? await this.hub.api.starterOf(channel) : null
-      if (starter) rows.unshift(starter)
+      // By this thread's own start, also when its channel is open to him from before.
+      if (starter && (rule.from === null || starter.timestamp.getTime() >= rule.from)) rows.unshift(starter)
       out.push(...(await this.given(v, rows, channel.guildId)))
     }
     await this.open(v.userId, channelId)

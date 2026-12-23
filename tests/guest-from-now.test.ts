@@ -44,7 +44,7 @@ beforeAll(async () => {
   sam = new TestDevice(t.hub, { 'tailscale-user-login': login })
   await sam.pair(await t.hub.store.createPairing('sam', { userId: id }))
   await new Promise((r) => setTimeout(r, 5))
-  await t.hub.guests.share({ userId: id, kind: 'thread', refs: [thread], items: [thread], from: Date.now(), files: true })
+  await t.hub.guests.add(id, [{ kind: 'thread', guildId: t.config.guildId, refs: [thread], items: [thread], from: Date.now(), files: true }])
   ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: sam.origin, cookie: sam.cookie!, 'tailscale-user-login': login } })
   ws.on('message', (data) => heard.push(JSON.parse(String(data))))
   await new Promise((r) => ws.once('open', r))
@@ -152,12 +152,12 @@ test('shared again from now on, his app is told to read anew, and the words of b
   await post(thread, 'between the two')
   heard.length = 0
   await new Promise((r) => setTimeout(r, 5))
-  await t.hub.guests.share({ userId: id, kind: 'thread', refs: [thread], items: [thread], from: Date.now(), files: true })
+  await t.hub.guests.add(id, [{ kind: 'thread', guildId: t.config.guildId, refs: [thread], items: [thread], from: Date.now(), files: true }])
   await waitFor(() => heard.some((e) => e.t === 'ACCESS_CHANGED'))
   expect((await sam.json('/client/state')).history.instance).not.toBe(was)
   expect((await read()).messages).toEqual([])
   // Everything so far: then all of it, with the first message at its head.
-  await t.hub.guests.share({ userId: id, kind: 'thread', refs: [thread], items: [thread], from: null, files: true })
+  await t.hub.guests.add(id, [{ kind: 'thread', guildId: t.config.guildId, refs: [thread], items: [thread], from: null, files: true }])
   expect((await read()).messages.map((m) => m.content).slice(0, 2)).toEqual([`the first, edited ${OLD}`, `edited ${OLD}`])
 })
 

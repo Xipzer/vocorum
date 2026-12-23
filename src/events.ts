@@ -713,6 +713,7 @@ export class ClientEvents {
     if (event === 'MESSAGE_DELETE' && data.channel_id && data.id) await this.hub.jobs.removed(data.channel_id, data.id)
     if (event === 'MESSAGE_DELETE' && data.id) await this.hub.api.gone({ messageIds: [data.id] })
     if (REMOVALS.has(event) && data.id) await this.hub.api.gone({ channelId: data.id })
+    if (event === 'THREAD_CREATE' || event === 'CHANNEL_CREATE') this.hub.shares.grew(data)
     if (event === 'GUILD_MEMBER_REMOVE' && data.guild_id && data.user?.id) await this.hub.store.dropGuildSettings(data.user.id, data.guild_id)
     if (event === 'TYPING_START') this.noteTyping(data)
     if (event === 'MESSAGE_CREATE' && data.channel_id) this.typers.get(data.channel_id)?.delete(data.author?.id ?? '')
@@ -919,6 +920,8 @@ export class ClientEvents {
         const auto = rest.map((part) => /^auto-update\s+(on|off)$/i.exec(part)?.[1]?.toLowerCase()).find(Boolean)
         if (version) this.noteApp(connection, { version, build: rest.find((part) => /^build\s/i.test(part))?.replace(/^build\s+/i, ''), platform: rest.find((part) => part && !/^(build|ui|auto-update)\s/i.test(part)), ui, ...(auto && { autoUpdate: auto === 'on' }) })
         this.hello(ws, connection)
+        // What was taken from him while he was away is still on his device: he always reads his state again.
+        if (guest) this.write(ws, JSON.stringify({ t: 'ACCESS_CHANGED', d: { guild_id: this.hub.options.config.guildId } }))
       })
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500

@@ -49,6 +49,7 @@ import { Notifications } from './notifications.ts'
 import { Settings } from './settings.ts'
 import { Access, P } from './access.ts'
 import { Guests } from './guests.ts'
+import { Shares } from './shares.ts'
 import { Members } from './members.ts'
 import { MachineIconStore } from './machine-icons.ts'
 import { removalRefused } from './home-server.ts'
@@ -198,6 +199,7 @@ export class Hub {
   readonly settings: Settings
   readonly access: Access
   readonly guests: Guests
+  readonly shares: Shares
   readonly members: Members
   readonly requests: Requests
   readonly dms: DirectMessages
@@ -420,6 +422,7 @@ export class Hub {
     this.settings = new Settings(this)
     this.access = new Access(this)
     this.guests = new Guests(this)
+    this.shares = new Shares(this)
     this.members = new Members(this)
     this.requests = new Requests(this)
     this.dms = new DirectMessages(this)
@@ -1252,6 +1255,7 @@ export class Hub {
   }
 
   async bindFirstPairing(req: http.IncomingMessage, device: { id: string; userId: string | null }) {
+    if (device.userId && this.guests.is(device.userId)) this.guests.told(device.userId)
     const login = this.firstPairings.get(req)
     if (!login) return
     const userId = device.userId

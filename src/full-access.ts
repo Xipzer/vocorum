@@ -11,6 +11,7 @@ import { HttpError } from './auth.ts'
 import { readJson } from './http.ts'
 import type { Viewer } from './client-api.ts'
 import { snowflakeTime } from './discord/rest.ts'
+import type { Share } from './guests.ts'
 import type { Hub } from './hub.ts'
 
 export const FULL_ACCESS_FEATURE = 'full-access-v1'
@@ -43,9 +44,9 @@ export type FullAccessPerson = { id: string; name: string; devices: number }
 type StepName = 'sign-out' | 'servers' | 'account' | 'runs'
 type Added = { kind: 'device' | 'code' | 'person' | 'role' | 'bot'; id: string; name: string; guild_id: string | null; at: number }
 type Step = { step: StepName; ok: boolean; count?: number; failed?: string[] }
-export type Ended = { id: string; name: string; already: boolean; steps: Step[]; undo_ms: number | null; from_discord: boolean; since: number | null; added: Added[]; missing: string[] }
+export type Ended = { id: string; name: string; already: boolean; steps: Step[]; undo_ms: number | null; from_discord: boolean; since: number | null; added: Added[]; missing: string[]; guest?: true; tailscale?: true }
 // A person's places: servers with their roles, rights on single channels, private threads.
-type Places = { members: Array<{ guildId: string; roles: string }>; rights: Array<{ channel: string; allow: string; deny: string }>; threads: string[] }
+type Places = { shares?: Share[]; members: Array<{ guildId: string; roles: string }>; rights: Array<{ channel: string; allow: string; deny: string }>; threads: string[] }
 
 class StepFailed extends Error {
   constructor(readonly failed: string[]) {
@@ -149,6 +150,7 @@ export class FullAccess {
     if (!user) throw new HttpError(404, `No person "${idOrName}"`)
     const id = user.id
     if (id === config.ownerUserId) throw new HttpError(400, 'The owner cannot be removed')
+    if (this.hub.guests.is(id)) return this.endGuest(id, user.globalName ?? user.username)
     const [row] = (await this.db.execute({ sql: 'SELECT at FROM full_access_since WHERE user_id = ?', args: [id] })).rows
     // Pressed again: since when is as the first answer said.
     const since = row ? Number(row['at']) : (this.told.get(id)?.since ?? null)
@@ -168,23 +170,7 @@ export class FullAccess {
       }
     }
     let codes = 0
-    const signOut = async () => {
-      let out = 0
-      // A device can make a code for itself, and a code a device: again until neither is left.
-      for (let round = 0; round < 5; round++) {
-        const devices = (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && this.hub.userOf(d) === id)
-        for (const d of devices) {
-          await this.hub.store.revokeDevice(d.id)
-          this.hub.disconnectDevice(d.id)
-          await this.hub.leaveDocks(d.id)
-        }
-        const dropped = await this.hub.store.dropPairings(id)
-        out += devices.length
-        codes += dropped
-        if (!devices.length && !dropped) return out
-      }
-      throw new Error('devices or codes are still being made')
-    }
+    const signOut = () => this.signOut(id, (dropped) => { codes += dropped })
     await step('sign-out', signOut)
     // Noted before anything is taken, so Undo has it also when a step fails half way. Its seconds begin with the answer:
     // stopping the runs can take longer than they last.
@@ -219,6 +205,58 @@ export class FullAccess {
     }
     // Routines are Kimaki's, and it does not say when each was made.
     return { id, name: user.globalName ?? user.username, already: nothing, steps, undo_ms: left ? Math.max(0, left.until - Date.now()) : null, from_discord: fromDiscord, since, added, missing: ['routine'] }
+  }
+
+  // A guest only reads: he is signed out and his shares are closed. He is no member, gave no orders and made nothing.
+  private async endGuest(id: string, name: string): Promise<Ended> {
+    const { guests } = this.hub
+    const already = !guests.here(id)
+    const steps: Step[] = []
+    const step = async (what: StepName, act: () => Promise<number>) => {
+      try {
+        steps.push({ step: what, ok: true, count: await act() })
+      } catch (error) {
+        console.error(`[access] ${what}`, error)
+        steps.push({ step: what, ok: false })
+      }
+    }
+    // The shares first: from here on whatever is still signed in reads nothing.
+    let was: Share[] = []
+    await step('servers', async () => (was = await guests.end(id)).length)
+    await step('sign-out', () => this.signOut(id))
+    const tailscale = Boolean((await this.hub.store.profiles())[id]?.tailscaleLogin)
+    await step('account', async () => {
+      await this.hub.store.setProfile(id, { tailscaleLogin: null })
+      await this.hub.refreshLogins()
+      return tailscale ? 1 : 0
+    })
+    const kept = this.left.get(id)
+    if (!already || was.length) {
+      clearTimeout(kept?.timer)
+      const timer = setTimeout(() => this.left.delete(id), UNDO_MS)
+      timer.unref()
+      this.left.set(id, { members: [], rights: [], threads: [], shares: was, until: Date.now() + UNDO_MS, timer })
+    }
+    const left = this.left.get(id)
+    return { id, name, guest: true, ...(tailscale && { tailscale }), already: already && steps.every((s) => s.ok && !s.count), steps, undo_ms: left ? Math.max(0, left.until - Date.now()) : null, from_discord: false, since: null, added: [], missing: [] }
+  }
+
+  private async signOut(id: string, codes = (_: number) => {}) {
+    let out = 0
+    // A device can make a code for itself, and a code a device: again until neither is left.
+    for (let round = 0; round < 5; round++) {
+      const devices = (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && this.hub.userOf(d) === id)
+      for (const d of devices) {
+        await this.hub.store.revokeDevice(d.id)
+        this.hub.disconnectDevice(d.id)
+        await this.hub.leaveDocks(d.id)
+      }
+      const dropped = await this.hub.store.dropPairings(id)
+      out += devices.length
+      codes(dropped)
+      if (!devices.length && !dropped) return out
+    }
+    throw new Error('devices or codes are still being made')
   }
 
   private async places(userId: string): Promise<Places> {
@@ -271,6 +309,7 @@ export class FullAccess {
     const left = this.left.get(id)
     if (!left || left.until < Date.now()) throw new HttpError(410, 'It is too late to undo this')
     clearTimeout(left.timer)
+    if (left.shares) await this.hub.guests.back(id, left.shares)
     for (const m of left.members) {
       if (!this.hub.guildIds.has(m.guildId)) continue
       await this.hub.community.comesBack(m.guildId, id)

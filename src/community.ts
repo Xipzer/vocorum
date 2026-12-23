@@ -22,6 +22,8 @@ import { imageType, writeImage } from './settings.ts'
 
 const FORUMS = new Set([15, 16])
 const WELCOME_TTL_MS = 24 * 3600_000
+// A guest's code: he signs in on one device, the day he is told (guests.ts).
+const GUEST_TTL_MS = 24 * 60 * 60_000
 
 type Role = { id: string; name: string; color?: number; hoist?: boolean; position?: number; permissions?: string; managed?: boolean; mentionable?: boolean; flags?: number }
 type Member = { user: { id: string; username?: string; global_name?: string | null; avatar?: string | null; bot?: boolean }; nick?: string | null; roles?: string[]; joined_at?: string }
@@ -332,8 +334,10 @@ export class Community {
     if (!user || user.bot) throw new HttpError(404, 'Unknown person')
     if (!(await this.pending()).has(userId)) throw new HttpError(409, 'They have already joined. To add a device, they make a code from a device they have.')
     await this.db.execute({ sql: 'DELETE FROM pairings WHERE user_id = ? AND used_at IS NULL', args: [userId] })
-    const code = await this.hub.store.createPairing(`${user.username}'s first device`, { userId, ttlMs: WELCOME_TTL_MS })
-    return { code, expires_at: Date.now() + WELCOME_TTL_MS }
+    if (this.hub.guests.is(userId) && !(this.hub.guests.on && this.hub.guests.here(userId))) throw new HttpError(404, 'Unknown person')
+    const ttlMs = this.hub.guests.is(userId) ? GUEST_TTL_MS : WELCOME_TTL_MS
+    const code = await this.hub.store.createPairing(`${user.username}'s first device`, { userId, ttlMs })
+    return { code, expires_at: Date.now() + ttlMs }
   }
 
   async emojiOf(guildId: string) {
