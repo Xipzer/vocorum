@@ -269,6 +269,10 @@ const hostile: Record<string, Shape> = {
   'one tag of many attributes': fill(' name="a"', '<property'),
   'open brackets of tags': fill('<a '),
   'headings of a password': fill('### Password\n', '\n'),
+  'points of a password': fill('- **Password**\n', '\n'),
+  'seed phrases': fill('Seed phrase: abandon ability able about '),
+  'one long seed phrase': fill('abandon ', '\nSeed phrase: '),
+  'fences under a password': fill('### Password\n```\n', '\n'),
   'headings with nothing below': fill('**Password**\n\n', '\n'),
   'a long cell under a password': fill(' ', '\n| password |\n|---|\n| a', 'b |\n'),
   'rows under a password': fill('| a | b2c3d4e |\n', '\n| user | password |\n|---|---|\n', ''),
@@ -686,6 +690,17 @@ test.each(ways)('a value goes that stands under its name, as a heading or the he
   expect(shown).toEqual([])
   expect(masked('## Now\n| Name-1 | Password | Note |\n|---|---|---|\n| me-12 | hunter2x9 | since 12-Dec |\n\nNext-12\n')).toBe('## Now\n| Name-1 | Password | Note |\n|---|---|---|\n| me-12 | [redacted] | since 12-Dec |\n\nNext-12\n')
   for (const text of ['### Password\nChoose a long one of 12 signs.', '**Password**\nRequired', '## Token\nPEPE-2', '**Tokens**\n1,204', '| Token | Price |\n|---|---|\n| PEPE-2 | 12.5 |', '| Tokens | Cost |\n|---|---|\n| 12000 | $3 |', '| password | user |\n|---|---|\n| yes | me |', 'token → PEPE-2', '**Password**\n\n## Next-12', '| Key | Action |\n|---|---|\n| Ctrl-2 | open |', '| Tests that failed before and pass now | n |\n|---|---|\n| `item-12-x` | 1 |', '| Password source | n |\n|---|---|\n| `ADMIN_PASSWORD` | 1 |']) expect(masked(`## Now\n\n${text}\n`)).toBe(`## Now\n\n${text}\n`)
+})
+
+test.each(ways)('a value goes under a name in a list, behind a picture or in backticks, and a seed phrase wherever its name stands: %s', (_, masked) => {
+  const shown: string[] = [], phrase = 'abandon ability able about above absent absorb abstract absurd abuse access accident'
+  for (const text of ['- **Password**\n  @', '1. **Password**\n   `@`', '**Password**\n- `@`', '- **API key**\n  - `@`', '### \u{1F511} Password\n@', '### 3. Password\n@', '### Password (prod)\n@', '### `DB_PASSWORD`\n@', '**Password**<br>\n@', '**Password** → `@`', '| \u{1F464} User | \u{1F511} Password (new) |\n|---|---|\n| me | @ |'])
+    if (/hunter/.test(masked(`## Now\n\n${text.replaceAll('@', () => 'hunter2x9')}\n`))) shown.push(text)
+  for (const text of ['Seed phrase: @', '**Seed phrase:** @', '**Recovery phrase**: `@`', 'Seed phrase (12 words): @', 'seed phrase → @', 'The seed phrase is `@`', 'seed phrase:\n@', 'Mnemonic:\n\n@', '### Seed phrase\n@', '**Your recovery phrase**\n`@`', '### Seed phrase\n```\n@\n```', '| seed phrase | @ |', '| wallet | mnemonic |\n|---|---|\n| a | `@` |'])
+    // Also while it is still being written.
+    for (const said of [`${phrase}\n`, phrase, phrase.slice(0, 29)]) if (/ability able/.test(masked(`## Now\n\n${text.split('@')[0]}${said}`))) shown.push(text)
+  expect(shown).toEqual([])
+  for (const text of ['- **Password**\n- `item-12`', '- **Password**\n- **User-12**', 'Seed phrase: never share it with anybody, and keep it offline.', 'The seed phrase is never written into any file', '**Key files**\n- `src/mask-secrets-2.ts`', '### Key points\nitem-12', '**API key page**\nhttps://x.test/item/123456789012', '**Token file**\n`/srv/me/app-12/token.json`', '### Seed phrase\nTwelve words, kept offline.', '**Backup words**\nWrite them down.']) expect(masked(`## Now\n\n${text}\n`)).toBe(`## Now\n\n${text}\n`)
 })
 
 test.each(ways)('a login behind -u without its curl, and a key inside an address, go: %s', (_, masked) => {

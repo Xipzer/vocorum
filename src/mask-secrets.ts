@@ -350,7 +350,11 @@ const LOOKS_SECRET = /(?<![\w-])(?=[\w-]{0,40}\d)(?=[\w-]{0,40}[A-Za-z])[\w-]{6,
 const GOES_ON = /^[+-]?(?:[ \t]{0,40}(?:\?\??=?|:|\|\||&&)(?=\s)|[ \t]{1,40}\+(?=\s)|[ \t]{0,40}\.[A-Za-z_]\w{0,40}\()/
 const MAY_GO_ON = /^[+-]?[ \t]{0,40}(?:\?{0,2}=?|:|\|{1,2}|&{1,2}|\+|\.(?:[A-Za-z_]\w{0,40})?)$/
 const LIST_ITEM = /^[ \t]*-[ \t]+\S/
-const SEED_PHRASE = /^[a-z]{3,8}(?:[ ,\t]+[a-z]{3,8}){3,}[ ,\t]*$/
+// Its last word may still be being written.
+const SEED_PHRASE = /^[a-z]{3,8}(?:[ ,\t]+[a-z]{3,8}){3,}(?:[ ,\t]+[a-z]{1,2})?[ ,\t]*$/
+// The same name in words: Seed phrase, Your recovery phrase, Backup words.
+const PHRASE_NAMED = /(?:^|[ _-])(?:seed|recovery|backup|secret)[ _-](?:phrase|words?)$/i
+const phraseTitle = (name: string) => PHRASE_NAMED.test(name) || phraseName(name.replace(/[ -]+/g, '_'))
 type Below = { hide: Span[]; end: number }
 // YAML's text over several lines (password: |, >-, also with a type before it), or a type alone: every line set in deeper.
 const BLOCK = /^(?:(?:!{1,2}[\w-]{1,20}|&[\w-]{1,40})[ \t]+){0,2}(?:[|>][\d+-]{0,2}|!{1,2}[\w-]{1,20}|&[\w-]{1,40})(?:[ \t]+#.*)?$/
@@ -406,7 +410,7 @@ function fenced(text: string, lineEnd: number, name: string, strength: number): 
     } else if (FENCE.test(said)) return { hide, end: eol }
     else {
       const start = i + /^[ \t>]*/.exec(said)![0].length, value = text.slice(start, eol).trimEnd(), alone = !/\s/.test(value)
-      if (value !== REDACTED && (alone ? secretLike(value, strength, strength !== WEAK) : phraseName(name) && SEED_PHRASE.test(value))) hide.push([start, start + value.length])
+      if (value !== REDACTED && (alone ? secretLike(value, strength, strength !== WEAK) : phraseTitle(name) && SEED_PHRASE.test(value))) hide.push([start, start + value.length])
     }
     end = eol
     if (newline < 0) return { hide, end }
@@ -807,11 +811,18 @@ function argued(text: string, page: boolean, reads: Reads): Span[] {
 
 // A literal beside a secret's name with neither "=" nor ":" between them: password == "x", token || "x", IDENTIFIED BY 'x',
 // #define WIFI_PASSWORD "x"; also without quotes when it has letters and digits: password is x1y2z3w4.
-const BESIDE = /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]{0,159})(?:["'`]\]?)?[ \t]{0,8}(?:(?:[!=]==?|\|\||\?\?|-|->|=>|→|⇒|is|was|BY)[ \t]{1,8}|(?<=[ \t]))(?:(["'`])(?=\S)|(?<!["'`]\]?[ \t]{0,8})(?=[^\s"'`]{0,40}\d)(?=[^\s"'`]{0,40}[A-Za-z])(?=[A-Za-z0-9_!@#$%^&*+/-]{8,256}(?:[\s,;.)]|$)))/g
+const BESIDE = /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]{0,159})(?:["'`]\]?)?(?:\*{2,3}(?=[ \t]{0,8}(?:->|=>|→|⇒)))?[ \t]{0,8}(?:(?:[!=]==?|\|\||\?\?|-|->|=>|→|⇒|is|was|BY)[ \t]{1,8}|(?<=[ \t]))(?:(["'`])(?=\S)|(?<!["'`]\]?[ \t]{0,8})(?=[^\s"'`]{0,40}\d)(?=[^\s"'`]{0,40}[A-Za-z])(?=[A-Za-z0-9_!@#$%^&*+/-]{8,256}(?:[\s,;.)]|$)))/g
 // <password>x</password>, <property name="password">x<, <input type="password" value="x">.
 const MARKUP = /<(?:([A-Za-z_][\w.:-]{0,80})(?=>)|[A-Za-z][\w.:-]{0,40}(?=[ \t])[^<>\n]{0,200}?[ \t](?:name|key|id|type)=["']([A-Za-z_][\w.:-]{0,80})["'])(?:[^<>\n]{0,200}?[ \t]value=(["'])(?=[^"'\s])|[^<>\n]{0,200}>(?=[^<\s]))/g
+// Seed phrase: twelve words, on one line with its name: behind a colon, an arrow, in the next cell, or in quotes. Up to eleven
+// words only when nothing follows them, so a sentence stays.
+const PHRASE = /(?<![A-Za-z0-9])(?:(?:[Ss]eed|[Rr]ecovery|[Bb]ackup|[Ss]ecret)[ _-](?:[Pp]hrase|[Ww]ords?)|[Mm]nemonic)(?:[ \t]\([^()\n]{0,40}\))?[*_`"']{0,4}[ \t]{0,40}(?:(?:is|was)[ \t]{1,8}[*_]{0,3}(?=[`"'])|(?:=>|->|[:=→⇒|])[*_]{0,3}[ \t]{0,40}[*_]{0,3})[`"']?(?=([a-z]{3,8}(?:[ ,\t]{1,4}[a-z]{3,8}){3,}(?:[ ,\t]{1,4}[a-z]{1,2}(?=\n|$))?))/g
 function besides(text: string): Span[] {
   const spans: Span[] = []
+  for (const m of text.matchAll(PHRASE)) {
+    const at = m.index + m[0].length, end = at + m[1]!.length
+    if (/^[ ,\t]*(?:[`"'*_|<\r\n]|$)/.test(text.slice(end, end + 40)) || m[1]!.split(/[ ,\t]+/).length >= 12) spans.push([at, end])
+  }
   BESIDE.lastIndex = 0
   for (let m = BESIDE.exec(text); m; m = BESIDE.exec(text)) {
     const strength = /^(?:identified|requirepass)$/i.test(m[1]!) ? STRONG : nameStrength(m[1]!), at = BESIDE.lastIndex
@@ -835,12 +846,19 @@ function besides(text: string): Span[] {
 }
 // A value that stands under its name with nothing between them: below a heading or a name in bold, or in the column of a
 // table. Under a word that is common in a sentence, as a token and a key are, only what is random by its look.
-const TITLE = /(?:^|\n)[ \t>]{0,8}(?:#{1,6}[ \t]{1,4}[*_]{0,3}|[*_]{2,3})([A-Za-z_](?:[\w -]{0,60}\w)?)[*_]{0,3}:?[*_]{0,3}[ \t]{0,40}\r?(?=\n)/g
+// The name may stand in a list, in backticks, behind a number or a picture, and have a remark in brackets behind it. A seed
+// phrase's name needs no mark, only its colon.
+const TITLE = /(?:^|\n)([ \t>]{0,8})((?:[-*+]|\d{1,3}[.)])[ \t]{1,4})?(?:#{1,6}[ \t]{1,4}[*_]{0,3}|[*_]{2,3}|(?=[^\n]{0,60}(?:[Pp]hrase|[Ww]ords?|[Mm]nemonic)[^\n]{0,44}:[ \t]{0,40}\r?\n))(?:\d{1,3}[.)]?[ \t]{1,4})?(?:[^\w\s`*#|]{1,8}[ \t]{1,4})?`?([A-Za-z_](?:[\w -]{0,60}\w)?)`?(?:[ \t]{1,4}\([^()\n]{0,40}\))?[*_]{0,3}:?[*_]{0,3}(?:<br ?\/?>|\\)?[ \t]{0,40}\r?(?=\n)/g
 const TABLE_RULE = /\n[ \t>]{0,8}(?=[^\n]{0,2000}\|)\|?[ \t]{0,40}:?-{1,200}:?[ \t]{0,40}(?:\|[ \t]{0,40}(?::?-{1,200}:?[ \t]{0,40})?){0,60}\r?(?=\n)/g
 const TABLE_ROWS = 1000, TABLE_LENGTH = 64_000
+// Key files, Key points: there the word says that they matter.
+const titleStrength = (name: string) => (PHRASE_NAMED.test(name) ? STRONG : nameStrength(name.replace(/^key[ -]+(?=\w)/i, '').replace(/[ -]+/g, '_')))
+// An address, whose secrets have rules of their own, and a file.
+const PLACE = /^(?:[a-z][a-z\d+.-]{0,20}:\/\/|[~.]{0,2}\/(?:[\w.@-]+\/){1,20}[\w.@-]*\.\w{1,8}(?::\d+)?$|(?:~|\/(?:home|Users|root|etc|var|tmp|opt|srv|usr|mnt|private|Volumes|Applications))\/|(?:[\w.@-]+\/){1,20}[\w@-][\w.@-]*\.[A-Za-z]{1,8}(?::\d+)?$)/
 function underName(name: string, value: string, code: boolean) {
-  const said = name.trim(), strength = nameStrength(said.replace(/[ -]+/g, '_'))
-  if (!strength || !value || /\s/.test(value) || value.includes(REDACTED) || STAND_IN.test(value) || /^0x[\da-f]+$/i.test(value)) return false
+  const said = name.trim(), strength = titleStrength(said)
+  if (strength && phraseTitle(said) && SEED_PHRASE.test(value)) return true
+  if (!strength || !value || /\s/.test(value) || PLACE.test(value) || nameStrength(/^([A-Za-z_]\w{0,80})=./.exec(value)?.[1] ?? '') || value.includes(REDACTED) || STAND_IN.test(value) || /^0x[\da-f]+$/i.test(value)) return false
   if (RANDOM.test(value)) return true
   // A long heading speaks of something else, and what is cut short with … hides itself.
   if (strength !== STRONG || /^(?:\w*[a-z])?tokens?$/i.test(said) || said.split(/[ _-]+/).length > 4 || value.includes('…') || (!code && /^[\d.,]+(?:e[+-]?\d+)?$/i.test(value))) return false
@@ -849,7 +867,7 @@ function underName(name: string, value: string, code: boolean) {
 }
 // What a cell or a line holds without the marks around it.
 const bare = (text: string, from: number, to: number): [number, number, boolean] => {
-  const said = text.slice(from, to).trimEnd(), lead = /^[\s>]*[*_]{0,3}[`"']?/.exec(said)![0].length, tail = /[`"']?[*_]{0,3}$/.exec(said.slice(Math.max(lead, said.length - 8)))![0].length
+  const said = text.slice(from, to).trimEnd(), lead = /^[\s>]*(?:[-*+•][ \t]+)?[*_]{0,3}[`"']?/.exec(said)![0].length, tail = /[`"']?[*_]{0,3}$/.exec(said.slice(Math.max(lead, said.length - 8)))![0].length
   return [from + lead, Math.max(from + lead, from + said.length - tail), /[`"']$/.test(said.slice(0, lead))]
 }
 // The cells of a table's row.
@@ -859,20 +877,22 @@ const cells = (text: string, from: number, to: number) => {
   for (let i = a; i <= to && out.length < 60; i++) if (i === to || (text[i] === '|' && text[i - 1] !== '\\')) { out.push([a, i]); a = i + 1 }
   return out
 }
-const ofSecret = (name: string) => /^[A-Za-z_][\w -]*$/.test(name) && nameStrength(name.replace(/[ -]+/g, '_')) > 0
-const heads = (text: string, from: number, to: number) => cells(text, from, to).map(([a, b]) => { const [start, end] = bare(text, a, b); return text.slice(start, end) })
+const ofSecret = (name: string) => /^[A-Za-z_][\w -]*$/.test(name) && titleStrength(name) > 0
+const heads = (text: string, from: number, to: number) => cells(text, from, to).map(([a, b]) => { const [start, end] = bare(text, a, b); return text.slice(start, end).replace(/^[^\w`]{1,8}[ \t]+|[ \t]+\([^()]*\)$/g, '') })
 function titled(text: string, reads: Reads): Span[] {
   const spans: Span[] = []
   TITLE.lastIndex = 0
   for (let m = TITLE.exec(text); m; m = TITLE.exec(text)) {
-    const strength = nameStrength(m[1]!.replace(/[ -]+/g, '_')), at = TITLE.lastIndex
+    const name = m[3]!, strength = titleStrength(name), at = TITLE.lastIndex
     if (!strength) continue
-    const block = fenced(text, at, m[1]!, strength)
+    const block = fenced(text, at, name, strength)
     if (block) { spans.push(...block.hide); reads(m.index + 1, block.end); continue }
     let from = at + 1, eol = text.indexOf('\n', from)
     if (eol >= 0 && !text.slice(from, eol).trim()) { from = eol + 1; eol = text.indexOf('\n', from) }
     const [start, end, code] = bare(text, from, eol < 0 ? text.length : eol)
-    if (underName(m[1]!, text.slice(start, end), code)) spans.push([start, end])
+    // The next point of the same list is not what stands under this one.
+    const next = m[2] !== undefined && /^([ \t>]*)[-*+•][ \t]/.exec(text.slice(from, from + 40))
+    if (!(next && next[1]!.length <= m[1]!.length) && underName(name, text.slice(start, end), code)) spans.push([start, end])
     reads(m.index + 1, eol < 0 ? text.length : from)
   }
   TABLE_RULE.lastIndex = 0
