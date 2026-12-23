@@ -5,7 +5,7 @@
 // scrolls and the rail jumps as if every emoji were there. A drawn cell gets its image a
 // little later than itself, a few rows at a time: every emoji is an SVG document of its own.
 
-import { createContext, memo, type KeyboardEvent, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { createContext, memo, type KeyboardEvent, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { copyText } from './clipboard.tsx'
 import { Outlines } from './LoadingRows.tsx'
@@ -123,7 +123,7 @@ export function EmojiDrawer({ guildId, onPick, onDelete }: { guildId?: string; o
 }
 
 type CellAction = { item: Item; at: SheetAt }
-const CellActions = createContext<(action: CellAction) => void>(() => {})
+const CellActions = createContext<{ show: (action: CellAction) => void; favorite: (emoji: string, cell?: HTMLElement) => boolean }>({ show: () => {}, favorite: () => false })
 
 type PickCell = (emoji: string, shift: boolean) => void
 // Keep the image directly in the cell so the row loader can count it.
@@ -136,10 +136,12 @@ function pickerGlyph(tag: string) {
 }
 
 const Cell = memo(function Cell({ item, lit, pick, hover }: { item: Item; lit: boolean; pick: PickCell; hover: (item: Item) => void }) {
-  const show = useContext(CellActions)
+  const { show, favorite } = useContext(CellActions)
   const press = usePress(at => show({ item, at }))
+  const [ring, setRing] = useState(false)
   return (
-    <button className="emoji-cell" {...press} onClick={e => pick(item[0], e.shiftKey)} onMouseEnter={() => hover(item)} aria-label={item[1] || item[0]}>
+    <button className="emoji-cell" {...press} data-ring={ring || undefined} onAnimationEnd={() => setRing(false)}
+      onClick={e => e.altKey ? setRing(favorite(item[0], e.currentTarget)) : pick(item[0], e.shiftKey)} onMouseEnter={() => hover(item)} aria-label={item[1] || item[0]}>
       {lit && pickerGlyph(item[0])}
     </button>
   )
@@ -196,24 +198,35 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: PickCe
   const [used] = useState(recentEmoji)
   const [favorites, setFavorites] = useState(() => savedEmoji(FAVORITES_KEY))
   const [action, setAction] = useState<CellAction | null>(null)
+  // Favorites stand above the rest: the cell clicked stays under the pointer as a row comes or goes there.
+  const held = useRef<{ cell: HTMLElement; top: number }>(undefined)
+  useLayoutEffect(() => {
+    const at = held.current
+    held.current = undefined
+    if (at?.cell.isConnected) scroll.current!.scrollTop += at.cell.getBoundingClientRect().top - at.top
+  }, [favorites])
+  /** Puts it in Favorites, or takes it out; true when it went in. */
+  const favorite = useCallback((emoji: string, cell?: HTMLElement) => {
+    const before = savedEmoji(FAVORITES_KEY), others = before.filter(e => e !== emoji), added = others.length === before.length
+    const next = added ? [emoji, ...others] : others
+    try {
+      localStorage.setItem(FAVORITES_KEY, JSON.stringify(next))
+      held.current = cell && { cell, top: cell.getBoundingClientRect().top }
+      setFavorites(next)
+      return added
+    } catch { store.fail('Could not save emoji favorites on this device.') }
+    return false
+  }, [])
+  const cellActions = useMemo(() => ({ show: setAction, favorite }), [favorite])
   // Keep the target independent of recycled grid rows and the draft selection.
   const menu = useMemo<SheetSpec | null>(() => {
     if (!action) return null
     const { item: [emoji, name], at } = action
-    const remove = favorites.includes(emoji)
-    const change = () => {
-      const others = savedEmoji(FAVORITES_KEY).filter(e => e !== emoji)
-      const next = remove ? others : [emoji, ...others]
-      try {
-        localStorage.setItem(FAVORITES_KEY, JSON.stringify(next))
-        setFavorites(next)
-      } catch { store.fail('Could not save emoji favorites on this device.') }
-    }
     return { title: name || emoji, at, badge: emojify(emoji), groups: [[
-      { label: remove ? W.removeFromFavorites : W.addToFavorites, icon: 'star', run: change },
+      { label: favorites.includes(emoji) ? W.removeFromFavorites : W.addToFavorites, icon: 'star', run: () => void favorite(emoji) },
       { label: 'Copy Emoji', icon: 'copy', run: () => void copyText(emoji) },
     ]] }
-  }, [action, favorites])
+  }, [action, favorites, favorite])
   const all = useMemo<Array<Group & { mark: ReactNode }>>(() => {
     if (!groups) return []
     // Another server's emoji in the recent list can't be sent here: leave them out.
@@ -563,7 +576,7 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: PickCe
           {!groups && (
             lost ? <PanelError retry={read}>Couldn't load the emoji.</PanelError> : <Outlines of="emoji" label="Loading the emoji" />
           )}
-          <CellActions.Provider value={setAction}>
+          <CellActions.Provider value={cellActions}>
             {shown.map((g, i) => (
               <section key={g.name}>
                 <h4>{g.name}</h4>

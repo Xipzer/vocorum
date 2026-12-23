@@ -153,9 +153,25 @@
   grid-auto-rows: 48px;
 }
 .emoji-cell {
+  position: relative;
   height: 48px;
   border-radius: var(--r-inline);
   font: 40px/1 var(--emoji-font), sans-serif;
+}
+/* Alt and a click put it in Favorites: Discord's ring spreads from it once. */
+:where(html:not([data-motion='reduce'])) .emoji-cell[data-ring]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--warn);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 1;
+  animation: emoji-ring 250ms ease-out both;
+}
+@keyframes emoji-ring {
+  from { opacity: 1; transform: scale(0.8); }
+  to { opacity: 0; transform: scale(1.6); }
 }
 .picker-initials {
   display: grid;

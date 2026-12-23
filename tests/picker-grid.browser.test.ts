@@ -110,3 +110,38 @@ for (const theme of ['vocorum', 'dark']) for (const phone of [true, false]) for 
     } finally { release.resolve(); await p.context().close() }
   }, 30_000)
 }
+
+// Discord's Alt and a click: in Favorites without sending it, a ring spreads from it once, and it stays where it was
+// clicked, so a second one takes it out again. The picker stays open and nothing is typed.
+for (const still of [false, true]) test.skipIf(!behaviour)(`Alt and a click put an emoji in Favorites${still ? ', without the ring under Reduce motion' : ''}`, async () => {
+  const p = await f.page('desktop', { theme: 'dark' }, { motion: still ? 'reduced' : true })
+  try {
+    await p.route('**/client/guilds/*/emojis', r => r.fulfill({ json: entries }))
+    await p.route('**/client/emojis/*', r => r.fulfill({ contentType: 'image/svg+xml', body: art }))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.getByRole('button', { name: 'Emoji', exact: true }).click()
+    const picker = p.locator('.emoji-picker'), of = (group: string) => picker.locator('section', { has: p.getByRole('heading', { name: group, exact: true }) })
+    const cell = picker.locator('section').nth(1).getByRole('button').nth(3)
+    await cell.waitFor()
+    if (still) await picker.locator('.emoji-scroll').evaluate(el => { el.scrollTop = 40 })
+    await p.waitForTimeout(300)
+    const name = (await cell.getAttribute('aria-label'))!, box = (await cell.boundingBox())!, x = box.x + 24, y = box.y + 24
+    const rings = await p.evaluateHandle(() => {
+      const seen: Array<{ name: string; ms: number }> = []
+      document.addEventListener('animationstart', e => { if (e.animationName === 'emoji-ring') seen.push({ name: (e.target as Element).getAttribute('aria-label')!, ms: parseFloat(getComputedStyle(e.target as Element, '::after').animationDuration) * 1000 }) })
+      return seen
+    })
+    await p.keyboard.down('Alt')
+    await p.mouse.click(x, y)
+    await of('Favorites').getByRole('button', { name, exact: true }).waitFor()
+    await p.waitForTimeout(400)
+    expect(await rings.jsonValue()).toEqual(still ? [] : [{ name, ms: 250 }])
+    expect(await p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.emoji-cell')?.getAttribute('aria-label'), [x, y])).toBe(name)
+    await p.mouse.click(x, y)
+    await of('Favorites').waitFor({ state: 'detached' })
+    await p.keyboard.up('Alt')
+    expect((await rings.jsonValue()).length).toBe(still ? 0 : 1)
+    expect(await picker.isVisible()).toBe(true)
+    expect(await p.locator('.composer textarea').first().inputValue()).toBe('')
+  } finally { await p.context().close() }
+}, 30_000)
