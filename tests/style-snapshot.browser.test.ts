@@ -89,7 +89,7 @@ const HELD = {
   // Text replaced before the dump because it cannot be the same twice. Every other age, clock and
   // date is the same by itself: the hub's clock (vi's Date) and each page's Date are held at NOW.
   text: [
-    { selector: '.working-for', text: ' · 12m 05s', why: 'how long the agent has worked counts real seconds on performance.now(), which no clock holds (run-clock.ts)' },
+    { selector: '.working-for', text: ' · 12m 5s', why: 'how long the agent has worked counts real seconds on performance.now(), which no clock holds (run-clock.ts)' },
   ] as Array<{ selector: string; text: string; why: string }>,
 }
 

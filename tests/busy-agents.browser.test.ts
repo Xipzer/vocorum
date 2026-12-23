@@ -611,7 +611,7 @@ const fits = (page: Page) => page.evaluate(() => {
   return document.documentElement.scrollWidth <= innerWidth && out.length === 0 ? true : out.map((el) => el.className).join(', ') || 'page scrolls sideways'
 })
 const WORKING = '2m 14s'
-const QUEUE = '6m 02s'
+const QUEUE = '6m 2s'
 
 // On a desktop the line is above the message box in every thread, as on a phone: who works or
 // sleeps at its left, what waits at its right, and the box under it level with the user panel at its foot.

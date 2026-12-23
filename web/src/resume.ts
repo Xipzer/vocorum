@@ -4,6 +4,7 @@
 // and a "Switch model" select with the same id.
 
 import type { Component, Message } from './api.ts'
+import { duration } from '../../src/duration.ts'
 import { perMessage } from './per-message.ts'
 import { CAUSES, resumeControl, type ResumeCause } from '../../src/run-words.ts'
 export { resumeControl, type ResumeCause, type ResumeControl } from '../../src/run-words.ts'
@@ -90,17 +91,8 @@ export function waitLine(line: string): WaitLine | null {
   return { at: stamp ? Number(stamp[1]) * 1000 : null, relative: plain && !stamp ? plain[1]! : '', when: plain && !stamp ? plain[2]! : '', attempt: Number(attempt), error: error.trim() }
 }
 
-/** How long until a retry, short: "in 39m", "in 2h 39m", "in 58h", "in 9 days"; "now" once due. */
-export function waitFor(ms: number) {
-  if (ms <= 0) return 'now'
-  const minutes = Math.round(ms / 60_000)
-  if (minutes < 1) return 'in under a minute'
-  if (minutes < 60) return `in ${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 10) return minutes % 60 ? `in ${hours}h ${minutes % 60}m` : `in ${hours}h`
-  if (hours < 72) return `in ${hours}h`
-  return `in ${Math.round(hours / 24)} days`
-}
+/** How long until a retry, short: "in 39m", "in 2h 39m", "in 2d 10h"; "now" once due. */
+export const waitFor = (ms: number) => ms <= 0 ? 'now' : ms < 30_000 ? 'in under a minute' : `in ${duration(ms, 'minute')}`
 
 const FAILURE = /^\s*(-#\s+)?[×✗✕❌]\uFE0F?\s/u
 

@@ -1,6 +1,7 @@
 // A Board as an ordinary Markdown document: its own text as written, and each typed block as the
 // list, table or code it says. What the Workspace shows of a Board (workspace-board.ts, document).
 
+import { duration } from './duration.ts'
 import { blockOf, readBoard, type AskState, type Block, type StepState } from './board-blocks.ts'
 
 const STATE: Record<StepState, string> = { pending: 'Pending', running: 'Running', done: 'Done', failed: 'Failed', skipped: 'Skipped' }
@@ -18,8 +19,8 @@ function code(text: string, language = '') {
   return `${fence}${language}\n${text}\n${fence}`
 }
 function took(started?: string, ended?: string) {
-  const s = started && ended ? Math.floor((Date.parse(ended) - Date.parse(started)) / 1000) : 0
-  return !(s > 0) ? '' : s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`
+  const ms = started && ended ? Date.parse(ended) - Date.parse(started) : 0
+  return ms >= 1000 ? duration(ms) : ''
 }
 const day = (at: string) => {
   const date = new Date(at)

@@ -5,6 +5,7 @@
 // move to a new build by itself (busy.ts).
 
 import { useSyncExternalStore } from 'react'
+import { duration } from '../../src/duration.ts'
 import { ApiError, call } from './api.ts'
 import { hold } from './busy.ts'
 import { hubSocket } from './native.ts'
@@ -60,10 +61,9 @@ export function pickShell(machine: string | null) {
 
 // The hub's limits (src/terminal.ts), for the words only: it ends the session, this says when.
 const IDLE = 15 * 60_000, TOTAL = 2 * 3600_000
-const minutes = (ms: number) => { const m = Math.max(1, Math.ceil(ms / 60_000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` }
 export function shellLeft(s: Shell): string {
   const now = performance.now(), total = TOTAL - (now - s.startedAt), idle = IDLE - (now - (inner.get(s.machine)?.typedAt ?? now))
-  return idle < total && idle < 5 * 60_000 ? `ends in ${minutes(idle)} without a key` : `${minutes(total)} left`
+  return idle < total && idle < 5 * 60_000 ? `ends in ${duration(idle, 'minute')} without a key` : `${duration(total, 'minute')} left`
 }
 
 function drop(machine: string) {

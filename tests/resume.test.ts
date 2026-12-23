@@ -82,7 +82,7 @@ test('a long retry line, with its time as markup or as text; a short one is not 
 
 test('the wait reads short and stays honest once due', () => {
   const m = 60_000
-  expect([0, -5, 20_000, 39 * m, 60 * m, 159 * m, 10 * 60 * m, 58 * 60 * m + 39 * m, 80 * 60 * m].map(waitFor)).toEqual(['now', 'now', 'in under a minute', 'in 39m', 'in 1h', 'in 2h 39m', 'in 10h', 'in 58h', 'in 3 days'])
+  expect([0, -5, 20_000, 39 * m, 60 * m, 159 * m, 10 * 60 * m, 58 * 60 * m + 39 * m, 80 * 60 * m].map(waitFor)).toEqual(['now', 'now', 'in under a minute', 'in 39m', 'in 1h', 'in 2h 39m', 'in 10h', 'in 2d 11h', 'in 3d 8h'])
 })
 
 test('long waits still fold with the short retries before a failure, but never on their own while live', () => {

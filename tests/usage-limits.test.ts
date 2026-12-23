@@ -2,7 +2,7 @@
 // when a limit would run out at the pace so far, and the words for each.
 
 import { expect, test } from 'vitest'
-import { balanceText, called, headline, inOrder, kindLine, lastLimited, limitState, moment, partly, resets, runsOutAt, share, span, stateOf, stateText, title, usedLeft, type PlanAccount, type PlanLimit } from '../web/src/plans.ts'
+import { balanceText, called, headline, inOrder, kindLine, lastLimited, limitState, moment, partly, resets, runsOutAt, share, stateOf, stateText, title, usedLeft, type PlanAccount, type PlanLimit } from '../web/src/plans.ts'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -46,8 +46,7 @@ test('pace: a limit ahead of its window says when it runs out; one behind, or to
   expect(runsOutAt({ id: 'l', label: 'Weekly', used: 90 }, NOW)).toBeNull()
 })
 
-test('words: spans, moments by the clock, when a limit resets and an account\'s state', () => {
-  expect([span(38 * MIN), span(72 * MIN), span(2 * HOUR), span(3 * DAY + 18 * HOUR), span(5 * DAY)]).toEqual(['38m', '1h 12m', '2h', '3d 18h', '5d'])
+test('words: moments by the clock, when a limit resets and an account\'s state', () => {
   expect(moment(NOW + 38 * MIN, NOW)).toBe('15:20')
   expect(moment(NOW + DAY, NOW)).toBe('tomorrow 14:42')
   expect(moment(NOW - DAY, NOW)).toBe('yesterday 14:42')

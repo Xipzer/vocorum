@@ -112,7 +112,7 @@ for (const [where, size, app] of [['a desktop window', 'desktop', {}], ['a phone
       expect(await card(p).getByRole('progressbar').count()).toBe(0)
       expect(await card(p).locator('summary').innerText()).toContain('Done')
       await card(p).locator('summary').click()
-      expect(await card(p).locator('.job-fresh').innerText()).toMatch(/^Done at \d{2}:\d{2} · took \d+ s$/)
+      expect(await card(p).locator('.job-fresh').innerText()).toMatch(/^Done at \d{2}:\d{2} · took \d+s$/)
       expect(await filled(p)).toBeCloseTo(100)
       expect(await card(p).innerText()).toContain('304.5 of 304.5 GB · 100%')
       expect(await card(p).locator('.job-detail').innerText()).toBe('4 of 8 files')
@@ -186,7 +186,7 @@ test.skipIf(!behaviour)('a job with no number shows how long it has run; a faile
     await c.waitFor()
     expect(await c.getByRole('progressbar').count()).toBe(0)
     // No bar to move: its clock is its sign of life, with nothing about when it last reported.
-    expect(await c.locator('.job-fresh').innerText()).toMatch(/^Running for \d+ s$/)
+    expect(await c.locator('.job-fresh').innerText()).toMatch(/^Running for \d+s$/)
     await expect.poll(() => shownText(line(p))).toBe('1 job')
     await put('build', { state: 'failed', error: 'out of disk space' })
     await expect.poll(() => c.locator('summary .job-error').innerText().catch(() => '')).toBe('out of disk space')
@@ -295,7 +295,7 @@ test.skipIf(!behaviour)('a detail that speaks of waiting is not read as the job 
   try {
     const c = p.locator(`#m-${msg} .job-card`)
     await c.waitFor()
-    expect(await c.locator('.job-fresh').innerText()).toMatch(/^Running for \d+ s$/)
+    expect(await c.locator('.job-fresh').innerText()).toMatch(/^Running for \d+s$/)
     await line(p).click()
     const row = p.locator('.waiting-jobs .job-line', { hasText: 'Queued build' })
     await row.waitFor()

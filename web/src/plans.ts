@@ -55,6 +55,7 @@ export type PlanAccount = {
   reset_since?: true
 }
 
+import { duration } from '../../src/duration.ts'
 import { makerName, makerOf, type Maker } from './makers.ts'
 
 export type PlanState = 'stopped' | 'close' | 'ok'
@@ -152,15 +153,6 @@ const clock = (t: number) => {
 }
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString()
 
-/** A length of time: "38m", "1h 12m", "2h", "3d 18h". */
-export function span(ms: number): string {
-  const m = Math.max(1, Math.round(ms / 60_000))
-  if (m < 60) return `${m}m`
-  if (m < 24 * 60) return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`
-  const h = Math.round(m / 60)
-  return h % 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h / 24}d`
-}
-
 /** How long ago, in one unit: "4m", "3h", "2d". */
 const age = (ms: number) => (ms < 3_600_000 ? `${Math.max(1, Math.round(ms / 60_000))}m` : ms < 172_800_000 ? `${Math.round(ms / 3_600_000)}h` : `${Math.round(ms / 86_400_000)}d`)
 
@@ -191,7 +183,7 @@ export function resets(l: PlanLimit, now: number): { words: string; at: string }
   // A window that has not started (nothing used in it yet) has no reset to tell.
   if (!l.resets_at) return l.window && share(l) === 0 ? { words: 'not used yet', at: '' } : null
   if (l.resets_at <= now) return null
-  return { words: `${share(l) >= 100 ? 'back' : 'resets'} in ${span(l.resets_at - now)}`, at: moment(l.resets_at, now) }
+  return { words: `${share(l) >= 100 ? 'back' : 'resets'} in ${duration(l.resets_at - now, 'minute')}`, at: moment(l.resets_at, now) }
 }
 
 const short = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(n))
@@ -226,7 +218,7 @@ export function lastLimited(a: PlanAccount, now: number): string {
   const l = a.last_limited
   if (!l) return ''
   const what = l.model ? modelWord(l.model) : l.limit && limitName(l.limit)
-  return `last limited ${moment(l.at, now)}${l.ms ? `, ${span(l.ms)}` : ''}${what ? ` (${what})` : ''}`
+  return `last limited ${moment(l.at, now)}${l.ms ? `, ${duration(l.ms, 'minute')}` : ''}${what ? ` (${what})` : ''}`
 }
 
 /** Credit a login has: "1,240 credits". */
@@ -338,5 +330,5 @@ export function headline(accounts: PlanAccount[], now: number): string {
   }
   const next = waits.sort((x, y) => x.at - y.at)[0]
   if (!next) return first
-  return next.whole ? `${first} ${next.what} is back in ${span(next.at - now)}.` : `${first} The next limit to free up is ${next.what}, in ${span(next.at - now)}.`
+  return next.whole ? `${first} ${next.what} is back in ${duration(next.at - now, 'minute')}.` : `${first} The next limit to free up is ${next.what}, in ${duration(next.at - now, 'minute')}.`
 }

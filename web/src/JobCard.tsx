@@ -3,6 +3,7 @@
 // ended. Name says what it is (whole on a card and an open row, cut with its tip on one line), Bar how
 // far, and lastLine what is known without a number; tests/job-layout holds every state in each.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { duration } from '../../src/duration.ts'
 import { Icon } from './icons.tsx'
 import { HoldRow } from './HoldRow.tsx'
 import { useDesktop } from './viewport.ts'
@@ -14,7 +15,7 @@ import { Waits } from './WaitRing.tsx'
 export { legacyOutcome } from './job-outcome.ts'
 
 /** Seconds or minutes since a hub-clock time, as the card says it. */
-const since = (at: number) => span(Date.now() - at)
+const since = (at: number) => duration(Date.now() - at)
 /** Redrawn each second while `on`, for the ages it shows. */
 function useTick(on: boolean) {
   const [, tick] = useState(0)
@@ -38,18 +39,11 @@ function lastLine(j: Job) {
     case 'stalled':
       return `No update since ${at(j.updated_at)}`
     case 'done':
-      return j.ended_at ? `Done at ${at(j.ended_at)} · took ${span(j.ended_at - j.started_at)}` : 'Done'
+      return j.ended_at ? `Done at ${at(j.ended_at)} · took ${duration(j.ended_at - j.started_at)}` : 'Done'
     case 'failed':
       return `${j.cancel?.state === 'cancelled' ? 'Cancelled' : 'Failed'}${j.ended_at ? ` at ${at(j.ended_at)}` : ''}`
   }
 }
-function span(ms: number) {
-  const s = Math.max(0, Math.round(ms / 1000))
-  if (s < 60) return `${s} s`
-  const m = Math.floor(s / 60)
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`
-}
-
 function Bar({ job }: { job: Progress }) {
   const p = part(job) ?? (job.state === 'done' ? 100 : null)
   const counted = measured(job)

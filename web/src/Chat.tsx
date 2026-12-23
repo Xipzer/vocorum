@@ -24,6 +24,7 @@ import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { RunLine } from './run-line.ts'
 import { isMark, type Says } from './line-state.ts'
+import { duration } from '../../src/duration.ts'
 import { LinePart, useFades, useLineMotion, useLineState } from './LineParts.tsx'
 import { cameUp, goingUp, upSince } from './sent-files.ts'
 import { shownFileName } from './spoiler-file.ts'
@@ -424,7 +425,7 @@ function StepRows({ lines, ctx, live = '' }: { lines: StepEntry[]; ctx: Markdown
 }
 
 function ThoughtLine({ thought, children }: { thought: ThoughtStep; children?: ReactNode }) {
-  const time = thought.seconds === null ? '' : `${thought.seconds}s`
+  const time = thought.seconds === null ? '' : duration(thought.seconds * 1000)
   return (
     <div className={`subtext step-line step-thought${thought.live ? ' live' : ''}`}>
       <span className="step-glyph"><Icon name="bulb" size={14} />{' '}</span>
@@ -585,7 +586,7 @@ const Steps = memo(function Steps({ messages, after, before, ctx, render, picked
   // A thought says it with its headline: "Check the cache first".
   const thought = thoughtStep(lines.at(-1)!.line)
   const latest = stepText(lines.at(-1)!.line)
-  const summary = thought ? thought.headline || (thought.live ? 'Thinking' : thought.seconds === null ? 'Thought' : `Thought for ${thought.seconds}s`) : latest.replace(/^(shell|bash|write|edit|read|grep|glob|task|subagent|webfetch|websearch|thinking|todowrite|apply_patch)\s+/i, '') || latest.split(/\s+/).slice(0, 2).join(' ')
+  const summary = thought ? thought.headline || (thought.live ? 'Thinking' : thought.seconds === null ? 'Thought' : `Thought for ${duration(thought.seconds * 1000)}`) : latest.replace(/^(shell|bash|write|edit|read|grep|glob|task|subagent|webfetch|websearch|thinking|todowrite|apply_patch)\s+/i, '') || latest.split(/\s+/).slice(0, 2).join(' ')
   return (
     <div className={head ? 'message' : 'message compact'}>
       {head}
@@ -2370,9 +2371,9 @@ function WorkingFor({ work, line, going }: { work: Work; line: RunLine; going: b
     const id = window.setInterval(() => { tick((n) => n + 1); say() }, 1000)
     return () => { window.clearInterval(id); line.goes() }
   }, [line, going])
-  const s = useRef(0)
-  if (going) s.current = Math.floor(work.elapsed() / 1000)
-  return <span className="working-for"> · {s.current < 60 ? `${s.current}s` : `${Math.floor(s.current / 60)}m ${String(s.current % 60).padStart(2, '0')}s`}</span>
+  const ran = useRef(0)
+  if (going) ran.current = work.elapsed()
+  return <span className="working-for"> · {duration(ran.current)}</span>
 }
 
 // "● 3 Online" under a channel's name (a phone's header): counted as its member list counts.

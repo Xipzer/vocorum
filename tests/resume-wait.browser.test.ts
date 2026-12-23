@@ -183,7 +183,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
           // Red, as a failure: the message's red band, a red clock and headline.
           expect(await line.evaluate((el) => el.classList.contains('failed'))).toBe(true)
           expect(await resume.locator('.resume-when-label').innerText()).toBe('Retrying')
-          expect(await resume.locator('.wait-badge').allInnerTexts()).toEqual(scene === 'plain' ? ['in 58h 39m', written('').match(/at (.+) \(attempt/)![1], 'attempt 2'] : scene === 'login' ? ['in 58h', day, 'attempt 2', 'login expired'] : ['in 58h', day, 'attempt 2'])
+          expect(await resume.locator('.wait-badge').allInnerTexts()).toEqual(scene === 'plain' ? ['in 58h 39m', written('').match(/at (.+) \(attempt/)![1], 'attempt 2'] : scene === 'login' ? ['in 2d 11h', day, 'attempt 2', 'login expired'] : ['in 2d 11h', day, 'attempt 2'])
           expect(await resume.locator('.resume-why').innerText()).toBe(scene === 'login' ? "The model's login expired. Log in again, then Retry now, or carry on with another model." : WAITING)
           // The bot's own explanation for Discord is not repeated, and no control is drawn twice.
           expect(await line.getByText('It retries by itself at that time').count()).toBe(0)
@@ -275,7 +275,7 @@ check('the wait stays current, and presses send Retry now, the picked model and 
     await expect.poll(() => seen.at(-1)).toEqual({ id: 'run-resume:w3:login' })
     // The relative time keeps up with the clock.
     const login = p.locator('.resume-wait .resume-when')
-    expect(await login.locator('.wait-badge').first().innerText()).toBe('in 58h')
+    expect(await login.locator('.wait-badge').first().innerText()).toMatch(/^in 2d 1[01]h$/)
     await pages.get(1440)!.context.clock.fastForward('56:00:00')
     await expect.poll(() => login.locator('.wait-badge').first().innerText()).toMatch(/^in 2h \d+m$/)
   } finally {
