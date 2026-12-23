@@ -18,7 +18,7 @@ function tone(seconds: number) {
 }
 const send = async (content: string, name: string, data: Buffer) => (await f.demo.website.send({ content, files: [new AttachmentBuilder(data, { name })] })).id
 beforeAll(async () => {
-  f = await startFold()
+  f = await startFold({ motion: true })
   first = await send('The intro.', 'intro.wav', tone(60))
   second = await send('The outro.', 'outro.wav', tone(83))
   broken = await send('This one is cut off.', 'cut.wav', Buffer.from('not a sound'))
