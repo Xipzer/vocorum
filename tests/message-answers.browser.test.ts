@@ -3,7 +3,7 @@ import { ready, shots, stage, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 const received: string[] = []
-const ask = '⚠️ **Permission Required**\n**Type:** `read`\n**Pattern:** `sample.txt`'
+const ask = '**Permission required**\n**Type:** `read`\n**Pattern:** `sample.txt`'
 const button = (custom_id: string, label: string, style = 2) => ({ type: 2, custom_id, label, style })
 const row = (...components: unknown[]) => ({ type: 1, components })
 beforeAll(async () => {
@@ -14,7 +14,7 @@ beforeAll(async () => {
     if (!interaction.isMessageComponent()) return
     received.push(interaction.customId)
     const content = interaction.isStringSelectMenu() ? `Selected: ${interaction.values.join(', ')}`
-      : interaction.customId.startsWith('permission_') ? `${ask}\nPermission **accepted**`
+      : interaction.customId.startsWith('perm:') ? `${ask}\n✓ _Accepted_`
       : '-# clicked "Publish"'
     await interaction.update({ content, components: [] })
   })
@@ -80,7 +80,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) {
       row(button('publish', 'Publish', 3), button('later', 'Hold'), button('discard', 'Discard', 4)),
       row({ type: 3, custom_id: 'destination', placeholder: 'Destination', options: [{ label: 'Preview', value: 'preview' }] }),
     ] } as never)
-    const permission = await t.send({ content: ask, components: [row(button('permission_once:sample', 'Accept', 3))] } as never)
+    const permission = await t.send({ content: ask, components: [row(button('perm:sample:once', 'Accept', 3))] } as never)
     const other = await t.send({ content: 'Ready to publish?', components: [row(button('go', 'Publish', 3))] } as never)
     const touch = mode !== 'desktop'
     const p = await f.page(mode === 'tablet' ? { width: 1024, height: 768 } : mode, {}, { touch, ios: touch })
@@ -137,7 +137,7 @@ for (const mode of ['desktop', 'phone', 'tablet'] as const) {
       expect(await choice.innerText()).toContain('Publish')
       expect(await prompt.innerText()).toContain('Selected: preview')
       expect(await card.locator('.approval-outcome').innerText()).toContain('Accepted')
-      expect(received.slice(start)).toEqual(['destination', 'permission_once:sample', 'go'])
+      expect(received.slice(start)).toEqual(['destination', 'perm:sample:once', 'go'])
       expect(posts).toBe(4)
     } finally { release(); await p.context().close() }
   }, 45000)

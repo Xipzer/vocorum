@@ -15,7 +15,7 @@ beforeAll(async () => {
   await f.hub.search.flush()
   note = (await f.demo.kimaki.send('Look at the final preview')).id
   const buttons = ['once', 'always', 'reject'].map((kind, i) => ({ type: 2, custom_id: `permission_${kind}:demo`, label: ['Accept', 'Always allow', 'Deny'][i], style: [3, 2, 4][i] }))
-  await f.demo.kimaki.send({ content: '⚠️ **Permission Required**\n**Type:** `read`\n**Pattern:** `preview/notes.txt`\n**From:** `archive-preview`', components: [{ type: 1, components: buttons }] } as never)
+  await f.demo.kimaki.send({ content: '⚠️ **Permission Required**\n**From:** `archive-preview`\n**Type:** `read`\n**Pattern:** `preview/notes.txt`', components: [{ type: 1, components: buttons }] } as never)
 }, 60_000)
 afterAll(async () => { if (f) await f.stop() })
 

@@ -1,4 +1,4 @@
-// Kimaki's permission prompt ("⚠️ **Permission Required**", Type, Pattern, three buttons)
+// Kimaki's permission prompt (its words: permission-ask.ts; three buttons)
 // as an approval card: what the agent wants to do in plain words, the exact command in
 // a copyable block, Accept / Accept Always / Deny, and once decided, what was decided.
 
@@ -8,20 +8,7 @@ import type { Component } from './api.ts'
 import type { Interact } from './components.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { Waits } from './WaitRing.tsx'
-
-export type PermissionAsk = { type: string; patterns: string[]; from: string | null; outside: boolean; outcome: 'accepted' | 'always' | 'rejected' | 'expired' | 'dismissed' | null }
-
-const HEAD = /^\s*⚠️?\s*\*\*Permission Required\*\*/i
-
-export function parsePermission(content: string): PermissionAsk | null {
-  if (!HEAD.test(content)) return null
-  const field = (name: string) => new RegExp(`\\*\\*${name}:\\*\\*\\s*\`([^\`]*)\``).exec(content)?.[1] ?? null
-  const type = field('Type')
-  if (!type) return null
-  const pattern = field('Pattern')
-  const outcome = /accepted\*\*\s*\(auto-approve/i.test(content) ? 'always' : /accepted\*\*/i.test(content) ? 'accepted' : /rejected\*\*/i.test(content) ? 'rejected' : /expired/i.test(content) ? 'expired' : /dismissed/i.test(content) ? 'dismissed' : null
-  return { type, patterns: pattern ? pattern.split(', ').filter(Boolean) : [], from: field('From'), outside: /outside the project/i.test(content), outcome }
-}
+import { permissionButtons, type PermissionAsk } from './permission-ask.ts'
 
 // What the agent asks for, in plain words, by OpenCode's permission type.
 const ASKS: Record<string, { title: string; icon: IconName }> = {
@@ -42,6 +29,7 @@ const OUTCOMES = {
   rejected: { text: 'Denied', icon: 'close' as const, tone: 'off' },
   expired: { text: 'Expired, so it was denied', icon: 'close' as const, tone: 'off' },
   dismissed: { text: 'Dismissed when a new message was sent', icon: 'close' as const, tone: 'off' },
+  over: { text: 'No longer pending', icon: 'close' as const, tone: 'off' },
 }
 
 export function PermissionCard({ ask, components, interact }: { ask: PermissionAsk; components?: Component[]; interact: Interact }) {
@@ -49,15 +37,15 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
   const [failed, setFailed] = useState(false)
   const { copied, copy } = useCopyMark()
   const what = ASKS[ask.type] ?? { title: `Allow ${ask.type.replace(/_/g, ' ')}?`, icon: 'key' as const }
-  const buttons = (components ?? []).flatMap((row) => (row.type === 1 ? (row['components'] ?? []) : [])).filter((c: Component) => c.type === 2 && c['custom_id'] && !c['disabled'])
-  const id = (kind: string) => buttons.find((b: Component) => String(b['custom_id']).startsWith(`permission_${kind}:`))?.['custom_id'] as string | undefined
+  const ids = permissionButtons(components)
   const press = (customId: string | undefined) => {
     if (!customId || busy) return
     setBusy(customId)
     void interact({ type: 'button', customId }).then((done) => setFailed(done === false), () => setFailed(true)).finally(() => setBusy(null))
   }
-  const decided = ask.outcome ? OUTCOMES[ask.outcome] : null
-  const open = !decided && Boolean(id('once') || id('always') || id('reject'))
+  // While it can be answered it is not decided, whatever its words say.
+  const open = Boolean(ids.once || ids.always || ids.reject)
+  const decided = !open && ask.outcome ? OUTCOMES[ask.outcome] : null
   const text = ask.patterns.join('\n')
   return (
     <div className={`approval${open ? ' open' : ''}${decided ? ` ${decided.tone}` : ''}`} data-edge={open ? 'waiting' : undefined}>
@@ -80,18 +68,20 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
           </button>
         </div>
       )}
+      {ask.above && <p className="approval-note">{ask.above.missing ? <><b>The last {ask.above.missing.toLocaleString('en')} of {ask.above.of.toLocaleString('en')} characters are not shown.</b> The rest is above. If in doubt, deny it.</> : 'All of it is shown above.'}</p>}
+      {open && ask.cut && <p className="approval-note">Cut short: this is not all of it.</p>}
       {open ? (
         <div className="approval-actions">
-          {id('once') && <button className="button success" disabled={Boolean(busy)} onClick={() => press(id('once'))}>
-            <Waits on={busy === id('once')} failed={failed}>Accept</Waits>
+          {ids.once && <button className="button success" disabled={Boolean(busy)} onClick={() => press(ids.once)}>
+            <Waits on={busy === ids.once} failed={failed}>Accept</Waits>
           </button>}
-          {id('always') && (
-            <button className="button" disabled={Boolean(busy)} onClick={() => press(id('always'))} title="Accept this and similar requests from now on">
-              <Waits on={busy === id('always')} failed={failed}>Always allow</Waits>
+          {ids.always && (
+            <button className="button" disabled={Boolean(busy)} onClick={() => press(ids.always)} title="Accept this and similar requests from now on">
+              <Waits on={busy === ids.always} failed={failed}>Always allow</Waits>
             </button>
           )}
-          {id('reject') && <button className="button" disabled={Boolean(busy)} onClick={() => press(id('reject'))}>
-            <Waits on={busy === id('reject')} failed={failed}>Deny</Waits>
+          {ids.reject && <button className="button" disabled={Boolean(busy)} onClick={() => press(ids.reject)}>
+            <Waits on={busy === ids.reject} failed={failed}>Deny</Waits>
           </button>}
         </div>
       ) : (
