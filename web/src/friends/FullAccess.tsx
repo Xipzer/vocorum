@@ -76,6 +76,8 @@ function Ended({ who, ended, undoBy, busy, onAgain, onClose }: Extract<Shown, { 
   const [failed, setFailed] = useState<string | null>(null)
   const alive = useRef(true)
   useEffect(() => () => { alive.current = false }, [])
+  // Tried again: that answer has its own time.
+  useEffect(() => { if (undoBy > performance.now()) setUndo('may') }, [undoBy])
   useEffect(() => {
     if (undo !== 'may') return
     const timer = window.setTimeout(() => setUndo(null), Math.max(0, undoBy - performance.now()))

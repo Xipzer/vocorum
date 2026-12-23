@@ -105,7 +105,7 @@ test.skipIf(!ready)('one press ends it, and says what happened and what only he 
 test.skipIf(!ready)('it never says out before the person is: a step that failed is named, and can be tried again', async () => {
   const { p, asked, answers, say } = await open([SAM])
   const half = done({ steps: [{ step: 'sign-out', ok: true, count: 2 }, { step: 'servers', ok: false }, { step: 'account', ok: true }, { step: 'runs', ok: false, failed: ['Tower'] }] })
-  answers.push({ status: 503 }, { json: half }, { json: done({ already: true }) })
+  answers.push({ status: 503 }, { json: half }, { json: { ...half, undo_ms: 8000 } }, { json: done({ already: true }) })
   await line(p).getByRole('button', { name: 'End access' }).click()
   const maybe = p.getByRole('dialog', { name: 'Sam may still have access' })
   await maybe.getByText('The hub did not say that it ended.').waitFor()
@@ -114,9 +114,11 @@ test.skipIf(!ready)('it never says out before the person is: a step that failed 
   expect(await p.getByText('is out').count()).toBe(0)
   await still(p, 'access-half')
   await maybe.getByRole('button', { name: 'Try again' }).click()
+  await maybe.getByRole('button', { name: 'Undo' }).waitFor()
+  await maybe.getByRole('button', { name: 'Try again' }).click()
   await say([])
   await p.getByRole('dialog', { name: 'Sam is out' }).getByText('Sam was out already.').waitFor()
-  expect(asked).toHaveLength(3)
+  expect(asked).toHaveLength(4)
   await p.context().close()
 }, 60_000)
 
