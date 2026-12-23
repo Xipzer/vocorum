@@ -2,7 +2,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { appKeyboard, behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { appKeyboard, atRest, behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { wholeState } from './helpers.ts'
 
 let f: Fold, message: string
@@ -12,12 +12,12 @@ const art = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle
 const draft = 'Keep this draft '
 beforeAll(async () => {
   if (!behaviour) return
-  f = await startFold()
+  f = await startFold({ motion: true })
   message = (await f.demo.kimaki.send('Try the picker')).id
 }, 60_000)
 afterAll(async () => { if (f) await f.stop() })
 
-const settle = (p: Page) => p.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+const settle = (p: Page) => atRest(p, '.emoji-picker')
 const railState = (picker: Locator) => picker.locator('.emoji-rail').evaluate(rail => {
   const rect = rail.getBoundingClientRect()
   const buttons = [...rail.querySelectorAll('button')].map(b => {
@@ -118,6 +118,7 @@ for (const theme of ['vocorum', 'dark']) for (const width of [320, 440]) {
       await drawer.getByRole('button', { name: 'Workshop', exact: true }).waitFor()
       const c = await p.context().newCDPSession(p)
       const top = () => drawer.evaluate(e => Math.round(e.getBoundingClientRect().top))
+      await settle(p)
       const half = await top(), bottoms: number[] = []
       const pull = async (dy: number) => {
         const r = (await drawer.locator('.attach-grab').boundingBox())!

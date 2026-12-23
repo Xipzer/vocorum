@@ -4,13 +4,13 @@
 // down; + swaps to the + sheet in place and back; the keyboard key brings the keyboard back.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { appKeyboard, behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
+import { appKeyboard, atRest, behaviour, engine, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 
 beforeAll(async () => {
   if (!ready) return
-  f = await startFold()
+  f = await startFold({ motion: true })
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
@@ -24,6 +24,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour || engine !== 'c
     const drawer = p.getByRole('region', { name: 'Emoji' })
     const grid = drawer.locator('.emoji-scroll')
     await grid.locator('.emoji-cell').first().waitFor()
+    await atRest(p, '.emoji-picker')
     const c = await p.context().newCDPSession(p)
     const stroke = async (dy: number) => {
       const r = (await grid.boundingBox())!
@@ -31,6 +32,7 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour || engine !== 'c
       await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
       for (let i = 1; i <= 10; i++) await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + dy * i / 10 }] })
       await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await atRest(p, '.emoji-picker')
     }
     await stroke(-260)
     await expect.poll(() => drawer.getAttribute('data-height'), { timeout: 1200 }).toBe('full')
@@ -67,9 +69,11 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!behaviour || engine !== 'c
       await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{x,y}] })
       for (let i = 1; i <= 8; i++) await c.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + dy * i / 8 }] })
       await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await atRest(p, '.emoji-picker')
     }
     const top = () => drawer.evaluate(el => Math.round(el.getBoundingClientRect().top))
     const foot = () => drawer.locator('.emoji-rail').evaluate(el => Math.round(el.getBoundingClientRect().bottom))
+    await atRest(p, '.emoji-picker')
     const half = await top()
     await capture('half')
     await pull(-300)
@@ -135,6 +139,7 @@ test.skipIf(!behaviour)('phone: the box\'s emoji button opens Discord\'s picker 
   await emoji.tap()
   const drawer = p.getByRole('region', { name: 'Emoji' })
   await drawer.waitFor()
+  await atRest(p, '.emoji-picker, .composer-box')
   // Under the box, the box's own buttons still there; the search reads as Discord's.
   const [boxRect, sheetRect] = await Promise.all([p.locator('.composer-box').boundingBox(), drawer.boundingBox()])
   expect(Math.round(sheetRect!.y - (boxRect!.y + boxRect!.height))).toBe(10)

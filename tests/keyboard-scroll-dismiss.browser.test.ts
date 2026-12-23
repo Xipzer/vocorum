@@ -20,7 +20,7 @@ let thread: ThreadChannel
 
 beforeAll(async () => {
   if (!ready) return
-  f = await startFold()
+  f = await startFold({ motion: true })
   thread = await f.demo.kimaki.threads.create({ name: 'A long chat to scroll with the keyboard up' })
   for (let i = 0; i < 40; i++) await thread.send(`Entry ${i}\nThe second line of entry ${i}.\nAnd a third line, so the chat runs several screens.`)
 }, 240_000)

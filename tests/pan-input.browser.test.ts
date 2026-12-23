@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
+beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 120_000)
 afterAll(async () => { await f?.stop() })
 
 for (const kind of ['command', 'file'] as const)

@@ -46,7 +46,7 @@ const put = (id: string, body: string, headers: Record<string, string>) =>
 
 beforeAll(async () => {
   if (!ready) return
-  f = await startFold()
+  f = await startFold({ motion: true })
   // A chat with what runs wide on purpose: a line of code longer than any phone, and a table.
   wide = await f.demo.kimaki.threads.create({ name: 'A thread with a very long name that has to be cut short in a phone header somewhere' })
   await wide.send(['The command, on one line:', '```sh', `rsync --archive --compress --partial --progress --exclude node_modules --exclude dist ${'./a/very/long/path/'.repeat(6)} backup:/srv/copies/`, '```', '| Step | When | Who | Where | Why |', '| --- | --- | --- | --- | --- |', '| canary | Monday morning | the release agent | the first machine | to see it start |', '', `An address nobody breaks: https://example.com/${'segment-'.repeat(24)}end`, `<@${f.owner}> shall I run it tonight, or wait for the weekend when nothing else is going on?`].join('\n'))
@@ -292,7 +292,8 @@ for (const size of PHONES) for (const mode of MODES) {
       await search(p)
       await settled(p, mode)
       await zoomable(p)
-      await p.evaluate(async () => { await document.fonts.ready })
+      // Search has come to rest: it is a page that slides in.
+      await painted(p)
       await checkSearchTabs(p, size.width)
     } finally { await p.context().close() }
   }, 60_000)

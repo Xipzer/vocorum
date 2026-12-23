@@ -22,7 +22,7 @@ let short: ThreadChannel
 
 beforeAll(async () => {
   if (!ready) return
-  f = await startFold()
+  f = await startFold({ motion: true })
   long = await f.demo.kimaki.threads.create({ name: 'A long thread kept at its end' })
   for (let i = 0; i < 40; i++) await long.send(`Entry ${i}\nThe second line of entry ${i}.\nAnd a third line, so the thread runs several screens.`)
   // Under three panes of history on a phone, with more to load: the top's paging zone reaches the bottom.

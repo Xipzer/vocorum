@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold, type Size } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (behaviour) f = await startFold() }, 90_000)
+beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 const tablet = { width: 834, height: 1194 }
 const draft = 'Still typing 🎒\n  keep this line'
@@ -369,7 +369,7 @@ for (const theme of ['vocorum', 'dark']) {
         await send('touchEnd')
         await shot('held-label')
         await p.getByText('Copy Link', { exact: true }).click()
-        expect.soft(await p.evaluate(() => document.documentElement.dataset.written)).toBe(destination)
+        await expect.poll(() => p.evaluate(() => document.documentElement.dataset.written)).toBe(destination)
         await p.locator('.sheet').first().waitFor({ state: 'hidden' })
         await send('touchStart', await point(row.locator('video')))
         await p.waitForTimeout(620)

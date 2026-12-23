@@ -9,7 +9,7 @@
 import { openDashboardTab } from './dashboard-tab.ts'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
-import { behaviour, engine, MODES, ready, shots, stage, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
+import { atRest, behaviour, engine, MODES, ready, shots, stage, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
 import { pairedDevice, shownText, waitFor } from './helpers.ts'
 import { pairedEvents } from './paired-events.ts'
 import { holdRow } from './hold-in-view.ts'
@@ -47,7 +47,7 @@ const failed = (now: number): Item => ({ id: 'failed-1', from, text: 'Post the b
 
 beforeAll(async () => {
   if (!ready) return
-  f = await startFold()
+  f = await startFold({ motion: true })
   // A thread that fills a phone and ends in a long answer, as an agent's thread does.
   const th = await f.demo.kimaki.threads.create({ name: 'Import the archive in batches' })
   for (let i = 1; i <= 8; i++) await th.send(`Batch ${i} is in: 4,096 rows read, ${i * 3} skipped.`)
@@ -69,7 +69,7 @@ async function openPanel(p: Page, touch: boolean) {
   await count.waitFor()
   await (touch ? count.tap() : count.click())
   await p.locator('.wait-panel[data-open] .queue-row').first().waitFor()
-  await p.waitForTimeout(150)
+  await atRest(p)
 }
 
 // What reaches past the panel's edges, and which of its scrolling boxes scroll sideways.
@@ -132,6 +132,7 @@ inBoth('phone 440: a merged item of 19 long messages ellipsises inside the panel
         expect(await more.getAttribute('aria-expanded')).toBe('false')
         await more.tap()
         await expect.poll(() => item.locator('.queue-part').count()).toBe(19)
+        await atRest(p)
         expect((await more.innerText()).trim()).toBe('Show fewer')
         expect(await more.getAttribute('aria-expanded')).toBe('true')
       }
@@ -226,6 +227,7 @@ for (const [name, size, touch] of [['a desktop 1440', { width: 1440, height: 900
       if (await more.count()) {
         await (touch ? more.tap() : more.click())
         await expect.poll(() => p.locator('.wait-panel .queue-part').count()).toBe(19)
+        await atRest(p)
         expect(await sideways(p)).toEqual(fitsAcross)
       }
       const at = await room(p)
@@ -401,6 +403,7 @@ for (const theme of ['dark', 'vocorum']) {
       expect(await p.locator(`#m-${one.id} .edit-box`).count()).toBe(0)
       await editor.press('Escape')
       await p.locator('.strip-count').tap()
+      await atRest(p)
       await holdRow(row.locator('.hold-row'))
       await remove.tap()
       expect(calls).toEqual([])

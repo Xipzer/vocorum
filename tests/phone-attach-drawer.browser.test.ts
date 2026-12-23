@@ -45,7 +45,8 @@ const bridge = `(() => {
 })()`
 
 const app = async (size: 'phone' | typeof IPAD, storage: Record<string, string> = {}) => {
-  const p = await f.page(size, storage, { touch: true, ios: FEATURES })
+  // Each test says which motion it runs with: both are tried.
+  const p = await f.page(size, storage, { touch: true, ios: FEATURES, motion: 'reduced' })
   await p.context().addInitScript(bridge)
   await p.context().route('**/app/photos/thumb/**', (route) => route.fulfill({ contentType: 'image/png', body: icon }))
   // On his devices the drawer moves: its motion is what is measured here.

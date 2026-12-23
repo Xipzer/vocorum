@@ -1,12 +1,12 @@
 // App overlay mode. A press can be interrupted without a final pointerup,
 // or end without a compatibility click. Neither belongs to the next input.
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { appKeyboard, behaviour, engine, startFold, type Fold } from './fold-kit.ts'
+import { appKeyboard, atRest, behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 import { wholeState } from './helpers.ts'
 
 let f: Fold
 const ready = behaviour && engine === 'chromium'
-beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
+beforeAll(async () => { if (ready) f = await startFold({ motion: true }) }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
 for (const theme of ['vocorum', 'dark']) for (const width of [390, 834]) {
@@ -204,6 +204,8 @@ for (const theme of ['vocorum', 'dark']) for (const width of [390, 834]) {
       await change('a')
       await appKeyboard(p, 0)
       await box.blur()
+      // The chat has followed the keyboard down: a row that moves from under a finger opens nothing.
+      await atRest(p, '.chat-history .message')
       expect(await box.inputValue()).toBe(draft)
       await start()
       await sheet.waitFor()

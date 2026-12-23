@@ -34,7 +34,8 @@ const CASES: Case[] = ['action-down', 'action-up', 'action-cancel', 'picker-mid'
 const hold = (hand: Finger, p: Page, x: number, y: number) => holdUntil(hand, { x, y }, p.locator('.sheet-layer .sheet'))
 
 async function run(theme: string, c: Case) {
-  const p = await f.page('phone', { theme }, { touch: true, ios: true })
+  // Each test says which motion it runs with: both are tried.
+  const p = await f.page('phone', { theme }, { touch: true, ios: true, motion: 'reduced' })
   const posts: string[] = []
   p.on('request', r => { if (r.method() !== 'GET' && !r.url().endsWith('/client/telemetry')) posts.push(`${r.method()} ${new URL(r.url()).pathname}`) })
   const cdp = await p.context().newCDPSession(p)

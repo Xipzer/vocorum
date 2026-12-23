@@ -21,7 +21,7 @@ const MODES: ReadonlyArray<readonly [string, Size, boolean]> = [['iPhone app', '
 
 beforeAll(async () => {
   if (!ready) return
-  f = await startFold()
+  f = await startFold({ motion: true })
   const ch = await f.demo.kimaki.threads.create({ name: 'Swipe replies' })
   for (let i = 0; i < 10; i++) await ch.send(`Note ${i}\nA second line, so the chat fills the screen.`)
   await ch.send('Reply to this one, please.')

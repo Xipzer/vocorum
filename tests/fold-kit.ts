@@ -244,7 +244,20 @@ export async function signedContext(context: BrowserContext, cookie: string, ori
   await context.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
 }
 
-type FoldOptions = { args?: string[]; classicScrollbars?: boolean }
+// With motion reduced a jump or a glide is one cut, and what goes wrong on the way is never seen: a finger that
+// ended the glide of Jump to present for good stayed hidden in every test of it (21 Dec). A page that is jumped,
+// glided or drawn by a finger without motion on tells of it, and the file fails as it ends (stop).
+const MOVES = `(() => {
+  const tell = (what) => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) window.movedWithoutMotion(what) }
+  const on = (e, selector) => e.target instanceof Element && e.target.closest(selector)
+  let from
+  addEventListener('click', (e) => { if (on(e, '.present-button, .present-bar')) tell('Jump to present') }, true)
+  addEventListener('keydown', (e) => { if (['PageUp', 'PageDown', 'Home', 'End'].includes(e.key) && on(e, '.chat-history')) tell('a paging key in a chat') }, true)
+  addEventListener('touchstart', (e) => { from = e.touches[0] }, { capture: true, passive: true })
+  addEventListener('touchmove', (e) => { const t = e.touches[0]; if (from && t && Math.hypot(t.clientX - from.clientX, t.clientY - from.clientY) > 24 && on(e, '.app > .chat, .sidebar')) tell('a finger that draws a page or its list') }, { capture: true, passive: true })
+})()`
+
+type FoldOptions = { args?: string[]; classicScrollbars?: boolean; /** Every page of this file has its motion on (`motion` of a page). */ motion?: true }
 export function startFold(options: FoldOptions = {}) {
   return launchFold(startDemoBot, options)
 }
@@ -254,7 +267,7 @@ export function startEmptyFold() {
   return launchFold(async () => null, {})
 }
 
-async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | null>(start: (hub: Hub) => Promise<T>, { args = [], classicScrollbars = false }: FoldOptions) {
+async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | null>(start: (hub: Hub) => Promise<T>, { args = [], classicScrollbars = false, motion: moves }: FoldOptions) {
   const t = await startTestHub()
   await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir })
@@ -268,13 +281,15 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
   const origin = `http://localhost:${hub.port}`
   const owner = hub.options.config.ownerUserId
   const cookies = new Map<string, string>()
+  // What this file did on a page that had its motion reduced, though it moves (MOVES).
+  const cut = new Set<string>()
   // A window opened as the app is measured only once it runs as the app does: with the keyboard lying over the page.
   const overlay = new WeakSet<Page>()
   // A signed-in window on its own paired device, with motion reduced as stills are taken.
   // `windows`: the page is told it is the Windows app (its title bar drawn), with the app's
   // bridge standing in for the Rust side and its events from the hub's own socket.
   // `ios`: the page is told it is the iPhone or iPad app (IOS_APP_FEATURES, or the features given).
-  const page = async (size: Size = 'desktop', storage: Record<string, string | null> = {}, { touch = size === 'phone', windows = false, ios = false, locale, scale }: { touch?: boolean; windows?: boolean; ios?: boolean | string[]; /** The device's language ('en-US'): what Auto time follows. */ locale?: string; /** Device pixels per CSS pixel (an iPhone's 3). */ scale?: number } = {}): Promise<Page> => {
+  const page = async (size: Size = 'desktop', storage: Record<string, string | null> = {}, { touch = size === 'phone', windows = false, ios = false, locale, scale, motion = moves }: { touch?: boolean; windows?: boolean; ios?: boolean | string[]; /** Motion on, as his devices have it: for any test of a glide, a jump or a swipe (MOVES). 'reduced': on purpose without. */ motion?: true | 'reduced'; /** The device's language ('en-US'): what Auto time follows. */ locale?: string; /** Device pixels per CSS pixel (an iPhone's 3). */ scale?: number } = {}): Promise<Page> => {
     const phone = size === 'phone'
     const key = phone ? 'phone' : 'desktop'
     if (!cookies.has(key)) cookies.set(key, (await pairedDevice(hub, key)).cookie!)
@@ -284,7 +299,7 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
       viewport: size === 'desktop' ? { width: 1440, height: 900 } : phone ? { width: 390, height: 844 } : size,
       ...(touch && { isMobile: true, hasTouch: true }),
       serviceWorkers: 'block',
-      reducedMotion: 'reduce',
+      reducedMotion: motion === true ? 'no-preference' : 'reduce',
       extraHTTPHeaders: { 'tailscale-user-login': LOGIN },
       ...(locale && { locale }),
       ...(scale && { deviceScaleFactor: scale }),
@@ -293,6 +308,10 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
       // on a handheld, no desktop updates) is then decided as on them, not as on the test machine's Linux.
       ...(ios && { userAgent: IOS_USER_AGENT[device] }),
     })
+    if (motion !== 'reduced') {
+      await context.exposeFunction('movedWithoutMotion', (what: string) => { cut.add(what) })
+      await context.addInitScript(MOVES)
+    }
     if (windows) await context.addInitScript(WINDOWS_APP)
     const features = ios === true ? IOS_APP_FEATURES : ios || []
     // WebKit keeps a Secure cookie off plain http, localhost too: there the session rides on each request instead.
@@ -328,6 +347,7 @@ async function launchFold<T extends Awaited<ReturnType<typeof startDemoBot>> | n
       await demo?.stop()
       await hub.stop()
       fs.rmSync(t.paths.root, { recursive: true, force: true })
+      if (cut.size) throw new Error(`Tested with motion reduced, where his devices move: ${[...cut].join(', ')}. Start the fold, or open the page, with { motion: true }.`)
     },
   }
 }
@@ -346,6 +366,18 @@ export async function still(p: Page, name: string, anchor?: Locator, { pointer }
 }
 
 /** Where every element matching `selector` is drawn, as text, to compare before and after a change. */
+/** Everything that moves has come to rest: no animation that ends still runs, and `sel` (what he is about to touch, or
+ *  what is about to be measured) stands where it stood two frames ago. Waited for by a test whose page has its motion on. */
+export const atRest = (p: Page, sel = '.sheet, [role="dialog"], .side-panel, .wait-panel') => p.evaluate(`(async (sel) => {
+  for (let last = '', still = 0; still < 2;) {
+    await new Promise(requestAnimationFrame)
+    const moving = document.getAnimations().some((a) => (a.pending || a.playState === 'running') && Number.isFinite(a.effect?.getComputedTiming().endTime))
+    const at = JSON.stringify([...document.querySelectorAll(sel)].map((el) => el.getBoundingClientRect()))
+    still = !moving && at === last ? still + 1 : 0
+    last = at
+  }
+})(${JSON.stringify(sel)})`)
+
 export const places = (p: Page, selector: string) =>
   // The kit is type-checked without the DOM library (the browser tests are not): the page's document is untyped here.
   p.evaluate((sel) => [...(globalThis as unknown as { document: { querySelectorAll(s: string): Iterable<{ textContent: string | null; getBoundingClientRect(): { left: number; top: number; width: number; height: number } }> } }).document.querySelectorAll(sel)].map((el) => {

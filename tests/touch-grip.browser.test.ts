@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { engine, ready, startFold, IOS_APP_FEATURES, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
+beforeAll(async () => { if (ready) f = await startFold({ motion: true }) }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
 for (const [name, size] of [['a phone on its side', { width: 844, height: 390 }], ['an iPad', { width: 1180, height: 820 }]] as const)

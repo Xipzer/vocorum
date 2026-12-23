@@ -27,6 +27,7 @@ const disk = new Map<string, any>()
 const defer = (fn: () => void) => void Promise.resolve().then(fn)
 // A transaction completes once its last request has answered, as IndexedDB does.
 const db = {
+  addEventListener() {},
   transaction() {
     let open = 0
     const tx: any = {}

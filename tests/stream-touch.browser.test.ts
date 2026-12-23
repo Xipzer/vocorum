@@ -3,7 +3,7 @@ import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 const run = behaviour && engine !== 'webkit'
-beforeAll(async () => { if (run) f = await startFold() }, 120_000)
+beforeAll(async () => { if (run) f = await startFold({ motion: true }) }, 120_000)
 afterAll(async () => { if (run) await f.stop() })
 
 for (const ios of [false, true]) test.skipIf(!run)(`phone ${ios ? 'app' : 'browser'}: a held chat accepts streaming edits without blocking touch start`, async () => {

@@ -10,7 +10,7 @@ let f: Fold
 
 beforeAll(async () => {
   if (!ready) return
-  f = await startFold()
+  f = await startFold({ motion: true })
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 

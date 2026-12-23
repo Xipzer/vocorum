@@ -32,7 +32,7 @@ const fromBot = (route: string, method: string, body: unknown) =>
 
 beforeAll(async () => {
   if (!ready) return
-  f = await startFold()
+  f = await startFold({ motion: true })
   await f.demo.website.send(`<@${f.owner}> Planting tray 1 needs water before noon.`)
   const q = await f.demo.kimaki.threads.create({ name: 'Import the archive' })
   await q.send('Batch 1 is in.')

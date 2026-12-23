@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
+beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 120_000)
 afterAll(async () => { await f?.stop() })
 
 const lines = (n: number, label: string) => Array.from({ length: n }, (_, i) => `${label} section ${i}`).join('\n')
@@ -141,6 +141,8 @@ test.skipIf(!behaviour)(`Jump to present with a saved history: ${mode}`, async (
     }
     // As drawn: the outlines above the newest rows are made up for in the frame that first shows them.
     await p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    // From near he is taken there in a glide: held is where that ends, with the gap still unanswered.
+    if (mode !== 'interrupted') await expect.poll(async () => (await position()).newest, { timeout: 2000 }).toBe(true)
     const held = await position()
     gap.resolve()
     await p.waitForTimeout(400)

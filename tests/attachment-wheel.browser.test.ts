@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
-beforeAll(async () => { if (behaviour) f = await startFold() }, 90_000)
+beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const proof = process.env['WHEEL_PAIRS']

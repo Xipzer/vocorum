@@ -278,11 +278,13 @@ for (const [name, mode] of [['a phone, as the app', PHONE_APP], ['a desktop', DE
         return { id: row.id.slice(2), rows: el.querySelectorAll('[id^="m-"]').length }
       })
       expect(sent.some((m) => m.id === seen.id)).toBe(true)
-      const was = await top(p, seen.id)
+      // The words he reads: the first message here loses its author's line once the ones before it come, above its words.
+      const words = () => p.locator(`#m-${seen.id} .markdown`).first().evaluate((el) => Math.round(el.getBoundingClientRect().top))
+      const was = await words()
       gate.resolve()
       await expect.poll(async () => (await ids(p)).length, { timeout: 10_000 }).toBeGreaterThan(seen.rows)
       await p.waitForTimeout(600)
-      expect(Math.abs((await top(p, seen.id)) - was)).toBeLessThanOrEqual(1)
+      expect(Math.abs((await words()) - was)).toBeLessThanOrEqual(1)
     } finally { await p.context().close() }
   }, 120_000)
 

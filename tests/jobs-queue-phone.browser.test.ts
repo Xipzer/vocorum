@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
-import { appKeyboard, MODES, ready, safeArea, shots, stage, startFold, type Fold, engine } from './fold-kit.ts'
+import { appKeyboard, atRest, MODES, ready, safeArea, shots, stage, startFold, type Fold, engine } from './fold-kit.ts'
 import { waitFor, shownText } from './helpers.ts'
 import { holdRow } from './hold-in-view.ts'
 
 let f: Fold
-beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
+beforeAll(async () => { if (ready) f = await startFold({ motion: true }) }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 async function swipe(p: Page, list: Locator, gutter = false) {
@@ -69,6 +69,7 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
           await panel.screenshot({ path: `${shots}/mixed-${stage}-${width}-${mode}-${key}-${theme}.png`, animations: 'disabled' })
         }
       }
+      await atRest(p)
       await capture('one')
       expect(await lists.count()).toBe(2)
       expect((await measure()).every(([client, scroll]) => client! >= scroll!)).toBe(true)
@@ -88,12 +89,14 @@ for (const [mode, app] of MODES) for (const [width, height] of [[440, 956], [320
       for (let i = 2; i <= 16; i++) await job(i)
       await queue(16)
       await count.filter({ hasText: '16 jobs · 16 waiting' }).waitFor()
+      await atRest(p)
       await capture('many')
       for (const i of [0, 1]) await swipe(p, lists.nth(i))
       expect(await reachable(count)).toBe(true)
       if (app.ios) await appKeyboard(p, width === 440 ? 330 : 216)
       else await p.setViewportSize({ width, height: height - (width === 440 ? 330 : 216) })
       await p.waitForTimeout(400)
+      await atRest(p)
       await capture('keyboard')
       const header = (await p.locator('.chat > .chat-header').first().boundingBox())!
       expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height - 1)

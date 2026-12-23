@@ -13,7 +13,7 @@ let elsewhere: ThreadChannel
 let away = ''
 beforeAll(async () => {
   if (!behaviour) return
-  f = await startFold()
+  f = await startFold({ motion: true })
   elsewhere = await f.demo.kimaki.threads.create({ name: 'Somewhere else' })
   away = (await elsewhere.send('Elsewhere.')).id
 }, 120_000)
