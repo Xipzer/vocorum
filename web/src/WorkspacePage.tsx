@@ -26,6 +26,7 @@ import { Outlines } from './LoadingRows.tsx'
 import { TextWait, usePageArrival, useText } from './Workspace.tsx'
 import { VersionStep, WorkspaceLink } from './WorkspaceAction.tsx'
 import { answerTargetReady, pageLink, pageSrc, type ItemVersion, type WorkspaceItem } from './workspace-items.ts'
+import { openOutside } from './outside.ts'
 
 const PROTOCOL = '2026-01-26'
 const SANDBOX = 'allow-scripts allow-forms allow-modals'
@@ -213,7 +214,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
             state.asking = false
             setAsked(null)
             if (!open) return refuse('The link was not opened.')
-            window.open(url.href, '_blank', 'noopener')
+            openOutside(url.href)
             reply({})
           },
         })

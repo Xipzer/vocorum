@@ -15,7 +15,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { Client, GatewayIntentBits, type Message, type TextChannel } from 'discord.js'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { KEEP_OUTSIDE, LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { iosApp } from './fold-kit.ts'
 
 const other = process.env['IMAGE_DIST']
@@ -73,11 +73,7 @@ async function open(width: number, height: number, ios: boolean | 'export' = fal
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin })
   const p = await context.newPage()
   p.setDefaultTimeout(8000)
-  await p.addInitScript(() => {
-    const w = window as unknown as { opened: string[] }
-    w.opened = []
-    window.open = (u?: string | URL) => (w.opened.push(String(u)), null)
-  })
+  await p.addInitScript(KEEP_OUTSIDE)
   const cdp = await context.newCDPSession(p)
   await cdp.send('WebAuthn.enable')
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })

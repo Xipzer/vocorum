@@ -347,3 +347,9 @@ export function wallClockBackOnceRead(ms: number): () => void {
     Date.now = real
   }
 }
+
+// What leaves the page by web/src/outside.ts, kept as addresses in `window.opened` and not opened. A
+// script for addInitScript or evaluate.
+export const KEEP_OUTSIDE = `window.opened = []; HTMLAnchorElement.prototype.click = new Proxy(HTMLAnchorElement.prototype.click, {
+  apply: (click, link) => !link.isConnected && (link.target === '_blank' || link.origin !== location.origin) ? void window.opened.push(link.href) : Reflect.apply(click, link, []),
+})`

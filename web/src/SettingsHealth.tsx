@@ -21,6 +21,7 @@ import { store, useStore } from './store.ts'
 import { ago, Group, Page } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { Waits } from './WaitRing.tsx'
+import { openOutside } from './outside.ts'
 
 const GROUPS: Array<{ id: SetupHealthRow['group']; title: string }> = [
   { id: 'discord', title: 'Discord' },
@@ -103,7 +104,7 @@ export function SetupHealthPage({ onOpen }: { onOpen: (section: string) => void 
     api.discordServersCheck().then(({ url }) => {
       if (!native) return location.assign(url)
       away.current = { before: latest.current?.servers_checked_at ?? null, tries: 0 }
-      window.open(url, '_blank', 'noopener')
+      openOutside(url)
     }, () => setFailed({ text: "Couldn't open Discord's sign-in.", retry: servers }))
   }, [])
   const check = useCallback((fresh: boolean, returning = false) => {

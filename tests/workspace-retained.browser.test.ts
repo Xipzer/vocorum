@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Frame, Locator, Page } from 'playwright-core'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
 import { pairedEvents } from './paired-events.ts'
+import { KEEP_OUTSIDE } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold() }, 90_000)
@@ -60,10 +61,10 @@ async function fixture(kind: Kind, phone: boolean, version = 3) {
     writes.push(new URL(r.request().url()).pathname.split('/').at(-1)!)
     return r.fulfill({ json: {} })
   })
+  await p.addInitScript(KEEP_OUTSIDE)
   await p.addInitScript(() => {
     if (top !== window) return
-    const c: Counts = (window as any).retained = { opened: [], links: [] }
-    window.open = (url?: string | URL) => { c.opened.push(String(url)); return null }
+    const c: Counts = (window as any).retained = { opened: (window as any).opened, links: [] }
     const stop = (e: MouseEvent) => {
       const a = (e.target as Element).closest('a')
       if (!a || e.defaultPrevented) return

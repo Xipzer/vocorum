@@ -9,7 +9,7 @@ import { webkit } from 'playwright-webkit'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
 import { engine, executablePath, ready, shots, signedContext, stage, webDir, webkitRun } from './fold-kit.ts'
-import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { KEEP_OUTSIDE, LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import type { Said } from '../web/src/dock/shapes.ts'
 import { calls, change, dock, fake, LINK, list, mac, news, refuse, samsMac, samsPc, standIn, type Fake } from './dock-kit.ts'
 
@@ -307,13 +307,13 @@ test.skipIf(!ready)('a link asks first and names the site in plain letters', asy
   await page.getByRole('heading', { name: 'Open xn--exmple-4nf.com?' }).waitFor()
   await shot(page, '16-open-link')
   const opened = () => page.evaluate(() => (window as unknown as { opened: unknown[] }).opened)
-  await page.evaluate(() => { const w = window as unknown as { opened: unknown[] }; w.opened = []; window.open = (...a) => (w.opened.push(a), null) })
+  await page.evaluate(KEEP_OUTSIDE)
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
   expect(await opened()).toEqual([])
   await page.locator('.dock-link').click()
   expect(await opened()).toEqual([])
   await page.getByRole('dialog').getByRole('button', { name: 'Open' }).click()
-  expect(await opened()).toEqual([['https://xn--exmple-4nf.com/x', '_blank', 'noopener,noreferrer']])
+  expect(await opened()).toEqual(['https://xn--exmple-4nf.com/x'])
   await page.context().close()
 }, 60_000)
 

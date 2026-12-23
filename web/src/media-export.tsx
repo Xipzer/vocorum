@@ -2,7 +2,8 @@
 // the actual attachment, never an internal address or a public copy of it.
 import { useEffect, useState } from 'react'
 import { Dialog } from './Dialog.tsx'
-import { appCan, invoke, iosApp } from './native.ts'
+import { appCan, invoke, iosApp, native } from './native.ts'
+import { handToApp } from './outside.ts'
 import { showCopyResult } from './clipboard.tsx'
 import { store, useAccessScope } from './store.ts'
 import { appSaid } from './failure.ts'
@@ -15,6 +16,10 @@ export function attachmentPath(url: string) {
   // complete attachment signature. The app also authenticates the request.
   const ex = at.searchParams.get('ex'), hm = at.searchParams.get('hm')
   return at.pathname + (ex && hm && /^[a-f0-9]+$/i.test(ex) && /^[a-f0-9]+$/i.test(hm) ? `?ex=${ex}&hm=${hm}` : '')
+}
+
+const nameIn = (url: string) => {
+  try { return decodeURIComponent(new URL(url).pathname.split('/').at(-1)!) } catch { return '' }
 }
 
 type Ready = { file: File; valid: () => boolean; copy: boolean }
@@ -129,6 +134,22 @@ export function exportOwn(from: Blob, name: string, source?: HTMLElement) {
   return true
 }
 
+/** In an app, saves a file of the hub its way: the share sheet on an iPhone or iPad, Downloads on a computer. False: the
+ *  browser's own download has it (a browser, or a file that is not the hub's). */
+export function saveInApp(url: string, name: string, source?: HTMLElement) {
+  if (!native || iosApp()) return exportFile(url, name, undefined, source)
+  const path = attachmentPath(url)
+  if (!path) return false
+  handToApp(path)
+  // The app says nothing of a file it could not get, so the page asks for its first byte and says it.
+  void fetch(path, { headers: { range: 'bytes=0-0' } }).then((r) => {
+    void r.body?.cancel()
+    // An empty file has no first byte.
+    if (!r.ok && r.status !== 416) showCopyResult(false, `The file was not saved. ${originalProblem(r)}`)
+  }, () => showCopyResult(false, 'The file was not saved. Could not load this file. Try again.'))
+  return true
+}
+
 export function MediaExport() {
   const [ready, setReady] = useState<Ready | null>(null)
   // A confirmation can be open when a live edit removes its source. Check
@@ -144,11 +165,12 @@ export function MediaExport() {
   // Another account retires an offered file; an access check that keeps access does not.
   const scope = useAccessScope()
   useEffect(() => {
-    if (!iosApp()) return
+    if (!native) return
     offer = setReady
+    // A file's name is a link to a window of its own, which an app has none of: it gives the file as Download does.
     const download = (e: MouseEvent) => {
-      const a = e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[download]')
-      if (a && e.isTrusted && !e.defaultPrevented && exportFile(a.href, a.download, undefined, a)) e.preventDefault()
+      const a = e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[download], a[target="_blank"]')
+      if (a && e.isTrusted && !e.defaultPrevented && saveInApp(a.href, a.download || nameIn(a.href), a)) e.preventDefault()
     }
     document.addEventListener('click', download, true)
     return () => {

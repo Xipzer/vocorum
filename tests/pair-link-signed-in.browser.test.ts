@@ -7,7 +7,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { KEEP_OUTSIDE, LOGIN, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -75,10 +75,10 @@ check('a code for another hub, opened from cold: which hub this app is on, what 
   const text = await dialog.innerText()
   expect(text).toContain('That code is for studio')
   expect(text).toContain('would take attic out of this app')
-  await p.evaluate(() => { window.open = ((url: string) => { (window as any).opened = url; return null }) as typeof window.open })
+  await p.evaluate(KEEP_OUTSIDE)
   await dialog.getByRole('button', { name: 'Open in browser' }).click()
   await dialog.waitFor({ state: 'detached' })
-  expect(await p.evaluate(() => (window as any).opened)).toBe(`http://100.64.0.1:47080/?code=ABCDEFGHJK&h=studio.tail1234.ts.net&p=47443&fp=${'ab'.repeat(32)}`)
+  expect(await p.evaluate(() => (window as any).opened[0])).toBe(`http://100.64.0.1:47080/?code=ABCDEFGHJK&h=studio.tail1234.ts.net&p=47443&fp=${'ab'.repeat(32)}`)
   await context.close()
 })
 

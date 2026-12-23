@@ -13,6 +13,7 @@ import { machineName, store, useStore } from './store.ts'
 import type { SheetAction, SheetAt, SheetSpec } from './Sheet.tsx'
 
 export { PLAN_ACCOUNT_FEATURE } from './dashboard-reports.ts'
+import { openOutside } from './outside.ts'
 
 const listed = (machines: string[], word = ', ') => machines.map(machineName).join(word)
 
@@ -233,7 +234,7 @@ export function accountGroups(a: PlanAccount, at: SheetAt | undefined, begin: ()
     a.status === 'login' ? [{ label: 'Sign in again', icon: 'key', sub: `Run kimaki login on ${listed(a.machines, ' or ')}`, disabled: true, run: () => {} }] : [],
     [
       { label: a.kind === 'key' ? 'Remove key' : a.status === 'login' ? 'Remove login' : 'Sign out', icon: a.kind === 'key' ? 'trash' : 'signout', red: true, run: act((controls) => controls.ask(confirmSpec(a, at, controls))) },
-      ...(page ? [{ label: 'Revoke on provider\u2019s page', icon: 'external' as const, run: () => void window.open(page, '_blank', 'noopener') }] : []),
+      ...(page ? [{ label: 'Revoke on provider\u2019s page', icon: 'external' as const, run: () => void openOutside(page) }] : []),
     ],
   ] as SheetAction[][]).filter((g) => g.length)
 }

@@ -81,6 +81,13 @@ export async function iosApp(context: BrowserContext, origin: string, device: 'p
   // An iPhone and an iPad report five touch points (Chromium's touch stand-in, one): how an iPad, which calls itself a
   // Mac, is told apart from one.
   await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 }))
+  // Apple's web view makes no window on a phone or tablet: window.open gives nothing, and neither does a link to the
+  // app's own address. A link to elsewhere is handed to the browser.
+  await context.addInitScript(`window.open = () => null
+    addEventListener('click', (e) => {
+      const link = e.target instanceof Element && e.target.closest('a[target="_blank"]')
+      if (link && link.origin === location.origin) e.preventDefault()
+    })`)
   await context.route('**/app/info', (route) => route.fulfill({ json: { version: '0.2.70', platform: 'ios', paired: true, signedOut: false, origin, device, pendingLink: null, features } }))
 }
 /** This machine's WebKit has no sound: asked for a microphone or for an output, its page ends. What is drawn is tested

@@ -7,6 +7,7 @@ import { Dialog } from './Dialog.tsx'
 import { HubLink } from './hubs/Hubs.tsx'
 import { addHub } from './hubs/hubs.ts'
 import { appCan, appInfo, native } from './native.ts'
+import { openOutside } from './outside.ts'
 
 const SAID = 'pair-link-said'
 
@@ -65,7 +66,7 @@ export function PairLinkHost() {
             Close
           </button>
           {told.there && told.page && (
-            <button type="button" className="button medium primary" onClick={() => { window.open(told.page!, '_blank', 'noopener'); close() }}>
+            <button type="button" className="button medium primary" onClick={() => { openOutside(told.page!); close() }}>
               Open in browser
             </button>
           )}

@@ -142,6 +142,7 @@ import { failureText } from './failure.ts'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { haptic } from './haptics.ts'
 import { useSpot, type Spot } from './notice-spot.ts'
+import { openOutside } from './outside.ts'
 
 
 // Themes live in themes.ts (/theme.js applies the saved one before the first paint).
@@ -3652,7 +3653,7 @@ function Main() {
             groups: [
               [
                 ...(channelId ? [{ label: 'Go to channel', icon: 'thread' as const, run: () => setCurrent(channelId) }] : []),
-                { label: W.openLink, icon: 'external' as const, run: () => void window.open(url, '_blank', 'noopener') },
+                { label: W.openLink, icon: 'external' as const, run: () => void openOutside(url) },
                 { label: W.copyLink, icon: 'copy' as const, run: () => void copyText(url) },
                 ...('share' in navigator ? [{ label: 'Share link', icon: 'share' as const, run: () => void navigator.share({ url }).catch(() => {}) }] : []),
               ],

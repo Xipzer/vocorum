@@ -4,7 +4,7 @@
 
 import { useRef, useState, type ReactNode } from 'react'
 import { beginCopy, showCopyResult } from './clipboard.tsx'
-import { attachmentPath, exportFile } from './media-export.tsx'
+import { attachmentPath, exportFile, saveInApp } from './media-export.tsx'
 import { fileElsewhere } from './elsewhere.tsx'
 import { store } from './store.ts'
 import { createPortal } from 'react-dom'
@@ -13,6 +13,7 @@ import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
 import { isMobile } from './viewport.ts'
 import { W } from './menu-words.ts'
 import { appSaid } from './failure.ts'
+import { openOutside } from './outside.ts'
 
 /** The link to the file as a browser sees it: in the app, on the hub's own address. */
 export function mediaLink(url: string): string {
@@ -56,7 +57,7 @@ async function copyImage(url: string, current: () => boolean) {
 // The same path as the viewer's Download: a browser saves under the file's name; the app saves it to Downloads.
 export function saveImage(url: string, name: string, source?: HTMLElement) {
   if (source && !source.isConnected) return
-  if (exportFile(url, name, undefined, source)) return
+  if (saveInApp(url, name, source)) return
   const a = document.createElement('a')
   a.href = url
   a.download = name
@@ -129,7 +130,7 @@ export function imageMenu(url: string, name: string, at: { x: number; y: number 
       ],
       [
       { label: W.copyMediaLink, duringTap: true, ...(phone ? { icon: 'link' as const } : {}), run: () => void copyMediaLink(url, source) },
-        { label: W.openMediaLink, duringTap: true, ...(phone ? { icon: 'external' as const } : { end: 'external' as const }), run: () => void window.open(mediaLink(url), '_blank', 'noopener') },
+        { label: W.openMediaLink, duringTap: true, ...(phone ? { icon: 'external' as const } : { end: 'external' as const }), run: () => void openOutside(mediaLink(url)) },
       ],
     ],
   }

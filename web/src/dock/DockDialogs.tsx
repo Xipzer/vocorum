@@ -11,6 +11,7 @@ import { untilTime } from '../text.ts'
 import { DeviceRow, whoReads } from './DockParts.tsx'
 import { act, deviceName, linkHub, openAsk, personOf, pick, rename, run, said, show, startAnew, theirs, useDock, useDocked, watch } from './dock.ts'
 import type { Dock, Invite } from './shapes.ts'
+import { openOutside } from '../outside.ts'
 
 const close = () => openAsk(null)
 
@@ -168,7 +169,7 @@ function OpenLink({ url }: { url: string }) {
   // The site's name in plain letters: a look-alike in foreign ones shows as xn--.
   const { hostname, href } = new URL(url)
   return (
-    <Confirm title={`Open ${hostname}?`} action="Open" onCancel={close} onConfirm={() => { close(); window.open(href, '_blank', 'noopener,noreferrer') }}>
+    <Confirm title={`Open ${hostname}?`} action="Open" onCancel={close} onConfirm={() => { close(); openOutside(href) }}>
       <p className="dock-url">{url}</p>
       <p>The site will see that you visited it.</p>
     </Confirm>

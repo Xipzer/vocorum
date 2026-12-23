@@ -4,7 +4,7 @@
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
-import { rewriteState, shownTexts } from './helpers.ts'
+import { KEEP_OUTSIDE, rewriteState, shownTexts } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -224,7 +224,7 @@ test.skipIf(!behaviour)('in the app, a sign-in that comes back with nothing says
   const p = await f.page('desktop', {}, { windows: true })
   try {
     await p.clock.install()
-    await p.addInitScript(() => { (window as unknown as { opened: string[] }).opened = []; window.open = ((url: string) => { (window as unknown as { opened: string[] }).opened.push(url); return null }) as typeof window.open })
+    await p.addInitScript(KEEP_OUTSIDE)
     let read: string | null = null
     const rows = [{ id: 'discord-servers', group: 'discord', state: 'todo', title: 'Your Discord servers', line: 'Not compared yet.', run: { id: 'discord-servers-check', label: 'Check my servers' } }, ...HEALTH.rows]
     await p.route('**/client/setup/health*', (r) => r.fulfill({ json: { ...HEALTH, servers_checked_at: read, rows } }))

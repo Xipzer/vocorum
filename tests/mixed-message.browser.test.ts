@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import type { Locator, Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, engine, startFold, type Fold, type Size } from './fold-kit.ts'
+import { KEEP_OUTSIDE } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 90_000)
@@ -28,8 +29,8 @@ async function scene(theme: string, size: Size, content: string, extra: Record<s
   await p.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (s: string) => { document.documentElement.dataset.written = s } } })
     Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ url }: ShareData) => { document.documentElement.dataset.shared = url } })
-    window.open = url => { document.documentElement.dataset.opened = String(url); return null }
   })
+  await p.addInitScript(KEEP_OUTSIDE)
   let message: Record<string, unknown>
   // The test hub's Secure cookie doesn't ride WebKit's plain localhost
   // socket. Deliver the same synthetic update frame over its local route.
@@ -168,7 +169,7 @@ for (const theme of ['vocorum', 'dark']) {
         await text.click({ button: 'right' })
         if (result === 'written') await shot('label')
         await p.getByRole('menuitem', { name: action, exact: true }).click()
-        await expect.poll(() => p.evaluate(key => document.documentElement.dataset[key], result), { message: action }).toBe(destination)
+        await expect.poll(() => p.evaluate(key => key === 'opened' ? (window as unknown as { opened: string[] }).opened[0] : document.documentElement.dataset[key], result), { message: action }).toBe(destination)
         await p.locator('.sheet').first().waitFor({ state: 'hidden' })
       }
       expect(await box.inputValue()).toBe(draft)

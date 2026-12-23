@@ -7,6 +7,7 @@ import { Dialog } from '../Dialog.tsx'
 import { NewCode } from '../SettingsPeople.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { Waits } from '../WaitRing.tsx'
+import { openOutside } from '../outside.ts'
 
 export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const TAILSCALE = 'https://login.tailscale.com/admin/machines'
@@ -74,7 +75,7 @@ export function Ended({ who, ended, undoBy, busy, onAgain, onClose }: EndedShown
         {out && <>
           <h3>{ended.from_discord ? 'Two things only you can do' : 'One thing only you can do'}</h3>
           <ul className="access-list">
-            <li><span>Stop sharing this computer in Tailscale</span><button type="button" className="button small" onClick={() => void window.open(TAILSCALE, '_blank', 'noopener')}>Open Tailscale</button></li>
+            <li><span>Stop sharing this computer in Tailscale</span><button type="button" className="button small" onClick={() => void openOutside(TAILSCALE)}>Open Tailscale</button></li>
             {ended.from_discord && <li><span>Take the role away on Discord too</span></li>}
           </ul>
           <h3>{`Added while ${who.name} had access`}</h3>

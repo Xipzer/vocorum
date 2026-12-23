@@ -22,7 +22,7 @@ import { SendMark } from './SendMark.tsx'
 import { clock, leave, shortDate } from './text.ts'
 import { appCan, invoke, native } from './native.ts'
 import { AudioPlayer } from './AudioPlayer.tsx'
-import { copyPicture, useFileMenu, useImageMenu } from './image-menu.tsx'
+import { copyPicture, mediaLink, useFileMenu, useImageMenu } from './image-menu.tsx'
 import { attachmentPath, originalProblem } from './media-export.tsx'
 import { isMobile, isPhone, useReducedMotion, useTablet } from './viewport.ts'
 import { reducedMotion } from './motion.ts'
@@ -482,7 +482,7 @@ export function Lightbox({ items, start, onClose: closed, posted, onSize, tiles,
           <Icon name="download" size={22} /> <span className="viewer-download-label">Download</span>
         </a>
         {posted && (
-          <a className="viewer-action desk-only" href={item.url} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
+          <a className="viewer-action desk-only" href={mediaLink(item.url)} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
             <Icon name="external" size={22} /> Open in browser
           </a>
         )}
@@ -1317,7 +1317,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
         )}
         {text !== null && <>
           {shownThere && <WorkspaceButton run={shownThere} size={24} />}
-          <a className="icon-button text-file-whole" href={a.url} target="_blank" rel="noreferrer noopener" aria-label="View whole file" title="View whole file">
+          <a className="icon-button text-file-whole" href={mediaLink(a.url)} target="_blank" rel="noreferrer noopener" aria-label="View whole file" title="View whole file">
             <Icon name="external" size={24} />
           </a>
           <a className="icon-button" href={a.url} download={a.filename} aria-label={`Download ${a.filename}`} title="Download">
