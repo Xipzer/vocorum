@@ -224,6 +224,7 @@
   /* The app commands glyph in a "used" line's pill (measured on Discord's desktop app, 11 Dec). */
   --command-glyph: 10px;
   --command-glyph-gap: 2px;
+  --command-text: var(--mention-text);
   /* A reply only he can see: the accent at 5% behind the row, as Discord's (measured 11 Dec). */
   --private-reply-bg: rgb(var(--accent-rgb) / 0.05);
   /* A code block in a message is 1280 wide at most, as Discord's (measured on two of its blocks in a

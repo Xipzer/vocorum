@@ -87,7 +87,7 @@ check('the bot defers, the thinking message shows, and the edit lands in the sam
     await p.evaluate((t) => { if (t === 'vocorum') delete document.documentElement.dataset['theme']; else document.documentElement.dataset['theme'] = t }, theme)
     await p.mouse.move(5, 5)
     await p.waitForTimeout(250)
-    const want = await p.evaluate(() => { const e = document.createElement('i'); document.body.append(e); const read = (v: string) => { e.style.background = `var(${v})`; return getComputedStyle(e).backgroundColor }; const out = { rest: read('--mention-bg'), hover: read('--mention-hover-bg'), ink: read('--mention-text'), hoverInk: read('--mention-hover-text') }; e.remove(); return out })
+    const want = await p.evaluate(() => { const e = document.createElement('i'); document.body.append(e); const read = (v: string) => { e.style.background = `var(${v})`; return getComputedStyle(e).backgroundColor }; const out = { rest: read('--mention-bg'), hover: read('--mention-hover-bg'), ink: read('--command-text'), hoverInk: read('--mention-hover-text') }; e.remove(); return out })
     const look = () => pill.evaluate((el) => { const s = getComputedStyle(el); const g = el.querySelector('svg')!; return { bg: s.backgroundColor, ink: s.color, pad: [s.paddingLeft, s.paddingRight], radius: s.borderTopLeftRadius, glyph: [g.getBoundingClientRect().width, g.getBoundingClientRect().height, getComputedStyle(g).marginRight], first: el.firstElementChild === g } })
     expect(await look(), theme).toEqual({ bg: want.rest, ink: want.ink, pad: ['2px', '2px'], radius: '3px', glyph: [10, 10, '2px'], first: true })
     if (process.env['USED_SHOTS']) await row.locator('.reply-preview').screenshot({ path: `${process.env['USED_SHOTS']}/used-${theme}-rest.png` })

@@ -1302,6 +1302,7 @@ html[data-desktop] .embed-card:is(.hugs-image, .has-video) {
   box-shadow: inset 2px 0 0 var(--accent-mark);
 }
 .ephemeral { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ephemeral > span[aria-hidden] { margin-inline: -1px; }
 /* Dismiss message is a link, in the theme's link colour. */
 .ephemeral button { color: var(--link); font: inherit; }
 @media (hover: hover) {

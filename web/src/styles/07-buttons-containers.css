@@ -288,6 +288,7 @@
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-faint);
   margin-top: 4px;
+  min-height: 20px;
 }
 /* A deferred reply: Discord's "<bot> is thinking…" with its dots. */
 .thinking {

@@ -103,6 +103,7 @@
   --quote-bar: #595a63;
   --mention-bg: rgb(var(--accent-rgb) / 0.24);
   --mention-text: #cdd7ff;
+  --command-text: var(--link);
   --mention-hover-bg: var(--accent);
   --mention-hover-text: var(--accent-ink);
   --needs-bg: rgb(248 163 0 / 0.0784);
