@@ -440,6 +440,29 @@ function hideSpans(text: string, spans: Span[]) {
   }
   return out + text.slice(from)
 }
+// A pair says the secret's name in one field and its value in the next: {"name":"DB_PASSWORD","value":"x"}, or in YAML
+// name: DB_PASSWORD and value: x on the line below.
+const PAIR_NAME = /^(?:name|key|label|variable|var|field|header)$/i
+const PAIR = /(\\{0,7}["'`])?([A-Za-z_][\w-]{0,80})\1?[ \t]{0,8},?[ \t]{0,8}(\r?\n[ \t]{0,40})?(?:\\{0,7}["'`])?(?:value|val|default|content)(?:\\{0,7}["'`])?[ \t]{0,8}:[ \t]{0,8}/iy
+const PAIR_OPEN = /(\\{0,7}["'`])?([A-Za-z_][\w-]{0,80})\1?[ \t\r]{0,8},?[ \t\r]{0,8}(?:\n|$)/y
+function pair(text: string, at: number): Below | null {
+  PAIR.lastIndex = PAIR_OPEN.lastIndex = at
+  const m = PAIR.exec(text), open = PAIR_OPEN.exec(text), strength = nameStrength((m ?? open)?.[2]?.replace(/-/g, '_') ?? '')
+  if (!strength) return null
+  // Its value may still come on the line below.
+  if (!m) return open && open[0].endsWith('\n') && !text.includes('\n', PAIR_OPEN.lastIndex) ? { hide: [], end: text.length } : null
+  let [start, end] = argument(text, PAIR.lastIndex)
+  if (start === PAIR.lastIndex) {
+    SCALAR.lastIndex = start
+    if (SCALAR.test(text)) end = SCALAR.lastIndex
+    else if (m[3]) { const eol = text.indexOf('\n', start); end = start + text.slice(start, eol < 0 ? text.length : eol).replace(/[ \t]#.*$/, '').trimEnd().length }
+  }
+  const value = text.slice(start, end)
+  TYPE.lastIndex = start
+  const hidden = !value.startsWith(REDACTED) && !STAND_IN.test(value) && value.toLowerCase() !== m[2]!.toLowerCase() && !(TYPE.test(text) && TYPE.lastIndex === end) && secretLike(value, strength, start > PAIR.lastIndex)
+  return hidden || m[3] ? { hide: hidden ? [[start, end]] : [], end } : null
+}
+
 // name=value, name: value and "name": "value": the name stays, a value that could be a secret
 // goes. The scan moves on from the end of each value it has judged, so nothing is read twice.
 function maskAssigned(text: string, page: boolean, going?: (start: number) => void) {
@@ -448,6 +471,11 @@ function maskAssigned(text: string, page: boolean, going?: (start: number) => vo
   const read = new Map<string, number>()
   // Where the statements that hang together began, and the end of the last line they read.
   let chain = 0, reach = -1
+  const reads = (start: number, end: number) => {
+    // One that begins on a line another still reads belongs to that one: they are cut apart nowhere.
+    if (start > reach) chain = start
+    if (end > reach) { const eol = text.indexOf('\n', end); reach = eol < 0 ? Infinity : eol }
+  }
   // The end of the line the names stand on, and how many it had.
   let lineEnd = -1, names = 0
   ASSIGNED.lastIndex = 0
@@ -457,8 +485,10 @@ function maskAssigned(text: string, page: boolean, going?: (start: number) => vo
     if (text[lead - 1] === '-') while (lead > 0 && m.index - lead < 64 && HYPHENATED.test(text[lead - 1]!)) lead--
     const name = lead < m.index ? text.slice(lead, m.index).replace(/-/g, '_') + m[1]! : m[1]!
     let strength = nameStrength(name) || nameStrength(m[1]!)
-    if (!strength) continue
     let at = ASSIGNED.lastIndex, sep = m[2]!
+    const two = sep === ':' && PAIR_NAME.test(m[1]!) ? pair(text, at) : null
+    if (two) { spans.push(...two.hide); reads(m.index, two.end) }
+    if (!strength) continue
     if (sep === ':') {
       CSS_VALUE.lastIndex = at
       if (text.startsWith('--', lead) && cssValue(CSS_VALUE.exec(text)?.[0] ?? '')) continue
@@ -475,9 +505,7 @@ function maskAssigned(text: string, page: boolean, going?: (start: number) => vo
       if (under) {
         spans.push(...under.hide)
         if (!covered) read.set(kind, under.end)
-        // One that begins on a line another still reads belongs to that one: they are cut apart nowhere.
-        if (m.index > reach) chain = m.index
-        if (under.end > reach) { const eol = text.indexOf('\n', under.end); reach = eol < 0 ? Infinity : eol }
+        reads(m.index, under.end)
       }
     }
     const held = escaped(text, at)

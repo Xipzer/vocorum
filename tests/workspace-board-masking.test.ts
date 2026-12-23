@@ -229,6 +229,9 @@ const hostile: Record<string, Shape> = {
   'the header with its scheme repeated': fill('Authorization: Bearer '),
   'half the header name': fill('Proxy-Author'),
   'the word Bearer': fill('Bearer '),
+  'pairs without a value': fill('name: token\n'),
+  'pairs on one line': fill('{"name":"token","value":'),
+  'a pair and one long name': fill('a', 'name: '),
   'flags without a value': fill('--token '),
   'a flag and one long name': fill('a-', '--token-'),
   'flags in quotes': fill('"--token", "'),
@@ -576,6 +579,11 @@ test.each(ways)('code and pages of JSON that a log writes as a string lose each 
   expect(masked('## Now\n{"msg":"const token = \\"abc12345\\" + \\"hunter2hunter2\\"","name":"Jane Doe-12"}\n')).toBe('## Now\n{"msg":"const token = [redacted]","name":"Jane Doe-12"}\n')
   expect(masked('## Now\n{\\"token\\": \\"[redacted]; password=hunter2hunter2\\"}\n')).not.toMatch(/hunter2/)
   for (const plain of ['{"msg":"{\\"token\\": \\"\\", \\"name\\": \\"Jane Doe-12\\"}"}', '{"msg":"token = \\"\\"\\nnext \\"Jane Doe-12\\""}']) expect(masked(`## Now\n${plain}\n`)).toBe(`## Now\n${plain}\n`)
+})
+
+test.each(ways)('a pair of a name and a value loses the value when the name is a secret\'s: %s', (_, masked) => {
+  for (const line of ['{"name":"DB_PASSWORD","value":"@"}', '{"key":"apiKey","value":"@","x":1}', '{"name":"DB_PASSWORD","value":482913}', '{"m":"{\\"name\\":\\"DB_PASSWORD\\",\\"value\\":\\"@\\"}"}', '- name: DB_PASSWORD\n  value: @', '- name: DB_PASSWORD\n  value: two @', '- name: "DB_PASSWORD"\n  value: "two @" # old', '{\n  "name": "DB_PASSWORD",\n  "value": "@"\n}', "{ name: 'X-Api-Key', value: '@' }", '- key: token\n  default: @', '- name: a\n  value: b\n- name: DB_PASSWORD\n  value: @\n- name: c']) for (const secret of ['hunter2hunter2', 'hunter']) expect(masked(`## Now\n${line.replace('@', () => secret)}\n`), line).not.toMatch(/hunter|482913/)
+  for (const line of ['{"name":"USER","value":"Jane-Doe-12"}', '- name: DB_PASSWORD\n  valueFrom:\n    ref: x', '- name: DB_PASSWORD\n  value: $(cat x)', '- name: DB_PASSWORD\n  value: ${PW}', "{ name: 'password', value: 'Password' }", '- name: DB_PASSWORD\n- name: x\n  value: Jane-Doe-12', '{"name":"password","type":"string","value":"x"}', '- name: DB_PASSWORD\n\n  value: x', 'name: token\nvalue: string', 'The name: Jane-Doe-12, value: 3']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
 })
 
 test.each(ways)('a command line loses the secret behind its flag, and a call the one behind the name: %s', (way, masked) => {
