@@ -393,7 +393,7 @@ function WorkspaceCard({ channelId, close }: Ctx) {
         </ul>
       ) : (
         read.retry ? <FormError retry={read.retry}>Couldn't load the Workspace.</FormError> : !read.known ? <Outlines of="line" rows={3} label="Loading the Workspace" />
-          : <p className="vcard-line">Nothing is in this thread’s Workspace yet.</p>
+          : <p className="vcard-line">Nothing is in this chat’s Workspace yet.</p>
       )}
     </>
   )
@@ -466,8 +466,8 @@ export const VOCORUM_COMMANDS: VocorumCommand[] = [
   define({ name: 'remind', description: 'Remind me of this chat later', icon: 'clock', offered: () => store.data.reminders !== null, Card: RemindCard }),
   define({ name: 'members', description: 'Who is in this chat', icon: 'members', run: ({ channelId }) => sessionActions.members?.(channelId) }),
   define({ name: 'scheduled', description: 'Messages scheduled to post here', icon: 'calendar', offered: () => store.data.reminders !== null, run: ({ channelId }) => sessionActions.scheduled?.(channelId) }),
-  define({ name: 'workspace', description: 'What this thread’s agent published: pages, documents and sites', icon: 'sidebar', offered: (id) => !agentless(store.data) && workspaceOn() && agentTalks(chatOf(id)), Card: WorkspaceCard }),
-  define({ name: 'links', description: 'Sessions linked to this thread and how each is doing', icon: 'linked', offered: (id) => !agentless(store.data) && agentTalks(chatOf(id)), Card: LinksCard }),
+  define({ name: 'workspace', description: 'What the agent here published: pages, documents and sites', icon: 'sidebar', offered: (id) => !agentless(store.data) && workspaceOn() && agentTalks(chatOf(id)), Card: WorkspaceCard }),
+  define({ name: 'links', description: 'Sessions linked to this chat and how each is doing', icon: 'linked', offered: (id) => !agentless(store.data) && agentTalks(chatOf(id)), Card: LinksCard }),
   define({ name: 'shortcuts', anywhere: true, description: 'Keyboard shortcuts', icon: 'keyboard', run: () => sessionActions.shortcuts?.() }),
 ]
 
