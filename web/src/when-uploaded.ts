@@ -11,6 +11,8 @@ import { store } from './store.ts'
 
 /** The hub's word for it, among its features. */
 export const WHEN_UPLOADED = 'send-when-uploaded'
+/** And for one that stays behind another he sent before it (`after`). */
+export const IN_ORDER = 'send-in-order'
 /** How the hub is told of a file that is still on its way there. */
 export const stillUp = (upload: string) => `upload:${upload}`
 

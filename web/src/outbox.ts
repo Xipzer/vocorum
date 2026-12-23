@@ -21,7 +21,8 @@
 // Its files go up from there (uploads.ts); once all are the hub's the message names them by id
 // (`attachments`) and goes the same way as any other, and a resend with the same nonce never posts
 // them twice. What he sends after it in that chat waits behind it, unless one of its files failed. The hub is told of it
-// before that, and sends it by itself when this page cannot (`handOver`, when-uploaded.ts).
+// before that, and sends it by itself when this page cannot (`handOver`, when-uploaded.ts); what waits behind it goes
+// the same way, in his order.
 import { ApiError, api, within, type Attachment, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, goingOk, type Going } from './busy-contract.ts'
 import { keptDraft, writeDraft, readDraft, type DraftFile } from './draft.ts'
@@ -39,7 +40,7 @@ import { sendFeedback } from './haptics.ts'
 import { cameUp, keptPicture, pictureIs, uploadId, upSince } from './sent-files.ts'
 import { currentInput, draftOf, inputGeneration, inputOwner, writer } from './input-owner.ts'
 import { UnreadableFile } from './unreadable-file.ts'
-import { letGo } from './when-uploaded.ts'
+import { IN_ORDER, letGo } from './when-uploaded.ts'
 import { HOLD_AFTER, heldChanged, heldCount, holdsSends, holdsUnsent, onHeld, ownsUnsent, sendHeld } from './unsent.ts'
 
 export type Outgoing = Going & {
@@ -703,26 +704,35 @@ export function filesUp(nonce: string, attachments: Attachment[]) {
   store.redrawNonce(up.channelId, up, () => true)
   void drain()
 }
+// What the hub waits with now, by its own word in this page's life: another can be told to stay behind these.
+const hubHas = new Set<string>()
 /** Tells the hub of it before its files are up: once it has them whole it sends the message by itself, whatever has
- *  become of this page (when-uploaded.ts). `files`: what each is called there. Here it goes on as if the hub had not been
- *  told: both use the one nonce. 'sent': the hub has it, and it is done with here. 'waits': it will. 'later': it is not
- *  its turn, or the hub was not reached. 'refused': as it will be when the page sends it, and he is told of it then. */
-export async function handOver(nonce: string, files: string[], limit = ANSWER_WAIT): Promise<'sent' | 'waits' | 'later' | 'refused'> {
+ *  become of this page (when-uploaded.ts). `files`: what each is called there; none for one that only waits behind another.
+ *  Here it goes on as if the hub had not been told: both use the one nonce. 'sent': the hub has it, and it is done with
+ *  here. 'waits': it will. 'later': it is not its turn, or the hub was not reached. 'refused': as it will be when the page
+ *  sends it, and he is told of it then. */
+export async function handOver(nonce: string, files: string[] = [], limit = ANSWER_WAIT): Promise<'sent' | 'waits' | 'later' | 'refused'> {
   const o = selected(nonce), generation = inputGeneration()
-  if (!o || !goingUp(o) || !activeWriter(o.owner, generation) || !keepsNonces()) return 'later'
-  // What he sent before it in that chat is still on its way: the smaller of the two would be whole, and sent, first. One
-  // the hub was told of had its turn: a start asks about that before the voice notes of the device are read.
-  if (!o.handed && (waitsTurn('typed', o.channelId, nonce) || onTheirWay(o.channelId).some((n) => snowflakeGt(nonce, n)))) return 'later'
-  const answer = answers.get(nonce)
+  if (!o || !activeWriter(o.owner, generation) || !keepsNonces()) return 'later'
+  // What he sent before it in that chat is still on its way: the smaller of the two would be whole, and sent, first. So it
+  // stays behind that one there, once the hub has it. One the hub was told of had its turn: a start asks about that
+  // before the voice notes of the device are read.
+  const before = sentBefore(o.channelId, nonce)
+  if (!o.handed && (waitsTurn('typed', o.channelId, nonce) || before && !(hubHas.has(before) && hubCan(IN_ORDER)))) return 'later'
+  const answer = answers.get(nonce), up = goingUp(o)
   if (answer && sameIntent(answer.intent, o)) answer.intent = o
   try {
     if (o.emoji) await spellOut(o)
     // Kept before it leaves: a page that ends in between leaves word that the hub may have it.
-    if (!update(nonce, (row) => (goingUp(row) && sameAttempt(row, o) ? { ...row, handed: files } : undefined), true)) return 'later'
-    const said = await within(limit, (signal) => api.sendWhenUploaded(o.channelId, bodyOf({ ...o, attachments: undefined,
-      descriptions: Object.fromEntries(files.flatMap((name, i) => (o.files![i]?.description ? [[name, o.files![i]!.description!]] : []))) }, files), signal))
+    if (!update(nonce, (row) => (goingUp(row) === up && sameAttempt(row, o) ? { ...row, handed: files } : undefined), true)) return 'later'
+    const body = !up ? bodyOf(o) : bodyOf({ ...o, descriptions: Object.fromEntries(files.flatMap((name, i) => (o.files![i]?.description ? [[name, o.files![i]!.description!]] : []))) }, files)
+    const said = await within(limit, (signal) => api.sendWhenUploaded(o.channelId, { ...body, ...(before && hubCan(IN_ORDER) && { after: before }) }, signal))
     if (!activeWriter(o.owner, generation)) return 'later'
-    if ('waiting' in said) return 'waits'
+    if ('waiting' in said) {
+      hubHas.add(nonce)
+      turnsMoved()
+      return 'waits'
+    }
     done(o, said)
     void drain()
     return 'sent'
@@ -730,14 +740,31 @@ export async function handOver(nonce: string, files: string[], limit = ANSWER_WA
     return unreached(e) ? 'later' : 'refused'
   }
 }
+// The last one he sent there before this, of those still on their way.
+const sentBefore = (channelId: string, nonce: string) => onTheirWay(channelId).filter((n) => snowflakeGt(nonce, n)).at(-1)
+const hubCan = (word: string) => Boolean(store.data.state?.features?.includes(word))
+// What waits behind such a message with nothing of its own to go up, a word he sent after his film: the hub is told of
+// it too. Not where he sends himself what waits (unsent.ts). One it could not be told of now has its turn at the next
+// change of the list, or when the hub is back.
+const telling = new Set<string>()
+function handBehind() {
+  if (!hubHas.size || !hubCan(IN_ORDER) || holdsUnsent()) return
+  const here = new Set(read().map((o) => o.nonce))
+  for (const nonce of hubHas) if (!here.has(nonce)) hubHas.delete(nonce)
+  for (const { nonce, channelId } of mine()) {
+    if (telling.has(nonce) || hubHas.has(nonce) || !hubHas.has(sentBefore(channelId, nonce) ?? '')) continue
+    telling.add(nonce)
+    void handOver(nonce).then((said) => { if (said === 'later') telling.delete(nonce) })
+  }
+}
 /** What the hub has to let go of, for one of these he takes back. */
 export function handed(nonce: string) {
   const o = selected(nonce)
   return o?.handed && goingUp(o) ? ofHub(o) : undefined
 }
-const ofHub = ({ owner, nonce, channelId, files }: Outgoing) => ({ owner, nonce, channelId, keys: files!.map((f) => f.key) })
+const ofHub = ({ owner, nonce, channelId, files }: Outgoing) => ({ owner, nonce, channelId, keys: files?.map((f) => f.key) ?? [] })
 // It leaves the list and was not sent: the hub is not to send it either.
-const notSent = (o: Outgoing) => { if (o.handed && o.files) void letGo(ofHub(o)).catch(() => {}) }
+const notSent = (o: Outgoing) => { if (o.handed) void letGo(ofHub(o)).catch(() => {}) }
 /** A file of it failed (`on`), or goes up again: what he sent after it need not wait for his Retry. */
 export function filesStall(nonce: string, on: boolean) {
   if (update(nonce, ({ stalled, ...o }) => (goingUp(o) && Boolean(stalled) !== on ? { ...o, ...(on && { stalled: true }) } : undefined)) && on) void drain()
@@ -859,6 +886,7 @@ let parked = false
 const onTheirWay = (channelId: string) => read().filter((o) => o.channelId === channelId && o.author === store.data.state?.me.id && o.owner === sender() && !o.failed && !o.back && !o.stalled && !isHeld(o)).map((o) => o.nonce)
 takesTurns('typed', onTheirWay)
 onTurns(() => {
+  handBehind()
   if (!parked) return
   parked = false
   void drain()
@@ -932,6 +960,7 @@ async function sendAll() {
     const ready = rows.filter((o) => o.author === me && !o.failed && !o.back && !isHeld(o) && !goingUp(o) && !behind(o, rows))
     const next = ready.find((o) => !waitsTurn('typed', o.channelId, o.nonce))
     if (!next) {
+      handBehind()
       parked = ready.length > 0
       failures = 0
       return

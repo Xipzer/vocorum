@@ -8,7 +8,7 @@ import type { Page } from 'playwright-core'
 import sharp from 'sharp'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
-import { pairedDevice, type TestDevice } from './helpers.ts'
+import { pairedDevice, wholeState, type TestDevice } from './helpers.ts'
 
 let f: Fold, reader: TestDevice
 beforeAll(async () => { if (behaviour) { f = await startFold(); reader = await pairedDevice(f.hub, 'reader') } }, 120_000)
@@ -141,9 +141,93 @@ test.skipIf(!behaviour)('a picture the hub sent by itself goes on being drawn fr
   } finally { await s.end() }
 }, 60_000)
 
-test.skipIf(!behaviour)('a small file behind a big one in the same chat does not arrive before it', async () => {
+test.skipIf(!behaviour)('three in a row, the big one first, and the phone is put away: the hub sends all three in his order', async () => {
   const s = await scene('In order')
   try {
+    await s.add(s.p, ['big.bin', 1_500_000])
+    await s.say(s.p, 'First')
+    await expect.poll(s.waiting).toEqual(['First'])
+    await s.say(s.p, 'Second, a word')
+    await s.add(s.p, ['small.bin', 270_000])
+    await s.say(s.p, 'Third')
+    await expect.poll(s.waiting).toEqual(['First', 'Second, a word', 'Third'])
+    await s.p.close()
+    await s.bring('small.bin')
+    await new Promise((done) => setTimeout(done, 400))
+    expect(await s.hub()).toEqual([])
+    await s.bring('big.bin')
+    const all = [['First', 'big.bin'], ['Second, a word'], ['Third', 'small.bin']]
+    await expect.poll(s.hub).toEqual(all)
+    const begun = s.begun.length, p = await s.context.newPage()
+    await visit(p, f.demo.thread.id)
+    await expect.poll(() => keptHere(p)).toBe(0)
+    await p.waitForTimeout(300)
+    expect(s.begun.length).toBe(begun)
+    expect(await s.hub()).toEqual(all)
+  } finally { await s.end() }
+}, 60_000)
+
+test.skipIf(!behaviour)('three in a row, loaded again while they wait: the hub is asked about each, and they go in his order', async () => {
+  const s = await scene('In order, again')
+  try {
+    await s.add(s.p, ['big.bin', 1_500_000])
+    await s.say(s.p, 'First')
+    await s.say(s.p, 'Second, a word')
+    await s.add(s.p, ['small.bin', 270_000])
+    await s.say(s.p, 'Third')
+    await expect.poll(s.waiting).toEqual(['First', 'Second, a word', 'Third'])
+    await s.p.reload({ waitUntil: 'domcontentloaded' })
+    await row(s.p, 'Third').waitFor()
+    await s.say(s.p, 'Fourth')
+    await expect.poll(s.waiting).toEqual(['First', 'Second, a word', 'Third', 'Fourth'])
+    s.gate.by.push('small.bin')
+    await s.p.waitForTimeout(600)
+    expect(await s.hub()).toEqual([])
+    s.gate.open = true
+    await expect.poll(s.hub, { timeout: 15_000 }).toEqual([['First', 'big.bin'], ['Second, a word'], ['Third', 'small.bin'], ['Fourth']])
+    await expect.poll(() => keptHere(s.p)).toBe(0)
+    await expect.poll(() => s.p.locator('.message:is(.uploading, .sending)').count()).toBe(0)
+    await s.p.waitForTimeout(300)
+    expect((await s.hub()).length).toBe(4)
+  } finally { await s.end() }
+}, 60_000)
+
+test.skipIf(!behaviour)('the hub has not answered for the first yet: it is not told of the second, which it would send at once', async () => {
+  const s = await scene('Not answered yet')
+  try {
+    let hold = true, first = true
+    await s.context.route('**/messages/when-uploaded', async (r) => {
+      if (first) { first = false; while (hold) await new Promise((done) => setTimeout(done, 30)) }
+      await r.continue().catch(() => {})
+    })
+    await s.add(s.p, ['big.bin', 1_500_000])
+    await s.say(s.p, 'First')
+    await expect.poll(() => first).toBe(false)
+    await s.add(s.p, ['small.bin', 270_000])
+    await s.say(s.p, 'Second')
+    await s.say(s.p, 'Third, a word')
+    await expect.poll(() => s.up.has('small.bin')).toBe(true)
+    await s.bring('small.bin')
+    await s.p.waitForTimeout(400)
+    expect(await s.waiting()).toEqual([])
+    expect(await s.hub()).toEqual([])
+    hold = false
+    await expect.poll(s.waiting).toEqual(['First', 'Second', 'Third, a word'])
+    await s.bring('big.bin')
+    await expect.poll(s.hub).toEqual([['First', 'big.bin'], ['Second', 'small.bin'], ['Third, a word']])
+    await expect.poll(() => keptHere(s.p)).toBe(0)
+  } finally { await s.end() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a hub that keeps no order is told of the first alone: a small file does not arrive before the big one', async () => {
+  const s = await scene('No order there')
+  try {
+    await s.context.route('**/client/state*', async (r) => {
+      const res = await wholeState(r), state = await res.json() as { features: string[] }
+      await r.fulfill({ response: res, json: { ...state, features: state.features.filter((w) => w !== 'send-in-order') } })
+    })
+    await s.p.reload({ waitUntil: 'domcontentloaded' })
+    await box(s.p).waitFor()
     await s.add(s.p, ['big.bin', 1_500_000])
     await s.say(s.p, 'First')
     await expect.poll(s.waiting).toEqual(['First'])
@@ -160,6 +244,24 @@ test.skipIf(!behaviour)('a small file behind a big one in the same chat does not
     await expect.poll(s.hub).toEqual([['First', 'big.bin'], ['Second', 'small.bin']])
     await expect.poll(() => keptHere(s.p)).toBe(0)
     expect(s.asked).toEqual(['POST /when-uploaded', 'POST /when-uploaded'])
+  } finally { await s.end() }
+}, 60_000)
+
+test.skipIf(!behaviour)('the first is taken back: what he sent behind it goes, and it does not', async () => {
+  const s = await scene('First taken back')
+  try {
+    await s.add(s.p, ['big.bin', 1_500_000])
+    await s.say(s.p, 'Back to me')
+    await s.say(s.p, 'This one goes')
+    await expect.poll(s.waiting).toEqual(['Back to me', 'This one goes'])
+    await row(s.p, 'Back to me').getByRole('button', { name: 'Cancel' }).click()
+    await expect.poll(s.hub).toEqual([['This one goes']])
+    await expect.poll(() => box(s.p).inputValue()).toBe('Back to me')
+    s.gate.open = true
+    await expect.poll(() => s.p.locator('.composer-box .upload-tile.busy').count()).toBe(0)
+    await s.p.waitForTimeout(300)
+    expect(await s.hub()).toEqual([['This one goes']])
+    await expect.poll(() => keptHere(s.p)).toBe(0)
   } finally { await s.end() }
 }, 60_000)
 
@@ -300,6 +402,26 @@ test.skipIf(!behaviour)('Cancel that comes too late: the message stands, nothing
   } finally { await s.end() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a word behind a film, both refused, and the word deleted by him: the hub does not send it later either', async () => {
+  const s = await scene('Word refused')
+  try {
+    await s.add(s.p, ['film.bin', 600_000])
+    await s.say(s.p, 'The film')
+    await s.say(s.p, 'The word')
+    await expect.poll(s.waiting).toEqual(['The film', 'The word'])
+    const api = f.hub.api as unknown as { post: (...a: unknown[]) => Promise<unknown> }, post = api.post
+    api.post = async () => { throw new Error('a fault of the hub') }
+    try {
+      s.gate.open = true
+      await row(s.p, 'The word').getByRole('button', { name: 'Delete' }).first().click({ timeout: 15_000 })
+      await expect.poll(s.waiting).toEqual(['The film'])
+    } finally { api.post = post }
+    await (f.hub.waitingSends as unknown as { look: () => Promise<void> }).look()
+    await expect.poll(s.hub).toEqual([['The film', 'film.bin']])
+    await expect.poll(() => keptHere(s.p)).toBe(0)
+  } finally { await s.end() }
+}, 60_000)
+
 test.skipIf(!behaviour)('refused when its files are up, and deleted by him: the hub does not send it later either', async () => {
   const s = await scene('Refused')
   try {
@@ -333,7 +455,8 @@ test.skipIf(!behaviour)('the page ended in his Cancel, and the hub had sent it b
     })
     await s.p.close()
     await s.bring('late.bin')
-    await expect.poll(s.hub).toEqual([['Sent by then', 'late.bin']])
+    // The word behind it too, where the hub had been told of that one before the page ended.
+    await expect.poll(async () => (await s.hub())[0]).toEqual(['Sent by then', 'late.bin'])
     const p = await s.context.newPage()
     await visit(p, f.demo.thread.id)
     await expect.poll(s.hub, { timeout: 15_000 }).toEqual([['Sent by then', 'late.bin'], ['Behind it']])

@@ -585,8 +585,9 @@ export const api = {
   dismissReply: (channelId: string, id: string) => repeated(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
   send: (channelId: string, body: SendBody, signal?: AbortSignal) =>
     call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body, signal }),
-  /** The hub sends it by itself once its files are whole (when-uploaded.ts). The message, where it is sent already. */
-  sendWhenUploaded: (channelId: string, body: SendBody, signal?: AbortSignal) =>
+  /** The hub sends it by itself once its files are whole (when-uploaded.ts), and once the one `after` names is out. The
+   *  message, where it is sent already. */
+  sendWhenUploaded: (channelId: string, body: SendBody & { after?: string }, signal?: AbortSignal) =>
     call<Message | { waiting: true }>(`/client/channels/${channelId}/messages/when-uploaded`, { method: 'POST', json: body, signal }),
   notWhenUploaded: (channelId: string, nonce: string, signal?: AbortSignal) =>
     call<void>(`/client/channels/${channelId}/messages/when-uploaded/${nonce}`, { method: 'DELETE', signal }),
