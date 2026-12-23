@@ -11,7 +11,7 @@ import { eventApplied, eventSettled } from './perf.ts'
 import { KEEP_DAYS, lastOwner } from './kept-owner.ts'
 import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, messagesRead, openMessages, reconcileKeptPage, removeKeptMessages } from './message-cache.ts'
 import { hasStart, keepStart, keptStart, type KeptStart } from './kept-start.ts'
-import { bits, canSend, P } from './perms.ts'
+import { bits, can, canSend, P } from './perms.ts'
 import { frameOf, isGuest } from './guests/frames.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_AUTO_OPEN } from './board-route.ts'
@@ -196,6 +196,7 @@ export function snowflakeGt(a: string | null | undefined, b: string | null | und
 }
 
 export const DM_GUILD = '@me'
+const NO_COMMANDS: Command[] = []
 export const isDm = (c: { type: number } | undefined) => c?.type === 1 || c?.type === 3
 // Chats whose newest message the hub says, and that keep it live: a DM's row, a thread's card.
 const hasPreview = (c: { type: number } | undefined) => isDm(c) || (c !== undefined && THREAD_TYPES.has(c.type))
@@ -3543,14 +3544,24 @@ class Store {
     return isDm(channel) ? DM_GUILD : channel?.guild_id ?? this.data.state?.guild?.id
   }
 
-  // Slash commands registered in the channel's guild.
+  // The slash commands he can run in the channel: its server's, where the hub takes one from him (checkCommand in the
+  // hub's client-api.ts). Agents take no direct messages. The same list each time, until it or his rights change.
   commandsFor(channelId: string): Command[] {
     const state = this.data.state
     // A guest gives an agent no word, by no way.
-    if (isGuest(state)) return []
+    if (isGuest(state)) return NO_COMMANDS
+    const channel = this.channel(channelId)
+    if (channel && (isDm(channel) || !can(P.USE_APPLICATION_COMMANDS, channel))) return NO_COMMANDS
     const guild = this.guildOf(channelId)
-    return (guild ? state?.guildCommands?.[guild] : undefined) ?? state?.commands ?? []
+    const all = (guild ? state?.guildCommands?.[guild] : undefined) ?? state?.commands ?? NO_COMMANDS
+    const may = (c: Command) => c.default_member_permissions == null || can(BigInt(c.default_member_permissions) || P.ADMINISTRATOR, channel)
+    if (all.every(may)) return all
+    const mine = all.filter(may), kept = this.myCommands.get(all)
+    if (kept?.length === mine.length && kept.every((c, i) => c === mine[i])) return kept
+    this.myCommands.set(all, mine)
+    return mine
   }
+  private myCommands = new WeakMap<Command[], Command[]>()
 
   // Output-only view: the viewer's own choice, or else what the thread's bot says it is. A locked thread is not a feed by itself: it stays a chat, with the
   // box for who may manage threads and the locked banner alone for everyone else (perms.ts canSend).

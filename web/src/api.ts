@@ -149,7 +149,7 @@ export type ChosenStatus = 'online' | 'idle' | 'dnd' | 'invisible'
 export type CustomStatus = { text: string; expires_at: number | null }
 export type UserStatus = { status: ChosenStatus; custom_status: CustomStatus | null }
 export type CommandOption = { name: string; description: string; type: number; required?: boolean; autocomplete?: boolean; choices?: Array<{ name: string; value: string | number }>; options?: CommandOption[] }
-export type Command = { id: string; name: string; description: string; options: CommandOption[] }
+export type Command = { id: string; name: string; description: string; options: CommandOption[]; /** The rights it asks for; "0": an administrator's. */ default_member_permissions?: string | null }
 // invisible: only ever your own presence; others see you offline.
 export type PresenceStatus = 'online' | 'idle' | 'dnd' | 'invisible' | 'offline'
 // activity: what a bot is doing now, from its custom status ("Thinking", "Searching the web").

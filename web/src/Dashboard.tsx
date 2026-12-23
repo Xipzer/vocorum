@@ -83,7 +83,8 @@ function Meter({ label, value, detail, children }: { label: string; value: numbe
 function Machines({ machines, unread, earlier, live, onLog, onOpen }: { machines: ReturnType<typeof useFleet>['machines']; /** What they do is not known yet. */ unread: boolean; earlier: boolean; live: Record<string, Machine>; onLog: Open; onOpen: Open }) {
   const liveOn = useFeature(MACHINE_LIVE_FEATURE)
   const logOn = useLogAccess()
-  const terminalOn = useFeature(TERMINAL_FEATURE)
+  // The hub tells everyone that it has one; the page is its owner's alone (pages.tsx).
+  const terminalOn = useFeature(TERMINAL_FEATURE) && useStore((d) => d.state?.hub_owner !== false)
   const shells = useShells()
   const state = useStore((d) => d.state)
   const machineName = useMachineName()
