@@ -154,6 +154,7 @@ class PhotosPlugin: Plugin {
       self.keyboard = Keyboard(webview: webview)
       self.moves = Moves(webview: webview)
       self.keyboard?.moves = self.moves
+      Glides.shared.webview = webview
       self.statusTap = StatusTap(webview: webview)
       self.resumed = Resumed(webview: webview)
       self.noZoom = NoZoom(webview: webview)
@@ -782,6 +783,7 @@ class PhotosPlugin: Plugin {
 @_cdecl("init_plugin_vocorum_photos")
 func initPlugin() -> Plugin {
   FrameRate.beforeWebViews()
+  Glides.beforeWebViews()
   // Before the app has finished starting, so the tap that started it is heard (AlertTaps.swift).
   AlertTaps.shared.install()
   return PhotosPlugin()

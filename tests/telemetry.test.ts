@@ -136,6 +136,13 @@ test('a stroke over a list keeps what the list did and what happened to it on th
   expect(cleanEvent({ k: 'scroll', t, m: 5, dy: 90, ask: 4, tail: 4, by: [{ w: 'write', a: 0, c: 1 }] })).toEqual({ k: 'scroll', t, m: 5, dy: 90 })
 })
 
+test('what iOS did with a stroke keeps its numbers and how it ended, and nothing else', () => {
+  const t = Date.now(), kept = { c: 4, ask: 36, ms: 71, sp: 1.204, dy: 588, tail: 1430, up: 4210, down: 6, fine: 1, sets: 3 }
+  for (const s of ['end', 'next', 'cancel', 'gone']) expect(cleanEvent({ k: 'native-glide', t, m: 5, v: 'thread', s, ...kept, n: 'div.messages', x: 0.5, by: [], text: 'hello' })).toEqual({ k: 'native-glide', t, m: 5, v: 'thread', s, ...kept })
+  expect(cleanEvent({ k: 'native-glide', t, m: 5, s: 'hello', sp: 'fast' })).toEqual({ k: 'native-glide', t, m: 5 })
+  expect(cleanEvent({ k: 'scroll', t, m: 5, dy: 90, s: 'cancel', tail: 4 })).toEqual({ k: 'scroll', t, m: 5, dy: 90 })
+})
+
 test('a fault keeps the name of its error and where in the app it was, never its message', () => {
   const t = Date.now()
   const ours = (f: string) => f === 'index-ab12CD_4.js'

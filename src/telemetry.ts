@@ -85,8 +85,13 @@ const FAULT_SPOTS = 3
 // pointer is a fine one, and what happened to the list on the way (by, each of WHYS once: how long before the end, how often,
 // and for a write of its place where in the app's scripts). Nothing else is kept of it.
 export const STROKE = ['wheel-stroke', 'touch-stroke'] as const
+// What iOS did with a stroke, as the iPhone and iPad app saw it (Glides.swift says what each number is): how it ended (s),
+// the hand (c, ask, ms), its speed as it left (sp), the glide (dy, tail), how often the list's
+// size was changed on the way (sets) and the px left above and below.
+export const GLIDE = ['native-glide'] as const
+export const GLIDE_STATES = new Set(['end', 'next', 'cancel', 'gone'])
 export const WHYS = ['write', 'height', 'pane', 'rows', 'under', 'around', 'refused', 'next', 'across', 'class', 'style', 'data-scrolling', 'data-wheeling', 'data-prepending', 'data-held', 'data-lit-waits', 'attribute'] as const
-export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE, ...LANDING, ...LINE, ...STROKE, ...FAULT] as const
+export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE, ...LANDING, ...LINE, ...STROKE, ...GLIDE, ...FAULT] as const
 export type Kind = (typeof KINDS)[number]
 const GESTURE_KINDS = new Set<string>(GESTURES)
 const NATIVE_KINDS = new Set<string>(NATIVE)
@@ -94,6 +99,7 @@ const RELEASE_KINDS = new Set<string>(RELEASE)
 const LANDING_KINDS = new Set<string>(LANDING)
 const LINE_KINDS = new Set<string>(LINE)
 const STROKE_KINDS = new Set<string>(STROKE)
+const GLIDE_KINDS = new Set<string>(GLIDE)
 const FAULT_KINDS = new Set<string>(FAULT)
 // What a batch may be flagged as: "wrong", the gestures of the seconds before he marked that something felt wrong.
 export const FELT = new Set(['wrong'])
@@ -102,10 +108,10 @@ export const FELT = new Set(['wrong'])
 // (steady). v: the kind of view he is on. n: the control or list, as the code names it. s: a state
 // word of the kind (a direction, "front", "up" ...). x, y: where, as a share of the window. dx, dy:
 // how far, in px. ms: how long. c: how many. frames, late, longestMs, hz: an app's move (NATIVE).
-// sp, gap, moves: a sheet let go of (RELEASE). ask, wait, tail, up, down, fine, by: a stroke (STROKE). e, at, in: what could not be drawn (FAULT).
+// sp, gap, moves: a sheet let go of (RELEASE). ask, wait, tail, up, down, fine, by: a stroke (STROKE, GLIDE). e, at, in: what could not be drawn (FAULT).
 export type Spot = { f?: string; l: number; c: number }
 export type Cause = { w: (typeof WHYS)[number]; a: number; c: number; at?: Spot[] }
-export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; by?: Cause[] }
+export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; sets?: number; by?: Cause[] }
 // ui: the commit of the screens the device ran, as its app told the hub (events.ts), never as the batch says.
 // felt: the batch is a "felt wrong" mark (FELT).
 export type TelemetryBatch = { at: number; sent: number; session: string; size: [number, number]; app: string; ui?: string; dropped: number; felt?: 'wrong'; events: TelemetryEvent[] }
@@ -158,7 +164,7 @@ export function cleanView(value: unknown, pages: Set<string>): string | undefine
 }
 const num = (value: unknown, min: number, max: number): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? Math.round(value * 1000) / 1000 : undefined)
 // The numbers an event may carry, each within its bounds, and which kinds carry which.
-const FIELDS = [['x', 0, 1], ['y', 0, 1], ['dx', -1e6, 1e6], ['dy', -1e6, 1e6], ['ms', 0, 3.6e6], ['c', 0, 1e6], ['frames', 0, 1e6], ['late', 0, 1e6], ['longestMs', 0, 3.6e6], ['hz', 1, 1000], ['sp', -1000, 1000], ['gap', 0, 3.6e6], ['moves', 0, 1e6], ['ask', -1e6, 1e6], ['wait', -1e3, 3.6e6], ['tail', -3.6e6, 3.6e6], ['up', -1e6, 1e8], ['down', -1e6, 1e8], ['fine', 0, 1]] as const
+const FIELDS = [['x', 0, 1], ['y', 0, 1], ['dx', -1e6, 1e6], ['dy', -1e6, 1e6], ['ms', 0, 3.6e6], ['c', 0, 1e6], ['frames', 0, 1e6], ['late', 0, 1e6], ['longestMs', 0, 3.6e6], ['hz', 1, 1000], ['sp', -1000, 1000], ['gap', 0, 3.6e6], ['moves', 0, 1e6], ['ask', -1e6, 1e6], ['wait', -1e3, 3.6e6], ['tail', -3.6e6, 3.6e6], ['up', -1e6, 1e8], ['down', -1e6, 1e8], ['fine', 0, 1], ['sets', 0, 1e6]] as const
 type Field = (typeof FIELDS)[number][0]
 const EVENT_FIELDS = new Set<Field>(['x', 'y', 'dx', 'dy', 'ms', 'c'])
 const GESTURE_FIELDS = new Set<Field>(['ms', 'c'])
@@ -166,6 +172,7 @@ const NATIVE_FIELDS = new Set<Field>(['ms', 'frames', 'late', 'longestMs', 'hz']
 const RELEASE_FIELDS = new Set<Field>(['dy', 'sp', 'gap', 'moves'])
 const LANDING_FIELDS = new Set<Field>(['dy'])
 const STROKE_FIELDS = new Set<Field>(['c', 'ask', 'dy', 'wait', 'ms', 'tail', 'sp', 'moves', 'up', 'down', 'fine'])
+const GLIDE_FIELDS = new Set<Field>(['c', 'ask', 'dy', 'ms', 'tail', 'sp', 'up', 'down', 'fine', 'sets'])
 const FAULT_FIELDS = new Set<Field>(['c'])
 /** Places in the app's scripts as they are kept: numbers, and a name only when `ours` knows it. */
 const cleanSpots = (value: unknown, ours: (script: string) => boolean): Spot[] =>
@@ -216,14 +223,14 @@ export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages
   const t = num(e['t'], 1.6e12, 1e13), m = num(e['m'], 0, 1e11)
   if (!k || t === undefined || m === undefined) return null
   const out: TelemetryEvent = { k, t, m }
-  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k), landing = LANDING_KINDS.has(k), line = LINE_KINDS.has(k), stroke = STROKE_KINDS.has(k), fault = FAULT_KINDS.has(k)
+  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k), landing = LANDING_KINDS.has(k), line = LINE_KINDS.has(k), stroke = STROKE_KINDS.has(k), glide = GLIDE_KINDS.has(k), fault = FAULT_KINDS.has(k)
   // A layer event names the layers that are open, one part each, joined by spaces. A gesture, a move, a sheet let go of, a jump's landing, the working line or a fault names nothing.
-  const v = cleanView(e['v'], pages), n = gesture || native || release || landing || line || fault ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
+  const v = cleanView(e['v'], pages), n = gesture || native || release || landing || line || glide || fault ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
   if (v) out.v = v
   if (n) out.n = n
   // A state word of the kind's own vocabulary: what a sheet did is not a word of the other events, nor theirs of it.
-  if (!gesture && !native && !stroke && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : fault ? FAULT_STATES : STATES).has(e['s'])) out.s = e['s']
-  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : fault ? FAULT_FIELDS : stroke ? STROKE_FIELDS : native ? NATIVE_FIELDS : gesture || line ? GESTURE_FIELDS : EVENT_FIELDS
+  if (!gesture && !native && !stroke && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : glide ? GLIDE_STATES : fault ? FAULT_STATES : STATES).has(e['s'])) out.s = e['s']
+  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : fault ? FAULT_FIELDS : stroke ? STROKE_FIELDS : glide ? GLIDE_FIELDS : native ? NATIVE_FIELDS : gesture || line ? GESTURE_FIELDS : EVENT_FIELDS
   for (const [field, min, max] of FIELDS) {
     if (!fields.has(field)) continue
     const value = num(e[field], min, max)

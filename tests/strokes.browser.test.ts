@@ -60,6 +60,17 @@ test('a stroke says what was asked and what the list did', async () => {
   } finally { await p.context().close() }
 })
 
+test("what the iPad's own app says iOS did with a stroke is kept beside it", async () => {
+  const { p } = await open()
+  try {
+    const said = { fine: 1, s: 'end', c: 3, ask: -36, ms: 40, sp: -1.2, dy: -590, tail: 1300, up: 4000, down: 20, sets: 2 }, at = Date.now() - 1500
+    await p.evaluate((detail) => void window.dispatchEvent(new CustomEvent('vocorum:native-glide', { detail })), { ...said, at })
+    await p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+    await waitFor(() => events().some((e) => e.k === 'native-glide'))
+    expect(events().find((e) => e.k === 'native-glide')).toMatchObject({ v: 'thread', t: at, ...said })
+  } finally { await p.context().close() }
+})
+
 test('a place written, a height changed and a row taken away on the way are named, with when', async () => {
   const { p, list, told } = await open()
   try {

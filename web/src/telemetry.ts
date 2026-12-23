@@ -25,8 +25,8 @@ import { feltSince, onFeel, type FeltRecord, type GestureKind, type LandingRecor
 // far it had come, `sp` the last move's speed (px/ms), `gap` the ms from that move to the end of the
 // touch, `moves` the moves it saw. A stroke over a list (strokes.ts) keeps what the list did under it and what
 // happened to the list on the way (`by`), a write of its place with where in the app's code it was.
-export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind'] | Stroke['k'] | 'fault'
-export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; by?: Array<Omit<Cause, 'stack'> & { at?: Spot[] }> }
+export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind'] | Stroke['k'] | 'native-glide' | 'fault'
+export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; sets?: number; by?: Array<Omit<Cause, 'stack'> & { at?: Spot[] }> }
 
 /** What the namer reads of an element: nothing that holds content. */
 export type Named = { tagName: string; className?: unknown; getAttribute(name: string): string | null; parentElement: Named | null }
@@ -328,6 +328,15 @@ export class Recorder {
     // The first two places of a write's stack are the watch's own.
     const strokes = watchStrokes(({ at, list, by, sp, ...s }) => this.add({ ...s, t: Math.round(Date.now() - performance.now() + at), m: Math.round(at), n: nameOf(list as unknown as Named), sp: Math.round(sp * 1000) / 1000, by: by.map(({ stack, ...b }) => ({ ...b, ...(stack && { at: spots(stack, 2) }) })) }))
     this.off.push(strokes.stop)
+    // What iOS did with the same stroke (Glides.swift), told once the list is at rest. The hub keeps its numbers and drops the rest.
+    const glide = (e: Event) => {
+      const d = (e as CustomEvent<Omit<Ev, 'k' | 't' | 'm'> & { at: number }>).detail
+      if (!d) return
+      const { at, ...seen } = d
+      this.add({ ...seen, k: 'native-glide', t: at, m: Math.max(0, Math.round(performance.now() - Date.now() + at)) })
+    }
+    window.addEventListener('vocorum:native-glide', glide)
+    this.off.push(() => window.removeEventListener('vocorum:native-glide', glide))
 
     on('focusin', (e) => this.add({ k: 'focus', n: named(e.target) }))
 
