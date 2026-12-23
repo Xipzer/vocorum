@@ -215,7 +215,7 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, open: 
   // levels, this device's.
   if (entry !== 'header' || isDesktop() || channel.type === -1) return { at, title: 'Notifications', subtitle, groups: [[...mentions, mute], levels, device] }
   // Reached from the mute choices, as Discord's Notification Settings: the levels first.
-  const settings: SheetSpec = { at, title: 'Notification Settings', subtitle, groups: [levels, [...mentions, ...device]] }
+  const settings: SheetSpec = { at, title: 'Notification Settings', subtitle, groups: [levels, [...mentions, ...device]], tablet: true }
   // Touch opens the durations immediately. Only a local mute can be undone here.
   const muted = !!until && until > Date.now()
   const kind = kindOf(channel)
@@ -224,7 +224,7 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, open: 
     subtitle: channel.name ? `“${channel.name}”` : undefined,
     groups: [
       muted ? [mute] : durations(set),
-      [{ label: W.notificationSettings, sub: settings.subtitle, chevron: true, run: () => open({ ...settings, tablet: true }) }],
+      [{ label: W.notificationSettings, sub: settings.subtitle, chevron: true, run: () => open(settings), more: () => settings }],
     ],
   }
 }

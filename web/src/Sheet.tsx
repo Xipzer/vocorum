@@ -29,7 +29,8 @@ export { sessionActions } from './session-actions.ts'
 
 /** `toggle`: an on/off row, a switch on phones and a checkbox elsewhere. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
- *  beside the item and keeps this one open (null: none now, so a click runs `run`); phones run `run`. */
+ *  beside the item and keeps this one open (null: none now, so a click runs `run`); on a phone the menu takes
+ *  this one's place in the same sheet, where it is one of rows too (else `run`). */
 export type SheetAction = { /** Same label, different target: never inherit a held key or mouse press. */ itemKey?: string; label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean | 'mixed'; /** The menu stays when it is pressed: one of several he sets in a row (a filter's). */ stays?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName; /** It spends money, or acts on a machine or an account in a way this app cannot take back (an API key billed by use, a sign-out on the machines, a service stopped, a job cancelled): its sheet never opens with the keyboard on it. */ costly?: boolean; /** What the menu is waiting for: the outline of its rows, its label only heard. */ loading?: boolean; /** Its rows could not be read: `label` says so, with Retry where the sheet can be read `again`. */ failed?: boolean }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
@@ -101,8 +102,11 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
   const [key, setKey] = useState(0)
   const [gone, setGone] = useState<Array<{ key: number; spec: SheetSpec; picker?: Picker }>>([])
   const current = useRef(key)
-  const latest = useRef({ spec, picker, opening })
-  latest.current = { spec, picker, opening }
+  // A phone: the menu one of its rows leads to, in the same sheet.
+  const [step, setStep] = useState<{ of: object; spec: SheetSpec } | null>(null)
+  const now = step?.of === opening ? step.spec : spec
+  const latest = useRef({ spec: now, picker, opening })
+  latest.current = { spec: now, picker, opening }
   const closed = useRef(onClose)
   closed.current = onClose
   const grant = useGrant(spec.of)
@@ -132,21 +136,22 @@ export function Sheet({ spec, onClose, picker, opening = spec }: SheetProps) {
   const [filled, setFilled] = useState<{ from: SheetSpec; to: SheetSpec } | null>(null)
   useEffect(() => {
     let live = true
-    void spec.later?.then((to) => { if (live) setFilled({ from: spec, to: { ...spec, ...to, later: undefined } }) })
+    void now.later?.then((to) => { if (live) setFilled({ from: now, to: { ...now, ...to, later: undefined } }) })
     return () => void (live = false)
-  }, [spec])
+  }, [now])
   const again = () => {
-    const next = spec.again?.()
+    const next = now.again?.()
     if (!next) return
-    const put = (to: SheetSpec) => setFilled((was) => (was && was.from !== spec ? was : { from: spec, to: { ...spec, ...to, later: undefined } }))
+    const put = (to: SheetSpec) => setFilled((was) => (was && was.from !== now ? was : { from: now, to: { ...now, ...to, later: undefined } }))
     put(next)
     void next.later?.then(put)
   }
   const fill = (s: SheetSpec) => (filled?.from === s ? filled.to : s)
-  const open = leaving.current ?? { spec, picker }
+  const open = leaving.current ?? { spec: now, picker }
   const shown = { ...open, spec: fill(open.spec) }
   // One list, so the one that is leaving keeps its place (and its state) when the new one comes.
-  const cards = [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} onAgain={again} />)
+  const stepTo = (to: SheetSpec) => setStep({ of: opening, spec: { ...to, at: spec.at, of: spec.of, tablet: spec.tablet, ...(spec.signal && { signal: spec.signal }) } })
+  const cards = [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} onAgain={again} onStep={stepTo} />)
   return nested ? createPortal(cards, document.body) : cards
 }
 
@@ -156,7 +161,7 @@ function RowsUnread({ retry, children }: { retry?: (() => void) | false; childre
   return <PanelError retry={retry || undefined}>{children}</PanelError>
 }
 
-function SheetCard({ spec, onClose, picker, onLeaving, onAgain }: SheetProps & { onLeaving: () => void; onAgain: () => void }) {
+function SheetCard({ spec, onClose, picker, onLeaving, onAgain, onStep }: SheetProps & { onLeaving: () => void; onAgain: () => void; onStep: (to: SheetSpec) => void }) {
   const panel = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
   const press = useLayerPress(spec.signal ?? (spec.card ? spec.rows ?? spec.title : spec))
@@ -404,7 +409,40 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain }: SheetProps & {
       sized.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [atHalf, shown])
+  }, [atHalf, shown, spec])
+
+  // The next menu in this same sheet: its top goes from where it stood to where it stands now, its foot stays at the
+  // screen's (of a lower one, the sheet's own colour is under it until it is down).
+  const stood = useRef<number | null>(null)
+  const slid = useRef<Animation | null>(null)
+  const steps = (action: SheetAction) => {
+    const to = isPhone && !picker && typeof action.more === 'function' ? action.more() : null
+    if (!to || to instanceof Promise || to.card || to.form || to.confirm || to.popover || to.half) return false
+    if (closing.current || ended.current || spec.signal?.aborted) return true
+    stood.current = panel.current!.getBoundingClientRect().top
+    focused.current = false
+    // One that stood whole for want of rows stands at half again if this one has more; one he drew up stays up.
+    if (resting && !room.current) setHalf(true)
+    onStep(to)
+    return true
+  }
+  useLayoutEffect(() => {
+    const el = panel.current, from = stood.current
+    if (from === null || !el) return
+    // Once more where its half height turned out to be its whole.
+    queueMicrotask(() => { stood.current = null })
+    el.scrollTop = 0
+    slid.current?.cancel()
+    settleAtOnce(el, () => {})
+    const by = from - el.getBoundingClientRect().top, clock = motionAt(el, '--sheet-move', '--sheet-ease')
+    if (!clock.ms) return
+    for (const part of el.children) if (!part.matches('.grab')) part.animate({ opacity: [0, 1] }, { duration: motionAt(el, '--fast', '--ease-out').ms, easing: 'ease-out' })
+    if (!by) return
+    // Of a lower one: laid again and again from its middle, so that no rounded corner of the shade shows, however far it goes.
+    const half = el.offsetHeight / 2, color = getComputedStyle(el).backgroundColor
+    const under = by < 0 && half ? { boxShadow: Array.from({ length: Math.ceil(-by / half) }, (_, i) => `0 ${Math.min(-by, (i + 1) * half)}px 0 0 ${color}`).join(', ') } : {}
+    slid.current = el.animate([{ transform: `translateY(${by}px)`, ...under }, { transform: 'none', ...under }], { duration: clock.ms, easing: clock.ease })
+  }, [atHalf, spec])
 
   // Start on the current choice. On an action menu only move focus for keyboard input.
   // Once placed: a desktop menu is hidden until then, and hidden buttons take no focus.
@@ -426,7 +464,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain }: SheetProps & {
     const first = panel.current?.querySelector<HTMLElement>('.sheet-item:not(:disabled), .choice-cancel')
     ;(current ?? first ?? panel.current)?.focus({ preventScroll: true })
     current?.scrollIntoView({ block: 'nearest' })
-  }, [placed])
+  }, [placed, spec])
 
   // Desktop: open at the pointer, kept inside the window, and still inside it when the menu grows (a list
   // that loads after it opened).
@@ -598,6 +636,7 @@ function SheetCard({ spec, onClose, picker, onLeaving, onAgain }: SheetProps & {
           if (more && openFly(action, e.currentTarget, byKey(), depth)) return
           if (isPhone && action.radio && !action.checked) haptic('selection')
           else if (isPhone && toggle) haptic('light')
+          if (steps(action)) return
           if (!action.stays) finish(action.run, action.duringTap)
           else if (!closing.current && !spec.signal?.aborted) action.run()
         }}
