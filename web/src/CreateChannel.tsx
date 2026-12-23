@@ -101,7 +101,7 @@ export function CreateChannelDialog({ guildId, category = false, parent: given, 
             Cancel
           </button>
           <button type="submit" className="button medium success" disabled={!ready}>
-            <Waits on={busy} failed={!!error}>{waiting ? 'Waiting for the hub' : `Create ${what}`}</Waits>
+            <Waits on={busy} failed={!!error} says={waiting && 'Waiting for the hub'}>Create {what}</Waits>
           </button>
         </>
       )}

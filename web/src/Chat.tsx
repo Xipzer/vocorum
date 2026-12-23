@@ -126,7 +126,7 @@ import { elsewhereRow } from './elsewhere.tsx'
 import { ErrorNote, PanelError, reasonFor } from './ErrorNote.tsx'
 import { Fetching, LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
-import { WaitLine, Waits } from './WaitRing.tsx'
+import { WaitLine, WaitsLink } from './WaitRing.tsx'
 import { MessagePlace } from './video-copy.ts'
 import { useOwnSound, useSoundWaits } from './sound-waits.ts'
 
@@ -2159,7 +2159,7 @@ function CommandReceipt({ name, id, channelId, dismiss, say }: { name: string; i
   }, [text, say])
   return <div className="footer-line command-receipt" data-row-action="">
     <span>{late || error ? text : <WaitLine>{text}</WaitLine>}</span>
-    {late && <><small>Ref {id}</small><button className="link-button" disabled={checking} onClick={() => void refresh()}><Waits on={checking} failed={error}>Check for reply</Waits></button></>}
+    {late && <><small>Ref {id}</small><button className="link-button" disabled={checking} onClick={() => void refresh()}><WaitsLink on={checking} failed={error}>Check for reply</WaitsLink></button></>}
     <button className="icon-button" aria-label="Dismiss command status" onClick={dismiss}><Icon name="close" size={16} /></button>
   </div>
 }

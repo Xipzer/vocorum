@@ -1,19 +1,17 @@
 /* What waits (WaitRing.tsx): the ring of a message on its way, blue, then the green tick or the red cross. */
-.waits { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.waits, .waits-words { display: inline-flex; align-items: center; gap: 6px; }
 .waits-icon { display: grid; }
 :is(.waits, .wait-line) .send-mark { color: var(--accent-mark); }
 :is(.waits, .wait-line) .send-mark.confirmed { color: var(--ok-text); }
 :is(.waits, .wait-line) .send-mark.failed { color: var(--danger-text); }
 /* On a filled button only its own ink is read. */
 .button:is(.primary, .success, .danger) .waits .send-mark, .offline-act .waits > .waits-icon > .send-mark { color: inherit; }
-/* The words move over by half of the ring's room; the button's padding holds the rest, so it is never under 16. */
-.waits-ring { --ring: 14px; position: absolute; right: calc(100% + 4px); display: grid; width: var(--ring); }
-.waits-ring > .send-mark { width: var(--ring); height: var(--ring); }
-.waits[data-mark]:has(> .waits-ring) { translate: 9px; }
-.button:has(> .waits:not([data-icon])):not(.message .action-row *) { padding-inline: 16px; }
-/* A bot's button has Discord's measured size, 12 each side: a smaller ring. */
-.message .action-row .waits-ring { --ring: 12px; right: calc(100% + 3px); }
-.message .action-row .waits[data-mark]:has(> .waits-ring) { translate: 7.5px; }
+/* In the middle of the button, whatever else is in it; shove.ts brings it there and takes the words away. Both are cut off
+   at the button's edge. */
+.waits-ring { --ring: 18px; position: absolute; inset: 0; width: var(--ring); height: var(--ring); margin: auto; }
+.waits-ring > .send-mark { display: block; width: var(--ring); height: var(--ring); }
+.button.small .waits-ring { --ring: 16px; }
+button:has(> .waits[data-shoved]) { overflow: clip; }
 /* Its unseen ", waiting" stands in the button. */
 button:has(> .waits) { position: relative; }
 .button:disabled:has(.waits[data-on]) { opacity: 1; }
@@ -24,8 +22,7 @@ button:has(> .waits) { position: relative; }
   transition: --quiet var(--move) var(--ease-out) 1s !important;
 }
 @keyframes wait-ring { from { opacity: 0; } }
-:where(html:not([data-motion='reduce'])) .waits { transition: translate var(--move) var(--ease-out); }
-:where(html:not([data-motion='reduce'])) :is(.waits-ring, .waits-icon:has(> .send-mark)) { animation: wait-ring var(--fast) ease-out; }
+:where(html:not([data-motion='reduce'])) .waits-icon:has(> .send-mark) { animation: wait-ring var(--fast) ease-out; }
 /* A line has the ring's place from its first moment, and its words do not move when it shows. */
 :where(html:not([data-motion='reduce'])) .wait-line-ring { animation: wait-ring var(--fast) ease-out var(--move) backwards; }
 .wait-line-ring { display: inline-grid; vertical-align: -2px; }

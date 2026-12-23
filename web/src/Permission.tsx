@@ -7,7 +7,7 @@ import { useCopyMark } from './clipboard.tsx'
 import type { Component } from './api.ts'
 import type { Interact } from './components.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { Waits } from './WaitRing.tsx'
+import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { permissionButtons, type PermissionAsk } from './permission-ask.ts'
 
 // What the agent asks for, in plain words, by OpenCode's permission type (OpenCode 2 says `shell` for `bash` and `subagent` for `task`).
@@ -77,15 +77,15 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
       {open ? (
         <div className="approval-actions">
           {ids.once && <button className="button success" disabled={Boolean(busy)} onClick={() => press(ids.once)}>
-            <Waits on={busy === ids.once} failed={failed}>Accept</Waits>
+            <Waits on={busy === ids.once} failed={failed} after={ANSWER_AFTER}>Accept</Waits>
           </button>}
           {ids.always && (
             <button className="button" disabled={Boolean(busy)} onClick={() => press(ids.always)} title="Accept this and similar requests from now on">
-              <Waits on={busy === ids.always} failed={failed}>Always allow</Waits>
+              <Waits on={busy === ids.always} failed={failed} after={ANSWER_AFTER}>Always allow</Waits>
             </button>
           )}
           {ids.reject && <button className="button" disabled={Boolean(busy)} onClick={() => press(ids.reject)}>
-            <Waits on={busy === ids.reject} failed={failed}>Deny</Waits>
+            <Waits on={busy === ids.reject} failed={failed} after={ANSWER_AFTER}>Deny</Waits>
           </button>}
         </div>
       ) : (

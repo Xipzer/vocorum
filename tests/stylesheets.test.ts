@@ -155,6 +155,7 @@ test('a motion a script runs takes a shared speed too', () => {
     'edge.ts: 1000': 'a scale a finger moves along, never played',
     'AttachSheet.tsx: 450': 'how long a photo is held, no motion',
     'CallBubble.tsx: (path.length - 1) * STEP * 1000': 'a spring worked out from how it was thrown',
+    'shove.ts: 150': 'with motion reduced the shared speeds are none, and here the one fades as the other comes',
   }
   const found = files.filter((f) => /\.tsx?$/.test(f)).flatMap((file) => {
     const code = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/[^\n]*/g, '')

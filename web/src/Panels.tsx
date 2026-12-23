@@ -71,7 +71,7 @@ import { haptic } from './haptics.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
 import { FormError, PanelError } from './ErrorNote.tsx'
-import { Waits } from './WaitRing.tsx'
+import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -2577,7 +2577,7 @@ function ThreadAnswer({ session, onOpen }: { session: SessionSummary; onOpen: (i
       <div className="action-row">
         {ask.choices.map((c) => (
           <button key={c.customId} className={`button${STYLE[c.style] ?? ''}`} disabled={busy} onClick={() => void choose(c.customId, c.label)}>
-            <Waits on={busy && pressed === c.customId} failed={!!failed}>{c.label}</Waits>
+            <Waits on={busy && pressed === c.customId} failed={!!failed} after={ANSWER_AFTER}>{c.label}</Waits>
           </button>
         ))}
       </div>

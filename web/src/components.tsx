@@ -12,7 +12,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { emojify } from './emoji.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { archiveLink, Attachments, Gallery, isSpoiler, kindOf, SpoilerCover, unavailableFile, type GalleryItem } from './Media.tsx'
-import { Waits } from './WaitRing.tsx'
+import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 
 export type Interact = (body: { type: 'button' | 'select'; customId: string; values?: string[] }, current?: () => boolean) => Promise<void | false>
 
@@ -94,7 +94,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
       aria-busy={busy || undefined}
       data-held={(pending.id !== null && !busy) || undefined}
     >
-      <Waits on={busy} failed={failed}>
+      <Waits on={busy} failed={failed} after={ANSWER_AFTER}>
         {emojiLabel(c['emoji'])}
         {c['label']}
       </Waits>

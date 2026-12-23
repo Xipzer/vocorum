@@ -169,7 +169,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
             Cancel
           </button>
           <button type="submit" className="button medium success" disabled={busy || invalid}>
-            <Waits on={busy} failed={!!error}>{waiting ? 'Waiting for the hub' : 'Submit'}</Waits>
+            <Waits on={busy} failed={!!error} says={waiting && 'Waiting for the hub'}>Submit</Waits>
           </button>
         </>
       )}

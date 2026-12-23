@@ -150,10 +150,10 @@ check('the room the buttons had is given up in one move, not at once', async () 
   await p.context().close()
 }, 60_000)
 
-/** The ring and the words are inside the button, side by side and in the middle of it. */
+/** How far the ring is from the middle of its button, with the words out of it. */
 const ringOff = (b: Locator) => b.evaluate((el) => {
-  const r = el.getBoundingClientRect(), d = el.querySelector('.waits-ring')!.getBoundingClientRect(), w = el.querySelector('.waits')!.getBoundingClientRect()
-  return Math.max(Math.abs(d.left - r.left - (r.right - w.right)), Math.abs(r.top + r.height / 2 - d.top - d.height / 2), d.left - r.left >= 4 ? 0 : 9)
+  const r = el.getBoundingClientRect(), d = el.querySelector('.waits-ring')!.getBoundingClientRect(), w = el.querySelector('.waits-words')!
+  return Math.max(Math.abs(r.left + r.width / 2 - d.left - d.width / 2), Math.abs(r.top + r.height / 2 - d.top - d.height / 2), getComputedStyle(w).opacity === '0' ? 0 : 9)
 })
 
 for (const [width, height] of [[1440, 900], [440, 956]] as const) {
@@ -171,11 +171,11 @@ for (const [width, height] of [[1440, 900], [440, 956]] as const) {
     // The bot's style 3 is the theme's green, at rest, pressed and disabled.
     for (const [fill, green] of await greens(b)) expect(fill).toBe(green)
     await b.click()
-    // Waiting: the ring beside the label, the button as wide as before.
+    // Waiting: the ring in place of the label, the button as wide as before.
     await line.locator('.waits-ring').waitFor()
     expect(await b.innerText()).toMatch(/^Phone ready, go/)
     expect((await b.boundingBox())!.width).toBe(wide)
-    expect(await ringOff(b)).toBeLessThanOrEqual(1)
+    await expect.poll(() => ringOff(b)).toBeLessThanOrEqual(1)
     // The other button: disabled at once, dimmed only by a long wait; the pressed one stays pressed.
     const other = line.getByRole('button', { name: 'Not yet' })
     expect(await other.isDisabled()).toBe(true)

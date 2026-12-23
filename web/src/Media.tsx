@@ -33,7 +33,7 @@ import { completesSwipe } from './gesture.ts'
 import { listen } from './perf.ts'
 import { onBack, onReconnect, useFailed } from './hub-away.ts'
 import { FormError, PanelError } from './ErrorNote.tsx'
-import { WaitLine, Waits } from './WaitRing.tsx'
+import { WaitLine, WaitsLink } from './WaitRing.tsx'
 import { useVideoCopy } from './video-copy.ts'
 import { previewSize } from '../../src/preview-widths.ts'
 import { attachmentId, hasPreview, keepPreview, previewsRead, readPreview } from './kept-previews.ts'
@@ -635,7 +635,7 @@ function VideoFallback({ lack, url, name, making }: { lack: Lack; url: string; n
   const { opening, path, open } = useVideoPlayer(url)
   return <div className="video-fallback" role="status" onClick={stop}>
     {opening === 'failed' ? 'Unable to open it.' : making !== undefined ? <WaitLine part={making}>Getting the video ready</WaitLine> : lack === 'picture' ? 'Only the sound plays here.' : 'Unable to play video.'}
-    {path && opening !== 'failed' ? <> <button type="button" onClick={open} disabled={opening === 'yes'}><Waits on={opening === 'yes'} failed={null}>Open in video player</Waits></button></>
+    {path && opening !== 'failed' ? <> <button type="button" onClick={open} disabled={opening === 'yes'}><WaitsLink on={opening === 'yes'} failed={null}>Open in video player</WaitsLink></button></>
       : name && <> <a href={url} download={name}>Download</a></>}
   </div>
 }

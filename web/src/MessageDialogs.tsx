@@ -76,7 +76,7 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
             Cancel
           </button>
           <button type="submit" className="button medium success" disabled={!ready}>
-            <Waits on={busy} failed={!!error}>{waiting ? 'Waiting for the hub' : 'Create Thread'}</Waits>
+            <Waits on={busy} failed={!!error} says={waiting && 'Waiting for the hub'}>Create Thread</Waits>
           </button>
         </>
       )}

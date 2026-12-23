@@ -28,7 +28,7 @@ import { plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 import { pressControl } from './press.ts'
 import { PressesWaiting } from './Waits.tsx'
-import { Waits } from './WaitRing.tsx'
+import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 
 function age(ms: number) {
   const s = Math.max(0, Math.round(ms / 1000))
@@ -169,7 +169,7 @@ const Row = memo(function Row({ session, forms = NO_FORMS, formsOnly = false, on
           <div className="action-row ov-choices">
             {session.ask.choices.map((c, i) => (
               <button key={c.customId} className={`button${STYLE[c.style] ?? ''}`} disabled={busy} onClick={() => void choose(c.customId)}>
-                <Waits on={busy && pressed === c.customId} failed={!!failed}>{c.label}</Waits>
+                <Waits on={busy && pressed === c.customId} failed={!!failed} after={ANSWER_AFTER}>{c.label}</Waits>
               </button>
             ))}
           </div>

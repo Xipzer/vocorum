@@ -257,7 +257,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
           Cancel
         </button>
         <button type="submit" className="button success" disabled={!ready}>
-          <Waits on={busy} failed={!!error}>{waiting ? 'Waiting for the hub' : 'Post'}</Waits>
+          <Waits on={busy} failed={!!error} says={waiting && 'Waiting for the hub'}>Post</Waits>
         </button>
       </div>
     </form>

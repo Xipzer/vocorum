@@ -1,5 +1,6 @@
-// Everything that waits has one ring (Xipz, 22 Dec): beside the words of the button, which stay; it becomes the
-// tick, or the red cross. The button keeps its width, and what is over at once shows no ring at all.
+// Everything that waits has one ring. In a button it comes in from the left edge and shoves the words out at the right
+// (Xipz, 23 Dec); in the middle it becomes the tick, or the red cross, and the words come back the opposite way. The button
+// keeps its width, and what is over at once shows no ring at all.
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -20,16 +21,27 @@ const watch = (button: Locator) => button.evaluate((el) => {
 })
 const marks = (p: Page) => p.evaluate(() => (window as unknown as { marks: string[] }).marks)
 const box = (b: Locator) => b.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, r.width, r.height] })
-/** The ring is drawn whole inside its button, and clear of its words. */
+/** The ring stands in the middle of the button, cut off at its edge, and nothing of the words is left in it. */
 const inside = (b: Locator) => b.evaluate((el) => {
-  const r = el.getBoundingClientRect(), m = el.querySelector('.waits-ring')!.getBoundingClientRect(), words = document.createRange()
-  words.selectNodeContents([...el.querySelector('.waits')!.childNodes].find((n) => n.nodeType === 3)!)
-  const w = words.getBoundingClientRect()
-  return { edge: m.left - r.left >= 6, words: w.left - m.right >= 3, end: r.right - w.right >= 6 }
+  const r = el.getBoundingClientRect(), m = el.querySelector('.waits-ring')!.getBoundingClientRect(), w = el.querySelector('.waits-words')!
+  const s = getComputedStyle(w)
+  return { middle: Math.hypot(m.left + m.width / 2 - r.left - r.width / 2, m.top + m.height / 2 - r.top - r.height / 2) <= 1, gone: s.opacity === '0', cut: getComputedStyle(el).overflowX }
+})
+const there = { middle: true, gone: true, cut: 'clip' }
+/** Where the ring and the words are, at every moment of the page's clock, until the words are back and still. */
+const follow = (b: Locator) => b.evaluate(async (el) => {
+  const seen: { t: number; ring: number | null; words: number; right: number }[] = [], edge = el.getBoundingClientRect()
+  for (let still = 0; still < 20;) {
+    await new Promise(requestAnimationFrame)
+    const ring = el.querySelector('.waits-ring')?.getBoundingClientRect(), words = el.querySelector('.waits-words')!.getBoundingClientRect()
+    seen.push({ t: Number(document.timeline.currentTime), ring: ring ? ring.left - edge.left : null, words: words.left - edge.left, right: edge.width })
+    still = seen.length > 60 && !ring ? still + 1 : 0
+  }
+  return seen
 })
 
 for (const [size, theme] of [['desktop', 'dark'], ['phone', 'light']] as const)
-  test.skipIf(!behaviour)(`Create Channel waits with the ring beside its words and ends with the cross when refused, on a ${size}`, async () => {
+  test.skipIf(!behaviour)(`Create Channel waits with the ring in place of its words and ends with the cross when refused, on a ${size}`, async () => {
     const p = await f.page(size, { theme }, { touch: size === 'phone' })
     try {
       await p.emulateMedia({ reducedMotion: 'no-preference' })
@@ -60,15 +72,18 @@ for (const [size, theme] of [['desktop', 'dark'], ['phone', 'light']] as const)
       await go.click()
       await go.locator('.send-mark.pending').waitFor()
       expect(await go.innerText()).toMatch(/^Create Channel/)
-      await p.waitForTimeout(300)
+      await expect.poll(() => inside(go)).toEqual(there)
       expect(await box(go)).toEqual(before)
-      expect(await inside(go)).toEqual({ edge: true, words: true, end: true })
       expect(await go.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
       await still(p, `wait-ring-${size}`)
       await go.locator('.send-mark.failed').waitFor()
       expect(await box(go)).toEqual(before)
       await still(p, `wait-cross-${size}`)
       await expect.poll(() => marks(p), { timeout: 4000 }).toEqual(['', 'waiting', 'failed', ''])
+      // The words are back, in their place, with nothing left of the way.
+      await go.locator('.waits-ring').waitFor({ state: 'detached' })
+      expect(await box(go)).toEqual(before)
+      expect(await go.evaluate((el) => [el.getAnimations({ subtree: true }).length, getComputedStyle(el).overflowX])).toEqual([0, 'visible'])
       // Over at once: nothing is shown.
       hold = 0
       await watch(go)
@@ -93,8 +108,9 @@ test.skipIf(!behaviour)('Check now ends with the green tick, and with Reduce mot
     const before = await box(go)
     await go.click()
     await go.locator('.send-mark').waitFor()
-    expect(await inside(go)).toEqual({ edge: true, words: true, end: true })
-    expect(await go.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
+    // The one fades as the other comes.
+    await expect.poll(() => inside(go)).toEqual(there)
+    expect(await go.evaluate((el) => [...el.querySelectorAll('.waits-ring, .waits-words')].map((x) => getComputedStyle(x).transform))).toEqual(['none', 'none'])
     await still(p, 'wait-small')
     await go.locator('.send-mark.confirmed').waitFor()
     expect(await box(go)).toEqual(before)
@@ -103,6 +119,47 @@ test.skipIf(!behaviour)('Check now ends with the green tick, and with Reduce mot
     await still(p, 'wait-small-done')
   } finally { await p.context().close() }
 }, 60_000)
+
+for (const size of ['desktop', 'phone'] as const)
+  test.skipIf(!behaviour)(`one shove: the ring takes the words along, and turned round on the way it goes back from where it is, on a ${size}`, async () => {
+    const asked = await f.demo.kimaki.send({ content: `Go on, ${size}?`, components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Glide in', custom_id: `s:${size}` }, { type: 2, style: 2, label: 'At once', custom_id: `t:${size}` }] }] } as never)
+    const p = await f.page(size, {}, { motion: true, touch: size === 'phone' })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      const go = p.locator(`#m-${asked.id} .action-row .button`).first(), other = p.locator(`#m-${asked.id} .action-row .button`).nth(1)
+      await go.waitFor()
+      // Ten times slower than it is, so the cross's time is over while it is still coming in.
+      await p.addStyleTag({ content: ':root { --draw: 3000ms !important; }' })
+      await p.route('**/client/interactions', async (r) => { await new Promise((go) => setTimeout(go, 250)); await r.fulfill({ status: 409, json: { message: 'The bot is not connected.' } }) })
+      const way = follow(go), beside = other.evaluate((el) => el.querySelector('[data-shoved], .waits-ring') !== null)
+      // Answered as soon as most agents do: no ring at all, nothing half shoved.
+      await go.click()
+      expect((await way).every((x) => x.ring === null && x.words === 12)).toBe(true)
+      expect(await beside).toBe(false)
+      await p.unroute('**/client/interactions')
+      await p.route('**/client/interactions', async (r) => { await new Promise((go) => setTimeout(go, 700)); await r.fulfill({ status: 409, json: { message: 'The bot is not connected.' } }) })
+      const before = await box(go), path = follow(go)
+      await go.click()
+      const seen = await path, on = seen.filter((x) => x.ring !== null) as { t: number; ring: number; words: number; right: number }[]
+      expect(on.length).toBeGreaterThan(10)
+      expect(await box(go)).toEqual(before)
+      // From behind the left edge, to somewhere on the way, and out there again.
+      const far = Math.max(...on.map((x) => x.ring)), turn = on.findIndex((x) => x.ring === far)
+      expect(on[0]!.ring).toBeLessThan(-10)
+      expect(on.at(-1)!.ring).toBeLessThan(-10)
+      expect(far).toBeGreaterThan(0)
+      expect(turn).toBeLessThan(on.length - 5)
+      // No step anywhere, the turn least of all: never faster than the way itself, twice its length in its time.
+      for (let i = 1; i < on.length; i++) {
+        const most = (2.4 * on[0]!.right / 3000) * (on[i]!.t - on[i - 1]!.t) + 1
+        expect(Math.abs(on[i]!.ring - on[i - 1]!.ring)).toBeLessThanOrEqual(most)
+        expect(Math.abs(on[i]!.words - on[i - 1]!.words)).toBeLessThanOrEqual(most)
+        // The ring never runs into the words.
+        expect(on[i]!.words - on[i]!.ring - 18).toBeGreaterThan(3)
+      }
+      expect(seen.at(-1)!.words).toBe(seen[0]!.words)
+    } finally { await p.context().close() }
+  }, 60_000)
 
 // "Saving…" in place of "Save" makes the button another width and takes the word he pressed; a line says what is under
 // way with the ring, not with dots.
