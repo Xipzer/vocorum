@@ -13,6 +13,7 @@ import { isVoiceNote, noteAttachment } from './recording.ts'
 import { isSpoiler, listedFiles } from './spoiler-file.ts'
 import { media } from './breakpoints.ts'
 import { reducedMotion } from './motion.ts'
+import { wholeAddress } from '../../src/whole-address.ts'
 
 export { clock, clockSeconds, dateTime, dayTime, fromTime, fullStamp, hourCycle, hourOptions, saveTimeFormat, savedTimeFormat, shortDate, untilTime, useTimeFormat, wallClock, weekdayTime, type TimeFormat } from './time-format.ts'
 
@@ -131,6 +132,7 @@ export function linksOf(message: Pick<Message, 'content' | 'embeds' | 'component
   const found = new Map<string, string | undefined>()
   for (const m of text.matchAll(URL_IN_TEXT)) {
     const url = (m[2] ?? m[3] ?? m[4])!
+    if (!wholeAddress(url)) continue
     if (!found.has(url) || (m[1] && !found.get(url))) found.set(url, m[1] ? plain(m[1]) : found.get(url))
   }
   for (const e of message.embeds ?? []) if (e.url && /^https?:\/\//i.test(e.url) && !found.has(e.url)) found.set(e.url, undefined)

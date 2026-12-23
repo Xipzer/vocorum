@@ -10,6 +10,7 @@ import { isVoice } from './mirror-voice.ts'
 import { displayText } from './secret-patterns.ts'
 import { listedFiles, spoilerFile, type FileMark } from './spoiler-files.ts'
 import { SPOILER_WORD, coverBoxes, hideSpoilers } from './spoiler-text.ts'
+import { wholeAddress } from './whole-address.ts'
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS message_index (
@@ -169,7 +170,7 @@ type SnippetPart = string | null
 const HIDDEN = '\uE000'
 
 const CODE = /```[\s\S]*?```|`[^`\n]+`/g
-const ADDRESS = /\[[^\]\n]+\]\(<?https?:\/\/[^\s)>]+>?\)|<https?:\/\/[^\s>]+>|https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|]/
+const ADDRESS = /\[[^\]\n]+\]\(<?(https?:\/\/[^\s)>]+)>?\)|<(https?:\/\/[^\s>]+)>|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])/g
 type Part = { type?: unknown; content?: unknown; components?: unknown; accessory?: unknown } | null
 
 function componentText(components: unknown): string {
@@ -181,7 +182,7 @@ function componentText(components: unknown): string {
 }
 export function hasLink(message: { content: string; components?: unknown; embeds?: Array<{ url?: unknown } | null> }): boolean {
   const text = `${message.content}\n${componentText(message.components)}`.replace(CODE, ' ')
-  return ADDRESS.test(text) || (message.embeds ?? []).some((e) => typeof e?.url === 'string' && /^https?:\/\//i.test(e.url))
+  return [...text.matchAll(ADDRESS)].some((m) => wholeAddress((m[1] ?? m[2] ?? m[3])!)) || (message.embeds ?? []).some((e) => typeof e?.url === 'string' && /^https?:\/\//i.test(e.url))
 }
 
 const IMAGE = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg|heic)$/i
@@ -367,6 +368,7 @@ export class SearchIndex {
     }
     await this.soundsAsFiles()
     await this.withoutThreadNames()
+    await this.cutLinks()
   }
 
   private async withoutThreadNames() {
@@ -388,6 +390,19 @@ export class SearchIndex {
     for (const row of rows) this.pending.add(String(row['id']))
     await this.settle()
     await this.db.execute("INSERT INTO search_meta (key, value) VALUES ('sounds', '1') ON CONFLICT(key) DO NOTHING")
+  }
+
+  private async cutLinks() {
+    if ((await this.db.execute("SELECT 1 FROM search_meta WHERE key = 'cut-links'")).rows.length) return
+    const ids = (await this.db.execute('SELECT CAST(id AS TEXT) AS id FROM message_index WHERE has_link = 1')).rows.map((r) => String(r['id']))
+    for (let at = 0; at < ids.length; at += PAGE) {
+      if (this.stopped) return
+      const rows = await this.hub.twin.prisma.message.findMany({ where: { id: { in: ids.slice(at, at + PAGE) } }, select: { id: true, content: true, components: true, embeds: true } })
+      const none = rows.filter((r) => !hasLink({ content: r.content, components: JSON.parse(r.components), embeds: JSON.parse(r.embeds) })).map((r) => r.id)
+      if (none.length) await this.db.execute({ sql: 'UPDATE message_index SET has_link = 0 WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))', args: [JSON.stringify(none)] })
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    await this.db.execute("INSERT INTO search_meta (key, value) VALUES ('cut-links', '1') ON CONFLICT(key) DO NOTHING")
   }
 
   async writeMany(rows: Row[]) {

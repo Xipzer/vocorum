@@ -49,6 +49,10 @@ const SENT: Array<[name: string, message: object, link: boolean]> = [
   ['a preview with its own address', { embeds: [{ title: 'A post', url: 'https://example.com/post' }] }, true],
   ["an address only in a preview's words", { embeds: [{ title: 'Note', description: 'see https://example.com/inside' }] }, false],
   ['a scheme with nothing after it', words('the scheme is https:// and nothing else'), false],
+  ['an address cut off in its host', words('Take over the work from https://exam'), false],
+  ['an address cut off with dots', words('see https://example.com/chan… and <http://localhos…>'), false],
+  ['a machine by its bare name, with a path', words('http:' + '//counter/status'), true],
+  ['this computer', words('open http://localhost:3000'), true],
   ['a picture in a gallery', { flags: 1 << 15, components: [{ type: 12, items: [{ media: { url: 'https://example.com/a.png' } }] }] }, false],
 ]
 
@@ -84,6 +88,11 @@ test('the hub and the app agree on what a link is, text by text', () => {
     '<https://a>',
     'https://a',
     'https://ab',
+    'https://ab/c',
+    'https://localhost',
+    'https://localhosting',
+    'http://[::1]/x',
+    'https://exam…',
     'HTTPS://EXAMPLE.COM/upper',
     'http://localhost:3000',
     'ftp://example.com',

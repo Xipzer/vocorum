@@ -169,6 +169,23 @@ test('an M4A from a bot comes as video/mp4: Search has it with the files, also o
   expect((await db.execute("SELECT value FROM search_meta WHERE key = 'sounds'")).rows).toHaveLength(1)
 })
 
+test('an address cut off in a quote is no link, also in an index from before', async () => {
+  const room = await general.threads.create({ name: 'Quoted addresses' })
+  const cut = await room.send('Take over the work from https://exam')
+  const whole = await room.send('Read https://example.com/guide first')
+  const ids = async () => (await search(`has:link in:${room.id}`)).results.map((r: { message: { id: string } }) => r.message.id)
+  expect(await ids()).toEqual([whole.id])
+  const db = t.hub.store.db
+  await db.execute({ sql: 'UPDATE message_index SET has_link = 1 WHERE id = CAST(? AS INTEGER)', args: [cut.id] })
+  await db.execute("DELETE FROM search_meta WHERE key = 'cut-links'")
+  expect(await ids()).toEqual([whole.id, cut.id])
+  const index = new SearchIndex(t.hub)
+  await index.start()
+  await index.flush()
+  await index.stop()
+  expect(await ids()).toEqual([whole.id])
+})
+
 test('mentions of the owner reach the inbox and the unread counts', async () => {
   const owner = t.config.ownerUserId
   const ask = await general.send(`<@${owner}> the migration needs your decision`)
