@@ -221,7 +221,7 @@ function MachineTabs({ tab: asked = 'stats', setTab, onOpen, services }: { tab?:
       { id: 'stats', label: 'Stats' }, { id: 'services', label: 'Services' }, { id: 'logs', label: 'Logs' }, { id: 'usage', label: 'Usage' },
     ]} /></div>}
     {/* The hub's own computer has services with no agent on it too. */}
-    {noAgents && tab !== 'services' ? <div className="panel-body"><NoAgents icon="monitor" title="No machines yet" /></div> : tab === 'services' ? <EmbeddedPanels key={again} value>{services}</EmbeddedPanels> : (
+    {noAgents && tab !== 'services' ? <div className="panel-body"><NoAgents icon="monitor" title="No machines yet">{tab === 'usage' && <UsageLink onOpen={onOpen} />}</NoAgents></div> : tab === 'services' ? <EmbeddedPanels key={again} value>{services}</EmbeddedPanels> : (
       <div key={tab} className={`panel-body${tab === 'logs' ? ' logs-tab' : ''}`}>
         {tab === 'stats' && <Stats onOpen={onOpen} onLog={name => { selectLogs([name]); setTab('logs') }} />}
         {tab === 'logs' && (logs ? <Logs logs={logs} /> : <Empty icon="feed" title="No machine logs available" />)}

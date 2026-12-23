@@ -38,7 +38,12 @@ test.skipIf(!behaviour)('computer, its owner: no agent to list, link or feed; Ag
     await p.getByRole('button', { name: 'Machines', exact: true }).click()
     await p.getByRole('tab', { name: 'Services' }).click()
     await expect.poll(() => p.locator('.side-panel').innerText()).not.toMatch(/No machines yet/)
-    await p.keyboard.press('Escape')
+    // What the owner uses of the app can be counted with no agent too: its page keeps its way in.
+    await p.getByRole('tab', { name: 'Usage' }).click()
+    await p.getByRole('button', { name: 'Usage page' }).click()
+    await p.getByRole('tab', { name: 'Activity' }).click()
+    await p.getByText('Counting is off. Nothing is stored.').waitFor()
+    await general(p)
     await header.getByRole('button', { name: 'Threads', exact: true }).click()
     await p.getByText('Threads in this channel show here.').waitFor()
     await p.keyboard.press('Escape')

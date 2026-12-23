@@ -123,12 +123,12 @@ export function useConnectComputer(): Connecting | null {
 }
 
 /** In place of what only an agent fills (Agents, Machines), on a hub that never had one: the way to get one. */
-export function NoAgents({ icon, title = 'No agents yet' }: { icon: IconName; title?: string }) {
+export function NoAgents({ icon, title = 'No agents yet', children }: { icon: IconName; title?: string; children?: ReactNode }) {
   const connect = useConnectComputer()
   const owner = useStore((d) => d.state?.hub_owner === true)
   return (
     <>
-      <Empty icon={icon} title={title}>{connect?.way || (!owner && 'The owner of this hub can connect one.')}{connect?.button}</Empty>
+      <Empty icon={icon} title={title}>{connect?.way || (!owner && 'The owner of this hub can connect one.')}{connect?.button}{children}</Empty>
       {connect?.question}
     </>
   )
