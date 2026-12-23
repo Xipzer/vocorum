@@ -42,7 +42,7 @@ struct Inner {
   piece_id: u64,
   shown: Shown,
   outage: Outage,
-  /// Told when a connection ends.
+  /// Told when a connection ends, or the hub takes nothing.
   lost: Arc<Notify>,
 }
 
@@ -147,7 +147,7 @@ impl Outage {
     self.since.get_or_insert_with(std::time::Instant::now);
     self.tries += 1;
     match why {
-      Some("connect timed out") => self.unreached += 1,
+      Some(why) if why.starts_with("connect ") => self.unreached += 1,
       Some("greeting timed out") => self.ungreeted += 1,
       _ => {}
     }
@@ -176,6 +176,11 @@ impl Events {
   /// Whether the hub's stream is up now.
   pub async fn connected(&self) -> bool {
     self.0.lock().await.connected
+  }
+
+  /// The hub took nothing: whether it is still the one in charge is asked anew (elsewhere).
+  pub async fn in_doubt(&self) {
+    self.0.lock().await.lost.notify_one();
   }
 
   /// Whether the hub's stream answers now: asked with a ping, and only an answer to that ping counts.
@@ -350,7 +355,7 @@ impl Events {
     let tcp = tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(hub.config.socket()?))
       .await
       .map_err(|_| "connect timed out")?
-      .map_err(|e| e.to_string())?;
+      .map_err(|e| format!("connect failed: {e}"))?;
     let _ = tcp.set_nodelay(true);
     let connector = tokio_tungstenite::Connector::Rustls(hub.tls.clone());
     // On a line that lets only small packets through the hub is reached and then nothing more comes.
@@ -735,7 +740,8 @@ mod tests {
     for why in [None, Some("connect timed out"), Some("greeting timed out"), Some("greeting timed out"), Some("reset")] {
       outage.add(why);
     }
-    assert_eq!(outage.over().unwrap(), "5 tries in 0 s; 1 not reached, 2 reached but not greeted");
+    outage.add(Some("connect failed: refused"));
+    assert_eq!(outage.over().unwrap(), "6 tries in 0 s; 2 not reached, 2 reached but not greeted");
     assert_eq!(outage.over(), None);
   }
 

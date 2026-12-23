@@ -441,6 +441,10 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
       return reply(StatusCode::BAD_GATEWAY, "application/json", body.to_string().into_bytes());
     }
   };
+  // Also what a hub says that is not in charge any more, on a line that holds.
+  if response.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+    state.events.in_doubt().await;
+  }
   let mut out = Response::builder().status(response.status().as_u16());
   for name in RETURN {
     if let Some(value) = response.headers().get(name) {

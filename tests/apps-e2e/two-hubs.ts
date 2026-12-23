@@ -12,6 +12,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Charge } from '../../src/charge.ts'
 import { hubPaths, initHub, loadConfig } from '../../src/config.ts'
+import { OWNER_FILE } from '../../src/folder-owner.ts'
 import { Hub } from '../../src/hub.ts'
 import { appPairLink } from '../../src/private-listener.ts'
 import { launchLinux } from './linux.ts'
@@ -21,9 +22,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const FIRST = '127.0.0.2', SECOND = '127.0.0.3'
 
 // What the other computers' program writes (charge.ts): this hub is the one in charge, by this number.
-function permit(root: string, epoch: number) {
+function permit(root: string, epoch: number, other = false) {
   const folder = path.join(root, 'charge'), file = path.join(folder, 'permit.json')
-  fs.writeFileSync(`${file}.new`, JSON.stringify({ why: 'yes', epoch, lasts: 3600, began: new Charge(folder).now() }))
+  fs.writeFileSync(`${file}.new`, JSON.stringify(other ? { why: 'other', holder: 'the other', epoch, lasts: 90, began: null } : { why: 'yes', epoch, lasts: 3600, began: new Charge(folder).now() }))
   fs.renameSync(`${file}.new`, file)
 }
 
@@ -172,7 +173,23 @@ export async function twoHubs(app: string): Promise<string> {
     await wait('a message sent there', 30, async () => (await again.ask<number>('count', 'sent at the first again')) === 1)
     const times = await again.ask<number>('count', 'written while no hub was there')
     if (times !== 1) throw new Error(`what was sent without a hub is there ${times} times`)
-    return `at the second ${there.toFixed(1)} s after it started, back ${back.toFixed(1)} s after the first did; number ${known().epoch}`
+
+    // It loses its charge while the line to it holds: what he sends then is refused there, and sends the app over.
+    fs.rmSync(two, { recursive: true })
+    fs.cpSync(one, two, { recursive: true })
+    // Copied from a hub that runs: its hold on the folder is not the copy's.
+    fs.rmSync(path.join(two, OWNER_FILE))
+    at(two, SECOND)
+    permit(two, 4)
+    const taken = await started(two)
+    await sleep(3_000)
+    if (address() !== FIRST) throw new Error('the app left a hub that takes what he sends')
+    permit(one, 3, true)
+    await send('refused at the first')
+    const over = await wait('the app at the second hub after a refusal', 40, async () => address() === SECOND)
+    await wait('what was refused', 40, async () => (await taken.ask<number>('count', 'refused at the first')) === 1)
+    if ((await again.ask<number>('count', 'refused at the first')) !== 0) throw new Error('the hub without charge wrote it')
+    return `over after a refused message in ${over.toFixed(1)} s; at the second ${there.toFixed(1)} s after it started, back ${back.toFixed(1)} s after the first did; number ${known().epoch}`
   } finally {
     await run?.stop()
     for (const hub of running) await hub.gone()
