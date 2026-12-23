@@ -134,7 +134,7 @@ export type Audience = {
   shape?: (recipientUserId: string) => unknown | null | Promise<unknown | null>
 }
 
-type Data = { id?: string; type?: number; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; author?: { id: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true; last_message?: unknown; name?: string; thread_metadata?: { archived?: boolean } }
+type Data = { id?: string; type?: number; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; author?: { id: string; bot?: boolean }; attachments?: Array<{ filename?: string }>; board_carrier?: true; last_message?: unknown; name?: string; thread_metadata?: { archived?: boolean } }
 type ChannelWrites = Map<string, { event: string; data: Data }>
 
 export class ClientEvents {
@@ -728,6 +728,7 @@ export class ClientEvents {
     if (event === 'THREAD_CREATE' || event === 'CHANNEL_CREATE') this.hub.shares.grew(data)
     if (event === 'GUILD_MEMBER_REMOVE' && data.guild_id && data.user?.id) await this.hub.store.dropGuildSettings(data.user.id, data.guild_id)
     if (event === 'TYPING_START') this.noteTyping(data)
+    if (event === 'MESSAGE_CREATE' && data.id && data.channel_id && data.author && !data.author.bot) await this.hub.api.readOwn(data.author.id, data.channel_id, data.id).catch((error) => console.error('[hub] own message not marked read:', error))
     if (event === 'MESSAGE_CREATE' && data.channel_id) this.typers.get(data.channel_id)?.delete(data.author?.id ?? '')
     if (!CLIENT_EVENTS.has(event) || this.sockets.size === 0) {
       if (event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') this.traceMessage(data, 0, false, event === 'MESSAGE_UPDATE')

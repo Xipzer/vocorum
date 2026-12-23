@@ -1698,9 +1698,8 @@ export class ClientApi {
     // queue on offer there before: the hub keeps no session of an archived thread.
     const reopen = async (archived = false) => { if (thread && channel.archived) await this.hub.twin.simulateThreadArchive({ channelId, archived }) }
     // Sending a message in a thread joins it, as on Discord.
-    const sent = async <T extends { id: string }>(message: T) => {
+    const sent = async <T>(message: T) => {
       if (thread) await this.hub.twin.simulateThreadMember({ channelId, userId: v.userId, joined: true })
-      await this.readOwn(v.userId, channelId, message.id).catch((error) => console.error('[hub] own message not marked read:', error))
       return message
     }
     // A forward (Discord's message_reference type 1): a snapshot of a message the viewer can read, and nothing else.
@@ -1760,8 +1759,9 @@ export class ClientApi {
   }
 
   // His own words are no news to him. Where he had read all before them the chat stays read, also with no window of his
-  // open there: a scheduled message, one the hub sent for him, a forward.
-  private async readOwn(userId: string, channelId: string, messageId: string) {
+  // open there: a scheduled message, one the hub sent for him, a forward, a new post, one he wrote on Discord. Called for
+  // every message as it goes out (events.ts), so his devices hear this first.
+  async readOwn(userId: string, channelId: string, messageId: string) {
     const others = await this.newest({ channelId, id: { not: messageId } })
     const before = others.find((id) => compareSnowflakes(id, messageId) < 0), read = await this.hub.store.readIn(userId, channelId)
     if (before ? !read || compareSnowflakes(before, read) > 0 : others.length) return
@@ -1772,10 +1772,12 @@ export class ClientApi {
   // A read that comes after such a message was sent (his phone had been away): with only his own words behind it, up to the last.
   private async pastOwn(userId: string, entries: Array<[string, string]>) {
     if (!entries.length) return entries
+    const stood = await this.hub.store.readState(userId)
     const last = new Map((await this.prisma.channel.findMany({ where: { id: { in: entries.map(([id]) => id) } }, select: { id: true, lastMessageId: true } })).map((c) => [c.id, c.lastMessageId]))
     return Promise.all(entries.map(async ([channelId, at]): Promise<[string, string]> => {
       const newest = last.get(channelId)
-      if (!newest || compareSnowflakes(newest, at) <= 0) return [channelId, at]
+      // One that moves nothing says nothing new: he may have marked the chat unread since.
+      if (!newest || compareSnowflakes(newest, at) <= 0 || (stood[channelId] && compareSnowflakes(at, stood[channelId]) <= 0)) return [channelId, at]
       return [channelId, (await this.newest({ channelId, NOT: { authorId: userId } })).some((id) => compareSnowflakes(id, at) > 0) ? at : newest]
     }))
   }

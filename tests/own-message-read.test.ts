@@ -19,7 +19,7 @@ beforeAll(async () => {
 afterAll(async () => { socket?.close(); await t?.cleanup() })
 
 const room = async () => (await a.json(`/client/guilds/${guild}/channels`, { method: 'POST', json: { name: `own-${made++}`, type: 0 } })).id as string
-const read = async (id: string) => (await a.json('/client/state')).read[id] as string | undefined
+const read = async (id: string) => (await t.hub.events.flush(), await a.json('/client/state')).read[id] as string | undefined
 const newest = async (id: string) => (await t.hub.twin.prisma.message.findFirst({ where: { channelId: id }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }] }))!.id
 const bot = (id: string, content: string) => t.hub.twin.simulateUserMessage({ channelId: id, userId: t.config.botUserId, content }) as Promise<{ id: string }>
 async function due(channel_id: string, content: string) {
@@ -79,4 +79,32 @@ test('a chat he marked unread stays so', async () => {
   const before = await read(id)
   await due(id, 'The weekly summary')
   expect(await read(id)).toBe(before)
+}, 30_000)
+
+test('he marked his own last message unread: a read from before, late from another device, does not undo it', async () => {
+  const id = await room(), first = await bot(id, 'Good morning')
+  await a.fetch('/client/read', { method: 'PUT', json: { read: { [id]: first.id } } })
+  const mine = await due(id, 'The weekly summary')
+  expect(await read(id)).toBe(mine)
+  await a.fetch('/client/read', { method: 'PUT', json: { unread: { [id]: mine } } })
+  const before = await read(id)
+  await a.fetch('/client/read', { method: 'PUT', json: { read: { [id]: first.id } } })
+  expect(await read(id)).toBe(before)
+}, 30_000)
+
+test('what he wrote on Discord, or as a new post, is no news to him either; a bot\'s from there is', async () => {
+  const id = await room(), first = await bot(id, 'Good morning')
+  await a.fetch('/client/read', { method: 'PUT', json: { read: { [id]: first.id } } })
+  const live = async (userId: string) => {
+    const message = String(BigInt(await newest(id)) + 1n)
+    await t.hub.twin.mirrorMessage({ id: message, channelId: id, authorId: userId, content: 'From Discord', timestamp: new Date() })
+    return message
+  }
+  const mine = await live(t.config.ownerUserId)
+  expect(await read(id)).toBe(mine)
+  await live(t.config.botUserId)
+  expect(await read(id)).toBe(mine)
+  const forum = (await a.json(`/client/guilds/${guild}/channels`, { method: 'POST', json: { name: 'own-forum', type: 15 } })).id
+  const post = await a.json(`/client/channels/${forum}/threads`, { method: 'POST', json: { name: 'A post', content: 'Its first words' } })
+  expect(await read(post.thread.id)).toBe(post.message.id)
 }, 30_000)

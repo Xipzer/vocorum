@@ -50,6 +50,8 @@ beforeAll(async () => {
   await hub.start()
   demo = await startDemoBot(hub)
   for (let i = 0; i < 260; i += 20) await Promise.all(Array.from({ length: 20 }, (_, k) => demo.kimaki.send(`history line ${i + k}`)))
+  // He has read it all, so it opens at its end and not after his own first message.
+  await hub.store.markRead(t.config.ownerUserId, [[demo.kimaki.id, (await hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: demo.kimaki.id } })).lastMessageId!]])
   browser = await chromium.launch({ executablePath })
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
   page = await context.newPage()
