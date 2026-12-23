@@ -137,6 +137,8 @@ function cssValue(value: string) {
 // (Math.random()); or, under a name that is no credential, it is a call that ends as a statement does. And it is read
 // whole, to the end of its statement, with every piece known: a word as names are made, a number, a mark, a string of
 // marks alone. Two words side by side, a word with digits in it, any other string: then it is judged as any value.
+// So is a line that goes on below (decode( and the string on the next line), unless it opens a function or a body; a list of numbers,
+// which is how a key's bytes are written; and a password that is only written close: Password-123, my.password.
 const CODE_WORD = /[A-Za-z_$][\w$]*/y
 const CODE_NUMBER = /(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10}(?:\.\d{1,10})?(?:[eE][+-]?\d{1,2})?)n?(?![\w$.])/y
 const CODE_STRING = /'[^'\\\n]{0,40}'|"[^"\\\n]{0,40}"|`[^`\\\n]{0,120}`/y
@@ -151,7 +153,9 @@ const CODE_LENGTH = 400
 const codeWord = (word: string) => /^[A-Za-z_$]{1,32}\d{0,2}$/.test(word) && (word.length <= 8 || word.length >= 2 * words(word).length)
 function isCode(text: string, before: number, name: string, at: number, sep: string, strength: number) {
   const near = text.slice(at, at + CODE_LENGTH), own = name.toLowerCase(), last = words(name).at(-1)
-  let i = 0, depth = 0, operand = false, marks = 0, uses = false, end = ''
+  // Under such a name a value written close to its "=" or its marks is a password of that shape, not a sum.
+  const pass = strength === STRONG || last === 'pass', close = pass && sep === '=' && text[at - 1] === '='
+  let i = 0, depth = 0, operand = false, marks = 0, listed = 0, uses = false, end = ''
   for (;;) {
     while (near[i] === ' ' || near[i] === '\t') i++
     const c = near[i]
@@ -166,7 +170,8 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
       if (operand || !codeWord(word)) return false
       operand = true
       // The thing it names, worked with; or a member of something, called as the name's last word is.
-      if (word.toLowerCase() === own ? /^[ \t]{0,8}[-+*/%&|^<>?]/.test(near.slice(i, i + 10)) || near[from - 1] === '.' : near[from - 1] === '.' && word.toLowerCase() === last) uses = true
+      const same = word.toLowerCase() === own, after = near.slice(i, i + 10)
+      if (!close && ((same && (/^[ \t]{1,8}[-+*/%&|^<>?]/.test(after) || (!pass && /^[+*%&|^<>?]/.test(after)))) || (near[from - 1] === '.' && (same || word.toLowerCase() === last)))) uses = true
       continue
     }
     const number = CODE_NUMBER.exec(near)?.[0]
@@ -174,6 +179,7 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
       if (operand || (strength === STRONG && number.length > 3)) return false
       operand = true
       i += number.length
+      if (/^[ \t]{0,8},/.test(near.slice(i, i + 9)) && ++listed > 2) return false
       continue
     }
     const string = CODE_STRING.exec(near)?.[0]
@@ -193,13 +199,13 @@ function isCode(text: string, before: number, name: string, at: number, sep: str
     if (/[-+/]/.test(mark) && /[A-Za-z_$]/.test(near[i - 1] ?? '') && /[A-Za-z_$]/.test(near[i + 1] ?? '')) return false
     if ('([{'.includes(mark)) depth++
     else if (')]}'.includes(mark)) depth--
-    operand = mark === ')' || mark === ']' || mark === '}' || ((mark === '+' || mark === '-') && near[i - 1] === mark && operand)
+    operand = mark === ')' || mark === ']' || mark === '}' || (mark === '!' && operand) || ((mark === '+' || mark === '-') && near[i - 1] === mark && operand)
     marks++
     i += mark.length
   }
-  if (!marks) return false
+  if (!marks || (!end && (depth > 0 || !operand) && !/(?:[{;]|=>)[ \t]*$/.test(near.slice(0, i)))) return false
   // What a remark after it says is not the name's value, but it is where one would be noted.
-  const remark = end === ';' ? /^;[ \t]*\/\/([^\n]*)/.exec(near.slice(i))?.[1]?.trim().split(/\s+/) : undefined
+  const remark = end ? /^[;,)\]}]+[ \t]*(?:\/\/|\/\*|#)([^\n]*)/.exec(near.slice(i))?.[1]?.trim().split(/\s+/) : undefined
   if (remark && (remark.length >= 12 || at + CODE_LENGTH < text.length && !near.includes('\n', i) || remark.some((word) => secretLike(word, WEAK, false)))) return false
   return uses || DECLARED.test(text.slice(Math.max(0, before - 16), before)) || FUNCTION.test(near) || LANGUAGE.test(near)
     || (strength !== STRONG && CALL.test(near) && (sep === '=' ? end === ';' : strength === WEAK && end !== ''))

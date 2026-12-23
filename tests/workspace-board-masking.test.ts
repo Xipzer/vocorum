@@ -432,7 +432,7 @@ test('a value beside a name: a status item, a table row or column, a JSON field;
 test('a line of code that works a value out is no secret, whatever it is called', () => {
   for (const line of ['seed = seed + 0x6D2B79F5 | 0;', 'seed = (seed + 0x6D2B79F5) | 0', '  seed = (seed * 16807) % 2147483647; // Lehmer', 'seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);', 'let seed = hash(name);', 'seed = mix(title);', 'const seed = Math.floor(Math.random() * 1e9)',
     'function rand(seed = Date.now()) {', '<button onclick="seed = seed + 1">', "const key = names.join(',')", 'const key = event.key.toLowerCase()', 'const key = btn.dataset.date;', 'var key = iso(year, month, d);', 'const key = `${a.id}:${b}`', 'return { key: input.key, size: input.size }',
-    'onKeyDown: (e) => drag.onKeyDown(id, e),', 'password: function (v) {', 'const token = this.cookieToken(req)', 'const apiKey = config.apiKey', 'token = process.env.TOKEN', 'const seeds = rows.map((r) => r.seed)', "const key = a + '|' + b;"]) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
+    'onKeyDown: (e) => drag.onKeyDown(id, e),', 'password: function (v) {', 'const token = this.cookieToken(req)', 'const apiKey = config.apiKey', 'token = process.env.TOKEN', 'const seeds = rows.map((r) => r.seed)', "const key = a + '|' + b;", "const token = cookie!.split('=')[1]!", 'const token = (page: Page) =>', 'const key = names.map((n) => {', 'key=key+1;', 'password = opts.password']) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
 })
 
 test('what only looks like code is judged as any value', () => {
@@ -444,7 +444,11 @@ test('what only looks like code is judged as any value', () => {
     ['const password = hunter2', 'hunter2'], ['const password = correcthorse;', 'correcthorse'], ['password = correct.horse.battery', 'horse'], ['DB_PASS=abc(def)', 'def'], ['DB_PASS = abc(def);', 'def'], ['DB_PASS=this.is.fine', 'fine'], ['PASSWORD=Hunter(two)', 'two'], ['seed: ab(cd)', 'cd'], ['SEED=xy(z)', 'xy'],
     // What stands after it.
     ['seed = seed + 1; // hunter2', 'hunter2'], ['seed = seed + 1 // hunter2', 'hunter2'], ['seed = seed + 1; // abandon ability able about above absent absorb abstract absurd abuse access accident', 'abandon'],
-    ['seed = seed + 1; password = hunter2', 'hunter2'], ['const key = pick({ password: "hunter2" })', 'hunter2'],
+    ['seed = seed + 1; password = hunter2', 'hunter2'], ['const key = pick({ password: "hunter2" })', 'hunter2'], ['seed = seed + 1; /* hunter2 */', 'hunter2'], ['seed = seed + 1; # hunter2', 'hunter2'],
+    // A password made of the word itself, as people make them.
+    ['PASSWORD=Password-123', '123'], ['Server=db;Password=Password-123;User=sa', '123'], ['password: password?', 'password?'], ['PASS=pass-123', '123'], ['DB_PASSWORD=my.password', 'my'], ['key=key-12345', '12345'],
+    // The bytes of a key.
+    [`const secretKey = [${Array.from({ length: 64 }, (_, i) => (i * 37 + 11) % 256).join(',')}]`, '159,196'], ['const key = [0x2b7e1516, 0x28aed2a6, 0xabf71588, 0x09cf4f3c]', '0x2b7e1516'],
   ] as const) expect(masked(`## Now\n${line}\n`), line).not.toContain(secret)
 })
 

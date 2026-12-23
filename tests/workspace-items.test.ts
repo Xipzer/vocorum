@@ -144,7 +144,7 @@ test('a page is taken with a script that works a seed out, and refused with a se
   const page = (script: string) => `<!doctype html><canvas></canvas><script>\n${script}\nfunction rand() {\n  seed = seed + 0x6D2B79F5 | 0\n  const key = [seed, 1].join(',')\n}\n</script>`
   const html = { 'content-type': 'text/html', 'x-ws-kind': 'html' }
   expect((await put(thread.id, 'dots', page('let seed = 1337'), html)).status).toBe(200)
-  for (const script of ['seed = "correct horse battery"', 'const apiKey = "abc12345"', '// DB_PASSWORD=hunter2']) expect((await put(thread.id, 'dots', page(script), html)).status, script).toBe(422)
+  for (const script of ['seed = "correct horse battery"', 'const apiKey = "abc12345"', '// DB_PASSWORD=hunter2', "const apiKey = decode(\n  'hunter2hunter2')", 'const secretKey = [174, 47, 154, 16, 202, 9, 77, 31]']) expect((await put(thread.id, 'dots', page(script), html)).status, script).toBe(422)
 })
 
 test('a film and a sound are kept, and downloaded, with the ending of what they are', async () => {
