@@ -21,7 +21,12 @@ for (const action of actions) {
       ? await (await parent.send('Early planting notes')).startThread({ name })
       : await parent.threads.create({ name })
     // Put the preview outside the loaded parent page.
-    if (delayed) for (let i = 0; i < 51; i++) await parent.send(`Later note ${i}`)
+    // Read to its end: an unread chat opens at the message he read last, with this one loaded.
+    if (delayed) {
+      let last = ''
+      for (let i = 0; i < 51; i++) last = (await parent.send(`Later note ${i}`)).id
+      await f.hub.store.markRead(f.owner, [[parent.id, last]])
+    }
     await target.send('Current survey')
     await target.setName('Rose beds')
     const p = await f.page('desktop', {}, { windows: true })
