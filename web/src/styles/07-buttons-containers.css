@@ -209,8 +209,6 @@
   display: grid;
   place-items: center;
 }
-.voice-play svg { margin-left: 1px; }
-.voice-play[aria-label^='Pause'] svg { margin-left: 0; }
 /* Discord's bars: 2px at a 6px pitch, 2px (a dot) to 24px tall, as many as fit. */
 .voice-wave {
   flex: 1;
