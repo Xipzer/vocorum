@@ -47,6 +47,12 @@ test('a seed phrase, the bytes of a key, a list of settings, a command, a page i
   for (const html of ['<p>Password: hunter2x9</p>', '<div data-api-key="Zx81kQ9fLmN2"></div>', '<input type="password" value="hunter2x9">', '<button onclick="login(\'me\', password = \'hunter2x9\')">In</button>', '<script type="text/template">Password: hunter2x9</script>', '<!-- password: hunter2x9 -->']) expect(pageSecrets(html), html).not.toEqual([])
 })
 
+test('a wallet whose words speak of a key, one written word by word, and a row of a name and its value are found', () => {
+  const phrase = 'abandon ability able about above absent absorb monkey token abuse key accident'
+  for (const code of [`const mnemonic = "${phrase}"`, `const seed = "${phrase}"`, `const seedWords = [${phrase.split(' ').map((word) => `"${word}"`)}]`, 'rows = [{ name: "DB_PASSWORD", value: "hunter2x9" }]', 'rows = [{ name: "DB_PASSWORD", on: true, value: "letmein" }]', 'rows = [{ key: "password", value: "hunter2x9" }]']) expect(refused(code), code).toBe(true)
+  for (const code of ['const seeds = ["apple", "pear", "plum"]', 'rows = [{ name: "password", value: "Kennwort" }, { name: "x", value: "hunter2x9" }]', 'rows = [{ name: "password", type: "text" }, { value: "hunter2x9" }]', 'const seedText = "your seed phrase"']) expect(names(page(code)), code).toEqual([])
+})
+
 test('code that only has the names is no secret: what a 3D engine, a chart, a parser and a form write', () => {
   for (const code of ['this.mapPass=null', 'defines.HORIZONTAL_PASS=""', 'e.cacheKey=t.key+"_"+n', 'cacheKey="basic"', 'const track={keys:[{time:0,value:[0,0,0]}],seed:1337}', 'seed:for(;;){break seed}', 'x={seed:Math.random(),noiseSeed:12.9898}', 'defines.VERTICAL_PASS=!0,this.copyPass=new Pass("tDiffuse")', 'const customProgramCacheKey=()=>"standard,phong"',
     'keys:["position","normal","uv"]'.replace('keys', 'const o={keys') + '}', 'const secondaryKey="ArrowUp-2"', 'if(e.key==="Enter"||e.key==="F12")go()', 'switch(t){case"token":return"x";case e.PASSWORD:return"text"}', 'const types={password:!0,email:!0}', '<input type="password">'.replace(/.+/, 'h("input",{type:"password",placeholder:"Enter your password"})'),

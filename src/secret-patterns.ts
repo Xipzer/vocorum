@@ -41,8 +41,8 @@ export function displayText(text: string): string {
 }
 
 // What stands for a saved secret in a text: [secret: GITHUB_TOKEN]. It holds no value, so no rule masks it, whole or in
-// part. (A key pasted as a name, which only AWS's shape allows, is not one.) At the very end of a text it may be cut short.
-const REFERENCE = /\[secret: ?(?!AKIA[0-9A-Z]{16}\])[A-Z][A-Z0-9_]{0,63}(?:\]|…?$)/g
+// part. (A key pasted as a name is not one: AWS's shape, or sixteen and more capitals and digits without a "_".) At the very end of a text it may be cut short.
+const REFERENCE = /\[secret: ?(?!AKIA[0-9A-Z]{16}\]|(?=[A-Z]*\d)[A-Z0-9]{16,64}(?:\]|…?$))[A-Z][A-Z0-9_]{0,63}(?:\]|…?$)/g
 // While the rules look, a reference is as many of one private character: no letter, digit or sign that a key is made of.
 const MARK = /([\uE000-\uF8FF])\1{9,}/, MARKS = new RegExp(MARK, 'g')
 export function aroundReferences(text: string, rule: (text: string) => string): string {

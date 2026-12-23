@@ -37,6 +37,8 @@ test('a value beside a reference goes, before it, behind it, against it and on t
   }
   // What only looks like one: small letters, a sentence, a key pasted as the name.
   for (const name of [value, `two ${value}`, ['AKIA', 'ABCDEFGHIJKLMNOP'].join('')]) expect(board(`password: "[secret: ${name}]"`) + displayText(`SHOP_TOKEN=[secret:${name}]`), name).not.toMatch(/hunter2hunter2.*hunter2hunter2|AKIA[A-P]/)
+  const one = ['JBSWY3DP', 'EHPK3PXP'].join('')
+  for (const text of [`SEED=[secret: ${one}]`, `OTP_SECRET=[secret: ${one}`]) { expect(board(text), text).not.toContain(one); expect(secretSpans(text).length, text).toBeGreaterThan(0) }
   // On a board also where nothing but the reference names it, in a header, and in a key's block.
   expect(board(`use ${at}${value} now`)).toBe(`use ${at}[redacted] now`)
   const edge = (word: string) => `-----${word} ${['PRIVATE', 'KEY'].join(' ')}-----`

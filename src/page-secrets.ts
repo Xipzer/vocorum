@@ -15,8 +15,10 @@ type Frame = {
   asks: number; count: number; first: string; only: string
   // What the bracket is: after if and while, behind a value, a body of code, the arguments of this function.
   head: boolean; index: boolean; body: boolean; callee: string
-  // A list of bytes, counted; a run that goes up by one is a table, no key.
-  bytes: number; steps: number; number: number
+  // A list of bytes, counted; a run that goes up by one is a table, no key. And one of words.
+  bytes: number; steps: number; number: number; words: number
+  // Of { name: "DB_PASSWORD", value: "x" }: which field this is, and the name the fields before it told.
+  field: string; pair: string
   // A template that is open: where it began and what it said so far.
   start: number; said: string
 }
@@ -27,9 +29,10 @@ const HEADS = new Set(['if', 'while', 'for', 'with', 'switch', 'catch'])
 const KEYWORDS = new Set(['return', 'typeof', 'case', 'do', 'else', 'try', 'finally', 'void', 'delete', 'throw', 'new', 'await', 'yield', 'default', 'extends', 'const', 'let', 'var', 'export', 'static', 'readonly', 'public', 'private', 'protected', 'declare', 'async', 'function', 'class', 'get', 'set', 'import', 'from', ...HEADS])
 const SPACE = /[\s\uFEFF]+/y, WORD = /[\w$\u0080-\uFFFF]+/y
 const MARK = />>>=|\.\.\.|===|!==|\*\*=|<<=|>>=|>>>|&&=|\|\|=|\?\?=|=>|==|!=|<=|>=|&&|\|\||\?\?|\?\.(?!\d)|\+\+|--|[-+*/%&|^]=|[^]/y
+const PAIR = /^(?:name|key|label|variable|var|field|header)$/i, ENV = /^[A-Z][A-Z\d]*(?:_[A-Z\d]+)+$/
 const HOLDER = /^(?:value|current|default|defaultValue)$/
 // So many numbers in a row are a key's bytes; fewer when the name says a key that is kept.
-const BYTES = 16, FEW_BYTES = 8, REGEX_LENGTH = 5000
+const BYTES = 16, FEW_BYTES = 8, PHRASE = 12, REGEX_LENGTH = 5000
 // Past the mark that closes what begins at `at`, or -1 when its line ends first (a template has no such end).
 function closes(code: string, at: number, mark: string) {
   for (let i = at; i < code.length; i++) {
@@ -55,7 +58,7 @@ function regexEnd(code: string, at: number) {
 const nameWords = (name: string) => words(name.replace(/-/g, '_'))
 const strengthOf = (name: string) => (name.length > 100 ? 0 : nameStrength(name.replace(/-/g, '_')))
 export function scriptSecrets(code: string, say: (place: Place) => void) {
-  const frame = (open: string, base: Bound | null): Frame => ({ open, bound: base, base, asks: 0, count: 0, first: '', only: '', head: false, index: false, body: false, callee: '', bytes: 0, steps: 0, number: -9, start: 0, said: '' })
+  const frame = (open: string, base: Bound | null): Frame => ({ open, bound: base, base, asks: 0, count: 0, first: '', only: '', head: false, index: false, body: false, callee: '', bytes: 0, steps: 0, number: -9, words: 0, field: '', pair: '', start: 0, said: '' })
   const stack: Frame[] = [], strengths = new Map<string, number>()
   // `last` and `before` are the last two pieces; `operand` when a value has just ended; `name` what "=" or ":" would bind, `owner` what it is a member of.
   let f = frame('', null), last = '', before = '', operand = false, name = '', owner = '', compared = '', string = '', stringAt = 0, turned = false
@@ -82,6 +85,10 @@ export function scriptSecrets(code: string, say: (place: Place) => void) {
     if (!(f.open === '{' && !f.body && (last === '{' || last === ','))) {
       if (f.bound) judge(value, at, f.index && !f.count ? { ...f.bound, far: true } : f.bound)
       if (compared) judge(value, at, { name: compared, strength: STRONG, far: false })
+      if (f.open === '{' && PAIR.test(f.field)) f.pair = value
+      else if (f.open === '{' && f.pair && /^val(?:ue)?$/i.test(f.field) && strength(f.pair) === STRONG && (random(value) || ENV.test(f.pair))) judge(value, at, { name: f.pair, strength: STRONG, far: false })
+      // The words of a wallet, one by one.
+      if (f.open === '[' && f.bound && !f.bound.far && phraseName(f.bound.name) && /^[a-z]{3,8}$/.test(value) && ++f.words === PHRASE) say({ at, name: f.bound.name })
       // set("token", "x"), [["token", "x"]]
       if (last === ',' && f.count === 1 && f.first && strength(f.first) === STRONG && (random(value) || (f.open === '(' ? SETS.test(f.callee) : f.open === '[' && /[[(]/.test(stack.at(-1)?.open ?? '')))) judge(value, at, { name: f.first, strength: STRONG, far: false })
     }
@@ -182,11 +189,11 @@ export function scriptSecrets(code: string, say: (place: Place) => void) {
       case '?': f.asks++; break
       case ':':
         if (last === '?') { f.asks--; bind(name) } else if (f.asks > 0) f.asks--
-        else if (named) bind(named)
+        else if (named) { bind(named); f.field = named }
         name = ''
         break
       case '.': case '?.': break
-      case ',': f.bound = f.base; f.asks = 0; f.count++; name = ''; break
+      case ',': f.bound = f.base; f.asks = 0; f.count++; f.field = name = ''; break
       case ';': f.bound = f.base; f.asks = 0; name = ''; break
       case '(': case '[': case '{': {
         const body = mark === '{' && (/^(?:|[;{})]|=>|word)$/.test(last) || (KEYWORDS.has(last) && last !== 'return' && last !== 'default')), head = HEADS.has(last)
@@ -219,6 +226,8 @@ const COMMON = new Set(['access', 'type', 'current', 'new', 'old', 'auth', 'wron
 const SECRET_SAID = /pass(?:word|phrase|code)?|secret|token|key|phrase|seed/i
 // Written as a person writes: words of letters, one after the other, that speak of the secret or end as a sentence does.
 const sentence = (value: string) => { const said = value.trim().split(/\s+/); return said.length > 1 && said.every((word) => /^["'“‘(]?(?:[A-Za-z]+(?:['’-][a-z]+)*|\d{1,2})["'”’)]?[.,:;!?…]*$/.test(word)) && (SECRET_SAID.test(value) || (said.length > 2 && /[.:!?…]$/.test(value)) || (said.length > 4 && /^[A-Z][a-z]* /.test(value))) }
+// So many short words and nothing else are a wallet's, also with "key", "token" or "monkey" among them.
+const WALLET = /^[a-z]{3,8}(?:[ ,]+[a-z]{3,8}){11,}$/
 // Letters and digits as no word has them: Zx81kQ9f, not base-16, F12, encodeBase64 or an alphabet.
 const ALPHABET = /abcdefghijklm|0123456789|1234567890/i
 function random(value: string) {
@@ -236,7 +245,7 @@ export function looksSecret(value: string, { name, strength, far }: Bound) {
   const letters = (text: string) => text.replace(/[^A-Za-z\d]/g, '').toLowerCase()
   if (letters(value) === letters(name)) return false
   if (far) return RANDOM.test(value) && random(value)
-  if (phraseName(name.replace(/-/g, '_')) && /^[a-z]{3,}(?:[ ,]+[a-z]{3,}){2,}$/.test(value) && !sentence(value)) return true
+  if (phraseName(name.replace(/-/g, '_')) && /^[a-z]{3,}(?:[ ,]+[a-z]{3,}){2,}$/.test(value) && (!sentence(value) || WALLET.test(value))) return true
   const own = nameWords(name), pass = own.includes('pass')
   // An access token of any kind has all three; the token of a parser is words.
   if (random(value) || (own.at(-1) === 'token' && /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[\w-]{10,}$/.test(value))) return true
