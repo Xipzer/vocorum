@@ -5,7 +5,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
-import { asksToLeaveCall } from './hubs/hubs.ts'
+import { asksToLeaveCall, inWindow } from './hubs/hubs.ts'
 import { native, nativeVoiceSocket } from './native.ts'
 import { droppedInApp, newPlayout, playFrame, type Playout, type PlayoutStats } from './playout.ts'
 
@@ -295,7 +295,13 @@ function background(title: string | null) {
     try { media.setActionHandler('pause', () => setMute(true)) } catch { /* not offered */ }
   }
   const request = () => navigator.wakeLock?.request('screen').catch(() => null) ?? Promise.resolve(null)
-  const w = { lock: request(), visible: () => { if (document.visibilityState === 'visible' && wake === w) w.lock = request() } }
+  const w = { lock: request(), visible: () => {
+    if (document.visibilityState !== 'visible' || wake !== w) return
+    // Kept in its window behind another hub, the page still held the last one.
+    const held = w.lock
+    w.lock = request()
+    void held.then((l) => l?.release()).catch(() => {})
+  } }
   wake = w
   document.addEventListener('visibilitychange', w.visible)
 }
@@ -472,7 +478,7 @@ function wakeAudio(ctx: AudioContext, signal: AbortSignal) {
     // Only a context the system has stopped ('interrupted' is Safari's own state for it).
     const state: string = ctx.state
     if (signal.aborted || (state !== 'suspended' && state !== 'interrupted')) return
-    if (document.visibilityState === 'visible') void ctx.resume().catch(() => {})
+    if (inWindow()) void ctx.resume().catch(() => {})
   }
   // The context is the call's own: its handler property, not a listener added to it.
   ctx.onstatechange = resume

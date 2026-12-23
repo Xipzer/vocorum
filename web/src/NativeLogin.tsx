@@ -19,6 +19,7 @@ type Step = 'start' | 'code' | 'advanced'
 
 // "ABC123", "abc 123" or "ABC-123" all read as ABC123.
 // The app's camera, by the name of either app build.
+const YES_LINK = 'pair-link-yes'
 const canScan = () => appCan('scan') || appCan('scan-qr')
 
 const clean = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, '')
@@ -104,9 +105,10 @@ export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => 
           handed.current = pending
           setCode(pending)
           if (i.paired) setStep('advanced')
-          // Without a question only while the app has no hub at all, or where he said yes to this link before (its name is given).
-          else if (i.place?.others && !i.place.named) setAsked(pending)
-          else void run(`Adding this device to ${hubOf(pending) ?? 'your hub'}`, () => pairApp(pending))
+          // Without a question only while the app has no hub at all, or where he said yes to this link before: the name was
+          // given with it. His yes is for that link alone, also when it came to nothing.
+          else if (i.place?.others && (!i.place.named || (sessionStorage.getItem(YES_LINK) ?? pending) !== pending)) setAsked(pending)
+          else (sessionStorage.setItem(YES_LINK, pending), void run(`Adding this device to ${hubOf(pending) ?? 'your hub'}`, () => pairApp(pending)))
         })
         .catch(() => {})
     load()
@@ -261,6 +263,7 @@ export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => 
         {asked && beside && (
           <HubLink link={asked} beside={beside.name} onClose={() => setAsked(null)} add={async (name) => {
             await nameHub(name)
+            sessionStorage.setItem(YES_LINK, asked)
             void run(`Adding ${name}`, () => pairApp(asked))
           }} />
         )}

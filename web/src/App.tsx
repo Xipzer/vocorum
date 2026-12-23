@@ -25,8 +25,8 @@ import { Avatar, DmAvatar, dmStatus, guildPicture, machineIcon, StatusDot, useNa
 import { GuildMark, initials, ServerRail } from './ServerRail.tsx'
 import { FolderSettings } from './FolderSettings.tsx'
 import { AddServer, LeaveServer } from './AddServer.tsx'
-import { ADD_HUB, HubRail, NameNewHub, OtherCallHost, OtherHubs } from './hubs/Hubs.tsx'
-import { addHub, useHubName } from './hubs/hubs.ts'
+import { ADD_HUB, HubRail, newHub, NameNewHub, OtherCallHost, OtherHubs } from './hubs/Hubs.tsx'
+import { useHubName } from './hubs/hubs.ts'
 import { closeFolders, openFolders } from './open-folders.ts'
 import { isFolder, type ServerFolder } from '../../src/server-order.ts'
 import { Chat } from './Chat.tsx'
@@ -2231,7 +2231,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   // The rail stands still while he goes from chat to chat: it is given nothing that is new at each draw.
   const railOpen = current === 'inbox' || railPick ? null : guild
   const toGuild = useSteady(onGuild), serverPress = useSteady(pressServer), folderPress = useSteady(pressFolder)
-  const dropMenu = useCallback(() => setSheet(null), []), addServer = useCallback(() => setAdding(true), []), newHub = useCallback(() => void addHub().catch(() => {}), [])
+  const dropMenu = useCallback(() => setSheet(null), []), addServer = useCallback(() => setAdding(true), [])
   const hasDms = Boolean(state.private_channels)
   const aboveServers = useMemo(() => <>
     <HubRail />

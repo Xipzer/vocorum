@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { ChannelType } from 'discord.js'
 import type { Page } from 'playwright-core'
-import { IOS_APP_FEATURES, behaviour, ready, soundless, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+import { IOS_APP_FEATURES, behaviour, engine, ready, soundless, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
 
 const check = test.skipIf(!behaviour)
 const picture = test.skipIf(!stills)
@@ -226,6 +226,62 @@ check('a code of a hub the app has, or of another hub than the one signed out he
     await p.getByRole('alert').getByText(words).waitFor()
     await p.context().close()
   }
+})
+
+check('his yes to one link is not a yes to the next, also where the first came to nothing', async () => {
+  const { p, open } = await app('phone', { fails: { pair: 'BAD_CODE: Pairing code already used or expired' }, places: [{ ...ATTIC, name: 'Studio', own: false }, { ...STUDIO, name: 'Attic', own: true }], info: { paired: false, origin: null, place: { id: 'a1', name: 'Studio', named: true, others: 1, new: true } } })
+  await p.context().route('**/client/auth/status', (r) => r.fulfill({ json: { signedIn: false, device: null } }))
+  await p.goto(`${fold.origin}/`)
+  await p.getByRole('button', { name: 'Cancel' }).waitFor()
+  await open(link('studio.tail9.ts.net'))
+  await expect.poll(async () => (await asked(p, 'pair')).length).toBe(1)
+  await p.locator('.login-error').waitFor()
+  await open(link('other.tail9.ts.net'))
+  await p.getByRole('dialog', { name: 'Add other beside Attic?' }).waitFor()
+  expect(await asked(p, 'pair')).toHaveLength(1)
+  await p.context().close()
+})
+
+check('a long host name fits as a name; a link the app cannot place is asked about, not passed over in silence', async () => {
+  const { p, open } = await app(IPAD, { fails: { hub_known: 'BAD_LINK' } })
+  await fold.go(p, '')
+  await open(link('the-computer-under-the-stairs-of-sam.lan'))
+  const dialog = p.getByRole('dialog')
+  expect((await dialog.getByLabel('Name in this app').inputValue()).length).toBe(32)
+  expect(await dialog.innerText()).toContain('the-computer-under-the-stairs-of-sam.lan, 100.64.0.2')
+  await p.context().close()
+})
+
+check('two answers of the app in the other order: the page he sees does not take itself for hidden', async () => {
+  const { p } = await app(IPAD)
+  await fold.go(p, '')
+  await p.evaluate(({ away, here }) => {
+    const w = window as any, inner = w.__TAURI_INTERNALS__.invoke, answers = [[300, away], [0, here]]
+    w.__TAURI_INTERNALS__.invoke = (cmd: string, args: any) => { const next = cmd === 'hubs' && answers.shift(); return next ? new Promise((done) => setTimeout(() => done(next[1]), next[0] as number)) : inner(cmd, args) }
+    window.dispatchEvent(new Event('vocorum-hubs'))
+    window.dispatchEvent(new Event('vocorum-hubs'))
+  }, { away: [{ ...ATTIC, front: false }, { ...STUDIO, front: true }], here: [ATTIC, STUDIO] })
+  await p.waitForTimeout(600)
+  expect(await p.evaluate(() => document.visibilityState)).toBe('visible')
+  await p.context().close()
+})
+
+test.skipIf(!behaviour || engine === 'webkit')('a call here goes on while he is at the other hub: its sound starts again there', async () => {
+  const { p } = await app(IPAD)
+  await p.context().addInitScript(() => {
+    const w = window as any, Real = window.AudioContext
+    w.contexts = []
+    w.AudioContext = class extends Real { constructor(o?: AudioContextOptions) { super(o); w.contexts.push(this) } }
+  })
+  await fold.go(p, `#/c/${room.id}`)
+  await p.locator('.app').getByRole('button', { name: /^Join/ }).first().click()
+  const state = () => p.evaluate(() => (window as any).contexts[0]?.state)
+  await expect.poll(state).toBe('running')
+  await tell(p, [{ ...ATTIC, front: false }, { ...STUDIO, front: true }])
+  await expect.poll(() => p.evaluate(() => document.visibilityState)).toBe('hidden')
+  await p.evaluate(() => (window as any).contexts[0].suspend())
+  await expect.poll(state).toBe('running')
+  await p.context().close()
 })
 
 check('kept in its window for a call while he is at the other hub, the page knows it is not seen, and what it must not lose', async () => {

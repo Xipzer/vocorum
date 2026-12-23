@@ -11,7 +11,8 @@ import { initials } from '../ServerRail.tsx'
 import { Waits } from '../WaitRing.tsx'
 import { signOut } from '../signout.ts'
 import { isDesktop } from '../viewport.ts'
-import { dropNewHub, hubFailure, hubOfLink, hubsReady, nameHub, onOtherCall, showHub, useHubs, useOtherHubs, type HubPlace } from './hubs.ts'
+import { store } from '../store.ts'
+import { addHub, dropNewHub, hubFailure, hubOfLink, hubsReady, nameHub, onOtherCall, showHub, useHubs, useOtherHubs, type HubPlace } from './hubs.ts'
 
 export const ADD_HUB = 'Add another Vocorum'
 
@@ -43,7 +44,9 @@ export function HubRail() {
   )
 }
 
-const goTo = (id: string) => void showHub(id).catch(() => {})
+const goTo = (id: string) => void showHub(id).catch(() => store.fail('That hub could not be opened.'))
+/** From the plus. */
+export const newHub = () => void addHub().catch(() => store.fail('Another Vocorum could not be added.'))
 
 function HubTile({ hub: h, onPress }: { hub: HubPlace; onPress: (el: HTMLElement, at: { x: number; y: number }) => void }) {
   const self = useRef<HTMLButtonElement>(null)
@@ -141,7 +144,7 @@ const part = (link: string, key: string) => { try { return new URL(link).searchP
 export function HubLink({ link, beside: here, add, mine, onClose }: { link: string; beside: string; add: (name: string) => Promise<void>; mine?: () => void; onClose: () => void }) {
   const there = (part(link, 'h') ?? 'hub').toLowerCase(), called = there.endsWith('.ts.net') ? there.split('.')[0]! : there
   const [known, setKnown] = useState<Awaited<ReturnType<typeof hubOfLink>> | undefined>()
-  const [name, setName] = useState(called)
+  const [name, setName] = useState(called.slice(0, NAME_MAX))
   const { busy, error, run } = useAsk('The hub was not added.')
   const own = useHubs().find((h) => h.here)?.id
   useEffect(() => {
@@ -150,7 +153,8 @@ export function HubLink({ link, beside: here, add, mine, onClose }: { link: stri
       if (gone) return
       if (k && !k.changed && k.id === own && mine) mine()
       else setKnown(k)
-    }, onClose)
+      // Not known whether he has it: he is asked all the same, and the app refuses one it has.
+    }, () => { if (!gone) setKnown(null) })
     return () => { gone = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [link])

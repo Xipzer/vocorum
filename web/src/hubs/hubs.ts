@@ -9,8 +9,12 @@ export type HubPlace = { id: string; name: string; /** His own hub, which update
 
 let places: readonly HubPlace[] = []
 const listeners = new Set<() => void>()
+let asks = 0
 const read = async () => {
-  places = await invoke<HubPlace[]>('hubs').catch(() => places)
+  // Two answers can come in the other order: only the last one asked for says which hub he sees.
+  const mine = ++asks, now = await invoke<HubPlace[]>('hubs').catch(() => places)
+  if (mine !== asks) return
+  places = now
   const seen = places.find((h) => h.here)?.front !== false
   if (seen !== front) {
     front = seen
@@ -24,8 +28,10 @@ const read = async () => {
 // Everything here that asks whether he sees this page (read marks, alerts, sounds, what it reads again) asks the
 // document, so the document tells the truth.
 let front = true
+/** Whether this page is on the screen or kept in its window behind another hub's. A call goes by this: it runs on there. */
+export const inWindow = () => !own('hidden').call(document)
+const own = (key: 'visibilityState' | 'hidden') => Object.getOwnPropertyDescriptor(Document.prototype, key)!.get!
 function tellTruth() {
-  const own = (key: 'visibilityState' | 'hidden') => Object.getOwnPropertyDescriptor(Document.prototype, key)!.get!
   const state = own('visibilityState'), hidden = own('hidden'), focused = document.hasFocus.bind(document)
   Object.defineProperties(document, {
     visibilityState: { configurable: true, get: () => (front ? state.call(document) : 'hidden') },
