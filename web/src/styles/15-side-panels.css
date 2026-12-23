@@ -371,6 +371,13 @@ mark {
     min-width: 44px;
     min-height: 44px;
   }
+  /* Back's light is smaller than its target: in Search the field begins where the target ends. */
+  .icon-button.sheet-dismiss[data-mode=pushed]:not(:disabled) {
+    padding: 8px;
+    border-radius: calc(var(--r-control) + 8px);
+    background-clip: content-box;
+  }
+  .icon-button.sheet-dismiss[data-mode=pushed]:focus-visible { outline-offset: -8px; }
   .sheet-dismiss[data-mode=modal] {
     background: var(--fill-hover);
     border-radius: var(--r-control);

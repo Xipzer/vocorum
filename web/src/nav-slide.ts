@@ -154,7 +154,10 @@ function beneath(page: HTMLElement): HTMLElement[] {
     const list = navRun?.then ? navRun.to === 1 : document.querySelector('.sidebar.open') !== null
     return [document.querySelector<HTMLElement>(list ? '.sidebar' : 'main > .chat, .app > .chat, section.chat')].filter((el) => el !== null)
   }
-  return [...(page.parentElement?.children ?? [])].filter((el): el is HTMLElement => el instanceof HTMLElement && el !== page && el.getClientRects().length > 0)
+  // The panes, and a panel over them. What floats over the app (the skip link, a notice, a tip) stays where it is:
+  // it may stand, or be kept off the screen, by a transform of its own.
+  return [...(page.parentElement?.children ?? [])].filter((el): el is HTMLElement => el instanceof HTMLElement && el !== page && el.getClientRects().length > 0 &&
+    (el.matches('.side-panel, .panel-shield') || getComputedStyle(el).position !== 'fixed'))
 }
 /** A page under a finger: `at` puts it at a place from 0 (it fills the screen) to 1 (off to the right), with what is beneath. */
 export function pageHold(page: HTMLElement) {

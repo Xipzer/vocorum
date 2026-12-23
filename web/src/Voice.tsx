@@ -11,6 +11,7 @@ import { CallBubble } from './CallBubble.tsx'
 import type { Channel, HubState, VoiceState } from './api.ts'
 import { E } from './emoji.tsx'
 import { Icon } from './icons.tsx'
+import { SheetDismiss } from './SheetDismiss.tsx'
 import { extensions } from './extensions.tsx'
 import { can, canInvite, P } from './perms.ts'
 import { Sheet, below, sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
@@ -322,9 +323,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
       {pane && chatOpen && (
         <aside className="side-panel voice-chat" role="complementary" aria-label="Chat">
           <header className="panel-head">
-            <button className="icon-button panel-back" onClick={() => showChat(false)} aria-label="Close panel">
-              <Icon name="back" size={22} />
-            </button>
+            <SheetDismiss mode="pushed" className="panel-back" onClick={() => showChat(false)} label="Close panel" />
             <Icon name="speaker" size={20} className="panel-icon" />
             <div className="panel-title">
               <E>{channel.name}</E>

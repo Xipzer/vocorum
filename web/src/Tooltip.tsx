@@ -13,7 +13,7 @@ import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
 import { callersIn, nameOfUser, useStore } from './store.ts'
 
-const SCOPE = '.icon-button, .user-audio button, .panel-head button:is([title], [data-tip]), .start-who-member, .accent-swatch, .swatches > .settings-theme, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
+const SCOPE = '.icon-button:not([data-tip-off]), .user-audio button, .panel-head button:is([title], [data-tip]), .start-who-member, .accent-swatch, .swatches > .settings-theme, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
 // Beside the control, as Discord does: server icons and sidebar rows, whose tooltip
 // above would cover the rows over them.
 const BESIDE = '.rail-item, .channel-list .channel'
