@@ -57,12 +57,19 @@ const say = (content: string, channel = f.demo.thread.id) => pairedDevice(f.hub,
 async function kept(size: 'desktop' | 'phone' = 'desktop') {
   const p = await f.page(size)
   let away = false
-  await p.routeWebSocket('**/client/events', (client) => { if (away) client.close(); else client.connectToServer() })
+  const lines = new Set<{ close: () => unknown }>()
+  await p.routeWebSocket('**/client/events', (client) => { if (away) return void client.close(); client.connectToServer(); lines.add(client) })
   await f.go(p, `#/c/${f.demo.thread.id}`)
   await chat(p).waitFor()
   await expect.poll(async () => Boolean(await start(p)), { timeout: 12_000 }).toBe(true)
   await p.waitForTimeout(1800) // the chat's own page (message-cache.ts)
-  return { p, lose: async () => { away = true; await p.route(HUB, (r) => r.abort()) }, back: async () => { away = false; await p.unroute(HUB) } }
+  /** The hub ends the line and answers everything with this from then on. */
+  const refuse = async (status: number, json: object) => {
+    away = true
+    await p.route(HUB, (r) => r.fulfill({ status, json }))
+    for (const line of lines) await line.close()
+  }
+  return { p, refuse, lose: async () => { away = true; await p.route(HUB, (r) => r.abort()) }, back: async () => { away = false; await p.unroute(HUB) } }
 }
 
 for (const size of ['desktop', 'phone'] as const) test.skipIf(!behaviour)(`with no hub in reach the app opens on his last chat, and what he writes goes once when it is back (${size})`, async () => {
@@ -122,6 +129,41 @@ test.skipIf(!behaviour)('a device signed out meanwhile shows it no longer than u
   await p.getByText('Sign in with passkey').waitFor({ timeout: 15_000 })
   expect(await chat(p).count()).toBe(0)
   expect(await start(p)).toBe(null)
+  await p.context().close()
+}, 60_000)
+
+// 403 with the reason: removed from the hub. 401: how the app's own shell says that the hub takes this device no more.
+for (const [who, status, json, words] of [
+  ['a person who was removed from the hub', 403, { error: 'Forbidden', reason: 'not-a-member' }, 'You no longer have access to this hub.'],
+  ['the app, once the hub takes its device no more', 401, { error: 'This device was signed out of the hub. Pair it again.' }, 'This device was signed out.'],
+] as const) test.skipIf(!behaviour)(`${who} is not left on the chat he had open`, async () => {
+  const { p, refuse } = await kept('phone')
+  await p.evaluate(() => localStorage.setItem('draft:1', 'half a thought'))
+  await refuse(status, json)
+  // Said also after he opens it again.
+  for (let i = 0; i < 2; i++) {
+    await p.getByText('Sign in with passkey').waitFor({ timeout: 6000 })
+    await p.getByText(words, { exact: true }).waitFor()
+    expect(await chat(p).count()).toBe(0)
+    expect(await start(p)).toBe(null)
+    await p.reload()
+  }
+  // Signed out he may come back to what he wrote; removed, nothing of his stays.
+  expect(await p.evaluate(() => localStorage.getItem('draft:1'))).toBe(status === 403 ? null : 'half a thought')
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a refusal that can pass, and a hub that is away, take no chat from the screen', async () => {
+  const { p, lose, back, refuse } = await kept()
+  await refuse(403, { error: 'Forbidden: this device is not on an allowed Tailscale account' })
+  await note(p).waitFor()
+  await p.waitForTimeout(1500)
+  await chat(p).waitFor()
+  await back()
+  await lose()
+  await p.waitForTimeout(1500)
+  await chat(p).waitFor()
+  expect(await start(p)).not.toBe(null)
   await p.context().close()
 }, 60_000)
 
@@ -281,3 +323,15 @@ test.skipIf(!behaviour)('two windows put away at the same moment leave one whole
     }
   } finally { await other.close(); await p.context().close() }
 }, 90_000)
+
+// Last here: the window's device, which every test above shares, is gone after it.
+test.skipIf(!behaviour)('an open window whose device is signed out from another one leaves the chat at once, and keeps none of it', async () => {
+  const { p } = await kept()
+  const device = (await f.hub.store.listDevices()).find((d) => d.name === 'desktop' && !d.revokedAt)!
+  const other = await pairedDevice(f.hub, 'other')
+  expect((await other.fetch(`/client/devices/${device.id}`, { method: 'DELETE' })).status).toBe(200)
+  await p.getByText('Sign in with passkey').waitFor({ timeout: 6000 })
+  expect(await chat(p).count()).toBe(0)
+  expect(await start(p)).toBe(null)
+  await p.context().close()
+}, 60_000)

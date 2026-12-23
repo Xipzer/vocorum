@@ -5,6 +5,7 @@
 // device's name. What was filled in carries over both ways. A signed-in browser on this same
 // device can also hand its sign-in over with one tap: the app pairs from that link by itself.
 
+import { whyOut } from './signout.ts'
 import { useEffect, useRef, useState } from 'react'
 import { loginError } from './login.ts'
 import { appCan, appInfo, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
@@ -139,7 +140,7 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
       <div className="login-card">
         <div className="login-head">
           <h1>{paired !== null && step === 'start' ? 'Vocorum' : step === 'advanced' ? 'Advanced setup' : 'Add this device'}</h1>
-          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? new URL(paired).hostname : 'On a device that is signed in, open Settings, Devices, Add a device.')}</p>
+          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : 'On a device that is signed in, open Settings, Devices, Add a device.')}</p>
         </div>
         {error && (
           <FormError className="login-error" actions={error.then === 'advanced' && step !== 'advanced' ? [{ label: 'Open Advanced setup', run: () => go('advanced') }] : []}>{error.text}</FormError>

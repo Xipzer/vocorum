@@ -53,7 +53,7 @@ import { below, beside, HoldsLayers, measured, Sheet, sessionActions, usePress, 
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
-import { signOut } from './signout.ts'
+import { clearDevice, setWhyOut, signOut, whyOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
 import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
@@ -172,7 +172,7 @@ function Login({ onDone }: { onDone: () => void }) {
       <div className="login-card">
         <div className="login-head">
           <h1>{pairing ? 'Pair this device' : 'Vocorum'}</h1>
-          <p>{pairing ? 'Create a passkey on this device to finish.' : "Sign in with this device's passkey."}</p>
+          <p>{pairing ? 'Create a passkey on this device to finish.' : whyOut() ?? "Sign in with this device's passkey."}</p>
         </div>
         {!pairing && (
           <>
@@ -3876,6 +3876,12 @@ function Main() {
   )
 }
 
+/** The hub knows this device or this person no more: he was signed out from elsewhere (401, as the app's shell says it),
+ *  or removed from the hub. Any other refusal can pass, and takes nothing from him. */
+const removed = (e: unknown) => e instanceof ApiError && e.reason === 'not-a-member'
+const turnedAway = (e: unknown) => removed(e) || (e instanceof ApiError && e.status === 401)
+const OUT_MS = 15_000
+
 export function App() {
   const [phase, setPhase] = useState<'loading' | 'login' | 'ready' | 'error'>('loading')
   // Signed in but in no server (never added, or removed from the last one): nothing to
@@ -3910,23 +3916,29 @@ export function App() {
       // reaches a signed-out one; the check then says which screen to show).
       let state = store.loadState()
       state.catch(() => {})
-      let status = await api.status()
+      let away: unknown = null
+      const ask = () => api.status().catch((e) => { away = e; if (turnedAway(e)) return { signedIn: false, device: null, open: false, local: false }; throw e })
+      let status = await ask()
       if (!status.signedIn && status.open) {
         await api.openSignIn()
-        status = await api.status()
+        status = await ask()
         // Signed in only now: the state asked before was refused.
         state = store.loadState()
         state.catch(() => {})
       }
       if (!status.signedIn) {
         // A revoked device keeps none of the person's chats.
-        const gone = forgetMessages()
-        if (store.data.keptAt === undefined) return setPhase('login')
+        // Removed from the hub, it keeps nothing of his at all: he will not send what waits here.
+        const gone = removed(away) ? clearDevice() : forgetMessages()
+        if (removed(away)) setWhyOut('You no longer have access to this hub.')
+        else if (away || store.data.state) setWhyOut('This device was signed out.')
+        if (!store.data.state) return setPhase('login')
         // Nor are they left on the screen.
         await gone
         return location.reload()
       }
       signedIn.local = Boolean(status.local)
+      setWhyOut(null)
       await state
       setPhase('ready')
     } catch (e) {
@@ -3953,6 +3965,27 @@ export function App() {
       timer = window.setTimeout(() => void openKept().then((open) => { if (!open) setSlow(true) }), 2000)
     }), 3000)
     return () => window.clearTimeout(timer)
+  }, [phase])
+  // The hub ends the line of a device it lets in no more, and to the page that looks like a hub out of reach. So while
+  // the line is down it is asked whether he is still signed in: if not, his chats do not stay on the screen.
+  const down = useStore((d) => Boolean(d.eventsClosed) && !d.online)
+  useEffect(() => {
+    if (phase !== 'ready' || kept || !down) return
+    let timer: number | undefined, over = false
+    const ask = () => void api.status().then((s) => !s.signedIn, turnedAway).then((out) => {
+      if (over) return
+      if (out) return void check()
+      timer = window.setTimeout(ask, OUT_MS)
+    })
+    ask()
+    return () => { over = true; window.clearTimeout(timer) }
+  }, [phase, kept, down])
+  // The app's shell says 401 for every refusal, also for one that passes (Tailscale did not know the device for a moment):
+  // then he is let in again without a press.
+  useEffect(() => {
+    if (phase !== 'login' || !native || !whyOut()) return
+    const timer = window.setInterval(() => void check(), 60_000)
+    return () => window.clearInterval(timer)
   }, [phase])
   // The network came back or changed (the app renewed its connections): ask again at once.
   useEffect(() => {

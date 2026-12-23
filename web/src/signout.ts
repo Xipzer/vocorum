@@ -12,10 +12,25 @@ import { forgetWallpaper } from './chat-wallpaper.ts'
 import { forgetMessages } from './message-cache.ts'
 
 const KEPT = new Set(['theme', 'themeAuto', 'themeGradient', 'accent', 'appIcon', 'homeIcon', 'accentColour', 'activityColours', 'messageDisplay', 'groupSpace', 'chatFont', 'underlineLinks', 'timeFormat', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf'])
-const KEPT_SESSION = new Set(['fresh:tried'])
+const WHY_OUT = 'out:why'
+const KEPT_SESSION = new Set(['fresh:tried', WHY_OUT])
+
+/** Why he is on the sign-in page without having logged out, said there until he is in again. */
+export const whyOut = () => {
+  try { return sessionStorage.getItem(WHY_OUT) } catch { return null }
+}
+export const setWhyOut = (words: string | null) => {
+  try { if (words) sessionStorage.setItem(WHY_OUT, words); else sessionStorage.removeItem(WHY_OUT) } catch {}
+}
 
 export async function signOut() {
   await api.logout()
+  await clearDevice()
+  location.reload()
+}
+
+/** What this device kept for the account goes, all of it. */
+export async function clearDevice() {
   await Promise.allSettled([forgetVoice(), discardShare(), forgetWallpaper(), forgetMessages()])
   // Last and in one go: nothing on the page writes a key back before the reload.
   try {
@@ -24,5 +39,4 @@ export async function signOut() {
   } catch {
     // Storage is unavailable: nothing was kept.
   }
-  location.reload()
 }
