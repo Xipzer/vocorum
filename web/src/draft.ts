@@ -458,8 +458,12 @@ export function createDraftFiles(deps: {
     let attachment = k.attachment
     if (k.library) {
       // By its id: its picture is the library's again, and one already at the hub need not go twice.
-      const library = await deps.library?.().catch(() => null)
-      if (!library) return null
+      // Just after a start the app can fail to say whether it has one (photos.ts).
+      const library = await onceRead(async () => (await deps.library?.()) ?? undefined)
+      if (!library) {
+        deps.onLost?.(draft, k.name)
+        return null
+      }
       if (attachment && (await deps.fetchBack(attachment, false)) === null) attachment = undefined
       return { key: k.key, library: k.library, name: k.name, description: k.description, spoiler: k.spoiler, preview: library.thumb(k.library.id), ...(attachment && { attachment }) }
     }

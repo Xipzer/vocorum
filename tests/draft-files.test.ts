@@ -610,6 +610,25 @@ test('storage that gives a row before its bytes and then nothing more: the row s
   } finally { vi.useRealTimers() }
 })
 
+for (const [late, name] of [[2, 'answers a moment later: the photo is back'], [99, 'never answers: the photo is said to be lost']] as const) test(`the app's photo library ${name}`, async () => {
+  vi.useFakeTimers()
+  try {
+    const disk = new Map<string, KeptFile[]>([['draft:a', [{ key: 'k', name: 'IMG_1.jpg', description: '', spoiler: false, library: { id: 'L1', kind: 'image', width: 4, height: 3 } }]]])
+    const lost: string[] = []
+    let asked = 0
+    const files = createDraftFiles({
+      upload: () => new Promise(() => {}), fetchBack: async () => undefined,
+      keep: { load: async (d) => disk.get(d), save: async (d, f) => void (f.length ? disk.set(d, f) : disk.delete(d)) },
+      library: async () => (asked++ < late ? null : { thumb: (id) => `thumb:${id}`, still: async (ids) => ids, upload: () => ({ done: new Promise(() => {}), cancel: () => {} }) }),
+      onLost: (_d, name) => lost.push(name),
+    })
+    const read = files.restore('draft:a')
+    await vi.advanceTimersByTimeAsync(20_000)
+    await read
+    expect([files.list('draft:a').map((u) => u.preview), lost]).toEqual(late === 2 ? [['thumb:L1'], []] : [[], ['IMG_1.jpg']])
+  } finally { vi.useRealTimers() }
+})
+
 test('an edited picture is another upload than the one it was made from, and a try again of it is the same one', async () => {
   const keys: string[] = []
   const files = createDraftFiles({
