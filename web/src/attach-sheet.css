@@ -275,6 +275,7 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 }
 .attach-bar svg {
   flex: none;
+  stroke-width: 2;
 }
 /* Five actions on the narrowest phones, and in an iPad's Slide Over (320pt). */
 @media (max-width: 369px) {

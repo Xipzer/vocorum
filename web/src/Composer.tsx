@@ -1992,7 +1992,7 @@ export function Composer({
     })
   }
   const addActions: AttachAction[] = [
-    { key: 'files', label: 'Files', icon: 'file', run: () => fileInput.current?.click() },
+    { key: 'files', label: 'Files', icon: 'paperclip', run: () => fileInput.current?.click() },
     // Words in the box: they go as a file instead (Discord's Upload message as file, a computer's too).
     ...(canAttachText ? [{ key: 'as-file', label: 'As file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
     ...(canSchedule ? [{ key: 'schedule', label: 'Schedule', icon: 'clock' as const, run: () => { closeAdding(); scheduleTyped(below(attach.current!, 'start')) } }] : []),
