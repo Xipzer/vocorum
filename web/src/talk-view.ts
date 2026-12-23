@@ -28,6 +28,8 @@ const newer = (a: string, b: string) => (a.length !== b.length ? a.length > b.le
 
 // The run's end: Kimaki's footer, "-# *main ⋅ 2m 30s ⋅ 31% ⋅ model ⋅ agent*".
 const FOOTER = /^-#\s*\*[^*]*⋅[^*]*\*\s*$/
+// Or that it could not go on: "-# ✗ Free usage limit reached. …".
+const FAILED = /^-# ✗\s+(.*)$/
 
 /** The agent's words of a message: code as "Code omitted.", tool lines and subtext left out. */
 export function agentWords(content: string): { text: string; steps: number; ended: boolean } {
@@ -45,6 +47,10 @@ export function agentWords(content: string): { text: string; steps: number; ende
     if (!line.trim()) continue
     if (isToolLine(line)) steps++
     else if (FOOTER.test(line)) ended = true
+    else if (FAILED.test(line)) {
+      ended = true
+      out.push(`It could not go on: ${plain(FAILED.exec(line)![1]!)}`)
+    }
     else if (!line.startsWith('-# ')) out.push(plain(line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')))
   }
   return { text: out.join('\n'), steps, ended }
@@ -73,7 +79,8 @@ export function talkView(i: TalkInput): TalkView {
   if (i.connecting) return { ...base, phase: 'offline', label: 'Connecting', sub: null }
   if (i.botSpeaking) return { ...base, phase: 'speaking', label: 'Speaking', sub: i.deaf ? 'Your speaker is off' : null }
   if (i.meSpeaking && !i.mute && !i.listenOnly) return { ...base, phase: 'listening', label: 'Hearing you', sub: null }
-  if (waiting && !said) return { ...base, phase: steps ? 'working' : 'thinking', label: steps ? 'Working' : 'Thinking', sub: steps ? `${steps} step${steps === 1 ? '' : 's'}` : null }
+  // Also after "Let me look.": it is at work until its run ends.
+  if (waiting) return { ...base, phase: steps || said ? 'working' : 'thinking', label: steps || said ? 'Working' : 'Thinking', sub: steps ? `${steps} step${steps === 1 ? '' : 's'}` : null }
   if (i.deaf) return { ...base, phase: 'muted', label: 'Speaker off', sub: 'You will not hear the reply' }
   if (i.listenOnly) return { ...base, phase: 'muted', label: 'No microphone', sub: 'It cannot hear you' }
   if (i.mute) return { ...base, phase: 'muted', label: 'Muted', sub: 'Hold the mic to talk' }

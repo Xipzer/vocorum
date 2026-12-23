@@ -138,6 +138,12 @@ export async function installPrograms(paths: HubPaths, got: (mb: number, saved?:
   if (!(await hasPrograms(paths))) throw new Error(`Kimaki was downloaded to ${ownPrograms(paths)}, but does not run on this computer.`)
 }
 
+/** This Node's own npm, else the one on PATH. */
+export function npmCommand(): [string, string[]] {
+  const beside = path.join(path.dirname(process.execPath), WINDOWS ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js')
+  return fs.existsSync(beside) ? [process.execPath, [beside]] : ['npm', []]
+}
+
 /** The same, up to a whole folder beside its place, which it returns. */
 export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: number) => void = () => {}, cancelled: () => boolean = () => false): Promise<string> {
   // Beside its place until it is whole: a computer turned off half-way leaves no Kimaki that cannot run.
@@ -153,8 +159,7 @@ export async function fetchPrograms(paths: HubPaths, got: (mb: number, saved?: n
   const timer = setInterval(() => { try { got(mb = Math.round(size(cache) / 1e6)) } catch {} }, 2_000)
   const stop = new AbortController()
   const asked = setInterval(() => { if (cancelled()) stop.abort() }, 300)
-  const beside = path.join(path.dirname(process.execPath), WINDOWS ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js')
-  const [cmd, pre] = fs.existsSync(beside) ? [process.execPath, [beside]] : ['npm', []]
+  const [cmd, pre] = npmCommand()
   try {
     const npm = run(cmd, [...pre, 'ci', '--ignore-scripts', '--no-fund', '--no-audit', '--cache', cache], { cwd: dir, timeout: 15 * 60_000, windowsHide: true, maxBuffer: 16 << 20, signal: stop.signal })
     const ended = new Promise((resolve) => npm.child.once('close', resolve))
@@ -211,7 +216,7 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
   if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(options.machine)) throw new Error('Machine names are lower case letters, digits and dashes')
   // These names carry rights of their own on the hub: "talk" posts as the person who spoke in a talk room
   // (talk-post.ts), "admin" alone is in the Admin server (admin.ts). A Kimaki never takes them.
-  if (options.machine === TALK_MACHINE) throw new Error(`"${TALK_MACHINE}" is reserved for the Talk bot (vocorum bots add ${TALK_MACHINE}, then vocorum bots user ${TALK_MACHINE} Talk); choose another machine name`)
+  if (options.machine === TALK_MACHINE) throw new Error(`"${TALK_MACHINE}" is reserved for the Talk bot (vocorum talk setup); choose another machine name`)
   if (options.machine === ADMIN_MACHINE) throw new Error(`"${ADMIN_MACHINE}" is reserved for the Admin agent (vocorum admin setup); choose another machine name`)
   const command = kimakiCommand(options.kimaki ?? (await findKimaki(paths)) ?? '')
   const dataDir = path.join(paths.root, 'kimaki-data')

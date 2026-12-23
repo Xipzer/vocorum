@@ -1,0 +1,102 @@
+// What of an agent's messages is said aloud, and when. Kimaki posts a run as messages: the agent's text,
+// tool lines and thoughts as subtext ("-# ┣ shell ...", "-# thinking"), "-# *using provider/model ⋅ agent*"
+// as it starts, and a footer ("-# *main ⋅ 2m 30s ⋅ ...*") as it ends, or
+// "-# ✗ why" when it could not go on. Only the text and such a failure are said, and code is not read out.
+
+import { hideSpoilers } from '../spoiler-text.ts'
+
+const SUBTEXT = /^\s*-#\s/
+const TOOL = /^\s*(┣|◼︎|◼|■|⨯)\s/
+const FOOTER = /^-# \*(?!using )[^*]*⋅[^*]*\*\s*$/
+const FAILED = /^-# ✗\s+(.*)$/
+
+/** The agent's words in a message, '' when it has none. */
+export const agentText = (content: string) =>
+  content
+    .split('\n')
+    // Of a failure its first sentence: the rest is for reading.
+    .map((line) => line.replace(FAILED, (_, why: string) => `The agent could not go on: ${/^.*?[.!?](?=\s|$)/.exec(why)?.[0] ?? why}`))
+    .filter((line) => !SUBTEXT.test(line) && !TOOL.test(line))
+    .join('\n')
+    .trim()
+
+/** The footer of a run, or its failure: the agent's turn is over. */
+export const runEnded = (content: string) => content.split('\n').some((line) => FOOTER.test(line.trim()) || FAILED.test(line))
+
+// Each closed code block as "Code omitted.", and nothing from a block still being written on.
+function readable(text: string): string {
+  const closed = text.replace(/```[\s\S]*?```/g, ' Code omitted. ')
+  const open = closed.indexOf('```')
+  return open < 0 ? closed : closed.slice(0, open)
+}
+
+/** Text as a person would say it: no markdown, no links, no long code, dashes and lists as pauses. */
+export function spoken(text: string): string {
+  return hideSpoilers(text)
+    .replace(/`([^`\n]*)`/g, (_, code: string) => (code.length > 40 || /[{}();=<>]/.test(code) ? 'code omitted' : code))
+    .replace(/<?https?:\/\/[^\s>)]+>?/g, 'link')
+    .replace(/\[([^\]]+)\]\(link\)/g, '$1')
+    .replace(/<a?:(\w+):\d+>/g, '')
+    .replace(/<[@#][!&]?\d+>/g, '')
+    .replace(/^\s*(?:[-•>]|\d+[.)])\s+/gm, '')
+    .replace(/[*_`#|]+/g, ' ')
+    .replace(/\p{Extended_Pictographic}\uFE0F?/gu, '')
+    .replace(/\s*\n+\s*/g, '. ')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d"]/g, '')
+    .replace(/\s*[\u2014\u2013]\s*|\s+-\s+/g, ', ')
+    .replace(/;\s*|:(?!\d)\s*/g, ', ')
+    .replace(/[()[\]]/g, '')
+    .replace(/\.{2,}|\u2026/g, '.')
+    .replace(/,\s*,/g, ',')
+    .replace(/\s+([.,!?])/g, '$1')
+    .replace(/([.!?])[.,](?=\s|$)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+const END = /([.!?…]+["')\]]*)(\s+|$)/g
+
+/** One reply, sentence by sentence as its messages come and grow. What is left at a message's end waits
+ *  for flush(). */
+export class Sentences {
+  private said = new Map<string, number>()
+  private tail = ''
+  private tailOf = ''
+  private say: (sentence: string) => void
+
+  constructor(say: (sentence: string) => void) {
+    this.say = say
+  }
+
+  update(id: string, content: string) {
+    const text = readable(agentText(content))
+    const from = this.said.get(id) ?? 0
+    // An edit that wrote over what is said: nothing of it is said again.
+    if (text.length <= from) return
+    let fresh = text.slice(from)
+    // Words left at another message's end go with this one; this message's own are in `fresh` again.
+    if (from === 0 && this.tail && this.tailOf !== id) fresh = `${this.tail} ${fresh}`
+    let last = 0
+    for (const m of fresh.matchAll(END)) {
+      const end = m.index + m[0].length
+      this.emit(fresh.slice(last, end))
+      last = end
+    }
+    this.tail = fresh.slice(last)
+    this.tailOf = id
+    this.said.set(id, text.length - (text.endsWith(this.tail) ? this.tail.length : 0))
+  }
+
+  flush() {
+    const rest = this.tail
+    this.said.set(this.tailOf, (this.said.get(this.tailOf) ?? 0) + rest.length)
+    this.tail = ''
+    this.emit(rest)
+  }
+
+  private emit(text: string) {
+    const words = spoken(text)
+    if (/[\p{L}\p{N}]/u.test(words)) this.say(words)
+  }
+}

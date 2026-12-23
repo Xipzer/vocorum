@@ -21,6 +21,9 @@
 // gets in, and the one bot let in is the Talk bot (the own bot user of the machine named "talk",
 // which speaks the thread's replies and posts what he says). It closes, the bot with it, when he
 // leaves.
+//
+// How fast an agent talks (voice-speed.ts): {op:'speed', rate} and {op:'hold', on} on the same socket;
+// the hub answers {op:'speed', rate, hold_rate, hold, usual} and tells the agent's bot.
 
 import type http from 'node:http'
 import type { Duplex } from 'node:stream'
@@ -29,6 +32,7 @@ import { keepPulse } from 'discord-digital-twin/src/pulse'
 import { HttpError } from './auth.ts'
 import { P } from './access.ts'
 import type { Hub } from './hub.ts'
+import { VoiceSpeed } from './voice-speed.ts'
 import { writeWhole } from './whole-file.ts'
 
 const VOICE_CHANNEL = 2
@@ -76,8 +80,11 @@ export class VoiceRooms {
   private talkRooms = new Map<string, { userId: string; guildId: string }>()
   // The Talk bot's user (hub.ts sets it from the bots), or none.
   talkBot: string | null = null
+  readonly speed: VoiceSpeed
 
-  constructor(private readonly hub: Hub) {}
+  constructor(private readonly hub: Hub) {
+    this.speed = new VoiceSpeed(hub)
+  }
 
   // The gateway connections of the Talk bot (the machine named "talk", as live-runs.ts answers it).
   private talkTokens(): ReadonlySet<string> {
@@ -117,9 +124,11 @@ export class VoiceRooms {
     this.unwatch = this.hub.access.onChange(() => void this.recheck())
     this.check = setInterval(() => void this.recheck(), 30_000)
     this.check.unref()
+    this.speed.start()
   }
 
   stop() {
+    this.speed.stop()
     this.unwatch?.()
     if (this.check) clearInterval(this.check)
     for (const c of this.connections) c.ws.terminate()
@@ -199,6 +208,7 @@ export class VoiceRooms {
     if (c.talk) this.openTalk(c)
     debug(c, `joined channel ${c.channelId}`)
     void this.publish(c)
+    void this.speed.joined(c).catch((error) => console.error('[voice]', error))
     c.ws.on('error', () => c.ws.terminate())
     keepPulse(c.ws)
     c.ws.on('close', () => this.leave(c))
@@ -216,6 +226,7 @@ export class VoiceRooms {
     }
     c.encoder?.delete()
     c.encoder = null
+    this.speed.left(c)
     // He is out before his room closes, so that leaving is told only to whom the room was.
     if (this.byUser.get(c.userId) === c) {
       this.byUser.delete(c.userId)
@@ -267,12 +278,13 @@ export class VoiceRooms {
   }
 
   private control(c: Connection, text: string) {
-    let message: { op?: unknown; self_mute?: unknown; self_deaf?: unknown }
+    let message: { op?: unknown; self_mute?: unknown; self_deaf?: unknown; rate?: unknown; on?: unknown }
     try {
       message = JSON.parse(text)
     } catch {
       return
     }
+    if (this.byUser.get(c.userId) === c && this.speed.message(c, message)) return
     if (message.op !== 'state') return
     const selfMute = message.self_mute === true
     const selfDeaf = message.self_deaf === true

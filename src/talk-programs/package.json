@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "description": "What talking to a thread runs on, fetched by `vocorum talk setup` with every file checked against the lock beside this.",
+  "dependencies": {
+    "@discordjs/voice": "0.19.2",
+    "discord.js": "14.25.1",
+    "onnxruntime-node": "1.31.1",
+    "opusscript": "0.1.1",
+    "phonemizer": "1.2.1"
+  }
+}

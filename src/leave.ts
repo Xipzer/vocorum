@@ -173,6 +173,8 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
     steps.push({ step: s, detail, done: execute })
   }
   // Services: the agents first, then the hub.
+  const { talkPaths, talkRemove } = await import('./talk-setup.ts')
+  if (fs.existsSync(talkPaths(paths).root)) await step('talk', `stop talking to threads and delete ${talkPaths(paths).root}`, async () => void (await talkRemove(config, paths)))
   for (const unit of [...units].reverse()) {
     if (process.platform === 'linux') {
       const file = path.join(os.homedir(), `.config/systemd/user/${unit}.service`)

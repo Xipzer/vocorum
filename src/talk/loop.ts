@@ -1,0 +1,229 @@
+// One talk: it listens all the time, takes a turn when he has finished, says the reply sentence by
+// sentence, and stops at once when he speaks over it.
+//
+//   listen ──he has finished──► onTurn ──► say() … endReply() ──► listen
+//                                            │
+//                  he speaks over it ──► cut off, onCutIn
+
+import type { AudioPlayer, VoiceConnection } from '@discordjs/voice'
+import { hear, SoundOut, VOICE_RATE, type HeardStats } from './audio.ts'
+import { Ears, type EarsEvents, type Hearing } from './ears.ts'
+import { voiceLib } from './libs.ts'
+import { Mouth, type Voice } from './mouth.ts'
+
+// "Yes", "go on": said along with the reply, not over it.
+const ALONG = /^(yeah|yep|yes|ok(ay)?|mhm+|uh-?huh|right|true|sure|lol|haha+|nice|cool|got it|go on|i see|wow|no|nah)[.!,\s]*$/i
+// Ends on a word or a comma that asks for more: the sentence is not finished.
+const UNFINISHED = /(,|\b(so|and|but|or|because|cause|like|um|uh|er|in|on|at|to|of|for|with|from|into|about|the|a|an|my|your|our|their|this|that|these|those|is|are|was|were|be|which|who|if|when|then|than|basically|actually|just|also|maybe|i|we|you|it's|i'm|i've|i'd))\s*$/i
+
+// From hearing that he has finished to taking his turn: he may only have caught his breath.
+const SURE_MS = 500
+// The hearing ends every pause itself, some 3 s at most; this is for when it does not.
+const NO_END_MS = 5000
+const UNFINISHED_MS = 1500
+/** His voice over the reply cuts it off after this long, sooner than the words come. A cough is no voice, and
+ *  one in the background is not this loud (rms of 16 bit samples). */
+const CUT_IN_MS = 320
+const LOUD = 600
+/** A word is known this long after its sound, at most. */
+const WORD_AFTER_MS = 1500
+// Right after joining, his page is busiest and his phone still changes its sound: a first sentence played
+// then arrives as a burst. It waits for his sound, which shows his side is there, or this long.
+const JOIN_HOLD_MS = 3000
+
+export type LoopHooks = { onTurn(text: string): void; onCutIn(): void }
+type EarsLike = Pick<Ears, 'push' | 'close'>
+export type LoopParts = { hearing: Hearing; voice: Voice; makeEars?: (on: EarsEvents) => EarsLike }
+
+export class TalkLoop {
+  readonly heard: HeardStats = { starts: 0, packets: 0, lastPacketAt: 0 }
+  private ears: EarsLike | null = null
+  private leave: (() => void) | null = null
+  private stopped = false
+  private liveAt = 0
+
+  private words: string[] = []
+  private finished = 0
+  private ending = false
+  private endTimer: NodeJS.Timeout | null = null
+  private unfinishedSince = 0
+  private firstWordAt = 0
+  private cutAt = -Infinity
+
+  private mouth: Mouth | null = null
+  private out: SoundOut | null = null
+  private outState: 'new' | 'held' | 'playing' = 'new'
+  private loudest = 0
+
+  private connection: VoiceConnection
+  private player: AudioPlayer
+  private userId: string
+  private hooks: LoopHooks
+  private parts: LoopParts
+  private pace: () => number
+
+  constructor(connection: VoiceConnection, player: AudioPlayer, userId: string, hooks: LoopHooks, parts: LoopParts, pace: () => number = () => 1) {
+    this.connection = connection
+    this.player = player
+    this.userId = userId
+    this.hooks = hooks
+    this.parts = parts
+    this.pace = pace
+  }
+
+  start() {
+    if (this.stopped) return
+    const on: EarsEvents = { word: (w) => this.onWord(w), finished: (p) => this.onFinished(p), speaking: (ms) => this.onSpeaking(ms) }
+    this.ears = this.parts.makeEars?.(on) ?? new Ears(this.parts.hearing, on)
+    this.leave = hear(this.connection.receiver, this.userId, (sound) => this.ears?.push(sound), (rms) => (this.loudest = Math.max(this.loudest, rms)), this.heard)
+    this.liveAt = Date.now()
+  }
+
+  stop() {
+    this.stopped = true
+    if (this.endTimer) clearTimeout(this.endTimer)
+    this.leave?.()
+    this.ears?.close()
+    this.cutOff()
+  }
+
+  // --- his turn
+
+  onWord(word: string) {
+    if (!this.words.length) this.firstWordAt = performance.now()
+    this.words.push(word)
+    this.unfinishedSince = 0
+    if (this.speaking && (this.words.length >= 2 || (!ALONG.test(word) && word.length > 3))) this.cutIn()
+    this.endIn(this.ending ? SURE_MS : NO_END_MS)
+  }
+
+  onFinished(p: number) {
+    this.finished = this.finished * 0.6 + p * 0.4
+    if (!this.words.length) {
+      this.ending = false
+      return
+    }
+    // He speaks again: 0 comes at once, his next word only later.
+    if (p === 0 && this.ending) {
+      this.ending = false
+      this.finished = 0
+      return this.endIn(NO_END_MS)
+    }
+    if (this.finished > 0.7 && !this.ending) {
+      this.ending = true
+      this.endIn(SURE_MS)
+    }
+    if (this.finished < 0.3) this.ending = false
+  }
+
+  private endIn(ms: number) {
+    if (this.endTimer) clearTimeout(this.endTimer)
+    this.endTimer = setTimeout(() => this.endTurn(), ms)
+  }
+
+  private endTurn() {
+    if (!this.words.length || this.stopped) return
+    const text = this.words.join(' ').replace(/\s+([.,!?])/g, '$1').trim()
+    // "Mhm" while the reply goes on is not a turn: posted, it would interrupt the agent. Nor is one so loud that
+    // it ended the reply.
+    if (ALONG.test(text) && (this.speaking || this.firstWordAt - this.cutAt < WORD_AFTER_MS)) return void (this.words = [])
+    // "Put it on the ..." and a pause to think: he gets a little longer, and any word starts that anew.
+    if (UNFINISHED.test(text)) {
+      this.unfinishedSince ||= Date.now()
+      if (Date.now() - this.unfinishedSince < UNFINISHED_MS) return this.endIn(500)
+    }
+    this.unfinishedSince = 0
+    this.words = []
+    this.finished = 0
+    this.ending = false
+    this.hooks.onTurn(text)
+  }
+
+  // --- speaking over the reply
+
+  private onSpeaking(ms: number) {
+    if (!ms) this.loudest = 0
+    else if (ms >= CUT_IN_MS && this.loudest > LOUD && this.speaking) this.cutIn()
+  }
+
+  private cutIn() {
+    this.cutAt = performance.now()
+    this.cutOff()
+    this.hooks.onCutIn()
+  }
+
+  // --- the reply
+
+  get speaking(): boolean {
+    const { Playing, Buffering } = voiceLib().AudioPlayerStatus
+    const { status } = this.player.state
+    return this.mouth !== null || status === Playing || status === Buffering
+  }
+
+  private get holdLeft(): number {
+    return this.liveAt && !this.heard.packets ? Math.max(0, this.liveAt + JOIN_HOLD_MS - Date.now()) : 0
+  }
+
+  private beginReply(): Mouth {
+    const { AudioPlayerStatus, StreamType, createAudioResource } = voiceLib()
+    const goesOn = this.out?.reopen() ?? false
+    if (!goesOn) {
+      this.out = new SoundOut(this.pace)
+      this.outState = 'new'
+    }
+    const play = () => {
+      this.outState = 'playing'
+      this.player.play(createAudioResource(this.out!, { inputType: StreamType.Opus }))
+    }
+    const start = () => {
+      if (this.outState !== 'new') return
+      // The last sound of the reply before may still be playing, although all of it is handed over.
+      const wait = () => this.holdLeft > 0 || this.player.state.status !== AudioPlayerStatus.Idle
+      if (!wait()) return play()
+      this.outState = 'held'
+      const { out } = this
+      const poll = setInterval(() => {
+        if (wait() && this.out === out) return
+        clearInterval(poll)
+        if (this.out === out) play()
+      }, 20)
+    }
+    const mouth = new Mouth(this.parts.voice, (sound) => {
+      // The agent worked for so long between two sentences that the player gave up: on a new stream.
+      if (this.outState === 'playing' && this.player.state.status === AudioPlayerStatus.Idle) {
+        this.out!.cutOff()
+        this.out = new SoundOut(this.pace)
+        play()
+      }
+      this.out!.play(sound)
+      start()
+    })
+    this.mouth = mouth
+    return mouth
+  }
+
+  say(sentence: string) {
+    ;(this.mouth ?? this.beginReply()).say(sentence)
+  }
+
+  /** Until it is said, or cut off. */
+  async endReply() {
+    const { mouth } = this
+    if (!mouth) return
+    await mouth.end()
+    if (mouth.cancelled || this.mouth !== mouth) return
+    this.mouth = null
+    // It ends on silence, so that the last word fades and is not cut.
+    this.out!.play(new Float32Array(VOICE_RATE * 0.24))
+    this.out!.finish()
+  }
+
+  cutOff() {
+    this.mouth?.cancel()
+    this.mouth = null
+    const { out } = this
+    this.out = null
+    this.player.stop()
+    out?.cutOff()
+  }
+}

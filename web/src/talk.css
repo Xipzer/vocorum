@@ -187,3 +187,7 @@
 .talk-ended .snackbar {
   position: static;
 }
+
+/* The voice's speed on the call screen (VoiceSpeed.tsx): the number in the round control; lit while held. */
+.talk-screen-control.voice-speed { font: 600 15px/20px var(--font); }
+.talk-screen-control.voice-speed.holding { background: var(--accent); color: var(--accent-ink, #fff); }

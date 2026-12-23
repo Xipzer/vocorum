@@ -1,0 +1,118 @@
+// One talk's loop alone (src/talk/loop.ts, ears.ts): when a turn ends, and that no reply gets lost before his
+// first sound. No hub; hearing and voice are stand-ins.
+
+import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { PassThrough } from 'node:stream'
+import { createAudioPlayer, NoSubscriberBehavior } from '@discordjs/voice'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { Ears, type EarsEvents } from '../src/talk/ears.ts'
+import { loadFrom } from '../src/talk/libs.ts'
+import { TalkLoop, type LoopParts } from '../src/talk/loop.ts'
+import { waitFor } from './helpers.ts'
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+let voice: http.Server
+let dir: string
+let parts: LoopParts
+
+beforeAll(async () => {
+  // Two seconds of a tone for every sentence.
+  const tone = Buffer.from(Float32Array.from({ length: 48_000 }, (_, i) => 0.3 * Math.sin(i / 10)).buffer)
+  voice = http.createServer((req, res) => void req.resume().on('end', () => res.end(tone)))
+  await new Promise<void>((resolve) => voice.listen(0, '127.0.0.1', resolve))
+  parts = { hearing: null as never, voice: { url: `http://127.0.0.1:${(voice.address() as AddressInfo).port}`, key: 'x' } }
+  // The models' library is not among the hub's packages: only its Tensor is needed here.
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'talk-loop-'))
+  const put = (name: string) => path.join(dir, 'node_modules', name)
+  fs.mkdirSync(put('onnxruntime-node'), { recursive: true })
+  fs.mkdirSync(put('@discordjs'))
+  fs.writeFileSync(put('onnxruntime-node/index.js'), 'exports.Tensor = class { constructor(type, data, dims) { this.data = data; this.dims = dims } }')
+  for (const name of ['@discordjs/voice', 'opusscript']) fs.symlinkSync(fs.realpathSync(path.resolve('node_modules', name)), put(name))
+  loadFrom(dir)
+})
+afterAll(() => {
+  voice?.close()
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+const connection = () => ({ receiver: { speaking: new EventEmitter(), subscriptions: new Map(), subscribe: () => new PassThrough({ objectMode: true }) } }) as never
+const player = () => createAudioPlayer({ behaviors: { maxMissedFrames: 750, noSubscriber: NoSubscriberBehavior.Play } })
+
+test('a sentence that is unfinished and sounds so ends all the same, within 5 s', async () => {
+  const turns: string[] = []
+  let ears: Ears
+  const vad = { run: async (f: Record<string, { data: Float32Array }>) => ({ output: { data: Float32Array.of(Math.abs(f['input']!.data[100]!) > 0.1 ? 0.9 : 0.1), dims: [1, 1] }, stateN: { data: new Float32Array(256), dims: [2, 1, 128] } }) }
+  const makeEars = (on: EarsEvents) => {
+    ears = new Ears({ words: { encoder: null, decoder: null, joiner: null, pieces: [] } as never, turn: { vad: vad as never, finished: async () => 0.1 } }, on)
+    let told = false
+    const recognizer = {
+      at: 0,
+      reset() {},
+      async read() {
+        this.at += 0.08
+        if (told || this.at < 0.8) return []
+        told = true
+        return [' put', ' it', ' on', ' the']
+      },
+    }
+    Object.assign(ears, { recognizer })
+    return ears
+  }
+  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onCutIn() {} }, { ...parts, makeEars })
+  loop.start()
+  for (let i = 0; i < 12; i++) {
+    ears!.push(new Float32Array(1280).fill(0.5))
+    await wait(80)
+  }
+  const quiet = performance.now()
+  await waitFor(() => turns.length, { timeout: 12_000 })
+  expect(performance.now() - quiet).toBeLessThan(5000)
+  expect(turns).toEqual(['put it on the'])
+  loop.stop()
+}, 30_000)
+
+test('each new word gives an unfinished sentence its longer wait anew', async () => {
+  const turns: string[] = []
+  let ears: EarsEvents
+  const loop = new TalkLoop(connection(), player(), 'me', { onTurn: (text) => void turns.push(text), onCutIn() {} }, { ...parts, makeEars: (on) => ((ears = on), { push() {}, close() {} }) })
+  loop.start()
+  const says = (text: string) => {
+    for (const word of text.split(' ')) ears.word(word)
+    for (let i = 0; i < 5; i++) ears.finished(1)
+  }
+  says('Put it on the')
+  await wait(1700)
+  says('front of the')
+  await wait(1200)
+  says('page.')
+  await wait(1500)
+  loop.stop()
+  expect(turns).toEqual(['Put it on the front of the page.'])
+}, 30_000)
+
+test('two short replies before his first sound are both heard', async () => {
+  const out = player()
+  let ms = 0
+  let since = 0
+  out.on('stateChange', (_, now) => {
+    if (now.status === 'playing') since ||= performance.now()
+    else if (since) {
+      ms += performance.now() - since
+      since = 0
+    }
+  })
+  const loop = new TalkLoop(connection(), out, 'me', { onTurn() {}, onCutIn() {} }, { ...parts, makeEars: () => ({ push() {}, close() {} }) })
+  loop.start()
+  loop.say('First.')
+  await loop.endReply()
+  await wait(100)
+  loop.say('Second.')
+  await loop.endReply()
+  await waitFor(() => ms > 4000, { timeout: 12_000 })
+  loop.stop()
+}, 30_000)

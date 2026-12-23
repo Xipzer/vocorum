@@ -1,0 +1,85 @@
+// The voice of `vocorum talk`: a program of its own, on a local port. POST /speak {text} answers with the
+// sound, 24 kHz mono 32 bit floats. It runs on what `vocorum talk setup` fetched beside it: Kokoro's model
+// (Apache 2.0) and phonemizer, which holds eSpeak NG (GPL 3).
+//
+//   node voice.mjs <model> <its sounds> <the voice>     TALK_KEY: the key every request carries
+// It prints {"port": n} when it is ready, and ends when its input is closed.
+
+import fs from 'node:fs'
+import http from 'node:http'
+import * as ort from 'onnxruntime-node'
+import { phonemize } from 'phonemizer'
+
+const [model, soundsFile, voiceFile] = process.argv.slice(2)
+const key = process.env.TALK_KEY
+if (!voiceFile || !key) throw new Error('usage: TALK_KEY=... node voice.mjs <model> <its sounds> <the voice>')
+process.stdin.resume().on('end', () => process.exit(0))
+
+const MOST = 480 // sounds the model takes at once are 510, with some room
+const vocab = JSON.parse(fs.readFileSync(soundsFile, 'utf8')).model.vocab
+const file = fs.readFileSync(voiceFile)
+const styles = new Float32Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength))
+const session = await ort.InferenceSession.create(model, { intraOpNumThreads: 4, interOpNumThreads: 1, extra: { session: { intra_op: { allow_spinning: '0' } } } })
+
+// eSpeak drops the punctuation, which the model speaks by: it goes back between the pieces.
+async function sounds(text) {
+  const out = []
+  for (const piece of text.split(/([.,!?]+(?=\s|$))/)) {
+    if (/^[.,!?]+$/.test(piece)) out.push(piece[0])
+    else if (piece.trim()) out.push(`${out.length ? ' ' : ''}${(await phonemize(piece.trim(), 'en-us')).join(' ')}`)
+  }
+  // Kokoro's own spelling of some of eSpeak's sounds.
+  return out.join('').replace(/ʲ/g, 'j').replace(/r/g, 'ɹ').replace(/x/g, 'k').replace(/ɬ/g, 'l')
+}
+
+// A sentence longer than the model takes is said in parts, cut at a pause or between words.
+function parts(tokens) {
+  const out = []
+  while (tokens.length > MOST) {
+    const pause = Math.max(...[',', ';', ':'].map((c) => tokens.lastIndexOf(vocab[c], MOST)))
+    const at = pause > 0 ? pause : tokens.lastIndexOf(vocab[' '], MOST)
+    out.push(tokens.splice(0, at > 0 ? at + 1 : MOST))
+  }
+  return tokens.length ? [...out, tokens] : out
+}
+
+async function speak(text, wanted) {
+  const sound = []
+  for (const tokens of parts([...(await sounds(text))].map((c) => vocab[c]).filter((t) => t !== undefined))) {
+    if (!wanted()) return null
+    const style = styles.slice(tokens.length * 256, (tokens.length + 1) * 256)
+    const { waveform } = await session.run({
+      input_ids: new ort.Tensor('int64', BigInt64Array.from([0, ...tokens, 0], BigInt), [1, tokens.length + 2]),
+      style: new ort.Tensor('float32', style, [1, 256]),
+      speed: new ort.Tensor('float32', [1], [1]),
+    })
+    sound.push(Buffer.from(waveform.data.buffer, waveform.data.byteOffset, waveform.data.byteLength))
+  }
+  return Buffer.concat(sound)
+}
+
+let turn = Promise.resolve()
+const server = http.createServer((req, res) => {
+  const answer = (status, body = '') => res.writeHead(status).end(body)
+  if (req.headers.authorization !== `Bearer ${key}`) return answer(401)
+  if (req.method !== 'POST' || req.url !== '/speak') return answer(404)
+  let body = ''
+  req.setEncoding('utf8').on('data', (chunk) => {
+    body += chunk
+    if (body.length > 20_000) req.destroy()
+  })
+  req.on('end', () => {
+    // One after another; what is no longer waited for (he spoke over it) is not made.
+    const wanted = () => !res.destroyed
+    turn = turn.then(async () => {
+      if (!wanted()) return
+      const sound = await speak(String(JSON.parse(body).text), wanted)
+      if (sound) answer(200, sound)
+    }).catch((error) => {
+      console.error('the voice failed:', error.message)
+      if (!res.headersSent) answer(500)
+    })
+  })
+})
+await speak('Ready.', () => true) // the first run is the slow one
+server.listen(0, '127.0.0.1', () => console.log(JSON.stringify({ port: server.address().port })))

@@ -1,0 +1,335 @@
+// The Talk bot on a real hub (src/talk/bot.ts): what he says is posted as his, the agent's answer is said
+// in his talk room and nowhere else, and speaking over it ends it. Hearing and voice are stand-ins: the
+// test says which words were heard, and the voice is a tone that notes what it was given.
+
+import fs from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import tls from 'node:tls'
+import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
+import WebSocket from 'ws'
+import { Client, GatewayIntentBits, type TextBasedChannel } from 'discord.js'
+import { generateSnowflake } from 'discord-digital-twin/src'
+import { TalkBot } from '../src/talk/bot.ts'
+import type { EarsEvents } from '../src/talk/ears.ts'
+import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let owner: TestDevice
+let bot: TalkBot
+let options: ConstructorParameters<typeof TalkBot>[0]
+let slow = 0
+let agent: Client
+let voice: http.Server
+let thread = ''
+let ears: EarsEvents | null = null
+let earsClosed = 0
+let said: string[] = []
+const VOICE_KEY = 'voice-key'
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const messages = async () => (await owner.json(`/client/channels/${thread}/messages`)).messages as Array<{ content: string; talk?: boolean; author: { id: string } }>
+
+async function talk() {
+  const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/voice?channel=${thread}&talk=1`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  const heard = { frames: 0, last: 0, speed: null as null | { rate: number; hold_rate: number; hold: boolean; usual: number } }
+  ws.on('message', (data, binary) => {
+    if (!binary) {
+      const { op, ...rest } = JSON.parse(String(data))
+      if (op === 'speed') heard.speed = rest
+      return
+    }
+    heard.frames++
+    heard.last = Date.now()
+  })
+  await new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject))
+  await waitFor(() => bot.openRooms.includes(thread) && ears)
+  // A quiet microphone.
+  const mic = setInterval(() => ws.send(Buffer.concat([Buffer.from([1]), Buffer.alloc(1920)])), 20)
+  const leave = async () => {
+    clearInterval(mic)
+    ws.close()
+    await waitFor(() => bot.openRooms.length === 0)
+  }
+  const loud = (ms: number) => {
+    const frame = Buffer.alloc(1921)
+    frame[0] = 1
+    for (let i = 0; i < 960; i++) frame.writeInt16LE(Math.round(12_000 * Math.sin(i / 6)), 1 + i * 2)
+    const until = Date.now() + ms
+    clearInterval(mic)
+    return new Promise<void>((resolve) => {
+      const shout = setInterval(() => {
+        if (Date.now() < until) return ws.send(frame)
+        clearInterval(shout)
+        resolve()
+      }, 20)
+    })
+  }
+  return { heard, leave, loud, send: (message: object) => ws.send(JSON.stringify(message)) }
+}
+
+const says = (text: string) => {
+  for (const word of text.split(' ')) ears!.word(word)
+  for (let i = 0; i < 5; i++) ears!.finished(1)
+}
+const answers = async (...texts: string[]) => {
+  const channel = (await agent.channels.fetch(thread)) as TextBasedChannel & { send(text: string): Promise<unknown> }
+  for (const text of texts) await channel.send(text)
+}
+const posted = (text: string) => waitFor(async () => (await messages()).some((m) => m.content === text))
+const FOOTER = '-# *main ⋅ 3s ⋅ 1% ⋅ some-model ⋅ build*'
+
+beforeAll(async () => {
+  t = await startTestHub()
+  owner = await pairedDevice(t.hub, 'laptop')
+  const talkBot = await t.hub.store.addBot('talk')
+  await t.hub.store.setBotUser('talk', 'Talk', generateSnowflake)
+  const desk = await t.hub.store.addBot('desk-pc')
+  await t.hub.reload()
+  const general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general').id
+  const m = await owner.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'Start' } })
+  thread = (await owner.json(`/client/channels/${general}/messages/${m.id}/threads`, { method: 'POST', json: { name: 'Plans' } })).id
+  voice = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (chunk) => (body += chunk)).on('end', () => {
+      if (req.headers.authorization !== `Bearer ${VOICE_KEY}`) return void res.writeHead(401).end()
+      said.push(JSON.parse(body).text)
+      // Two seconds of a tone.
+      setTimeout(() => res.end(Buffer.from(Float32Array.from({ length: 48_000 }, (_, i) => 0.3 * Math.sin(i / 10)).buffer)), slow)
+    })
+  })
+  await new Promise<void>((resolve) => voice.listen(0, '127.0.0.1', resolve))
+  const usual = tls.getCACertificates('default')
+  options = {
+    hub: `http://127.0.0.1:${t.hub.port}`,
+    token: `${talkBot.clientId}:${talkBot.secret}`,
+    hearing: null as never,
+    voice: { url: `http://127.0.0.1:${(voice.address() as AddressInfo).port}`, key: VOICE_KEY },
+    makeEars: (on) => {
+      ears = on
+      let ms = 0
+      const push = (sound: Float32Array) => on.speaking((ms = Math.max(...sound) > 0.1 ? ms + (sound.length / 16_000) * 1000 : 0))
+      return { push, close: () => { earsClosed++; ears = null } }
+    },
+    beforeJoin: () => tls.setDefaultCACertificates([...usual, fs.readFileSync(t.hub.options.paths.voiceCert, 'utf8')]),
+  }
+  bot = new TalkBot(options)
+  await bot.login()
+  agent = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api`, version: '10' } })
+  const ready = new Promise((resolve) => agent.once('clientReady', resolve))
+  await agent.login(`${desk.clientId}:${desk.secret}`)
+  await ready
+}, 60_000)
+
+afterAll(async () => {
+  await bot?.stop()
+  await agent?.destroy()
+  voice?.close()
+  await t?.cleanup()
+})
+
+beforeEach(() => {
+  said = []
+})
+
+test('his turn is his own message, and the answer is said to him', async () => {
+  const room = await talk()
+  says('How is the shop doing?')
+  const mine = await waitFor(async () => (await messages()).find((m) => m.content === 'How is the shop doing?'))
+  expect(mine.talk).toBe(true)
+  expect(mine.author.id).toBe(t.config.ownerUserId)
+  await answers('-# ┣ shell _count orders_', 'Forty-two orders. All paid', FOOTER)
+  await waitFor(() => said.length === 2)
+  expect(said).toEqual(['Forty-two orders.', 'All paid'])
+  await waitFor(() => room.heard.frames > 150)
+  await room.leave()
+  expect(earsClosed).toBe(1)
+}, 60_000)
+
+test('he hears it at his own speed, also when he changes it or holds in the middle of it', async () => {
+  const room = await talk()
+  await waitFor(() => room.heard.speed)
+  expect(room.heard.speed).toEqual({ rate: 1, hold_rate: 1.5, hold: false, usual: 1 })
+  // Six sentences of 2 s each; how many of the voice's seconds he hears per second of sound.
+  const answer = async (text: string, during: () => void) => {
+    says(text)
+    await waitFor(async () => (await messages()).some((m) => m.content === text))
+    room.heard.frames = 0
+    await answers('One thing. Two things. Three things. Four things. Five things. Six things.', FOOTER)
+    await waitFor(() => room.heard.frames > 50)
+    during()
+    await waitFor(() => Date.now() - room.heard.last > 600, { timeout: 20_000 })
+    return room.heard.frames / 50
+  }
+  expect(await answer('Tell me slowly.', () => {})).toBeGreaterThan(11.9)
+  // The first second as it is, the other eleven at twice the speed.
+  const faster = await answer('Tell me again.', () => room.send({ op: 'speed', rate: 2 }))
+  expect(faster).toBeGreaterThan(6)
+  expect(faster).toBeLessThan(8)
+  room.send({ op: 'speed', rate: 1 })
+  await waitFor(() => room.heard.speed!.rate === 1)
+  const held = await answer('And once more.', () => {
+    room.send({ op: 'hold', on: true })
+    setTimeout(() => room.send({ op: 'hold', on: false }), 3000)
+  })
+  expect(held).toBeGreaterThan(10)
+  expect(held).toBeLessThan(11.6)
+  await room.leave()
+}, 90_000)
+
+test('speaking over the answer ends it, and the rest of it is not said', async () => {
+  const room = await talk()
+  says('Tell me everything.')
+  await waitFor(async () => (await messages()).some((m) => m.content === 'Tell me everything.'))
+  await answers('The first part.')
+  await waitFor(() => room.heard.frames > 25)
+  await room.loud(700)
+  await waitFor(() => Date.now() - room.heard.last > 400)
+  await answers('The second part.', FOOTER)
+  await wait(500)
+  expect(said).toEqual(['The first part.'])
+  // His next turn is answered again.
+  says('Go on then please.')
+  await waitFor(async () => (await messages()).some((m) => m.content === 'Go on then please.'))
+  await answers('Here it is.', FOOTER)
+  await waitFor(() => said.includes('Here it is.'))
+  await room.leave()
+}, 60_000)
+
+test('"mhm" along with the answer neither ends it nor is posted', async () => {
+  const room = await talk()
+  says('What did you change?')
+  await waitFor(async () => (await messages()).some((m) => m.content === 'What did you change?'))
+  await answers('One thing. Another thing. A third thing.')
+  await waitFor(() => room.heard.frames > 25)
+  says('Mhm.')
+  await answers('And a fourth.', FOOTER)
+  await waitFor(() => said.includes('And a fourth.'))
+  await wait(800)
+  expect((await messages()).some((m) => m.content === 'Mhm.')).toBe(false)
+  await room.leave()
+}, 60_000)
+
+test('a loud "mhm" may end the answer, but is not posted', async () => {
+  const room = await talk()
+  says('What else did you change?')
+  await posted('What else did you change?')
+  await answers('One thing. Another thing. A third thing.')
+  await waitFor(() => room.heard.frames > 25)
+  await room.loud(450)
+  says('Mhm.')
+  await wait(1200)
+  expect((await messages()).some((m) => m.content === 'Mhm.')).toBe(false)
+  // Said on its own it is an answer.
+  await wait(800)
+  says('Yes.')
+  await posted('Yes.')
+  await room.leave()
+}, 60_000)
+
+test('a thought that breaks off is one turn with what comes after it', async () => {
+  const room = await talk()
+  says('Put it on the')
+  await wait(900)
+  says('front page.')
+  await waitFor(async () => (await messages()).some((m) => m.content === 'Put it on the front page.'))
+  await room.leave()
+}, 60_000)
+
+test('what looks like a secret is refused by the hub, and he is told', async () => {
+  const room = await talk()
+  says(`My key is ghp_${'a1B2c3D4e5'.repeat(4).slice(0, 36)} okay.`)
+  await waitFor(() => said.length)
+  expect(said).toEqual(['I could not send that to the thread.'])
+  await room.leave()
+}, 60_000)
+
+test('an answer that comes while the last of it is being made is said too', async () => {
+  const room = await talk()
+  says('Is it ready now?')
+  await waitFor(async () => (await messages()).some((m) => m.content === 'Is it ready now?'))
+  slow = 600
+  await answers('It is ready.', FOOTER)
+  await waitFor(() => said.length === 1)
+  await answers('One more thing.', FOOTER)
+  await waitFor(() => said.length === 2)
+  slow = 0
+  // Both, whole: two sentences of two seconds each.
+  await waitFor(() => room.heard.frames >= 195)
+  await room.leave()
+}, 60_000)
+
+test('a bot that starts while he waits in his room joins him there', async () => {
+  const room = await talk()
+  await bot.stop()
+  expect(earsClosed).toBeGreaterThan(0)
+  bot = new TalkBot(options)
+  await bot.login()
+  await waitFor(() => bot.openRooms.includes(thread) && ears)
+  says('Are you back again?')
+  await waitFor(async () => (await messages()).some((m) => m.content === 'Are you back again?'))
+  await room.leave()
+}, 60_000)
+
+test('without a talk room nothing is said', async () => {
+  await answers('Nobody listens to this.', FOOTER)
+  await wait(500)
+  expect(said).toEqual([])
+})
+
+const enter = async () => {
+  const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/voice?channel=${thread}&talk=1`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  await new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject))
+  const leave = async () => {
+    ws.close()
+    await waitFor(() => bot.openRooms.length === 0)
+  }
+  return { leave }
+}
+
+test('he leaves while the room opens and comes back: it opens', async () => {
+  const guild = bot.client.guilds.cache.first()!
+  const real = guild.voiceAdapterCreator
+  // The hub's voice does not answer the first time.
+  let asked = 0
+  Object.defineProperty(guild, 'voiceAdapterCreator', { configurable: true, get: () => () => ({ sendPayload: () => ++asked > 0, destroy() {} }) })
+  const first = await enter()
+  await waitFor(() => asked)
+  await first.leave()
+  Object.defineProperty(guild, 'voiceAdapterCreator', { configurable: true, get: () => real })
+  const room = await talk()
+  await waitFor(() => room.heard.speed)
+  await room.leave()
+}, 60_000)
+
+test('he comes while the bot has lost the hub: it opens once it is back', async () => {
+  const gateway = (t.hub.twin as unknown as { server: { gateway: { clients: Iterable<{ ws: WebSocket }> } } }).server.gateway
+  for (const client of [...gateway.clients]) client.ws.close(4009, 'lost')
+  const me = await enter()
+  await waitFor(() => bot.openRooms.length === 1, { timeout: 40_000 })
+  await me.leave()
+}, 60_000)
+
+test('cut off from the voice and in again: his speed stays, and what he cut off is not said on', async () => {
+  const room = await talk()
+  await waitFor(() => room.heard.speed)
+  says('Tell me the long one.')
+  await posted('Tell me the long one.')
+  await answers('Part one.')
+  await waitFor(() => room.heard.frames > 25)
+  room.send({ op: 'speed', rate: 1.5 })
+  await waitFor(() => room.heard.speed!.rate === 1.5)
+  await room.loud(700)
+  type Inside = { rooms: Map<string, unknown>; close(room: unknown): void; joinOpenRooms(before: unknown): Promise<void>; paceIn(thread: string): number }
+  const inside = bot as unknown as Inside
+  const before = inside.rooms.get(thread)
+  inside.close(before)
+  await inside.joinOpenRooms(before)
+  await answers('Part two.', FOOTER)
+  await wait(800)
+  expect(said).toEqual(['Part one.'])
+  expect(inside.paceIn(thread)).toBe(1.5)
+  room.send({ op: 'speed', rate: 1 })
+  await waitFor(() => inside.paceIn(thread) === 1)
+  await room.leave()
+}, 60_000)
