@@ -1191,6 +1191,10 @@ pub fn run() {
     // A test profile (see data_dir) runs beside the person's own app, not into it.
     if data_dir().is_none() {
       builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+        // On a Mac and Linux this can come before `setup`: the app that is just starting shows itself anyway.
+        if app.try_state::<Shell>().is_none() {
+          return;
+        }
         take_link(app, args.iter().filter_map(|a| Url::parse(a).ok()));
         show_main(app);
       }));
