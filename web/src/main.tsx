@@ -13,6 +13,7 @@ import { forgetLastRead } from './last-read.ts'
 import { installKeyboardDock, installKeyboardOverlay } from './keyboard.ts'
 import { installStatusTap } from './status-tap.ts'
 import { installStill } from './still.ts'
+import { letGoMoved } from './let-go.ts'
 import { playFromBlobs } from './linux-media.ts'
 import { installAppLock } from './AppLock.tsx'
 import { installHubFresh, linuxApp, native } from './native.ts'
@@ -26,6 +27,7 @@ import './uploads.ts'
 import { TitleBar } from './TitleBar.tsx'
 import { UpdateCheck } from './UpdateCheck.tsx'
 
+letGoMoved()
 installKeyboardDock()
 installKeyboardOverlay()
 installStatusTap()
