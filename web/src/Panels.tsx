@@ -34,6 +34,7 @@ import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
+import { mayShare } from './guests/guests.ts'
 import { authorName, type ListedChats, DM_GUILD, dmName, grantGuard, isDm, machineOf, mentionsUser, nameOfChannel, nameOfUser, nameVersion, readable, rolesHere, sameButCounts, sameThing, shownAuthor, snowflakeGt, store, useGrant, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useSearchState, useStore, useTyping } from './store.ts'
 import { failureText, because } from './failure.ts'
 import { runWords } from '../../src/run-words.ts'
@@ -3011,7 +3012,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
           <span className="member-line">
             <b style={{ color: nameColor(state, here, u.id) }}><E>{u.global_name ?? u.username}</E></b>
             {u.bot && <BotTag />}
-            {u.guest && <GuestTag />}
+            {u.guest && mayShare() && <GuestTag />}
             {u.id === owner && (
               <span className="owner-crown" role="img" aria-label="Server Owner" title="Server Owner">
                 <Icon name="crown" size={14} />

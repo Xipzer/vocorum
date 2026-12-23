@@ -9,6 +9,7 @@ import type { Interact } from './components.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
 import { permissionButtons, type PermissionAsk } from './permission-ask.ts'
+import { useGuest } from './guests/frames.ts'
 
 // What the agent asks for, in plain words, by OpenCode's permission type (OpenCode 2 says `shell` for `bash` and `subagent` for `task`).
 const ASKS: Record<string, { title: string; icon: IconName }> = {
@@ -39,7 +40,8 @@ export function PermissionCard({ ask, components, interact }: { ask: PermissionA
   const [failed, setFailed] = useState(false)
   const { copied, copy } = useCopyMark()
   const what = ASKS[ask.type] ?? { title: `Allow ${ask.type.replace(/_/g, ' ')}?`, icon: 'key' as const }
-  const ids = permissionButtons(components)
+  // A guest reads what was asked and what came of it.
+  const ids = useGuest() ? {} : permissionButtons(components)
   const press = (customId: string | undefined) => {
     if (!customId || busy) return
     setBusy(customId)

@@ -60,7 +60,7 @@ import { forgetMessages } from './message-cache.ts'
 import { IncomingCalls } from './friends/DmCall.tsx'
 import { missed } from './friends/call-words.ts'
 import { FullAccessLine } from './friends/FullAccess.tsx'
-import { isGuest, useGuest } from './guests/frames.ts'
+import { framesOf, isGuest, useGuest } from './guests/frames.ts'
 import { shareAction } from './guests/share-action.ts'
 import { ShareHost } from './guests/ShareWith.tsx'
 import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
@@ -2035,7 +2035,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   // name: one row for the two, unless the later one is open or has people in it.
   const inCall = new Set((state.voice_states ?? []).map((v) => v.channel_id))
   // A frame (guests/frames.ts) stands in the list as a heading of its threads.
-  const frames = (state.frames ?? []).filter((c) => c.guild_id === guild).map((c, i): Channel => ({ ...c, position: i, parent_id: null }))
+  const frames = framesOf(state).filter((c) => c.guild_id === guild).map((c, i): Channel => ({ ...c, position: i, parent_id: null }))
   const text = [...state.channels, ...frames]
     .filter((c) => (c.type === 0 || c.type === 2 || c.type === 5 || c.type === 15) && inGuild(c))
     .sort(byChannelOrder)

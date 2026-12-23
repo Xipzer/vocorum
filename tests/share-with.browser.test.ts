@@ -60,14 +60,11 @@ check('a thread: who, from now on and no files is where it starts, and that is w
   await ofThread(p)
   const d = dialog(p), send = d.locator('button[type="submit"]')
   expect(await d.locator('h2').innerText()).toBe('Share “Fix footer on short turns”')
-  // Two people: the guest is chosen, so with him it is two presses.
+  // The guest is chosen, so with him it is two presses.
   expect(await d.getByRole('radio', { name: 'Sam' }).isChecked()).toBe(true)
   expect(await send.isDisabled()).toBe(false)
-  await d.getByRole('radio', { name: 'Alex' }).check()
-  await d.getByText('Alex sees this already.').waitFor()
-  expect(await send.isDisabled()).toBe(true)
-  await d.getByRole('radio', { name: 'Sam' }).check()
-  await d.getByText('What Sam has read cannot be taken back.').waitFor()
+  // Who sees everything here anyway is no choice.
+  expect(await d.getByText('Alex').count()).toBe(0)
   expect(await d.getByRole('radio', { name: 'From now on' }).isChecked()).toBe(true)
   expect(await d.getByRole('switch', { name: 'Files and pictures' }).getAttribute('aria-checked')).toBe('false')
   await send.click()
@@ -86,7 +83,7 @@ check('everything so far: looked through first, once, and what was found stands 
   await d.getByText('It could not be looked through.').waitFor()
   say.found = { keys: 2, places: 1, friends: 2, names: ['Robin'] }
   await d.getByRole('button', { name: 'Try again' }).click()
-  await d.getByText('Sam gets all 48 messages: 2 keys, 1 address and 1 friend by name in them.').waitFor()
+  await d.getByText('Sam gets all 48 messages, with 1 address and Robin by name. 2 keys stay covered.').waitFor()
   await d.getByRole('switch', { name: 'Files and pictures' }).click()
   await d.getByRole('button', { name: 'Look' }).click()
   const look = p.getByRole('dialog', { name: 'What is in Fix footer on short turns' })
@@ -115,9 +112,9 @@ check('a whole category: a private channel in it is not ticked, and only what is
   await tick('accounts').check()
   await d.getByRole('radio', { name: 'Everything so far' }).check()
   await d.getByText('1 key found').waitFor()
-  await d.getByText('Sam gets all 96 messages: 3 keys').waitFor()
+  await d.getByText(/^Sam gets all 96 messages.* 3 keys stay covered\.$/).waitFor()
   await tick('accounts').uncheck()
-  await d.getByText('Sam gets all 48 messages: 2 keys').waitFor()
+  await d.getByText(/^Sam gets all 48 messages.* 2 keys stay covered\.$/).waitFor()
   await d.getByRole('button', { name: 'Share 1 channel', exact: true }).click()
   await d.waitFor({ state: 'detached' })
   expect(of('POST /look').at(-1)).toEqual({ kind: 'category', ids: [area.id] })
@@ -214,11 +211,18 @@ check('among the members a guest is named as one, and Edit Channel says who read
 })
 
 check('switched off, or not his hub: no menu has it and the hub is asked nothing', async () => {
+  await memberDevice(f.hub, 'Robin').catch(() => {})
   for (const how of [{ feature: false }, { owner: false }]) {
-    const { p, asked } = await open('desktop', how)
+    const { p, asked } = await open('desktop', { ...how, readers: ['Robin'] })
     await row(p, f.demo.thread.id).click({ button: 'right' })
     await p.getByRole('menuitem', { name: 'Copy Link' }).waitFor()
     expect(await share(p).count()).toBe(0)
+    await p.keyboard.press('Escape')
+    // Nor a face in the head, nor the word at a name.
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.getByRole('button', { name: 'Members', exact: true }).click()
+    await p.locator('.side-panel .member', { hasText: 'Robin' }).first().waitFor()
+    expect(await p.locator('.guest-tag, .readers-mark').count()).toBe(0)
     expect(asked).toEqual([])
     await p.context().close()
   }

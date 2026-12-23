@@ -24,6 +24,7 @@ import { endedTalk, holdTalk, join, leave, setDeaf, setMute, useVoice, type Voic
 import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
+import { useGuest } from './guests/frames.ts'
 
 const NONE: Message[] = []
 
@@ -34,9 +35,9 @@ const useTalk = (channel: Channel) => {
 
 /** In a thread's header when the hub has a Talk bot: Talk on and off. */
 export function TalkButton({ channel }: { channel: Channel }) {
-  const offered = useStore((d) => Boolean(d.state?.talk))
+  const offered = useStore((d) => Boolean(d.state?.talk)), guest = useGuest()
   const on = useTalk(channel)
-  if (!offered) return null
+  if (!offered || guest) return null
   const name = channel.name ?? 'this thread'
   return (
     <button

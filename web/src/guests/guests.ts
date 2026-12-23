@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from 'react'
 import { call } from '../api.ts'
 import { store } from '../store.ts'
+import { GUESTS } from './frames.ts'
 
 export type ShareKind = 'thread' | 'channel' | 'category'
 export type ShareTarget = { kind: ShareKind; ids: string[]; /** Its name; of several threads, "3 threads". */ name: string }
@@ -26,7 +27,6 @@ export const shareApi = {
   undo: (undo: string) => call<void>(`/client/shares/undo/${undo}`, { method: 'POST', json: {} }),
 }
 
-export const GUESTS = 'guests-v1'
 export const mayShare = () => store.data.state?.hub_owner === true && store.data.state.features?.includes(GUESTS) === true
 
 let host: ((target: ShareTarget, userId?: string) => void) | null = null

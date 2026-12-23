@@ -1719,7 +1719,7 @@ const MessageItem = memo(function MessageItem({
         )}
         <Attachments attachments={spoken ? attachments.filter(a => a.id !== message.voice_note?.attachment_id && !/^(audio\/|application\/ogg)/i.test(a.content_type ?? '') && !/\.(ogg|opus|mp3|m4a|wav|webm)$/i.test(a.filename)) : attachments} ctx={ctx} posted={posted} />
         {message.sticker_items?.length ? <Stickers items={message.sticker_items} /> : null}
-        {message.poll && <PollCard key={message.id} initial={message.poll} channel={message.channel_id} message={message.id} readOnly={!!message.origin || !!message.discord_echo} />}
+        {message.poll && <PollCard key={message.id} initial={message.poll} channel={message.channel_id} message={message.id} readOnly={reads || !!message.origin || !!message.discord_echo} />}
         {linked.length > 0 && (
           <div className="inline-requests">
             {linked.map((r) => (
@@ -1727,7 +1727,7 @@ const MessageItem = memo(function MessageItem({
             ))}
           </div>
         )}
-        {components && <Components components={components} ctx={ctx} interact={interact} disabled={reads} channelId={message.channel_id} files={message.attachments} onFirstOpened={pickerOpened} />}
+        {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} onFirstOpened={pickerOpened} />}
         </Answers>
         {(savedEdit !== null || unfinished !== null) && editing === null && <div className="send-waiting" role="status">Edit saved on this device <button className="link-button" onClick={beginEdit}>Review edit</button></div>}
         {pendingReactions.map(({ emoji, on, nonce }) => (

@@ -1,5 +1,5 @@
 // Share with… (R170): one dialog for a thread, several picked ones, a channel and a whole category. Who, from when,
-// files. It starts with the careful choice, and what cannot be taken back is said beside the button. The hub counts and
+// files. It starts with the careful choice, so with the last guest it is two presses. The hub counts and
 // decides everything; the page adds up what he has ticked.
 
 import { useEffect, useRef, useState } from 'react'
@@ -62,8 +62,10 @@ function ShareWith({ target, userId, onClose }: { target: ShareTarget; userId?: 
 }
 
 function Choices({ target, title, look, userId, onClose }: { target: ShareTarget; title: string; look: ShareLook; userId?: string; onClose: () => void }) {
-  // The hub names the guest he shared with last first: with him it is two presses.
-  const [who, setWho] = useState<string | null>(() => look.people.find((p) => p.id === userId)?.id ?? look.people.find((p) => p.guest)?.id ?? (look.people.length === 1 ? look.people[0]!.id : null))
+  // Whoever sees all of it anyway, as a member with full access, is no choice. The hub names the guest he shared with
+  // last first: with him it is two presses.
+  const people = look.people.filter((p) => p.guest || !p.sees)
+  const [who, setWho] = useState<string | null>(() => (people.find((p) => p.id === userId) ?? people.find((p) => !p.sees) ?? people[0])?.id ?? null)
   // Not ticked at first: what is private among the channels of a category.
   const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set(target.kind !== 'category' ? [] : look.items.filter((i) => { const c = store.channel(i.id); return c && isPrivate(c) }).map((i) => i.id)))
   const [from, setFrom] = useState<'now' | 'start'>('now')
@@ -75,7 +77,7 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
   const past = useRef(false)
   past.current ||= from === 'start'
   const [found, search] = useAnswer(past.current ? (signal) => shareApi.found(target, signal) : null)
-  const person = look.people.find((p) => p.id === who)
+  const person = people.find((p) => p.id === who)
   const items = look.items.filter((i) => !left.has(i.id))
   const messages = sum(items, (i) => i.messages), attached = sum(items, (i) => i.files)
   const inIt = found && total(found.items.filter((f) => !left.has(f.id)))
@@ -101,9 +103,9 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
         <button type="button" className="button medium" onClick={close}>Cancel</button>
         <button type="submit" className="button medium primary" disabled={!ready}><Waits on={busy} failed={!!error}>{things ? `Share ${things}` : person ? `Share with ${person.name}` : 'Share'}</Waits></button>
       </>}>
-        <People people={look.people} who={who} onPick={setWho} />
+        <People people={people} who={who} onPick={setWho} />
         {look.refused.length > 0 && <p>{count(look.refused.length, 'private thread')} left out: {look.refused.length > 1 ? 'they cannot' : 'it cannot'} be shared.</p>}
-        {!person ? !look.people.length && <p>Nobody else is on this Vocorum yet.</p> : sees ? <p>{person.name} sees {things ? 'these' : 'this'} already.</p> : <>
+        {!person ? !people.length && <p>There is no guest yet.</p> : sees ? <p>{person.name} sees {things ? 'these' : 'this'} already.</p> : <>
           {target.kind === 'category' && (
             <div className="share-part" role="group" aria-label={`Channels in ${target.name}`}>
               <h3>Channels in {target.name}</h3>
@@ -127,11 +129,10 @@ function Choices({ target, title, look, userId, onClose }: { target: ShareTarget
             {from === 'start' && <InIt found={inIt} who={person.name} messages={messages} onLook={() => setLooking(true)} onAgain={search} />}
           </div>
           <div className="share-row">
-            <span><b>Files and pictures</b><small>{files ? `${person.name} sees them whole` : from === 'now' || !attached ? `${person.name} does not get them` : `The ${count(attached, 'file')} stay hidden, new ones too`}</small></span>
+            <span><b>Files and pictures</b>{files && <small>{person.name} sees them whole</small>}</span>
             <Switch label="Files and pictures" checked={files} onChange={setFiles} />
           </div>
           {target.kind !== 'thread' && <p>{target.kind === 'category' ? 'Channels and threads' : 'Threads'} added later stay hidden until you say yes.</p>}
-          <p>What {person.name} has read cannot be taken back.</p>
         </>}
         <FormError>{error}</FormError>
       </Dialog>
@@ -167,11 +168,12 @@ function Tick({ label, note, on, onChange }: { label: string; note: string; on: 
 type Total = ReturnType<typeof total>
 function InIt({ found, who, messages, onLook, onAgain }: { found: Total | null | false; who: string; messages: number; onLook: () => void; onAgain: () => void }) {
   if (found === null) return <p role="status">Looking through {count(messages, 'message')}…</p>
-  const said = found && both([found.keys > 0 && count(found.keys, 'key'), found.places > 0 && `${found.places} address${found.places === 1 ? '' : 'es'}`, found.names.length > 0 && `${count(found.names.length, 'friend')} by name`])
+  const warns = found && both([found.places > 0 && `${found.places} address${found.places === 1 ? '' : 'es'}`, found.names.length > 0 && `${both(found.names)} by name`])
+  const covered = found && found.keys > 0 && ` ${count(found.keys, 'key')} ${found.keys === 1 ? 'stays' : 'stay'} covered.`
   return (
-    <div className="share-found" role="status">
-      <span>{found === false ? 'It could not be looked through.' : said ? `${who} gets all ${count(messages, 'message')}: ${said} in ${messages === 1 ? 'it' : 'them'}.` : `${who} gets all ${count(messages, 'message')}. No keys, addresses or friends’ names found.`}</span>
-      {found === false ? <button type="button" className="button small" onClick={onAgain}>Try again</button> : said && <button type="button" className="button small" onClick={onLook}>Look</button>}
+    <div className={`share-found${warns || found === false ? ' warns' : ''}`} role="status">
+      <span>{found === false ? 'It could not be looked through.' : <>{who} gets all {count(messages, 'message')}{warns && `, with ${warns}`}.{covered}</>}</span>
+      {found === false ? <button type="button" className="button small" onClick={onAgain}>Try again</button> : (warns || covered) && <button type="button" className="button small" onClick={onLook}>Look</button>}
     </div>
   )
 }

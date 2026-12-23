@@ -39,6 +39,7 @@ import { previewSize } from '../../src/preview-widths.ts'
 import { attachmentId, hasPreview, keepPreview, previewsRead, readPreview } from './kept-previews.ts'
 import { mediaType, SOUND } from '../../src/media-type.ts'
 import { SPOILER_WORD } from '../../src/spoiler-text.ts'
+import { useGuest } from './guests/frames.ts'
 
 const IS_VOICE = 1 << 13
 const SUPPRESS_EMBEDS = 1 << 2
@@ -1162,21 +1163,22 @@ export function FileGlyph({ kind }: { kind: string }) {
 // Nothing opens by itself; Open shows the version the card names in the thread's Workspace.
 export function WorkspaceCard({ threadId, item, v, kind, title }: { threadId: string; item: string; v: number; kind: 'html' | 'doc' | 'site' | 'email'; title: string }) {
   const open = () => openItemInWorkspace(threadId, item, v)
+  const guest = useGuest()
   return (
     <div className="file-box ws-card">
       <div className="file-row">
         <FileGlyph kind={kind === 'html' ? 'page' : 'file'} />
         <div className="file-meta">
-          <button className="file-link" data-opens-workspace="" onClick={open} title={title}>
+          {guest ? <span className="file-link">{title}</span> : <button className="file-link" data-opens-workspace="" onClick={open} title={title}>
             {title}
-          </button>
+          </button>}
           <span className="file-bytes num">
             {kind === 'email' ? 'Email' : kind === 'html' ? 'Page' : 'Document'} in the Workspace{v > 1 ? `\u00a0· version\u00a0${v}` : ''}
           </span>
         </div>
-        <button className="button ws-card-open" data-opens-workspace="" onClick={open}>
+        {!guest && <button className="button ws-card-open" data-opens-workspace="" onClick={open}>
           Open
-        </button>
+        </button>}
       </div>
     </div>
   )
@@ -1185,7 +1187,7 @@ export function WorkspaceCard({ threadId, item, v, kind, title }: { threadId: st
 // A file the Workspace can show (a PDF, a table, Markdown) opens there when its name is chosen, in
 // this thread; any other file's name is its link. Download stays beside it either way.
 function FileRow({ a, kind = 'file', children }: { a: Attachment; kind?: string; children?: ReactNode }) {
-  const shown = workspaceRun(a)
+  const run = workspaceRun(a), shown = useGuest() ? undefined : run
   const { press, menu } = useFileMenu(a.url, a.filename, shown)
   return (
     <div className="file-row" {...press}>

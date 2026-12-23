@@ -13,6 +13,7 @@ import { emojify } from './emoji.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { archiveLink, Attachments, Gallery, isSpoiler, kindOf, SpoilerCover, unavailableFile, type GalleryItem } from './Media.tsx'
 import { ANSWER_AFTER, Waits } from './WaitRing.tsx'
+import { useGuest } from './guests/frames.ts'
 
 export type Interact = (body: { type: 'button' | 'select'; customId: string; values?: string[] }, current?: () => boolean) => Promise<void | false>
 
@@ -52,6 +53,9 @@ export function AnswerScope({ children }: { children: ReactNode }) {
   return <Pending.Provider value={value}>{children}</Pending.Provider>
 }
 
+/** To a guest a question is content: the choices as words, none of them to press. */
+const Plain = ({ words }: { words: Array<string | undefined> }) => <>{words.map((w, i) => w && <span key={i} className="choice-plain">{w}</span>)}</>
+
 // Buttons keep the style the bot gave them, as in Discord: primary (accent), secondary
 // (neutral), success (green), danger (red); link buttons open the URL.
 export function Button({ c, interact, disabled, first }: { c: Component; interact: Interact; disabled: boolean; first: boolean }) {
@@ -60,6 +64,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
   const control = useId()
   const busy = pending.id === control
   const [failed, setFailed] = useState(false)
+  const guest = useGuest()
   const style = BUTTON_STYLES[c['style']] ?? 'secondary'
   // A bot can reuse a button id for a different choice. Release the row
   // when that choice goes away, but keep it locked across identical history.
@@ -73,6 +78,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
       </a>
     )
   void first
+  if (guest) return <Plain words={[c['label'] ?? c['emoji']?.name]} />
   const kind = style === 'secondary' ? '' : style
   return (
     <button
@@ -126,11 +132,14 @@ type SelectProps = { c: Component; interact: Interact; disabled: boolean; /** Th
 // so its replacement can receive focus without accepting another answer.
 export function Select(props: SelectProps) {
   const control = useId()
+  const guest = useGuest()
   const { c } = props
   const options: Option[] = c['options'] ?? []
   // The people, roles and channels in a list the app fills are no edit of the bot's: one who joins changes the rows, not the menu he has open.
   // An edit that gives a value another label is another list: what was picked, or is on its way, belongs to the old one.
   const page = JSON.stringify([c['custom_id'], c['placeholder'], c['min_values'], c['max_values'], c['disabled'], c['type'] === 3 && options.map(o => [o.value, o.label, o.default])])
+  // What the bot wrote; a list the app fills names people and places that are not his to see.
+  if (guest) return <Plain words={c['type'] === 3 ? options.map((o) => o.label) : [c['placeholder']]} />
   return <SelectPage key={page} {...props} control={control} />
 }
 

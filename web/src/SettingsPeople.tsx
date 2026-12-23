@@ -17,6 +17,7 @@ import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './per
 import { ReadersRows } from './guests/ReadersMark.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
+import { mayShare } from './guests/guests.ts'
 import { store, THREAD_TYPES, usePresence, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback } from './SettingsKit.tsx'
 import { dayTime } from './text.ts'
@@ -893,7 +894,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
             {member.nick ?? nameOf(user)}
             {isOwner && <span className="settings-tag">Owner</span>}
             {user?.bot && <span className="settings-tag">Bot</span>}
-            {user?.guest && <span className="settings-tag">Guest</span>}
+            {user?.guest && mayShare() && <span className="settings-tag">Guest</span>}
             {me && <span className="settings-tag">You</span>}
           </div>
           <div className="settings-item-note">{user?.pending ? `${user.username} · Not yet on Vocorum` : user?.username}</div>

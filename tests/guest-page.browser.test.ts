@@ -23,13 +23,13 @@ afterAll(async () => { await f?.stop() })
 const OPEN = [/^\/client\/(state|events|auth|me$|read$|notifications|messages|attachments|avatars|guild-icons|emojis|push|telemetry)/, /^\/client\/channels\/\d+(\/messages.*)?$/]
 const OTHER = '800000000000000001', OTHER_FRAME = '800000000000000002'
 let n = 0
-async function guest(size: 'desktop' | 'phone', { threads = () => [f.demo.thread.id], at = '' }: { threads?: () => string[]; at?: string } = {}) {
+async function guest(size: 'desktop' | 'phone', { threads = () => [f.demo.thread.id], at = '', on = true }: { threads?: () => string[]; at?: string; on?: boolean } = {}) {
   const { userId, device } = await memberDevice(f.hub, `guest-${n++}`)
   const context = await f.browser.newContext({ viewport: size === 'desktop' ? { width: 1180, height: 760 } : { width: 390, height: 844 }, ...(size === 'phone' && { isMobile: true, hasTouch: true }), serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': device.tailscaleLogin! } })
   await signedContext(context, device.cookie!, f.origin, device.tailscaleLogin!)
   const p = await context.newPage()
   p.setDefaultTimeout(8000)
-  const errors: string[] = [], refused: string[] = [], say = { threads: threads(), frame: 'kimaki', elsewhere: [] as string[] }
+  const errors: string[] = [], refused: string[] = [], say = { threads: threads(), frame: 'kimaki', on, elsewhere: [] as string[] }
   p.on('pageerror', (e) => errors.push(e.message))
   const kimaki = f.demo.kimaki.id, guildId = f.hub.options.config.guildId
   await p.route('**/client/**', async (r) => {
@@ -43,7 +43,7 @@ async function guest(size: 'desktop' | 'phone', { threads = () => [f.demo.thread
     delete headers['x-vocorum-state']; delete headers['if-none-match']
     const s = await (await r.fetch({ headers })).json()
     const shared = s.threads.filter((t: any) => say.threads.includes(t.id)).map((t: any) => ({ ...t, permissions: READ, agent_name: 'Workstation', ...(say.elsewhere.includes(t.id) && { guild_id: OTHER, parent_id: OTHER_FRAME }) }))
-    await r.fulfill({ json: { ...s, guest: true, channels: [], threads: shared, private_channels: undefined, machines: [], machine_bots: {}, features: [], roles: {}, members: {},
+    await r.fulfill({ json: { ...s, guest: true, channels: [], threads: shared, private_channels: undefined, machines: [], machine_bots: {}, features: say.on ? ['guests-v1'] : [], roles: {}, members: {},
       frames: [...(shared.some((t: any) => t.parent_id === kimaki) ? [{ id: kimaki, guild_id: guildId, type: 0, name: say.frame }] : []), ...(say.elsewhere.length ? [{ id: OTHER_FRAME, guild_id: OTHER, type: 0, name: 'edits' }] : [])],
       guilds: [...s.guilds.map((g: any) => ({ ...g, permissions: '0' })), ...(say.elsewhere.length ? [{ ...s.guilds[0], id: OTHER, name: 'Studio', permissions: '0' }] : [])] } })
   })
@@ -154,8 +154,11 @@ check('nothing is offered that the hub refuses him: the window, a message, a thr
   const window = await offered(p)
   for (const gone of ['Threads', 'Pinned messages', 'Members', 'Workspace', 'Linked sessions: 0', 'Search messages', 'Agents', 'Machines', 'Inbox', 'Add reaction', 'Filter threads by status']) expect(window).not.toContain(gone)
   expect(window.filter((w) => w.startsWith('Change '))).toEqual([])
-  // The agent's question can be read, not answered.
-  for (const b of ['Commit changes', 'Other…']) expect(await p.getByRole('button', { name: b }).isDisabled()).toBe(true)
+  // The agent's question is content: what could be answered stands there as words.
+  const question = p.locator('.message', { hasText: 'Which strategy' })
+  await question.getByText('Commit changes').waitFor()
+  expect(await question.locator('.message-body, .content').first().locator('button, select, [role=button]').count()).toBe(0)
+  for (const b of ['Commit changes', 'Other…', 'Pick a strategy']) expect(await p.getByRole('button', { name: b }).count()).toBe(0)
   const menu = async (open: () => Promise<unknown>) => {
     await open()
     const rows = await p.locator('.sheet').last().locator('[role^=menuitem], .sheet-item').evaluateAll((all) => all.map((x) => (x as HTMLElement).innerText.split('\n')[0]!.trim()))
@@ -181,6 +184,14 @@ check('nothing is offered that the hub refuses him: the window, a message, a thr
   const settings = await p.getByRole('dialog').first().innerText()
   for (const gone of ['My Account', 'Secrets', 'Privacy', 'Members', 'Roles', 'Setup and health']) expect(settings).not.toContain(gone)
   expect([...new Set(refused)]).toEqual([])
+  await p.context().close()
+})
+
+check('without the hub’s switch there is no guest’s window, whatever else the state says', async () => {
+  const { p } = await guest('desktop', { on: false, at: `c/${f.demo.thread.id}` })
+  await p.locator('.chat-history').getByText('Found it').waitFor()
+  expect(await p.locator('.frame-row').count()).toBe(0)
+  await p.getByRole('button', { name: 'Threads', exact: true }).waitFor()
   await p.context().close()
 })
 
