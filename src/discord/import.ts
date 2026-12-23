@@ -33,7 +33,7 @@ const MESSAGE_CONTENT = (1 << 18) | (1 << 19)
 export type ImportReport = {
   started: string
   finished: string | null
-  guilds: Record<string, { name: string; channels: number; threads: number; complete: number; live_threads?: number; messages_created: number; files_copied: number; files_missing: number; files_failed: number; gaps: Record<string, { name: string; missing: number; expected: number }>; unreadable: string[]; community?: Community }>
+  guilds: Record<string, { name: string; channels: number; threads: number; complete: number; live_threads?: number; messages_created: number; files_copied: number; files_missing: number; files_failed: number; gaps: Record<string, { name: string; missing: number; expected: number }>; unreadable: string[]; community?: Community; finished?: string }>
   secrets: Array<{ kind: string; masked: string; channel: string; date: string }>
 }
 
@@ -124,6 +124,14 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
   const reportFile = path.join(dir, 'report.json')
   const progress = readJson<Record<string, string[]>>(progressFile, {})
   const report: ImportReport = { started: new Date().toISOString(), finished: null, guilds: {}, secrets: [] }
+  // The file holds what is known of every server, each from the last run that read it (a machine's bot, then another's,
+  // one after the other), and the secrets seen in any run. What this function answers is this run alone.
+  // Read anew at each write: another run may write its own servers meanwhile.
+  const keep = () => {
+    const earlier = readJson<Partial<ImportReport>>(reportFile, {})
+    const secrets = new Map([...(earlier.secrets ?? []), ...report.secrets].map((s) => [JSON.stringify([s.kind, s.masked, s.channel, s.date]), s]))
+    writeJson(reportFile, { ...report, guilds: { ...earlier.guilds, ...report.guilds }, secrets: [...secrets.values()] })
+  }
   const secretSeen = new Set<string>()
   const twin = openTwin(paths)
   // A channel's messages on the hub, and the first prompts of threads started in it: those sit in
@@ -136,10 +144,19 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
   const live = async (channelId: string) => (await twin.execute({ sql: 'SELECT 1 FROM Message WHERE channelId = ? AND authorId = ? LIMIT 1', args: [channelId, config.botUserId] })).rows.length > 0
   const hubDb = openHubDb(paths)
   const hubBots = [config.botUserId, ...(await hubDb.execute('SELECT user_id FROM bot_users')).rows.map((r) => String(r['user_id']))]
-  hubDb.close()
   const drawn = async (channelId: string) => (await twin.execute({ sql: `SELECT timestamp FROM Message WHERE channelId = ? AND authorId IN (${hubBots.map(() => '?').join(', ')})`, args: [channelId, ...hubBots] })).rows.map((r) => Date.parse(String(r['timestamp'])))
-  // The newest message that came from Discord (the hub's bot's own have ids of the hub's).
-  const newestFromDiscord = async (channelId: string) => String((await twin.execute({ sql: `SELECT id FROM Message WHERE channelId = ? AND authorId NOT IN (${hubBots.map(() => '?').join(', ')}) ORDER BY length(id) DESC, id DESC LIMIT 1`, args: [channelId, ...hubBots] })).rows[0]?.['id'] ?? '0')
+  // The newest message that came from Discord. One the hub's bots drew or somebody typed here is newer than what
+  // Discord got just before it, and would hide that from every later run.
+  const newestFromDiscord = async (channelId: string) => {
+    for (let before = '9'.repeat(20); ;) {
+      const ids = (await twin.execute({ sql: 'SELECT id FROM Message WHERE channelId = ? AND (length(id), id) < (?, ?) ORDER BY length(id) DESC, id DESC LIMIT 200', args: [channelId, before.length, before] })).rows.map((r) => String(r['id']))
+      if (!ids.length) return '0'
+      const theirs = new Set((await hubDb.execute({ sql: "SELECT CAST(message_id AS TEXT) AS id FROM message_origins WHERE origin = 'discord' AND message_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", args: [JSON.stringify(ids)] })).rows.map((r) => String(r['id'])))
+      const newest = ids.find((id) => theirs.has(id))
+      if (newest) return newest
+      before = ids.at(-1)!
+    }
+  }
   const hubIds = async (channelId: string) => new Set((await twin.execute({ sql: 'SELECT id FROM Message WHERE channelId = ? UNION SELECT m.id FROM Message m JOIN Channel t ON t.id = m.channelId WHERE m.id = t.id AND t.parentId = ?', args: [channelId, channelId] })).rows.map((r) => String(r['id'])))
 
   const app = await rest.maybe<{ flags?: number }>('/applications/@me')
@@ -207,7 +224,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         const finished = agent || done.has(c.id)
         const seen = new Map<string, Message>()
         if (!finished) for (const m of readArchive(options.archive, guildId, c.id)) seen.set(m.id, m)
-        const newest = agent ? await newestFromDiscord(c.id) : finished ? String((await twin.execute({ sql: 'SELECT id FROM Message WHERE channelId = ? ORDER BY length(id) DESC, id DESC LIMIT 1', args: [c.id] })).rows[0]?.['id'] ?? '0') : '0'
+        const newest = finished ? await newestFromDiscord(c.id) : '0'
         const after = finished ? newest : [...seen.keys()].reduce((a, b) => (BigInt(b) > BigInt(a) ? b : a), '0')
         const fresh = await pageAfter(rest, c.id, after)
         if (fresh === null) {
@@ -263,7 +280,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
           writeJson(progressFile, progress)
           delete stats.gaps[c.id]
         } else if (missing) stats.gaps[c.id] = { name: c.name ?? c.id, missing, expected: messages.length }
-        writeJson(reportFile, report)
+        keep()
       }
       // And the files of what the hub holds of this server and the run did not read: a thread that only shows one of the
       // hub's and came across before its link was known, and one that is gone from Discord, whose files are proven gone.
@@ -282,6 +299,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       if (community.stickers) community.not_imported.push(`${community.stickers} messages with stickers: the sticker shows as its name`)
       await hub.call('POST', '/admin/mirror/finish', { threads: threads.map((t) => t.id), guild_id: guildId })
       await copyAvatars(hub, twin, guildId)
+      stats.finished = new Date().toISOString()
       log(`${guild.name}: ${stats.complete} of ${containers.length} complete, ${stats.messages_created} new messages, ${stats.files_copied} files copied, ${stats.files_missing} already gone on Discord`)
       if (stats.live_threads) log(`${guild.name}: ${stats.live_threads} threads an agent of the hub's works in: what else Discord has in them came across, its replies are already there`)
       log(`${guild.name}: ${community.roles} roles, ${community.members ?? 'no'} members, permissions of ${community.overwrites} channels, ${community.reactions} reactions, ${community.emoji} custom emoji${community.private_threads ? `, ${community.private_threads} private threads (${community.private_thread_members} memberships)` : ''}`)
@@ -289,8 +307,9 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
     }
   } finally {
     report.finished = new Date().toISOString()
-    writeJson(reportFile, report)
+    keep()
     twin.close()
+    hubDb.close()
   }
   return report
 }

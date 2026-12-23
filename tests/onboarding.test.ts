@@ -83,6 +83,29 @@ test('import keeps Discord ids, pages past 100 messages, verifies every channel 
   expect(await hub.hub.twin.prisma.message.findUnique({ where: { id: later } })).not.toBeNull()
 })
 
+test('something said on Discord just before a message typed in the hub comes too, and the report keeps what earlier runs found', async () => {
+  const before = (await rest.call<{ id: string }>('POST', `/channels/${channelId}/messages`, { content: 'said on Discord first' })).data!.id
+  posted.push(before)
+  // Then somebody types in the hub: the newest message of the channel here is one Discord never had.
+  const typed = String(BigInt(before) + (1000n << 22n))
+  const { authorId } = (await hub.hub.twin.prisma.message.findUnique({ where: { id: posted[0]! } }))!
+  await hub.hub.twin.prisma.message.create({ data: { id: typed, channelId, authorId, content: 'typed in the hub after it', timestamp: new Date() } })
+  const file = path.join(hub.paths.root, 'import', 'report.json')
+  const held = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const other = { ...held.guilds[guildId], name: 'read with another bot' }
+  fs.writeFileSync(file, JSON.stringify({ ...held, guilds: { ...held.guilds, 424242: other } }))
+  const run = await importDiscord(rest, config(), hub.paths, { guilds: [guildId], log: () => {} })
+  expect(run.guilds[guildId]!.messages_created).toBe(1)
+  expect(await hub.hub.twin.prisma.message.findUnique({ where: { id: before } })).not.toBeNull()
+  await hub.hub.twin.prisma.message.delete({ where: { id: typed } })
+  // The run answers for its own servers; the file keeps the others, and the secrets seen in any run.
+  expect(Object.keys(run.guilds)).toEqual([guildId])
+  const report = JSON.parse(fs.readFileSync(file, 'utf8'))
+  expect(report.guilds['424242']).toEqual(other)
+  expect(report.guilds[guildId]).toMatchObject({ messages_created: 1, finished: expect.any(String) })
+  expect(report.secrets).toEqual([expect.objectContaining({ masked: 'API_TO…5678' })])
+})
+
 test('while it is closed, no plan is made or run against Discord itself, and the command says why before it asks for a token', async () => {
   const real = new DiscordRest('not-a-token')
   const asked: string[] = []
@@ -139,7 +162,7 @@ test('purge plans only what the hub holds, and never a message whose files it la
   expect(left.map((m) => m.id)).toEqual([kept])
   expect(await discord.hub.twin.prisma.channel.findUnique({ where: { id: threadId } })).toBeNull()
   // The hub keeps everything.
-  expect(await hub.hub.twin.prisma.message.count({ where: { channelId } })).toBe(131)
+  expect(await hub.hub.twin.prisma.message.count({ where: { channelId } })).toBe(132)
   // Running it again is a no-op.
   expect((await executePlan(rest, hub.paths, plan, { log: () => {} })).failed).toBe(0)
   const report = fs.readFileSync(writeReport(hub.paths), 'utf8')
