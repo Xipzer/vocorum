@@ -106,7 +106,8 @@
   .us-table.wide .per {
     display: none;
   }
-  .us-table.wide :nth-last-child(2) {
+  .us-table.wide td:nth-last-child(2),
+  .us-table.wide th:nth-last-child(2) {
     padding-right: 0;
   }
   .us-controls .settings-item {

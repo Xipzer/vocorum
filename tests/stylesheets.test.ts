@@ -353,3 +353,10 @@ test('the room for the clock at the top of the screen is asked for by one name',
   const asks = listed.flatMap((file) => fs.readFileSync(path.join(dir, file), 'utf8').split('\n').filter((line) => line.includes('env(safe-area-inset-top') && !/--(screen-top|page-r):/.test(line)).map((line) => `${file}: ${line.trim()}`))
   expect(asks).toEqual([])
 })
+
+test('a place counted from the end names the elements it counts', () => {
+  // Without a tag or a class of its own, `:nth-last-child(2)` is asked of every element of the app, wherever its rule means it,
+  // and WebKit then styles all rows of a chat again for each message that comes: a third more work with 480 rows (23 Dec 2026).
+  const bare = listed.flatMap((file) => [...fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|[\s>+~,(])\*?:nth-last-(?:child|of-type)[^{;]*\{/gm)].map((m) => `${file}: ${m[0].trim()}`))
+  expect(bare).toEqual([])
+})
