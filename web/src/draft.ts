@@ -380,7 +380,7 @@ export function createDraftFiles(deps: {
           patch(home(draft, key), key, { error: (e instanceof Error && e.message) || 'Upload failed', final: e instanceof UnreadableFile, progress: undefined })
           return null
         }
-        if (!(e instanceof UnreadableFile) || !u.file || u.unsaved) return failed()
+        if (!(e instanceof UnreadableFile) || !u.file) return failed()
         // What the page holds of it cannot be read: the device keeps it too.
         return keptCopy(home(draft, key), key, copies.get(key) ?? u.file).then((blob) => {
           if (jobs.get(key) !== job) return null
@@ -634,8 +634,8 @@ export function createDraftFiles(deps: {
         })
         for (const k of read ?? await kept().catch(() => [])) {
           const at = home(draft, k.key), u = list(at).find((x) => x.key === k.key)
-          // Edited since, or never kept: what the page has is all there is.
-          if (!k.blob || !k.file || !u?.file || u.unsaved || u.file !== lost.get(k.key) || k.blob.size !== u.file.size) continue
+          // Edited since: what the page has is all there is.
+          if (!k.blob || !k.file || !u?.file || u.file !== lost.get(k.key) || k.blob.size !== u.file.size || k.file.lastModified !== u.file.lastModified) continue
           const file = fileOf(k.blob, k.file)
           if (u.preview) URL.revokeObjectURL(u.preview)
           patch(at, k.key, { file, preview: visual(file.type) ? URL.createObjectURL(file) : undefined })

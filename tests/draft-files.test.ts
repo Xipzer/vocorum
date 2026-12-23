@@ -5,7 +5,7 @@ import { createDraftFiles, DRAFT_KEPT_MAX, FILE_KEPT_MAX, type Fetched, type Kep
 import type { Attachment } from '../web/src/api.ts'
 import { UnreadableFile } from '../web/src/unreadable-file.ts'
 
-function setup(opts: { hub?: Map<string, Blob>; disk?: Map<string, KeptFile[]>; room?: () => Promise<number | undefined> } = {}) {
+function setup(opts: { hub?: Map<string, Blob>; disk?: Map<string, KeptFile[]>; room?: () => Promise<number | undefined>; full?: () => boolean } = {}) {
   const disk = opts.disk ?? new Map<string, KeptFile[]>()
   const hub = opts.hub ?? new Map<string, Blob>()
   const waiting: Array<{ name: string; finish: () => void; fail: (e: Error) => void }> = []
@@ -26,7 +26,7 @@ function setup(opts: { hub?: Map<string, Blob>; disk?: Map<string, KeptFile[]>; 
         }),
       ),
     fetchBack: async (a, bytes): Promise<Fetched> => (hub.has(a.id) ? (bytes ? hub.get(a.id) : new Blob()) : null),
-    keep: { load: async (d) => disk.get(d), save: async (d, f) => void (f.length ? disk.set(d, structuredClone(f)) : disk.delete(d)) },
+    keep: { load: async (d) => disk.get(d), save: async (d, f) => { if (opts.full?.()) throw new Error('full'); void (f.length ? disk.set(d, structuredClone(f)) : disk.delete(d)) } },
     hold: () => (held++, () => held--),
     onLost: (_d, name) => lost.push(name),
     ...(opts.room && { room: opts.room }),
@@ -478,6 +478,23 @@ test('an edited picture is not put back as it was before the edit when the bytes
   await s.files.flushed()
   expect(s.files.list('draft:a')[0]!.file!.size).toBe(40)
   expect(s.disk.get('draft:a')![0]!.blob!.size).toBe(40)
+})
+
+test('a picture the device has is read again from there, also when the last write of its row was refused', async () => {
+  let full = false
+  const s = setup({ full: () => full })
+  s.files.add('draft:a', [png('plan.png', 500)])
+  await s.files.flushed()
+  const { key, file, preview } = s.files.list('draft:a')[0]!
+  // Its state changes just as storage's process ends: that write goes with the connection.
+  full = true
+  s.files.change('draft:a', key, { description: 'the plan' })
+  await s.files.flushed()
+  await s.files.renew()
+  const [now] = s.files.list('draft:a')
+  expect(now!.file).not.toBe(file)
+  expect(now!.preview).not.toBe(preview)
+  expect([now!.file!.size, now!.description]).toEqual([500, 'the plan'])
 })
 
 test('an edited picture is another upload than the one it was made from, and a try again of it is the same one', async () => {
