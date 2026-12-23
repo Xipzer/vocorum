@@ -1393,6 +1393,11 @@ pub fn run() {
     .build(tauri::generate_context!())
     .expect("error while building Vocorum")
     .run(|app, event| match event {
+      // iOS took the window of an app it keeps in the background. Opened again, that app would have none to show,
+      // so it ends here and the next opening is a start of its own.
+      #[cfg(target_os = "ios")]
+      RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == MAIN => std::process::exit(0),
+      #[cfg(not(target_os = "ios"))]
       // Closing the window frees it entirely; the tray and the alert socket stay.
       RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == MAIN => {
         app.state::<State>().place.unloaded();
