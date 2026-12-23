@@ -457,6 +457,8 @@ for (const mode of ['phone', 'desktop'] as const) {
       await expect.poll(() => p.locator('.call-bubble').getAttribute('data-open')).toBe('true')
       let target = '.call-bubble-actions [aria-label="Stop talking"]'
       if (where === 'screen') { await face.click(); await p.locator('.talk-screen').waitFor(); target = '.talk-screen-stop' }
+      // Fanned out: on its way, Stop is still under the face, and a press there opens the call screen.
+      else await expect.poll(() => p.locator('.call-bubble-actions').evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
       for (let i = 0; i < 6; i++) { await tap(target); await p.waitForTimeout(15) }
       await expect.poll(() => p.locator('.call-bubble, .talk-screen').count(), { timeout: 8000 }).toBe(0)
       await waitFor(() => (f.hub.voice.talkOwner(f.demo.thread.id) === undefined ? true : undefined))
