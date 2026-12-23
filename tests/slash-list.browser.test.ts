@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { Client, GatewayIntentBits } from 'discord.js'
+import { Client, GatewayIntentBits, type TextChannel } from 'discord.js'
 import { Hub } from '../src/hub.ts'
 import { LOGIN, pairedDevice, startTestHub, type TestDevice, visit } from './helpers.ts'
 
@@ -212,6 +212,32 @@ for (const phone of [true, false]) test.skipIf(!ready)(`${phone ? 'phone' : 'des
   expect(at.scrolls).toBe(true)
   expect(at.shown).toBeGreaterThan(2)
   if (shots) await p.screenshot({ path: path.join(shots, `slash-list-end-${phone ? 'phone' : 'desktop'}.png`) })
+  await p.context().close()
+}, 60_000)
+
+for (const phone of [true, false]) test.skipIf(!ready)(`${phone ? 'phone' : 'desktop'}: the list stays at its end, whatever the box draws anew`, async () => {
+  const p = await open(phone)
+  await p.locator('.composer textarea').first().fill('/')
+  const list = p.getByRole('listbox', { name: 'Commands' })
+  await list.getByRole('option').first().waitFor()
+  const left = () => list.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop))
+  await list.evaluate((el) => { el.scrollTop = el.scrollHeight })
+  expect(await left()).toBe(0)
+  // Something else arrives, and the box is drawn again.
+  await bot.channels.fetch(general.id).then((c) => (c as TextChannel).send('meanwhile'))
+  await p.getByText('meanwhile').first().waitFor()
+  await p.waitForTimeout(300)
+  expect(await left()).toBe(0)
+  if (!phone) {
+    // Pointed at: the last row, and the one cut at the top.
+    const at = (await list.boundingBox())!
+    for (const y of [at.y + at.height - 20, at.y + at.height - 26, at.y + 4, at.y + 6]) await p.mouse.move(at.x + 200, y)
+    await p.waitForTimeout(300)
+    expect(await left()).toBe(0)
+  }
+  // Another height: still at the end.
+  await p.setViewportSize(phone ? { width: 390, height: 700 } : { width: 1440, height: 560 })
+  await expect.poll(left).toBe(0)
   await p.context().close()
 }, 60_000)
 

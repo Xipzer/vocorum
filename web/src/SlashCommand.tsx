@@ -126,17 +126,30 @@ export function CommandPicker({ rows, pick, onPick, onChoose, appOf, app }: { ro
   // A row is marked by a mouse that moves onto it, never by one that only finds itself over a row
   // the list has just laid under it (the list opening where the last tap was).
   const pointer = useRef<{ x: number; y: number } | null>(null)
+  const byPointer = useRef(false)
   const hover = (e: React.MouseEvent, index: number) => {
     const was = pointer.current
     pointer.current = { x: e.clientX, y: e.clientY }
-    if (was && (was.x !== e.clientX || was.y !== e.clientY)) onPick(index)
+    if (was && (was.x !== e.clientX || was.y !== e.clientY) && index !== pick) {
+      byPointer.current = true
+      onPick(index)
+    }
   }
   // At rest the list ends on a whole row or heading, never one cut by the apps under it: it takes the
-  // room the card gives it down to the last row that fits there whole, and scrolls to the rest.
+  // room the card gives it down to the last row that fits there whole, and scrolls to the rest. Only
+  // for other rows: the box renders for many reasons, and a list measured anew without its height is
+  // taller for a moment, which moved one at its end up.
+  const laid = rows.map((c) => c.id).join(' ')
   useLayoutEffect(() => {
     const el = list.current
     if (!el) return
     const fit = () => {
+      const from = el.scrollTop, atEnd = from > 0 && from + el.clientHeight >= el.scrollHeight - 1
+      measure()
+      const to = atEnd ? el.scrollHeight - el.clientHeight : from
+      if (Math.abs(el.scrollTop - to) >= 1) el.scrollTop = to
+    }
+    const measure = () => {
       el.style.maxHeight = ''
       const room = el.clientHeight
       if (el.scrollHeight <= room + 1) return
@@ -156,10 +169,11 @@ export function CommandPicker({ rows, pick, onPick, onChoose, appOf, app }: { ro
       window.removeEventListener('resize', fit)
       viewport?.removeEventListener('resize', fit)
     }
-  }, [rows])
-  // After the list has its height: the marked row in view of it.
+  }, [laid])
+  // After the list has its height: the marked row in view of it. One he points at stays where it is.
   useLayoutEffect(() => {
-    revealChoice(list.current?.querySelector<HTMLElement>('[aria-selected=true]'))
+    if (byPointer.current) byPointer.current = false
+    else revealChoice(list.current?.querySelector<HTMLElement>('[aria-selected=true]'))
   }, [pick, rows.length])
   const heads = () => [...(list.current?.querySelectorAll<HTMLElement>('.commands-head') ?? [])]
   const spy = () => {
