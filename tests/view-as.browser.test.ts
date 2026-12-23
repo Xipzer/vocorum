@@ -103,6 +103,8 @@ for (const size of ['desktop', 'phone'] as const) check(`what Sam sees, under a 
   const { p, context, line, errors, before, asked } = await look(size)
   await bar(p).getByText('What Sam sees').waitFor()
   await p.locator(size === 'phone' ? '.sidebar .channel' : '.chat-history').first().waitFor()
+  // The list begins right under the bar, as it does under the clock: its room is counted once.
+  if (size === 'phone') expect(await p.locator('.sidebar .rail button').first().evaluate((el) => Math.round(el.getBoundingClientRect().top)) - CLOCK.top - 44).toBeLessThan(16)
   if (size === 'phone') await p.locator('.sidebar .channel:not(.frame-row)').first().tap()
   await p.locator('.chat-history').getByText('The label, second cut.').waitFor()
   // The bar is above everything and covers nothing.

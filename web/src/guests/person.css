@@ -25,7 +25,14 @@
    runs under it as it runs under the clock, so every part of it stands clear by the room it leaves there already. */
 html[data-view] {
   --screen-top: calc(env(safe-area-inset-top, 0px) + 44px);
-  --window-top: calc(var(--chrome, 0px) + var(--screen-top));
+}
+/* On a computer dialogs and layers stand under a title bar instead, and leave no room for a clock; in a window as narrow
+   as a phone they do. */
+@media (pointer: fine) {
+  html[data-view] { --window-top: calc(var(--chrome, 0px) + var(--screen-top)); }
+}
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  html[data-view] { --window-top: var(--chrome, 0px); }
 }
 .view-bar { position: fixed; top: var(--chrome, 0px); left: 0; right: 0; z-index: var(--z-titlebar); display: flex; align-items: center; justify-content: center; gap: 10px; height: var(--screen-top); padding: calc(var(--screen-top) - 44px) 12px 0; background: #5865f2; font: 500 14px/20px var(--font); color: #fff; }
 .view-bar > svg { flex: none; }
