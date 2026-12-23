@@ -268,6 +268,10 @@ const hostile: Record<string, Shape> = {
   'tags of a secret': fill('<password>'),
   'one tag of many attributes': fill(' name="a"', '<property'),
   'open brackets of tags': fill('<a '),
+  'logins without a tool': fill('-u me:'),
+  'addresses with a key': fill('https://rpc.x.io/v2/a1b2c3d4e5f6a1b2c3d4e5f6 '),
+  'one long address': fill('a1/', 'https://rpc.x.io/'),
+  'addresses that run together': fill('https://rpc.x.io'),
   'pairs without a value': fill('name: token\n'),
   'pairs on one line': fill('{"name":"token","value":'),
   'a pair and one long name': fill('a', 'name: '),
@@ -334,7 +338,7 @@ test.each(Object.entries(hostile))('masking time grows with the size of the boar
 test.each([['escaped names whose string never ends', '//\\"token\\": \\"'], ['fields of JSON', '{"token":"abc12345","n":1},'], ['names with values', 'password=a1b2c3d4 '], ['flags', '--token '], ['names in a sentence', 'password is '], ['encoded data', 'QUJD+/']])('one line of four megabytes is masked in bounded time: %s', (_, unit) => {
   const shape = fill(unit, '', 'x')
   expect(growth(maskSecrets, shape, 4_000_000)).toBeLessThan(NEAR_LINEAR)
-  expect(timed(() => { maskSecrets(shape(4_000_000)) })).toBeLessThan(30_000)
+  expect(timed(() => { maskSecrets(shape(4_000_000)) })).toBeLessThan(10_000)
 }, 600_000)
 
 test('validating a block grows with its size, whatever its text is made of', () => {
@@ -665,6 +669,23 @@ test.each(ways)('a literal beside a sure name goes also without = or :, in a sen
     for (const secret of ['hunter2hunter2', 'hunter']) { const text = line.replace('@', () => secret); if (masked(`## Now\n${text}\n`).includes('hunter')) shown.push(text) }
   expect(shown).toEqual([])
   for (const line of ['the token "PEPE-2"', 'token 0x12ab34cd56ef', 'a password is needed', 'password or passkey', 'pass `--dry-run-2` first', "if (e.key === 'ArrowUp-2') x", "typeof client_secret === 'string'", 'The password was changed on 12-Dec-2026', '<key>Label-2</key>', '<token>', '<input type="password" placeholder="Your-word-1">', 'tokens "abc-12"', "grep 'secret' src/x1.ts", "grep -v 'token|secret' notes-12.md", '| Password resets | **1,204** |', '| password | 80% |', 'password is required', '<password>${PW}</password>', 'docker run -v $PWD /src/app-1', 'cp -r $PWD ~/old-12x', 'pwd - /srv/me/app-12']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
+})
+
+test.each(ways)('a login behind -u without its curl, and a key inside an address, go: %s', (_, masked) => {
+  const hex = '7ef5d24e2c4157673144f3de9a1b2c3d', mixed = 'aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0dF', shown: string[] = []
+  for (const line of ['  -u me:@ https://x.test', '\' -u "me:@" -m20 "$U/"', "  --user 'me:@' \\", 'curl -s \\\n  -u me:@ x', 'https://speedy-nodes-nyc.moralis.io/@/avalanche/mainnet', 'https://eth-mainnet.g.alchemy.com/v2/@', 'wss://base-mainnet.g.alchemy.com/v2/@', '[x](https://mainnet.infura.io/v3/@)', '`https://a-b.quiknode.pro/@/`', 'https://rpc.ankr.com/eth/@', 'https://discord.com/api/webhooks/123456789012345678/@', 'https://hooks.slack.com/services/T0AB/B0CD/@', 'https://lb.drpc.org/ogrpc?network=base&dkey=@', 'https://api.telegram.org/bot12345678:@/getMe', 'https://rpc.example.test/@'])
+    for (const secret of [hex, mixed]) if (masked(`## Now\n${line.replace('@', () => secret)}\n`).includes(secret)) shown.push(line)
+  expect(shown).toEqual([])
+  expect(masked(`## Now\nhttps://eth-mainnet.g.alchemy.com/v2/${hex}/x\n`)).toBe('## Now\nhttps://eth-mainnet.g.alchemy.com/v2/[redacted]/x\n')
+  for (const line of ['docker run -u 1000:1000 x', 'docker run -u app:app x', 'sudo -u bob ls', 'curl x; date -u +%H:%M', 'git push -u origin:refs/heads/part-12', `https://code.example.test/a/b/commit/${hex}12345678`, `https://rpc.example.test/tx/0x${hex}${hex}`, 'https://eth-mainnet.g.alchemy.com/v2/$KEY', 'https://eth-mainnet.g.alchemy.com/v2/${KEY}', 'https://www.alchemy.com/docs/how-to-read-erc-20-tokens-2', 'https://discord.com/api/webhooks/123456789012345678', `https://docs.example.test/${hex}`]) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
+})
+
+test('a line with more names of secrets than any text holds is hidden from there on, and only that line', () => {
+  const text = `x ${'token=a.b; '.repeat(30_000)}password=hunter2hunter2 end-12\nNext line, name-12\n`, out = maskSecrets(text)
+  expect(out).not.toMatch(/hunter|end-12/)
+  expect(out.endsWith('\nNext line, name-12\n')).toBe(true)
+  const near = `x ${'token=a.b; '.repeat(2_000)}end-12\n`
+  expect(maskSecrets(near)).toContain('end-12')
 })
 
 test.each(ways)('a pair of a name and a value loses the value when the name is a secret\'s: %s', (_, masked) => {

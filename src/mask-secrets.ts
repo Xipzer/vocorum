@@ -340,6 +340,9 @@ function literals(text: string, at: number, name: string, strength: number, show
 const BELOW_LINES = 200, BELOW_LENGTH = 8000
 // Of this many names on one line each reads the line to its end, any further one only its last characters.
 const LINE_NAMES = 40
+// A line with more names of secrets than any text holds: what stands behind them is hidden unread, or a line of some
+// megabytes would hold the hub for seconds.
+const LINE_MOST = 20_000
 const WANTS_MORE = /(?:^|[\s)\]"'`])(?:=>|:?=|:|\+|\|\||\?\??|&&?)$|(?:^|\s)[|>][-+]?\d?$|\\$/
 const BODY = /(?:\)|=>)[ \t]*\{$/
 const LOOKS_SECRET = /(?<![\w-])(?=[\w-]{0,40}\d)(?=[\w-]{0,40}[A-Za-z])[\w-]{6,}|[\w+/=-]{20,}/
@@ -605,6 +608,7 @@ function assigned(text: string, page: boolean, reads: Reads): Span[] {
     if (sep === ':' && passOutcome(name)) strength = WEAK
     if (strength) {
       if (at > lineEnd) { const eol = text.indexOf('\n', at); lineEnd = eol < 0 ? text.length : eol; names = 0 }
+      if (names >= LINE_MOST) { spans.push([at, lineEnd]); ASSIGNED.lastIndex = lineEnd; continue }
       const kind = `${strength} ${sureOf(text, at, name)}`, covered = at < (read.get(kind) ?? -1), under = below(text, lead, at, name, strength, page, covered, lineEnd, names++ > LINE_NAMES)
       if (under) {
         spans.push(...under.hide)
@@ -678,7 +682,7 @@ const STAND_IN = /^(?:\$[A-Za-z_]\w{0,60}|\$\{[^}\s]{1,80}\}|\$\([^\n]{0,300}|%\
 const SENTENCE = /^(?:a|an|and|are|as|at|be|but|by|can|does|flag|flags|for|from|goes|has|if|in|into|is|it|its|must|needs|not|of|on|option|options|or|shows|so|takes|that|the|then|to|was|when|which|will|with|without)[.,:]?$/i
 const ARGUMENT = /(?:[^\s"'`;|<>()\\]|\\ |\\(?!["'`\\nrt])[^\s]?)+/y
 // The tools that take a secret behind a flag whose name does not say so, or with none: each up to where the secret begins.
-const USER = `\\\\{0,7}["']?[^\\s:"'\\\\]{1,80}["']?:`, GAP = '[^\\n]{0,400}?[ \\t]'
+const USER = `(?![+%])\\\\{0,7}["']?[^\\s:"'\\\\]{1,80}["']?:`, GAP = '[^\\n]{0,400}?[ \\t]'
 const LIST_GAP = `[ \\t]{0,8},[^\\n\\]]{0,400}?\\1`
 const LOGIN = new RegExp(`(?:${[
   `\\bcurl\\b${GAP}(?:-u|--(?:proxy-)?user)[ \\t=]{0,8}${USER}`, `\\b(?:https?|xh)[ \\t](?:${GAP})?(?:-a|--auth)[ \\t=]{1,8}${USER}`, `\\bsshpass[ \\t]{1,8}-p[ \\t]{0,8}(?=\\S)`,
@@ -710,6 +714,14 @@ const URL_USER = /\bhttps?:\/\/(?=[^\s:@/"'`]{0,255}\d)([^\s:@/"'`]{8,256})(?=@)
 // One argument. In a shell what stands right behind a quote is the same word: "ab"cd, ab"c d", 'it'"'"'s'. `alone`: in a
 // list, a call or a pair the value ends with its quote.
 const MORE = /(?:[\w@!#%^&*+=~/-]|["'][\w@!#%^&*+=~/-]|"'"')/y
+// The same with curl on a line above, or behind a name of its own. A number is a group and a path a branch.
+const LOGIN_FLAG = /(?<![\w-])(?:-u|--(?:proxy-)?user)(?:[ \t]{1,8}|=)\\{0,7}["']?[A-Za-z_][\w.@-]{0,80}:(?=[^\s"'\\]{5,4096})(?!\d+(?:[\s"'\\]|$))(?![^\s"'\\]{0,4096}\/)/g
+// Services whose address holds the key: https://eth-mainnet.g.alchemy.com/v2/x, https://hooks.slack.com/services/T0/B0/x.
+const KEYED_URL = /\b(?:https?|wss?):\/\/([\w.-]{1,253})(?::\d{1,5})?(\/[^\s"'`<>\\]{1,2000})/gi
+const KEYED_HOST = /(?:^|\.)(?:moralis\.io|alchemy(?:api)?\.(?:com|io)|infura\.io|quiknode\.pro|ankr\.com|getblock\.io|chainstack\.com|drpc\.org|blastapi\.io|nodereal\.io|onfinality\.io|helius-rpc\.com|make\.com|zapier\.com|slack\.com|telegram\.org|pipedream\.net|webhook\.site|ifttt\.com)$|(?:^|[.-])(?:rpc|nodes?|hooks?|webhooks?)[.-]/i
+const URL_KEY = /^(?:bot\d{6,12}:[\w-]{20,}|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}|(?=[\w-]*\d)(?=[\w-]*[A-Za-z])(?!0x[\da-f]+$)(?![a-z\d]+(?:[-_][a-z\d]+)+$)[\w-]{20,512})$/i
+const maskAddresses = (text: string) => text.replace(KEYED_URL, (all, host: string, path: string) => KEYED_HOST.test(host) || /\/webhooks?\//i.test(path)
+  ? all.slice(0, -path.length) + path.replace(/[^/?&=#.,;)]+/g, (part) => (URL_KEY.test(part) ? REDACTED : part)) : all)
 function argument(text: string, at: number, alone = false): Span {
   const held = escaped(text, at)
   if (held) return held
@@ -767,6 +779,8 @@ function argued(text: string, page: boolean, reads: Reads): Span[] {
     if (value && value !== REDACTED && !STAND_IN.test(value)) spans.push([start, end])
     LISTED.lastIndex = end
   }
+  LOGIN_FLAG.lastIndex = 0
+  while (LOGIN_FLAG.exec(text)) LOGIN_FLAG.lastIndex = given(LOGIN_FLAG.lastIndex, WEAK)
   for (const rule of [LOGIN, PIPED, FED]) for (rule.lastIndex = 0; rule.exec(text); ) rule.lastIndex = given(rule.lastIndex)
   SETS.lastIndex = 0
   for (let m = SETS.exec(text); m; m = SETS.exec(text)) { if (nameStrength(m[1]!.replace(/\W+/g, '_'))) SETS.lastIndex = given(SETS.lastIndex) }
@@ -852,7 +866,7 @@ function maskPlain(text: string, at = 0, blocks?: Span[], page = false) {
   for (const [kind, regex] of Object.entries(SECRET_PATTERNS)) if (kind !== 'env_secret') safe = safe.replace(regex, REDACTED)
   safe = safe.replace(AUTHORIZATION, (all, lead: string, value: string) => (secretLike(value, WEAK, false) ? lead + REDACTED : all))
   safe = safe.replace(BEARER, `$1${REDACTED}`).replace(URL_PASSWORD, `$1${REDACTED}`)
-  safe = maskRows(safe).replace(URL_USER, (all, user: string) => all.slice(0, -user.length) + REDACTED)
+  safe = maskRows(maskAddresses(safe)).replace(URL_USER, (all, user: string) => all.slice(0, -user.length) + REDACTED)
   // From where to where each statement was read that is longer than its line.
   const read: Span[] = [], reads: Reads = (start, end) => { read.push([start, end]) }
   // Both read the same text and what either hides is hidden: a mark of the one, put in first, would change what the other finds.
