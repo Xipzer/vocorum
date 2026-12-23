@@ -87,9 +87,9 @@ export function FirstSteps() {
           </span>
           <span className="welcome-text">
             <b>{s.title}</b>
-            <span>{s.copies && copied === s.copies ? 'Copied' : s.note}</span>
+            <span role={s.copies && 'status'}>{s.copies && copied === s.copies ? 'Copied' : s.note}</span>
           </span>
-          <Icon name={s.copies ? 'copy' : 'chevron'} size={16} />
+          <Icon name={!s.copies ? 'chevron' : copied === s.copies ? 'check' : 'copy'} size={16} />
         </button>
       ))}
     </div>

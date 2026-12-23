@@ -103,7 +103,8 @@ passkey. For more locked-down levels follow `.agents/skills/vocorum-security/SKI
 - **Their Discord history:** `docs/migrate-from-discord.md` (ask before every step that
   reads or changes their Discord).
 - **Agents that post here (Kimaki):** `vocorum kimaki setup <machine>` on each machine that
-  runs one; the welcome page shows the same command.
+  runs one. On a Linux hub computer the app does it too: **Connect this computer** on the
+  welcome page.
 - **The desktop app on this computer:** after step 3 (the app connects the way other devices
   do), `vocorum pair <name> --here`.
 - **Updates:** the hub tells its owner in the app (Settings > Updates); `vocorum update`

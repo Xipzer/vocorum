@@ -105,6 +105,37 @@ test.skipIf(!behaviour)('it asks first, shows each stage, and a failure can be t
   } finally { await p.context().close() }
 }, 60_000)
 
+test.skipIf(!behaviour)('a step that copies says so where it was pressed, and says when it could not', async () => {
+  for (const size of ['desktop', 'phone'] as const) {
+    const p = await f.page(size)
+    try {
+      await machine(p, { here: false })
+      await p.addInitScript(() => {
+        const clipboard = { text: '', refuse: false }
+        Object.assign(window, { clipboard })
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { if (clipboard.refuse) throw new Error('refused'); clipboard.text = text } } })
+      })
+      await f.go(p, `#/c/${home}`)
+      const step = p.locator('.welcome-step', { hasText: 'Move from Discord' }), said = step.getByRole('status')
+      const icon = () => step.locator('svg').last().innerHTML()
+      const before = await icon(), height = (await step.boundingBox())!.height
+      if (size === 'phone') await step.tap()
+      else await step.click()
+      await expect.poll(() => said.innerText()).toBe('Copied')
+      expect(await icon()).not.toBe(before)
+      expect((await step.boundingBox())!.height).toBe(height)
+      expect(await p.evaluate(() => (window as unknown as { clipboard: { text: string } }).clipboard.text)).toContain('docs/migrate-from-discord.md')
+      await expect.poll(() => said.innerText()).toBe('Copy instructions for your AI agent')
+      expect(await icon()).toBe(before)
+      await p.evaluate(() => { (window as unknown as { clipboard: { refuse: boolean } }).clipboard.refuse = true })
+      if (size === 'phone') await step.tap()
+      else await step.click()
+      await p.getByText('Could not copy. Try again.').waitFor()
+      expect(await said.innerText()).not.toBe('Copied')
+    } finally { await p.context().close() }
+  }
+}, 60_000)
+
 test.skipIf(!behaviour)('the first steps have their full height from their first frame, and never go back to asking', async () => {
   for (const size of ['desktop', 'phone'] as const) {
     const p = await f.page(size)
