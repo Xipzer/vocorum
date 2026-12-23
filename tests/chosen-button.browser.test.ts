@@ -113,6 +113,34 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
   }, 90_000)
 }
 
+// Answered on another device too: the line that comes is shorter than the buttons were, and the chat above came down by
+// that much at once. The row folds from its height with the buttons.
+check('the room the buttons had is given up in one move, not at once', async () => {
+  const go = await channel.send({ content: '', components: [{ type: 1, components: [button('fold:1', 'Go on', 1), button('fold:2', 'Wait')] }] } as never)
+  const p = await open(390, 844)
+  const line = p.locator(`#m-${go.id}`)
+  await line.getByRole('button', { name: 'Go on' }).waitFor()
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  // Held where it starts, so the first frame is what is measured.
+  await p.evaluate(() => {
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (this: Element, ...how: Parameters<typeof animate>) {
+      const a = animate.apply(this, how)
+      if (this.matches('.message')) a.pause()
+      return a
+    }
+  })
+  const height = () => line.evaluate((el) => (el as HTMLElement).offsetHeight)
+  const asked = await height()
+  await go.edit({ content: '-# clicked "Go on"', components: [] })
+  await line.locator('.clicked-marker').waitFor()
+  expect(await height()).toBe(asked)
+  const clock = await line.evaluate((el) => el.getAnimations().map((a) => { const ms = Number(a.effect!.getTiming().duration); a.finish(); return ms }))
+  expect(clock).toEqual([180])
+  expect(await height()).toBeLessThan(asked)
+  await p.context().close()
+}, 60_000)
+
 /** The ring and the words are inside the button, side by side and in the middle of it. */
 const ringOff = (b: Locator) => b.evaluate((el) => {
   const r = el.getBoundingClientRect(), d = el.querySelector('.waits-ring')!.getBoundingClientRect(), w = el.querySelector('.waits')!.getBoundingClientRect()

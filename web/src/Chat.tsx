@@ -1126,20 +1126,26 @@ const MessageItem = memo(function MessageItem({
       setEditing(current => current === editing ? null : current)
     } finally { setSaving(false) }
   }
+  // The row's height with the controls that were answered: read as the answer is drawn, the last moment it stands so.
+  // Whoever answered and on whatever device, what comes in their place is mostly shorter.
+  const controls = useRef({ of: message.components, height: 0 })
+  if (controls.current.of !== message.components) {
+    const gone = Boolean(controls.current.of?.length) && !message.components?.length
+    controls.current = { of: message.components, height: gone ? (document.getElementById(`m-${message.id}`)?.offsetHeight ?? 0) : 0 }
+  }
   const answeredFrom = useRef<{ button: HTMLElement; height: number } | null>(null)
   useLayoutEffect(() => {
-    if (!answeredFrom.current) return
-    const { button, height } = answeredFrom.current
+    const { button, height } = answeredFrom.current ?? { height: controls.current.height }
     answeredFrom.current = null
-    if (button.isConnected) return
+    controls.current.height = 0
+    if (button ? button.isConnected : !height) return
     const row = document.getElementById(`m-${message.id}`)
-    // A bot can replace the entire selector with a short confirmation. Let
-    // normal bottom following take up the space as the control folds away.
+    // Normal bottom following takes up the space as the controls fold away.
     if (row && height > row.offsetHeight) {
       const { ms, ease } = motionAt(row, '--nav', '--nav-ease')
       if (ms) row.animate([{ minHeight: `${height}px` }, { minHeight: `${row.offsetHeight}px` }], { duration: ms, easing: ease })
     }
-    if (document.activeElement !== document.body) return
+    if (!button || document.activeElement !== document.body) return
     ;(row?.querySelector<HTMLElement>('.select-trigger:not(:disabled)') ?? row)?.focus({ preventScroll: true })
   }, [message.components, message.id])
   const [picker, setPicker] = useState<DOMRect | null>(null)
