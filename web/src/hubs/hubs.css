@@ -1,0 +1,52 @@
+/* The hubs of this app, above everything of the one that shows (only with more than one). Each says its name: two may have the same letters. */
+.rail-hubs {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--rail-gap);
+}
+.rail-hub-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 72px;
+}
+/* Round, and the open one ringed, without the bar: the filled tile with the bar below is the open server's. */
+.rail .rail-hub .rail-hub-tile > .rail-guild {
+  border-radius: 50%;
+}
+.rail .rail-hub.active .rail-hub-tile > .rail-guild {
+  background: var(--rail-button, var(--bg-3));
+  color: var(--text-strong);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.rail-hub-name {
+  width: 64px;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 14px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-hub.active > .rail-hub-name {
+  color: var(--text-strong);
+}
+/* Its bar says unread only; under the pointer it does not grow into a server's. */
+.rail .rail-hub:not(.unread) .rail-pip {
+  opacity: 0;
+}
+.rail .rail-hub .rail-pip {
+  --pill: 8;
+}
+/* What tells a false link from a true one: whole, however long. */
+.hub-address {
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.add-hub {
+  align-self: flex-start;
+}

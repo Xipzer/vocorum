@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import { Dialog } from './Dialog.tsx'
+import { useHubName, useOtherHubs } from './hubs/hubs.ts'
 import { signOut } from './signout.ts'
 import { store, useStore } from './store.ts'
 
@@ -16,6 +17,7 @@ export function LogOutHost() {
     open = () => setRequest({ access: store.data.viewerVersion, current: store.viewerGuard() })
     return () => void (open = null)
   }, [])
+  const here = useHubName(), others = useOtherHubs()
   if (!request || request.access !== access || !request.current()) return null
   const confirm = () => {
     if (request.current() && request.access === store.data.viewerVersion) void signOut()
@@ -36,7 +38,8 @@ export function LogOutHost() {
         </>
       )}
     >
-      <p>Are you sure you want to log out? This device will need a new pairing code to sign in again.</p>
+      <p>Are you sure you want to log out{here && ` of ${here}`}? This device will need a new pairing code to sign in again.</p>
+      {here && <p>{others.map((h) => h.name).join(' and ')} {others.length > 1 ? 'stay' : 'stays'} in this app.</p>}
     </Dialog>
   )
 }

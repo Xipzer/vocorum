@@ -83,6 +83,15 @@ export async function iosApp(context: BrowserContext, origin: string, device: 'p
   await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 }))
   await context.route('**/app/info', (route) => route.fulfill({ json: { version: '0.2.70', platform: 'ios', paired: true, signedOut: false, origin, device, pendingLink: null, features } }))
 }
+/** This machine's WebKit has no sound: asked for a microphone or for an output, its page ends. What is drawn is tested
+ *  there, over an output that does nothing; what is heard, in Chromium. For any test that joins a call. */
+export async function soundless(context: BrowserContext) {
+  if (engine === 'webkit') await context.addInitScript(`(() => {
+    const nothing = new Proxy(function () {}, { get: (_, k) => (k === 'then' || k === Symbol.toPrimitive ? undefined : k === 'state' ? 'suspended' : k === 'stream' ? null : nothing), apply: () => nothing, set: () => true })
+    window.AudioContext = function () { return nothing }
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: () => Promise.reject(new Error('no microphone')), enumerateDevices: async () => [], addEventListener() {}, removeEventListener() {} } })
+  })()`)
+}
 /** What the app says before its keyboard moves: the keyboard's height on the screen (0: down). The page, opened as the app, moves its own layers. */
 export const appKeyboard = (p: Page, height: number) =>
   p.evaluate(`(() => { const r = document.documentElement; r.dataset.kbAt = String(Date.now()); r.style.setProperty('--kb-duration', '60ms'); r.style.setProperty('--kb-height', '${height}px'); r.style.setProperty('--kb-cover', '${height}px'); r.dataset.kb = ${height} ? 'open' : 'closed'; window.dispatchEvent(new Event('vocorum:viewport')) })()`)

@@ -107,8 +107,8 @@ function Ghost({ id, into, self, spot, landing, rail, onLanded, children }: { id
 
 type Pressed = (el: HTMLElement, at: { x: number; y: number }) => void
 /** `open`: the server that shows as the open one, if any does. `clock`: another once a mute has run out. `onLift`: something is being moved, and its menu goes. */
-export const ServerRail = memo(function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, onAdd, children }: {
-  current: string; open: string | null; clock: number; onGuild: (id: string) => void; onPress: (id: string, ...at: Parameters<Pressed>) => void; onFolder: (folder: ServerFolder, ...at: Parameters<Pressed>) => void; onLift: () => void; /** None: he may not make a server here. */ onAdd?: () => void; children: ReactNode
+export const ServerRail = memo(function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, onAdd, adds = ADD_SERVER, children }: {
+  /** What the plus is for. */ adds?: string; current: string; open: string | null; clock: number; onGuild: (id: string) => void; onPress: (id: string, ...at: Parameters<Pressed>) => void; onFolder: (folder: ServerFolder, ...at: Parameters<Pressed>) => void; onLift: () => void; /** None: he may not make a server here. */ onAdd?: () => void; children: ReactNode
 }) {
   drawn('server-rail')
   const columns = useColumns()
@@ -215,7 +215,7 @@ export const ServerRail = memo(function ServerRail({ current, open, onGuild, onP
         {admin && <i className="rail-line" aria-hidden />}
         {admin && server(admin)}
         {onAdd && (
-          <button className="rail-item" onClick={onAdd} title={ADD_SERVER} aria-label={ADD_SERVER} aria-haspopup="dialog">
+          <button className="rail-item" onClick={onAdd} title={adds} aria-label={adds} aria-haspopup={adds === ADD_SERVER ? 'dialog' : undefined}>
             <span className="rail-guild rail-add"><Icon name="plus" size={20} /></span>
           </button>
         )}

@@ -7,6 +7,9 @@ import { Dialog } from './Dialog.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { failureText } from './failure.ts'
 import { orNotDone } from './hub-away.ts'
+import { ADD_HUB } from './hubs/Hubs.tsx'
+import { addHub } from './hubs/hubs.ts'
+import { appCan } from './native.ts'
 import { Icon } from './icons.tsx'
 import { useKept } from './kept.ts'
 import { IMAGE_LIMIT, IMAGE_TYPES } from './SettingsKit.tsx'
@@ -77,6 +80,7 @@ export function AddServer({ onMade, onClose }: { onMade: (id: string) => void; o
         <input value={name} maxLength={100} autoFocus onChange={(e) => change({ name: e.target.value })} />
       </label>
       <FormError>{error}</FormError>
+      {appCan('two-hubs') && <button type="button" className="link-button add-hub" disabled={busy} onClick={() => { cancel(); onClose(); void addHub().catch(() => {}) }}>{ADD_HUB}</button>}
     </Dialog>
   )
 }

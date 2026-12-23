@@ -8,6 +8,8 @@
 import { whyOut } from './signout.ts'
 import { useEffect, useRef, useState } from 'react'
 import { loginError } from './login.ts'
+import { ADD_HUB, HubLink, LeaveFirstScreen } from './hubs/Hubs.tsx'
+import { hubFailure, nameHub, useOtherHubs } from './hubs/hubs.ts'
 import { appCan, appInfo, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
 import { pairLinkOf } from './pair-link.ts'
 import { FormError } from './ErrorNote.tsx'
@@ -58,12 +60,17 @@ export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => 
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<{ text: string; then?: 'hub' | 'advanced' | 'code' } | null>(null)
   const handed = useRef<string | null>(null)
+  // Another hub is in this app already, and this place is a new one for a further hub.
+  const [further, setFurther] = useState(false)
+  const others = useOtherHubs(), beside = others.find((h) => h.own) ?? others[0]
+  const [asked, setAsked] = useState<string | null>(null)
   // What went wrong, from the app's 'WORD: message' or the hub's own words, as its sentence and fix.
   const fail = (text: string) => {
     // The app also says hub-not-found in words: the same as NO_HUB.
     const kind = /^([A-Z_]+): /.exec(text)?.[1] ?? (/hub-not-found/.test(text) ? 'NO_HUB' : undefined)
-    const known = kind ? FAILURES[kind] : undefined
-    if (kind === 'BAD_CODE') setError({ text: loginError(new Error(text.slice(kind.length + 2))) })
+    const known = kind ? FAILURES[kind] : undefined, ofHubs = kind && hubFailure(text, '')
+    if (ofHubs) setError({ text: ofHubs })
+    else if (kind === 'BAD_CODE') setError({ text: loginError(new Error(text.slice(kind.length + 2))) })
     else if (known) {
       setError(known)
       if (known.then === 'hub') setHub((h) => h ?? '')
@@ -87,6 +94,7 @@ export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => 
       void appInfo()
         .then((i) => {
           setPaired(i.paired && !again ? (i.origin ?? '') : null)
+          setFurther(Boolean(i.place?.new && i.place.others))
           // Opened by a link, the app may have started pairing before this page listened.
           if (i.pairing) setBusy(`Adding this device to ${i.pairing}`)
           // A link opened here (a browser on this device handing over): with no hub yet this screen
@@ -96,6 +104,8 @@ export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => 
           handed.current = pending
           setCode(pending)
           if (i.paired) setStep('advanced')
+          // Without a question only while the app has no hub at all, or where he said yes to this link before (its name is given).
+          else if (i.place?.others && !i.place.named) setAsked(pending)
           else void run(`Adding this device to ${hubOf(pending) ?? 'your hub'}`, () => pairApp(pending))
         })
         .catch(() => {})
@@ -140,8 +150,8 @@ export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => 
     <div className="login">
       <div className="login-card">
         <div className="login-head">
-          <h1>{paired !== null && step === 'start' ? 'Vocorum' : step === 'advanced' ? 'Advanced setup' : 'Add this device'}</h1>
-          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? 'On the hub’s computer, run vocorum pair with a name for this device and --app. Then scan or enter what it shows.' : 'On a device that is signed in, open Settings, Devices, Add a device.')}</p>
+          <h1>{paired !== null && step === 'start' ? 'Vocorum' : step === 'advanced' ? 'Advanced setup' : further ? ADD_HUB : 'Add this device'}</h1>
+          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? 'On the hub’s computer, run vocorum pair with a name for this device and --app. Then scan or enter what it shows.' : further ? 'Its owner sends you a link or a code.' : 'On a device that is signed in, open Settings, Devices, Add a device.')}</p>
         </div>
         {error && (
           <FormError className="login-error" actions={error.then === 'advanced' && step !== 'advanced' ? [{ label: 'Open Advanced setup', run: () => go('advanced') }] : []}>{error.text}</FormError>
@@ -152,7 +162,7 @@ export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => 
               Sign in
             </button>
             <div className="login-divider">
-              <span>Another hub</span>
+              <span>{appCan('two-hubs') ? 'Add this device again' : 'Another hub'}</span>
             </div>
           </>
         )}
@@ -246,6 +256,13 @@ export function NativeLogin({ again, onDone }: { again?: boolean; onDone: () => 
           </div>
         ) : (
           appCan('pair-advanced') && quiet('Advanced setup', 'advanced')
+        )}
+        <LeaveFirstScreen busy={busy !== null} />
+        {asked && beside && (
+          <HubLink link={asked} beside={beside.name} onClose={() => setAsked(null)} add={async (name) => {
+            await nameHub(name)
+            void run(`Adding ${name}`, () => pairApp(asked))
+          }} />
         )}
       </div>
     </div>

@@ -5,6 +5,7 @@
 // app appears beneath.
 
 import type { CSSProperties } from 'react'
+import { OtherHubs } from './hubs/Hubs.tsx'
 
 /** `waiting`: counting down to the next try. `trying`: a try is out. `back`: the hub answered. */
 export type RetryState = 'waiting' | 'trying' | 'back'
@@ -59,6 +60,7 @@ export function HubUnreachable({ state, left, whole, title = "Can't reach the hu
         <button className="button wide" tabIndex={back ? -1 : undefined} onClick={onTry}>
           Try again
         </button>
+        {!back && <OtherHubs />}
         {onAdd && !back && (
           <button className="link-button login-help" onClick={onAdd}>
             Add this device again

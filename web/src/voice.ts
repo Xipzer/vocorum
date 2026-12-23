@@ -5,6 +5,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
+import { asksToLeaveCall } from './hubs/hubs.ts'
 import { native, nativeVoiceSocket } from './native.ts'
 import { droppedInApp, newPlayout, playFrame, type Playout, type PlayoutStats } from './playout.ts'
 
@@ -378,9 +379,10 @@ export async function setInput(id: string) {
 }
 
 /** Join a voice channel, or with `live` (and its name) talk to a thread, its talk room, or call a person. */
-export async function join(channelId: string, meId: string, live?: { title: string; person?: boolean }) {
+export async function join(channelId: string, meId: string, live?: { title: string; person?: boolean }, leaveOther = false) {
   const person = live?.person === true, talk = Boolean(live) && !person
   if (ui.channelId === channelId && ui.status !== 'idle') return
+  if (!leaveOther && asksToLeaveCall(() => void join(channelId, meId, live, true))) return
   leave()
   // Talking is the point of a talk: it opens with the mic live (Xipz, 20 Dec), and so does a call to a person.
   set({ channelId, status: 'connecting', error: null, talk, person, talkEnded: null, ...(live && { mute: false }) })
@@ -417,7 +419,7 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
   let ws: WebSocket
   try {
-    ws = native ? nativeVoiceSocket(query) : new WebSocket(`${proto}//${location.host}/client/voice?${query}`)
+    ws = native ? nativeVoiceSocket(query, leaveOther) : new WebSocket(`${proto}//${location.host}/client/voice?${query}`)
   } catch {
     stream?.getTracks().forEach((t) => t.stop())
     stopOutput(attempt)

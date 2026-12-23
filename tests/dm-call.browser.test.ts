@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { engine, ready, signedContext, startFold, still, type Fold, type Size } from './fold-kit.ts'
+import { engine, ready, signedContext, soundless, startFold, still, type Fold, type Size } from './fold-kit.ts'
 import { memberDevice, waitFor } from './helpers.ts'
 
 let f: Fold
@@ -24,19 +24,15 @@ const light: Record<string, string> = process.env['FOLD_LIGHT'] ? { theme: 'ligh
 // The worklet's script is asked for without the session: from the file.
 const worklet = (p: Page) => p.context().route('**/voice-worklet.js', (r) => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.resolve(import.meta.dirname, '../web/public/voice-worklet.js'), 'utf8') }))
 // The ringing is heard by what it asks the browser to play.
-const ears = (p: Page) => p.addInitScript((mic) => {
-  // This machine's WebKit has no sound: asked for a microphone or for an output, its page ends. What is drawn is tested
-  // there, over an output that does nothing; what is heard, in Chromium.
-  if (!mic) {
-    const nothing: object = new Proxy(function () {}, { get: (_, k) => (k === 'then' || k === Symbol.toPrimitive ? undefined : k === 'state' ? 'suspended' : k === 'stream' ? null : nothing), apply: () => nothing, set: () => true })
-    Object.assign(window, { AudioContext: function () { return nothing } })
-    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: () => Promise.reject(new Error('no microphone')), enumerateDevices: async () => [], addEventListener() {}, removeEventListener() {} } })
-  }
-  const w = window as unknown as { rang: number }
-  w.rang = 0
-  const start = OscillatorNode.prototype.start
-  OscillatorNode.prototype.start = function (when) { w.rang++; return start.call(this, when) }
-}, engine !== 'webkit')
+const ears = async (p: Page) => {
+  await soundless(p.context())
+  await p.addInitScript(() => {
+    const w = window as unknown as { rang: number }
+    w.rang = 0
+    const start = OscillatorNode.prototype.start
+    OscillatorNode.prototype.start = function (when) { w.rang++; return start.call(this, when) }
+  })
+}
 const rang = (p: Page) => p.evaluate(() => (window as unknown as { rang: number }).rang)
 async function mine(size: Size = 'desktop', at = `#/c/${dm}`) {
   const p = await f.page(size, light, typeof size === 'object' ? { touch: true } : {})

@@ -25,6 +25,8 @@ import { Avatar, DmAvatar, dmStatus, guildPicture, machineIcon, StatusDot, useNa
 import { GuildMark, initials, ServerRail } from './ServerRail.tsx'
 import { FolderSettings } from './FolderSettings.tsx'
 import { AddServer, LeaveServer } from './AddServer.tsx'
+import { ADD_HUB, HubRail, NameNewHub, OtherCallHost, OtherHubs } from './hubs/Hubs.tsx'
+import { addHub, useHubName } from './hubs/hubs.ts'
 import { closeFolders, openFolders } from './open-folders.ts'
 import { isFolder, type ServerFolder } from '../../src/server-order.ts'
 import { Chat } from './Chat.tsx'
@@ -60,7 +62,7 @@ import { missed } from './friends/call-words.ts'
 import { FullAccessLine } from './friends/FullAccess.tsx'
 import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
-import { appPlatform, native, shareOrigin, signInApp } from './native.ts'
+import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
 import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
 import { HubUnreachable, keyLockedWords, NEW_CERTIFICATE } from './HubUnreachable.tsx'
 import { RETRY_MS, useRetry } from './retry.ts'
@@ -2229,9 +2231,10 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   // The rail stands still while he goes from chat to chat: it is given nothing that is new at each draw.
   const railOpen = current === 'inbox' || railPick ? null : guild
   const toGuild = useSteady(onGuild), serverPress = useSteady(pressServer), folderPress = useSteady(pressFolder)
-  const dropMenu = useCallback(() => setSheet(null), []), addServer = useCallback(() => setAdding(true), [])
+  const dropMenu = useCallback(() => setSheet(null), []), addServer = useCallback(() => setAdding(true), []), newHub = useCallback(() => void addHub().catch(() => {}), [])
   const hasDms = Boolean(state.private_channels)
   const aboveServers = useMemo(() => <>
+    <HubRail />
     {hasDms && <DmRail current={railOpen} onGuild={toGuild} />}
     <GlobalRail railPick={railPick} onOpen={onOpen} />
   </>, [hasDms, railOpen, railPick])
@@ -2240,7 +2243,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     <nav ref={sidebar} className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`} aria-label="Channels">
       {guilds.length > 0 && (
         // A rail entry above the line is open: no server shows as the open one.
-        <ServerRail current={guild} open={railOpen} clock={clock} onGuild={toGuild} onPress={serverPress} onFolder={folderPress} onLift={dropMenu} onAdd={state.features?.includes('make-server') ? addServer : undefined}>
+        <ServerRail current={guild} open={railOpen} clock={clock} onGuild={toGuild} onPress={serverPress} onFolder={folderPress} onLift={dropMenu} onAdd={state.features?.includes('make-server') ? addServer : appCan('two-hubs') ? newHub : undefined} adds={state.features?.includes('make-server') ? undefined : ADD_HUB}>
           {aboveServers}
         </ServerRail>
       )}
@@ -3688,11 +3691,13 @@ function Main() {
   const placeGuild = placeEntry || activeGuild === DM_GUILD ? null : (store.guilds().find((g) => g.id === activeGuild) ?? null)
   const placeMark: PlaceMark | null = placeEntry ? null : activeGuild === DM_GUILD ? { glyph: 'chat' } : { image: guildPicture(placeGuild), initials: initials(placeName) }
   const placeKey = JSON.stringify(placeMark)
+  const hubName = useHubName()
   useEffect(() => {
     setPlace(placeName, placeMark)
     const title = here && activeGuild !== DM_GUILD ? `${here} | ${placeName}` : here ?? placeName
-    document.title = inboxCount ? `(${inboxCount}) ${title}` : title
-  }, [placeName, placeKey, here, activeGuild, inboxCount])
+    const named = hubName ? `${title} | ${hubName}` : title
+    document.title = inboxCount ? `(${inboxCount}) ${named}` : named
+  }, [placeName, placeKey, here, activeGuild, inboxCount, hubName])
 
   return (
     <div className="app">
@@ -3801,6 +3806,8 @@ function Main() {
       <DockDialogs onOpen={open} />
       <DockAsks />
       <PairLinkHost />
+      <NameNewHub />
+      <OtherCallHost />
       <DeleteNotices />
       <OpenHereNotice />
       <Notice state={state} current={current} onOpen={(channelId, messageId) => jump(channelId, messageId)} />
@@ -4078,6 +4085,7 @@ export function App() {
               <button className="button wide" onClick={() => sessionActions.settings?.('devices')}>
                 Add a device
               </button>
+              <OtherHubs />
             </div>
             <SettingsHost />
             <button className="link-button login-help" onClick={() => void signOut()}>

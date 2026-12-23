@@ -6,7 +6,7 @@
 import { eventSequence } from './event-sequence.ts'
 
 type Frame = { t: string; d: any; s?: number }
-type Info = { version: string; build?: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null; /** A link the app is pairing from now: the hub's short name. */ pairing?: string | null; update?: string | null; features?: string[]; ui?: { running: number | null; ready: number | null; builtin: number } }
+type Info = { /** With app feature "two-hubs": this page's place among the hubs of this app. `named`: he confirmed its name. */ place?: { id: string; name: string; named: boolean; others: number; new: boolean }; version: string; build?: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null; /** A link the app is pairing from now: the hub's short name. */ pairing?: string | null; update?: string | null; features?: string[]; ui?: { running: number | null; ready: number | null; builtin: number } }
 
 export const native = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -141,7 +141,7 @@ export const confirmSecretInApp = (name: string, action: 'reveal' | 'change', bo
 // than half a second of audio is waiting (a stalled link), the oldest audio is dropped.
 // The app's own late-audio notice ({__voice: 'late', user_id, dropped, kept}) is handed on as
 // text, as hub text frames are; voice.ts counts it.
-export function nativeVoiceSocket(query: string): WebSocket {
+export function nativeVoiceSocket(query: string, leaveOther = false): WebSocket {
   type Sent = string | ArrayBuffer | ArrayBufferView
   const socket = {
     readyState: 0 as number,
@@ -187,7 +187,7 @@ export function nativeVoiceSocket(query: string): WebSocket {
         socket.onclose?.({ code: (frame as { code: number }).code, reason: (frame as { reason?: string }).reason ?? '' })
       } else socket.onmessage?.({ data: JSON.stringify(frame) })
     }
-    return invoke('voice_open', { query, channel })
+    return invoke('voice_open', { query, channel, ...(leaveOther && { leaveOther }) })
   }).catch(() => {
     socket.readyState = 3
     socket.onclose?.({ code: 1006, reason: 'Could not start voice in the app. Join again to retry.' })
