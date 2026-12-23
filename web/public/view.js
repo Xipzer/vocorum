@@ -110,7 +110,12 @@
     return shows(true).then(function (r) {
       if (at.pathname !== '/client/state' || !r.ok) return r
       // His own view must never stand here under their name.
-      return r.clone().json().then(function (s) { if (s.me && s.me.id !== who) { end(); throw new TypeError('The view is over.') } return r })
+      return r.json().then(function (s) {
+        if (s.me && s.me.id !== who) { end(); throw new TypeError('The view is over.') }
+        // The hub names the device after the pass. A new pass is the same window still: under another name the page would begin anew, away from the open chat.
+        if (s.device) s.device.id = 'view'
+        return new Response(JSON.stringify(s), { status: r.status, headers: r.headers })
+      })
     })
   }
   put(window, 'XMLHttpRequest', function () {

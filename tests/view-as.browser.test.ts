@@ -176,19 +176,21 @@ check('Done brings him back to where he was, as himself', async () => {
 check('a pass that ran out is asked for anew, once; refused, the view says that it has ended and asks nothing more', async () => {
   const { p, say, asked } = await look('desktop')
   await p.locator('.chat-history').getByText('The label, second cut.').waitFor()
-  // The hub looks at every open window now and then, and at each thing it would tell it.
   const tell = () => f.demo.thread.send(`A word more, ${Date.now()}`)
-  f.hub.views.end(sam.id)
-  await tell()
+  // As after a sleep: the line is gone, and with nobody on it the pass ran out.
+  const slept = () => {
+    f.hub.views.end(sam.id)
+    for (const [ws, c] of (f.hub.events as unknown as { sockets: Map<{ close: (code: number) => void }, { view?: object }> }).sockets) if (c.view) ws.close(4003)
+  }
+  slept()
   await expect.poll(() => passes(asked).length, { timeout: 30_000 }).toBe(2)
   await tell()
-  await p.locator('.chat-history').getByText('A word more').nth(1).waitFor()
+  await p.locator('.chat-history').getByText('A word more').waitFor()
   expect(asked.filter((a) => a.what.startsWith('POST')).length).toBe(2)
   expect(await bar(p).innerText()).toContain('What Sam sees')
   // Sam is let go: the hub gives none any more.
   say.status = 404
-  f.hub.views.end(sam.id)
-  await tell()
+  slept()
   await bar(p).getByText('This view has ended').waitFor({ timeout: 30_000 })
   await p.waitForTimeout(300)
   const then = asked.length
