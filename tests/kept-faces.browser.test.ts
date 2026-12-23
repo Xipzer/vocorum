@@ -3,7 +3,7 @@
 // old one with no letter between, and what he may no longer see, or a sign-out, takes them off the device.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, signedContext, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, engine, ready, signedContext, startFold, type Fold } from './fold-kit.ts'
 import { memberDevice } from './helpers.ts'
 
 let f: Fold
@@ -18,11 +18,11 @@ afterAll(async () => { await f?.stop() })
 // With a version: someone with no picture is asked for by name alone, and has none to keep.
 const FACES = /\/client\/(avatars|machine-icons|guild-icons)\/.*\?v=/
 /** A picture of one colour, made in the page. */
-const picture = (p: Page, colour: string) => p.evaluate(async (colour) => {
-  const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), g = c.getContext('2d')!
-  g.fillStyle = colour; g.fillRect(0, 0, 64, 64)
+const picture = (p: Page, colour: string, size = 64) => p.evaluate(async ({ colour, size }) => {
+  const c = Object.assign(document.createElement('canvas'), { width: size, height: size }), g = c.getContext('2d')!
+  g.fillStyle = colour; g.fillRect(0, 0, size, size)
   return [...new Uint8Array(await (await new Promise<Blob>((done) => c.toBlob((b) => done(b!)))).arrayBuffer())]
-}, colour)
+}, { colour, size })
 const put = (p: Page, path: string, bytes: number[]) => p.evaluate(async ({ path, bytes }) => (await fetch(path, { method: 'PUT', body: new Uint8Array(bytes) })).status, { path, bytes })
 const mine = (p: Page) => p.locator('.user-panel img.avatar')
 const server = (p: Page) => p.locator('.rail-item[data-rail-server] .rail-guild').first()
@@ -198,5 +198,28 @@ test.skipIf(!behaviour)('a server picture that is slow the first time leaves its
     expect(await server(p).evaluate((el) => [/^\p{L}{1,3}$/u.test((el as HTMLElement).innerText.trim()), el.querySelectorAll('img').length])).toEqual([true, 0])
     send()
     await expect.poll(() => server(p).locator('img').evaluateAll((all) => all.map((img) => (img as HTMLImageElement).naturalWidth))).toEqual([64])
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour || engine === 'webkit')('a large face is drawn from the device but not held unpacked; a small one is held', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.thread.id}`)
+    await put(p, '/client/me/avatar', await picture(p, '#c00000', 1024))
+    await put(p, `/client/guilds/${guild()}/icon`, await picture(p, '#00c000'))
+    await expect.poll(async () => (await onDevice(p)).map((src) => src.split('/')[2])).toEqual(expect.arrayContaining(['avatars', 'guild-icons']))
+    await p.addInitScript(() => {
+      const made = (window as unknown as { made: WeakRef<HTMLImageElement>[] }).made = [] as WeakRef<HTMLImageElement>[]
+      window.Image = new Proxy(window.Image, { construct: (Real) => { const image = new Real(); made.push(new WeakRef(image)); return image } })
+    })
+    await p.reload()
+    await mine(p).waitFor(); await server(p).locator('img').waitFor()
+    expect(await colour(p, '.user-panel img.avatar')).toBe('192,0,0')
+    expect(await mine(p).getAttribute('src')).toMatch(/^blob:/)
+    const cdp = await p.context().newCDPSession(p)
+    await expect.poll(async () => {
+      await cdp.send('HeapProfiler.collectGarbage')
+      return p.evaluate(() => (window as unknown as { made: WeakRef<HTMLImageElement>[] }).made.map((ref) => ref.deref()).filter((i) => i?.src.startsWith('blob:') && /avatars|guild-icons/.test(i.src)).map((i) => i!.naturalWidth))
+    }).toEqual([64])
   } finally { await p.context().close() }
 }, 60_000)

@@ -14,11 +14,14 @@ const STORE = 'faces'
 // The hub takes a picture of up to 4 MB.
 const MAX_ONE = 4_200_000
 const MAX_ALL = 12_000_000
+// Unpacked, a picture is many times its bytes, and WebKit lets go of none that is held: twenty of 1024 px were 87 MB.
+const MAX_HELD_ONE = 512 * 512 * 4
+const MAX_HELD = 16_000_000
 
 /** `sure`: the hub says these bytes are that version for good. Others are looked at again once a start. */
 type Kept = { owner: string; path: string; src: string; type: string; bytes: ArrayBuffer; sure: boolean }
-// `image`: held, so that the browser has it decoded and an element made for the same address shows it at once.
-type Face = Kept & { url: string; image: HTMLImageElement }
+// `image`: held where there is room, so that the browser has it decoded and an element made for the same address shows it at once.
+type Face = Kept & { url: string; image?: HTMLImageElement }
 
 let owner: string | null = null
 let generation = 0
@@ -48,23 +51,33 @@ async function change(run: (store: IDBObjectStore) => void) {
   await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error) })
 }
 
-const release = (url: string) => URL.revokeObjectURL(url.split('#')[0]!)
+const held = new Set<HTMLImageElement>()
+const unpacked = (image: HTMLImageElement) => image.naturalWidth * image.naturalHeight * 4
+function release({ url, image }: Pick<Face, 'url' | 'image'>) {
+  if (image) held.delete(image)
+  URL.revokeObjectURL(url.split('#')[0]!)
+}
 async function draw(kept: Kept): Promise<Face> {
   // Its own address goes along behind the `#`, so an element still says whose picture it draws, and which version.
   const url = `${URL.createObjectURL(new Blob([kept.bytes], { type: kept.type }))}#${kept.src}`, image = new Image()
-  image.src = url
-  try { await image.decode() } catch (e) { release(url); throw e }
+  try {
+    await new Promise((done, fail) => { image.onload = done; image.onerror = fail; image.src = url })
+    const size = unpacked(image)
+    if (size > MAX_HELD_ONE || [...held].reduce((n, i) => n + unpacked(i), size) > MAX_HELD) return { ...kept, url }
+    held.add(image)
+    await image.decode()
+  } catch (e) { release({ url, image }); throw e }
   return { ...kept, url, image }
 }
 function put(face: Face) {
   const was = faces.get(face.path)
   faces.set(face.path, face)
   // An element that shows the old one has it decoded; one still to load it takes the new address in this same turn.
-  if (was) setTimeout(() => release(was.url), 10_000)
+  if (was) setTimeout(() => release(was), 10_000)
 }
 function lose(path: string) {
   const was = faces.get(path)
-  if (was) release(was.url)
+  if (was) release(was)
   faces.delete(path)
 }
 
@@ -88,7 +101,7 @@ export function openFaces(who: string) {
     })
     await Promise.allSettled(all.map(async (kept) => {
       const face = await draw(kept)
-      if (mine !== generation || faces.has(face.path) || (named && !named.has(face.path))) return release(face.url)
+      if (mine !== generation || faces.has(face.path) || (named && !named.has(face.path))) return release(face)
       put(face)
     }))
     if (mine === generation) tell()
@@ -145,7 +158,7 @@ export function keepFace(src: string) {
     const face = await draw({ owner: who, path, src, type, bytes, sure })
     // Asked here, with nothing waited for before it is counted: many arrive together on a first start.
     const all = [...faces.values()].reduce((n, f) => n + (f.path === path ? 0 : f.bytes.byteLength), bytes.byteLength)
-    if (!current() || all > MAX_ALL) return release(face.url)
+    if (!current() || all > MAX_ALL) return release(face)
     tries.delete(src)
     put(face)
     await change((store) => { if (current()) store.put({ owner: who, path, src, type, bytes, sure } satisfies Kept) })
@@ -194,7 +207,7 @@ export function faceChanged(path: string) {
 onBytesLost(() => {
   const mine = generation
   for (const face of [...faces.values()]) void draw(face).then((again) => {
-    if (mine !== generation || faces.get(face.path) !== face) return release(again.url)
+    if (mine !== generation || faces.get(face.path) !== face) return release(again)
     put(again)
     tell()
   }, () => {})
