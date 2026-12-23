@@ -139,12 +139,15 @@ beforeAll(async () => {
         posts: async () => posts,
         uploads: async () => took.length,
         // He takes the waiting note out at once: what is kept then, and what he is told.
+        // It goes again by itself a second after it could not be written: his press comes at once, before that.
         async discard() {
           let said = null
           store.fail = (words) => { said = words }
+          const { end } = await window.finish()
+          this.full(false)
           await unsentActions(row()).discard()
           await new Promise((done) => setTimeout(done, 300))
-          return { kept: (await listVoice()).length, said }
+          return { end, kept: (await listVoice()).length, said }
         },
         out: () => Promise.all([forgetVoice(), forgetMessages()]).then(() => 'gone'),
       }
@@ -155,7 +158,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { phone: { blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { phone: { blind: (ms?: number) => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ end: string; kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -298,9 +301,7 @@ test.skipIf(!ready)('a note whose step could not be written is taken out by one 
   try {
     expect(await run('begin')).toBe('begun')
     await p.evaluate(() => (window as unknown as Phone).phone.full(true))
-    expect((await run('finish')).end).toBe('waiting')
-    await p.evaluate(() => (window as unknown as Phone).phone.full(false))
-    expect(await run('discard')).toEqual({ kept: 0, said: null })
+    expect(await run('discard')).toEqual({ end: 'waiting', kept: 0, said: null })
     expect(await run('posts')).toEqual([])
   } finally { await context.close() }
 }, 60_000)
