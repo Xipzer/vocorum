@@ -29,7 +29,9 @@ export type VoiceUi = {
   elapsedSince: number
   // A talk room: the call is with a thread's agent (the hub's Talk bot), not a voice channel.
   talk: boolean
-  // Why the last talk ended, when the hub or the network ended it and not he (Talk.tsx shows it until
+  // A call to a person in a direct message (friends/dm-calls.ts): as a talk, it opens with the mic live.
+  person: boolean
+  // Why the last talk or call to a person ended, when the hub or the network ended it and not he (Talk.tsx shows it until
   // he dismisses it or starts another call).
   talkEnded: string | null
 }
@@ -53,6 +55,7 @@ let ui: VoiceUi = {
   since: null,
   elapsedSince: 0,
   talk: false,
+  person: false,
   talkEnded: null,
 }
 const listeners = new Set<() => void>()
@@ -67,6 +70,8 @@ const set = (patch: Partial<VoiceUi>) => {
 }
 const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l))
 export const useVoice = () => useSyncExternalStore(subscribe, () => ui)
+/** The room he is in or joining; a thread's talk is none. */
+export const useRoom = () => useSyncExternalStore(subscribe, () => ui.status === 'idle' || ui.talk ? null : ui.channelId)
 // The rail follows the connection, not each change of speaker or volume.
 export const useCallChannel = () => useSyncExternalStore(subscribe, () => ui.status === 'connected' ? ui.channelId : null)
 
@@ -111,6 +116,14 @@ function talkClosed(e: CloseEvent, opened: boolean): string | null {
   // Refused before it opened (someone else is talking in the thread) or never reached.
   if (!opened) return 'The talk could not start. Someone may already be talking in this thread, or the hub could not be reached.'
   return 'The connection to the hub was lost, so the talk ended. Press Talk to start again.'
+}
+
+// The same of a call to a person.
+function callClosed(e: CloseEvent, opened: boolean): string | null {
+  if (e.code === 1000) return null
+  if (e.code === 4000) return 'You joined a call on another device, so this one ended.'
+  if (e.code === 4003) return 'You can no longer call this person.'
+  return opened ? 'The connection to the hub was lost, so the call ended.' : 'The call could not start. Try again.'
 }
 
 function sendState() {
@@ -248,9 +261,9 @@ export function leave() {
   }
   // A hold the call ends first: muted again, as he left it. A talk opened live: the bar goes back
   // to this device's own choice.
-  const mute = ui.talk ? savedMute() : held || ui.mute
+  const mute = ui.talk || ui.person ? savedMute() : held || ui.mute
   held = false
-  set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, talk: false, mute })
+  set({ channelId: null, status: 'idle', error: null, speaking: {}, listenOnly: false, since: null, talk: false, person: false, mute })
   background(null)
 }
 
@@ -363,13 +376,14 @@ export async function setInput(id: string) {
   } finally { s.retrying = false }
 }
 
-/** Join a voice channel, or with `talk` (and the thread's name) talk to a thread: its talk room. */
-export async function join(channelId: string, meId: string, talk?: { title: string }) {
+/** Join a voice channel, or with `live` (and its name) talk to a thread, its talk room, or call a person. */
+export async function join(channelId: string, meId: string, live?: { title: string; person?: boolean }) {
+  const person = live?.person === true, talk = Boolean(live) && !person
   if (ui.channelId === channelId && ui.status !== 'idle') return
   leave()
-  // Talking to an agent is the point of a talk: it opens with the mic live (Xipz, 20 Dec).
-  set({ channelId, status: 'connecting', error: null, talk: Boolean(talk), talkEnded: null, ...(talk && { mute: false }) })
-  if (talk) background(talk.title)
+  // Talking is the point of a talk: it opens with the mic live (Xipz, 20 Dec), and so does a call to a person.
+  set({ channelId, status: 'connecting', error: null, talk, person, talkEnded: null, ...(live && { mute: false }) })
+  if (live) background(live.title)
   // Must start inside the click: iPhone only plays audio started by a tap.
   const ctx = new AudioContext({ sampleRate: 48000 })
   const audio = new AbortController()
@@ -407,8 +421,8 @@ export async function join(channelId: string, meId: string, talk?: { title: stri
     stream?.getTracks().forEach((t) => t.stop())
     stopOutput(attempt)
     background(null)
-    const why = 'Could not reach the hub for voice. Join again to retry.'
-    set({ channelId: null, status: 'idle', talk: false, ...(talk ? { talkEnded: why, mute: savedMute() } : { error: why }) })
+    const why = person ? 'The call could not start. Try again.' : 'Could not reach the hub for voice. Join again to retry.'
+    set({ channelId: null, status: 'idle', talk: false, person: false, ...(live ? { talkEnded: why, mute: savedMute() } : { error: why }) })
     return
   }
   ws.binaryType = 'arraybuffer'
@@ -424,7 +438,7 @@ export async function join(channelId: string, meId: string, talk?: { title: stri
     if (session !== s) return
     const opened = ui.status === 'connected'
     leave()
-    if (talk) set({ talkEnded: talkClosed(e, opened) })
+    if (live) set({ talkEnded: (person ? callClosed : talkClosed)(e, opened) })
     else set({ error: CLOSED[e.code] ?? (e.code === 1000 ? null : e.reason || 'Voice disconnected. Join again to reconnect.') })
   }
   ws.onmessage = (e) => {
@@ -558,5 +572,5 @@ function schedule(s: Session, peer: Peer, samples: Float32Array<ArrayBuffer>) {
   playFrame(s.ctx, peer.playout, peer.out, samples)
 }
 
-/** Dismiss why the last talk ended (Talk.tsx). */
+/** Dismiss why the last talk or call ended (Talk.tsx). */
 export const endedTalk = (why: null) => set({ talkEnded: why })

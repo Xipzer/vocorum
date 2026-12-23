@@ -97,7 +97,7 @@ export type Message = {
 // A channel as the hub sends it: with the id of its newest message, which the store keeps apart
 // from the channel (store.lasts, useLast, useLasts), since it moves with every message anywhere.
 // A direct message's newest message, for the Messages list's line under the name (dms.ts lastMessage).
-export type DmPreview = { id: string; author_id: string; content: string; attachments: number }
+export type DmPreview = { id: string; author_id: string; content: string; attachments: number; /** A call's line has no words. */ call?: Message['call'] }
 export type ThreadCardSummary = { id: string; message_count: number; last_message_id: string | null; count_epoch?: string; count_revision?: number }
 export type ChannelIn = Channel & { last_message_id?: string | null; last_author_id?: string; last_message?: DmPreview | null }
 export type Channel = {
@@ -239,7 +239,11 @@ export type HubState = {
   user_status?: UserStatus
   /** To its owner: who else may give orders to the agents here (friends/FullAccess.tsx). */
   full_access?: FullAccess[]
+  /** Calls in his direct messages (friends/dm-calls.ts). */
+  dm_calls?: DmCall[]
 }
+/** `ringing`: for whom it rings, until `until` (hub time). Nobody in it: it is over. */
+export type DmCall = { channel_id: string; by: string; since: number; ringing: string[]; until: number | null; people: { user_id: string; self_mute: boolean; self_deaf: boolean }[] }
 /** `devices`: where that person is signed in; 0: not yet. */
 export type FullAccess = { id: string; name: string; devices: number }
 export type EndedAccess = {
@@ -715,6 +719,8 @@ export const api = {
   renameDevice: (id: string, name: string) => call<{ devices: DeviceInfo[] }>(`/client/devices/${id}`, { method: 'PATCH', json: { name } }),
   /** Shows a place in the app (`#/c/…`) on another device of his, as a notice there. reached: that it has Vocorum open. */
   openOn: (id: string, url: string) => call<{ reached: boolean }>(`/client/devices/${id}/open`, { method: 'POST', json: { url } }),
+  declineCall: (channelId: string) => call<void>(`/client/channels/${channelId}/call/decline`, { method: 'POST', json: {} }),
+  ringCall: (channelId: string) => call<void>(`/client/channels/${channelId}/call/ring`, { method: 'POST', json: {} }),
   endAccess: (id: string) => call<EndedAccess>(`/client/people/${id}/end`, { method: 'POST', json: {} }),
   undoEndAccess: (id: string) => call<void>(`/client/people/${id}/end/undo`, { method: 'POST', json: {} }),
   removeAdded: (id: string, a: { kind: string; id: string }) => call<void>(`/client/people/${id}/end/remove`, { method: 'POST', json: { kind: a.kind, id: a.id } }),

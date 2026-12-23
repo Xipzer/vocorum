@@ -55,6 +55,8 @@ import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { clearDevice, setWhyOut, signOut, whyOut } from './signout.ts'
 import { forgetMessages } from './message-cache.ts'
+import { IncomingCalls } from './friends/DmCall.tsx'
+import { missed } from './friends/call-words.ts'
 import { FullAccessLine } from './friends/FullAccess.tsx'
 import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
@@ -111,7 +113,7 @@ import { Notices } from './notices.tsx'
 import { callOffElsewhere, useWaitsElsewhere, waitsText } from './Waits.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView, UserAudioControls } from './Voice.tsx'
 import { TalkCall } from './Talk.tsx'
-import { toggleDeaf, toggleMute } from './voice.ts'
+import { toggleDeaf, toggleMute, useRoom } from './voice.ts'
 import { foldEnded, plain, displayName, motion, topicText, useTimeFormat } from './text.ts'
 import { indexThreads, isActiveThread, newestThreadFirst, recentUntil, snowflakeTime } from './thread-list.ts'
 import { listAgo } from './Notifications.tsx'
@@ -2548,9 +2550,11 @@ function DmLastLine({ channelId, me }: { channelId: string; me: string }) {
   const users = useStore((d) => d.state?.users)
   if (!last) return null
   const name = (id: string) => { const u = users && userById(users, id); return u ? displayName(u) : null }
+  const who = last.author_id === me ? 'You' : (name(last.author_id) ?? 'Someone')
+  if (last.call) return <span className="dm-last"><E>{missed(last.call, me) ? `You missed a call from ${who}` : `${who} started a call`}</E></span>
   const text = plain(last.content) || (last.attachments ? `${last.attachments} ${last.attachments === 1 ? 'file' : 'files'}` : '')
   if (!text) return null
-  return <span className="dm-last"><E>{`${last.author_id === me ? 'You' : (name(last.author_id) ?? 'Someone')}: ${text}`}</E></span>
+  return <span className="dm-last"><E>{`${who}: ${text}`}</E></span>
 }
 
 function DmList({ state, current, onOpen, onSwitch, searchState, shown }: { state: HubState; current: string | null; onOpen: (id: string) => void; onSwitch: () => void; searchState: ReturnType<typeof useListSearch>; /** Not beneath a phone's chat. */ shown: boolean }) {
@@ -2843,6 +2847,7 @@ function Main() {
   // ms more layout on each open and Back at 4x), and a finger cannot reach a covered pane anyway.
   // Written on the elements after every render (a chat is new on each channel), only where it changes.
   const phone = useMediaQuery(PHONE)
+  const room = useRoom()
   useLayoutEffect(() => {
     let keyboard = false
     for (const el of document.querySelectorAll<HTMLElement>('.app > .sidebar, .app > section')) {
@@ -3709,7 +3714,7 @@ function Main() {
       </OpenDashboard.Provider>
       {page?.Page ? (
         <page.Page key={`x${page.id}`} onMenu={showChannels} onOpen={open} />
-      ) : channel && channel.type === 2 ? (
+      ) : channel && (channel.type === 2 || (phone && isDm(channel) && room === channel.id)) ? (
         <VoiceView
           key={`v${channel.id}`}
           channel={channel}
@@ -3791,6 +3796,7 @@ function Main() {
       <ShellMark place="page" current={current} onOpen={open} />
       <CallPill state={state} current={channel?.id ?? null} listed={drawer} onOpen={open} />
       <TalkCall state={state} onOpen={open} />
+      <IncomingCalls state={state} onOpen={open} />
       <LogOutHost />
       <DockDialogs onOpen={open} />
       <DockAsks />

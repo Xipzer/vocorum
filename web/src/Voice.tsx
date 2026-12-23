@@ -17,12 +17,15 @@ import { can, canInvite, P } from './perms.ts'
 import { Sheet, below, sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { inputRetries, inputs, join, leave, outputs, setDeaf, setInput, setMute, setNoise, setOutput, toggleDeaf, toggleMute, useVoice, type VoiceUi } from './voice.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
-import { usePresence, useStore } from './store.ts'
+import { isDm, usePresence, useStore } from './store.ts'
+import { call, callPeople, roomName, type RoomPerson } from './friends/dm-calls.ts'
+import { RingAgain } from './friends/RingAgain.tsx'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
 
 export const inVoice = (state: HubState, channelId: string) => (state.voice_states ?? []).filter((v) => v.channel_id === channelId)
 const connectionLabel = (v: VoiceUi) => v.status === 'connecting' ? 'Connecting' : v.listenOnly ? 'Voice connected · Listen-only' : 'Voice connected'
+const leaves = (channel: Channel | undefined) => (isDm(channel) ? 'Leave call' : 'Leave voice')
 const nameOf = (state: HubState, id: string) => {
   const u = state.users.find((x) => x.id === id)
   return u ? (u.global_name ?? u.username) : 'Someone'
@@ -155,10 +158,11 @@ export function UserAudioControls() {
 
 // The controls: mute, deafen, settings, leave; or mute, Join and the chat before joining. On phones the
 // chat is in the dock before joining and in the header's chips during the call.
-function Controls({ state, channel, here, chat }: { state: HubState; channel: Channel; here: boolean; chat?: { open: boolean; toggle: () => void } }) {
+export function Controls({ state, channel, here, chat }: { state: HubState; channel: Channel; here: boolean; chat?: { open: boolean; toggle: () => void } }) {
   const voice = useVoice()
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
-  const canSpeak = can(P.SPEAK, channel)
+  const dm = isDm(channel)
+  const canSpeak = dm || can(P.SPEAK, channel)
   const micOff = voice.mute || voice.listenOnly || !canSpeak
   // Phones only: on desktop the header's button shows the chat.
   const chatButton = chat && (
@@ -168,9 +172,10 @@ function Controls({ state, channel, here, chat }: { state: HubState; channel: Ch
   )
   return (
     <div className="voice-controls" role="toolbar" aria-label="Voice controls">
-      <button className={`voice-button mic${micOff ? ' off' : ''}`} onClick={() => setMute(!voice.mute)} aria-pressed={micOff} aria-label={micOff ? 'Unmute' : 'Mute'} title={micOff ? 'Unmute' : 'Mute'} disabled={voice.listenOnly && here}>
+      {/* A call to a person opens with it on, whatever it says now. */}
+      {(here || !dm) && <button className={`voice-button mic${micOff ? ' off' : ''}`} onClick={() => setMute(!voice.mute)} aria-pressed={micOff} aria-label={micOff ? 'Unmute' : 'Mute'} title={micOff ? 'Unmute' : 'Mute'} disabled={voice.listenOnly && here}>
         <Icon name={micOff ? 'mic-off' : 'mic'} size={24} />
-      </button>
+      </button>}
       {here ? (
         <>
           <button className={`voice-button${voice.deaf ? ' off' : ''}`} onClick={() => setDeaf(!voice.deaf)} aria-pressed={voice.deaf} aria-label={voice.deaf ? 'Undeafen' : 'Deafen'} title={voice.deaf ? 'Undeafen' : 'Deafen'}>
@@ -179,14 +184,14 @@ function Controls({ state, channel, here, chat }: { state: HubState; channel: Ch
           <button className="voice-button" onClick={(e) => void settingsSheet(below(e.currentTarget), voice).then(setSheet)} aria-label="Voice settings" title="Voice settings">
             <Icon name="gear" size={24} />
           </button>
-          <button className="voice-button leave" onClick={leave} aria-label="Leave voice" title="Leave voice">
+          <button className="voice-button leave" onClick={leave} aria-label={leaves(channel)} title={leaves(channel)}>
             <Icon name="hangup" size={26} />
           </button>
         </>
       ) : (
         <>
-          <button className="voice-join" onClick={() => void join(channel.id, state.me.id)} disabled={voice.status === 'connecting'}>
-          {voice.channelId && voice.channelId !== channel.id ? 'Move here' : 'Join voice'}
+          <button className="voice-join" onClick={() => dm ? call(channel) : void join(channel.id, state.me.id)} disabled={voice.status === 'connecting'}>
+          {voice.channelId && voice.channelId !== channel.id ? 'Move here' : dm ? 'Join call' : 'Join voice'}
           </button>
           {chatButton}
         </>
@@ -206,6 +211,37 @@ function useOwnRoom(channel: Channel, state: HubState, here: boolean) {
         return !e.ownerOnly || state.hub_owner === true ? room : null
       })
       .find((room) => room !== null) ?? null
+  )
+}
+
+// The people in the room, one tile each.
+export function RoomTiles({ channel, state, here }: { channel: Channel; state: HubState; here: boolean }) {
+  const voice = useVoice()
+  const me = state.me.id
+  // Answered: it no longer rings for him.
+  const people = (isDm(channel) ? callPeople(state, channel) : inVoice(state, channel.id) as RoomPerson[]).filter((v) => !(here && v.ringing && v.user_id === me))
+  // Before the hub confirms the join, this device shows itself at once.
+  const tiles = here && !people.some((v) => v.user_id === me)
+    ? [...people.filter((v) => !v.ringing), { user_id: me, channel_id: channel.id, self_mute: voice.mute || voice.listenOnly, self_deaf: voice.deaf } as RoomPerson, ...people.filter((v) => v.ringing)] : people
+  return tiles.length === 0 ? (
+    <div className="voice-empty">
+      <b>No one’s here yet</b>
+      <span>When you’re ready to talk, just hop in.</span>
+    </div>
+  ) : (
+    <div className={`voice-tiles n${Math.min(tiles.length, 4)}`}>
+      {tiles.map((v) => (
+        <div key={v.user_id} className={`voice-tile${v.ringing ? ' ringing' : voice.speaking[v.user_id] ? ' speaking' : ''}`}>
+          <Avatar id={v.user_id} name={nameOf(state, v.user_id)} size="panel" version={state.users.find((u) => u.id === v.user_id)?.avatar} />
+          <Activity state={state} id={v.user_id} speaking={Boolean(voice.speaking[v.user_id])} tile />
+          <span className="voice-tile-name">
+            {!v.ringing && <StateIcons v={v} tile />}
+            <span className="clip"><E>{nameOf(state, v.user_id)}</E></span>
+            {v.ringing && <span className="voice-tile-rings">Ringing</span>}
+          </span>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -233,8 +269,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
     chose((n) => n + 1)
   }
   const people = inVoice(state, channel.id)
-  // Before the hub confirms the join, this device shows itself at once.
-  const tiles = here && !people.some((v) => v.user_id === state.me.id) ? [...people, { user_id: state.me.id, channel_id: channel.id, self_mute: voice.mute || voice.listenOnly, self_deaf: voice.deaf }] : people
+  const name = roomName(channel, state.me.id)
   return (
     <section className="chat voice-view">
       <header className="chat-header">
@@ -247,21 +282,21 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
             <span className="chat-title">
               <Icon name="speaker" size={18} className="title-icon" />
               <span className="title-text">
-                <E>{channel.name}</E>
+                <E>{name}</E>
               </span>
             </span>
           </div>
           <span className="chat-sub">{here ? voice.status === 'connecting' ? <WaitLine>{connectionLabel(voice)}</WaitLine> : connectionLabel(voice) : people.length ? `${people.length} in voice` : 'Voice channel'}</span>
         </div>
         {/* Phones: Discord's call header, a row of chips over the call. */}
-        {can(P.MANAGE_CHANNELS, channel) ? (
+        {!isDm(channel) && can(P.MANAGE_CHANNELS, channel) ? (
           <button className="voice-chip voice-name-chip phone-only-button" onClick={() => sessionActions.channelSettings?.(channel.id)} aria-label={`${channel.name} settings`}>
             <span className="title-text"><E>{channel.name}</E></span>
             <Icon name="chevron" size={16} />
           </button>
         ) : (
           <span className="voice-chip voice-name-chip phone-only-button">
-            <span className="title-text"><E>{channel.name}</E></span>
+            <span className="title-text"><E>{name}</E></span>
           </span>
         )}
         <span className="voice-chips phone-only-button">
@@ -270,7 +305,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
               <Icon name="speaker" size={20} />
             </button>
           )}
-          {canInvite(channel.guild_id) && (
+          {!isDm(channel) && canInvite(channel.guild_id) && (
             <button className="voice-chip" onClick={() => sessionActions.settings?.('invite')} aria-label="Invite people" title="Invite people">
               <Icon name="invite" size={20} />
             </button>
@@ -294,25 +329,8 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
       <div className="voice-main">
       {own?.stage ?? (
         <div className="voice-stage">
-          {tiles.length === 0 ? (
-            <div className="voice-empty">
-              <b>No one’s here yet</b>
-              <span>When you’re ready to talk, just hop in.</span>
-            </div>
-          ) : (
-            <div className={`voice-tiles n${Math.min(tiles.length, 4)}`}>
-              {tiles.map((v) => (
-                <div key={v.user_id} className={`voice-tile${voice.speaking[v.user_id] ? ' speaking' : ''}`}>
-                  <Avatar id={v.user_id} name={nameOf(state, v.user_id)} size="panel" version={state.users.find((u) => u.id === v.user_id)?.avatar} />
-                  <Activity state={state} id={v.user_id} speaking={Boolean(voice.speaking[v.user_id])} tile />
-                  <span className="voice-tile-name">
-                    <StateIcons v={v} tile />
-                    <span className="clip"><E>{nameOf(state, v.user_id)}</E></span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
+          <RoomTiles channel={channel} state={state} here={here} />
+          {here && <RingAgain channel={channel} state={state} />}
         </div>
       )}
       {(voice.channelId === channel.id || !voice.channelId) && <FormError className="voice-error">{voice.error}</FormError>}
@@ -326,7 +344,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
             <SheetDismiss mode="pushed" className="panel-back" onClick={() => showChat(false)} label="Close panel" />
             <Icon name="speaker" size={20} className="panel-icon" />
             <div className="panel-title">
-              <E>{channel.name}</E>
+              <E>{name}</E>
             </div>
             <button className="icon-button panel-close" onClick={() => showChat(false)} aria-label="Close">
               <Icon name="close" size={18} />
@@ -371,7 +389,7 @@ function Strip({ state, channel, on, onOpen }: { state: HubState; channel: Chann
         <span className={`voice-strip-status${voice.status === 'connecting' ? ' connecting' : ''}`}><WaitLine done={voice.status !== 'connecting'}>{connectionLabel(voice)}</WaitLine></span>
         <span className="voice-strip-channel">
           <span className="voice-strip-place">
-            <E>{channel?.name ?? 'Voice'}</E> / {guild}
+            <E>{channel ? roomName(channel, state.me.id) : 'Voice'}</E>{!isDm(channel) && ` / ${guild}`}
           </span>
           {voice.since && <span className="voice-strip-time">· <Elapsed start={voice.elapsedSince} /></span>}
         </span>
@@ -382,7 +400,7 @@ function Strip({ state, channel, on, onOpen }: { state: HubState; channel: Chann
       <button className={`icon-button${voice.deaf ? ' off' : ''}`} onClick={() => setDeaf(!voice.deaf)} aria-label={voice.deaf ? 'Undeafen' : 'Deafen'} title={voice.deaf ? 'Undeafen' : 'Deafen'}>
         <Icon name={voice.deaf ? 'headphones-off' : 'headphones'} size={20} />
       </button>
-      <button className="icon-button leave" onClick={leave} aria-label="Leave voice" title="Leave voice">
+      <button className="icon-button leave" onClick={leave} aria-label={leaves(channel)} title={leaves(channel)}>
         <Icon name="hangup" size={20} />
       </button>
     </div>
@@ -401,24 +419,24 @@ export function CallPill({ state, current, listed, onOpen }: { state: HubState; 
   if (!phone || !id) return null
   const channel = state.channels.find((c) => c.id === id)
   if (channel) return <CallDock state={state} channel={channel} away={id !== current} listed={listed} onOpen={onOpen} />
-  return id === current ? null : <Pill id={id} channel={channel} onOpen={onOpen} />
+  return id === current ? null : <Pill id={id} name="voice" onOpen={onOpen} />
 }
 
 // A room an extension floats as a face gets its bubble; any other its pill.
 function CallDock({ state, channel, away, listed, onOpen }: { state: HubState; channel: Channel; away: boolean; listed: boolean; onOpen: (id: string) => void }) {
   const bubble = useOwnRoom(channel, state, true)?.bubble
   if (bubble) return away || listed ? <CallBubble spec={bubble} onOpen={() => onOpen(channel.id)} /> : null
-  return away ? <Pill id={channel.id} channel={channel} onOpen={onOpen} /> : null
+  return away ? <Pill id={channel.id} name={roomName(channel, state.me.id)} dm={isDm(channel)} onOpen={onOpen} /> : null
 }
 
-function Pill({ id, channel, onOpen }: { id: string; channel: Channel | undefined; onOpen: (id: string) => void }) {
+function Pill({ id, name, dm, onOpen }: { id: string; name: string; dm?: boolean; onOpen: (id: string) => void }) {
   const voice = useVoice()
   const micOff = voice.mute || voice.listenOnly
   return (
     <div className="voice-strip call-pill" role="group" aria-label="Voice call" data-swipe="off">
-      <button className="voice-strip-where" onClick={() => onOpen(id)} aria-label={`Return to ${channel?.name ?? 'voice'}`}>
+      <button className="voice-strip-where" onClick={() => onOpen(id)} aria-label={`Return to ${name}`}>
         <span className={`voice-strip-status${voice.status === 'connecting' ? ' connecting' : ''}`}>
-          <E>{channel?.name ?? 'Voice'}</E>
+          <E>{name}</E>
         </span>
         {voice.since && (
           <span className="voice-strip-channel">
@@ -429,7 +447,7 @@ function Pill({ id, channel, onOpen }: { id: string; channel: Channel | undefine
       <button className={`icon-button${micOff ? ' off' : ''}`} onClick={() => setMute(!voice.mute)} disabled={voice.listenOnly} aria-label={micOff ? 'Unmute' : 'Mute'}>
         <Icon name={micOff ? 'mic-off' : 'mic'} size={20} />
       </button>
-      <button className="icon-button leave" onClick={leave} aria-label="Leave voice">
+      <button className="icon-button leave" onClick={leave} aria-label={dm ? 'Leave call' : 'Leave voice'}>
         <Icon name="hangup" size={20} />
       </button>
     </div>

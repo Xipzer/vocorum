@@ -47,6 +47,8 @@ import { Icon, type IconName } from './icons.tsx'
 import { SendMark } from './SendMark.tsx'
 import { voiceJustSent } from './voice-outbox.ts'
 import { TalkButton } from './Talk.tsx'
+import { CallButton, CallStage } from './friends/DmCall.tsx'
+import { lasted, missed } from './friends/call-words.ts'
 import { editDraft, editIds, reactionDrafts, sameEdit, waitsBehind, type EditProposal } from './outbox.ts'
 import { currentInput } from './input-owner.ts'
 import { speaksTo } from '../../src/own-words.ts'
@@ -616,8 +618,8 @@ function systemLine(message: Message, who: ReactNode, otherName: ReactNode, plac
       return other && other.id !== message.author.id ? { icon: 'leave', tone: 'bad', text: <>{who} removed {otherName} from the {place}.</> } : { icon: 'leave', tone: 'bad', text: <>{who} left the {place}.</> }
     case 3: {
       const end = message.call?.ended_timestamp
-      const minutes = end ? Math.max(1, Math.round((new Date(end).getTime() - new Date(message.timestamp).getTime()) / 60_000)) : 0
-      return { icon: 'phone', tone: end ? undefined : 'ok', text: end ? <>{who} started a call that lasted {minutes} {minutes === 1 ? 'minute' : 'minutes'}.</> : <>{who} started a call.</> }
+      if (missed(message.call, store.data.state?.me.id)) return { icon: 'phone', text: <>You missed a call from {who}.</> }
+      return { icon: 'phone', tone: end ? undefined : 'ok', text: end ? <>{who} started a call that lasted {lasted(message.timestamp, end)}.</> : <>{who} started a call.</> }
     }
     case 5:
       return { icon: 'image', text: <>{who} changed the channel icon.</> }
@@ -3856,6 +3858,7 @@ export function Chat({
         ) : (
         <span className="chat-actions">
             {isThread && <TalkButton channel={channel} />}
+            {dm && <CallButton channel={channel} state={state} />}
             <button className="icon-button phone-only-button" onClick={onSearch} aria-label="Search messages">
               <Icon name="search" />
             </button>
@@ -3895,6 +3898,7 @@ export function Chat({
         )}
       </header>}
       {!split?.headless && !output && <LockedBanner channel={channel} />}
+      {dm && !split && <CallStage channel={channel} state={state} />}
       {output && panel && (
         <div className="output-panel">
           {message(panel, false, true)}

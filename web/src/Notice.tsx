@@ -99,7 +99,7 @@ export function Notice({ state, current, onOpen }: { state: HubState; current: s
     const incoming = onIncoming(message => {
       const state = store.data.state
       const channel = state && destination(state, message.channel_id)
-      if (!state || !channel || previewed.has(message.id) || !wanted(state, channel, message, selected.current)) return
+      if (!state || !channel || message.type === 3 || previewed.has(message.id) || !wanted(state, channel, message, selected.current)) return
       show({ message, key: ++serial.current, viewer: store.viewerGuard(), cached: !!store.data.messages[channel.id] })
     })
     const check = () => { if (active.current && !source(active.current)) show(null) }

@@ -198,7 +198,7 @@ export const isDm = (c: { type: number } | undefined) => c?.type === 1 || c?.typ
 // Chats whose newest message the hub says, and that keep it live: a DM's row, a thread's card.
 const hasPreview = (c: { type: number } | undefined) => isDm(c) || (c !== undefined && THREAD_TYPES.has(c.type))
 const replyPreview = (m: Message): DmPreview => ({
-  id: m.id, author_id: m.author.id, content: previewText(runWords(m.components, m.content ?? '')), attachments: m.attachments?.length ?? 0,
+  id: m.id, author_id: m.author.id, content: previewText(runWords(m.components, m.content ?? '')), attachments: m.attachments?.length ?? 0, ...(m.call && { call: m.call }),
 })
 // The other person in a direct message (yourself for a note to self).
 export function dmUser(c: Channel, me: string) {
@@ -2690,7 +2690,7 @@ class Store {
         this.duringStateLoad('THREAD_EDIT', { thread, access: this.data.accessVersion, before, after: replyPreview(message) })
     }
     if (!displayed) return
-    const edited = { ...shown, content: previewText(runWords(message.components, message.content ?? '')), attachments: message.attachments?.length ?? 0 }
+    const edited = { ...shown, content: previewText(runWords(message.components, message.content ?? '')), attachments: message.attachments?.length ?? 0, ...(message.call && { call: message.call }) }
     if (isDm(this.channel(id))) this.liveDmPreview(id, edited)
     else if (thread) this.previews.set(id, edited)
   }
@@ -3380,6 +3380,13 @@ class Store {
         this.receiveForm(d.thread_id, d.id, d.form)
         break
       }
+      case 'DM_CALL': {
+        const state = this.data.state
+        if (!state) break
+        const rest = (state.dm_calls ?? []).filter((c) => c.channel_id !== d.channel_id)
+        this.set({ state: { ...state, dm_calls: d.people.length ? [...rest, d] : rest } })
+        break
+      }
       case 'FULL_ACCESS': {
         if (this.data.state) this.set({ state: { ...this.data.state, full_access: d.full_access } })
         break
@@ -3920,7 +3927,7 @@ export const onIncoming = (listener: (message: Message) => void) => {
   return () => void incoming.delete(listener)
 }
 
-const REPLAYED = new Set(['WORKSPACE_FORM', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'FULL_ACCESS'])
+const REPLAYED = new Set(['WORKSPACE_FORM', 'MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_COUNT', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_GUILD_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE', 'DM_CALL', 'FULL_ACCESS'])
 
 const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at)
 // A scheduled message still to post, or one that failed and should be seen.

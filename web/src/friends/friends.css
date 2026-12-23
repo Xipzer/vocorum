@@ -25,3 +25,46 @@ html[data-access='on'] { --above-self: 64px; }
 .access-list b { font-weight: 600; color: var(--text-strong); }
 .access-list small { display: block; font: 400 12px/16px var(--font); color: var(--text-muted); }
 .access-list .button { flex: none; }
+/* A call in a direct message (DmCall.tsx): above its messages, faces in a row, as Discord's. */
+.dm-call { flex: none; display: flex; flex-direction: column; min-height: 240px; height: 38%; padding-bottom: 16px; border-bottom: 1px solid var(--line-card); background: var(--bg-1); }
+.dm-call .voice-stage { display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; }
+.dm-call .voice-tiles { display: flex; justify-content: center; gap: 24px; width: auto; max-width: 100%; }
+.dm-call .voice-tile { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 120px; max-width: none; margin: 0; aspect-ratio: auto; background: none; box-shadow: none; }
+.dm-call .voice-tile.speaking { box-shadow: none; }
+.dm-call .voice-tile .avatar { --face: 80px; }
+.dm-call .voice-tile.speaking .avatar { box-shadow: 0 0 0 2px var(--bg-1), 0 0 0 4px var(--ok); }
+.dm-call .voice-tile-name { position: static; transform: none; max-width: 100%; padding: 0; background: none; color: var(--text); }
+.dm-call .voice-tile-name .voice-flag { color: var(--danger-icon); }
+.dm-call .voice-controls { align-self: center; max-width: calc(100% - 32px); padding: 8px; gap: 8px; }
+.dm-call .voice-button { width: 48px; height: 48px; border-radius: 12px; }
+.dm-call .voice-join { height: 48px; padding: 0 24px; border-radius: 12px; }
+/* Not in it yet: his face waits, and breathes. */
+.voice-tile.ringing .avatar { opacity: 0.5; animation: call-rings 1.6s ease-in-out infinite; animation-play-state: var(--ambient, running); }
+@keyframes call-rings { 50% { opacity: 0.9; box-shadow: 0 0 0 6px rgb(var(--tint-rgb) / 0.12); } }
+html[data-motion='reduce'] .voice-tile.ringing .avatar { animation: none; }
+.voice-tile-rings { flex: none; font-weight: 400; opacity: 0.8; }
+.dm-call .voice-tile.ringing .voice-tile-name { flex-direction: column; gap: 0; }
+.voice-stage > .ring-again { flex: none; }
+
+/* Somebody calls: a card over whatever is open, a banner on a phone. */
+.incoming-calls { position: fixed; top: calc(var(--window-top, 0px) + env(safe-area-inset-top) + 72px); left: 50%; translate: -50% 0; z-index: var(--z-notice); display: flex; flex-direction: column; gap: 8px; }
+.incoming-calls:empty { display: none; }
+.incoming-call { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 240px; padding: 24px 16px 16px; border-radius: var(--r-float); background: var(--bg-3); box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float); }
+.incoming-call .avatar { width: 80px; height: 80px; font-size: 32px; }
+.incoming-who { display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; font: 400 14px/18px var(--font); color: var(--text-muted); }
+.incoming-who b { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 18px/24px var(--font); color: var(--text-strong); }
+.incoming-answers { display: flex; gap: 24px; }
+.incoming-answers .voice-button { border-radius: 50%; }
+.voice-button.answer { background: var(--ok); color: var(--on-ok); }
+@media (max-width: 767px), (pointer: coarse) and (max-height: 599px) {
+  .incoming-calls { top: calc(env(safe-area-inset-top) + 8px); width: min(480px, calc(100vw - 16px)); }
+  .incoming-call { flex-direction: row; gap: 12px; width: 100%; padding: 12px; border-radius: var(--r-sheet); }
+  .incoming-call .avatar { width: 48px; height: 48px; font-size: 20px; }
+  .incoming-who { flex: 1; align-items: flex-start; }
+  .incoming-answers { gap: 12px; }
+  .incoming-answers .voice-button { width: 48px; height: 48px; }
+  /* A call he is not in stays a line above the messages. */
+  .dm-call { height: auto; min-height: 0; padding: 8px 16px; }
+  .dm-call .voice-stage { display: none; }
+  .dm-call .voice-controls { align-self: stretch; max-width: none; margin: 0; padding: 0; background: none; box-shadow: none; }
+}
