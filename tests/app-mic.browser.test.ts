@@ -151,6 +151,8 @@ test.skipIf(!runs)('a hold: the app records, the strip follows its loudness, and
 test.skipIf(!runs)('a note let go of at 2.2 s says 0:03 from then on', async () => {
   const s = await scene()
   try {
+    // The notes of the tests before it are there: only the new one is looked at.
+    await s.p.locator('.chat-history .message').first().waitFor()
     await s.p.evaluate(() => {
       const said: string[] = Object.assign(window, { said: [] as string[] }).said, had = document.querySelectorAll('.chat-history .voice-message').length
       const look = () => {

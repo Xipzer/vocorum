@@ -172,15 +172,19 @@ export async function wholeTake(d: VoiceDraft): Promise<VoiceDraft> {
   const blob = pieces.length ? await onceRead(async () => {
     const left = pieces.flatMap((piece, at) => (piece instanceof Blob ? [{ piece, at }] : []))
     const kept = left.length ? await database().then((db) => piecesOf(db, voiceBox(d.key), d.nonce!)).catch(() => null) : null
-    later = !left.length
+    let waits = false, gone = false
     for (const { piece, at } of left) {
       const copy = kept?.get(at), there = copy?.size === piece.size
       const bytes = await bytesOf(piece) ?? (there ? await bytesOf(copy!) : null)
       if (bytes) pieces[at] = bytes
-      else later ||= there || !kept
+      else if (there || !kept) waits = true
+      else gone = true
     }
-    const blob = joined()
-    return blob.size === size && await bytesOf(blob) ? blob : undefined
+    later = waits || !gone
+    const blob = joined(), reads = await bytesOf(blob)
+    if (reads && blob.size === size) return blob
+    // The device answered, and has no copy of what is missing: no later try finds one.
+    return reads && !later ? null : undefined
   }) : undefined
   if (blob) return { ...d, blob }
   const rest = joined()
