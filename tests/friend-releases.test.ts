@@ -225,3 +225,23 @@ test('after a change of keys the list goes by the new pair, with numbers of its 
   start()
   expect((await offered())?.version).toBe('0.3.1')
 })
+
+test('a version put out again under its number: the file the list names now, not the one from before', async () => {
+  const first = release('0.3.0')
+  list(first)
+  await offered()
+  const name = 'Vocorum_0.3.0_amd64.AppImage'
+  const data = Buffer.from('built again')
+  there[`/v0.3.0/${name}`] = data
+  list({ ...first, hub_number: 2, files: { ...first.files, 'linux-x86_64-appimage': { name, size: data.length, sha256: crypto.createHash('sha256').update(data).digest('hex'), signature: 'minisign of the second' } } })
+  later()
+  expect((await offered())?.signature).toBe('minisign of the second')
+  expect(fs.readFileSync(apps.file('0.3.0', name)!.path, 'utf8')).toBe('built again')
+})
+
+test('what a download left when the hub stopped is gone at the next start', () => {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, '.fetch-half'), 'half')
+  start()
+  expect(fs.existsSync(path.join(dir, '.fetch-half'))).toBe(false)
+})

@@ -67,6 +67,8 @@ export class FriendReleases {
     private readonly from = RELEASES,
   ) {
     this.file = path.join(dir, 'list.json')
+    // What a hub that stopped in the middle of a download left.
+    if (fs.existsSync(dir)) for (const name of fs.readdirSync(dir)) if (name.startsWith('.fetch-')) fs.rmSync(path.join(dir, name), { force: true })
     try {
       this.kept = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Kept
     } catch {}
@@ -87,7 +89,11 @@ export class FriendReleases {
     if (!list || list.withdrawn.includes(list.version) || (VERSION.test(current) && compareVersions(list.version, current) <= 0)) return null
     const platform = keys.find((key) => Object.hasOwn(list.files, key))
     if (!platform) return null
-    if (this.apps.has(list.version, platform)) return { ...this.apps.update(target, arch, current, origin, bundle)!, list: list.signed }
+    if (this.apps.has(list.version, platform, list.files[platform]!.sha256)) {
+      const update = this.apps.update(target, arch, current, origin, bundle)
+      // Never another one that still lies here: the publisher went back to a lower number.
+      return update?.version === list.version ? { ...update, list: list.signed } : null
+    }
     // It comes while the app goes on: the next time it asks, the file is here.
     void this.fetch(list, platform)
     return null
@@ -153,11 +159,12 @@ export class FriendReleases {
       let size = 0
       const out = await fs.promises.open(part, 'wx', 0o600)
       try {
-        for await (const chunk of response.body) {
+        for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
           size += chunk.length
           if (size > file.size) throw new Error('it is larger than the list says')
           hash.update(chunk)
-          await out.write(chunk)
+          // All of it or an error: a write by itself may take only a part on a full disk.
+          await out.appendFile(chunk)
         }
       } finally {
         await out.close()
@@ -168,7 +175,7 @@ export class FriendReleases {
       if (!now || now.version !== list.version || now.withdrawn.includes(list.version) || this.apps.own()) return
       this.apps.addListed(list, file, part)
       // The newest is here for this system; an older one stays until every system it served has the new one.
-      const here = new Set(Object.keys(list.files).filter((platform) => this.apps.has(list.version, platform)))
+      const here = new Set(Object.keys(list.files).filter((platform) => this.apps.has(list.version, platform, list.files[platform]!.sha256)))
       for (const old of this.apps.list()) if (old.version !== list.version && this.apps.isListed(old.version) && Object.keys(old.files).every((platform) => here.has(platform))) this.apps.remove(old.version)
     } finally {
       fs.rmSync(part, { force: true })

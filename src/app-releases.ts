@@ -169,9 +169,10 @@ export class AppReleases {
     return this.list().some((r) => r.version === version && r.listed)
   }
 
-  has(version: string, platform: string) {
+  /** The very file the list names: a version put out again under its number has other bytes. */
+  has(version: string, platform: string, sha256: string) {
     const name = this.list().find((r) => r.version === version)?.files[platform]?.update
-    return Boolean(name && this.file(version, name))
+    return Boolean(name) && this.file(version, name!)?.sha256 === sha256
   }
 
   // One checked file of a listed version, moved in from `part`; the systems it is for are offered it from then on.
