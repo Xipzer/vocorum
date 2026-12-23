@@ -1427,7 +1427,7 @@ const MessageItem = memo(function MessageItem({
       groups: [[{ label: 'Pin', icon: 'pin', run: apply }, { label: 'Cancel', icon: 'close', run: () => {} }]],
     })
   }
-  const pinAction = (at: SheetAt) => pinOk ? [{ label: message.pinned ? W.unpinMessage : W.pinMessage, icon: 'pin' as const, run: () => changePin(at) }] : []
+  const pinAction = (at: SheetAt) => pinOk ? [{ label: message.pinned ? W.unpinMessage : W.pinMessage, icon: 'pin' as const, run: () => changePin(at), shift: () => changePin(null) }] : []
   const removePreviews = mine && embeds.length && message.channel_id === channelId && !message.local && !message.pending && !privateReply && !message.origin && !message.discord_echo && !feed && !forward && editing === null && store.data.state?.features?.includes('suppress-embeds')
     ? (button: HTMLButtonElement) => {
         const { accessVersion } = store.data
@@ -1491,7 +1491,7 @@ const MessageItem = memo(function MessageItem({
           ...idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
-        !reads && (mine || canManage) ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at) }] : [],
+        !reads && (mine || canManage) ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at), shift: quickDelete }] : [],
       ],
     }
   }
@@ -1534,13 +1534,15 @@ const MessageItem = memo(function MessageItem({
           ...(!reads && message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, leads: true, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
-        !reads && (mine || canManage) ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at) }] : [],
+        !reads && (mine || canManage) ? [{ label: W.deleteMessage, icon: 'trash', red: true, leads: true, run: () => confirmDelete(at), shift: quickDelete }] : [],
         // Discord's desktop shows the ID last, in Developer Mode only.
         idItems({ label: W.copyMessageId, icon: 'copyId' as const, run: () => void copyText(message.id) }),
       ],
     })
   }
   // As in Discord, deleting asks first: there is no undo.
+  // Shift held as Delete is pressed, in the menu, the bar or with the key: at once, as on Discord, with Undo in its place.
+  const quickDelete = () => deleteAfterUndo(channelId, message)
   const confirmDelete = (at: SheetAt) =>
     onSheet({
       at,
@@ -1628,9 +1630,9 @@ const MessageItem = memo(function MessageItem({
       typeIntoBox(message.content.replace(/^/gm, '> ') + '\n', box)
     }
     else if (key === 'e' && mine && message.content) beginEdit()
-    else if (key === 'p' && pinOk) changePin(below(el))
+    else if (key === 'p' && pinOk) changePin(e.shiftKey ? null : below(el))
     else if ((key === '+' || key === '=') && mayReact) setPicker(el.getBoundingClientRect())
-    else if ((key === 'Delete' || key === 'Backspace') && (mine || canManage)) confirmDelete(below(el))
+    else if ((key === 'Delete' || key === 'Backspace') && (mine || canManage)) e.shiftKey ? quickDelete() : confirmDelete(below(el))
     else if (key === 'Escape') el.closest('.chat')?.querySelector<HTMLElement>('.composer textarea')?.focus()
     else return
     e.preventDefault()
@@ -1800,7 +1802,7 @@ const MessageItem = memo(function MessageItem({
           {!closed && <button onClick={() => onReply(message, false)} aria-label="Reply" title="Reply"><Icon name="reply" size={20} /></button>}
           <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward"><Icon name="forward" size={20} /></button>
         </>}
-        {(mine || canManage) && <button className="danger" onClick={() => deleteAfterUndo(channelId, message)} aria-label={W.deleteMessage} title={W.deleteMessage}><Icon name="trash" size={20} /></button>}
+        {(mine || canManage) && <button className="danger" onClick={quickDelete} aria-label={W.deleteMessage} title={W.deleteMessage}><Icon name="trash" size={20} /></button>}
       </div> : hot && !privateReply && !message.local && editing === null && <div className="message-actions" role="toolbar" aria-label="Message actions">
         {mayReact && quickEmoji(3).map((emoji) => (
           <button key={emoji} className={`quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => toggle(emoji)} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>

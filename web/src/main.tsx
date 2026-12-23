@@ -14,6 +14,7 @@ import { forgetLastRead } from './last-read.ts'
 import { installKeyboardDock, installKeyboardOverlay } from './keyboard.ts'
 import { installStatusTap } from './status-tap.ts'
 import { installStill } from './still.ts'
+import { installStraySelection } from './stray-selection.ts'
 import { letGoMoved } from './let-go.ts'
 import { playFromBlobs } from './linux-media.ts'
 import { installAppLock } from './AppLock.tsx'
@@ -35,6 +36,7 @@ installKeyboardDock()
 installKeyboardOverlay()
 installStatusTap()
 installStill()
+installStraySelection()
 installHubFresh()
 installAppLock()
 markDesktop()
