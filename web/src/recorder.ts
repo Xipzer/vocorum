@@ -62,6 +62,8 @@ export type RecorderEvents = {
    *  `nonce`: the take's, when it had one, whose sending row then goes. */
   onEmpty: (nonce?: string) => void
   onError: (message: string) => void
+  /** The holding finger came onto the lock or the bin, or was let go there before it was seen on it. */
+  onZone?: (zone: HoldZone) => void
   /** The holding finger moved: how far from where it began, and the button it began on. */
   onSlide?: (dx: number, dy: number, el: Element) => void
   /** The bin's box, for a finger sliding onto it. */
@@ -269,7 +271,10 @@ export class Recorder {
     hold.last = { x: e.clientX, y: e.clientY }
     if (!this.view.held) return
     const zone = this.zone(hold)
-    if (zone !== this.view.zone) this.show({ zone })
+    if (zone !== this.view.zone) {
+      this.show({ zone })
+      if (zone !== 'hold') this.events().onZone?.(zone)
+    }
     this.events().onSlide?.(e.clientX - hold.from.x, e.clientY - hold.from.y, hold.el)
   }
 
@@ -284,6 +289,7 @@ export class Recorder {
     // A keyboard settling under a stationary finger is not a reversal out
     // of the red bin. A genuinely new final point still gets a fresh hit test.
     const zone = !moved && this.view.zone === 'trash' ? 'trash' : this.zone(hold)
+    if (zone !== this.view.zone && zone !== 'hold') this.events().onZone?.(zone)
     // An intentional slide is a lock or discard even before the tap guard ends.
     if (zone === 'hold' && clock() - hold.at < HOLD_MS) {
       this.stop('cancel')

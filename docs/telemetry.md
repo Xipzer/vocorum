@@ -65,6 +65,10 @@ and is never sent anywhere else.
   (`back` it was away, `again` its time fell within the run, `next` it went straight into another run whose time began
   anew), `ms` for how long it was away or by how much it fell, and `c`, the seconds it had said. Never which thread or
   agent. Nothing is recorded while the line does as it should.
+- **Taps in his hand (iPhone app):** each haptic the page asks the app for is one event `haptic` (`web/src/haptics.ts`):
+  `s`, its kind (`light`, `medium`, `success` and so on), and `ms` until the app had played it, left out where the app did
+  not say so within a second. iOS does not say whether it was felt: one that is here with its `ms` and was not felt was
+  muted by iOS. Never what it was for.
 - **What could not be drawn:** when the app, or one message or document in it, fails to draw, one event
   `fault`: `s` (`app` or `part`), `e` the error's name from a fixed list (else `other`), `at` where it was
   thrown and `in` the parts it was in (three places at most each: script `f`, line `l`, column `c`), and `c`

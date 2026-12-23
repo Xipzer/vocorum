@@ -5,8 +5,11 @@
 //
 // The touches are made by hand, for both engines: each goes to what lies under the finger, as a browser sends it
 // once the button has lost its capture. The app's microphone is a stand-in that opens when told.
+import fs from 'node:fs'
+import path from 'node:path'
 import type { Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { TelemetryBatch } from '../src/telemetry.ts'
 import { behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -14,14 +17,15 @@ beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 type Way = { live: number; deaf?: boolean }
-type Thumb = { way: Way; calls: string[]; down: () => void; to: (dx: number, dy: number) => void; up: () => void; app: (ms: number) => void }
+type Thumb = { way: Way; calls: string[]; taps: string[]; down: () => void; to: (dx: number, dy: number) => void; up: (dx?: number, dy?: number) => void; app: (ms: number) => void }
 declare global { interface Window { thumb: Thumb } }
 
 function standIn() {
-  const calls: string[] = [], tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: any) => Promise<unknown>; transformCallback: (cb: (m: unknown) => void, once?: boolean) => number } }).__TAURI_INTERNALS__
+  const calls: string[] = [], taps: string[] = [], tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: any) => Promise<unknown>; transformCallback: (cb: (m: unknown) => void, once?: boolean) => number } }).__TAURI_INTERNALS__
   const base = tauri.invoke, transform = tauri.transformCallback, heard = new Map<number, (m: unknown) => void>()
   tauri.transformCallback = (cb, once) => { const id = transform(cb, once); heard.set(id, cb); return id }
   tauri.invoke = async (cmd, args) => {
+    if (cmd === 'haptic') return void taps.push(args.kind)
     if (!cmd.startsWith('mic_')) return base(cmd, args)
     calls.push(cmd)
     if (cmd === 'mic_start') setTimeout(() => heard.get(args.news.id)?.({ index: 0, message: { t: 'live' } }), window.thumb.way.live)
@@ -35,7 +39,7 @@ function standIn() {
     target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: id, pointerType: 'touch', isPrimary: true, button: type === 'pointermove' ? -1 : 0, clientX: at.x, clientY: at.y }))
   }
   window.thumb = {
-    way: { live: 60 }, calls,
+    way: { live: 60 }, calls, taps,
     down: () => {
       const b = document.querySelector('.composer .mic')!.getBoundingClientRect()
       id++
@@ -43,13 +47,14 @@ function standIn() {
       say('pointerdown')
     },
     to: (dx, dy) => { at = { x: from.x + dx, y: from.y + dy }; say('pointermove') },
-    up: () => { if (!window.thumb.way.deaf) say('pointerup') },
+    // `dx`, `dy`: let go there, with no move told before.
+    up: (dx, dy) => { if (dx !== undefined) at = { x: from.x + dx, y: from.y + dy! }; if (!window.thumb.way.deaf) say('pointerup') },
     app: (ms) => window.dispatchEvent(new CustomEvent('vocorum:native-move', { detail: { kind: 'touch', ms, frames: 10, late: 0, longestMs: 8, hz: 120 } })),
   }
 }
 
 async function scene(way: Way) {
-  const p = await f.page('phone', { theme: 'dark' }, { ios: [...IOS_APP_FEATURES, 'mic'], touch: true })
+  const p = await f.page('phone', { theme: 'dark' }, { ios: [...IOS_APP_FEATURES, 'mic', 'haptics'], touch: true })
   await p.addInitScript(standIn)
   await p.addInitScript((w) => { window.thumb.way = w }, way)
   await f.go(p, `#/c/${f.demo.thread.id}`)
@@ -125,5 +130,42 @@ test.skipIf(!behaviour)('no word of the finger at all: the app saying it left, o
     await p.locator('.composer .mic.send').tap()
     await expect.poll(async () => (await calls(p)).filter((c) => c === 'mic_stop').length).toBe(1)
     expect(await shown(p)).toMatchObject({ padlock: false, recording: false })
+  } finally { await p.context().close() }
+}, 60_000)
+
+// Xipz, 23 Dec: "the voice memo haptics seem to stop after the first one". What the page asks for, each time; iOS's part
+// (it mutes them while a microphone is open, unless told not to) is the app's (Mic.swift).
+test.skipIf(!behaviour)('ten voice notes in a row: every hold, lock and bin asks for its tap, also one too fast to be seen on the lock', async () => {
+  const p = await scene({ live: 40 })
+  const taps = () => p.evaluate(() => window.thumb.taps.splice(0)), all: string[] = []
+  try {
+    await expect.poll(() => p.evaluate(() => document.documentElement.dataset['recording'])).toBe('on')
+    await taps()
+    for (let n = 0; n < 10; n++) {
+      const how = (['fast', 'locked', 'binned', 'short'] as const)[n % 4]!, said = `${n + 1}: ${how}`
+      if (how === 'short' || how === 'fast') {
+        await p.evaluate(() => window.thumb.down())
+        await p.waitForTimeout(80)
+        await p.evaluate((fast) => fast ? window.thumb.up(-7, -198) : window.thumb.up(), how === 'fast')
+      } else {
+        await slide(p, how === 'binned' ? -340 : -7, how === 'binned' ? -4 : -198, 400)
+        await p.evaluate(() => window.thumb.up())
+      }
+      if (how === 'locked' || how === 'fast') {
+        await live(p)
+        await bin(p)
+      }
+      await p.getByRole('button', { name: 'Record a voice message' }).waitFor()
+      const want = { locked: ['medium', 'medium', 'light'], fast: ['medium', 'medium', 'light'], binned: ['medium', 'light'], short: ['medium'] }[how]
+      expect(await taps(), said).toEqual(want)
+      all.push(...want)
+    }
+    // Each is in his device's log, with how long the app took to play it.
+    await p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+    const dir = path.join(f.hub.options.paths.root, 'telemetry')
+    const kept = () => fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.jsonl')).flatMap((file) => fs.readFileSync(path.join(dir, file), 'utf8').split('\n').filter(Boolean))
+      .flatMap((line) => (JSON.parse(line) as TelemetryBatch).events).filter((e) => e.k === 'haptic')
+    await expect.poll(() => kept().map((e) => e.s)).toEqual(all)
+    expect(kept().every((e) => typeof e.ms === 'number')).toBe(true)
   } finally { await p.context().close() }
 }, 60_000)

@@ -72,6 +72,10 @@ export const LANDING_STATES = new Set(['end', 'his'])
 // LINE_FAULTS): what it did (s), for how long or by how much (ms), and the seconds it had said (c).
 export const LINE = ['run-line'] as const
 export const LINE_STATES = new Set(['back', 'again', 'next'])
+// A tap in his hand that the page asked the iPhone app for (web/src/haptics.ts): which (s, one of HAPTIC_STATES) and how
+// long until the app had played it (ms; none: it did not say so). Nothing else is kept of it.
+export const HAPTIC = ['haptic'] as const
+export const HAPTIC_STATES = new Set(['selection', 'light', 'medium', 'heavy', 'soft', 'rigid', 'success', 'warning', 'error'])
 // What could not be drawn (web/src/telemetry.ts faultOf): the whole app or one part of it (s, one of
 // FAULT_STATES), the error's name (e, one of ERRORS, else "other"), where in the app's scripts it was thrown
 // (at) and what it was in (in), at most FAULT_SPOTS each, and React's number for its own errors (c). A script
@@ -91,13 +95,14 @@ export const STROKE = ['wheel-stroke', 'touch-stroke'] as const
 export const GLIDE = ['native-glide'] as const
 export const GLIDE_STATES = new Set(['end', 'next', 'cancel', 'gone'])
 export const WHYS = ['write', 'height', 'pane', 'rows', 'under', 'around', 'refused', 'next', 'across', 'class', 'style', 'data-scrolling', 'data-wheeling', 'data-prepending', 'data-held', 'data-lit-waits', 'attribute'] as const
-export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE, ...LANDING, ...LINE, ...STROKE, ...GLIDE, ...FAULT] as const
+export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE, ...RELEASE, ...LANDING, ...LINE, ...HAPTIC, ...STROKE, ...GLIDE, ...FAULT] as const
 export type Kind = (typeof KINDS)[number]
 const GESTURE_KINDS = new Set<string>(GESTURES)
 const NATIVE_KINDS = new Set<string>(NATIVE)
 const RELEASE_KINDS = new Set<string>(RELEASE)
 const LANDING_KINDS = new Set<string>(LANDING)
 const LINE_KINDS = new Set<string>(LINE)
+const HAPTIC_KINDS = new Set<string>(HAPTIC)
 const STROKE_KINDS = new Set<string>(STROKE)
 const GLIDE_KINDS = new Set<string>(GLIDE)
 const FAULT_KINDS = new Set<string>(FAULT)
@@ -223,14 +228,14 @@ export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages
   const t = num(e['t'], 1.6e12, 1e13), m = num(e['m'], 0, 1e11)
   if (!k || t === undefined || m === undefined) return null
   const out: TelemetryEvent = { k, t, m }
-  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k), landing = LANDING_KINDS.has(k), line = LINE_KINDS.has(k), stroke = STROKE_KINDS.has(k), glide = GLIDE_KINDS.has(k), fault = FAULT_KINDS.has(k)
-  // A layer event names the layers that are open, one part each, joined by spaces. A gesture, a move, a sheet let go of, a jump's landing, the working line or a fault names nothing.
-  const v = cleanView(e['v'], pages), n = gesture || native || release || landing || line || glide || fault ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
+  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k), release = RELEASE_KINDS.has(k), landing = LANDING_KINDS.has(k), line = LINE_KINDS.has(k), tap = HAPTIC_KINDS.has(k), stroke = STROKE_KINDS.has(k), glide = GLIDE_KINDS.has(k), fault = FAULT_KINDS.has(k)
+  // A layer event names the layers that are open, one part each, joined by spaces. A gesture, a move, a sheet let go of, a jump's landing, the working line, a tap in his hand or a fault names nothing.
+  const v = cleanView(e['v'], pages), n = gesture || native || release || landing || line || tap || glide || fault ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
   if (v) out.v = v
   if (n) out.n = n
   // A state word of the kind's own vocabulary: what a sheet did is not a word of the other events, nor theirs of it.
-  if (!gesture && !native && !stroke && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : glide ? GLIDE_STATES : fault ? FAULT_STATES : STATES).has(e['s'])) out.s = e['s']
-  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : fault ? FAULT_FIELDS : stroke ? STROKE_FIELDS : glide ? GLIDE_FIELDS : native ? NATIVE_FIELDS : gesture || line ? GESTURE_FIELDS : EVENT_FIELDS
+  if (!gesture && !native && !stroke && typeof e['s'] === 'string' && (release ? RELEASE_STATES : landing ? LANDING_STATES : line ? LINE_STATES : tap ? HAPTIC_STATES : glide ? GLIDE_STATES : fault ? FAULT_STATES : STATES).has(e['s'])) out.s = e['s']
+  const fields = release ? RELEASE_FIELDS : landing ? LANDING_FIELDS : fault ? FAULT_FIELDS : stroke ? STROKE_FIELDS : glide ? GLIDE_FIELDS : native ? NATIVE_FIELDS : gesture || line || tap ? GESTURE_FIELDS : EVENT_FIELDS
   for (const [field, min, max] of FIELDS) {
     if (!fields.has(field)) continue
     const value = num(e[field], min, max)

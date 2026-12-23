@@ -14,6 +14,7 @@
 
 import { appReady } from './native.ts'
 import { displayTouches } from './show-touches.ts'
+import { onTap } from './haptics.ts'
 import { onLineFault } from './run-line.ts'
 import { watchStrokes, type Cause, type Stroke } from './strokes.ts'
 import { feltSince, onFeel, type FeltRecord, type GestureKind, type LandingRecord, type NativeKind, type ReleaseKind } from './perf.ts'
@@ -25,7 +26,7 @@ import { feltSince, onFeel, type FeltRecord, type GestureKind, type LandingRecor
 // far it had come, `sp` the last move's speed (px/ms), `gap` the ms from that move to the end of the
 // touch, `moves` the moves it saw. A stroke over a list (strokes.ts) keeps what the list did under it and what
 // happened to the list on the way (`by`), a write of its place with where in the app's code it was.
-export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind'] | Stroke['k'] | 'native-glide' | 'fault'
+export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | 'run-line' | 'haptic' | GestureKind | NativeKind | ReleaseKind | LandingRecord['kind'] | Stroke['k'] | 'native-glide' | 'fault'
 export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; sp?: number; gap?: number; moves?: number; e?: string; at?: Spot[]; in?: Spot[]; ask?: number; wait?: number; tail?: number; up?: number; down?: number; fine?: number; sets?: number; by?: Array<Omit<Cause, 'stack'> & { at?: Spot[] }> }
 
 /** What the namer reads of an element: nothing that holds content. */
@@ -346,6 +347,9 @@ export class Recorder {
 
     // The line that says who works went, or began again, in the middle of a run (run-line.ts).
     this.off.push(onLineFault((fault) => this.add({ k: 'run-line', ...fault })))
+
+    // Each tap the app was asked to play in his hand (haptics.ts).
+    this.off.push(onTap((tap) => this.add({ k: 'haptic', ...tap })))
 
     // Key presses as a count per burst, with the field they went to. Never which keys.
     let keys = 0, keysEnd = 0, keysIn: string | undefined

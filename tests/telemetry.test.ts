@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, GESTURES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, RECORDING_DEFAULT, RELEASE, RELEASE_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
+import { classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, GESTURES, HAPTIC_STATES, KEEP_DAYS, KINDS, LINE_STATES, NATIVE, RECORDING_DEFAULT, RELEASE, RELEASE_STATES, STROKE, Telemetry } from '../src/telemetry.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 test("a name is a path of known words: tags, the app's own class names, roles; a label or a sentence never passes", () => {
@@ -98,6 +98,12 @@ test('the line that says who works keeps what it did, for how long and what it h
   for (const s of LINE_STATES) expect(cleanEvent({ k: 'run-line', t, m: 5, v: 'thread', s, ms: 4200, c: 134, n: 'div.footer-line', x: 0.5, dy: 3, text: 'Studio', id: '1400000000000000123' }), s).toEqual({ k: 'run-line', t, m: 5, v: 'thread', s, ms: 4200, c: 134 })
   expect(cleanEvent({ k: 'run-line', t, m: 5, s: 'Studio is working', ms: 4e6, c: -1 })).toEqual({ k: 'run-line', t, m: 5 })
   expect(cleanEvent({ k: 'tap', t, m: 5, s: 'again' })).toEqual({ k: 'tap', t, m: 5 })
+})
+
+test('a tap in his hand is kept as its kind and how long the app took, and nothing else', () => {
+  const t = Date.now()
+  for (const s of HAPTIC_STATES) expect(cleanEvent({ k: 'haptic', t, m: 5, v: 'thread', s, ms: 4.2, n: 'button.mic', x: 0.5, text: 'Studio' }), s).toEqual({ k: 'haptic', t, m: 5, v: 'thread', s, ms: 4.2 })
+  expect(cleanEvent({ k: 'haptic', t, m: 5, s: 'a hard one' })).toEqual({ k: 'haptic', t, m: 5 })
 })
 
 test('a sheet let go of keeps what it did and what that was decided on (distance, last speed, gap, moves) within bounds, and nothing else', () => {

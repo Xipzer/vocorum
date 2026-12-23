@@ -1024,6 +1024,8 @@ export function Composer({
       setSaid('')
       onError(message)
     },
+    // A tap as the finger comes onto the lock or the bin, as Discord's.
+    onZone: (zone) => haptic(zone === 'lock' ? 'medium' : 'light'),
     bin: () => binAt(),
     onSlide: (dx, dy, button) => follow(dx, dy, button),
     going: (e) => goingNow(e && wayOf(e)),
@@ -2180,16 +2182,11 @@ export function Composer({
     if (!e.isPrimary || e.button !== 0) return
     e.preventDefault()
     if (!mayRecord() || recorder.read().phase !== 'idle') return
-    recorder.press(e)
+    // Asked for before the microphone, which the app opens at once.
     if (e.pointerType !== 'mouse') haptic('medium')
+    recorder.press(e)
   }
   // Let go (or locked, sent, dropped): the parts go back where they rest.
-  // A tap as the finger comes onto the lock or the bin, and when it locks, as Discord's.
-  const zoneWas = useRef(rec.zone)
-  useEffect(() => {
-    if (rec.held && rec.zone !== zoneWas.current && rec.zone !== 'hold') haptic(rec.zone === 'lock' ? 'medium' : 'light')
-    zoneWas.current = rec.zone
-  }, [rec.zone, rec.held])
   const holding = rec.held
   // The lock floats over the end of the history. The players it reaches on its way up give it room while it is
   // there, on the way back down too; every other player stays as it is, and the history does not move.
@@ -2409,7 +2406,7 @@ export function Composer({
           >
             {recording ? (
               // Its own element: the size a finger drew it to stays with it, and never passes to the + in its place.
-              <button key="bin" ref={trash} data-row-action="" className={`icon-button rec-trash${rec.zone === 'trash' ? ' over' : ''}`} onClick={() => recorder.cancel()} aria-label="Discard voice message" title="Discard (Esc)">
+              <button key="bin" ref={trash} data-row-action="" className={`icon-button rec-trash${rec.zone === 'trash' ? ' over' : ''}`} onClick={() => { haptic('light'); recorder.cancel() }} aria-label="Discard voice message" title="Discard (Esc)">
                 <TrashGlyph />
               </button>
             ) : (
