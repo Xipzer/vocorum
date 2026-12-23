@@ -118,7 +118,8 @@ export function discordServerRows(inventory: ServerInventory, here: { bot: strin
   const servers = inventory.servers ?? []
   // A server the hub holds can need him whether or not his list was read (an import that stopped).
   const needs = servers.filter((g) => ACTION[g.state] !== undefined || g.state === 'importing').filter((g) => inventory.checked_at || g.state !== 'missing').map((g) => serverRow(g, here))
-  if (!inventory.app) return [{ id: 'discord-servers', group: 'discord', state: 'todo', title, line: 'Not compared yet: the hub has no Discord app to read your server list with.' }, ...needs]
+  // A hub with no Discord app is not asked to compare anything: Discord may be no part of it.
+  if (!inventory.app) return needs
   if (!inventory.checked_at) return [{ id: 'discord-servers', group: 'discord', state: 'todo', title, line: 'Not compared yet. Read your server list from Discord to see which are missing.', run: { id: 'discord-servers-check', label: 'Check my servers' } }, ...needs]
   // A list the hub cannot confirm as his may be another account's (anyone who finished his sign-in
   // link): none of its servers is drawn as his and nothing is offered until he says it is his.

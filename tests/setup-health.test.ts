@@ -99,9 +99,8 @@ const server = (id: string, name: string, state: ServerRow['state'], more: Parti
 const bot = (id: string, name: string) => ({ machine: null, bot: { id, name } })
 
 test('his Discord servers: one row for the comparison, one for each server that needs him, with the button that does it', () => {
-  // No Discord app for the sign-in: the comparison cannot run, said plainly.
-  expect(discordServerRows({ ...NO_SERVERS, app: false })).toEqual([expect.objectContaining({ id: 'discord-servers', group: 'discord', state: 'todo' })])
-  expect(discordServerRows({ ...NO_SERVERS, app: false })[0]!.run).toBeUndefined()
+  // No Discord app for the sign-in: Discord may be no part of this hub, and nothing there waits for him.
+  expect(discordServerRows({ ...NO_SERVERS, app: false })).toEqual([])
   // Never read: the button that reads his list.
   expect(discordServerRows(NO_SERVERS)).toEqual([{ id: 'discord-servers', group: 'discord', state: 'todo', title: 'Your Discord servers', line: 'Not compared yet. Read your server list from Discord to see which are missing.', run: { id: 'discord-servers-check', label: 'Check my servers' } }])
   const servers = [
@@ -207,8 +206,7 @@ test('the owner reads it from the hub; nobody else does', async () => {
 
 test('the Discord rows come from the hub\'s own server comparison, read fresh each time', async () => {
   const at = (await owner.json<Health>('/client/setup/health')).rows.find((r) => r.id === 'discord-servers')
-  expect(at).toMatchObject({ state: 'todo' })
-  expect(at!.run).toBeUndefined()
+  expect(at).toBeUndefined()
   fs.writeFileSync(path.join(t.paths.root, 'discord-app.json'), JSON.stringify({ client_id: '140000000000000040', client_secret: 'x' }), { mode: 0o600 })
   fs.writeFileSync(path.join(t.paths.root, 'discord-servers.json'), JSON.stringify({
     owner: { at: '2026-12-20T13:00:00Z', as: { id: '140000000000000050', name: 'me', confirmed: true }, servers: [{ id: '140000000000000003', name: 'Family', owner: true }] },
