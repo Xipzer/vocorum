@@ -19,7 +19,7 @@ const runs = behaviour && engine === 'chromium'
 let sound: Buffer, pieces: number[]
 beforeAll(async () => {
   if (!runs) return
-  f = await startFold({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
+  f = await startFold({ motion: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'app-mic-')), 'take.mp4')
   execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=8', '-c:a', 'libopus', '-b:a', '64k', '-movflags', 'empty_moov+default_base_moof+frag_keyframe', '-frag_duration', '250000', file])
   sound = fs.readFileSync(file)

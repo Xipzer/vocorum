@@ -14,7 +14,7 @@ import { engine, ready, startFold, type Fold } from './fold-kit.ts'
 let f: Fold
 const runnable = ready && engine === 'chromium'
 beforeAll(async () => {
-  if (runnable) f = await startFold({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
+  if (runnable) f = await startFold({ motion: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
 }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
