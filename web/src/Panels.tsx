@@ -8,7 +8,7 @@ import { usePins, usePinNews } from './pin-news.ts'
 import { isMac } from './columns.ts'
 import { extensions } from './extensions.tsx'
 import { acknowledge, useInboxAlerts } from './inbox-alerts.ts'
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { cancellingSchedule, useScheduledCancellation, useScheduledEdits, type ScheduledWords } from './scheduled-cancel.ts'
 import { EditBox } from './EditBox.tsx'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
@@ -2250,7 +2250,16 @@ function InviteOutcome({ request, invite }: { request: HubRequest; invite: Invit
   )
 }
 
-export function RequestCard({ request }: { request: HubRequest }) {
+export function RequestCard({ request: given }: { request: HubRequest }) {
+  // The hub notes that a request ran out when it is next asked: the card itself stops at its hour.
+  const left = given.status === 'pending' ? given.expires_at - Date.now() : null
+  const request: HubRequest = left !== null && left <= 0 ? { ...given, status: 'expired' } : given
+  const [, runsOut] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    if (left === null || left <= 0) return
+    const timer = setTimeout(runsOut, Math.min(left + 50, 2 ** 31 - 1))
+    return () => clearTimeout(timer)
+  }, [given.status, given.expires_at])
   const busy = useStore(d => Boolean(d.deciding?.[request.id]))
   const [error, setError] = useState<string | null>(null)
   const [asked, setAsked] = useState<'approve' | 'deny' | 'undo' | null>(null)

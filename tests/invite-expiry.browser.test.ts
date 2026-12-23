@@ -62,3 +62,22 @@ for (const change of ['expiry', 'used', 'replacement', 'owner loss', 'in-flight 
     } finally { await p.context().close() }
   }, 15_000)
 }
+
+test.skipIf(!behaviour)('a request that runs out while its card is open has nothing left to press', async () => {
+  const p = await f.page('desktop', {})
+  try {
+    const now = Date.now()
+    await p.clock.install({ time: now })
+    const request = { id: 'late-request', kind: 'remove', origin: 'fixture', reason: '', summary: 'Remove a reader', status: 'pending', created_at: now, expires_at: now + 60_000, decided_at: null, result: null }
+    await rewriteState(p, state => ({ ...state, hub_owner: true }))
+    await p.route('**/client/requests', route => route.fulfill({ json: { requests: [request] } }))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.inbox-button').click()
+    const card = p.locator('.request-card')
+    if (!await card.isVisible()) await p.getByRole('tab', { name: /For you/ }).first().click({ timeout: 2500 })
+    await card.getByRole('button', { name: 'Approve' }).waitFor({ timeout: 3000 })
+    await p.clock.fastForward(61_000)
+    await expect.poll(() => card.getByRole('button', { name: /Approve|Deny/ }).count(), { timeout: 2000 }).toBe(0)
+    if (await card.count()) expect(await card.textContent()).toContain('Expired')
+  } finally { await p.context().close() }
+}, 15_000)
