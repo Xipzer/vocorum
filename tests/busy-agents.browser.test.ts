@@ -2528,10 +2528,11 @@ test.skipIf(!after)('join: a send with no way of its own may be joined, one with
     const input = page.locator('.composer textarea')
     const send = async (text: string, how: () => Promise<void> = () => input.press('Enter')) => {
       await input.fill(text)
-      const answer = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/messages'))
+      // Its own answer: one kept from before may still be on its way.
+      const answer = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/messages') && r.request().postDataJSON().content === text)
       await how()
       const { id } = (await (await answer).json()) as { id: string }
-      return { id, body: fields.sent.at(-1)! }
+      return { id, body: fields.sent.findLast((sent) => sent['content'] === text)! }
     }
     // Settings, Advanced. It starts off: every message goes as it always did.
     const advanced = async () => {
