@@ -22,3 +22,15 @@ test('clock survives navigation and device wall-clock skew, but never guesses a 
     vi.restoreAllMocks()
   }
 })
+
+test('the time of a run stands still where its silent computer was last sure of it, and goes on when that one speaks', () => {
+  vi.useFakeTimers()
+  try {
+    const held = sampleRun({ runStartedAt: 1_000, activity: { quietAt: 61_000 } }, 65_000)
+    vi.advanceTimersByTime(30_000)
+    expect(elapsedRun(held)).toBe(60_000)
+    const back = sampleRun({ runStartedAt: 1_000, activity: {} }, 95_000)
+    vi.advanceTimersByTime(1_000)
+    expect(elapsedRun(back)).toBe(95_000)
+  } finally { vi.useRealTimers() }
+})

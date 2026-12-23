@@ -319,7 +319,7 @@ export type AskedOn = { id: string; name: string; how: 'shown' | 'alerted' | 'wa
 export type Me = { user: User; device: { id: string; name: string }; privacy?: Privacy; user_status?: UserStatus }
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export type SessionSummary = {
-  activity?: { working: boolean; workers: boolean; source: 'agent' | 'signals' | 'stale'; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
+  activity?: { working: boolean; workers: boolean; source: 'agent' | 'signals' | 'stale'; /** Its computer is silent: until here the time of the run is sure (hub clock). */ quietAt?: number; /** It worked when its computer was last heard, too long ago to say more. */ outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
   id: string
   title: string
   projectId: string | null

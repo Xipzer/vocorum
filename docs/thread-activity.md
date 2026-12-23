@@ -32,8 +32,8 @@ to start working.
    actual execution start is known. Do not substitute a message timestamp.
 4. Use a strictly increasing safe integer `seq` per epoch. A repeated or
    older report is ignored. A malformed report is rejected as a whole. A 409
-   requires a fresh hello and a complete report. After 35 seconds without an
-   accepted renewal, or on gateway disconnect, the hub retires that epoch.
+   requires a fresh hello and a complete report. A lost gateway connection
+   retires the epoch at once.
 
 5. `ended` is optional: how the last run of a thread ended, for threads that
    run nothing now.
@@ -59,8 +59,21 @@ thread visibility check. Readers receive `activity: { working, workers, source }
 detail transitions, recent steps and typing. `activity.ended: { how, at }`
 is how the last run ended. Without it nobody knows. Missing `activity` denotes
 an older hub. A queued message alone is not a running execution. A waiting thread may
-still have a running worker. Keep the question available. When a producer loses
-its lease, do not resurrect old work from cached reasoning or an old clock.
+still have a running worker. Keep the question available.
+
+**A silent computer.** Whatever cut it off (a slow line, its bot starting again,
+a restart of the hub), its last word stands, counted from when it was heard:
+
+| Silence | Shown |
+|---|---|
+| up to 35 s | as it said |
+| 35 to 120 s | still as it said; `activity.quietAt` is until when a run's time is sure, and a reader holds the time there |
+| longer | `source: "stale"`, and `outOfReach: true` for a thread that worked: nobody knows, which is not the same as stopped |
+
+A new complete report replaces all of it at once, also one that says nothing
+runs. Nothing else brings old work back, neither cached reasoning nor an old
+clock. What may be done with the computer (queue, stop) goes by its connection
+and not by this.
 
 Delivery and work are separate facts: this feed does not acknowledge a prompt
 or authorise interruption, and the absence of a live view is not a receipt.

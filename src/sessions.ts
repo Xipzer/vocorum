@@ -28,7 +28,7 @@ export const RETRYING_FEATURE = 'session-retrying'
 export type Choice = { customId: string; label: string; style: number }
 // Left to the next hub, which may be a newer version (carried.ts): another form of it needs another VERSION there.
 export type SessionSummary = {
-  activity?: { working: boolean; workers: boolean; source: 'agent' | 'signals' | 'stale'; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
+  activity?: { working: boolean; workers: boolean; source: 'agent' | 'signals' | 'stale'; quietAt?: number; outOfReach?: true; ended?: { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number } }
   id: string
   title: string
   projectId: string | null
@@ -325,15 +325,8 @@ const WARM_DAYS = 30
 const TYPING_MS = 12_000
 
 export class Sessions {
-  readonly activity = new ThreadActivity((machine, ids, reset) => {
-    if (reset) for (const s of this.summaries.values()) {
-      if (s.machine?.toLowerCase() === machine && (s.state === 'busy' || s.state === 'waiting' || this.published.get(s.id)?.activity?.working)) ids.add(s.id)
-    }
-    for (const id of ids) {
-      const summary = this.summaries.get(id)
-      if (summary?.machine?.toLowerCase() === machine) this.publish(summary)
-    }
-  })
+  readonly activity: ThreadActivity
+
   private published = new Map<string, SessionSummary>()
   private stepExpiry = new Map<string, NodeJS.Timeout>()
   private summaries = new Map<string, SessionSummary>()
@@ -368,6 +361,17 @@ export class Sessions {
   ) {
     this.links = new Links(hub, (counts) => emit('SESSION_LINKS', counts))
     this.services = new Services(hub, emit, this.links)
+    this.activity = new ThreadActivity((machine, ids, reset) => {
+      // Nobody knows any more what its agents do: nor what they were thinking.
+      if (reset && this.activity.isStale(machine)) this.hub.liveRuns.machineGone(machine)
+      if (reset) for (const s of this.summaries.values()) {
+        if (s.machine?.toLowerCase() === machine && (s.state === 'busy' || s.state === 'waiting' || this.published.get(s.id)?.activity?.working)) ids.add(s.id)
+      }
+      for (const id of ids) {
+        const summary = this.summaries.get(id)
+        if (summary?.machine?.toLowerCase() === machine) this.publish(summary)
+      }
+    }, hub.options.silence)
     this.journal = new RunJournal(hub.options.paths.root,
       (id) => this.summaries.has(id),
       (id) => { void this.journalChanged(id).catch((error) => console.error('[sessions]', error)) })
@@ -563,19 +567,19 @@ export class Sessions {
     const owner = this.activity.get(summary.machine, summary.id)
     if (this.activity.isStale(summary.machine)) {
       return { ...summary, state: summary.state === 'busy' ? 'idle' : summary.state, runStartedAt: null,
-        activity: { working: false, workers: false, source: 'stale' } }
+        activity: { working: false, workers: false, source: 'stale', ...(this.activity.outOfReach(summary.machine, summary.id) && { outOfReach: true as const }) } }
     }
     // A report describes execution, not whether the person has answered a
     // question in chat. Keep that question until the conversation resolves it.
     const waiting = summary.state === 'waiting' || owner?.waiting
-    const ended = this.activity.ended(summary.machine, summary.id)
+    const ended = this.activity.ended(summary.machine, summary.id), quietAt = this.activity.quietAt(summary.machine)
     const workers = owner?.workers ?? false
     const working = owner ? workers || (owner.running && !owner.waiting) :
       !waiting && summary.state !== 'failed' && (summary.runStartedAt != null || this.hub.liveRuns.read(summary.id).run !== null ||
         (this.typing.get(summary.id) ?? 0) > performance.now() || (summary.state === 'busy' && !!summary.lastStep && Date.parse(summary.since) + 18_000 > Date.now()))
     const state = waiting ? 'waiting' : working ? 'busy' : owner && summary.state === 'busy' ? 'idle' : summary.state
     return { ...summary, state, runStartedAt: owner ? (owner.running ? owner.startedAt ?? null : null) : summary.runStartedAt,
-      activity: { working, workers, source: owner ? 'agent' : 'signals', ...(ended && { ended }) } }
+      activity: { working, workers, source: owner ? 'agent' : 'signals', ...(owner?.running && quietAt !== undefined && { quietAt }), ...(ended && { ended }) } }
   }
 
   private publish(summary: SessionSummary, quiet = false) {

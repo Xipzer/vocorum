@@ -216,7 +216,7 @@ export class AgentQueues {
   private forget(machine: string) {
     // Its live runs end with the connection, said hello or not.
     this.hub.liveRuns.machineGone(machine)
-    this.hub.sessions.activity.forget(machine)
+    this.hub.sessions.activity.cut(machine)
     if (!this.hellos.delete(machine)) return
     this.changed(this.threadsOf(machine))
   }

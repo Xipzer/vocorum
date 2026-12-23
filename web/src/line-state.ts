@@ -5,12 +5,13 @@
 //   work     the agent works
 //   ending   it has stopped; how it ended is not known yet, and the next run may begin at once (an interrupt)
 //   done, failed   its mark, for a time that can be seen, whatever comes next
+//   lost     it worked, and its computer is out of reach: nobody knows whether it still does
 //   typing, sleep, scheduled, null   what is true beside a run
 // How one thing turns into the next is drawn in one place too (LineParts.tsx).
 
 /** `unmarked`: known to have ended with nothing to show for it, he stopped it or it asks him something. undefined: not known. */
 export type RunEnd = 'done' | 'failed' | 'unmarked' | undefined
-export type Rest = 'typing' | 'sleep' | 'scheduled' | null
+export type Rest = 'typing' | 'lost' | 'sleep' | 'scheduled' | null
 export type Says = 'work' | 'ending' | 'done' | 'failed' | Rest
 
 /** `at`: since when. `wait`: look again after that many ms, with nothing new told. */
@@ -20,7 +21,9 @@ export type Now = { work: boolean; end: RunEnd; rest: Rest; hidden?: boolean }
 const HOW = { finished: 'done', failed: 'failed', stopped: 'unmarked', waiting: 'unmarked' } as const
 
 /** How the last run ended: what its own machine says, in the very event that ends it; else what the agent's last message tells. */
-export function runEnd(summary: { state: string; activity?: { ended?: { how: keyof typeof HOW } } } | undefined): RunEnd {
+export function runEnd(summary: { state: string; activity?: { outOfReach?: true; ended?: { how: keyof typeof HOW } } } | undefined): RunEnd {
+  // Not ended, as far as anybody knows.
+  if (summary?.activity?.outOfReach) return 'unmarked'
   const told = summary?.activity?.ended && HOW[summary.activity.ended.how]
   if (told) return told
   const state = summary?.state

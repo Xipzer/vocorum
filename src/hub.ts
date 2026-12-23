@@ -164,6 +164,8 @@ export type HubOptions = {
   config: HubConfig
   /** How long what the last hub knew stands for a bot that does not come back (tests). */
   holdMs?: number
+  /** How long a silent computer is believed (thread-activity.ts; tests). */
+  silence?: { quiet: number; gone: number }
   // Defaults to config.port. Tests pass 0.
   port?: number
   host?: string

@@ -54,7 +54,7 @@ const restart = async ({ away = 1500, holdMs, meanwhile }: { away?: number; hold
   await hub.stop()
   await meanwhile?.()
   await new Promise((r) => setTimeout(r, away))
-  hub = new Hub({ paths, config, port, webDir, ...(holdMs && { holdMs }) })
+  hub = new Hub({ paths, config, port, webDir, ...(holdMs && { holdMs, silence: { quiet: holdMs, gone: holdMs * 2 } }) })
   await hub.start()
 }
 
@@ -145,7 +145,7 @@ test.skipIf(!behaviour)('nothing is queued for a bot that comes back and takes n
   await speaks()
 }, 90_000)
 
-test.skipIf(!behaviour)('a computer that does not come back is shown gone, and its agents stopped', async () => {
+test.skipIf(!behaviour)('a computer that does not come back is shown gone, and its agents out of reach', async () => {
   const p = await f.page('desktop')
   await reports()
   await f.go(p, `#/c/${t.works.id}`)
@@ -160,6 +160,8 @@ test.skipIf(!behaviour)('a computer that does not come back is shown gone, and i
   await p.waitForTimeout(1500)
   expect(await line.count()).toBe(1)
   await line.waitFor({ state: 'detached', timeout: 15_000 })
+  // Out of reach, which is not the same as stopped.
+  await p.locator('.status-line').getByText('is offline').waitFor()
   await expect.poll(() => light.getAttribute('aria-label'), { timeout: 10_000 }).toBe('Workstation offline')
   expect(fs.existsSync(path.join(hub.options.paths.root, 'carried.json'))).toBe(false)
   await p.close()

@@ -1,7 +1,8 @@
 // The source supplies the start; the hub supplies the observation time. Changing
 // the device clock, navigating or remounting a row cannot change either of them.
-type Timed = { runStartedAt?: number | null }
-let samples = new WeakMap<Timed, { age: number; received: number }>()
+type Timed = { runStartedAt?: number | null; activity?: { quietAt?: number } }
+// held: its computer is silent (hub: thread-activity.ts), so the time stands where it was last sure.
+let samples = new WeakMap<Timed, { age: number; received: number; held?: true }>()
 
 export function sampleRun<T extends Timed>(s: T, serverTime: unknown): T {
   const start = s.runStartedAt
@@ -13,14 +14,15 @@ export function sampleRun<T extends Timed>(s: T, serverTime: unknown): T {
     Number.isSafeInteger(serverTime) &&
     serverTime >= start
   ) {
-    samples.set(s, { age: serverTime - start, received: performance.now() })
+    const quiet = s.activity?.quietAt
+    samples.set(s, quiet === undefined ? { age: serverTime - start, received: performance.now() } : { age: Math.max(0, Math.min(quiet, serverTime) - start), received: 0, held: true })
   } else samples.delete(s)
   return s
 }
 
 export function elapsedRun(s: Timed | undefined) {
   const sample = s && samples.get(s)
-  return sample ? sample.age + Math.max(0, performance.now() - sample.received) : null
+  return sample ? sample.held ? sample.age : sample.age + Math.max(0, performance.now() - sample.received) : null
 }
 
 /** A copy of a run's session keeps the run's clock. */

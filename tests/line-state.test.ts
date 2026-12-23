@@ -66,3 +66,9 @@ test('how a run ended is what its machine says, in the event that ends it; witho
   }
   expect(runEnd(undefined)).toBeUndefined()
 })
+
+test('a run whose computer is out of reach is not said to have ended: the line says so at once', () => {
+  const summary = { state: 'done', activity: { outOfReach: true as const, ended: { how: 'finished' as const } } }
+  expect(runEnd(summary)).toBe('unmarked')
+  expect(nextLine({ says: 'work', at: 0 }, { work: false, end: runEnd(summary), rest: 'lost' }, 5_000).says).toBe('lost')
+})

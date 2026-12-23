@@ -8,15 +8,15 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Hub } from './hub.ts'
-import { LEASE_MS } from './thread-activity.ts'
+import { QUIET_MS } from './thread-activity.ts'
 import { writeWhole } from './whole-file.ts'
 
-/** As long as a bot that went quiet is believed at any other time. */
-export const HOLD_MS = LEASE_MS
+/** How long a bot is awaited. What its agents do is judged by its last word (thread-activity.ts), restart or not. */
+export const HOLD_MS = QUIET_MS
 /** Older than this it was no restart. */
 export const FRESH_MS = 2 * 60_000
 // Read by the version that comes after an update: raised whenever a part's leave() gives something of another form.
-const VERSION = 1
+const VERSION = 2
 
 const parts = (hub: Hub) => ({ activity: hub.sessions.activity, queues: hub.queues, runs: hub.liveRuns, presence: hub.presence, sessions: hub.sessions })
 type Parts = ReturnType<typeof parts>
@@ -58,7 +58,7 @@ export class Carried {
       for (const machine of left.machines) this.held.add(machine)
       const to = parts(this.hub)
       // In this order: the sessions are shown with what the others say.
-      for (const part of ['activity', 'queues', 'runs', 'presence', 'sessions'] as const) to[part].hold(left[part] as never, this.holdMs)
+      for (const part of ['activity', 'queues', 'runs', 'presence', 'sessions'] as const) to[part].hold(left[part] as never)
     } catch (error) {
       console.error('[carried] could not be taken:', error)
     }

@@ -2479,17 +2479,20 @@ function FooterStatus({ channelId, scheduled, next, onJump }: { channelId: strin
   const jobs = useJobs(channelId)
   const sleep = useSleep(channelId, work.busy)
   const end = useStore((d) => runEnd(d.sessions[channelId]))
+  const lost = useStore((d) => { const s = d.sessions[channelId]; return s?.activity?.outOfReach ? s.machine : null })
+  const machineName = useMachineName()
   const slot = useRef<HTMLDivElement>(null)
   const { says, thing } = useLineState({
     work: work.busy,
     end,
-    rest: work.typing.length ? 'typing' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : null,
+    rest: work.typing.length ? 'typing' : lost !== null ? 'lost' : sleep ? 'sleep' : scheduled > 0 ? 'scheduled' : null,
   })
   const part = useLineMotion(slot, thing, says)
   return <div ref={slot} className="status-line" data-place={ROW_PLACE}>
     <SendStrip channelId={channelId} busy={work.busy} jobs={jobs} onJump={onJump} onEdit={id => editors.get(id)?.()}>
       {thing && <LinePart key={thing} part={part} says={says}>
         {says === 'typing' ? <><span className="busy-dot" /><span className="num">{whoTypes(work.typing)}</span></>
+          : says === 'lost' ? <span className="num"><strong>{lost && machineName(lost)}</strong> is offline</span>
           : says === 'sleep' ? sleep && <AsleepPart channelId={channelId} sleep={sleep} />
           : says === 'scheduled' ? (
             <button className="link-button scheduled-link num" onClick={() => sessionActions.scheduled?.(channelId)}>

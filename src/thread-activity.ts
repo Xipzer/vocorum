@@ -4,63 +4,100 @@ import { randomUUID } from 'node:crypto'
 import { HttpError } from './auth.ts'
 
 export const ACTIVITY_FEATURE = 'activity-v1'
-export const LEASE_MS = 35_000 // a report every 10 s, allowing two missed renewals
+// What is known of a computer's agents, in this one place, whatever cut it off: a slow line, a Kimaki that starts again, a
+// restart of the hub. Its last word stands. After QUIET_MS without another (a report comes every 10 s) it still stands, and
+// the time of a run no longer counts on; after GONE_MS nobody knows any more, and those that ran are said to be out of
+// reach, not to have stopped. A new word replaces all of it at once, also the word that nothing runs. What may be *done*
+// with a computer (a queue, a stop) goes by its connection alone (agent-queues.ts).
+export const QUIET_MS = 35_000
+export const GONE_MS = 120_000
 export type Execution = { running: boolean; workers: boolean; waiting: boolean; startedAt?: number }
 // How the last run of a thread ended, as its own machine says. waiting: with a question that is still open.
 export type RunEnd = { how: 'finished' | 'stopped' | 'failed' | 'waiting'; at: number }
 const HOW = new Set<unknown>(['finished', 'stopped', 'failed', 'waiting'])
 const ENDS_KEPT = 2_000
-type Source = { epoch: string; seq: number; active: Map<string, Execution>; ends: Map<string, RunEnd>; ready: boolean; expires?: NodeJS.Timeout }
+// heard: its last word, in wall time, as it has to outlive this process.
+type Source = { epoch: string; seq: number; active: Map<string, Execution>; ends: Map<string, RunEnd>; ready: boolean; heard: number; quiet: boolean; timer?: NodeJS.Timeout }
 const idle: Execution = { running: false, workers: false, waiting: false }
 
 export class ThreadActivity {
   private readonly sources = new Map<string, Source>()
-  private readonly stale = new Set<string>()
+  // Computers nobody has heard of for too long, each with the threads that worked as it was last heard.
+  private readonly stale = new Map<string, Set<string>>()
 
-  constructor(private readonly changed: (machine: string, ids: Set<string>, reset: boolean) => void) {}
+  constructor(private readonly changed: (machine: string, ids: Set<string>, reset: boolean) => void, private readonly limits = { quiet: QUIET_MS, gone: GONE_MS }) {}
 
   hello(machine: string): string {
     const previous = this.sources.get(machine)
     const epoch = randomUUID()
     // Fence old writes immediately. A hello is neither an idle report nor a
     // renewal: keep the previous set and its original expiry until replaced.
-    if (previous) {
-      previous.epoch = epoch
-      previous.seq = -1
-    } else {
-      const expires = setTimeout(() => this.sources.delete(machine), LEASE_MS).unref()
-      this.sources.set(machine, { epoch, seq: -1, active: new Map(), ends: new Map(), ready: false, expires })
-    }
+    if (previous) this.fence(previous, epoch)
+    else this.keep(machine, { epoch, seq: -1, active: new Map(), ends: new Map(), ready: false, heard: Date.now(), quiet: false })
     return epoch
   }
 
+  private fence(source: Source, epoch: string) {
+    source.epoch = epoch
+    source.seq = -1
+  }
+
+  // From its last word to the next limit, and so on.
+  private keep(machine: string, source: Source) {
+    clearTimeout(source.timer)
+    this.sources.set(machine, source)
+    const { quiet, gone } = this.limits, silent = Math.max(0, Date.now() - source.heard)
+    source.quiet = silent >= quiet
+    source.timer = setTimeout(() => {
+      if (Date.now() - source.heard >= gone) return this.forget(machine)
+      this.keep(machine, source)
+      if (source.ready && source.quiet) this.changed(machine, new Set([...source.active].flatMap(([id, e]) => (e.running ? [id] : []))), false)
+    }, Math.max(0, (silent < quiet ? quiet : gone) - silent)).unref()
+  }
+
+  /** Its connection is gone: what it said stands as after any silence, and it has to say hello again. */
+  cut(machine: string) {
+    const source = this.sources.get(machine)
+    if (source) this.fence(source, randomUUID())
+  }
+
+  /** Not known any more, or (legacy) never told: its Kimaki is one that sends no reports. */
   forget(machine: string, legacy = false) {
     const source = this.sources.get(machine)
     if (!source && !(legacy && this.stale.has(machine))) return
-    clearTimeout(source?.expires)
+    clearTimeout(source?.timer)
     this.sources.delete(machine)
     if (legacy) this.stale.delete(machine)
-    else this.stale.add(machine)
+    else if (source?.ready) this.stale.set(machine, new Set([...source.active].flatMap(([id, e]) => (e.running || e.workers ? [id] : []))))
+    if (!legacy && !source?.ready) return
     this.changed(machine, new Set(source?.active.keys()), true)
   }
 
-  // Over a restart of the hub (carried.ts): the last report stands until the next one, or its lease is over.
+  // Over a restart of the hub (carried.ts): the silence goes on where it was, no longer for the restart and no shorter.
   leave() {
-    return { stale: [...this.stale], sources: [...this.sources].flatMap(([machine, s]) => (s.ready ? [{ machine, active: [...s.active], ends: [...s.ends] }] : [])) }
+    return { stale: [...this.stale].map(([machine, ids]) => ({ machine, ids: [...ids] })), sources: [...this.sources].flatMap(([machine, s]) => (s.ready ? [{ machine, heard: s.heard, active: [...s.active], ends: [...s.ends] }] : [])) }
   }
-  hold({ stale, sources }: ReturnType<ThreadActivity['leave']>, ms = LEASE_MS) {
-    for (const machine of stale) this.stale.add(machine)
-    for (const { machine, active, ends } of sources) {
-      const expires = setTimeout(() => this.forget(machine), ms).unref()
-      this.sources.set(machine, { epoch: randomUUID(), seq: -1, active: new Map(active), ends: new Map(ends), ready: true, expires })
+  hold({ stale, sources }: ReturnType<ThreadActivity['leave']>) {
+    for (const { machine, ids } of stale) this.stale.set(machine, new Set(ids))
+    for (const { machine, heard, active, ends } of sources) {
+      this.keep(machine, { epoch: randomUUID(), seq: -1, active: new Map(active), ends: new Map(ends), ready: true, heard: Math.min(heard, Date.now()), quiet: false })
     }
   }
 
   stop() {
-    for (const source of this.sources.values()) clearTimeout(source.expires)
+    for (const source of this.sources.values()) clearTimeout(source.timer)
     this.sources.clear()
     this.stale.clear()
   }
+
+  /** Since when the time of its runs no longer counts on; undefined while it is heard. */
+  quietAt(machine: string | null): number | undefined {
+    const source = machine ? this.sources.get(machine.toLowerCase()) : undefined
+    return source?.ready && source.quiet ? source.heard + this.limits.quiet : undefined
+  }
+
+  /** It worked as its computer was last heard, and that is too long ago to say more. */
+  outOfReach(machine: string | null, id: string) { return !!machine && (this.stale.get(machine.toLowerCase())?.has(id) ?? false) }
 
   isStale(machine: string | null) { return !!machine && this.stale.has(machine.toLowerCase()) }
 
@@ -111,13 +148,15 @@ export class ThreadActivity {
       ends.delete(id)
     }
     const reset = !source.ready
+    // Its time counts on again.
+    if (source.quiet) for (const [id, state] of next) if (state.running) changed.add(id)
     source.ready = true
     this.stale.delete(machine)
     source.seq = seq
     source.active = next
     source.ends = ends
-    clearTimeout(source.expires)
-    source.expires = setTimeout(() => this.forget(machine), LEASE_MS).unref()
+    source.heard = Date.now()
+    this.keep(machine, source)
     if (reset || changed.size) this.changed(machine, changed, reset)
     return { seq }
   }
