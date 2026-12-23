@@ -39,7 +39,8 @@ const FILE_COMPONENTS: ReadonlySet<number> = new Set([11, 12, 13])
 
 const pick = (from: Json, keys: readonly string[]): Json => Object.fromEntries(keys.filter((k) => from[k] !== undefined).map((k) => [k, from[k]]))
 // A link to a file opens with his sign-in alone: the signature that opens it for anybody is taken off, wherever it stands.
-const unsigned = (text: string) => text.replace(/(\/attachments\/\d{1,20}(?:\/[^\s?#"'<>()[\]]*)?)\?[^\s"'<>()[\]]*/g, '$1')
+// In an address written another way (as in escaped JSON) the signature alone goes: without it the address opens nothing.
+const unsigned = (text: string) => text.replace(/(\/attachments\/\d{1,20}(?:\/[^\s?#"'<>()[\]]*)?)\?[^\s"'<>()[\]]*/g, '$1').replace(/\bhm(=|%3D)[0-9a-f]{32}(?![0-9a-f])/gi, 'hm$1')
 function clean(value: unknown): unknown {
   if (typeof value === 'string') return unsigned(value)
   if (Array.isArray(value)) return value.map(clean)
@@ -439,7 +440,9 @@ export class Guests {
 
   // How many messages he may read there, and the newest of them.
   private async tip(v: Viewer, channelId: string, rule: Rule) {
-    const where = { channelId, type: { in: [...SAID] }, ...(rule.from !== null && { timestamp: { gte: new Date(rule.from) } }) }
+    // The message that carries the thread's board is not given to him: neither counted nor its newest.
+    const carrier = await this.hub.boards.carrierOf(channelId)
+    const where = { channelId, type: { in: [...SAID] }, ...(carrier && { id: { not: carrier } }), ...(rule.from !== null && { timestamp: { gte: new Date(rule.from) } }) }
     const [count, [last]] = await Promise.all([this.hub.twin.prisma.message.count({ where }), this.hub.twin.prisma.message.findMany({ where, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], take: 1 })])
     return { message_count: count, last_message_id: last?.id ?? null, last_author_id: last?.authorId }
   }
@@ -535,7 +538,9 @@ export class Guests {
   async mayFile(device: DeviceRow, carriers: Array<{ id: string; channelId: string; timestamp: Date }>) {
     const userId = this.hub.userOf(device)
     const { listed } = await this.hub.access.view(userId)
+    const boards = await this.hub.boards.carriers(carriers.map((m) => m.id))
     return carriers.some((m) => {
+      if (boards.has(m.id)) return false
       const rule = this.rule(userId, m.channelId, m.id)
       return Boolean(rule?.files && (listed.has(m.channelId) || listed.has(m.id)) && (rule.from === null || m.timestamp.getTime() >= rule.from))
     })

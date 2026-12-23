@@ -229,6 +229,11 @@ export class WorkspaceBoards {
     return new Set(rows.map(r => String(r.message)))
   }
 
+  async carrierOf(thread: string) {
+    const { rows } = await this.db.execute({ sql: 'SELECT message FROM panels WHERE thread=?', args: [thread] })
+    return rows[0] ? String(rows[0].message) : null
+  }
+
   // A carrier is recorded only after its message is written; wait for the thread's writes.
   async settled(thread: string) {
     await this.pending.get(thread)?.catch(() => {})
