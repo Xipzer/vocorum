@@ -11,7 +11,7 @@ import { coasted, fling } from './fling-kit.ts'
 
 let f: Fold
 let n = 0
-beforeAll(async () => { if (behaviour) f = await startFold() }, 120_000)
+beforeAll(async () => { if (behaviour) f = await startFold({ motion: true }) }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const line = (label: string) => `${label}\nThe second line of ${label}.\nAnd a third line, so a row is taller.`

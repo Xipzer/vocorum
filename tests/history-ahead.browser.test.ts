@@ -13,7 +13,7 @@ let room = ''
 const ids: string[] = []
 beforeAll(async () => {
   if (!behaviour) return
-  f = await startFold()
+  f = await startFold({ motion: true })
   const th = await f.demo.kimaki.threads.create({ name: 'Six hundred steps' })
   room = th.id
   for (let i = 0; i < 700; i++) ids.push((await th.send(i % 10 === 9
