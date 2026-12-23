@@ -3,7 +3,7 @@
 // whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
 // The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
 //
-//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--away: iOS, files that go on with the app away, homes-away.ts]
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac> [--older <program>] [--ui: by the buttons he sees, homes-ui.ts] [--away: iOS, files that go on with the app away, homes-away.ts; with --box only those through the page's own message box]
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'

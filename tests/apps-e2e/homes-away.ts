@@ -82,6 +82,100 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
   }
   let size = 0
 
+  // No stretch of it is like another: a piece at a wrong place shows.
+  const byte = (_: number, i: number) => Math.imul(i ^ (i >>> 13), 2654435761) >>> 24
+  const hashOf = (size: number) => createHash('sha256').update(new Uint8Array(size).map(byte)).digest('hex')
+
+  /** What he does himself in the page's own message box: words, a file or a photo of the library, Send, Cancel. */
+  const press = (what: string) => `(() => { const all = [...document.querySelectorAll(${JSON.stringify(what)})].filter((el) => el.getClientRects().length && !el.disabled); if (!all.length) return 0; all.at(-1).click(); return 1 })()`
+  const box = {
+    async write(text: string) {
+      await on('own', `(location.hash = '#/c/${work}', 1)`)
+      await until('the message box', () => on('own', `(() => {
+        const area = document.querySelector('.composer textarea')
+        if (!area) return 0
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, ${JSON.stringify(text)})
+        area.dispatchEvent(new Event('input', { bubbles: true }))
+        return area.value === ${JSON.stringify(text)} ? 1 : 0
+      })()`))
+    },
+    // The system's own Files window takes no press of a script: the page's input gets the file as from it.
+    async file(name: string, size: number) {
+      await on('own', `(setTimeout(() => {
+        const input = document.querySelector('.composer > input[type=file]'), given = new DataTransfer()
+        given.items.add(new File([new Uint8Array(${size}).map(${byte})], '${name}', { type: 'application/octet-stream' }))
+        input.files = given.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      }), 1)`)
+      await until('the file in the box', () => on('own', `document.querySelectorAll('.upload-row > .upload-thumb').length`))
+    },
+    async photo() {
+      await on('own', press('.composer [aria-label="Add to message"]'))
+      await until('the newest photo', () => on('own', `(() => { const tile = document.querySelector('.attach-tile[aria-label^=Photo]'); if (!tile?.querySelector('img')?.naturalWidth) return 0; tile.click(); return 1 })()`), 40)
+      await until('it is picked', () => on('own', `document.querySelectorAll('.attach-tile[aria-pressed=true]').length`))
+    },
+    send: () => until('Send', () => on('own', press('button[aria-label="Send"]'))),
+    /** Its rows in the chat, by how each stands. */
+    rows: async (text: string) => (await on<string[]>('own', `[...document.querySelectorAll('.message')].filter((el) => el.innerText.includes(${JSON.stringify(text)})).map((el) => el.matches('.failed') ? 'failed' : el.matches('.uploading, .sending') ? 'on its way' : 'sent')`))!,
+    left: (text: string) => until('the message left with the hub', async () => (await A.hub.store.db.execute({ sql: "SELECT 1 FROM waiting_sends WHERE body LIKE ? AND error IS NOT 'taken back'", args: [`%${text}%`] })).rows.length),
+  }
+  const byHimself = async () => {
+      const film = 40 * 1024 * 1024
+    await check('his own message box: a photo of the library, Send, and the phone put away: the same', async () => {
+      rate = SLOW
+      expected = picture(2600)
+      await box.write('BOX PHOTO'); await box.photo(); await box.send(); await box.left('BOX PHOTO')
+      await sleep(1500)
+      assert.equal((await messages('BOX PHOTO')).length, 0)
+      leave()
+      await whole('BOX PHOTO', 90).finally(back)
+      await until('it stands sent', async () => (await box.rows('BOX PHOTO')).join() === 'sent')
+      await sleep(3000)
+      assert.equal((await messages('BOX PHOTO')).length, 1)
+    })
+
+    await check('his own message box: away, back, and Cancel: words and file are his again and nothing arrives; sent again it comes once, whole', async () => {
+      rate = SLOW
+      await box.write('BOX CANCEL'); await box.file('again.bin', film); await box.send(); await box.left('BOX CANCEL')
+      await sleep(2000); leave(); await sleep(4000); back(); await sleep(1000)
+      assert.equal(await on('own', `(() => {
+        const row = [...document.querySelectorAll('.message')].find((el) => el.innerText.includes('BOX CANCEL'))
+        const button = [...row.querySelectorAll('button')].find((el) => (el.getAttribute('aria-label') ?? el.innerText).trim() === 'Cancel')
+        button.click()
+        return 1
+      })()`), 1)
+      await until('his words back in the box', () => on('own', `document.querySelector('.composer textarea').value === 'BOX CANCEL' && document.querySelectorAll('.upload-row > .upload-thumb').length === 1 ? 1 : 0`))
+      rate = 20 * SLOW
+      await sleep(15_000)
+      assert.deepEqual([(await messages('BOX CANCEL')).length, await box.rows('BOX CANCEL')], [0, []])
+      await box.send()
+      assert.equal(await whole('BOX CANCEL', 60, hashOf(film)), film)
+      await sleep(3000)
+      assert.equal((await messages('BOX CANCEL')).length, 1)
+    })
+
+    await check('his own message box: a file, Send, and the phone put away: the message comes once, whole, and stands sent when he is back', async () => {
+      rate = SLOW
+      await box.write('BOX FILE'); await box.file('film.bin', film); await box.send(); await box.left('BOX FILE')
+      await sleep(3000)
+      assert.deepEqual(await box.rows('BOX FILE'), ['on its way'])
+      assert.equal((await messages('BOX FILE')).length, 0)
+      leave()
+      const began = Date.now()
+      assert.equal(await whole('BOX FILE', 90, hashOf(film)).finally(back), film)
+      const took = Math.round((Date.now() - began) / 1000)
+      await until('it stands sent', async () => (await box.rows('BOX FILE')).join() === 'sent')
+      await sleep(3000)
+      assert.deepEqual(await box.rows('BOX FILE'), ['sent'])
+      assert.equal((await messages('BOX FILE')).length, 1)
+      return `there ${took} s after he left`
+    })
+    rate = SLOW
+  }
+
+  // --box: only these.
+  if (process.argv.includes('--box')) return byHimself()
+
   await check('left while a photo goes up: it arrives, and the message once, with the app away', async () => {
     await library('AWAY ONE', '9001'); await sleep(1500)
     const had = await on<{ sent: number; total: number }>('own', 'window.__p')
@@ -122,9 +216,6 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
 
   /** A file the page sends itself: its first piece is with the hub, the rest put aside in the app, the message left with the hub. */
   const bytes = 16 * 1024 * 1024
-  // No stretch of it is like another: a piece at a wrong place shows.
-  const byte = (_: number, i: number) => Math.imul(i ^ (i >>> 13), 2654435761) >>> 24
-  const hashOf = (size: number) => createHash('sha256').update(new Uint8Array(size).map(byte)).digest('hex')
   const begin = (nonce: string, size: number) => `fetch('/client/uploads/parts?key=page-file-${nonce}&size=${size}', { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-filename': 'page.bin', 'x-size': '${size}', 'x-upload-key': 'page-file-${nonce}' } }).then((r) => r.json())`
   const putAside = (text: string, nonce: string, size: number, slowly = false) => on('own', `(delete window.__k, window.__at = 0, (async () => {
       const inv = window.__TAURI_INTERNALS__.invoke, file = new Uint8Array(${size}).map(${byte})
@@ -265,6 +356,8 @@ open(sys.argv[1], 'wb').write(b'\\x89PNG\\r\\n\\x1a\\n' + part(b'IHDR', struct.p
     assert.equal((await messages('AWAY EIGHT')).length, 1)
     return `${size} bytes, left twice within ${took} ms`
   })
+
+  await byHimself()
 
   await check('nothing of them is left in the app', async () => {
     assert.equal(sh('find config/away -name "*.rest" 2>/dev/null | wc -l').trim(), '0')
