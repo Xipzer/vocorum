@@ -366,7 +366,7 @@ mod ios {
     let app = app.clone();
     vocorum_photos::lock::watch(move || {
       let front = crate::homes::shell(&app).front();
-      tauri::async_runtime::spawn(async move { front.events.set_away(vocorum_photos::lock::covered()).await });
+      tauri::async_runtime::spawn(async move { crate::hubs::looks(&front).await });
     });
   }
 
