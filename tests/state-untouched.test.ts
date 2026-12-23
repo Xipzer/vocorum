@@ -165,3 +165,18 @@ test('a status the hub already answered with is not taken back when its request 
   await choosing
   expect(store.data.state!.user_status?.status).toBe('dnd')
 })
+
+test('a thread told again with nothing new in it draws nothing', async () => {
+  const reader = new StateReader(), given = wire(), hub = stateLine('31', '54')
+  vi.spyOn(api, 'state').mockImplementation(resume => reader.read(Boolean(resume), async since => hub.answer(given, since)))
+  store.setOnline(true)
+  await store.loadState()
+  let told = 0
+  const off = store.subscribe(() => void told++), row = store.data.state!.threads[0]!
+  store.apply('THREAD_UPDATE', structuredClone(row))
+  expect(told).toBe(0)
+  store.apply('THREAD_UPDATE', { ...structuredClone(row), name: 'renamed' })
+  expect(told).toBe(1)
+  expect(store.data.state!.threads.find(t => t.id === row.id)!.name).toBe('renamed')
+  off()
+})

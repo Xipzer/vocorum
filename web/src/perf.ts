@@ -73,6 +73,33 @@ if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedE
     for (const e of list.getEntries() as PerformanceEventTiming[]) if (e.name === 'keydown' || e.name === 'click') timed(e.name, e.duration, e.processingEnd - e.processingStart)
   }).observe({ type: 'event', durationThreshold: 16, buffered: true } as PerformanceObserverInit)
 
+// Frames of 100 ms and more, whatever they came from: when, how long, what ran in them and which hub events came since
+// the frame before, and how long after his last send. A clock that skips or dots that stand still are read from here.
+// Kinds, positions in the app's file and numbers only. (Chromium: the computers' apps.)
+type LongFrame = { at: number; ms: number; blocked: number; drawing: number; ran: string[]; events: Record<string, number>; sent?: number }
+type FrameTiming = PerformanceEntry & { blockingDuration: number; styleAndLayoutStart: number; scripts: Array<PerformanceEntry & { invokerType: string; sourceCharPosition: number }> }
+const LONG_MS = 100
+const longFrames: LongFrame[] = []
+let heard: Record<string, number> = {}
+let sentAt = -1e9
+if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes?.includes('long-animation-frame'))
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries() as FrameTiming[]) {
+      if (e.duration < LONG_MS) continue
+      const since = Math.round(e.startTime + e.duration - sentAt)
+      longFrames.push({
+        at: Math.round(performance.timeOrigin + e.startTime), ms: Math.round(e.duration), blocked: Math.round(e.blockingDuration),
+        drawing: e.styleAndLayoutStart ? Math.round(e.startTime + e.duration - e.styleAndLayoutStart) : 0,
+        ran: [...e.scripts].sort((a, b) => b.duration - a.duration).slice(0, 3).map((x) => `${x.invokerType} ${x.sourceCharPosition} ${Math.round(x.duration)} ms`),
+        events: heard, ...(since < 60_000 && { sent: since }),
+      })
+      heard = {}
+      if (longFrames.length > KEEP) longFrames.splice(0, longFrames.length - KEEP)
+      dirty = true
+    }
+    heard = {}
+  }).observe({ type: 'long-animation-frame', buffered: true })
+
 /** React Profiler callback: render time by part, also charged to the event being timed. */
 export function rendered(id: string, _phase: string, actual: number) {
   const r = (renders[id] ??= { n: 0, ms: 0, max: 0 })
@@ -106,6 +133,7 @@ export function eventSettled() {
 
 /** Called as each hub event is applied. Events applied in one task are timed together under the first. */
 export function eventApplied(type: string) {
+  heard[type] = (heard[type] ?? 0) + 1
   if (moving) {
     moving.events[type] = (moving.events[type] ?? 0) + 1
     moving.marks.push([clock(), type])
@@ -124,7 +152,7 @@ function save() {
   const rounded = Object.fromEntries(Object.entries(totals).map(([type, t]) => [type, { n: t.n, ms: Math.round(t.ms), script: Math.round(t.script), max: Math.round(t.max), slow: t.slow }]))
   try {
     const parts = Object.fromEntries(Object.entries(renders).map(([id, r]) => [id, { n: r.n, ms: Math.round(r.ms), max: Math.round(r.max) }]))
-    const log = JSON.stringify({ since, saved: Date.now(), slowMs: SLOW_MS, totals: rounded, draws, renders: parts, slow, motionTotals, motions, keys: keyLog(), scenes })
+    const log = JSON.stringify({ since, saved: Date.now(), slowMs: SLOW_MS, totals: rounded, draws, renders: parts, slow, motionTotals, motions, longFrames, keys: keyLog(), scenes })
     localStorage.setItem('perf', log)
     // And to the hub, so a phone's log can be read where the hub runs (no text, no ids in it).
     void fetch('/client/perf', { method: 'PUT', body: log, headers: { 'content-type': 'application/json' }, credentials: 'same-origin', keepalive: log.length < 60_000 }).catch(() => {})
@@ -187,7 +215,7 @@ if (port && typeof window !== 'undefined' && typeof document !== 'undefined') {
 }
 
 /** For tests and the console (`perfLog()`). */
-export const perfLog = () => ({ since, totals, draws, slow, motionTotals, motions, keys: keyLog(), scenes, feel: [...felt], ...(typeof document !== 'undefined' && { scene: scene() }) })
+export const perfLog = () => ({ since, totals, draws, slow, motionTotals, motions, longFrames, keys: keyLog(), scenes, feel: [...felt], ...(typeof document !== 'undefined' && { scene: scene() }) })
 if (typeof window !== 'undefined') Object.assign(window, { perfLog })
 
 /** For tests: resolves when the event being timed has been measured (its next task ran). */
@@ -411,6 +439,7 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
   const fetch = window.fetch
   window.fetch = function (...args: Parameters<typeof window.fetch>) {
     const url = typeof args[0] === 'string' ? args[0] : args[0] instanceof URL ? args[0].href : args[0].url
+    if (args[1]?.method === 'POST' && routeOf(url).endsWith('/messages')) sentAt = clock()
     const answer = fetch.apply(this, args)
     void answer.then(() => {
       if (!moving) return

@@ -17,6 +17,7 @@ import { can, canInvite, P } from './perms.ts'
 import { Sheet, below, sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { inputRetries, inputs, join, leave, outputs, setDeaf, setInput, setMute, setNoise, setOutput, toggleDeaf, toggleMute, useVoice, type VoiceUi } from './voice.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
+import { eachSecond } from './seconds.ts'
 import { isDm, usePresence, useStore } from './store.ts'
 import { call, callPeople, roomName, type RoomPerson } from './friends/dm-calls.ts'
 import { RingAgain } from './friends/RingAgain.tsx'
@@ -35,9 +36,8 @@ const nameOf = (state: HubState, id: string) => {
 function Elapsed({ start }: { start: number }) {
   const [, tick] = useState(0)
   useEffect(() => {
-    const id = window.setInterval(() => tick((n) => n + 1), 1000)
-    return () => window.clearInterval(id)
-  }, [])
+    return eachSecond(() => performance.now() - start, () => tick((n) => n + 1))
+  }, [start])
   const s = Math.max(0, Math.floor((performance.now() - start) / 1000))
   const two = (n: number) => String(n).padStart(2, '0')
   return (

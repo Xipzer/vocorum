@@ -2689,6 +2689,9 @@ class Store {
     const key = THREAD_TYPES.has(channel.type) ? 'threads' : 'channels'
     const list = state[key]
     const index = list.findIndex((c) => c.id === channel.id)
+    // Told again with nothing new in it (an import names every thread): nothing is drawn for it.
+    const held = list[index]
+    if (held && (Object.keys(channel) as Array<keyof Channel>).every((k) => held[k] === channel[k] || JSON.stringify(held[k]) === JSON.stringify(channel[k]))) return
     const merged = index >= 0 ? { ...list[index], ...channel } : channel
     const next = index >= 0 ? list.map((c, i) => (i === index ? merged : c)) : [...list, merged]
     this.set({ state: { ...state, [key]: next } })

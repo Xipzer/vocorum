@@ -24,6 +24,7 @@ import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { RunLine } from './run-line.ts'
 import { isMark, runEnd, type Says } from './line-state.ts'
+import { eachSecond } from './seconds.ts'
 import { duration } from '../../src/duration.ts'
 import { LinePart, useFades, useLineMotion, useLineState } from './LineParts.tsx'
 import { cameUp, goingUp, upSince } from './sent-files.ts'
@@ -2379,8 +2380,8 @@ function WorkingFor({ work, line, going }: { work: Work; line: RunLine; going: b
     if (!going) return
     const say = () => line.says(now.current.began(), now.current.elapsed())
     say()
-    const id = window.setInterval(() => { tick((n) => n + 1); say() }, 1000)
-    return () => { window.clearInterval(id); line.goes() }
+    const stop = eachSecond(() => now.current.elapsed(), () => { tick((n) => n + 1); say() })
+    return () => { stop(); line.goes() }
   }, [line, going])
   const ran = useRef(0)
   if (going) ran.current = work.elapsed()

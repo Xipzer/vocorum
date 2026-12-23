@@ -285,3 +285,20 @@ test.skipIf(!behaviour)('in a chat opened during a run the line stands there; on
     expect(await moves()).toEqual(['opacity,transform'])
   } finally { line.stop(); await p.context().close() }
 }, 60_000)
+
+// Seen on a real run: 252 s, then 10 s (since the chat had been opened), then 2 s.
+test.skipIf(!behaviour)('a run that is not named yet begins as the one before it ends, not when the chat was opened', async () => {
+  const p = await f.page('desktop')
+  const line = await lineOf(p), id = f.demo.website.id
+  const says = async () => { const [, m, s] = /(?:(\d+)m )?(\d+)s/.exec(await p.locator('.working-for').innerText())!; return Number(m ?? 0) * 60 + Number(s) }
+  try {
+    line.emit('SESSION_STATE', { id, state: 'busy', runStartedAt: Date.now() - 250_000 })
+    await expect.poll(says).toBeGreaterThan(249)
+    await p.waitForTimeout(4000)
+    line.emit('SESSION_STATE', { id, state: 'busy', runStartedAt: null, lastStep: 'a step', since: new Date().toISOString() })
+    await expect.poll(says).toBeLessThan(200)
+    expect(await says()).toBeLessThan(3)
+    await p.waitForTimeout(2500)
+    expect(await says()).toBeGreaterThanOrEqual(2)
+  } finally { line.stop(); await p.context().close() }
+})

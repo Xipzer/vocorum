@@ -26,7 +26,10 @@ export const STEP_FRESH_MS = 18_000
 
 // When this device first saw a run going, for a hub that sends no run clock.
 const seenSince = new Map<string, number>()
-store.onViewerChange(() => seenSince.clear())
+// Those whose run the hub has named. When that run is over and the next is not named yet (he sent something into it),
+// the next began now, not when this device first saw the thread at work.
+const named = new Set<string>()
+store.onViewerChange(() => { seenSince.clear(); named.clear() })
 
 /** Who types here now: a bot within its window and the grace after it, a person within its window. */
 function useTypers(channelId: string) {
@@ -104,7 +107,9 @@ export function useWork(channelId: string, row = false): Work {
   const evidence = summaryBusy || live || bots.length > 0
   const busy = useStore((d) => Boolean(channelId) && isWorking(d.sessions[channelId], evidence))
   if (!busy) seenSince.delete(channelId)
-  else if (!seenSince.has(channelId)) seenSince.set(channelId, performance.now())
+  else if (!seenSince.has(channelId) || (!clocked && named.has(channelId))) seenSince.set(channelId, performance.now())
+  if (busy && clocked) named.add(channelId)
+  else named.delete(channelId)
   return {
     busy,
     // An explicit agent stop can outlive its last typing pulse: that retired pulse is never a typing line.
