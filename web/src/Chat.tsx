@@ -3149,10 +3149,11 @@ export function Chat({
   // Its last scroll came while the glide still ran, so no other will say it.
   const readEnd = useRef(readVisibleEnd)
   readEnd.current = readVisibleEnd
-  const arrived = () => {
+  // The New messages line stays where the jump is how he opened the chat (an alert, a link): he comes to it here first.
+  const arrived = (opened = false) => {
     if (follow.state !== 'end') return
     readEnd.current()
-    if (document.hasFocus()) setCaughtUp(true)
+    if (!opened && document.hasFocus()) setCaughtUp(true)
   }
   // What a jump to a row brings into view, and what hangs over the list's top: a first new message
   // brings its line, under the bar that says how many there are.
@@ -3564,7 +3565,7 @@ export function Chat({
 
   // A message is opened with the stretch around it, however far back.
   // One jump at a time: it ends when another starts or the chat closes.
-  const jump = async (id: string, unreadAfter?: string, fromReply?: string, top = false) => {
+  const jump = async (id: string, unreadAfter?: string, fromReply?: string, top = false, opened = false) => {
     if (scroller.current) unfolded(scroller.current)
     left()
     stopGlide()
@@ -3578,7 +3579,7 @@ export function Chat({
       return !removed.has(`${channel.id}:${fromReply}`) && !removed.has(`${channel.id}:${id}`)
     }
     const current = () => wanted() && store.data.accessVersion === access
-    const to = id, again = () => { if (wanted()) void jump(to, unreadAfter, fromReply, top) }
+    const to = id, again = () => { if (wanted()) void jump(to, unreadAfter, fromReply, top, opened) }
     // His access is checked again on every start and reconnect, which retires what was asked for before. He still
     // wants to be there: asked for anew once it is known.
     const retired = () => {
@@ -3653,13 +3654,13 @@ export function Chat({
     // A same-turn link can be visible again before the cover observer runs.
     history.supersede(el)
     if (top) return onTop()
-    follow.show(pane, ...landing(el), arrived, !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
+    follow.show(pane, ...landing(el), () => arrived(opened), !landed ? undefined : snowflakeGt(id, reading) ? 'above' : 'below')
     light(id)
   }
   useEffect(() => {
     if (!jumpTo) return
     onJumpStarted?.(jumpTo)
-    void jump(jumpTo.messageId)
+    void jump(jumpTo.messageId, undefined, undefined, false, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jumpTo?.nonce])
 
@@ -3954,7 +3955,7 @@ export function Chat({
               // A folded run has a visible divider but no individual message row.
               follow.release()
               const line = scroller.current?.querySelector('.new-divider')
-              if (line) follow.show(scroller.current!, ...landing(line), arrived)
+              if (line) follow.show(scroller.current!, ...landing(line), () => arrived())
             }}>
               {newCount}{moreNew ? '+' : ''} new {newCount === 1 && !moreNew ? 'message' : 'messages'} since {firstNewAt ? `${clock(firstNewAt)}${dayLabel(firstNewAt) === 'Today' ? '' : ` ${when(firstNewAt)}`}` : 'you were last here'}
             </button>

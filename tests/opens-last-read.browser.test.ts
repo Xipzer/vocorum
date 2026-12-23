@@ -262,3 +262,26 @@ test.skipIf(!behaviour)('phone: a start into a chat with more new than one page 
     await expect.poll(async () => Math.abs((await view(p, last, since.at(-1)!)).off ?? 99)).toBeLessThanOrEqual(1)
   } finally { release(); await p.context().close() }
 }, 90_000)
+
+// The film of 23 Dec: a chat opened from an alert came in with the New messages line, which went a tenth of a second after
+// it had arrived, and all above it dropped by the line's height.
+for (const size of ['phone', 'desktop'] as const) test.skipIf(!behaviour)(`${size}: opened at a new message, as from an alert, the New messages line stays while he is there`, async () => {
+  const { th, p } = await left(size, 30)
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  try {
+    const since = await post(th, 'Alert', 3)
+    await p.evaluate((h) => { location.hash = h }, `#/c/${th.id}/${since[0]}`)
+    const mark = pane(p).locator('.new-divider')
+    await pane(p).locator(`#m-${since.at(-1)}`).waitFor()
+    await mark.waitFor()
+    await expect.poll(() => read(th.id)).toBe(since.at(-1))
+    await p.waitForTimeout(1500)
+    expect(await mark.count()).toBe(1)
+    // Left and opened again from the list, all of it is read.
+    await go(p, elsewhere.id)
+    await pane(p).locator(`#m-${away}`).waitFor()
+    await go(p, th.id)
+    await pane(p).locator(`#m-${since.at(-1)}`).waitFor()
+    expect(await mark.count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)

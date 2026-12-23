@@ -1,7 +1,6 @@
 // A jump lights the message it lands on for two seconds. The row draws that from the chat's own
 // state: the list makes a new row for the same message when the New messages line above it goes
-// (as it does when the jump's own scroll reaches the end of a chat longer than its pane: he has
-// caught up), and a class put on the old row by hand went with it, so a jump to the newest
+// (he answers), and a class put on the old row by hand went with it, so a jump to the newest
 // message of such a chat, when it was the first unread one, showed no light at all.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold, type Fold } from './fold-kit.ts'
@@ -49,11 +48,16 @@ for (const size of ['desktop', 'phone'] as const) {
         watch.observe(document.body, { childList: true, subtree: true })
       }), id)
       await p.evaluate(hash => { location.hash = hash }, `#/c/${dest}/${id}`)
+      // The line stays with a chat opened at its new message, until he answers.
+      await p.locator(`.new-divider ~ #m-${id}.highlight`).waitFor()
+      await p.locator('.app > .chat .composer textarea').first().fill('Welcome ashore')
+      await p.keyboard.press('Enter')
       expect(await lit).toBe(true)
       expect(await p.locator('.chat-history .highlight').count()).toBe(1)
       // And only for its time.
       await p.locator(`#m-${id}.highlight`).waitFor({ state: 'detached' })
       await p.locator(`#m-${id}`).waitFor()
+      newest = (await f.demo.website.messages.fetch({ limit: 1 })).first()!.id
     } finally { await p.context().close() }
   }, 30_000)
 }
