@@ -139,6 +139,14 @@ test('what is refused: a secret in the text, a wrong type or id, another machine
   expect((await put(thread.id, 'notes', '# Later', { 'content-type': 'text/markdown' })).status).toBe(409)
 })
 
+test('a page is taken with a script that works a seed out, and refused with a secret in the same script', async () => {
+  const thread = await session('scripts')
+  const page = (script: string) => `<!doctype html><canvas></canvas><script>\n${script}\nfunction rand() {\n  seed = seed + 0x6D2B79F5 | 0\n  const key = [seed, 1].join(',')\n}\n</script>`
+  const html = { 'content-type': 'text/html', 'x-ws-kind': 'html' }
+  expect((await put(thread.id, 'dots', page('let seed = 1337'), html)).status).toBe(200)
+  for (const script of ['seed = "correct horse battery"', 'const apiKey = "abc12345"', '// DB_PASSWORD=hunter2']) expect((await put(thread.id, 'dots', page(script), html)).status, script).toBe(422)
+})
+
 test('a film and a sound are kept, and downloaded, with the ending of what they are', async () => {
   const thread = await session('films')
   const types = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/wav': 'wav', 'audio/ogg': 'ogg', 'audio/x-flac': 'flac', 'audio/vnd.made-up': 'bin', 'video/exe': 'bin', 'audio/x-bat': 'bin' }

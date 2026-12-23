@@ -131,6 +131,79 @@ function cssValue(value: string) {
   const pieces = value.split(/[\s,/()]+/).filter(Boolean)
   return pieces.length > 0 && pieces.every((piece, i) => CSS_PIECE.test(piece) || (pieces[i - 1] === 'var' && /^--[a-z][a-z-]{0,40}$/.test(piece)))
 }
+// A line of code that works a value out (seed = seed + 0x6D2B79F5 | 0, const key = names.join(',')) holds no secret, and a
+// page's script is full of them. Two things make it one. It is proven to be code: it is declared (const, let, var); or it
+// works with the very thing it names (seed + 1, input.key); or it is a function; or it calls something of the language
+// (Math.random()); or, under a name that is no credential, it is a call that ends as a statement does. And it is read
+// whole, to the end of its statement, with every piece known: a word as names are made, a number, a mark, a string of
+// marks alone. Two words side by side, a word with digits in it, any other string: then it is judged as any value.
+const CODE_WORD = /[A-Za-z_$][\w$]*/y
+const CODE_NUMBER = /(?:0[xX][\dA-Fa-f]{1,8}|\d{1,10}(?:\.\d{1,10})?(?:[eE][+-]?\d{1,2})?)n?(?![\w$.])/y
+const CODE_STRING = /'[^'\\\n]{0,40}'|"[^"\\\n]{0,40}"|`[^`\\\n]{0,120}`/y
+const CODE_MARK = /=>|\?\.|[-+*/%&|^~!<>=?:.,;()[\]{}]/y
+const CODE_KEYWORDS = new Set(['new', 'typeof', 'await', 'async', 'function', 'return', 'if', 'else', 'in', 'of', 'instanceof', 'void', 'const', 'let', 'var'])
+const DECLARED = /(?:^|[^\w$.])(?:const|let|var)[ \t]{1,8}$/
+const FUNCTION = /^(?:async[ \t]{1,8})?(?:function[ \t]{0,8}[\w$]{0,40}[ \t]{0,8}\(|(?:\([\w$ \t,]{0,120}\)|[A-Za-z_$][\w$]{0,40})[ \t]{0,8}=>)/
+const LANGUAGE = /^(?:(?:this|window|document|crypto|performance|localStorage|sessionStorage|Math|Date|JSON|Object|Array|Number|String)\.[\w$.]{1,60}|new[ \t]{1,8}[A-Z][A-Za-z0-9]{2,30}|Date|Object|Array|Number|String|Symbol|parseInt|parseFloat)\(/
+const CALL = /^[A-Za-z_$][\w$.]{0,60}\(/
+const PLACEHOLDER = /\$\{[A-Za-z_$][\w$.]{0,60}\}/g
+const CODE_LENGTH = 400
+const codeWord = (word: string) => /^[A-Za-z_$]{1,32}\d{0,2}$/.test(word) && (word.length <= 8 || word.length >= 2 * words(word).length)
+function isCode(text: string, before: number, name: string, at: number, sep: string, strength: number) {
+  const near = text.slice(at, at + CODE_LENGTH), own = name.toLowerCase(), last = words(name).at(-1)
+  let i = 0, depth = 0, operand = false, marks = 0, uses = false, end = ''
+  for (;;) {
+    while (near[i] === ' ' || near[i] === '\t') i++
+    const c = near[i]
+    if (c === undefined ? near.length < CODE_LENGTH : c === '\n' || c === '\r' || near.startsWith('</', i)) break
+    if (depth === 0 && (c === ';' || c === ',' || c === ')' || c === ']' || c === '}')) { end = c; break }
+    CODE_WORD.lastIndex = CODE_NUMBER.lastIndex = CODE_STRING.lastIndex = CODE_MARK.lastIndex = i
+    const word = CODE_WORD.exec(near)?.[0]
+    if (word) {
+      const from = i
+      i += word.length
+      if (CODE_KEYWORDS.has(word)) { operand = false; continue }
+      if (operand || !codeWord(word)) return false
+      operand = true
+      // The thing it names, worked with; or a member of something, called as the name's last word is.
+      if (word.toLowerCase() === own ? /^[ \t]{0,8}[-+*/%&|^<>?]/.test(near.slice(i, i + 10)) || near[from - 1] === '.' : near[from - 1] === '.' && word.toLowerCase() === last) uses = true
+      continue
+    }
+    const number = CODE_NUMBER.exec(near)?.[0]
+    if (number) {
+      if (operand || (strength === STRONG && number.length > 3)) return false
+      operand = true
+      i += number.length
+      continue
+    }
+    const string = CODE_STRING.exec(near)?.[0]
+    if (string) {
+      const holds = string[0] === '`' ? string.slice(1, -1).replace(PLACEHOLDER, '') : string.slice(1, -1)
+      if (operand || (holds && !NO_TEXT.test(holds) && holds.toLowerCase() !== own)) return false
+      operand = true
+      if (string[0] === '`' && holds.length < string.length - 2) marks++
+      i += string.length
+      continue
+    }
+    const mark = CODE_MARK.exec(near)?.[0]
+    // The quote of the attribute it stands in ends it.
+    if (!mark) { if (depth === 0 && operand && (c === '"' || c === "'")) break; return false }
+    if (near.startsWith('//', i) || near.startsWith('/*', i)) return false
+    // Words held together by "+", "/" or "-" alone are how a key is written, not how a sum is.
+    if (/[-+/]/.test(mark) && /[A-Za-z_$]/.test(near[i - 1] ?? '') && /[A-Za-z_$]/.test(near[i + 1] ?? '')) return false
+    if ('([{'.includes(mark)) depth++
+    else if (')]}'.includes(mark)) depth--
+    operand = mark === ')' || mark === ']' || mark === '}' || ((mark === '+' || mark === '-') && near[i - 1] === mark && operand)
+    marks++
+    i += mark.length
+  }
+  if (!marks) return false
+  // What a remark after it says is not the name's value, but it is where one would be noted.
+  const remark = end === ';' ? /^;[ \t]*\/\/([^\n]*)/.exec(near.slice(i))?.[1]?.trim().split(/\s+/) : undefined
+  if (remark && (remark.length >= 12 || at + CODE_LENGTH < text.length && !near.includes('\n', i) || remark.some((word) => secretLike(word, WEAK, false)))) return false
+  return uses || DECLARED.test(text.slice(Math.max(0, before - 16), before)) || FUNCTION.test(near) || LANGUAGE.test(near)
+    || (strength !== STRONG && CALL.test(near) && (sep === '=' ? end === ';' : strength === WEAK && end !== ''))
+}
 // An Authorization header's credential (after its scheme, if it names one), a bearer token
 // anywhere, and the password in a URL.
 const AUTHORIZATION = /\b((?:Proxy-)?Authorization["'`]?[ \t]*[:=][ \t]*["'`]?(?:[A-Za-z][A-Za-z0-9_-]{0,19}[ \t]+)?)([^\s"'`,;|]{4,})/gi
@@ -164,6 +237,7 @@ function maskAssigned(text: string) {
     const start = quote ? at + 1 : at, rest = quote ?? BARE
     // Masked already (a key shape, or text the hub kept before): leave it as it is.
     if (text.startsWith(REDACTED, start)) { ASSIGNED.lastIndex = start + REDACTED.length; continue }
+    if ((!quote || text[at] === '`') && isCode(text, lead, name, at, sep, strength)) { ASSIGNED.lastIndex = at; continue }
     rest.lastIndex = start
     rest.exec(text)
     let end = rest.lastIndex

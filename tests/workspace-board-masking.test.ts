@@ -196,6 +196,14 @@ const hostile: Record<string, Shape> = {
   'a stylesheet property and many known functions that close': fill('rgb(0) ', '--voice-key: ', '\n'),
   'many stylesheet properties that end late': fill('--voice-key: ' + 'rgb(0) '.repeat(40) + ';'),
   'stylesheet properties that never end': fill('--a-key: red '),
+  'code that works a seed out': fill('seed = seed + 1; '),
+  'declared keys of many calls': fill('const key = a.b(c).d(e); '),
+  'code that never ends, after a declared key': fill('a + ', 'const key = ', '\n'),
+  'declared keys inside each other': fill('const key = (key = '),
+  'code that is almost code': fill('const token = f(a b); '),
+  'functions named as keys': fill('key: (a, b, c) => a, '),
+  'a function whose arguments never end': fill('a, ', 'key: (', '\n'),
+  'placeholders in a declared key': fill('const key = `${a.b}`; '),
   'camelCase words': fill('aKey'),
   'camelCase names assigned': fill('aKeyPassSeed='),
   'capital words': fill('KeyPassSeedPwd'),
@@ -419,6 +427,25 @@ test('a value beside a name: a status item, a table row or column, a JSON field;
   const deep = '['.repeat(40) + `"API_KEY=${S}"` + ']'.repeat(40)
   const kept = masked(block('status', `{"a":${deep}}`))
   expect(kept).not.toContain(S); expect(kept).toContain(`{"a":${'['.repeat(40)}"API_KEY=[redacted]`)
+})
+
+test('a line of code that works a value out is no secret, whatever it is called', () => {
+  for (const line of ['seed = seed + 0x6D2B79F5 | 0;', 'seed = (seed + 0x6D2B79F5) | 0', '  seed = (seed * 16807) % 2147483647; // Lehmer', 'seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);', 'let seed = hash(name);', 'seed = mix(title);', 'const seed = Math.floor(Math.random() * 1e9)',
+    'function rand(seed = Date.now()) {', '<button onclick="seed = seed + 1">', "const key = names.join(',')", 'const key = event.key.toLowerCase()', 'const key = btn.dataset.date;', 'var key = iso(year, month, d);', 'const key = `${a.id}:${b}`', 'return { key: input.key, size: input.size }',
+    'onKeyDown: (e) => drag.onKeyDown(id, e),', 'password: function (v) {', 'const token = this.cookieToken(req)', 'const apiKey = config.apiKey', 'token = process.env.TOKEN', 'const seeds = rows.map((r) => r.seed)', "const key = a + '|' + b;"]) expect(masked(`## Now\n${line}\n`), line).toBe(`## Now\n${line}\n`)
+})
+
+test('what only looks like code is judged as any value', () => {
+  for (const [line, secret] of [
+    // Words side by side, a word with digits in it, a string of words, a key as it is written.
+    ['seed = correct horse battery staple', 'horse'], ['seed = seed phrase of mine', 'phrase'], ['SEED=abandon + ability able', 'abandon'], ['password = hunter2+abc', 'hunter2'], ['api_key = abc+def/ghi==', 'abc+def'], ['const key = sdkjfhskdjfh/skjdfh+sdkjfh', 'sdkjfh'],
+    ["const apiKey = decode('s3cretvalue')", 's3cret'], ['const token = f(aGVsbG8gd29ybGQ)', 'aGVsbG8'], ['const pass = `${user}:hunter2`', 'hunter2'], ['const dbPass = String(12345678)', '12345678'],
+    // Nothing worked out, or nothing that proves it is code.
+    ['const password = hunter2', 'hunter2'], ['const password = correcthorse;', 'correcthorse'], ['password = correct.horse.battery', 'horse'], ['DB_PASS=abc(def)', 'def'], ['DB_PASS = abc(def);', 'def'], ['DB_PASS=this.is.fine', 'fine'], ['PASSWORD=Hunter(two)', 'two'], ['seed: ab(cd)', 'cd'], ['SEED=xy(z)', 'xy'],
+    // What stands after it.
+    ['seed = seed + 1; // hunter2', 'hunter2'], ['seed = seed + 1 // hunter2', 'hunter2'], ['seed = seed + 1; // abandon ability able about above absent absorb abstract absurd abuse access accident', 'abandon'],
+    ['seed = seed + 1; password = hunter2', 'hunter2'], ['const key = pick({ password: "hunter2" })', 'hunter2'],
+  ] as const) expect(masked(`## Now\n${line}\n`), line).not.toContain(secret)
 })
 
 test('two hyphens before a name do not hide a value that is no colour, length or word of a stylesheet', () => {
