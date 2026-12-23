@@ -1,4 +1,5 @@
 import { CREDENTIAL, CREDENTIAL_WORDS, NO_TEXT, RANDOM, REDACTED, STAND_IN, STATE, STRONG, maskSecrets, maskShapes, nameStrength, phraseName, spansIn, words } from './mask-secrets.ts'
+import { aroundReferences } from './secret-patterns.ts'
 
 // Where a page that an agent publishes holds a secret. Its scripts are read as code: there a name says little (a render
 // pass, a cache key, a seed, the token of a parser), so a value counts only when it is a literal string that looks like
@@ -303,7 +304,7 @@ export function pageSecrets(html: string): Place[] {
     from = SCRIPT.lastIndex = end
   }
   outside += html.slice(from)
-  differences(html, maskShapes, say)
+  differences(html, (text) => aroundReferences(text, (marked) => maskShapes(marked)), say)
   differences(plainFields(outside), (text) => maskSecrets(text, true), say)
   return [...found.values()].sort((a, b) => a.at - b.at)
 }

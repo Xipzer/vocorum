@@ -161,7 +161,7 @@ export function writeJson(file: string, value: unknown) {
   writeWhole(file, `${JSON.stringify(value, null, 1)}\n`)
 }
 
-import { SECRET_PATTERNS } from '../secret-patterns.ts'
+import { secretsOf } from '../secret-patterns.ts'
 export { NAMED_SECRET, SECRET_NAME, SECRET_PATTERNS } from '../secret-patterns.ts'
 
 export const mask = (value: string) => (value.length > 14 ? `${value.slice(0, 6)}…${value.slice(-4)}` : '(short)')
@@ -184,9 +184,7 @@ export function messageText(m: Text): string {
 }
 
 export function findSecrets(m: Text): Array<{ kind: string; value: string }> {
-  const text = messageText(m)
-  const found: Array<{ kind: string; value: string }> = []
-  for (const [kind, re] of Object.entries(SECRET_PATTERNS)) for (const match of text.matchAll(re)) found.push({ kind, value: match[0] })
+  const found = secretsOf(messageText(m)).map(({ kind, value }) => ({ kind, value }))
   // KEY=ghp_... is one secret, not two: keep the most specific match.
   return found.filter((f) => !found.some((o) => o !== f && o.value.length < f.value.length && f.value.includes(o.value)))
 }

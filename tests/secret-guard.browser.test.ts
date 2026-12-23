@@ -46,6 +46,8 @@ test.skipIf(!behaviour)('Move to vault: the name guessed from the text, this thr
   await name.press('Enter')
   await expect.poll(() => bar(p).count()).toBe(0)
   await expect.poll(latest).toBe('set this up please ANTHROPIC_KEY=[secret: ANTHROPIC_KEY]')
+  // The name in its place shows whole in the chat.
+  await p.locator('.message').getByText('set this up please ANTHROPIC_KEY=[secret: ANTHROPIC_KEY]', { exact: true }).waitFor()
   const saved = await p.evaluate(async () => ((await (await fetch('/client/secrets')).json()) as { secrets: Array<{ name: string; machines: string[] }> }).secrets)
   expect(saved.find((s) => s.name === 'ANTHROPIC_KEY')?.machines).toEqual([machines.find(Boolean)!.trim()])
   expect(await box(p).inputValue()).toBe('')

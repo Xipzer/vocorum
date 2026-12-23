@@ -41,5 +41,7 @@ A message or edit from a Vocorum app whose text looks like a key or password (th
 kinds of the rotate list: API keys, tokens, private keys, `NAME_TOKEN=...` lines) is held back by the
 hub before any agent or Discord gets it: `409 { reason: 'looks_secret', spans: [{ kind, start, end }] }`.
 The app offers to move it into the vault and sends the message with `[secret: NAME]` in its place,
-or sends it as it is with `secret_ok: true`. An app that does not know this puts the words back in
+or sends it as it is with `secret_ok: true`. That name in
+brackets holds no value: it is never masked, whole or in part, and does not hold a message back; what
+stands beside it is judged as ever (`src/secret-patterns.ts`). An app that does not know this puts the words back in
 the message box with the hub's reason. A secret typed straight into Discord has already left.

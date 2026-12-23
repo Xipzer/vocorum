@@ -1,10 +1,11 @@
-import { SECRET_NAME, SECRET_PATTERNS } from './discord/local.ts'
+import { aroundReferences, hideAround, SECRET_NAME, SECRET_PATTERNS } from './secret-patterns.ts'
 
 // Secrets in text agents write, hidden before the hub keeps or shows it: a run's words, a queue, a job's log,
 // a Workspace document. Each pattern reads its input once (no part of one can match what another part
 // of it can), so the time grows with the size of the text; tests/workspace-board-masking
 // measures every shape. Kimaki keeps a copy of these rules: change them together.
 export const REDACTED = '[redacted]'
+const hide = (value: string) => hideAround(value, REDACTED)
 type Span = [start: number, end: number]
 // A private key block, its material included (the import scanner flags only the header).
 export const PEM = /-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\s\S]*?(?:-----END \1-----|$)/g
@@ -525,7 +526,7 @@ function hideSpans(text: string, spans: Span[]) {
   spans.sort((a, b) => a[0] - b[0] || b[1] - a[1])
   let out = '', from = 0
   for (const [start, end] of spans) {
-    if (start >= from) out += text.slice(from, start) + REDACTED
+    if (start >= from) out += text.slice(from, start) + hide(text.slice(start, end))
     from = Math.max(from, end)
   }
   return out + text.slice(from)
@@ -541,7 +542,7 @@ const maskRows = (text: string) => text.replace(ROW, (all, name: string, code: s
   const strength = nameStrength(name.replace(/[ -]+/g, '_'))
   if (!strength || value.startsWith(REDACTED) || STAND_IN.test(value) || !secretLike(value, code ? strength : WEAK, false)) return all
   const at = all.lastIndexOf(value)
-  return all.slice(0, at) + REDACTED + all.slice(at + value.length)
+  return all.slice(0, at) + hide(value) + all.slice(at + value.length)
 })
 const PAIR_NAME = /^(?:name|key|label|variable|var|field|header)$/i
 const MARK = `(?:\\\\{0,7}["'\`])?`
@@ -954,7 +955,10 @@ export function encodedRuns(text: string) {
 // where a value that goes on below began.
 // `page`: a page's own file, where a script is read for what it does: there a number beside a seed, a short plain word in
 // quotes, the name itself in quotes and a plain remark are part of the code. Everywhere else a line with any of them is judged as before.
-export function mask(text: string, blocks?: Span[], page = false) {
+// What is written against a saved secret's name is its value, also where nothing else names it: [secret: DB]hunter2.
+const AGAINST_REFERENCE = /(([\uE000-\uF8FF])\2{9,}["'`]{0,2})(?!redacted)(?=[^\s\uE000-\uF8FF]{0,300}?[\p{L}\p{N}]{4})[\p{L}\p{N}](?:(?!<\/)[^\s"'`\uE000-\uF8FF]){3,}/gu
+export const mask = (text: string, blocks?: Span[], page = false) => aroundReferences(text, (marked) => maskText(marked, blocks, page).replace(AGAINST_REFERENCE, `$1${REDACTED}`))
+function maskText(text: string, blocks?: Span[], page = false) {
   if (text.length < 1024) return maskPlain(text, 0, blocks, page)
   let out = '', from = 0
   for (const run of encodedRuns(text)) {
@@ -966,12 +970,12 @@ export function mask(text: string, blocks?: Span[], page = false) {
 
 // What is a secret by its own shape, whatever stands beside it.
 export function maskShapes(text: string, at = 0, blocks?: Span[]) {
-  let safe = text.replace(PEM, (block, _label, index: number) => { blocks?.push([at + index, at + index + block.length]); return REDACTED })
+  let safe = text.replace(PEM, (block, _label, index: number) => { blocks?.push([at + index, at + index + block.length]); return hide(block) })
   // The scanner's key and token shapes. Its NAME=value rule is for its rotate list; here the rule above decides.
-  for (const [kind, regex] of Object.entries(SECRET_PATTERNS)) if (kind !== 'env_secret') safe = safe.replace(regex, REDACTED)
-  safe = safe.replace(AUTHORIZATION, (all, lead: string, value: string) => (secretLike(value, WEAK, false) ? lead + REDACTED : all))
-  safe = safe.replace(BEARER, `$1${REDACTED}`).replace(URL_PASSWORD, `$1${REDACTED}`)
-  return maskRows(maskAddresses(safe)).replace(URL_USER, (all, user: string) => all.slice(0, -user.length) + REDACTED)
+  for (const [kind, regex] of Object.entries(SECRET_PATTERNS)) if (kind !== 'env_secret') safe = safe.replace(regex, hide)
+  safe = safe.replace(AUTHORIZATION, (all, lead: string, value: string) => (secretLike(value, WEAK, false) ? lead + hide(value) : all))
+  safe = safe.replace(BEARER, (all, lead: string) => lead + hide(all.slice(lead.length))).replace(URL_PASSWORD, (all, lead: string) => lead + hide(all.slice(lead.length)))
+  return maskRows(maskAddresses(safe)).replace(URL_USER, (all, user: string) => all.slice(0, -user.length) + hide(user))
 }
 
 // A remark between a name and its mark, or between the mark and the value, parts neither: password/**/ = "x". It is read

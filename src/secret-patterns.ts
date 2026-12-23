@@ -34,6 +34,51 @@ export const SECRET_PATTERNS: Record<string, RegExp> = {
 // first could split a value into fragments that are no longer recognisable.
 const displayPatterns = Object.values(SECRET_PATTERNS)
 export function displayText(text: string): string {
-  for (const pattern of displayPatterns) text = text.replace(pattern, '••••••')
-  return text
+  return aroundReferences(text, (shown) => {
+    for (const pattern of displayPatterns) shown = shown.replace(pattern, (found) => hideAround(found, '••••••'))
+    return shown
+  })
+}
+
+// What stands for a saved secret in a text: [secret: GITHUB_TOKEN]. It holds no value, so no rule masks it, whole or in
+// part. (A key pasted as a name, which only AWS's shape allows, is not one.) At the very end of a text it may be cut short.
+const REFERENCE = /\[secret: ?(?!AKIA[0-9A-Z]{16}\])[A-Z][A-Z0-9_]{0,63}(?:\]|…?$)/g
+// While the rules look, a reference is as many of one private character: no letter, digit or sign that a key is made of.
+const MARK = /([\uE000-\uF8FF])\1{9,}/, MARKS = new RegExp(MARK, 'g')
+export function aroundReferences(text: string, rule: (text: string) => string): string {
+  if (!text.includes('[secret:')) return rule(text)
+  const held = new Map<string, string>()
+  let code = 0xe000
+  const marked = text.replace(REFERENCE, (reference) => {
+    while (code < 0xf900 && text.includes(String.fromCharCode(code))) code++
+    if (code >= 0xf900 || reference.length < 10) return reference
+    const mark = String.fromCharCode(code++)
+    held.set(mark, reference)
+    return mark.repeat(reference.length)
+  })
+  return held.size ? rule(marked).replace(MARKS, (run, mark: string) => held.get(mark) ?? run) : rule(text)
+}
+// Of a value that has references in it, what stands around them is hidden; marks alone stay, and the name a reference is given to.
+const NO_VALUE = /^(?!.*[^\p{L}\p{N}\s]{12})(?:[^\p{L}\p{N}<]|<\/?[A-Za-z][\w-]{0,20}\/?>|<)*$/u, NAMES_NEXT = /^[\s"'`,;)\]}]*(?:export\s+)?[A-Z][A-Z0-9_]*\s*=\s*["'`]?$/
+export const holdsReference = (value: string) => MARK.test(value)
+export function hideAround(value: string, hidden: string): string {
+  if (!MARK.test(value)) return hidden
+  let out = '', from = 0
+  for (const run of value.matchAll(MARKS)) {
+    const part = value.slice(from, run.index)
+    out += (NO_VALUE.test(part) || NAMES_NEXT.test(part) ? part : hidden) + run[0]
+    from = run.index + run[0].length
+  }
+  return out + (NO_VALUE.test(value.slice(from)) ? value.slice(from) : hidden)
+}
+// The secrets of these shapes in a text, each with its place. A name that is given only a reference holds none.
+export function secretsOf(text: string): Array<{ kind: string; start: number; end: number; value: string }> {
+  const found: Array<{ kind: string; start: number; end: number; value: string }> = []
+  aroundReferences(text, (marked) => {
+    for (const [kind, pattern] of Object.entries(SECRET_PATTERNS)) for (const match of marked.matchAll(pattern)) {
+      if (!holdsReference(match[0]) || hideAround(match[0], '').replace(MARKS, '') !== match[0].replace(MARKS, '')) found.push({ kind, start: match.index, end: match.index + match[0].length, value: text.slice(match.index, match.index + match[0].length) })
+    }
+    return marked
+  })
+  return found
 }
