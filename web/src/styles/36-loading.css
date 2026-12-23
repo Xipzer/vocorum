@@ -32,6 +32,25 @@
   place-items: center;
   padding: 24px;
 }
+/* Where more of a list is on its way (LoadingRows.tsx Fetching): in the middle of what he sees of that room. It lies
+   over it and takes none: 45% down the list, as far as the room reaches. A list's own edge has one only while a
+   page is asked for (data-prepending). */
+.fetching-room { position: relative; }
+.fetching { position: absolute; inset: 0; pointer-events: none; }
+.fetching-mark { position: sticky; top: calc(45% - 24px); display: none; width: 48px; height: 48px; margin: 8px auto; }
+.fetching[data-seen] > .fetching-mark { display: block; animation: loading-wait 1ms 200ms step-end backwards, fetching-in var(--move) 200ms var(--ease-out) backwards; }
+.at-edge .fetching-mark { margin-block: calc(var(--control) / 2 - 24px); }
+.chat-history:not([data-prepending]) .at-edge .fetching-mark { display: none; }
+/* The page failed: the note in the V's place, no wider than its words need. */
+.history-edge > .panel-pad { width: min(100%, 460px); padding: 8px 16px; }
+/* The foot of a list that reads on by itself. */
+li.fetching-room { grid-column: 1 / -1; height: 64px; list-style: none; }
+.fetching .mark { display: block; width: 100%; height: 100%; }
+.fetching.leaving { inset: auto; animation: fetching-in var(--fast) var(--ease-out) reverse forwards; }
+.fetching.leaving > .fetching-mark { display: block; position: static; margin: 0; }
+.fetching.leaving :is(.mark, .mark-v) { animation: none; stroke-dashoffset: 0; }
+:where([data-motion='reduce']) .fetching[data-seen] > .fetching-mark { animation: loading-wait 1ms 200ms step-end backwards; }
+@keyframes fetching-in { from { opacity: 0; } }
 .mark {
   animation: mark-flip 1.8s cubic-bezier(0.65, 0, 0.35, 1) 0.6s infinite; animation-play-state: var(--ambient, running);
 }

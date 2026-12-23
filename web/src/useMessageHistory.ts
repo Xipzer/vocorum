@@ -2,6 +2,7 @@
 // when we open a channel, append messages, restore an anchor or resize a pane.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { snowflakeGt, store, type ChannelMessages } from './store.ts'
+import { hubAway } from './writes.ts'
 import { onBack } from './hub-away.ts'
 import { isEnd, SYSTEM_GLIDE, type Following } from './follow.ts'
 import { travellingList } from './scroll-anchor.ts'
@@ -85,14 +86,39 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const [fillTurn, setFillTurn] = useState(0)
   // The gap (by the message it follows) whose page could not be loaded: it waits for a retry.
   const [failed, setFailed] = useState<string>()
+  // The page that failed did not reach the hub: the note at the top of the window says that for the whole app, so here
+  // stands one quiet line, not a second note.
+  const [cut, setCut] = useState(false)
+  // The note that a page failed is not as high as what stood in its place: what he reads stays where it is as the
+  // one takes the other's. Held for the messages as they are then: with others, they hold him themselves.
+  const noted = useRef<{ held: Anchor; page?: ChannelMessages } | null>(null)
+  const stay = () => { noted.current = scroller.current && { held: capture(scroller.current), page: store.data.messages[channel] } }
+  /** `clear` takes the note away once the hub or he is back, when the list has come to rest: a position written
+   *  while it glides (a trackpad's glide is the system's own) would end the glide there. */
+  const whenBack = (clear: () => void) => {
+    let current = true
+    const still = () => {
+      if (!current) return
+      const moving = scroller.current && follow.beforePrepend(scroller.current)
+      if (moving) return void moving.then(still)
+      stay()
+      clear()
+    }
+    const off = onBack(still)
+    return () => { current = false; off() }
+  }
+  // A page asked for while the hub was away can be known to have failed only once it is back (its answer waits for the
+  // list to rest): nothing would take its note away then. It is asked for again instead.
+  const backs = useRef(0)
+  useEffect(() => onBack(() => { backs.current++ }), [])
   // The store ends a failed load (its render can run the effects below) before the failure
   // reaches this hook: until it does, the gap is not asked for again, or a gap that keeps
   // failing is asked for without end and never offers its line.
   const pending = useRef<string | undefined>(undefined)
   // It is asked for again by itself when the hub or he is back, and when he taps its line.
-  useEffect(() => (failed ? onBack(() => setFailed(undefined)) : undefined), [failed])
+  useEffect(() => (failed ? whenBack(() => setFailed(undefined)) : undefined), [failed])
   // So is an older page: a chat opened without the hub stood at "Could not load history" long after it was back.
-  useEffect(() => (state === 'error' ? onBack(() => setState((now) => (now === 'error' ? 'ready' : now))) : undefined), [state])
+  useEffect(() => (state === 'error' ? whenBack(() => setState((now) => (now === 'error' ? 'ready' : now))) : undefined), [state])
 
   useLayoutEffect(() => {
     const el = scroller.current
@@ -165,7 +191,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     // that move before the skeleton correction records a new scrollTop.
     if (button) follow.release()
     else if (!fill) follow.leave(el)
-    const mine = ++asked.current
+    const mine = ++asked.current, met = backs.current
     // The store ends a failed load, and the hold lets go, before the failure reaches the catch
     // below: a fill page is not asked again meanwhile, so a failure shows its line to try again.
     if (fill) fillRead.current = mine
@@ -179,10 +205,10 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     })
     else setState('loading')
     try { await store.loadMessages(channel, { older: true }) }
-    catch {
+    catch (e) {
       // The store ends its load before this runs, and the effect below has let go of the
       // anchor by then: the failure belongs to this request as long as no other was made.
-      if (asked.current === mine) { anchor.current = null; delete el.dataset.prepending; setState('error') }
+      if (asked.current === mine) { anchor.current = null; delete el.dataset.prepending; stay(); setCut(hubAway(e)); setState(hubAway(e) && backs.current !== met ? 'ready' : 'error') }
     } finally {
       // In the same render as a failure, so the fill stops at it.
       if (fillRead.current === mine) { fillRead.current = 0; setFillTurn((n) => n + 1) }
@@ -270,6 +296,12 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   }, [entry, state, scroller, follow, above])
 
   useLayoutEffect(() => {
+    const note = noted.current, el = scroller.current
+    noted.current = null
+    if (note && el && note.page === entry) keepAnchor(note.held, el, false, !follow.holding(el))
+  })
+
+  useLayoutEffect(() => {
     if (wanted.current && entry && !entry.loading) void older()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry])
@@ -353,7 +385,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     if (!next) return
     const held: Anchor = { ...capture(el, next), gap: next }
     const was = store.data.messages[channel]
-    const mine = ++asked.current
+    const mine = ++asked.current, met = backs.current
     anchor.current = held; el.dataset.prepending = 'true'; pending.current = after
     const release = () => { if (anchor.current === held) { anchor.current = null; delete el.dataset.prepending } }
     try {
@@ -363,10 +395,14 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
       if (store.data.messages[channel] === was) release()
       // The next page of the same gap, held back while this one landed.
       else nearGap.current()
-    } catch {
+    } catch (e) {
       pending.current = undefined
       release()
-      if (mine === asked.current) setFailed(after)
+      if (mine === asked.current) {
+        stay()
+        if (hubAway(e) && backs.current !== met) return nearGap.current()
+        setCut(hubAway(e)); setFailed(after)
+      }
     }
   }
   const nearGap = useRef(() => {})
@@ -427,7 +463,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     landing: () => { landing.current = true; forget() },
     forget,
     // A gap whose page failed: its line offers to try again, which clears it, and it loads.
-    failed, retry: () => { landing.current = false; setFailed(undefined) },
+    failed, cut, retry: () => { landing.current = false; stay(); setFailed(undefined) },
     older: () => older(false, true),
     // The pane is still being filled: no "Load earlier messages" yet.
     filling: filling && Boolean(entry?.hasMore),

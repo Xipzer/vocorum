@@ -22,6 +22,7 @@ import { handling, listen, mark } from './perf.ts'
 import { settleAtOnce } from './motion.ts'
 
 export type AttachAction = { key: string; label: string; icon: IconName; run: () => void }
+import { Fetching } from './LoadingRows.tsx'
 import { dateTime } from './text.ts'
 import { media } from './breakpoints.ts'
 
@@ -675,6 +676,7 @@ export function AttachSheet({
                   </li>
                 )
               })}
+              {!noAccess && more && photos.length > 0 && <li key={`more-${photos.length}`} className="fetching-room"><Fetching /></li>}
             </ul>
         </div>
       )}

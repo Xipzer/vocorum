@@ -47,7 +47,7 @@ test.skipIf(!behaviour)('an older page that could not be read comes by itself wh
   let cut = true
   await p.route((u) => u.pathname === `/client/channels/${long.id}/messages` && u.searchParams.has('before'), (r) => (cut ? r.abort() : r.fallback()))
   await f.go(p, `#/c/${long.id}`)
-  const line = p.getByRole('button', { name: /Could not load history/ }).or(p.getByText('Could not load history. Try again'))
+  const line = p.getByText("Couldn't load earlier messages.")
   await line.first().waitFor()
   await gap.away()
   cut = false

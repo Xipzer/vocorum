@@ -1,7 +1,7 @@
 // Who reacted, as Discord shows it: a reaction's tooltip names the first few people, and the
 // Reactions list (a dialog on desktop, a sheet on phones) lists everyone under each emoji.
 
-import { Outlines } from './LoadingRows.tsx'
+import { Fetching, Outlines } from './LoadingRows.tsx'
 import { emojiData } from './emoji-data.ts'
 import { ErrorNote } from './ErrorNote.tsx'
 import { BotTag } from './BotTag.tsx'
@@ -134,9 +134,10 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
     return () => { job.current++; busy.current = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current, channelId, messageId])
+  const further = Boolean(current && list?.length && list.length < current.count && list.length % PAGE === 0)
   const scrolled = (e: React.UIEvent<HTMLElement>) => {
     const el = e.currentTarget
-    if (current && list?.length && !busy.current && list.length < current.count && list.length % PAGE === 0 && el.scrollTop + el.clientHeight > el.scrollHeight - 200) load(current.emoji, list.at(-1)!.id)
+    if (current && list && further && !busy.current && el.scrollTop + el.clientHeight > el.scrollHeight - 200) load(current.emoji, list.at(-1)!.id)
   }
   return (
     <div className="reactions-list">
@@ -167,6 +168,7 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
             <li className="reactions-loading"><Outlines of="person" rows={Math.min(current.count, 8)} label="Loading reactions" /></li>
           )
         )}
+        {!failed && current && list && further && <li key={list.length} className="fetching-room"><Fetching /></li>}
       </ul>
     </div>
   )

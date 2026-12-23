@@ -171,7 +171,7 @@ test.skipIf(!behaviour)('a phone, as the app: a page that fails to load leaves a
     await p.reload()
     await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, th.id)
-    const retry = p.getByRole('button', { name: 'Could not load messages. Try again' })
+    const retry = p.locator('.history-gap .error-note').getByRole('button', { name: 'Retry' })
     await retry.waitFor({ state: 'attached' })
     expect(await button(p).count()).toBe(0)
     // The failed page waits for its line: it is not asked for again and again meanwhile.
@@ -203,7 +203,7 @@ async function failedPage() {
   await p.reload()
   await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
   await p.evaluate((id) => { location.hash = `#/c/${id}` }, th.id)
-  const retry = p.getByRole('button', { name: 'Could not load messages. Try again' })
+  const retry = p.getByRole('button', { name: "Couldn't load the messages. Try again" })
   await retry.waitFor({ state: 'attached' })
   // Nothing asks again by itself while nothing has changed: the line stays.
   failing = false
@@ -273,7 +273,8 @@ for (const [name, mode] of [['a phone, as the app', PHONE_APP], ['a desktop', DE
       await scrollRest(p, '.chat .chat-history')
       const seen = await history(p).evaluate((el) => {
         const view = el.getBoundingClientRect().top
-        const row = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((r) => r.getBoundingClientRect().top >= view)!
+        // Not the oldest here: its name and the day over it go as the page before it lands.
+        const row = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].slice(1).find((r) => r.getBoundingClientRect().top >= view)!
         return { id: row.id.slice(2), rows: el.querySelectorAll('[id^="m-"]').length }
       })
       expect(sent.some((m) => m.id === seen.id)).toBe(true)

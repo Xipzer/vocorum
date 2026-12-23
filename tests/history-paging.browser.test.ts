@@ -315,12 +315,11 @@ test.skipIf(!ready)('an older page that fails says so, and trying again loads it
     // Asked for from the bottom (a click would scroll the button into view first).
     const ask = () => list.getByLabel('Load earlier messages').evaluate(b => (b as HTMLButtonElement).click())
     await ask()
-    await expect.poll(() => edge.innerText()).toBe('Could not load history. Try again')
-    expect(await list.getByLabel('Load earlier messages').evaluate(b => getComputedStyle(b).opacity)).toBe('1')
+    await expect.poll(() => edge.innerText()).toContain("Couldn't load earlier messages.")
     expect(await list.evaluate(el => el.dataset.prepending ?? null)).toBeNull()
     expect(await rows()).toBe(loaded)
     await page.unroute(/\/messages\?.*before=/)
-    await ask()
+    await edge.getByRole('button', { name: 'Retry' }).evaluate(b => (b as HTMLButtonElement).click())
     await expect.poll(rows).toBeGreaterThan(loaded)
     await expect.poll(() => edge.innerText()).toBe('Load earlier messages')
   } finally { await ctx.close() }

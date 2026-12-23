@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { motion } from './text.ts'
 
 // Discord's placeholder for messages on their way (f-09): an avatar, a name, lines of text and now and
 // then a picture. A width is in px, or a share of the row where the panel is narrow.
@@ -77,9 +78,42 @@ export function LoadingMark({ size = 56, label = 'Loading' }: { size?: number; l
   return (
     <span className={`loading-mark${size < 56 ? ' quiet' : ''}`} role="status" aria-label={label} style={{ width: size, height: size }}>
       <span className="visually-hidden">{label}</span>
-      <svg className="mark" viewBox="0 0 48 48" aria-hidden="true">
-        <path className="mark-v" d="M12 14 24 34 36 14" />
-      </svg>
+      <V />
     </span>
   )
+}
+const V = () => <svg className="mark" viewBox="0 0 48 48" aria-hidden="true"><path className="mark-v" d="M12 14 24 34 36 14" /></svg>
+
+/** The same V in the room where more of a list is on its way, once he comes to it: in the middle of what he sees of
+ *  that room, which it neither makes nor changes (`fetching-room`, 36-loading.css). What is asked for ahead of him
+ *  shows nothing and costs nothing. Another `key` as a page lands: it goes where it stood, softly. */
+export function Fetching() {
+  const box = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const seen = new IntersectionObserver((all) => { el.toggleAttribute('data-seen', all.at(-1)!.isIntersecting) })
+    seen.observe(el)
+    // Before its room is taken away: where it stands now.
+    return () => { seen.disconnect(); leave(el) }
+  }, [])
+  return <span ref={box} className="fetching" aria-hidden="true"><i className="fetching-mark"><V /></i></span>
+}
+function leave(el: HTMLElement) {
+  const mark = el.hasAttribute('data-seen') ? el.querySelector<HTMLElement>('.fetching-mark') : null
+  if (!mark?.offsetParent || motion() === 'auto' || getComputedStyle(mark).visibility !== 'visible') return
+  // Beside the list, not in it: the rows are not touched, and it stays put whatever they do.
+  let list = el.parentElement
+  while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement
+  const at = mark.getBoundingClientRect(), turned = getComputedStyle(mark.firstElementChild!).transform
+  const ghost = document.createElement('span')
+  ghost.className = 'fetching leaving'
+  ghost.setAttribute('aria-hidden', 'true')
+  ghost.append(mark.cloneNode(true))
+  ghost.querySelector<SVGElement>('.mark')!.style.transform = turned
+  list?.parentElement?.append(ghost)
+  const over = ghost.offsetParent?.getBoundingClientRect()
+  if (!over) return ghost.remove()
+  ghost.style.cssText = `left: ${at.left - over.left}px; top: ${at.top - over.top}px;`
+  ghost.addEventListener('animationend', () => ghost.remove())
 }
