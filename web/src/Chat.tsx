@@ -118,6 +118,7 @@ import { LoadingRows, type OutlineRow } from './LoadingRows.tsx'
 import { Failsafe } from './Failsafe.tsx'
 import { WaitLine, Waits } from './WaitRing.tsx'
 import { MessagePlace } from './video-copy.ts'
+import { useSoundWaits } from './sound-waits.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -158,6 +159,7 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
   const [playing, setPlaying] = useState(false)
   // A note that would not load while the hub was away is offered again once it is back.
   const [failed, setFailed] = useFailed()
+  const waits = useSoundWaits(audio, playing)
   // A note that fails while it starts has had its play event and never gets a pause: it is not playing.
   const fail = () => {
     setPlaying(false)
@@ -270,8 +272,8 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
   return (
     <div ref={pill} className={`voice-message${compact ? ' compact' : ''}`}>
       {/* A note sent a moment ago has no recording here yet (voice-outbox.ts showSending): it plays once it has. */}
-      <button className="voice-play" disabled={!url} onClick={toggle} aria-label={playing ? 'Pause voice note' : 'Play voice note'}>
-        <Icon name={playing ? 'pause' : 'play'} size={16} />
+      <button className="voice-play" disabled={!url} onClick={toggle} aria-label={playing ? 'Pause voice note' : 'Play voice note'} aria-busy={waits || undefined}>
+        {waits ? <SendMark size={18} done={false} /> : <Icon name={playing ? 'pause' : 'play'} size={16} />}
       </button>
       <div
         ref={wave}

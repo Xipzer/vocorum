@@ -72,6 +72,21 @@ test.skipIf(webkit)('played, moved along by a press and by keys, faster, quiet, 
   await p.context().close()
 }, 90_000)
 
+test.skipIf(webkit)('one still on its way after Play turns a ring in its button, until it sounds', async () => {
+  const p = await f.page({ width: 1440, height: 900 }, { theme: 'dark' })
+  let come!: () => void
+  const held = new Promise<void>((r) => { come = r })
+  await p.route(/intro\.wav/, async (r) => { await held; await r.continue().catch(() => {}) })
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  const button = player(p, first).locator('.voice-play')
+  await button.click()
+  await expect.poll(() => button.getAttribute('aria-busy')).toBe('true')
+  expect(await button.locator('.send-mark.pending').count()).toBe(1)
+  come()
+  await expect.poll(() => button.getAttribute('aria-busy')).toBeNull()
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(webkit)('the Workspace has the same player, and keeps the place', async () => {
   const p = await f.page({ width: 1440, height: 900 }, { theme: 'light' })
   await f.go(p, `#/c/${f.demo.website.id}`)

@@ -4,6 +4,8 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { PanelError } from './ErrorNote.tsx'
 import { useFailed } from './hub-away.ts'
+import { SendMark } from './SendMark.tsx'
+import { useSoundWaits } from './sound-waits.ts'
 import { Icon } from './icons.tsx'
 import { handling } from './perf.ts'
 import { playingFile } from './VoiceMini.tsx'
@@ -20,6 +22,7 @@ export function AudioPlayer({ url, name, media, alone }: { url: string; name: st
   const [speed, setSpeed] = useState(0)
   const [muted, setMuted] = useState(false)
   const [failed, setFailed] = useFailed()
+  const waits = useSoundWaits(audio, playing)
   const draw = () => {
     const el = audio.current
     if (!el) return
@@ -55,8 +58,8 @@ export function AudioPlayer({ url, name, media, alone }: { url: string; name: st
   if (failed) return <span className="voice-unavailable" role="status">Could not play this file here. <a href={url} download={name}>Download</a></span>
   return (
     <div className="audio-player" role="group" aria-label={name}>
-      <button className="voice-play" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
-        <Icon name={playing ? 'pause' : 'play'} size={16} />
+      <button className="voice-play" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} aria-busy={waits || undefined}>
+        {waits ? <SendMark size={18} done={false} /> : <Icon name={playing ? 'pause' : 'play'} size={16} />}
       </button>
       <div
         className="audio-rail"

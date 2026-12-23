@@ -262,3 +262,23 @@ for (const view of ['desktop', 'phone'] as const) {
     }
   }, 120_000)
 }
+
+test.skipIf(!ready)('a note still on its way after Play turns a ring in its button, until it sounds', async () => {
+  const { ctx, page, row } = await open('phone')
+  try {
+    let come!: () => void
+    const held = new Promise<void>((r) => { come = r })
+    await page.route(/\/attachments\//, async (r) => { await held; await r.continue().catch(() => {}) })
+    const button = row.locator('.voice-play'), before = await button.boundingBox()
+    await button.tap()
+    await expect.poll(() => button.getAttribute('aria-busy')).toBe('true')
+    expect(await button.locator('.send-mark.pending').count()).toBe(1)
+    expect(await button.boundingBox()).toEqual(before)
+    come()
+    await expect.poll(() => button.getAttribute('aria-busy')).toBeNull()
+    expect(await button.locator('.send-mark').count()).toBe(0)
+    await button.tap()
+    await expect.poll(async () => (await state(page)).paused).toBe(true)
+    await expect.poll(() => button.getAttribute('aria-label')).toBe('Play voice note')
+  } finally { await ctx.close() }
+}, 60_000)
