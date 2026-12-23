@@ -180,13 +180,21 @@ export async function twoHubs(app: string): Promise<string> {
     // Copied from a hub that runs: its hold on the folder is not the copy's.
     fs.rmSync(path.join(two, OWNER_FILE))
     at(two, SECOND)
-    permit(two, 4)
-    const taken = await started(two)
-    await sleep(3_000)
+    // It takes over a while after the first has shut, as it does for real.
+    permit(two, 3, true)
+    const taken = start(two)
+    running.push(taken)
+    // Its start ends only when it is in charge.
+    await sleep(8_000)
     if (address() !== FIRST) throw new Error('the app left a hub that takes what he sends')
     permit(one, 3, true)
     await send('refused at the first')
+    await sleep(10_000)
+    if (address() !== FIRST) throw new Error('the app went to a hub that is not in charge')
+    permit(two, 4)
+    await send('refused as well')
     const over = await wait('the app at the second hub after a refusal', 40, async () => address() === SECOND)
+    await taken.ready
     await wait('what was refused', 40, async () => (await taken.ask<number>('count', 'refused at the first')) === 1)
     if ((await again.ask<number>('count', 'refused at the first')) !== 0) throw new Error('the hub without charge wrote it')
     return `over after a refused message in ${over.toFixed(1)} s; at the second ${there.toFixed(1)} s after it started, back ${back.toFixed(1)} s after the first did; number ${known().epoch}`

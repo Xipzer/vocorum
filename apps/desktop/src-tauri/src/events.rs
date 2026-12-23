@@ -272,7 +272,7 @@ impl Events {
     let lost = self.0.lock().await.lost.clone();
     let mut wait = elsewhere::FIRST_ASK;
     loop {
-      tokio::time::sleep(wait).await;
+      pause(wait, elsewhere::FIRST_ASK, (wait == elsewhere::AGAIN_HERE).then_some(&*lost)).await;
       let connected = self.connected().await;
       if connected {
         let in_charge = match elsewhere::ask_here(hub).await {
@@ -451,6 +451,16 @@ impl Events {
         inner.page = None;
       }
     }
+  }
+}
+
+/// Waits `wait`; with `doubt` only until the hub refuses something more or its line ends, and `short` from then: it shut
+/// before the other one was in charge, and that one may be by now.
+async fn pause(wait: Duration, short: Duration, doubt: Option<&Notify>) {
+  let Some(doubt) = doubt else { return tokio::time::sleep(wait).await };
+  tokio::select! {
+    _ = tokio::time::sleep(wait) => {}
+    _ = doubt.notified() => tokio::time::sleep(short).await,
   }
 }
 
@@ -661,7 +671,7 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{alerts, carry, oneshot, pieces, retry, set_alerts, still_restarting, toast_place, Events, Message, Outage, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
+  use super::{alerts, carry, oneshot, pause, pieces, retry, set_alerts, still_restarting, toast_place, Events, Message, Notify, Outage, Shown, FIRST_RETRY, PIECES_FROM, RESTART_PATIENCE, RESTART_RETRY, SLOWEST_RETRY};
   use futures_util::{SinkExt, StreamExt};
   use serde_json::json;
   use std::time::Duration;
@@ -728,6 +738,19 @@ mod tests {
     let started = std::time::Instant::now();
     assert!(!Events::default().answers(Duration::from_secs(5)).await);
     assert!(started.elapsed() < Duration::from_secs(1));
+  }
+
+  #[tokio::test]
+  async fn a_hub_that_refuses_more_is_asked_again_before_the_long_wait_is_over() {
+    let (doubt, long, short) = (Notify::new(), Duration::from_secs(20), Duration::from_millis(20));
+    let began = std::time::Instant::now();
+    doubt.notify_one();
+    pause(long, short, Some(&doubt)).await;
+    assert!(began.elapsed() >= short && began.elapsed() < Duration::from_secs(10));
+    // Without a hub it keeps to its wait: every try that fails says so again.
+    let began = std::time::Instant::now();
+    pause(Duration::from_millis(100), short, None).await;
+    assert!(began.elapsed() >= Duration::from_millis(100));
   }
 
   #[test]
