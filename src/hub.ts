@@ -1391,7 +1391,7 @@ export class Hub {
     for (const id of guildIds) if (!this.guildIds.has(id)) throw new HttpError(404, `Unknown guild ${id}`)
     if (this.options.config.adminGuildId && guildIds.includes(this.options.config.adminGuildId)) throw new HttpError(400, 'The Admin server is only for you and your admin agent')
     const invite = (await this.members.invite(this.byHand, guildIds[0]!, { username: body['username'], global_name: body['global_name'] })) as { user: { id: string } }
-    for (const id of guildIds.slice(1)) await this.twin.addGuildMember({ guildId: id, userId: invite.user.id })
+    for (const id of guildIds.slice(1)) await this.community.letIn(id, invite.user.id)
     if (typeof body['tailscale_login'] === 'string' && body['tailscale_login']) {
       await this.store.setProfile(invite.user.id, { tailscaleLogin: body['tailscale_login'] })
       await this.refreshLogins()

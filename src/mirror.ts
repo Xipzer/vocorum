@@ -306,6 +306,14 @@ export class Mirror {
     return keep
   }
 
+  // Who is asked after on Discord. With { gone }: those Discord says are not in the server (Unknown Member), taken out.
+  private async people(guildId: string, req: http.IncomingMessage, machine: string | null = null) {
+    const { gone } = await readJson<{ gone?: unknown }>(req)
+    if (!Array.isArray(gone)) return { ids: await this.hub.community.people(guildId) }
+    if (machine !== null && machineTrust(this.hub.options.config, machine) === 'semi') throw new HttpError(403, 'This machine changes nobody\'s place')
+    return this.hub.community.gone(guildId, gone.filter((id): id is string => typeof id === 'string'))
+  }
+
   async deleteChannel(machine: string | null, id: string) {
     const channel = await this.prisma.channel.findUnique({ where: { id } })
     if (!channel) return { deleted: id }
@@ -322,7 +330,7 @@ export class Mirror {
     const id = this.userId(author.id)
     const known = machine !== null && machineTrust(this.hub.options.config, machine) === 'semi' && await this.prisma.user.findUnique({ where: { id }, select: { id: true } })
     if (id === author.id && !known) await this.hub.twin.mirrorUser({ id, username: author.username ?? 'unknown', globalName: author.global_name ?? null, avatar: author.avatar ?? null, bot: author.bot ?? false })
-    await this.hub.twin.mirrorMember({ guildId, userId: id })
+    if (!(await this.hub.community.hasLeft(guildId, id))) await this.hub.twin.mirrorMember({ guildId, userId: id })
     return id
   }
 
@@ -801,6 +809,8 @@ export class Mirror {
     // A community's shape: roles, members, overwrites, private thread members, reactions, emoji (community.ts).
     const structure = /^\/admin\/mirror\/guilds\/(\d{1,20})\/structure$/.exec(pathname)
     if (structure) return this.hub.community.structure(structure[1]!, await readJson(req))
+    const people = /^\/admin\/mirror\/guilds\/(\d{1,20})\/people$/.exec(pathname)
+    if (people) return this.people(await this.ownGuild(null, people[1]), req)
     if (pathname === '/admin/mirror/thread-members') return this.hub.community.threadMembers(await readJson(req))
     if (pathname === '/admin/mirror/reactions') return this.hub.community.reactions(await readJson(req))
     const emoji = /^\/admin\/mirror\/guilds\/(\d{1,20})\/emoji\/(\d{1,20})$/.exec(pathname)
@@ -906,6 +916,7 @@ export class Mirror {
       const body = await readJson(req)
       return this.hub.presence.fromDiscord(machine, await this.ownGuild(machine, typeof body['guild_id'] === 'string' ? body['guild_id'] : null), body)
     }
+    if ((params = match('/hub/mirror/guilds/:id/people', pathname)) && method === 'POST') return this.people(await this.ownGuild(machine, params['id']!), req, machine)
     if (pathname === '/hub/mirror/thread-copies' && method === 'PUT') return this.threadCopies(machine, await readJson(req))
     if ((params = match('/hub/mirror/channels/:id', pathname)) && method === 'PUT') {
       // ?known=1: only a channel or thread the hub already has (a rename passed on from Discord must

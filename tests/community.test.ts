@@ -66,6 +66,8 @@ const routes: Record<string, unknown> = {
   [`/guilds/${G}/scheduled-events`]: [{ id: '1' }],
 }
 
+// What Discord says of one person in the server.
+let asked: (id: string) => [number, unknown] = (id) => ((routes[`/guilds/${G}/members`] as Array<{ user: { id: string } }>).some((m) => m.user.id === id) ? [200, { user: { id } }] : [404, { code: 10007, message: 'Unknown Member' }])
 let fake: http.Server
 let t: Awaited<ReturnType<typeof startTestHub>>
 let importDiscord: typeof import('../src/discord/import.ts').importDiscord
@@ -94,6 +96,10 @@ beforeAll(async () => {
     // Reactions: /channels/<c>/messages/<m>/reactions/<emoji> keyed by message.
     route = route.replace(/^\/channels\/\d+\/messages\/(\d+)\/reactions\//, '/channels/$1/reactions/')
     const data = routes[route] ?? routes[decodeURIComponent(route)]
+    if (data === undefined && /^\/guilds\/\d+\/members\/\d+$/.test(route)) {
+      const [status, body] = asked(route.split('/').pop()!)
+      return res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+    }
     if (data === undefined) return res.writeHead(route.includes('/threads/archived/') ? 200 : 404, { 'content-type': 'application/json' }).end(route.includes('/threads/archived/') ? '{"threads":[]}' : '{"message":"Unknown"}')
     // Pages: everything fits one page, so ?after= past the end is empty.
     const after = url.searchParams.get('after')
@@ -190,6 +196,62 @@ test('a later import adds what is new but never undoes what the owner changed on
   expect((await prisma.role.findUnique({ where: { id: MODS } }))?.name).toBe('Gardeners')
   expect(await sees(BOB, STAFF)).toBe(true)
   expect(await prisma.reaction.count({ where: { messageId: '1500000000000001002' } })).toBe(3)
+})
+
+test('who leaves the server on Discord leaves it here, and only on Discord\'s own word', async () => {
+  const all = routes[`/guilds/${G}/members`] as Array<{ user: { id: string } }>
+  const [GONE, HERE] = ['1500000000000000906', '1500000000000000907']
+  const written = routes[`/channels/${GENERAL}/messages`] as unknown[]
+  const run = () => importDiscord(rest, config(), t.paths, { guilds: [G], log: () => {} })
+  const members = async () => new Set((await t.hub.twin.prisma.guildMember.findMany({ where: { guildId: G } })).map((m) => m.userId))
+  const said = asked
+  try {
+    // Somebody let in on the hub has a place that Discord knows nothing of.
+    await t.hub.twin.mirrorUser({ id: HERE, username: 'here' })
+    await t.hub.community.letIn(G, HERE)
+    const everybody = [ALICE, BOB, CAROL, HERE]
+    // No list, an empty one, and errors about a person: nobody leaves for any of them.
+    for (const [list, answer] of [[undefined, () => [500, {}]], [[], () => [403, { code: 50001 }]], [[], () => [404, { code: 10004 }]], [[], () => [404, {}]]] as Array<[unknown, typeof asked]>) {
+      if (answer('')[0] === 500) asked = () => [401, {}]
+      else asked = answer
+      routes[`/guilds/${G}/members`] = list
+      await run()
+      expect([...(await members())]).toEqual(expect.arrayContaining(everybody))
+    }
+
+    // Bob left. Somebody who left long ago wrote here once: their words come across, they do not.
+    asked = said
+    routes[`/guilds/${G}/members`] = all.filter((m) => m.user.id !== BOB)
+    routes[`/channels/${GENERAL}/messages`] = [...written, { ...message('1500000000000001003', GENERAL, GONE, 'I was here'), author: user(GONE, 'gone') }]
+    expect(await sees(BOB, GENERAL)).toBe(true)
+    await run()
+    let now = await members()
+    expect([ALICE, CAROL, HERE, BOT, t.config.ownerUserId].every((id) => now.has(id))).toBe(true)
+    expect([BOB, GONE].filter((id) => now.has(id))).toEqual([])
+    expect(await sees(BOB, GENERAL)).toBe(false)
+    expect((await t.hub.twin.prisma.message.findUnique({ where: { id: '1500000000000001003' } }))?.authorId).toBe(GONE)
+    expect(await t.hub.twin.prisma.message.count({ where: { authorId: BOB } })).toBe(1)
+
+    // A message of his that is copied later does not bring him back; being in the server again does.
+    await t.hub.mirror.message(null, { ...message('1500000000000001004', GENERAL, BOB, 'An old one'), guild_id: G } as never)
+    expect((await members()).has(BOB)).toBe(false)
+    routes[`/guilds/${G}/members`] = all
+    await run()
+    expect((await members()).has(BOB)).toBe(true)
+
+    // Taken out on the hub: stays out, though Discord still has him.
+    const owner = await pairedDevice(t.hub, 'owner-remover')
+    expect((await owner.fetch(`/client/guilds/${G}/members/${BOB}`, { method: 'DELETE' })).status).toBe(200)
+    await t.hub.mirror.message(null, { ...message('1500000000000001005', GENERAL, BOB, 'One more'), guild_id: G } as never)
+    await run()
+    expect((await members()).has(BOB)).toBe(false)
+    await t.hub.community.letIn(G, BOB)
+    t.hub.access.invalidate()
+  } finally {
+    asked = said
+    routes[`/guilds/${G}/members`] = all
+    routes[`/channels/${GENERAL}/messages`] = written
+  }
 })
 
 test('private threads left on Discord once are left by every later run, the one of all servers too', async () => {

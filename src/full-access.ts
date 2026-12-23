@@ -191,7 +191,7 @@ export class FullAccess {
       this.left.set(id, { members: [...had.members, ...(kept?.members ?? []).filter((k) => !had.members.some((m) => m.guildId === k.guildId))], rights: [...had.rights, ...(kept?.rights ?? [])], threads: [...had.threads, ...(kept?.threads ?? [])], until: Infinity })
     }
     await step('servers', async () => {
-      for (const m of had.members) await this.hub.twin.removeGuildMember({ guildId: m.guildId, userId: id })
+      for (const m of had.members) await this.hub.community.removedHere(m.guildId, id)
       for (const r of had.rights) await this.hub.store.setOverwrite(r.channel, { id, remove: true })
       await this.prisma.threadMember.deleteMany({ where: { userId: id, channelId: { in: had.threads } } })
       return had.members.length
@@ -271,7 +271,7 @@ export class FullAccess {
     clearTimeout(left.timer)
     for (const m of left.members) {
       if (!this.hub.guildIds.has(m.guildId)) continue
-      await this.hub.twin.addGuildMember({ guildId: m.guildId, userId: id })
+      await this.hub.community.comesBack(m.guildId, id)
       const there = new Set((await this.prisma.role.findMany({ where: { guildId: m.guildId }, select: { id: true } })).map((r) => r.id))
       await this.hub.twin.setMemberRoles({ guildId: m.guildId, userId: id, roles: (JSON.parse(m.roles) as string[]).filter((r) => there.has(r)) })
     }

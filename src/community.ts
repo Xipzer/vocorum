@@ -46,6 +46,7 @@ export class Community {
   private init() {
     this.ready ??= (async () => {
       // What an import set once (kind: role, member, overwrites); later imports leave those alone.
+      // invited: let in on the hub, so their place does not follow Discord. left: gone, from Discord or from the hub.
       await this.db.execute('CREATE TABLE IF NOT EXISTS discord_imported (kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (kind, id))')
       await this.db.execute('CREATE TABLE IF NOT EXISTS guild_emoji (id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, name TEXT NOT NULL, animated INTEGER NOT NULL DEFAULT 0)')
     })()
@@ -55,7 +56,9 @@ export class Community {
   /** Whether this person's place in one of these servers came with an import, so Discord has it too. */
   async cameFromDiscord(userId: string, guildIds: string[]) {
     await this.init()
-    return (await this.imported('member', guildIds.map((g) => `${g}:${userId}`))).size > 0
+    const keys = guildIds.map((g) => `${g}:${userId}`)
+    const letIn = await this.imported('invited', keys)
+    return [...(await this.imported('member', keys))].some((key) => !letIn.has(key))
   }
 
   private async imported(kind: string, ids: string[]) {
@@ -66,6 +69,62 @@ export class Community {
 
   private async mark(kind: string, ids: string[]) {
     if (ids.length) await this.db.batch(ids.map((id) => ({ sql: 'INSERT OR IGNORE INTO discord_imported (kind, id) VALUES (?, ?)', args: [kind, id] })), 'write')
+  }
+
+  // Whose place in a server follows Discord: people, but for the owner and for those somebody let in here.
+  async people(guildId: string): Promise<string[]> {
+    await this.init()
+    const rows = await this.prisma.guildMember.findMany({ where: { guildId, userId: { not: this.hub.options.config.ownerUserId }, user: { bot: false } }, select: { userId: true } })
+    const letIn = await this.imported('invited', rows.map((r) => `${guildId}:${r.userId}`))
+    return rows.map((r) => r.userId).filter((id) => !letIn.has(`${guildId}:${id}`))
+  }
+
+  // People Discord itself says are no longer in this server. What they wrote stays; a message of theirs that
+  // is copied later does not bring them back (mirror.ts user), being in the server's member list again does.
+  async gone(guildId: string, ids: string[]) {
+    const theirs = new Set(await this.people(guildId))
+    const removed = [...new Set(ids)].filter((id) => theirs.has(id))
+    for (const userId of removed) {
+      await this.leaves(guildId, userId)
+      await this.unmark('member', [`${guildId}:${userId}`])
+    }
+    return { removed }
+  }
+
+  async leaves(guildId: string, userId: string) {
+    await this.init()
+    await this.mark('left', [`${guildId}:${userId}`])
+    await this.hub.twin.removeGuildMember({ guildId, userId })
+    // Access ends now, not when the removal's event is next dispatched.
+    this.hub.access.invalidate()
+  }
+
+  // Taken out on the hub: a later import does not bring them back either.
+  async removedHere(guildId: string, userId: string) {
+    await this.leaves(guildId, userId)
+    await this.mark('member', [`${guildId}:${userId}`])
+  }
+
+  async letIn(guildId: string, userId: string) {
+    await this.init()
+    await this.mark('invited', [`${guildId}:${userId}`])
+    await this.comesBack(guildId, userId)
+  }
+
+  // As it was before they left: let in here, or following Discord.
+  async comesBack(guildId: string, userId: string) {
+    await this.init()
+    await this.unmark('left', [`${guildId}:${userId}`])
+    await this.hub.twin.addGuildMember({ guildId, userId })
+  }
+
+  private async unmark(kind: string, ids: string[]) {
+    if (ids.length) await this.db.batch(ids.map((id) => ({ sql: 'DELETE FROM discord_imported WHERE kind = ? AND id = ?', args: [kind, id] })), 'write')
+  }
+
+  async hasLeft(guildId: string, userId: string) {
+    await this.init()
+    return (await this.imported('left', [`${guildId}:${userId}`])).size > 0
   }
 
   // The owner's Discord accounts are the hub owner.
@@ -112,7 +171,10 @@ export class Community {
       await this.prisma.guildMember.upsert({ where: { guildId_userId: { guildId, userId: id } }, create: { guildId, userId: id, ...data }, update: data })
       out.members_added++
     }
-    await this.mark('member', keys.filter((k) => !membersDone.has(k) && !k.endsWith(`:${owner}`)))
+    const joined = keys.filter((k) => !membersDone.has(k) && !k.endsWith(`:${owner}`))
+    await this.mark('member', joined)
+    await this.unmark('left', joined)
+    await this.unmark('invited', joined)
 
     // Channel overwrites, on channels of this guild only.
     const channels = (input.channels ?? []).filter((c) => ID.test(c.id))

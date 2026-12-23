@@ -113,7 +113,7 @@ export class Members {
     if (typeof body['user_id'] === 'string') {
       const user = await this.prisma.user.findUnique({ where: { id: body['user_id'] } })
       if (!user || user.bot || !(await this.hub.access.peers(v.userId)).has(user.id)) throw new HttpError(404, 'Unknown user')
-      await this.hub.twin.addGuildMember({ guildId, userId: user.id })
+      await this.hub.community.letIn(guildId, user.id)
       return { user: await this.hub.settings.profile(user.id), code: null, expires_at: null }
     }
     const username = typeof body['username'] === 'string' ? body['username'].trim().toLowerCase() : ''
@@ -121,7 +121,7 @@ export class Members {
     if (await this.prisma.user.findFirst({ where: { username } })) throw new HttpError(409, 'That username is taken')
     const globalName = typeof body['global_name'] === 'string' && body['global_name'].trim() ? body['global_name'].trim().slice(0, 32) : null
     const userId = await this.hub.twin.createUser({ username, globalName })
-    await this.hub.twin.addGuildMember({ guildId, userId })
+    await this.hub.community.letIn(guildId, userId)
     const code = await this.hub.store.createPairing(`${username}'s first device`, { userId, ttlMs: INVITE_TTL_MS })
     return { user: await this.hub.settings.profile(userId), code, expires_at: Date.now() + INVITE_TTL_MS }
   }
@@ -133,9 +133,7 @@ export class Members {
     if (!target) throw new HttpError(404, 'Unknown member')
     if (target.owner) throw new HttpError(403, 'The owner cannot be removed')
     if (userId !== v.userId && !actor.owner && target.topRole >= actor.topRole) throw new HttpError(403, 'You can only remove people below your highest role')
-    await this.hub.twin.removeGuildMember({ guildId, userId })
-    // Access ends with the reply, not when the removal's event is next dispatched.
-    this.hub.access.invalidate()
+    await this.hub.community.removedHere(guildId, userId)
     return { removed: userId }
   }
 

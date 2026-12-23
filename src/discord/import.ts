@@ -213,7 +213,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       if (gone.size) log(`${guild.name}: ${gone.size} deleted in the hub, left out`)
       if (copies.size) log(`${guild.name}: ${copies.size} Discord ${copies.size === 1 ? 'thread is the copy' : 'threads are copies'} of hub threads, left out`)
       const done = new Set(progress[guildId] ?? [])
-      const community = await importStructure(rest, hub, guildId, guild, listed, channels, threads, config.ownerDiscordIds ?? [], log)
+      const { community, listed: inServer } = await importStructure(rest, hub, guildId, guild, listed, channels, threads, config.ownerDiscordIds ?? [], log)
       const stats: ImportReport['guilds'][string] = { name: guild.name, channels: channels.filter((c) => c.type !== 4 && c.type !== 2).length, threads: threads.length, complete: 0, messages_created: 0, files_copied: 0, files_missing: 0, files_failed: 0, gaps: {}, unreadable: [], community }
       report.guilds[guildId] = stats
       const containers = [...channels.filter((c) => c.type !== 4 && c.type !== 2), ...threads]
@@ -302,6 +302,9 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       }
       community.private_thread_members = await copyThreadMembers(rest, hub, threads)
       community.emoji = await copyEmoji(rest, hub, guildId)
+      // After the chats: whoever wrote in one was taken for a member.
+      const wentAway = await whoLeft(rest, hub, guildId, inServer)
+      if (wentAway.length) log(`${guild.name}: ${wentAway.length} ${wentAway.length === 1 ? 'person' : 'people'} left the server on Discord, and are out of it here (${wentAway.join(', ')})`)
       if (community.stickers) community.not_imported.push(`${community.stickers} messages with stickers: the sticker shows as its name`)
       await hub.call('POST', '/admin/mirror/finish', { threads: threads.map((t) => t.id), guild_id: guildId })
       await copyAvatars(hub, twin, guildId)
@@ -552,6 +555,18 @@ export type Community = {
 }
 
 // Every page of a list Discord pages with ?after=<id>; null when the bot may not read it.
+// Who left the server on Discord leaves it here. Only Discord's own word about each of them counts: a list that
+// is short, empty or refused says nothing.
+async function whoLeft(rest: DiscordRest, hub: HubAdmin, guildId: string, listed: Set<string>): Promise<string[]> {
+  const { ids } = await hub.call<{ ids: string[] }>('POST', `/admin/mirror/guilds/${guildId}/people`, {})
+  const gone: string[] = []
+  for (const id of ids) {
+    if (!listed.has(id) && (await rest.call('GET', `/guilds/${guildId}/members/${id}`)).code === UNKNOWN_MEMBER) gone.push(id)
+  }
+  return gone.length ? (await hub.call<{ removed: string[] }>('POST', `/admin/mirror/guilds/${guildId}/people`, { gone })).removed : []
+}
+const UNKNOWN_MEMBER = 10007
+
 async function pages<T>(rest: DiscordRest, route: string, size: number, idOf: (item: T) => string): Promise<T[] | null> {
   const out: T[] = []
   let after = '0'
@@ -564,7 +579,7 @@ async function pages<T>(rest: DiscordRest, route: string, size: number, idOf: (i
   }
 }
 
-async function importStructure(rest: DiscordRest, hub: HubAdmin, guildId: string, guild: Guild, listed: Channel[], channels: Channel[], threads: Channel[], ownerDiscordIds: string[], log: (line: string) => void): Promise<Community> {
+async function importStructure(rest: DiscordRest, hub: HubAdmin, guildId: string, guild: Guild, listed: Channel[], channels: Channel[], threads: Channel[], ownerDiscordIds: string[], log: (line: string) => void): Promise<{ community: Community; listed: Set<string> }> {
   const roles = (await rest.maybe<Role[]>(`/guilds/${guildId}/roles`)) ?? []
   const members = await pages<Member>(rest, `/guilds/${guildId}/members`, 1000, (m) => m.user.id)
   const out: Community = { roles: roles.length, admins: [], members: members?.length ?? null, overwrites: 0, kept: { roles: 0, members: 0, overwrites: 0 }, private_threads: threads.filter((t) => t.type === 12).length, private_thread_members: 0, reactions: 0, emoji: 0, stickers: 0, forum_tags: 0, not_imported: [] }
@@ -619,7 +634,7 @@ async function importStructure(rest: DiscordRest, hub: HubAdmin, guildId: string
   if (events) n.push(`${events} scheduled events`)
   n.push('bans, invites, the audit log, AutoMod rules, onboarding questions and integrations (Discord-only)')
   if (out.kept.roles || out.kept.members || out.kept.overwrites) log(`${guild.name}: left as the hub has them (imported before): ${out.kept.roles} roles, ${out.kept.members} members, permissions of ${out.kept.overwrites} channels`)
-  return out
+  return { community: out, listed: new Set((members ?? []).map((m) => m.user.id)) }
 }
 
 // Who reacted with what: one request per emoji on each message with reactions (up to 100 people a request).
