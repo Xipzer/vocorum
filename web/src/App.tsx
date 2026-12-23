@@ -109,7 +109,7 @@ import { afterLanding, coverPane, goTo, layerOpen, linkEntry, passingEntry, useL
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
-import { elsewhereRow, OpenHereNotice } from './elsewhere.tsx'
+import { ConfirmHereNotice, elsewhereRow, OpenHereNotice } from './elsewhere.tsx'
 import { Notice } from './Notice.tsx'
 import { Notices } from './notices.tsx'
 import { callOffElsewhere, useWaitsElsewhere, waitsText } from './Waits.tsx'
@@ -3847,6 +3847,7 @@ function Main() {
       <OtherCallHost />
       <DeleteNotices />
       <OpenHereNotice />
+      <ConfirmHereNotice />
       <Notice state={state} current={current} onOpen={(channelId, messageId) => jump(channelId, messageId)} />
       {panel?.kind === 'links' && <LinksPanel key={`l${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onJump={jump} />}
       {panel?.kind === 'split' && channel && (() => {

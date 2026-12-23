@@ -1,15 +1,19 @@
 // "Open on Another Device": the menu row and the list of his devices that are connected now, and, on the
 // device that is asked, the notice he presses (src/open-elsewhere.ts). Nothing opens by itself.
+// And what this device cannot confirm: the button that asks for it on those of his devices that can.
 import { useEffect, useRef, useState } from 'react'
-import { api, type OpenHere } from './api.ts'
+import { api, type AskedOn, type ConfirmHere, type OpenHere } from './api.ts'
 import { deviceIcon } from './device-icon.ts'
 import { Icon } from './icons.tsx'
 import { goTo } from './layers.ts'
+import { ErrorNote } from './ErrorNote.tsx'
+import { failureText } from './failure.ts'
 import { focusHome } from './live-rows.ts'
 import { unavailable, waiting } from './ModelMenus.tsx'
-import type { SheetAction, SheetSpec } from './Sheet.tsx'
+import { sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { byId, dmName, isDm, store, useStore } from './store.ts'
 import { plain } from './text.ts'
+import { Waits } from './WaitRing.tsx'
 
 const TITLE = 'Open on Another Device'
 
@@ -38,6 +42,71 @@ function elsewhereSheet(url: string, at?: SheetSpec['at']): SheetSpec {
       : [{ label: 'No other device has Vocorum open', disabled: true, run: () => {} }]] }
   }).catch((e) => unavailable(TITLE, [], e))
   return { title: TITLE, at, groups: [waiting('Looking for your devices')], later, again: () => elsewhereSheet(url, at) }
+}
+
+const either = (names: string[]) => names.length > 2 ? 'another device' : names.join(' or ')
+const every = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]!
+
+/** Whether this device has a passkey or a key of its own to confirm with, and which others of his have. An older hub does not say: then as before. */
+export function useConfirmers(): { here: boolean; others: string[] } {
+  const on = useStore((d) => d.state?.confirm_on), me = useStore((d) => d.state?.device?.id)
+  return on && me ? { here: on.some((d) => d.id === me), others: on.filter((d) => d.id !== me).map((d) => d.name) } : { here: true, others: [] }
+}
+
+function askedWords(devices: AskedOn[]) {
+  const told = devices.filter((d) => d.how !== 'waits').map((d) => d.name), waits = devices.filter((d) => d.how === 'waits').map((d) => d.name)
+  return told.length ? `Sent to ${every(told)}.` : `Open Vocorum on ${either(waits)}. It is waiting there.`
+}
+
+/** In the place of a button this device could only fail at: asks for the confirm on those of his devices that can give it. */
+export function ConfirmElsewhere({ url, verb, className = 'button success' }: { url: string; verb: string; className?: string }) {
+  const { others } = useConfirmers()
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  if (!others.length) return <p className="confirm-elsewhere-note">None of your devices can confirm this yet. <button type="button" className="link-button" onClick={() => sessionActions.settings?.('devices')}>Add your phone</button></p>
+  // A phone where one of his can: that is what he reaches for.
+  const icons = others.map((name) => deviceIcon(name, null))
+  const icon = (['handset', 'tablet', 'monitor'] as const).find((i) => icons.includes(i))!
+  const ask = () => {
+    const viewer = store.viewerGuard()
+    setBusy(true)
+    setError(null)
+    void api.confirmElsewhere(url).then(({ devices }) => { if (viewer()) setSaid(askedWords(devices)) }, (e) => { if (viewer()) setError(failureText(e, 'Not sent. Try again.')) }).finally(() => setBusy(false))
+  }
+  return (
+    <>
+      <button type="button" className={className} disabled={busy} onClick={ask}><Waits icon={icon} soon on={busy} failed={!!error}>{`${verb} on ${either(others)}`}</Waits></button>
+      {said && !error && <p className="confirm-elsewhere-note" role="status">{said}</p>}
+      {error && <ErrorNote className="in-full">{error}</ErrorNote>}
+    </>
+  )
+}
+
+/** What waits on another device of his for a confirm that this one can give. Gone when it is decided anywhere. */
+export function ConfirmHereNotice() {
+  const [offer, setOffer] = useState<{ d: ConfirmHere; viewer: () => boolean; key: number } | null>(null)
+  const key = useRef(0)
+  useEffect(() => {
+    const off = store.onEvent((type, d) => {
+      if (type === 'CONFIRM_HERE' && typeof d?.url === 'string' && /^#\/(requests\/[0-9a-f]{12}|x\/terminal|settings\/secrets)$/.test(d.url)) setOffer({ d: d as ConfirmHere, viewer: store.viewerGuard(), key: ++key.current })
+    })
+    return () => { off() }
+  }, [])
+  const decided = useStore((s) => offer?.d.kind === 'request' && s.requests.some((r) => offer.d.url === `#/requests/${r.id}` && r.status !== 'pending'))
+  if (!offer || !offer.viewer() || decided) return null
+  const { from, url, title, kind } = offer.d
+  const close = () => setOffer(null)
+  return (
+    <div key={offer.key} className="notice open-here" {...focusHome} data-row-action="" data-edge="waiting" role="status" aria-live="polite">
+      <Icon name={deviceIcon(from.name, from.platform)} size={24} />
+      <button type="button" className="notice-body" onClick={() => { close(); if (url === '#/settings/secrets') sessionActions.settings?.('secrets'); else goTo(url) }}>
+        <span className="notice-head"><b>From {from.name}</b></span>
+        <span className="notice-text">{kind === 'request' ? `Approve: ${plain(title)}` : `Open ${title}`}</span>
+      </button>
+      <button type="button" className="notice-close" aria-label="Dismiss" onClick={close}><Icon name="close" size={16} /></button>
+    </div>
+  )
 }
 
 /** What another device of his asked this one to show: a notice that stays until he presses it or puts it away. */

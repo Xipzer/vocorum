@@ -584,6 +584,7 @@ export class Hub {
       await this.syncBots()
       await this.refreshLogins()
       await this.fullAccess.start()
+      this.store.deviceListeners.add(() => this.settings.elsewhere.devicesChanged())
     })
     this.events.start()
     // Counts stored before their writes and removals kept them exact are set from rows, once each.

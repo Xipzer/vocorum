@@ -3473,6 +3473,9 @@ class Store {
       case 'REQUEST_UPDATE':
         this.upsertRequest(d as HubRequest)
         break
+      case 'CONFIRM_ON':
+        if (this.data.state && Array.isArray(d?.devices)) this.set({ state: { ...this.data.state, confirm_on: d.devices } })
+        break
       case 'GENERAL_AGENT_CHANGED':
         this.generalChanged()
         break

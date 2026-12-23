@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { api, type SecretInfo } from './api.ts'
 import { appCan, confirmSecretInApp, native } from './native.ts'
+import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { confirmed as stepUp } from './step-up.ts'
 import { Confirm, Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
 import { FormError } from './ErrorNote.tsx'
@@ -47,6 +48,7 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
   const [value, setValue] = useState('')
   const [allowed, setAllowed] = useState(secret.machines)
   const feedback = useFeedback()
+  const { here } = useConfirmers()
   const last = secret.last_used ? `Last used ${ago(secret.last_used.at)} on ${machineName(secret.last_used.machine)}` : 'Never used'
   const where = secret.machines.length ? `Agents on ${secret.machines.map(machineName).join(', ')}` : 'No agent may use it yet'
   if (removing)
@@ -96,12 +98,12 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
       </div>
       {!editing && (
         <div className="settings-actions">
-          <button className="button small" onClick={() => (shown !== null ? setShown(null) : void feedback.run(async () => setShown((await confirmed<{ value: string }>(secret.name, 'reveal')).value)))}>
+          {here && <><button className="button small" onClick={() => (shown !== null ? setShown(null) : void feedback.run(async () => setShown((await confirmed<{ value: string }>(secret.name, 'reveal')).value)))}>
             {shown !== null ? 'Hide' : 'Show'}
           </button>
           <button className="button small" onClick={() => (setAllowed(secret.machines), setEditing(true))}>
             Change
-          </button>
+          </button></>}
           <button className="button small soft-danger" onClick={() => setRemoving(true)}>
             Remove
           </button>
@@ -152,6 +154,7 @@ export function SecretsPage() {
     void api.secrets().then((r) => { if (viewer()) setSecrets(r.secrets) }, (e) => setUnread(because("Couldn't load your secrets.", e)))
   }
   useWhenBack(Boolean(unread), load)
+  const { here } = useConfirmers()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, [])
   return (
@@ -165,6 +168,7 @@ export function SecretsPage() {
             <SecretRow key={s.name} secret={s} machines={machines} onChanged={(changed) => (changed ? setSecrets((list) => list?.map((x) => (x.name === changed.name ? changed : x)) ?? null) : load())} />
           ))}
         </div>
+        {!here && !!secrets?.length && <div className="settings-actions confirm-elsewhere"><ConfirmElsewhere url="#/settings/secrets" verb="Show or change" className="button small" /></div>}
       </Group>
       <AddSecret machines={machines} onAdded={load} />
     </Page>

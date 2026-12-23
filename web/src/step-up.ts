@@ -14,7 +14,7 @@ export const canConfirm = () => !native || appCan('step-up')
 
 export async function confirmed<T>(route: string, body: Record<string, unknown>, then: Then): Promise<T> {
   if (native) {
-    if (!appCan('step-up')) throw new Error('Update the app to confirm this here, or confirm it from a browser.')
+    if (!appCan('step-up')) throw new Error('Update the app to confirm this here.')
     return invoke<T>('confirm_step_up', { route, action: body['action'], body: then.body ?? null })
   }
   const { challengeId, options } = await call<{ challengeId: string; options: Parameters<typeof startAuthentication>[0]['optionsJSON'] }>(route, { method: 'POST', json: body })

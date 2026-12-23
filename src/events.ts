@@ -865,6 +865,7 @@ export class ClientEvents {
           const previous = connection.channelId
           connection.channelId = typeof channelId === 'string' && /^\d{1,20}$/.test(channelId) ? channelId : null
           connection.visible = message.d.visible !== false
+          if (connection.visible && connection.takes.has('confirm-here')) void this.hub.settings.elsewhere.showWaiting(connection.deviceId).catch((error) => console.error('[confirm]', error))
           if (Array.isArray(message.d.live)) {
             const before = connection.live
             connection.live = watched(message.d.live, connection.channelId)

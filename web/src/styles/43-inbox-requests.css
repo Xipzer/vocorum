@@ -159,3 +159,20 @@
 .link-title .ov-age.title-age {
   margin-left: 0;
 }
+
+/* What this device cannot confirm is asked for on one that can: what became of it stands under the buttons. */
+.request-actions:has(.confirm-elsewhere-note, .in-full),
+.confirm-elsewhere {
+  flex-wrap: wrap;
+}
+.confirm-elsewhere-note {
+  flex: 1 0 100%;
+  margin: 0;
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+  text-align: end;
+}
+.confirm-elsewhere .confirm-elsewhere-note {
+  margin-top: 8px;
+  text-align: start;
+}

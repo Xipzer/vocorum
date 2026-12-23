@@ -225,6 +225,8 @@ export type HubState = {
   machines: string[]
   // Several people on one hub: who runs it, roles and members per guild, and this person's privacy.
   hub_owner?: boolean
+  // His devices that can confirm with a passkey or an app's own key, the last used first; absent from an older hub.
+  confirm_on?: Array<{ id: string; name: string }>
   /** To its owner, while it has no agent: the hub's computer as GET /client/setup/machine says it. */
   local_machine?: LocalMachine
   /** The hub makes link previews for messages sent in Vocorum (feature link-previews). */
@@ -295,6 +297,8 @@ export type { DeviceLoaded, DeviceUi }
 export type FeltMark = { at: number; device: string; name: string | null; app: string; ui?: string; events: Array<{ k: string; t: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number; s?: string; dy?: number; sp?: number; gap?: number; moves?: number }> }
 export type DeviceInfo = { id: string; name: string; created_at: number | string; last_seen_at: number | string | null; current: boolean; online: boolean; push: boolean; open?: boolean; kind?: 'web' | 'app'; app?: { version: string; build: string | null; platform: string | null; ui?: DeviceUi | null; at: number }; loaded?: DeviceLoaded }
 export type OpenHere = { from: { name: string; platform: string | null }; url: string; chat_id: string; kind: 'chat' | 'message' | 'item' | 'file'; title: string | null }
+export type ConfirmHere = { from: { name: string; platform: string | null }; url: string; kind: 'request' | 'page'; title: string }
+export type AskedOn = { id: string; name: string; how: 'shown' | 'alerted' | 'waits' }
 export type Me = { user: User; device: { id: string; name: string }; privacy?: Privacy; user_status?: UserStatus }
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export type SessionSummary = {
@@ -737,6 +741,7 @@ export const api = {
   devices: () => call<{ devices: DeviceInfo[] }>('/client/devices'),
   renameDevice: (id: string, name: string) => call<{ devices: DeviceInfo[] }>(`/client/devices/${id}`, { method: 'PATCH', json: { name } }),
   /** Shows a place in the app (`#/c/…`) on another device of his, as a notice there. reached: that it has Vocorum open. */
+  confirmElsewhere: (url: string) => call<{ devices: AskedOn[] }>('/client/confirm/elsewhere', { method: 'POST', json: { url } }),
   openOn: (id: string, url: string) => call<{ reached: boolean }>(`/client/devices/${id}/open`, { method: 'POST', json: { url } }),
   declineCall: (channelId: string) => call<void>(`/client/channels/${channelId}/call/decline`, { method: 'POST', json: {} }),
   ringCall: (channelId: string) => call<void>(`/client/channels/${channelId}/call/ring`, { method: 'POST', json: {} }),
@@ -818,7 +823,7 @@ export const reconnectNow = () => new Promise<boolean>((end) => {
 })
 // takes: the smaller forms of events this page reads (the hub sends the whole form to a page that does not say).
 // pulse: a browser's page wants to hear every 15 seconds that the hub is there; the apps ask for themselves (events.rs).
-let focus: { channel_id: string | null; visible: boolean; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, live: [], typing: [], takes: native ? ['open-here', 'services-delta', 'writing'] : ['open-here', 'services-delta', 'pulse', 'writing'] }
+let focus: { channel_id: string | null; visible: boolean; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, live: [], typing: [], takes: native ? ['open-here', 'confirm-here', 'services-delta', 'writing'] : ['open-here', 'confirm-here', 'services-delta', 'pulse', 'writing'] }
 const writing = new WritingOut(() => sendFocus())
 const sendFocus = () => {
   const d = { ...focus, writing: writing.signal() }

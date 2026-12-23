@@ -1264,8 +1264,9 @@ export class HubStore {
     return result.rowsAffected > 0
   }
 
-  // Called when a person's way in may have changed: a device or a pairing code made or gone.
-  onDevices: () => void = () => {}
+  // Called when a person's way in, or what they confirm with, may have changed: a device, its key or a pairing code made or gone.
+  onDevices = () => { for (const told of this.deviceListeners) told() }
+  readonly deviceListeners = new Set<() => void>()
 
   // Who can sign in: people with a device, or with a code to make one. With how many devices.
   async waysIn(): Promise<Map<string, number>> {
@@ -1357,11 +1358,18 @@ export class HubStore {
       sql: 'INSERT INTO credentials (id, device_id, public_key, counter, transports, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       args: [credential.id, credential.deviceId, credential.publicKey, credential.counter, JSON.stringify(credential.transports), Date.now()],
     })
+    this.onDevices()
   }
 
   // Whether this device has anything behind a user check to confirm with: a passkey, or an app's approval key.
   async canConfirm(deviceId: string): Promise<boolean> {
     return (await this.rows('SELECT 1 FROM credentials WHERE device_id = ? UNION ALL SELECT 1 FROM app_keys WHERE device_id = ? AND approval_key IS NOT NULL', [deviceId, deviceId])).length > 0
+  }
+
+  // Of these devices, those canConfirm says yes for.
+  async confirmers(deviceIds: string[]): Promise<Set<string>> {
+    const all = new Set((await this.rows('SELECT device_id FROM credentials UNION SELECT device_id FROM app_keys WHERE approval_key IS NOT NULL')).map((r) => String(r['device_id'])))
+    return new Set(deviceIds.filter((id) => all.has(id)))
   }
 
   async getCredential(id: string): Promise<CredentialRow | null> {
@@ -1379,6 +1387,7 @@ export class HubStore {
 
   async addAppKey(keyId: string, deviceId: string, publicKey: Buffer, approvalKey: Buffer | null = null) {
     await this.db.execute({ sql: 'INSERT INTO app_keys (key_id, device_id, public_key, approval_key, created_at) VALUES (?, ?, ?, ?, ?)', args: [keyId, deviceId, publicKey, approvalKey, Date.now()] })
+    this.onDevices()
   }
 
   async getAppKey(keyId: string): Promise<{ deviceId: string; publicKey: Buffer; approvalKey: Buffer | null } | null> {

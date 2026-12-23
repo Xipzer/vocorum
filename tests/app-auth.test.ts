@@ -289,5 +289,5 @@ test('an app approves a request only with its approval key, signed for that requ
   const p = await (await app(`/client/requests/${third.id}/approve/options`, { token: plainToken, json: {} })).json()
   const res = await app(`/client/requests/${third.id}/approve`, { token: plainToken, json: { challengeId: p.challengeId, keyId: paired.keyId, signature: crypto.sign(null, Buffer.from('x'), plain.privateKey).toString('base64url') } })
   expect(res.status).toBe(403)
-  expect((await res.json()).error).toMatch(/passkey/)
+  expect((await res.json()).error).toMatch(/another of your devices/)
 })

@@ -441,7 +441,7 @@ export class HubAuth {
     const keyId = typeof body.keyId === 'string' ? body.keyId : ''
     const key = keyId ? await this.store.getAppKey(keyId) : null
     if (!key || key.deviceId !== deviceId) throw new HttpError(403, 'Use the app key of this device')
-    if (!key.approvalKey) throw new HttpError(403, 'This app cannot approve: it has no key behind Touch ID, Face ID or Windows Hello. Approve with a passkey instead.')
+    if (!key.approvalKey) throw new HttpError(403, 'This app cannot approve: it has no key behind Touch ID, Face ID or Windows Hello. Approve on another of your devices.')
     const signature = typeof body.signature === 'string' ? Buffer.from(body.signature, 'base64url') : Buffer.alloc(0)
     const publicKey = approvalPublicKey(key.approvalKey)
     const signed = Buffer.from(`${APP_APPROVE_PREFIX}\n${challenge}\n${requestId}\n${keyId}`, 'utf8')

@@ -4,6 +4,12 @@
 // the sender's rights, and the address sent on is built from those parts, never the text that came.
 //
 //   #/c/<chat>   #/c/<chat>/<message>   #/c/<chat>?w=<item>[@<version>]   #/c/<chat>?w=a:<attachment>
+//
+// What a device cannot confirm (it has no passkey and no key behind a user check) is sent on in the same
+// way, to every device of the person that can (toConfirm): there he presses the notice and confirms. One
+// that is asleep has it when he opens the app, for as long as it still waits.
+//
+//   #/requests/<request>   #/x/terminal   #/settings/secrets
 import { P } from './access.ts'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
@@ -14,8 +20,15 @@ export const OPEN_ELSEWHERE_FEATURE = 'open-elsewhere'
 /** What a window says it takes (its focus message), so one too old to show the notice is not counted as reached. */
 export const OPEN_HERE_FORM = 'open-here'
 
+/** The same for what waits for a confirm. */
+export const CONFIRM_HERE_FORM = 'confirm-here'
+
 export type Place = { chat: string; message?: string; item?: string; v?: number; file?: string }
-export type OpenHere = { from: { name: string; platform: string | null }; url: string; chat_id: string; kind: 'chat' | 'message' | 'item' | 'file'; title: string | null }
+type From = { name: string; platform: string | null }
+export type OpenHere = { from: From; url: string; chat_id: string; kind: 'chat' | 'message' | 'item' | 'file'; title: string | null }
+export type ConfirmHere = { from: From; url: string; kind: 'request' | 'page'; title: string }
+// shown: in a window he has in front. alerted: a notification went out. waits: until he opens the app there.
+export type AskedOn = { id: string; name: string; how: 'shown' | 'alerted' | 'waits' }
 
 const ID = '\\d{1,20}'
 const CHAT = new RegExp(`^#/c/(${ID})$`)
@@ -40,11 +53,17 @@ export function placeUrl(p: Place): string {
   return `#/c/${p.chat}`
 }
 
+const REQUEST = /^#\/requests\/([0-9a-f]{12})$/
+const PAGES: Record<string, string> = { '#/x/terminal': 'Terminal', '#/settings/secrets': 'Secrets' }
+const WAITS_MS = 10 * 60_000
+
 const MOST = 10
 const PER_MS = 60_000
 
 export class OpenElsewhere {
   private asked = new Map<string, number[]>()
+  // What each device is still to show him, the last one only.
+  private waiting = new Map<string, { userId: string; data: ConfirmHere; until: number }>()
   constructor(private readonly hub: Hub) {}
 
   async send(from: { userId: string; device: { id: string; name: string } }, to: string, url: unknown): Promise<{ reached: boolean }> {
@@ -58,6 +77,65 @@ export class OpenElsewhere {
     if (!(await this.hub.access.can(from.userId, place.chat, place.message || place.item || place.file ? P.READ_MESSAGE_HISTORY : 0n))) throw new HttpError(404, 'Unknown channel')
     const data: OpenHere = { from: { name: from.device.name, platform }, url: placeUrl(place), chat_id: place.chat, ...what }
     return { reached: this.hub.events.toWindow(to, from.userId, OPEN_HERE_FORM, 'OPEN_HERE', data) }
+  }
+
+  /** Asks for a confirm on every other device of the person that can give one. */
+  async toConfirm(from: { userId: string; device: { id: string; name: string } }, url: unknown): Promise<{ devices: AskedOn[] }> {
+    const what = await this.confirmable(from.userId, url)
+    if (!what) throw new HttpError(404, 'That no longer waits for an answer')
+    this.count(from.userId)
+    const others = (await this.confirmers(from.userId)).filter((d) => d.id !== from.device.id)
+    if (!others.length) throw new HttpError(409, 'No other device of yours can confirm this')
+    const platform = (await this.hub.store.deviceApps()).get(from.device.id)?.platform ?? null
+    const data: ConfirmHere = { from: { name: from.device.name, platform }, url: url as string, ...what }
+    const devices: AskedOn[] = []
+    for (const { id, name } of others) {
+      this.waiting.set(id, { userId: from.userId, data, until: performance.now() + WAITS_MS })
+      if (await this.showWaiting(id)) {
+        devices.push({ id, name, how: 'shown' })
+        continue
+      }
+      const { sent } = await this.hub.notifications.pushAll({ kind: 'needs_you', title: 'Confirm on this device', body: what.kind === 'request' ? what.title : `Open ${what.title}`, tag: `confirm-${data.url}`, url: `/${data.url}`, channel_id: '', guild_id: null, message_id: null }, { deviceId: id })
+      devices.push({ id, name, how: sent ? 'alerted' : 'waits' })
+    }
+    return { devices }
+  }
+
+  /** A window of this device came to the front: it gets what waits there for him, if that still waits. */
+  async showWaiting(device: string): Promise<boolean> {
+    const mine = this.waiting.get(device)
+    if (!mine) return false
+    const over = mine.until < performance.now() || !(await this.hub.store.canConfirm(device)) || !(await this.confirmable(mine.userId, mine.data.url).catch(() => null))
+    if (this.waiting.get(device) !== mine) return false
+    if (over) {
+      this.waiting.delete(device)
+      return false
+    }
+    if (!this.hub.events.inFront(device) || !this.hub.events.toWindow(device, mine.userId, CONFIRM_HERE_FORM, 'CONFIRM_HERE', mine.data)) return false
+    this.waiting.delete(device)
+    return true
+  }
+
+  /** The signed-in devices of this person with something to confirm with, the one used last first. */
+  async confirmers(userId: string): Promise<Array<{ id: string; name: string }>> {
+    const devices = (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && this.hub.userOf(d) === userId)
+    const can = await this.hub.store.confirmers(devices.map((d) => d.id))
+    return devices.filter((d) => can.has(d.id)).sort((a, b) => (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0)).map((d) => ({ id: d.id, name: d.name }))
+  }
+
+  devicesChanged() {
+    this.hub.events.send('CONFIRM_ON', null, { shape: async (userId) => ({ devices: await this.confirmers(userId) }) })
+  }
+
+  private async confirmable(userId: string, url: unknown): Promise<Pick<ConfirmHere, 'kind' | 'title'> | null> {
+    if (typeof url !== 'string') throw new HttpError(400, 'url must be a place in the app')
+    const page = Object.hasOwn(PAGES, url) ? PAGES[url] : undefined
+    if (page) return { kind: 'page', title: page }
+    const id = REQUEST.exec(url)?.[1]
+    if (!id) throw new HttpError(400, 'url must be a place in the app')
+    if (!this.hub.access.isHubOwner(userId)) throw new HttpError(403, 'Only the hub owner decides requests')
+    const request = (await this.hub.requests.list('pending')).find((r) => r.id === id)
+    return request ? { kind: 'request', title: request.summary } : null
   }
 
   // What the place is, and its name as the hub knows it. A direct message has none: the app names it.

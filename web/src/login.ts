@@ -25,7 +25,7 @@ export function loginError(e: unknown) {
 export function approvalError(e: unknown) {
   const name = e instanceof Error ? e.name : ''
   if (name === 'NotAllowedError' || name === 'AbortError') return 'No passkey was used, so nothing changed. Approve again when ready.'
-  if (name === 'InvalidStateError' || name === 'SecurityError') return "This device's passkey can't approve here. Approve from a device you signed in with a passkey."
+  if (name === 'InvalidStateError' || name === 'SecurityError') return "This device can't approve here. Approve on another of your devices."
   return failureText(e, 'Not approved. Try again.')
 }
 

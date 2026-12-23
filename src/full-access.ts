@@ -76,18 +76,20 @@ export class FullAccess {
     // When the hub first saw each person's access: one alert for it, also over a restart.
     await this.db.execute('CREATE TABLE IF NOT EXISTS full_access_since (user_id TEXT PRIMARY KEY, at INTEGER NOT NULL)')
     this.unlisten = this.hub.access.onChange(() => this.changed())
-    this.hub.store.onDevices = () => this.changed()
+    this.hub.store.deviceListeners.add(this.onDevices)
     this.changed()
   }
 
   stop() {
     this.unlisten?.()
+    this.hub.store.deviceListeners.delete(this.onDevices)
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     this.stopped = true
     for (const { timer } of this.left.values()) clearTimeout(timer)
   }
   private stopped = false
+  private readonly onDevices = () => this.changed()
 
   async list(): Promise<FullAccessPerson[]> {
     const guildId = { in: [...this.hub.guildIds] }

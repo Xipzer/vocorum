@@ -48,6 +48,7 @@ import { CountBadge } from './CountBadge.tsx'
 import { askWords, clock, saidIn, dateTime, plain, sessionLine, summary, untilTime } from './text.ts'
 import { displayText } from '../../src/secret-patterns.ts'
 import { approveInApp, native } from './native.ts'
+import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { approvalError } from './login.ts'
 import { CodeCard } from './SettingsPeople.tsx'
 import { pageLeaves, pageRest, pageSlide } from './nav-slide.ts'
@@ -2263,6 +2264,7 @@ export function RequestCard({ request: given }: { request: HubRequest }) {
   const busy = useStore(d => Boolean(d.deciding?.[request.id]))
   const [error, setError] = useState<string | null>(null)
   const [asked, setAsked] = useState<'approve' | 'deny' | 'undo' | null>(null)
+  const { here } = useConfirmers()
   const viewer = store.viewerGuard()
   const act = (kind: 'approve' | 'deny' | 'undo') => {
     if (!viewer()) return
@@ -2329,9 +2331,9 @@ export function RequestCard({ request: given }: { request: HubRequest }) {
           <button className="button" disabled={busy} onClick={() => act('deny')}>
             <Waits on={busy && asked === 'deny'} failed={!!error}>Deny</Waits>
           </button>
-          <button className="button success" disabled={busy} onClick={() => act('approve')}>
+          {here ? <button className="button success" disabled={busy} onClick={() => act('approve')}>
             <Waits icon="key" on={busy && asked === 'approve'} failed={!!error}>Approve</Waits>
-          </button>
+          </button> : <ConfirmElsewhere url={`#/requests/${request.id}`} verb="Approve" />}
         </div>
       )}
       {request.status === 'approved' && request.undoable && (

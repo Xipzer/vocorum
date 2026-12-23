@@ -100,7 +100,7 @@ test('the line comes and goes with the rights, for the owner alone, with one ale
   await again.start()
   await told()
   again.stop()
-  t.hub.store.onDevices = () => (t.hub.fullAccess as unknown as { changed(): void }).changed()
+  t.hub.store.deviceListeners.add(() => (t.hub.fullAccess as unknown as { changed(): void }).changed())
   expect(alerts).toEqual([])
   // Kimaki listens to him no more, whatever else he has.
   await give(sam.id, [kimaki, await role('no-kimaki')])

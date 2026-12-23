@@ -62,7 +62,7 @@ export const MAKE_SERVER_FEATURE = 'make-server'
 export const imageHash = (data: Buffer) => crypto.createHash('sha256').update(data).digest('hex').slice(0, 32)
 
 export class Settings {
-  private readonly elsewhere: OpenElsewhere
+  readonly elsewhere: OpenElsewhere
   constructor(private readonly hub: Hub) {
     this.elsewhere = new OpenElsewhere(hub)
   }
@@ -86,6 +86,8 @@ export class Settings {
     if (pathname === '/client/me/avatar' && method === 'DELETE') return this.setImage('avatar', v.userId, null, v)
     if (pathname === '/client/devices' && method === 'GET') return this.devices(v)
     if ((params = match('/client/machines/:machine/color', pathname)) && method === 'PUT') return this.machineColor(decodeURIComponent(params['machine']!), await readJson(req), v)
+    // What this device cannot confirm, asked for on those that can (open-elsewhere.ts).
+    if (pathname === '/client/confirm/elsewhere' && method === 'POST') return this.elsewhere.toConfirm(v, (await readJson(req))['url'])
     if ((params = match('/client/devices/:id/open', pathname)) && method === 'POST') return this.openOn(params['id']!, await readJson(req), v)
     if ((params = match('/client/devices/:id', pathname)) && method === 'PATCH') return this.renameDevice(params['id']!, await readJson(req), v)
     if ((params = match('/client/devices/:id', pathname)) && method === 'DELETE') return this.revokeDevice(params['id']!, v)

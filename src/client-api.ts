@@ -989,13 +989,15 @@ export class ClientApi {
         return { view, ...(await this.readState(v.userId, view)) }
       })
       const push_subscribed = await this.pushSubscribed(v)
+      // Where this person can confirm what needs a passkey or the key of an app: this device or others.
+      const confirm_on = await this.hub.settings.elsewhere.confirmers(v.userId)
       // The hub's own computer, where it has no agent yet (GET /client/setup/machine): the app draws the line
       // under a message right the first time. To the owner alone, and it says whether he asks from that computer.
       const local_machine = (computers.agent === 'none' || computers.agent === 'setup') && setsUpHere() && this.hub.access.isHubOwner(v.userId)
         ? await localMachineAtOnce(this.hub.options.paths, here, computers, await this.hub.homeGeneral()) : undefined
       const device = await signedIn()
       if (device.id !== v.device.id || this.hub.userOf(device) !== v.userId) throw new HttpError(401, 'Not signed in')
-      if (this.hub.access.isCurrent(view)) return { state, own: { device: { id: device.id, name: device.name }, notifications: { ...state.notifications, push_subscribed }, ...(local_machine && { local_machine }) } }
+      if (this.hub.access.isCurrent(view)) return { state, own: { device: { id: device.id, name: device.name }, confirm_on, notifications: { ...state.notifications, push_subscribed }, ...(local_machine && { local_machine }) } }
     }
     throw new HttpError(503, 'Channel access is changing. Try again.')
   }

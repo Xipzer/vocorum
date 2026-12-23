@@ -11,6 +11,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { agentless, NoAgents } from './ConnectComputer.tsx'
 import { Empty } from './Empty.tsx'
 import { sessionActions } from './Sheet.tsx'
+import { ConfirmElsewhere, useConfirmers } from './elsewhere.tsx'
 import { canConfirm, confirmed } from './step-up.ts'
 import { store, useMachineName, useStore } from './store.ts'
 import { goTo } from './layers.ts'
@@ -96,7 +97,8 @@ function Setup({ machine, onLevel }: { machine: string; onLevel: (ok: boolean) =
   const ready = status?.hub_on && online && status.machine_on
   const words = !status ? '' : !online ? 'Offline' : !status.hub_on ? 'Off' : off ? 'On in the hub only' : waits ? `On in the hub. Run this on ${name} too`
     : status.session ? `Open on ${status.session.device} since ${dateTime(status.session.opened_at)}. Opening it here ends that one.` : 'Ready'
-  const held = busy || !canConfirm() || status?.level_ok === false
+  const { here } = useConfirmers()
+  const held = busy || !here || !canConfirm() || status?.level_ok === false
   return (
     <li className="tm-machine" aria-label={name}>
       <MachineFace machine={machine} />
@@ -195,6 +197,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
   const phone = useMediaQuery(PHONE)
   const touch = useMediaQuery('(pointer: coarse)')
   const [record, setRecord] = useState(false)
+  const { here } = useConfirmers()
   const [level, setLevel] = useState(true)
   const asking = useAskAgent()
   const shell = shells.find((s) => s.machine === picked) ?? (picked ? undefined : shells.at(-1))
@@ -250,7 +253,7 @@ export function TerminalPage({ onMenu, onOpen }: { onMenu: () => void; onOpen: (
                   {level ? <p className="tm-lead">Each machine is set up once.</p>
                     : <p className="tm-lead">{REASON['level']} <button type="button" className="link-button" onClick={() => sessionActions.settings?.('health')}>Setup and health</button></p>}
                   <ul>{one.map((name) => <Setup key={name} machine={name} onLevel={setLevel} />)}</ul>
-                  {!canConfirm() && <p className="tm-problem">Update the app to use the terminal here, or open it from a browser.</p>}
+                  {!here ? <div className="confirm-elsewhere"><ConfirmElsewhere url="#/x/terminal" verb="Open" className="button primary medium" /></div> : !canConfirm() && <p className="tm-problem">Update the app to use the terminal here.</p>}
                   <p className="tm-rules"><Icon name="shield" size={18} />Your passkey opens each session. It ends after 15 minutes without a key, or 2 hours in all. Commands are recorded with secrets masked.</p>
                 </div>
               </div>
