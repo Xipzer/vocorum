@@ -18,7 +18,7 @@ type Result = { columns: string[]; columnTypes: string[]; rows: unknown[][]; row
 // One connection per database within a process, shared by every client of it:
 // in-memory databases are shared like libsql's cache=shared, and two
 // connections never fight over locks.
-type Changed = (id: string | null) => void
+type Changed = (id: string | null, added?: boolean) => void
 type Entry = {
   db: DatabaseSync
   users: number
@@ -47,14 +47,14 @@ export function flushTogether(url: string) {
 }
 
 // Calls `changed` with the id of each row of `table` a write adds, changes or removes, while the
-// write runs, and with null when another program wrote to the file. By triggers of this connection
+// write runs (`added`: it adds the row), and with null when another program wrote to the file. By triggers of this connection
 // alone: nothing is added to the file. False when the database is not open here.
 export function watchRows(url: string, table: string, changed: Changed): boolean {
   const entry = open.get(named(url).key)
   if (!entry) return false
   if (!entry.others) {
-    entry.db.function('row_changed', { varargs: true }, (name, ...ids) => {
-      for (const tell of entry.watchers.get(String(name)) ?? []) for (const id of ids) tell(String(id))
+    entry.db.function('row_changed', { varargs: true }, (name, when, ...ids) => {
+      for (const tell of entry.watchers.get(String(name)) ?? []) for (const id of ids) tell(String(id), when === 'INSERT')
       return null
     })
     const read = entry.db.prepare('PRAGMA data_version')
@@ -63,7 +63,7 @@ export function watchRows(url: string, table: string, changed: Changed): boolean
   if (!entry.watchers.has(table)) {
     entry.watchers.set(table, new Set())
     for (const [when, ids] of [['INSERT', 'new.id'], ['UPDATE', 'old.id, new.id'], ['DELETE', 'old.id']] as const) {
-      entry.db.exec(`CREATE TEMP TRIGGER "${table}_${when}_told" AFTER ${when} ON main."${table}" BEGIN SELECT row_changed('${table}', ${ids}); END`)
+      entry.db.exec(`CREATE TEMP TRIGGER "${table}_${when}_told" AFTER ${when} ON main."${table}" BEGIN SELECT row_changed('${table}', '${when}', ${ids}); END`)
     }
   }
   entry.watchers.get(table)!.add(changed)

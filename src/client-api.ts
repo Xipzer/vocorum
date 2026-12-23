@@ -1006,6 +1006,7 @@ export class ClientApi {
     const withPerms = (c: (typeof channels)[number]) => ({ ...channelToAPI(c), permission_overwrites: overwrites.get(c.id) ?? [], permissions: String(view.channels.get(c.id) ?? 0n) })
     const machines = await this.hub.sessions.machines()
     const computers = await this.hub.sessions.computers(machines)
+    const dms = await Promise.all(this.hub.dms.of(userId).map((dm) => this.hub.dms.toAPI(dm, userId)))
     const categoryMachines = new Set(channels.filter((c) => c.type === ChannelType.GuildCategory).map((c) => this.hub.sessions.machineOf(c.name ?? '', c.guildId)?.toLowerCase()))
     const state = {
       history: this.hub.events.history((id) => ((view.listed.get(id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n, userId),
@@ -1053,7 +1054,7 @@ export class ClientApi {
         && machines.some(m => m.name === general.machine) && await this.hub.machineInGuild(general.machine, config.guildId)
         ? { channel_id: general.channelId, machine: general.machine } : null,
       read: Object.fromEntries(Object.entries(read).filter(([id]) => visible.has(id))),
-      mentions: await this.hub.search.mentionCounts(userId, read, visible),
+      mentions: await this.hub.search.mentionCounts(userId, read, visible, new Map([...channels.map((c) => [c.id, c.lastMessageId] as const), ...dms.map((d) => [d.id, 'last_message_id' in d ? d.last_message_id ?? null : null] as const)])),
       // Absent for the seconds after a start in which they are not known yet: SESSION_LINKS follows.
       ...(links && { links: Object.fromEntries(Object.entries(links).filter(([id]) => visible.has(id))) }),
       sessionThreads: Object.fromEntries(Object.entries(await this.hub.sessions.links.sessionThreads()).filter(([, thread]) => visible.has(thread))),
@@ -1078,7 +1079,7 @@ export class ClientApi {
       // Each machine's own Discord bot (its Kimaki on Discord): messages by that user are the machine's.
       machine_bots: await this.machineBotsFor(userId),
       // Direct messages the viewer is in (Discord's private_channels).
-      private_channels: await Promise.all(this.hub.dms.of(userId).map((dm) => this.hub.dms.toAPI(dm, userId))),
+      private_channels: dms,
       // Discord user ids that are a hub user here (the owner's Discord account): resolve <@id> through it.
       user_aliases: this.hub.mirror.aliases(),
       // Where Workspace pages and the kit are served: a version's page_url and /kit/ are paths on it.

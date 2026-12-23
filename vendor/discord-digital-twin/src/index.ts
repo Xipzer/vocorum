@@ -35,7 +35,7 @@ import type {
 import { createPrismaClient, MEMORY_URL, type PrismaClient } from './db.js'
 import type { Channel } from './generated/client.js'
 import { KeptRows } from './kept-rows.js'
-import { flushTogether } from './node-sqlite.js'
+import { flushTogether, watchRows } from './node-sqlite.js'
 import { generateSnowflake } from './snowflake.js'
 import { setRolePositions, type RoleCheck } from './role-order.js'
 import type { Give } from './message-news.js'
@@ -328,6 +328,11 @@ export class DigitalDiscord {
   // load: those of these ids as they are in the database, or all of them.
   keep<T extends { id: string }>(table: 'Channel' | 'Message', load: (ids: string[] | null) => Promise<T[]>): KeptRows<T> {
     return new KeptRows(this.options.dbUrl ?? MEMORY_URL, table, load)
+  }
+
+  // Calls `added` with the id of each new message, while it is written.
+  watchNewMessages(added: (id: string) => void) {
+    watchRows(this.options.dbUrl ?? MEMORY_URL, 'Message', (id, fresh) => id !== null && fresh && added(id))
   }
 
   get port(): number {

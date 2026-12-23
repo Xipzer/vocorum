@@ -643,6 +643,8 @@ class Store {
   // the oldest request's events could add a channel back after access was lost.
   private stateLoads = new Map<number, Array<[string, any]>>()
   private acceptedStateRead = 0
+  // Each chat's newest message in the last state taken: its mention counts have every mention up to there.
+  private countedTo: Record<string, string> = {}
 
   // Only a successfully applied read begun after this point can disprove
   // a committed write. Older in-flight reads and failed reads cannot.
@@ -924,6 +926,7 @@ class Store {
       }
       this.snapshots++
       this.newest.replace(lasts)
+      this.countedTo = lasts
       this.writers.replace(writers)
       this.previews.replace(previews)
       this.present.replace(presence ?? {})
@@ -3044,7 +3047,8 @@ class Store {
           this.duringStateLoad(t, channel && preview && !isDm(channel) && !this.data.pendingAccess
             ? { ...arrival, thread: channel, access: this.data.accessVersion, preview } : arrival)
         }
-        if (mention && snowflakeGt(message.id, this.data.seen[message.channel_id]))
+        // One the state has counted already can be told only now.
+        if (mention && snowflakeGt(message.id, this.data.seen[message.channel_id]) && snowflakeGt(message.id, this.countedTo[message.channel_id]))
           this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
         this.receiveMessage(message)
         if (news) this.bumpLastMessage(message.channel_id, message.id, message.author.id)
