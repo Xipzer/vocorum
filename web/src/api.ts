@@ -413,6 +413,7 @@ const UPLOAD_PIECE = 1024 * 1024
 
 import { currentInput, writer } from './input-owner.ts'
 import { attempted, PRESS_WAIT_MS, repeated, sentOnce, UNSURE } from './writes.ts'
+import { guestOrNothing } from './guests/unclear.ts'
 
 // The hub has just answered a request of this page: who waits for the hub hears it (a file that could
 // not go up, draft.ts). The connection's own return is heard elsewhere (the `online` event, the events
@@ -550,7 +551,8 @@ function post<T>(path: string, headers: Record<string, string>, body: Blob | Arr
 export const signedIn = { local: false }
 
 const states = new StateReader(keptAnswer)
-const readState = (resume?: boolean, signal?: AbortSignal) => resume === undefined ? call<HubStateIn>('/client/state', { signal })
+const readState = (resume?: boolean, signal?: AbortSignal) => stateFrom(resume, signal).then(guestOrNothing)
+const stateFrom = (resume?: boolean, signal?: AbortSignal) => resume === undefined ? call<HubStateIn>('/client/state', { signal })
   : states.read(resume, (since, began) => call('/client/state', { signal, began, headers: { 'x-vocorum-state': since } }))
 
 export type SetupHealthRow = { id: string; group: 'hub' | 'security' | 'machines' | 'discord'; state: 'done' | 'todo' | 'problem'; title: string; line: string; ignorable?: true; ignored?: true; open?: { section: string; label: string }; run?: { id: 'discord-servers-check'; label: string } | { id: 'discord-server-import'; label: string; server: string } | { id: 'discord-account-confirm'; label: string; account: string } | { id: 'project-new' | 'project-folders'; label: string; machine: string }; alt?: { id: 'discord-servers-check'; label: string }; root?: { machine: string; path: string }; commands?: string[] }

@@ -13,6 +13,7 @@ import { KEEP_CHATS, editKeptMessage, flushKept, keepPage, keptPage, keptRead, m
 import { hasStart, keepStart, keptStart, type KeptStart } from './kept-start.ts'
 import { bits, can, canSend, P } from './perms.ts'
 import { frameOf, isGuest } from './guests/frames.ts'
+import { unclear } from './guests/unclear.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
 import { BOARD_AUTO_OPEN } from './board-route.ts'
 import { facesRead } from './kept-faces.ts'
@@ -2632,6 +2633,7 @@ class Store {
   // where it is opened and nowhere else. Unknown to the hub (or not this person's): nothing.
   async openById(id: string, retry = false) {
     if (!/^\d{1,20}$/.test(id) || this.channel(id) || (!retry && this.data.opened[id] === null)) return
+    if (unclear(this.data.state)) return this.set({ opened: { ...this.data.opened, [id]: null } })
     if (retry) {
       const { [id]: failed, ...opened } = this.data.opened
       this.set({ opened })

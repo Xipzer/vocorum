@@ -5,11 +5,11 @@
 import type { Channel, HubState } from '../api.ts'
 import { byId, useStore } from '../store.ts'
 
-/** The hub's switch for all of it, the owner's half and the guest's. */
-export const GUESTS = 'guests-v1'
+export { GUESTS } from './unclear.ts'
 
-/** Why the hub says it (`design.md` 9): this person reads only what is shared with them. */
-export const isGuest = (state: HubState | null | undefined) => state?.guest === true && state.features?.includes(GUESTS) === true
+/** Why the hub says it (`design.md` 9): this person reads only what is shared with them. Never the ordinary window for him,
+ *  whatever else the state lacks (unclear.ts). */
+export const isGuest = (state: HubState | null | undefined) => Boolean(state?.guest)
 export const useGuest = () => useStore((d) => isGuest(d.state))
 
 export const framesOf = (state: HubState | null | undefined) => (isGuest(state) && state?.frames) || []

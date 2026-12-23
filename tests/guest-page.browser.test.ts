@@ -187,11 +187,15 @@ check('nothing is offered that the hub refuses him: the window, a message, a thr
   await p.context().close()
 })
 
-check('without the hub’s switch there is no guest’s window, whatever else the state says', async () => {
-  const { p } = await guest('desktop', { on: false, at: `c/${f.demo.thread.id}` })
-  await p.locator('.chat-history').getByText('Found it').waitFor()
-  expect(await p.locator('.frame-row').count()).toBe(0)
-  await p.getByRole('button', { name: 'Threads', exact: true }).waitFor()
+check('a state that calls him a guest and lacks the switch shows him nothing, and never the ordinary window', async () => {
+  const { p, errors } = await guest('desktop', { on: false, at: `c/${f.demo.thread.id}` })
+  await p.locator('.sidebar .channel-list').waitFor({ state: 'attached' })
+  await p.getByText(/This is no longer shared with you|Nothing shared yet|Channel unavailable/).first().waitFor()
+  expect(await p.getByText('Found it').count()).toBe(0)
+  expect(await list(p).locator('.channel').count()).toBe(0)
+  expect(await p.getByRole('button', { name: 'Threads', exact: true }).count()).toBe(0)
+  expect(await p.locator('.composer').count()).toBe(0)
+  expect(errors).toEqual([])
   await p.context().close()
 })
 

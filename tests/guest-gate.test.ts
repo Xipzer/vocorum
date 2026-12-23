@@ -115,3 +115,16 @@ test('with the right gone as well, whatever is done in his name: the gateway tel
   // One for somebody else gets through, so this test hears what there is.
   expect(await heard(() => twin.simulateButtonClick({ ...base, userId: t.config.ownerUserId, messageId: buttons, customId: 'yes' }))).toContain('INTERACTION_CREATE')
 })
+
+test('should he ever stand in a server as its Administrator, his state is still a guest\'s, to the letter', async () => {
+  const guildId = t.config.guildId
+  const plain = ({ history: _h, read: _r, ...state }: any) => state
+  const before = plain(await sam.json('/client/state'))
+  expect(before).toMatchObject({ guest: true, features: ['guests-v1'], channels: [], threads: [{ id: thread }] })
+  const role = await t.hub.twin.createRole({ guildId, name: 'Kimaki', permissions: '8' })
+  await t.hub.twin.addGuildMember({ guildId, userId: id })
+  await t.hub.twin.prisma.guildMember.update({ where: { guildId_userId: { guildId, userId: id } }, data: { roles: JSON.stringify([role.id]) } })
+  t.hub.access.invalidate()
+  expect(plain(await sam.json('/client/state'))).toEqual(before)
+  for (const [method, path, json] of doors()) expect([path, (await sam.fetch(path, { method, ...(json !== undefined && { json }) })).status]).toEqual([path, 404])
+})
