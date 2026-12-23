@@ -1994,8 +1994,10 @@ class Store {
     return list.length ? { list, hasMore: true, loading, staleFrom: '0' } : undefined
   }
   /** A chat the hub refuses, with no word that access changed. The refusal takes nothing away: a hub can refuse in passing.
-   *  The state is read anew and decides, once for each connection and access. */
+   *  The state is read anew and decides, once for each connection and access; not where it says already that he may not. */
   private askAccess(channelId: string) {
+    const channel = this.channel(channelId)
+    if (channel && !givenBack(channel)) return
     const asked = `${this.connection}:${this.data.accessVersion ?? 0}`
     if (this.data.pendingAccess || this.accessAsked.get(channelId) === asked) return
     this.accessAsked.set(channelId, asked)

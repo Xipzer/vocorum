@@ -311,6 +311,52 @@ for (const size of ['desktop', 'phone'] as const) {
     } finally { await p.context().close() }
   }, 60_000)
 
+  test.skipIf(!behaviour)(`${size}: a chat the hub refuses to read and no longer lists, with no word of it, leaves the screen`, async () => {
+    const thread = await asking(`what left unsaid on a ${size}?`)
+    const p = await f.page(size)
+    const said = p.locator('.app .message').getByText(`what left unsaid on a ${size}`)
+    const to = async (id: string) => { await p.evaluate((h) => { location.hash = h }, `#/c/${id}`); await p.waitForTimeout(800) }
+    try {
+      await f.go(p, `#/c/${thread.id}`)
+      await said.waitFor()
+      await p.waitForTimeout(2500)
+      await to(f.demo.kimaki.id)
+      await p.reload()
+      await p.locator('.app > .chat .message').first().waitFor()
+      await p.waitForTimeout(1500)
+      hidden.add(thread.id)
+      let states = 0
+      p.on('request', (r) => { if (new URL(r.url()).pathname === '/client/state') states++ })
+      await to(thread.id)
+      await p.waitForTimeout(3000)
+      expect(await said.count()).toBe(0)
+      expect(await p.locator('.app > .chat textarea').count()).toBe(0)
+      await p.getByRole('button', { name: 'Try again' }).waitFor()
+      expect(states).toBe(1)
+      // Back, and heard of: "Try again" opens it with what was said.
+      hidden.clear()
+      await p.getByRole('button', { name: 'Try again' }).click()
+      await said.waitFor()
+    } finally { await p.context().close() }
+  }, 60_000)
+
+  test.skipIf(!behaviour)(`${size}: a chat he is known to have no history of is opened without reading the state for it`, async () => {
+    const thread = await asking(`what was always shut on a ${size}?`)
+    wordless.add(thread.id)
+    const p = await f.page(size)
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      await p.locator('.app > .chat .message').first().waitFor()
+      await p.waitForTimeout(2000)
+      let states = 0
+      p.on('request', (r) => { if (new URL(r.url()).pathname === '/client/state') states++ })
+      await p.evaluate((h) => { location.hash = h }, `#/c/${thread.id}`)
+      await p.locator('.app > .chat').getByText("Couldn't load the messages.").waitFor()
+      await p.waitForTimeout(1500)
+      expect(states).toBe(0)
+    } finally { await p.context().close() }
+  }, 60_000)
+
   test.skipIf(!behaviour)(`${size}: a chat refused in passing keeps what the device kept of it`, async () => {
     const thread = await asking(`what a slip refused on a ${size}?`)
     const p = await f.page(size)
