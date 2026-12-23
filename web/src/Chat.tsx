@@ -1164,8 +1164,10 @@ const MessageItem = memo(function MessageItem({
     controls.current.height = 0
     if (button ? button.isConnected : !height) return
     const row = document.getElementById(`m-${message.id}`)
-    // Normal bottom following takes up the space as the controls fold away.
-    if (row && height > row.offsetHeight) {
+    // Normal bottom following takes up the space as the controls fold away. A row out of sight just takes its height:
+    // one press can answer sixty copies, and each fold lays the whole list out again on every frame.
+    const top = row?.getBoundingClientRect().top ?? 0
+    if (row && height > row.offsetHeight && top < innerHeight && top + height > 0) {
       const { ms, ease } = motionAt(row, '--nav', '--nav-ease')
       if (ms) row.animate([{ minHeight: `${height}px` }, { minHeight: `${row.offsetHeight}px` }], { duration: ms, easing: ease })
     }
@@ -1345,7 +1347,9 @@ const MessageItem = memo(function MessageItem({
   const settled = message.author.bot && !resume ? waitLine(message.content.split('\n')[0] ?? '') : null
   const settledRest = settled ? message.content.split('\n').slice(1).join('\n').trim() : ''
   const failed = Boolean(resume) || (message.author.bot && /^\s*[×✗✕❌]\s/.test(message.content))
+  const pressedHere = useRef(false)
   const interact: Interact = async (body, stillCurrent) => {
+    if (body.type === 'button') pressedHere.current = true
     const button = document.activeElement
     if (body.type === 'select' && button instanceof HTMLElement && button.matches('.select-trigger')) {
       answeredFrom.current = { button, height: button.closest<HTMLElement>('.message')?.offsetHeight ?? 0 }
@@ -1676,7 +1680,7 @@ const MessageItem = memo(function MessageItem({
           </>} />
         ) : (
           jobView ? jobView : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (!player && message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : isFreeLimit(message) ? <FreeLimitRow /> : clicked !== null ? (
-            <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} />
+            <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} arriving={asked.current} pressed={pressedHere.current} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
         {editing === null && !receipt && message.edited_timestamp && clicked === null && (!message.author.bot || used) && (
@@ -2295,12 +2299,13 @@ function usePanel(channelId: string, output: boolean) {
 
 // In place of a message's buttons once one was pressed and the bot answered (Discord shows a grey
 // "clicked" line): a tick in the pressed button's colour, "Chose", the label, and when. Where the
-// buttons stood on the screen it comes with a move.
+// buttons stood on the screen it fades in. The tick draws itself where he pressed: one press can answer other copies of
+// the same question on the screen too, and those only change.
 const CLICKED_TONE: Record<number, string> = { 1: 'primary', 3: 'success', 4: 'danger' }
-function ClickedMarker({ label, style, at, arriving }: { label: string; style?: number; at: string | null; arriving: boolean }) {
+function ClickedMarker({ label, style, at, arriving, pressed }: { label: string; style?: number; at: string | null; arriving: boolean; pressed: boolean }) {
   const tone = (style !== undefined && CLICKED_TONE[style]) || 'neutral'
   return (
-    <div className={`clicked-marker ${tone}${arriving ? ' arriving' : ''}`}>
+    <div className={`clicked-marker ${tone}${arriving ? ' arriving' : ''}${arriving && pressed ? ' pressed' : ''}`}>
       <Icon name="check" size={14} />
       <span>Chose</span>
       <span className="clicked-label">{label}</span>

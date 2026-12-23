@@ -17,6 +17,12 @@
 /* Its unseen ", waiting" stands in the button. */
 button:has(> .waits) { position: relative; }
 .button:disabled:has(.waits[data-on]) { opacity: 1; }
+/* Only the pressed one changes. The buttons beside it dimmed with it at once, and most answers come within a third of a
+   second: every one of them seemed pressed (Xipz, 23 Dec). They keep their look for a second, then go quiet softly,
+   with reduced motion in one step. What was disabled before the press stays as it was. */
+:is(:has(> .button > .waits[data-on]) > .button:not(:has(> .waits[data-on])), .button[data-held]):disabled {
+  transition: --quiet var(--move) var(--ease-out) 1s !important;
+}
 @keyframes wait-ring { from { opacity: 0; } }
 :where(html:not([data-motion='reduce'])) .waits { transition: translate var(--move) var(--ease-out); }
 :where(html:not([data-motion='reduce'])) :is(.waits-ring, .waits-icon:has(> .send-mark)) { animation: wait-ring var(--fast) ease-out; }

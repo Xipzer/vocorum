@@ -1,7 +1,7 @@
 // A buttons message the owner answered, in headless Chromium. Kimaki edits it after a click to one
 // line, `-# clicked "<label>"`, and drops the buttons; in their place one line: a tick in the pressed
-// button's colour, "Chose", the label, and when. Pressed, a button shows the ring and the others are disabled;
-// not answered in time, a red line says so.
+// button's colour, "Chose", the label, and when. Pressed, a button shows the ring and the others cannot be pressed
+// (how they look meanwhile: press-one.browser.test.ts); not answered in time, a red line says so.
 //
 // CHOSEN_DIST   another build's web/dist, drawn with the same data for pairs (checks skipped)
 // HUB_SCREENSHOTS  the folder for stills: <stage>-<scene>-<width>.png (default: hub-screenshots in the temp dir)
@@ -167,10 +167,10 @@ for (const [width, height] of [[1440, 900], [440, 956]] as const) {
     expect(await b.innerText()).toMatch(/^Phone ready, go/)
     expect((await b.boundingBox())!.width).toBe(wide)
     expect(await ringOff(b)).toBeLessThanOrEqual(1)
-    // The other button: disabled at once, and dimmed; the pressed one keeps its colour.
+    // The other button: disabled at once, dimmed only by a long wait; the pressed one keeps its colour.
     const other = line.getByRole('button', { name: 'Not yet' })
     expect(await other.isDisabled()).toBe(true)
-    expect(Number(await other.evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(1)
+    await expect.poll(() => other.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeLessThan(1)
     expect(Number(await b.evaluate((el) => getComputedStyle(el).opacity))).toBe(1)
     for (const [fill, green] of await greens(b)) expect(fill).toBe(green)
     // Side by side, each as wide as its label.
@@ -235,7 +235,8 @@ check('a green button and a red one keep the theme\'s green and red, never the a
   await p.context().close()
 }, 60_000)
 
-check('the line comes with a move where the buttons stood', async () => {
+// Answered on another device, or a copy of the question he pressed: the line fades in and nothing in it plays a press.
+check('the line fades in where the buttons stood, and its tick draws itself only where he pressed', async () => {
   const pick = await channel.send({ content: '', components: [{ type: 1, components: [button('move:ok', 'Go', 1), button('move:no', 'Wait')] }] } as never)
   const p = await open(440, 956)
   await p.emulateMedia({ reducedMotion: 'no-preference' })
@@ -243,6 +244,13 @@ check('the line comes with a move where the buttons stood', async () => {
   await p.evaluate(() => document.addEventListener('animationstart', (e) => ((window as unknown as { moves: string[] }).moves ??= []).push(e.animationName)))
   await pick.edit({ content: '-# clicked "Go"', components: [] })
   await p.locator(`#m-${pick.id} .clicked-marker`).waitFor()
-  await expect.poll(() => p.evaluate(() => (window as unknown as { moves?: string[] }).moves ?? [])).toEqual(expect.arrayContaining(['fade', 'lit-sign']))
+  const moves = () => p.evaluate(() => (window as unknown as { moves?: string[] }).moves ?? [])
+  await expect.poll(moves).toContain('fade')
+  expect(await moves()).not.toContain('lit-sign')
+  const here = await channel.send({ content: '', components: [{ type: 1, components: [button('here:ok', 'Go', 1), button('here:no', 'Wait')] }] } as never)
+  await p.locator(`#m-${here.id} .button`).first().click()
+  await here.edit({ content: '-# clicked "Go"', components: [] })
+  await p.locator(`#m-${here.id} .clicked-marker`).waitFor()
+  await expect.poll(moves).toContain('lit-sign')
   await p.context().close()
 }, 60_000)

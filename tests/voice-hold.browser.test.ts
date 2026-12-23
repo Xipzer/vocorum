@@ -128,10 +128,9 @@ async function film(p: Page) {
   return () => p.evaluate(() => { window.film.on = false; return window.film })
 }
 
-async function phone(ios = true, theme?: string, previous?: number, lengths = [182]) {
-  const p = await f.page(previous ? { width: previous, height: previous === 440 ? 956 : 740 } : 'phone', theme ? { theme } : ios ? {} : { theme: 'dark' }, { touch: true, ios })
-  // On his phone the hold moves: its motion is what is measured.
-  await p.emulateMedia({ reducedMotion: 'no-preference' })
+// On his phone the hold moves: its motion is what is measured, unless a test asks for it `reduced`.
+async function phone(ios = true, theme?: string, previous?: number, lengths = [182], motion: true | 'reduced' = true) {
+  const p = await f.page(previous ? { width: previous, height: previous === 440 ? 956 : 740 } : 'phone', theme ? { theme } : ios ? {} : { theme: 'dark' }, { touch: true, ios, motion })
   await p.context().addInitScript(microphone)
   if (previous) await p.route(`**/client/channels/${f.demo.thread.id}/messages?*`, async r => {
     const response = await r.fetch(), data = await response.json()
@@ -186,9 +185,8 @@ const snap = (p: Page, name: string) => p.screenshot({ path: path.join(shots, `v
 const afterDown = (film: Film) => film.samples.filter((s) => s.t >= film.down)
 
 for (const ios of [true, false]) test.skipIf(!fingers)(`phone ${ios ? 'app' : 'browser'} (X012): the lock stays clear of the last player`, async () => {
-  const { p, touch, slide, at, notes, drop } = await phone(ios)
+  const { p, touch, slide, at, notes, drop } = await phone(ios, undefined, undefined, undefined, ios ? true : 'reduced')
   try {
-    if (!ios) await p.emulateMedia({ reducedMotion: 'reduce' })
     const count = await notes()
     const responses = p.getByText('Got it: your voice message')
     const replies = await responses.count()

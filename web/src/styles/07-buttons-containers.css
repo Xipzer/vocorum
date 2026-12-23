@@ -350,7 +350,7 @@
 .clicked-marker.danger { --tone: var(--danger-fill); }
 .clicked-marker > svg { flex: none; align-self: center; color: var(--tone); }
 .clicked-marker.arriving { animation: fade var(--move) var(--ease-out); }
-.clicked-marker.arriving > svg { animation: lit-sign var(--draw) var(--ease-out) both; }
+.clicked-marker.pressed > svg { animation: lit-sign var(--draw) var(--ease-out) both; }
 .clicked-label {
   overflow: hidden;
   text-overflow: ellipsis;

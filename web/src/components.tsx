@@ -32,8 +32,8 @@ export function safeUrl(url: unknown): string | undefined {
   return typeof url === 'string' && (/^https?:\/\//i.test(url) || /^\/(?!\/)/.test(url)) ? url : undefined
 }
 
-// A press waiting for the bot, for the whole message: the pressed button shows dots, every other
-// control is disabled at once and dims, as on Discord.
+// A press waiting for the bot, for the whole message: the pressed button shows the ring, and no other
+// control can be pressed. How the others look meanwhile: wait-ring.css.
 const Pending = createContext<{ id: string | null; take: (id: string) => boolean; release: () => void } | null>(null)
 
 export function AnswerScope({ children }: { children: ReactNode }) {
@@ -92,6 +92,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
         finally { finish() }
       }}
       aria-busy={busy || undefined}
+      data-held={(pending.id !== null && !busy) || undefined}
     >
       <Waits on={busy} failed={failed}>
         {emojiLabel(c['emoji'])}

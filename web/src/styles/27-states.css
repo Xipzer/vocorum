@@ -255,8 +255,12 @@ html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet
   outline: 2px solid var(--accent-mark);
   outline-offset: 2px;
 }
+/* A number of its own, so that it can wait (wait-ring.css): opacity itself on a clock puts the button on a layer,
+   and its words are drawn anew. */
+@property --quiet { syntax: '<number>'; inherits: false; initial-value: 1; }
 .button:disabled {
-  opacity: var(--disabled-opacity);
+  --quiet: var(--disabled-opacity);
+  opacity: var(--quiet);
 }
 /* One radio: 20px. Off is a thin ring over a slightly sunk well; on is a filled accent
    disc with an 8px dark centre. */
