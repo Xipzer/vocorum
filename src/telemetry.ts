@@ -81,7 +81,7 @@ export const FAULT_STATES = new Set(['app', 'part'])
 export const ERRORS = new Set(['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'DOMException', 'AbortError', 'DataCloneError', 'HierarchyRequestError', 'IndexSizeError', 'InvalidCharacterError', 'InvalidStateError', 'NetworkError', 'NotAllowedError', 'NotFoundError', 'NotSupportedError', 'OperationError', 'QuotaExceededError', 'SecurityError', 'TimeoutError', 'ChunkLoadError'])
 const FAULT_SPOTS = 3
 // A stroke over a list, of a wheel or trackpad or of a finger (web/src/strokes.ts, which says what each number is): which
-// list (n), what the hand asked for and the list did, the speed it ended at, the px left above and below, whether the first
+// list (n), what the hand asked for, up or down and sideways (dx), and what the list did, the speed it ended at, the px left above and below, whether the first
 // pointer is a fine one, and what happened to the list on the way (by, each of WHYS once: how long before the end, how often,
 // and for a write of its place where in the app's scripts). Nothing else is kept of it.
 export const STROKE = ['wheel-stroke', 'touch-stroke'] as const
@@ -171,7 +171,7 @@ const GESTURE_FIELDS = new Set<Field>(['ms', 'c'])
 const NATIVE_FIELDS = new Set<Field>(['ms', 'frames', 'late', 'longestMs', 'hz'])
 const RELEASE_FIELDS = new Set<Field>(['dy', 'sp', 'gap', 'moves'])
 const LANDING_FIELDS = new Set<Field>(['dy'])
-const STROKE_FIELDS = new Set<Field>(['c', 'ask', 'dy', 'wait', 'ms', 'tail', 'sp', 'moves', 'up', 'down', 'fine'])
+const STROKE_FIELDS = new Set<Field>(['c', 'ask', 'dx', 'dy', 'wait', 'ms', 'tail', 'sp', 'moves', 'up', 'down', 'fine'])
 const GLIDE_FIELDS = new Set<Field>(['c', 'ask', 'dy', 'ms', 'tail', 'sp', 'up', 'down', 'fine', 'sets'])
 const FAULT_FIELDS = new Set<Field>(['c'])
 /** Places in the app's scripts as they are kept: numbers, and a name only when `ours` knows it. */

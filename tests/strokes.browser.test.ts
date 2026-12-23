@@ -51,12 +51,23 @@ test('a stroke says what was asked and what the list did', async () => {
     for (let i = 0; i < 4; i++) { await p.mouse.wheel(0, -60); await p.waitForTimeout(20) }
     const [s, ...more] = await told(1)
     expect(more).toEqual([])
-    expect(s).toMatchObject({ k: 'wheel-stroke', v: 'thread', c: 4, ask: -240, dy: -240 })
+    expect(s).toMatchObject({ k: 'wheel-stroke', v: 'thread', c: 4, ask: -240, dx: 0, dy: -240 })
     expect(s!.n).toMatch(/div\.messages\.chat-history$/)
     expect(s!.down).toBeGreaterThanOrEqual(230)
     expect(s!.moves).toBeGreaterThan(0)
     // The app writes no place under his hand.
     expect(s!.by!.map((b) => b.w)).not.toContain('write')
+  } finally { await p.context().close() }
+})
+
+// His iPad's strokes came turned by 90 degrees (Xipz, 23 Dec): the list stood still, and the log had no word of why.
+test('a stroke that asks only for sideways is kept too', async () => {
+  const { p, told } = await open()
+  try {
+    for (let i = 0; i < 4; i++) { await p.mouse.wheel(90, 0); await p.waitForTimeout(20) }
+    const [s, ...more] = await told(1)
+    expect(more).toEqual([])
+    expect(s).toMatchObject({ k: 'wheel-stroke', c: 4, ask: 0, dx: 360, dy: 0, moves: 0 })
   } finally { await p.context().close() }
 })
 

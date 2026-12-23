@@ -123,7 +123,7 @@ test('a sheet let go of keeps what it did and what that was decided on (distance
 test('a stroke over a list keeps what the list did and what happened to it on the way, in words of its own, and nothing else', () => {
   const t = Date.now(), classes = new Set(['messages', 'chat-history'])
   expect([...STROKE]).toEqual(['wheel-stroke', 'touch-stroke'])
-  const n = 'div.messages.chat-history', kept = { c: 9, ask: -84, dy: -6, wait: 21, ms: 52, tail: -40, sp: -0.31, moves: 3, up: 4210, down: 6, fine: 1 }
+  const n = 'div.messages.chat-history', kept = { c: 9, ask: -84, dx: 12, dy: -6, wait: 21, ms: 52, tail: -40, sp: -0.31, moves: 3, up: 4210, down: 6, fine: 1 }
   const ours = (f: string) => f === 'index-ab12CD_4.js'
   for (const k of STROKE) {
     expect(KINDS).toContain(k)

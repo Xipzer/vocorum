@@ -16,9 +16,9 @@ export const WHYS = ['write', 'height', 'pane', 'rows', 'under', 'around', 'refu
 export type Why = (typeof WHYS)[number]
 /** `a`: ms from the list's last scroll to the last time it happened (below 0: before it). `c`: how often. `stack`: of that write. */
 export type Cause = { w: Why; a: number; c: number; stack?: string }
-/** `c`: moves of the hand. `ask`: px they asked for. `dy`: px the list went. `wait`: ms to its first scroll. `ms`: to its last. `tail`: from the
+/** `c`: moves of the hand. `ask`: px they asked for, `dx`: sideways (a stroke that asks only for that moves no list). `dy`: px the list went. `wait`: ms to its first scroll. `ms`: to its last. `tail`: from the
  *  hand's last move to that (below 0: the hand went on and the list did not). `sp`: its speed then, px/ms. `moves`: its scrolls. `up`, `down`: px left above and below. */
-export type Stroke = { k: 'wheel-stroke' | 'touch-stroke'; at: number; list: Element; c: number; ask: number; dy: number; wait?: number; ms: number; tail: number; sp: number; moves: number; up: number; down: number; fine: 0 | 1; by: Cause[] }
+export type Stroke = { k: 'wheel-stroke' | 'touch-stroke'; at: number; list: Element; c: number; ask: number; dx: number; dy: number; wait?: number; ms: number; tail: number; sp: number; moves: number; up: number; down: number; fine: 0 | 1; by: Cause[] }
 
 // Wheel events this far apart belong to two strokes; a list this long without a scroll or a move is at rest.
 const APART = 100
@@ -27,7 +27,7 @@ const REST = 150
 const AFTER = 50
 const MOST = 60
 
-type Run = { k: Stroke['k']; list: HTMLElement; target: Element; at: number; hand: number; c: number; ask: number; from: number; places: { t: number; top: number }[]; seen: Map<Why, { t: number; stack?: string }[]>; count: Map<Why, number>; timer: number; off: () => void }
+type Run = { k: Stroke['k']; list: HTMLElement; target: Element; at: number; hand: number; c: number; ask: number; dx: number; from: number; places: { t: number; top: number }[]; seen: Map<Why, { t: number; stack?: string }[]>; count: Map<Why, number>; timer: number; off: () => void }
 
 function listUnder(target: Element) {
   let across = false
@@ -72,7 +72,7 @@ export function watchStrokes(tell: (s: Stroke) => void) {
     })
     const { scrollTop, scrollHeight, clientHeight } = r.list
     tell({
-      k: r.k, at: r.at, list: r.list, c: r.c, ask: Math.round(r.ask), dy: Math.round((last?.top ?? r.from) - r.from),
+      k: r.k, at: r.at, list: r.list, c: r.c, ask: Math.round(r.ask), dx: Math.round(r.dx), dy: Math.round((last?.top ?? r.from) - r.from),
       ...(r.places[0] && { wait: Math.round(r.places[0].t - r.at) }), ms: Math.round(rest - r.at), tail: Math.round(rest - r.hand),
       sp: last && before && last.t > before.t ? (last.top - before.top) / (last.t - before.t) : 0,
       moves: r.places.length, up: Math.round(scrollTop), down: Math.round(scrollHeight - clientHeight - scrollTop), fine: matchMedia('(pointer: fine)').matches ? 1 : 0, by,
@@ -112,43 +112,45 @@ export function watchStrokes(tell: (s: Stroke) => void) {
     })
     for (const el of known.keys()) sizes.observe(el)
     run = {
-      k, list, target, at, hand: at, c: 0, ask: 0, from: tops.get(list) ?? list.scrollTop, places: [], seen: new Map(), count: new Map(), timer: 0,
+      k, list, target, at, hand: at, c: 0, ask: 0, dx: 0, from: tops.get(list) ?? list.scrollTop, places: [], seen: new Map(), count: new Map(), timer: 0,
       off: () => { attributes.disconnect(); rows.disconnect(); sizes.disconnect() },
     }
     if (under.across) note('across', at)
     later()
   }
 
-  let finger: { y: number; target: Element; moved?: true } | null = null
+  let finger: { x: number; y: number; target: Element; moved?: true } | null = null
   const heard = { capture: true, passive: true }
   const offs: Array<() => void> = []
   const on = <K extends keyof MoveEvents>(type: K, fn: (e: MoveEvents[K]) => void) => void offs.push(listen(document, type, fn, heard))
-  const moved = (at: number, ask: number, e: Event) => {
+  const moved = (at: number, ask: number, dx: number, e: Event) => {
     if (!run) return
     run.hand = at
     run.c++
     run.ask += ask
+    run.dx += dx
     later()
     // Whether the app refused it is known once every listener has had it.
     if (e.cancelable) window.setTimeout(() => { if (e.defaultPrevented) note('refused', at) })
   }
   on('wheel', (e) => {
-    if (e.ctrlKey || !e.deltaY || !(e.target instanceof Element)) return
+    if (e.ctrlKey || (!e.deltaY && !e.deltaX) || !(e.target instanceof Element)) return
     if (!run || run.k !== 'wheel-stroke' || e.timeStamp - run.hand > APART) begin('wheel-stroke', e.target, e.timeStamp)
-    moved(e.timeStamp, e.deltaY, e)
+    moved(e.timeStamp, e.deltaY, e.deltaX, e)
   })
   on('touchstart', (e) => {
     // A finger laid on a list that glides stops it, also when it then does not move.
     note('next', e.timeStamp)
     const t = e.touches[0]
-    finger = e.touches.length === 1 && t && e.target instanceof Element ? { y: t.clientY, target: e.target } : null
+    finger = e.touches.length === 1 && t && e.target instanceof Element ? { x: t.clientX, y: t.clientY, target: e.target } : null
   })
   on('touchmove', (e) => {
     const t = e.touches[0]
     if (!finger || !t || e.touches.length !== 1) return
     if (!finger.moved) begin('touch-stroke', finger.target, e.timeStamp)
     finger.moved = true
-    moved(e.timeStamp, finger.y - t.clientY, e)
+    moved(e.timeStamp, finger.y - t.clientY, finger.x - t.clientX, e)
+    finger.x = t.clientX
     finger.y = t.clientY
   })
   const lifted = () => { finger = null }
