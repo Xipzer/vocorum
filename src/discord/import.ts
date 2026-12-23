@@ -194,19 +194,23 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       const listed = await guildChannels(rest, guildId, { every: true })
       // Voice channels come across as channels (the hub has voice); their text chat does not.
       const usable = listed.filter((c) => c.type === 4 || c.type === 2 || TEXT_TYPES.has(c.type))
-      const channels = only ? usable.filter((c) => only.has(c.id) || (c.type === 4 && usable.some((x) => only.has(x.id) && x.parent_id === c.id))) : usable
-      if (only && !channels.some((c) => only.has(c.id))) throw new Error(`None of ${[...only].join(', ')} is a text channel the bot can see in ${guild.name}`)
-      await hub.call('POST', '/admin/mirror/channels', channels.map((c) => ({ ...c, guild_id: guildId })))
+      const wanted = only ? usable.filter((c) => only.has(c.id) || (c.type === 4 && usable.some((x) => only.has(x.id) && x.parent_id === c.id))) : usable
+      if (only && !wanted.some((c) => only.has(c.id))) throw new Error(`None of ${[...only].join(', ')} is a text channel the bot can see in ${guild.name}`)
+      // What somebody deleted in the hub is not made again: the hub names it, and the run leaves it alone.
+      const { deleted = [] } = (await hub.call<{ deleted?: string[] }>('POST', '/admin/mirror/channels', wanted.map((c) => ({ ...c, guild_id: guildId })))) ?? {}
+      const channels = wanted.filter((c) => !deleted.includes(c.id)).map((c) => (c.parent_id && deleted.includes(c.parent_id) ? { ...c, parent_id: null } : c))
       const listedThreads = await listThreads(rest, guildId, channels, { privateThreads: !left.has(guildId) })
       // A server with thousands of agent sessions: in slices the hub takes in one request. The
       // Discord copies of hub threads (a session started in the hub, shown on Discord in a thread
       // of its own) are not brought in: the hub names them, and they are left out from here on.
-      const copies = new Set<string>()
+      const copies = new Set<string>(), gone = new Set<string>(deleted)
       for (let i = 0; i < listedThreads.length; i += 100) {
-        const answer = (await hub.call('POST', '/admin/mirror/channels', listedThreads.slice(i, i + 100).map((t) => ({ ...t, guild_id: guildId })))) as { copies?: string[] } | undefined
+        const answer = (await hub.call('POST', '/admin/mirror/channels', listedThreads.slice(i, i + 100).map((t) => ({ ...t, guild_id: guildId })))) as { copies?: string[]; deleted?: string[] } | undefined
         for (const id of answer?.copies ?? []) copies.add(id)
+        for (const id of answer?.deleted ?? []) gone.add(id)
       }
-      const threads = listedThreads.filter((t) => !copies.has(t.id))
+      const threads = listedThreads.filter((t) => !copies.has(t.id) && !gone.has(t.id))
+      if (gone.size) log(`${guild.name}: ${gone.size} deleted in the hub, left out`)
       if (copies.size) log(`${guild.name}: ${copies.size} Discord ${copies.size === 1 ? 'thread is the copy' : 'threads are copies'} of hub threads, left out`)
       const done = new Set(progress[guildId] ?? [])
       const community = await importStructure(rest, hub, guildId, guild, listed, channels, threads, config.ownerDiscordIds ?? [], log)

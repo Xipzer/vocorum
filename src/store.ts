@@ -51,6 +51,8 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS talk_posts (message_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, user_id TEXT NOT NULL, device_id TEXT NOT NULL, machine TEXT NOT NULL, at INTEGER NOT NULL)',
   // Channels and threads the hub took from Discord (mirrored or imported): never a test fixture (fixtures.ts).
   'CREATE TABLE IF NOT EXISTS mirrored_channels (channel_id TEXT PRIMARY KEY)',
+  // Those of them somebody deleted here. Discord has them still: an import must not make them again.
+  'CREATE TABLE IF NOT EXISTS deleted_channels (channel_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, at INTEGER NOT NULL)',
   // A picture per machine (its bot's avatar, its Discord server icon); files in media/.
   `CREATE TABLE IF NOT EXISTS machine_icons (
     machine TEXT NOT NULL,
@@ -540,6 +542,14 @@ export class HubStore {
     )
   }
 
+  async channelDeletedHere(id: string, guildId: string) {
+    await this.db.execute({ sql: 'INSERT OR IGNORE INTO deleted_channels (channel_id, guild_id, at) SELECT channel_id, ?, ? FROM mirrored_channels WHERE channel_id = ?', args: [guildId, Date.now(), id] })
+  }
+
+  async channelsDeletedHere(ids: readonly string[]): Promise<Set<string>> {
+    return new Set((await this.rows('SELECT channel_id FROM deleted_channels WHERE channel_id IN (SELECT value FROM json_each(?))', [JSON.stringify(ids)])).map((row) => String(row['channel_id'])))
+  }
+
   // A message from Discord that somebody deleted here: a later import finds it on Discord still, and must leave it out.
   async deletedHere(ids: readonly string[]) {
     await this.db.execute({ sql: "UPDATE message_origins SET origin = 'deleted' WHERE origin = 'discord' AND message_id IN (SELECT CAST(value AS INTEGER) FROM json_each(?))", args: [JSON.stringify(ids)] })
@@ -860,6 +870,7 @@ export class HubStore {
       ...(present.has('message_origins') ? [by('message_origins', 'message_id', inMessages)] : []),
       by('forwarded_files', 'message_id', inMessages),
       { sql: 'DELETE FROM bot_guilds WHERE guild_id = ?', args: [id] },
+      ...(present.has('deleted_channels') ? [{ sql: 'DELETE FROM deleted_channels WHERE guild_id = ?', args: [id] }] : []),
       { sql: 'DELETE FROM user_guild_settings WHERE guild_id = ?', args: [id] },
       { sql: 'DELETE FROM guilds WHERE id = ?', args: [id] },
     ]

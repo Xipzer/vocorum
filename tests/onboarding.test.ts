@@ -128,6 +128,43 @@ test('a message from Discord deleted in the hub stays deleted at the next import
   for (const id of all) await rest.call('DELETE', `/channels/${channelId}/messages/${id}`)
 })
 
+test('a thread and a channel from Discord deleted in the hub are not made again, and the rest still counts as whole', async () => {
+  const phone = await pairedDevice(hub.hub)
+  const make = async (route: string, body: unknown) => (await rest.call<{ id: string }>('POST', route, body)).data!.id
+  const category = await make(`/guilds/${guildId}/channels`, { name: 'old things', type: 4 })
+  const inside = await make(`/guilds/${guildId}/channels`, { name: 'kept', type: 0, parent_id: category })
+  const whole = await make(`/guilds/${guildId}/channels`, { name: 'thrown away', type: 0 })
+  const under = await make(`/channels/${whole}/threads`, { name: 'in it', type: 11 })
+  const thread = await make(`/channels/${channelId}/threads`, { name: 'done with', type: 11 })
+  for (const id of [inside, whole, under, thread]) await make(`/channels/${id}/messages`, { content: 'words' })
+  const run = async () => (await importDiscord(rest, config(), hub.paths, { guilds: [guildId], log: () => {} })).guilds[guildId]!
+  const here = async () => (await hub.hub.twin.prisma.channel.findMany({ where: { id: { in: [category, inside, whole, under, thread] } }, select: { id: true } })).map((c) => c.id).sort()
+  expect((await run()).messages_created).toBeGreaterThanOrEqual(4)
+  expect(await here()).toEqual([category, inside, whole, under, thread].sort())
+  for (const id of [thread, whole, category]) expect((await phone.fetch(`/client/channels/${id}`, { method: 'DELETE' })).status).toBeLessThan(300)
+  expect(await here()).toEqual([inside])
+  for (let i = 0; i < 2; i++) {
+    const again = await run()
+    expect(again).toMatchObject({ messages_created: 0, gaps: {} })
+    expect(again.complete).toBe(again.channels + again.threads)
+    expect(await here()).toEqual([inside])
+  }
+  // Its machine made it again, since somebody wrote there: the import brings what that machine did not send.
+  await hub.hub.mirror.channel(null, { id: thread, guild_id: guildId, parent_id: channelId, name: 'done with', type: 11 })
+  const later = await make(`/channels/${thread}/messages`, { content: 'and more' })
+  await run()
+  expect(await here()).toEqual([inside, thread].sort())
+  expect(await hub.hub.twin.prisma.message.count({ where: { id: later } })).toBe(1)
+  await phone.fetch(`/client/channels/${thread}`, { method: 'DELETE' })
+  await run()
+  expect(await here()).toEqual([inside])
+  await phone.fetch(`/client/channels/${inside}`, { method: 'DELETE' })
+  for (const id of [thread, whole, inside, category]) await rest.call('DELETE', `/channels/${id}`)
+  // Its "started a thread" row stays in the channel, as on Discord: away with it for the tests that count.
+  const row = (await rest.get<Array<{ id: string; type: number }>>(`/channels/${channelId}/messages?limit=5`)).find((m) => m.type === 18)
+  if (row) await rest.call('DELETE', `/channels/${channelId}/messages/${row.id}`)
+})
+
 test('while it is closed, no plan is made or run against Discord itself, and the command says why before it asks for a token', async () => {
   const real = new DiscordRest('not-a-token')
   const asked: string[] = []

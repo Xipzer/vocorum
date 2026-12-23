@@ -330,6 +330,7 @@ export class Hub {
         // edits or deletes the carrier through an interaction.
         // A queue action goes to the bot of the machine whose list it is (agent-queues.ts).
         beforeChannelDelete: (channelId) => this.workspace.mail.refuseWhileOnItsWay(channelId),
+        botDeletedChannel: (channelId, guildId) => this.store.channelDeletedHere(channelId, guildId),
         interactionAudience: async ({ channelId, messageId, customId }) => {
           const queue = this.queues.clickAudience(channelId, customId)
           if (queue) return this.queues.tokensOf(queue, this.activeBotTokens)

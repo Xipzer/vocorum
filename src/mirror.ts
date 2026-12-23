@@ -703,11 +703,18 @@ export class Mirror {
     if (pathname === '/admin/mirror/channels') {
       // Discord threads that are copies of hub threads are not made again here: the answer names
       // them, and the import leaves them alone.
-      const copies: string[] = []
+      const copies: string[] = [], deleted: string[] = []
       const listed: DiscordChannel[] = []
-      for (const c of await readJson<DiscordChannel[]>(req)) {
+      const sent = await readJson<DiscordChannel[]>(req)
+      // Deleted here, or a thread of a channel deleted here: it stays deleted. A channel whose category was stands by itself.
+      const gone = await this.hub.store.channelsDeletedHere(sent.flatMap((c) => (c.parent_id ? [c.id, c.parent_id] : [c.id])))
+      // Sent live since, one stands here again: it is read like any other, or what its machine missed would never come.
+      if (gone.size) for (const c of await this.prisma.channel.findMany({ where: { id: { in: [...gone] } }, select: { id: true } })) gone.delete(c.id)
+      for (const c of sent) {
+        const orphan = Boolean(c.parent_id && gone.has(c.parent_id))
         if (await this.copyOf(c.id)) copies.push(c.id)
-        else listed.push(c)
+        else if (gone.has(c.id) || (orphan && THREAD_TYPES.has(c.type ?? 0))) deleted.push(c.id)
+        else listed.push(orphan ? { ...c, parent_id: null } : c)
       }
       const channels = await this.withoutVoiceTwins(listed)
       // Parents first, so a thread finds its channel's guild; then one write for the rest.
@@ -718,7 +725,7 @@ export class Mirror {
       }
       await this.fromDiscord(channels.map((c) => c.id))
       await this.hub.twin.mirrorChannels(checked)
-      return { channels: channels.length, copies }
+      return { channels: channels.length, copies, ...(deleted.length && { deleted }) }
     }
     if (pathname === '/admin/mirror/messages') return this.bulk(await readJson<DiscordMessage[]>(req))
     if (pathname === '/admin/mirror/pins') {

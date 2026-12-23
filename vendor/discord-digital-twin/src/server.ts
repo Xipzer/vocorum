@@ -196,6 +196,8 @@ export interface HttpExtension {
   interactionAudience?: (input: { channelId: string; messageId: string; customId?: string }) => Promise<ReadonlySet<string> | null>
   // A channel or thread is about to be deleted, with all that is in it. The local application may refuse by throwing.
   beforeChannelDelete?: (channelId: string) => Promise<void>
+  // A bot deleted it through the API (not a copy of a deletion on Discord).
+  botDeletedChannel?: (channelId: string, guildId: string) => Promise<void>
   // An interaction's callback or webhook is about to edit or delete an existing message.
   // `clients` is the audience the interaction was delivered to (null: everyone, or not known
   // any more). The local application may refuse by throwing a Response.
@@ -1539,6 +1541,7 @@ export function createServer({
           throw new Response(JSON.stringify({ code: 50024, message: error.message, errors: {} }), { status: error.status, headers: { 'Content-Type': 'application/json' } })
         })
         await prisma.channel.delete({ where: { id: params.channel_id } })
+        if (channel.guildId) await extension?.botDeletedChannel?.(channel.id, channel.guildId)
         if (isThread) {
           gateway.broadcast(GatewayDispatchEvents.ThreadDelete, {
             id: channel.id,

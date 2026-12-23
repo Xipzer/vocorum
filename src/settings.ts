@@ -464,6 +464,7 @@ export class Settings {
     const thread = THREAD_TYPES.has(channel.type)
     if (!(await this.hub.access.can(v.userId, id, thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS))) throw new HttpError(403, 'Missing permissions')
     await this.hub.twin.simulateChannelDelete({ channelId: id })
+    await this.hub.store.channelDeletedHere(id, channel.guildId!)
     return { deleted: id }
   }
 }
