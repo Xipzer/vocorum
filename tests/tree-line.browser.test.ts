@@ -39,3 +39,27 @@ for (const kind of ['desktop', 'phone'] as const) for (const last of ['plain', '
       expect(at.past).toBeGreaterThanOrEqual(-6)
     } finally { await p.context().close() }
   }, 60_000)
+
+test.skipIf(!behaviour)('two threads change places with the tree as tall as before: the line ends at the elbow of the one now last', async () => {
+  const lower = await f.demo.kimaki.threads.create({ name: 'Tree lower' }), upper = await f.demo.kimaki.threads.create({ name: 'Tree upper' })
+  const p = await f.page('desktop')
+  try {
+    // The upper row alone has a role line, so its elbow sits elsewhere in its row.
+    await rewriteState(p, (s) => ({ ...s, threads: s.threads.filter((t) => t.id === lower.id || t.id === upper.id).map((t) => (t.id === upper.id ? { ...t, role_line: 'Keeps the tree' } : t)) }))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await expect.poll(async () => (await past(p)).last).toContain('Tree lower')
+    const heights = await p.evaluate(async () => {
+      const tree = [...document.querySelectorAll('.sidebar .tree')].find((t) => t.textContent?.includes('Tree'))!
+      const before = tree.getBoundingClientRect().height, rows = [...tree.querySelectorAll('.channel:not(.linked-row)')]
+      const unit = (el: Element) => { while (!el.parentElement!.contains(rows[1]!)) el = el.parentElement!; return el }
+      unit(rows[0]!).parentElement!.append(unit(rows[0]!))
+      await new Promise((done) => setTimeout(done, 300))
+      return [before, tree.getBoundingClientRect().height]
+    })
+    expect(heights[1]).toBe(heights[0])
+    const at = await past(p)
+    expect(at.last).toContain('Tree upper')
+    expect(at.past).toBeLessThanOrEqual(0)
+    expect(at.past).toBeGreaterThanOrEqual(-6)
+  } finally { await p.context().close() }
+}, 60_000)

@@ -345,27 +345,39 @@ function useRoute(): [string | null, (id: string) => void] {
   return [id, navigate]
 }
 
+/** One function for the life of what draws it, that does what the latest `fn` does: a memoised part keeps its props. */
+function useSteady<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R {
+  const latest = useRef(fn)
+  latest.current = fn
+  return useCallback((...args: A) => latest.current(...args), [])
+}
+
 // The thread tree: one continuous trunk from under the project to the last elbow.
 function Tree({ children }: { children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [height, setHeight] = useState(0)
-  useEffect(() => {
+  const trunk = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     const measure = () => {
       // To the last row's own elbow, wherever its styles put that (a role line makes a row taller). The
       // sessions linked to it, open or folded, hang below.
       const last = [...el.querySelectorAll<HTMLElement>('.channel:not(.linked-row)')].at(-1)
-      setHeight(last ? last.getBoundingClientRect().top - el.getBoundingClientRect().top + parseFloat(getComputedStyle(last, '::before').height) - 4 || 0 : 0)
+      const height = last ? last.getBoundingClientRect().top - el.getBoundingClientRect().top + parseFloat(getComputedStyle(last, '::before').height) - 4 || 0 : 0
+      // Written here, not drawn: the line is right in the frame its rows change in.
+      trunk.current!.style.height = `${height}px`
     }
-    measure()
     const observer = new ResizeObserver(measure)
     observer.observe(el)
-    return () => observer.disconnect()
-  })
+    // Another row can come last with the tree as tall as before: observed anew, it is measured after this frame's layout.
+    const rows = (all: NodeList) => [...all].some((n) => n instanceof Element && (n.matches('.channel') || n.querySelector('.channel')))
+    const order = new MutationObserver((all) => { if (all.some((m) => rows(m.addedNodes) || rows(m.removedNodes))) { observer.unobserve(el); observer.observe(el) } })
+    order.observe(el, { childList: true, subtree: true })
+    return () => { observer.disconnect(); order.disconnect() }
+  }, [])
   return (
     <div className="tree">
-      <i className="trunk" style={{ height }} />
+      <i className="trunk" ref={trunk} />
       <div ref={ref}>{children}</div>
     </div>
   )
@@ -2178,7 +2190,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   }
   // A long press on a server's icon (phone or tablet): its name over Mark As Read,
   // Notifications and More Options, beside the icon. A right click: the server's menu.
-  const serverPress = (gid: string, el: HTMLElement, at: { x: number; y: number }) => {
+  const pressServer = (gid: string, el: HTMLElement, at: { x: number; y: number }) => {
     const r = el.getBoundingClientRect()
     // Leave the rail exposed so a second right click can pick another server.
     if (desktop) return openMenu(gid, 'rail', show => serverMenu(gid, { x: r.right + 4, y: at.y }, r, show, true))
@@ -2199,7 +2211,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const [folderSettings, setFolderSettings] = useState<ServerFolder | null>(null)
   const [adding, setAdding] = useState(false)
   const [leaving, setLeaving] = useState<Guild | null>(null)
-  const folderPress = (folder: ServerFolder, el: HTMLElement, at: { x: number; y: number }) => {
+  const pressFolder = (folder: ServerFolder, el: HTMLElement, at: { x: number; y: number }) => {
     const ids = [...state.channels, ...state.threads].filter((c) => folder.servers.includes(c.guild_id ?? state.guild.id)).map((c) => c.id)
     openMenu(folder.id, 'rail', () => ({
       ...(desktop ? { at: { x: el.getBoundingClientRect().right + 4, y: at.y }, plain: true } : { at: beside(el.querySelector('.rail-guild') ?? el, 'right'), popover: true }),
@@ -2211,15 +2223,22 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       ]],
     }))
   }
-
+  // The rail stands still while he goes from chat to chat: it is given nothing that is new at each draw.
+  const railOpen = current === 'inbox' || railPick ? null : guild
+  const toGuild = useSteady(onGuild), serverPress = useSteady(pressServer), folderPress = useSteady(pressFolder)
+  const dropMenu = useCallback(() => setSheet(null), []), addServer = useCallback(() => setAdding(true), [])
+  const hasDms = Boolean(state.private_channels)
+  const aboveServers = useMemo(() => <>
+    {hasDms && <DmRail current={railOpen} onGuild={toGuild} />}
+    <GlobalRail railPick={railPick} onOpen={onOpen} />
+  </>, [hasDms, railOpen, railPick])
 
   return (
     <nav ref={sidebar} className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`} aria-label="Channels">
       {guilds.length > 0 && (
         // A rail entry above the line is open: no server shows as the open one.
-        <ServerRail current={guild} open={current === 'inbox' || railPick ? null : guild} onGuild={onGuild} onPress={serverPress} onFolder={folderPress} onLift={() => setSheet(null)} onAdd={state.features?.includes('make-server') ? () => setAdding(true) : undefined}>
-          {state.private_channels && <DmRail current={current === 'inbox' || railPick ? null : guild} onGuild={onGuild} />}
-          <GlobalRail railPick={railPick} onOpen={onOpen} />
+        <ServerRail current={guild} open={railOpen} clock={clock} onGuild={toGuild} onPress={serverPress} onFolder={folderPress} onLift={dropMenu} onAdd={state.features?.includes('make-server') ? addServer : undefined}>
+          {aboveServers}
         </ServerRail>
       )}
       {guilds.length > 0 && <ColumnHandle id="rail" label="Server list" />}

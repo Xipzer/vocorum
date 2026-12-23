@@ -1,10 +1,11 @@
 // Servers down the left, as Discord's: initials or a picture, a white mark for unread, red for mentions, in the
 // order and the folders he gave them (src/server-order.ts), which he changes by dragging (rail-drag.ts).
 
-import { Component, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { Component, memo, useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { isFolder, serversOf, type ServerFolder } from '../../src/server-order.ts'
 import type { Guild } from './api.ts'
+import { drawn } from './perf.ts'
 import { guildPicture } from './Avatar.tsx'
 import { useColumns } from './columns.ts'
 import { CountBadge } from './CountBadge.tsx'
@@ -105,10 +106,11 @@ function Ghost({ id, into, self, spot, landing, rail, onLanded, children }: { id
 }
 
 type Pressed = (el: HTMLElement, at: { x: number; y: number }) => void
-/** `open`: the server that shows as the open one, if any does. `onLift`: something is being moved, and its menu goes. */
-export function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, onAdd, children }: {
-  current: string; open: string | null; onGuild: (id: string) => void; onPress: (id: string, ...at: Parameters<Pressed>) => void; onFolder: (folder: ServerFolder, ...at: Parameters<Pressed>) => void; onLift: () => void; /** None: he may not make a server here. */ onAdd?: () => void; children: ReactNode
+/** `open`: the server that shows as the open one, if any does. `clock`: another once a mute has run out. `onLift`: something is being moved, and its menu goes. */
+export const ServerRail = memo(function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, onAdd, children }: {
+  current: string; open: string | null; clock: number; onGuild: (id: string) => void; onPress: (id: string, ...at: Parameters<Pressed>) => void; onFolder: (folder: ServerFolder, ...at: Parameters<Pressed>) => void; onLift: () => void; /** None: he may not make a server here. */ onAdd?: () => void; children: ReactNode
 }) {
+  drawn('server-rail')
   const columns = useColumns()
   const narrow = useMediaQuery(PHONE)
   const state = useStore((d) => d.state)!
@@ -226,4 +228,4 @@ export function ServerRail({ current, open, onGuild, onPress, onFolder, onLift, 
       )}
     </>
   )
-}
+})

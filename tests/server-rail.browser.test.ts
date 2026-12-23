@@ -358,3 +358,35 @@ test.skipIf(!behaviour)('Ctrl+1 to 9 and Ctrl+Alt with the arrows go by his orde
     expect(await mark(p).getAttribute('class')).not.toContain('active')
   } finally { await p.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('from chat to chat the rail is not drawn again', async () => {
+  const p = await open()
+  try {
+    const drawn = () => p.evaluate(() => (window as unknown as { perfLog: () => { draws: Record<string, number> } }).perfLog().draws)
+    const to = async (chat: { id: string; name: string }) => { await p.locator('.sidebar .channel', { hasText: chat.name }).first().click(); await p.waitForFunction((c) => location.hash === `#/c/${c}`, chat.id); await p.waitForTimeout(600) }
+    await to(f.demo.website); await to(f.demo.kimaki)
+    const before = await drawn()
+    for (let i = 0; i < 3; i++) { await to(f.demo.website); await to(f.demo.kimaki) }
+    const after = await drawn(), more = (part: string) => (after[part] ?? 0) - (before[part] ?? 0)
+    console.log('RAIL', JSON.stringify({ rail: more('server-rail'), list: more('sidebar') }))
+    expect(more('sidebar')).toBeGreaterThan(3)
+    expect(more('server-rail')).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('a mute that runs out shows its server unread, with nothing else new', async () => {
+  const p = await open(), home = f.demo.kimaki.guildId
+  const mute = (until: number | null) => p.evaluate(async ({ home, until }) => (await fetch(`/client/notifications/${home}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ muted_until: until }) })).ok, { home, until })
+  try {
+    await tile(p, 'Alpha').click()
+    await expect.poll(() => tile(p, 'Alpha').evaluate((el) => (el.closest('.rail-item') ?? el).className)).toContain('active')
+    const until = Date.now() + 8000
+    expect(await mute(until)).toBe(true)
+    await f.demo.website.send('Under the mute')
+    const unread = () => p.locator(`.rail [data-server="${home}"]`).evaluate((el) => Boolean(el.closest('.unread') ?? el.querySelector('.unread')))
+    await p.waitForTimeout(2500)
+    if (Date.now() < until - 500) expect(await unread()).toBe(false)
+    await expect.poll(unread, { timeout: 15_000 }).toBe(true)
+    expect(Date.now()).toBeGreaterThanOrEqual(until)
+  } finally { await mute(null); await p.context().close() }
+}, 60_000)
