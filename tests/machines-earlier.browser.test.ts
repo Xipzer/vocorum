@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { openDashboardTab } from './dashboard-tab.ts'
 import { ready, startFold, still, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -24,6 +25,8 @@ async function app(size: Size) {
     await r.fulfill({ json: json() }).catch(() => {})
   })
   const running = { id: '8009001', title: 'Sort the pictures', state: 'busy', since: new Date(Date.now() - 300_000).toISOString(), machine: 'studio', project: 'library', projectId: null, lastMessageId: null }
+  // Its machines, and the chat of its session, are ones the hub's state names.
+  await rewriteState(p, (s) => ({ ...s, machines: ['studio', 'laptop'], threads: [...s.threads, { ...s.threads[0]!, id: running.id, name: running.title }] }))
   await answer('fleet', '**/client/overview', () => ({ machines: ['studio', 'laptop'].map((name) => ({ name, online: true, waiting: 0, running: 1, failed: 0 })), sessions: [running] }))
   await answer('live', '**/client/machines/live', () => ({ machines: ['studio', 'laptop'].map((name) => ({ name, cpu: [cpu, cpu], mem: pair(18e9), disk: pair(40e9), at: Date.now() })) }))
   await answer('services', '**/client/services', () => ({ available: true, services: [service('shop-web', 230e6), service('speech', 710e6)], host: { machine: 'studio', memory: 62e9 } }))

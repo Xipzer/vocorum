@@ -87,9 +87,11 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
     const mark = p.locator('.machines-button')
     const agents = p.locator('.agents-button')
     const stats = p.locator('.machines-panel .db-machine-state')
+    // A machine keeps its name while it is asked again; what it says goes.
+    const said = async () => (await stats.allInnerTexts()).filter(Boolean)
     const send = (event: string, data: object) => f.hub.events.send(event, data)
     const dashboard = async () => [await agents.getAttribute('aria-label'), await mark.getAttribute('aria-label'),
-      await mark.getAttribute('title'), await mark.locator('.count-badge').count(), ...await stats.allInnerTexts()]
+      await mark.getAttribute('title'), await mark.locator('.count-badge').count(), ...await said()]
     const restricted = ['Agents', 'Machines', 'Machines', 0]
     const late = () => {
       send('SERVICES', { services })
@@ -119,8 +121,7 @@ for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum'
       send('SESSION_STATE', { ...visible, state: 'waiting' })
       await expect.poll(() => agents.getAttribute('aria-label')).toBe('Agents: 1 needs you')
       release.resolve()
-      await stats.waitFor()
-      expect(await stats.allInnerTexts()).toEqual(['1 waiting'])
+      await expect.poll(said).toEqual(['1 waiting'])
       // Owner-only snapshots and a revoked thread must not repopulate the
       // badges. A legitimate update from the remaining thread still works.
       late()
