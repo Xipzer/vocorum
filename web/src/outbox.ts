@@ -305,6 +305,8 @@ export function editIds(channel: string) {
 // Store the requested direction, not a toggle: an answer can be lost after
 // the server has applied the change. Other emoji on this row are independent.
 type ReactionChange = { emoji: string; on: boolean; nonce: string }
+// Those this page is sending: not yet something to offer again. And the last one of each emoji of a message.
+const reacting = new Set<string>(), lastReaction = new Map<string, Promise<void>>()
 export function reactionDrafts(channel: string, id: string) {
   const generation = inputGeneration(), owner = sender(), installed = installedSender()
   const key = `outbox:react:${owner}:${channel}:${id}`
@@ -321,7 +323,7 @@ export function reactionDrafts(channel: string, id: string) {
     const pending = [...current, ...old.filter(r => !current.some(c => c.emoji === r.emoji))]
     return { current, old, pending }
   }
-  const read = () => active() ? load().pending : []
+  const read = () => active() ? load().pending.filter(r => !reacting.has(r.nonce)) : []
   const write = (target: string, rows: ReactionChange[]) => {
     if (rows.length) localStorage.setItem(target, JSON.stringify(rows))
     else localStorage.removeItem(target)
@@ -347,14 +349,24 @@ export function reactionDrafts(channel: string, id: string) {
     return found && { emoji: found.emoji }
   })
   const send = async (emoji: string, on: boolean, retry?: string) => {
-    const nonce = nonceNow()
-    await change(rows => {
-      if (retry !== undefined && !rows.some(r => r.nonce === retry && r.emoji === emoji && r.on === on)) throw new Error('This reaction has already changed.')
-      return { emoji, next: { emoji, on, nonce } }
-    })
-    if (!active()) throw new Error('The active account changed.')
-    await api.react(channel, id, emoji, on)
-    await forget(nonce)
+    const nonce = nonceNow(), lane = `${key}:${emoji}`
+    // Pressed again since: that press says what he wants, and this one's end is nobody's concern.
+    const wanted = () => load().pending.some(r => r.nonce === nonce)
+    reacting.add(nonce)
+    try {
+      await change(rows => {
+        if (retry !== undefined && !rows.some(r => r.nonce === retry && r.emoji === emoji && r.on === on)) throw new Error('This reaction has already changed.')
+        return { emoji, next: { emoji, on, nonce } }
+      })
+      // One at a time and in the order pressed, or on and off could reach the hub the other way round.
+      const turn = (lastReaction.get(lane) ?? Promise.resolve()).catch(() => {}).then(async () => {
+        if (!active()) throw new Error('The active account changed.')
+        if (wanted()) await api.react(channel, id, emoji, on).catch(e => { if (wanted()) throw e })
+      })
+      lastReaction.set(lane, turn)
+      try { await turn } finally { if (lastReaction.get(lane) === turn) lastReaction.delete(lane) }
+      await forget(nonce)
+    } finally { reacting.delete(nonce) }
   }
   return { read, forget, send }
 }

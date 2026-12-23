@@ -1179,7 +1179,15 @@ const MessageItem = memo(function MessageItem({
   const deleting = useDeleteState(message.id)
   // Reactions toggle like Discord's: yours raises up; clicking it again (on the message or
   // the toolbar) takes it off.
-  const mineOn = (emoji: string) => Boolean(message.reactions_summary?.find((r) => r.emoji === emoji)?.me)
+  // What he pressed is shown at once, as Discord's, until the hub has said the same; the next press is about what he sees.
+  const [pressed, setPressed] = useState(NOT_PRESSED), presses = useRef(0)
+  const reactionsShown = useMemo(() => withPressed(message.reactions_summary, pressed), [message.reactions_summary, pressed])
+  const mineOn = (emoji: string) => mineIn(reactionsShown, emoji)
+  useEffect(() => {
+    if (pressed === NOT_PRESSED) return
+    const left = Object.entries(pressed).filter(([emoji, p]) => !p.answered || mineIn(message.reactions_summary, emoji) !== p.on)
+    if (left.length < Object.keys(pressed).length) setPressed(left.length ? Object.fromEntries(left) : NOT_PRESSED)
+  }, [message.reactions_summary, pressed])
   const reactions = useMemo(() => reactionDrafts(channelId, message.id), [channelId, message.id, me])
   const [pendingReactions, setPendingReactions] = useState(() => {
     try { return reactions.read() } catch { return [] }
@@ -1191,7 +1199,18 @@ const MessageItem = memo(function MessageItem({
     try { setPendingReactions(reactions.read()) } catch { onError('Could not read reactions on this device.') }
     return refused
   }
-  const toggle = (emoji: string) => { haptic('light'); return changeReaction(reactions.send(emoji, !mineOn(emoji))) }
+  const react = (emoji: string, on: boolean, retry?: string) => {
+    const n = ++presses.current
+    setPressed((all) => ({ ...all, [emoji]: { on, n } }))
+    // Only this press's: a later one on the same emoji stands for itself.
+    const mine = (then: (all: PressedReactions) => PressedReactions) => setPressed((all) => all[emoji]?.n === n ? then(all) : all)
+    const drop = () => mine(({ [emoji]: _gone, ...rest }) => Object.keys(rest).length ? rest : NOT_PRESSED)
+    const sent = reactions.send(emoji, on, retry)
+    // The hub's news of it comes by another way, and may be the later one.
+    sent.then(() => { mine((all) => ({ ...all, [emoji]: { on, n, answered: true } })); setTimeout(drop, 3_000) }, drop)
+    return changeReaction(sent)
+  }
+  const toggle = (emoji: string) => { haptic('light'); return react(emoji, !mineOn(emoji)) }
   const canManage = can(P.MANAGE_MESSAGES, channelId)
   const pinOk = can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)
   const bookmarked = useStore(() => store.isBookmarked(message.id))
@@ -1642,7 +1661,7 @@ const MessageItem = memo(function MessageItem({
         {(savedEdit !== null || unfinished !== null) && editing === null && <div className="send-waiting" role="status">Edit saved on this device <button className="link-button" onClick={beginEdit}>Review edit</button></div>}
         {pendingReactions.map(({ emoji, on, nonce }) => (
           <div key={nonce} className="send-waiting" role="status">
-            {mineOn(emoji) === on ? `Reaction ${emoji} already ${on ? 'added' : 'removed'}` : <button className="link-button" onClick={() => void changeReaction(reactions.send(emoji, on, nonce))}>Retry {on ? 'adding' : 'removing'} {emoji}</button>}
+            {mineIn(message.reactions_summary, emoji) === on ? `Reaction ${emoji} already ${on ? 'added' : 'removed'}` : <button className="link-button" onClick={() => void react(emoji, on, nonce)}>Retry {on ? 'adding' : 'removing'} {emoji}</button>}
             <button className="link-button" onClick={() => void changeReaction(reactions.forget(nonce))}>Dismiss</button>
           </div>
         ))}
@@ -1654,9 +1673,9 @@ const MessageItem = memo(function MessageItem({
         {(components || ask || resume) && <PressesWaiting channelId={channelId} messageId={message.id} />}
         {pressFailed && (resume || components || (ask && !ask.outcome && !!message.components?.length)) && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{pressFailed.why ?? `${name} didn't respond in time`}</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), onError)}>Dismiss message</button></div>}
-        {message.reactions_summary?.length ? (
+        {reactionsShown?.length ? (
           <div className="reactions" {...focusHome}>
-            {message.reactions_summary.map((r) => (
+            {reactionsShown.map((r) => (
               <ReactionPill key={r.emoji} reaction={r} channelId={channelId} messageId={message.id} onToggle={() => toggle(r.emoji)} onList={() => showReactions(r.emoji)} />
             ))}
             <button className="reaction add" onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction">
@@ -1722,6 +1741,21 @@ const MessageItem = memo(function MessageItem({
 })
 
 // A reaction: click to add or remove yours; hover or keyboard focus names who reacted, a long press lists them.
+/** His last press on each emoji that the hub's news does not have yet. `n`: which press. */
+type PressedReactions = Readonly<Record<string, { on: boolean; n: number; answered?: true }>>
+const NOT_PRESSED: PressedReactions = {}
+const mineIn = (all: readonly ReactionSummary[] | undefined, emoji: string) => Boolean(all?.find((r) => r.emoji === emoji)?.me)
+/** The hub's reactions with his presses on them. */
+function withPressed(all: ReactionSummary[] | undefined, pressed: PressedReactions) {
+  if (pressed === NOT_PRESSED) return all
+  const shown = [...(all ?? [])]
+  for (const [emoji, { on }] of Object.entries(pressed)) {
+    const at = shown.findIndex((r) => r.emoji === emoji), was = shown[at] ?? { emoji, count: 0, me: false }
+    if (was.me !== on) shown[at < 0 ? shown.length : at] = { emoji, count: was.count + (on ? 1 : -1), me: on }
+  }
+  return shown.filter((r) => r.count > 0)
+}
+
 function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList }: { reaction: ReactionSummary; channelId: string; messageId: string; /** Answers whether it was refused. */ onToggle: () => Promise<boolean>; onList: () => void }) {
   const [tip, setTip] = useState<DOMRect | null>(null)
   const timer = useRef(0)
