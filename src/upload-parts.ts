@@ -23,6 +23,8 @@ export class UploadParts {
   // never closes by itself.
   private readonly writing = new Map<string, http.IncomingMessage>()
   private readonly turn = new Map<string, Promise<unknown>>()
+  // Whose the uploads are that were begun and not finished, read from the disk once.
+  private begun: Promise<Map<string, string>> | null = null
   private swept = 0
   private timer: NodeJS.Timeout | null = null
 
@@ -53,8 +55,12 @@ export class UploadParts {
     return (await fs.promises.stat(this.file(id)).catch(() => null))?.size ?? 0
   }
 
+  private async noted(id: string): Promise<About | null> {
+    return fs.promises.readFile(`${this.file(id)}.json`, 'utf8').then((text) => JSON.parse(text) as About).catch(() => null)
+  }
+
   private async about(id: string, device: string): Promise<About> {
-    const about = /^[0-9a-f]{32}$/.test(id) ? await fs.promises.readFile(`${this.file(id)}.json`, 'utf8').then((text) => JSON.parse(text) as About, () => null) : null
+    const about = /^[0-9a-f]{32}$/.test(id) ? await this.noted(id) : null
     if (!about || about.device !== device) throw new HttpError(404, 'Unknown upload')
     return about
   }
@@ -65,15 +71,19 @@ export class UploadParts {
     await fs.promises.rename(temp, `${this.file(id)}.json`)
   }
 
-  // How many this device began and did not finish. A finished one is noted for a day too, and takes no room.
-  private async open(device: string) {
-    const notes = (await fs.promises.readdir(this.dir)).filter((name) => name.endsWith('.json'))
-    if (notes.length < OPEN_MAX) return 0
-    const open = await Promise.all(notes.map(async (name) => {
-      const about = await this.about(name.slice(0, -'.json'.length), device).catch(() => null)
-      return about && !await this.attachments.known(about.attachment)
-    }))
-    return open.filter(Boolean).length
+  // A finished upload is noted for a day too, takes no room and is not among these.
+  private unfinished() {
+    return this.begun ??= (async () => {
+      const found = new Map<string, string>()
+      for (const name of await fs.promises.readdir(this.dir).catch(() => [] as string[])) {
+        const about = name.endsWith('.json') ? await this.noted(name.slice(0, -'.json'.length)) : null
+        if (about && !await this.attachments.known(about.attachment)) found.set(name.slice(0, -'.json'.length), about.device)
+      }
+      return found
+    })().catch((error) => {
+      this.begun = null
+      throw error
+    })
   }
 
   // One step at a time for each upload.
@@ -98,11 +108,17 @@ export class UploadParts {
       let attachment = before?.attachment ?? generateSnowflake()
       const note = () => this.note(id, { device: input.device, key: input.key, size: input.size, filename: input.filename, type: input.type, attachment })
       if (!before) {
-        await fs.promises.mkdir(this.dir, { recursive: true, mode: 0o700 })
-        await this.alone(`of:${input.device}`, async () => {
-          if (await this.open(input.device) >= OPEN_MAX) throw new HttpError(429, 'Too many unfinished uploads')
+        const unfinished = await this.unfinished()
+        if ([...unfinished.values()].filter((device) => device === input.device).length >= OPEN_MAX) throw new HttpError(429, 'Too many unfinished uploads')
+        // Counted before it is noted: of many that begin at once each one sees the others.
+        unfinished.set(id, input.device)
+        try {
+          await fs.promises.mkdir(this.dir, { recursive: true, mode: 0o700 })
           await note()
-        })
+        } catch (error) {
+          unfinished.delete(id)
+          throw error
+        }
         return { id, have: await this.have(id) }
       }
       // The same file once more, after it was finished: a second attachment, so that a message that is deleted does not
@@ -112,6 +128,7 @@ export class UploadParts {
         attachment = generateSnowflake()
         await fs.promises.rm(this.file(id), { force: true })
         await fs.promises.link(this.attachments.fileOf(finished), this.file(id)).catch(() => undefined)
+        ;(await this.unfinished()).set(id, input.device)
       }
       await note()
       return { id, have: await this.have(id) }
@@ -168,18 +185,24 @@ export class UploadParts {
   async done(id: string, device: string) {
     await this.about(id, device)
     return this.alone(id, async () => {
-      const about = await this.about(id, device)
-      const there = await this.attachments.known(about.attachment)
-      if (there) return { saved: there, have: about.size }
-      const input = { id: about.attachment, filename: about.filename, contentType: about.type, uploadedBy: `device:${device}` }
-      // The hub stopped between the file's last move and its row.
-      const saved = await this.attachments.adopt(input, about.size)
-      if (saved) return { saved, have: about.size }
-      const have = await this.have(id)
-      if (have !== about.size) return { saved: null, have }
-      if (!have) await fs.promises.writeFile(this.file(id), '', { mode: 0o600 })
-      return { saved: await this.attachments.install(this.file(id), input, have), have }
+      const result = await this.finish(id, device)
+      if (result.saved) (await this.unfinished()).delete(id)
+      return result
     })
+  }
+
+  private async finish(id: string, device: string) {
+    const about = await this.about(id, device)
+    const there = await this.attachments.known(about.attachment)
+    if (there) return { saved: there, have: about.size }
+    const input = { id: about.attachment, filename: about.filename, contentType: about.type, uploadedBy: `device:${device}` }
+    // The hub stopped between the file's last move and its row.
+    const saved = await this.attachments.adopt(input, about.size)
+    if (saved) return { saved, have: about.size }
+    const have = await this.have(id)
+    if (have !== about.size) return { saved: null, have }
+    if (!have) await fs.promises.writeFile(this.file(id), '', { mode: 0o600 })
+    return { saved: await this.attachments.install(this.file(id), input, have), have }
   }
 
   async drop(id: string, device: string) {
@@ -191,6 +214,7 @@ export class UploadParts {
   private async remove(id: string) {
     await fs.promises.rm(this.file(id), { force: true })
     await fs.promises.rm(`${this.file(id)}.json`, { force: true })
+    ;(await this.unfinished()).delete(id)
   }
 
   // Those without a part for a day are gone; a finished one is known as long.

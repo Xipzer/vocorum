@@ -148,3 +148,21 @@ test('files that are finished do not count: a day with many pictures goes on', a
     expect((await done(id, busy)).status).toBe(200)
   }
 })
+
+test('a finished file that is deleted afterwards does not count again, and what is unfinished still counts after a restart', async () => {
+  const who = await pairedDevice(t.hub)
+  for (let i = 0; i < 50; i++) {
+    const { id } = await of(begin(`draft:gone-${i}`, 10, who))
+    await put(id, 0, file.subarray(0, 10), who)
+    await t.hub.attachments.forget((await (await done(id, who)).json() as { id: string }).id)
+  }
+  expect((await begin('draft:gone-50', 1000, who)).status).toBe(200)
+  const full = await pairedDevice(t.hub)
+  for (let i = 0; i < 50; i++) expect((await begin(`draft:open-${i}`, 1000, full)).status).toBe(200)
+  Object.assign(t.hub.attachments, { parts: new UploadParts(parts(), t.hub.attachments) })
+  expect((await begin('draft:open-50', 1000, full)).status).toBe(429)
+  // One that is taken back makes room.
+  const { id: first } = await of(begin('draft:open-0', 1000, full))
+  expect((await full.fetch(`/client/uploads/parts/${first}`, { method: 'DELETE' })).status).toBe(204)
+  expect((await begin('draft:open-50', 1000, full)).status).toBe(200)
+})
