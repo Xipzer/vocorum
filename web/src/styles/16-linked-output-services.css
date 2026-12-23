@@ -17,6 +17,11 @@
 .channel.linked-row svg {
   flex: none;
 }
+/* One line runs down them all, as the thread tree's does: each after the first reaches back over the one before. */
+.tree .linked .linked-row + .linked-row::before {
+  top: -100%;
+  height: 150%;
+}
 .more-links .channel-name {
   color: var(--text-faint);
 }

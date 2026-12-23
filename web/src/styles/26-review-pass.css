@@ -99,7 +99,8 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] :is(.chat, .chat > 
   }
   /* A computer's ticks are straight on Discord; only the last thread's turns the corner. Its phone and iPad turn each. */
   @media (pointer: fine), (pointer: none) {
-    .tree > div > .channel:not(:last-child)::before {
+    .tree > div > .channel:not(:last-child)::before,
+    .tree .linked > .linked-row:not(:last-child)::before {
       border-bottom-left-radius: 0;
     }
   }

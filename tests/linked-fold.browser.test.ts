@@ -255,6 +255,12 @@ test.skipIf(!behaviour)('the count sits on the row and unfolds the linked sessio
   // The rows under the thread have made room for them.
   const under = () => row(page, ROWS[3]!).boundingBox().then((b) => b!.y)
   await expect.poll(under).toBeGreaterThan(line.y + line.height + 5 * 30 - 1)
+  // One line runs down them, with no break between one row's branch and the next.
+  const breaks = await linked(page).evaluateAll((els) => {
+    const line = els.map((el) => { const s = getComputedStyle(el, '::before'), y = el.getBoundingClientRect().top + parseFloat(s.top); return { from: y, to: y + parseFloat(s.height) } })
+    return line.slice(1).filter((l, i) => l.from > line[i]!.to - 6).length
+  })
+  expect(breaks).toBe(0)
   // The session that needs him is in view now, so the count is no longer marked.
   expect(await chip(page).getAttribute('data-needs')).toBeNull()
   await chip(page).click()
