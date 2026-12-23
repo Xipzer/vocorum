@@ -130,7 +130,7 @@ test.skipIf(!ready)('undone within its time: the servers are back, the devices a
   await sheet.getByRole('button', { name: 'Undo' }).click()
   await sheet.getByText('That was not undone. Try again.').waitFor()
   await sheet.getByRole('button', { name: 'Undo' }).click()
-  await p.getByRole('dialog', { name: 'Sam is back in your servers' }).getByText('Their devices need a new link', { exact: false }).waitFor()
+  await p.getByRole('dialog', { name: 'Sam is back in your servers' }).getByText('their devices stay signed out', { exact: false }).waitFor()
   expect(asked.at(-1)).toBe(`/client/people/${SAM.id}/end/undo{}`)
   await p.context().close()
 }, 60_000)

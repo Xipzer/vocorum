@@ -142,6 +142,25 @@ export class FullAccess {
     return this.end(at[1]!, v.device.id)
   }
 
+  /** Signs a person out on every device, and no code of theirs works any more. Answers how many devices were signed out. */
+  async signOut(id: string, dropped: (codes: number) => void = () => {}): Promise<number> {
+    let out = 0
+    // A device can make a code for itself, and a code a device: again until neither is left.
+    for (let round = 0; round < 5; round++) {
+      const devices = await this.hub.signedInDevices(id)
+      for (const d of devices) {
+        await this.hub.store.revokeDevice(d.id)
+        this.hub.disconnectDevice(d.id)
+        await this.hub.leaveDocks(d.id)
+      }
+      const codes = await this.hub.store.dropPairings(id)
+      out += devices.length
+      dropped(codes)
+      if (!devices.length && !codes) return out
+    }
+    throw new Error('devices or codes are still being made')
+  }
+
   /** Signs a person out everywhere, takes them out of every server and stops what runs on their word. Their messages stay.
    *  A step that fails does not stop the next; asked again, what is left is done. `device`: the owner's in use. */
   async end(idOrName: string, device?: string): Promise<Ended> {
@@ -239,24 +258,6 @@ export class FullAccess {
     }
     const left = this.left.get(id)
     return { id, name, guest: true, ...(tailscale && { tailscale }), already: already && steps.every((s) => s.ok && !s.count), steps, undo_ms: left ? Math.max(0, left.until - Date.now()) : null, from_discord: false, since: null, added: [], missing: [] }
-  }
-
-  private async signOut(id: string, codes = (_: number) => {}) {
-    let out = 0
-    // A device can make a code for itself, and a code a device: again until neither is left.
-    for (let round = 0; round < 5; round++) {
-      const devices = (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && this.hub.userOf(d) === id)
-      for (const d of devices) {
-        await this.hub.store.revokeDevice(d.id)
-        this.hub.disconnectDevice(d.id)
-        await this.hub.leaveDocks(d.id)
-      }
-      const dropped = await this.hub.store.dropPairings(id)
-      out += devices.length
-      codes(dropped)
-      if (!devices.length && !dropped) return out
-    }
-    throw new Error('devices or codes are still being made')
   }
 
   private async places(userId: string): Promise<Places> {

@@ -390,6 +390,11 @@ export type HubUpdate = {
 }
 
 const LOST = "Can't reach the hub. Check the connection and try again."
+/** A code for someone's next device. `ways`: how that device gets in with it, as Add a device shows it (the link is the
+ *  hub's setup page, for the app's camera and for any browser); null: only this computer reaches the hub. */
+export type CodeWays = { hub: { name: string; short: string }; link: string }
+export type SignInCode = { code: string; expires_at: number; ways?: CodeWays | null }
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -768,7 +773,7 @@ export const api = {
   removeAdded: (id: string, a: { kind: string; id: string }) => call<void>(`/client/people/${id}/end/remove`, { method: 'POST', json: { kind: a.kind, id: a.id } }),
   revokeDevice: (id: string) => call<{ revoked: string; signed_out: boolean }>(`/client/devices/${id}`, { method: 'DELETE' }),
   newPost: (forumId: string, body: { name: string; content: string; applied_tags?: string[] }) => attempted<{ thread: Channel; message: Message }>(newPostsIn(forumId), body),
-  welcome: (userId: string) => call<{ code: string; expires_at: number }>(`/client/users/${userId}/welcome`, { method: 'POST', json: {} }),
+  welcome: (userId: string, again = false) => call<SignInCode>(`/client/users/${userId}/welcome`, { method: 'POST', json: { again } }),
   guildEmojis: (id: string, signal?: AbortSignal) => call<CustomEmojiInfo[]>(`/client/guilds/${id}/emojis`, { signal }),
   patchGuild: (id: string, body: { name: string }) => call<Guild>(`/client/guilds/${id}`, { method: 'PATCH', json: body }),
   setGuildIcon: (id: string, image: Blob | null) => call<Guild>(`/client/guilds/${id}/icon`, image ? { method: 'PUT', body: image, limit: 180_000 } : { method: 'DELETE' }),
@@ -804,7 +809,7 @@ export const api = {
   // Add a device: with no name the new device names itself. qr and app_link are null when no other device can reach the hub.
   pairDevice: (name = '') => call<{ code: string; expires_at: number; hub: { name: string; short: string } | null; qr: string | null; app_link: string | null; downloads?: AppDownload[] }>('/client/devices/pair', { method: 'POST', json: { name } }),
   pairingOutcome: (code: string) => call<{ state: 'ready' | 'used' | 'expired'; device: string | null }>('/client/devices/pair/outcome', { method: 'POST', json: { code } }),
-  invite: (guildId: string, body: { username: string; global_name?: string } | { user_id: string }) => call<{ user: User; code: string | null; expires_at: number | null }>(`/client/guilds/${guildId}/invites`, { method: 'POST', json: body }),
+  invite: (guildId: string, body: { username: string; global_name?: string } | { user_id: string }) => call<{ user: User } & (SignInCode | { code: null; expires_at: null })>(`/client/guilds/${guildId}/invites`, { method: 'POST', json: body }),
   removeMember: (guildId: string, userId: string) => call<{ removed: string }>(`/client/guilds/${guildId}/members/${userId}`, { method: 'DELETE' }),
   setMemberRoles: (guildId: string, userId: string, roles: string[]) => call<{ user_id: string; roles: string[] }>(`/client/guilds/${guildId}/members/${userId}/roles`, { method: 'PUT', json: { roles } }),
   createRole: (guildId: string, body: { name: string; color?: number; permissions?: string; hoist?: boolean; mentionable?: boolean }) => call<Role>(`/client/guilds/${guildId}/roles`, { method: 'POST', json: body }),

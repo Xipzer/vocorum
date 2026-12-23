@@ -199,7 +199,8 @@ export class Shares {
   }
 
   private async code(userId: string, name: string) {
-    return { code: await this.hub.store.createPairing(`${name}'s first device`, { userId, ttlMs: CODE_MS }), expires_at: Date.now() + CODE_MS }
+    const code = await this.hub.store.createPairing(`${name}'s first device`, { userId, ttlMs: CODE_MS })
+    return { code, expires_at: Date.now() + CODE_MS, ways: this.hub.codeWays(code) }
   }
 
   /** Out the moment this answers. `only`: this thread or channel of the share alone, with the threads in it. */

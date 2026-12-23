@@ -38,6 +38,8 @@ import { FULL_ACCESS_FEATURE } from './full-access.ts'
 import { HttpError } from './auth.ts'
 import { initHub, loadConfig } from './config.ts'
 import { sendDownload } from './app-releases.ts'
+import { StillSignedIn } from './community.ts'
+import { KnownPerson } from './members.ts'
 import { endJson, match, readBody, readJson, sendJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 import { BOOKMARKS_MAX, sha256, type AttachmentRow, type DeviceRow, type NotificationSetting } from './store.ts'
@@ -490,7 +492,13 @@ export class ClientApi {
     }
     // Forum posts and welcoming imported people (community.ts).
     if ((params = match('/client/channels/:id/threads', pathname)) && method === 'POST') return send(200, await this.hub.community.forumPost(v, params['id']!, await readJson(req, TEXT_LIMIT)))
-    if ((params = match('/client/users/:id/welcome', pathname)) && method === 'POST') return send(200, await this.hub.community.welcome(v, params['id']!))
+    if ((params = match('/client/users/:id/welcome', pathname)) && method === 'POST') {
+      try { return send(200, await this.hub.community.welcome(v, params['id']!, (await readJson(req))['again'] === true)) }
+      catch (error) {
+        if (error instanceof StillSignedIn) return send(error.status, { error: error.message, reason: error.reason, devices: error.devices })
+        throw error
+      }
+    }
     if (method === 'GET' && pathname === '/client/messages/when-uploaded') return send(200, { waiting: await this.hub.waitingSends.list(v) })
     if (method === 'POST' && (params = match('/client/channels/:id/messages/when-uploaded', pathname))) {
       const body = await readJson(req, TEXT_LIMIT)
@@ -826,7 +834,13 @@ export class ClientApi {
       throw error
     }
     if (updating !== undefined) return send(200, updating)
-    const managed = await this.hub.members.handle(req, pathname, v)
+    let managed
+    try {
+      managed = await this.hub.members.handle(req, pathname, v)
+    } catch (error) {
+      if (error instanceof KnownPerson) return send(error.status, { error: error.message, reason: error.reason, user: error.user })
+      throw error
+    }
     if (managed !== undefined) return send(200, managed)
     if (method === 'GET' && pathname === '/client/inbox') return send(200, await this.inbox(v, new URL(req.url ?? '/', 'http://x').searchParams))
     if (method === 'POST' && pathname === '/client/inbox/alerts') return send(200, await this.acknowledgeAlerts(v, await readJson(req)))

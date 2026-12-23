@@ -200,8 +200,9 @@ export class Requests {
     if (result && typeof result['code'] === 'string' && match('/client/guilds/:id/invites', r.route)) {
       const pairing = await this.hub.store.pairingState(result['code'])
       // Once used or expired the code is worth nothing: drop it from the stored result too.
-      if (pairing !== 'ready') await this.db.execute({ sql: 'UPDATE change_requests SET result = ? WHERE id = ?', args: [JSON.stringify({ ...result, code: null, pairing }), r.id] })
-      result = { ...result, code: pairing === 'ready' && secrets ? result['code'] : null, pairing }
+      if (pairing !== 'ready') await this.db.execute({ sql: 'UPDATE change_requests SET result = ? WHERE id = ?', args: [JSON.stringify({ ...result, code: null, ways: null, pairing }), r.id] })
+      const shown = pairing === 'ready' && secrets
+      result = { ...result, code: shown ? result['code'] : null, ways: shown ? this.hub.codeWays(result['code']) : null, pairing }
     }
     return { id: r.id, kind: r.kind, summary: r.summary, reason: r.reason, origin: r.origin, method: r.method, route: r.route, body: JSON.parse(r.body) as unknown, status: r.status, created_at: Number(r.created_at), expires_at: Number(r.expires_at), decided_at: r.decided_at === null ? null : Number(r.decided_at), result, undoable: Boolean(r.undo) }
   }

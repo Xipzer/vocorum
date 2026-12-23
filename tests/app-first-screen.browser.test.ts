@@ -51,8 +51,8 @@ async function typeCode(said: string) {
 
 check('a code problem says which, with its own fix and no Advanced setup', async () => {
   for (const [said, sentence] of [
-    ['BAD_CODE: Pairing code expired', 'This code has expired. Make a new one'],
-    ['BAD_CODE: Pairing code already used', 'This code was already used. Make a new one'],
+    ['BAD_CODE: Pairing code expired', 'This code has expired. Ask who invited you'],
+    ['BAD_CODE: Pairing code already used', 'This code was already used. Ask who invited you'],
     ['BAD_CODE: Unknown pairing code', 'That code is not right. Check it against the other screen.'],
   ]) {
     const { text, advanced } = await typeCode(said!)

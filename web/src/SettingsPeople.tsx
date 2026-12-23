@@ -8,7 +8,7 @@ import { channelAudience } from '../../src/channel-audience.ts'
 import { qrMatrix } from '../../src/qr.ts'
 import { copyText, useCopyMark } from './clipboard.tsx'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { api, within, type AppDownload, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
+import { api, ApiError, within, type AppDownload, type CodeWays, type SignInCode, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
 import { hubAway } from './writes.ts'
 import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
@@ -229,13 +229,20 @@ function QrCode({ text }: { text: string }) {
   )
 }
 
-export function CodeCard({ code, expires, note, qr, current }: { code: string; expires: number; note: string; qr?: boolean; current?: () => boolean }) {
-  const link = qr ? `${shareOrigin()}/#pair=${code}` : null
+const ONLY_HERE = 'No other device can reach this hub yet: it is open on this computer only. Your phone and other computers need a private network between your devices first, such as Tailscale.'
+const here = (origin: string) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(origin).hostname)
+
+/** A code to send to `to`, with what brings the other device in: the hub's setup page, which the app's camera takes too,
+ *  or this page's own address where the hub has no such page. `onAnew`: another, once it ran out. */
+export function CodeCard({ code, expires, ways, to, onAnew, current }: { code: string; expires: number; ways?: CodeWays | null; to: string; onAnew?: () => void; current?: () => boolean }) {
+  const link = ways?.link ?? (ways === null && here(shareOrigin()) ? null : `${shareOrigin()}/#pair=${code}`)
   // A prompt may outlive this receipt. Copy and Share supersede each
   // other here, in addition to the clipboard's global latest-write check.
   const card = useRef<HTMLDivElement>(null)
   const attempt = useRef(0)
   const [expired, setExpired] = useState<number>()
+  // Made from a row at the foot of a phone, it would stand below what he sees.
+  useEffect(() => { void card.current?.scrollIntoView({ block: 'nearest' }) }, [code])
   useLayoutEffect(() => {
     // An open card can outlast its pairing, including while Share is open.
     // Check the wall clock on use too: a hidden window can delay timers.
@@ -254,7 +261,7 @@ export function CodeCard({ code, expires, note, qr, current }: { code: string; e
       document.removeEventListener('visibilitychange', check)
     }
   }, [code, expires])
-  if (expired === expires || !(Date.now() < expires)) return <div className="settings-item-note" role="status">This code expired. Make a new one in Members.</div>
+  if (expired === expires || !(Date.now() < expires)) return <div className="settings-item-note" role="status">{onAnew ? <>The code expired. <button type="button" className="button small" onClick={onAnew}>New code</button></> : 'This code expired. Make a new one in Members.'}</div>
   const begin = () => {
     const id = ++attempt.current
     return () => id === attempt.current && Date.now() < expires && !!card.current?.isConnected &&
@@ -282,9 +289,18 @@ export function CodeCard({ code, expires, note, qr, current }: { code: string; e
         {typeof navigator.share === 'function' && <button className="button small" onClick={() => void share(link)}><Icon name="share" size={16} /> Share invite</button>}
         <button className="button small" onClick={() => void copy(link)}><Icon name="link" size={16} /> Copy link</button>
       </div>}
-      <div className="settings-item-note">Expires {fmtTime(expires)}. {note}</div>
+      <div className="settings-item-note">{link ? <>For {to}, until {fmtTime(expires)}.{ways && ` Hub: ${ways.hub.short}.`}</> : ONLY_HERE}</div>
     </div>
   )
+}
+
+/** A code for someone who is signed in nowhere, where that has just been said of them. */
+export function NewCode({ who }: { who: { id: string; name: string } }) {
+  const [code, setCode] = useState<SignInCode | null>(null)
+  const feedback = useFeedback()
+  const make = () => void feedback.run(async () => setCode(await api.welcome(who.id)))
+  return code ? <CodeCard code={code.code} expires={code.expires_at} ways={code.ways} to={who.name} onAnew={make} />
+    : <><button type="button" className="button small" onClick={make}>New sign-in code</button><Feedback text={feedback.text} /></>
 }
 
 // --- roles
@@ -659,8 +675,11 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
   const edit = (next: InviteDraft) => {
     inviteDrafts.set(audience, next)
     setDraft(next)
+    setKnown(null)
   }
-  const [result, setResult] = useState<{ id: string; username: string; name: string; code: string; expires: number; access: number; sameMembers: () => boolean } | null>(null)
+  const [result, setResult] = useState<{ id: string; username: string; name: string; code: string; expires: number; ways?: CodeWays | null; access: number; sameMembers: () => boolean } | null>(null)
+  // Whose name was typed for someone new: the owner takes them back as who they were.
+  const [known, setKnown] = useState<{ id: string; name: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const request = useRef<symbol | null>(null)
   const feedback = useFeedback({ latestOnly: true })
@@ -717,7 +736,7 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
     const visible = () => source.isConnected && !source.closest('[inert], [aria-hidden="true"], [data-leaving]')
     if (request.current || !visible() || !current()) return
     const live = store.data.state!
-    if (person ? !live.users.some(u => u.id === person && !u.bot) || live.members?.[guild]?.some(m => m.user_id === person) : username.trim().length < 2) return
+    if (person ? (person !== known?.id && !live.users.some(u => u.id === person && !u.bot)) || (person !== known?.id && live.members?.[guild]?.some(m => m.user_id === person)) : username.trim().length < 2) return
     const key = JSON.stringify([audience, person ? 'member' : 'new', person ?? username.trim()])
     if (inviting.has(key)) return
     const actor = live.members?.[guild]?.find(m => m.user_id === live.me.id)
@@ -731,7 +750,13 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
     setBusy(true)
     setResult(null)
     void feedback.run(async () => {
-      const r = await api.invite(guild, person ? { user_id: person } : { username: username.trim(), ...(display.trim() && { global_name: display.trim() }) })
+      const r = await api.invite(guild, person ? { user_id: person } : { username: username.trim(), ...(display.trim() && { global_name: display.trim() }) }).catch((e: unknown) => {
+        const who = e instanceof ApiError && e.reason === 'known' ? (e.body as { user?: { id: string; name: string } }).user : undefined
+        if (!who) throw e
+        if (valid()) setKnown(who)
+        return null
+      })
+      if (!r) return
       if (request.current !== token || !viewer()) return
       if (r.user.bot || (person ? r.user.id !== person : r.user.username !== username.trim())) throw new Error('The invitation was not confirmed.')
       const sameMembers = membership?.bind(r.user.id)
@@ -742,10 +767,15 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
       if (!person && unchanged) inviteDrafts.delete(audience)
       if (person) {
         await store.loadState()
-        if (valid()) feedback.set({ ok: true, text: 'Added to the server.' })
+        if (!valid()) return
+        setKnown(null)
+        if (!r.code) return feedback.set({ ok: true, text: 'Added to the server.' })
+        inviteDrafts.delete(audience)
+        setResult({ sameMembers: () => !!store.data.state?.members?.[guild]?.some(m => m.user_id === person), id: person, username: r.user.username, name: nameOf(r.user), code: r.code, expires: r.expires_at, ways: r.ways, access: store.data.viewerVersion ?? 0 })
+        setOpen(false)
         return
       }
-      if (sameMembers && r.code && r.expires_at) setResult({ sameMembers, id: r.user.id, username: r.user.username, name: nameOf(r.user), code: r.code, expires: r.expires_at, access })
+      if (sameMembers && r.code && r.expires_at) setResult({ sameMembers, id: r.user.id, username: r.user.username, name: nameOf(r.user), code: r.code, expires: r.expires_at, ways: r.ways, access })
       if (unchanged) setOpen(false)
     }).finally(() => {
       inviting.delete(key)
@@ -764,14 +794,14 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
         </button>
       )}
     >
-      {result && confirmed && <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} qr note={`Send it to ${result.name}. They can scan the QR code or enter the code under New device.`} />}
+      {result && confirmed && <CodeCard current={() => current() && result.sameMembers()} code={result.code} expires={result.expires} ways={result.ways} to={result.name} />}
       {open ? (
         <form
           className="settings-create"
           aria-label="Invite a person"
           onSubmit={(e) => {
             e.preventDefault()
-            invite(e.currentTarget)
+            invite(e.currentTarget, known?.id)
           }}
         >
           <div className="settings-two">
@@ -786,12 +816,13 @@ function InvitePerson({ ctx, state, first }: { ctx: GuildCtx; state: HubState; f
             </label>
           </div>
           <Feedback text={feedback.text} />
+          {known && <p className="settings-item-note" role="status">You invited {known.name} before.</p>}
           <div className="settings-actions">
             <button type="button" className="button medium" onClick={() => { inviteDrafts.delete(audience); dismiss() }}>
               Cancel
             </button>
             <button type="submit" className="button medium success" disabled={busy || ctx.checking || username.trim().length < 2}>
-              <Waits on={busy} failed={feedback.text?.ok === false}>Create invite</Waits>
+              <Waits on={busy} failed={feedback.text?.ok === false}>{known ? 'Invite again' : 'Create invite'}</Waits>
             </button>
           </div>
         </form>
@@ -853,38 +884,47 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
       store.apply('GUILD_MEMBER_REMOVE', { guild_id: ctx.guild.id, user })
     })
   if (removing && (!canRemove || !removing.current())) setRemoving(null)
+  const canCode = state.hub_owner !== false && !me && !user?.bot && !ctx.checking
   // What ends a membership is behind the row, as Discord's: never a red button in the open beside every name.
   const [menu, setMenu] = useState<SheetAt | null>(null)
-  if (menu && !canRemove) setMenu(null)
-  const more = (at: SheetAt) => canRemove && !removing && setMenu(at)
+  if (menu && !canRemove && !canCode) setMenu(null)
+  const more = (at: SheetAt) => (canRemove || canCode) && !removing && setMenu(at)
   const press = usePress(more)
-  // Someone imported from Discord who has no device yet: the owner sends them a first code.
-  const [welcome, setWelcome] = useState<{ code: string; expires_at: number; current: () => boolean } | null>(null)
+  // The owner sends anyone a code for their next device: who never had one is asked in the open, the rest is behind the
+  // row (signed out everywhere, or the only phone is lost). Where they are still signed in, it takes those devices' place.
+  const [welcome, setWelcome] = useState<SignInCode & { current: () => boolean } | null>(null)
   const [welcoming, setWelcoming] = useState(false)
-  const canWelcome = Boolean(user?.pending) && state.hub_owner !== false && !ctx.checking
-  const currentWelcome = () => {
+  const [stillOn, setStillOn] = useState<number | null>(null)
+  const canWelcome = canCode && Boolean(user?.pending)
+  const currentCode = () => {
     const live = store.data.state
-    return !!live && live.hub_owner !== false && !ctx.resolving() && !!ctx.current(member) &&
-      currentGuild(live).id === ctx.guild.id && !!live.users.find(u => u.id === member.user_id)?.pending
+    return !!live && live.hub_owner !== false && !ctx.resolving() && !!ctx.current(member) && currentGuild(live).id === ctx.guild.id
   }
   // The same row can survive loss and restoration of owner access. Drop
   // its old receipt permanently, including one still awaiting a response.
   if (welcome && !welcome.current()) setWelcome(null)
-  const sendWelcome = () => {
-    if (welcoming || !currentWelcome()) return
+  if (stillOn && !canCode) setStillOn(null)
+  const sendCode = (again = false) => {
+    if (welcoming || !currentCode()) return
+    // Someone who never had a device has used it once they have one.
+    const isPending = () => !!store.data.state?.users.find(u => u.id === member.user_id)?.pending
+    const first = isPending(), current = () => currentCode() && (!first || isPending())
     setWelcoming(true)
+    setStillOn(null)
     void feedback.run(async () => {
       try {
-        const reply = await api.welcome(member.user_id)
-        if (currentWelcome()) setWelcome({ ...reply, current: currentWelcome })
+        const reply = await api.welcome(member.user_id, again)
+        if (current()) setWelcome({ ...reply, current })
       } catch (e) {
-        if (currentWelcome()) throw e
+        if (!current()) return
+        if (!again && e instanceof ApiError && e.reason === 'signed-in') return setStillOn(Number((e.body as { devices?: number }).devices) || 1)
+        throw e
       }
     }).finally(() => setWelcoming(false))
   }
   return (
     <div className="settings-member">
-      <div className="settings-member-main" {...(canRemove && press)}>
+      <div className="settings-member-main" {...((canRemove || canCode) && press)}>
         <span className="member-avatar">
           <Avatar id={member.user_id} name={nameOf(user)} size="panel" version={user?.avatar} />
           <i className={`presence ${status}`} aria-label={status} />
@@ -900,11 +940,11 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
           <div className="settings-item-note">{user?.pending ? `${user.username} · Not yet on Vocorum` : user?.username}</div>
         </div>
         {canWelcome && !welcome && (
-          <button className="button small" disabled={welcoming} onClick={sendWelcome}>
+          <button className="button small" disabled={welcoming} onClick={() => sendCode()}>
             Welcome
           </button>
         )}
-        {canRemove && !removing && (
+        {(canRemove || canCode) && !removing && (
           <button className="icon-button" aria-haspopup="menu" aria-label={`More for ${nameOf(user)}`} title="More" onClick={(e) => more(below(e.currentTarget))}>
             <Icon name="more" size={20} />
           </button>
@@ -913,13 +953,15 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
       {menu && (
         <Sheet
           spec={{ at: menu, title: nameOf(user), groups: [
-            [{ label: me ? W.leaveServer : W.removeFromServer, icon: me ? 'signout' : 'close', red: true, run: () => setRemoving({ current: stillAllowed }) }],
+            ...(canCode && !canWelcome ? [[{ label: 'New sign-in code', icon: 'handset' as const, run: () => sendCode() }]] : []),
+            ...(canRemove ? [[{ label: me ? W.leaveServer : W.removeFromServer, icon: me ? 'signout' as const : 'close' as const, red: true, run: () => setRemoving({ current: stillAllowed }) }]] : []),
             idItems({ label: W.copyUserId, icon: 'copyId' as const, run: () => void copyText(member.user_id) }),
           ] }}
           onClose={() => setMenu(null)}
         />
       )}
-      {welcome && <CodeCard current={welcome.current} code={welcome.code} expires={welcome.expires_at} qr note={`Send it to ${nameOf(user)}. They open Vocorum on their device and enter it under New device.`} />}
+      {welcome && <CodeCard current={welcome.current} code={welcome.code} expires={welcome.expires_at} ways={welcome.ways} to={nameOf(user)} onAnew={() => sendCode()} />}
+      {stillOn !== null && <Confirm text={`${nameOf(user)} is signed in on ${stillOn} device${stillOn === 1 ? '' : 's'}. A new code signs ${stillOn === 1 ? 'it' : 'them'} out.`} action="New code" onCancel={() => setStillOn(null)} onConfirm={() => sendCode(true)} />}
       {removing && (
         <Confirm
           text={me ? `Leave ${ctx.guild.name}? You will need an invite to come back.` : `Remove ${nameOf(user)} from ${ctx.guild.name}? They lose access to its channels.`}
@@ -1424,7 +1466,7 @@ function ThisComputerApp({ downloads }: { downloads: AppDownload[] }) {
 function ThisComputerOnly({ link, downloads }: { link: string | null; downloads: AppDownload[] }) {
   return (
     <div className="settings-add-text">
-      <p className="settings-item-note">No other device can reach this hub yet: it is open on this computer only. Your phone and other computers need a private network between your devices first, such as Tailscale.</p>
+      <p className="settings-item-note">{ONLY_HERE}</p>
       {link && (
         <>
           <ThisComputerApp downloads={downloads} />

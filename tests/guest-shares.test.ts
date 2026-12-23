@@ -216,8 +216,7 @@ test('End access: signed out everywhere, also a window that is open and a code n
   await c(`/client/people/${toni.id}/end/undo`)
   expect((await c(`/client/people/${toni.id}/shares`, 'GET')).shares).toEqual(had)
   // His devices are signed out; a new code lets him in again, for a day.
-  const again = await c(`/client/users/${toni.id}/welcome`).catch((e: Error) => e.message)
-  expect(String(again)).toContain('409')
+  expect(await c(`/client/users/${toni.id}/welcome`)).toMatchObject({ code: expect.any(String), expires_at: expect.any(Number) })
 })
 
 test('his app was off when it was taken away: at its next connection it is told to read anew', async () => {

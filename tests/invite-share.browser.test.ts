@@ -6,9 +6,14 @@ test.skipIf(!ready)('phone app: only a created invite can be shared, and the lin
   try {
     const p = await f.page('phone', {}, { ios: true })
     await p.addInitScript(() => {
-      const record = (url: string) => { document.body.dataset.inviteMatches = String(url === `${location.origin}/#pair=${document.querySelector('.settings-code code')?.textContent}`) }
+      const record = (url: string) => { document.body.dataset.inviteMatches = String(url === `http://hub.example.test/?code=${document.querySelector('.settings-code code')?.textContent}`) }
       Object.defineProperty(navigator, 'share', { value: async ({ url }: ShareData) => record(url!) })
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (url: string) => record(url) } })
+    })
+    // As a hub that other devices reach answers: the setup page of Add a device, which the app's camera takes.
+    await p.route('**/client/guilds/*/invites', async (route) => {
+      const response = await route.fetch(), json = await response.json()
+      await route.fulfill({ response, json: { ...json, ways: { hub: { name: 'hub.example.test', short: 'desk' }, link: `http://hub.example.test/?code=${json.code}` } } })
     })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.getByRole('button', { name: 'Channels' }).first().tap()
@@ -27,6 +32,7 @@ test.skipIf(!ready)('phone app: only a created invite can be shared, and the lin
       await card.screenshot({ path: `${shots}/invite-${stage}-${theme}.png`, mask: [card.locator('code, svg.settings-qr')], maskColor: '#444', animations: 'disabled' })
     }
     expect(await share.count()).toBe(1)
+    expect(await card.innerText()).toMatch(/For testguest, until .*\. Hub: desk\./)
     for (const button of [share, card.getByRole('button', { name: 'Copy link' })]) {
       await p.evaluate(() => { delete document.body.dataset.inviteMatches })
       await button.tap()

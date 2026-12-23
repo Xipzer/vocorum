@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, type EndedAccess } from '../api.ts'
 import { Dialog } from '../Dialog.tsx'
+import { NewCode } from '../SettingsPeople.tsx'
 import { FormError } from '../ErrorNote.tsx'
 import { Waits } from '../WaitRing.tsx'
 
@@ -54,7 +55,8 @@ export function Ended({ who, ended, undoBy, busy, onAgain, onClose }: EndedShown
   }
   if (undo === 'done') return (
     <Dialog title={`${who.name} is back in your servers`} className="access-sheet" onClose={onClose} footer={(close) => <button type="button" className="button primary" onClick={close}>Done</button>}>
-      <p>Their devices need a new link: Settings, Members, Invite. What was stopped does not go on.</p>
+      <p>What was stopped does not go on, and their devices stay signed out.</p>
+      <NewCode who={who} />
     </Dialog>
   )
   const added = ended?.added.filter((a) => !gone.has(a.kind + a.id)) ?? []

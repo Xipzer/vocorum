@@ -28,7 +28,7 @@ import { ThreadCounts } from './thread-counts.ts'
 import { WaitingSends } from './waiting-sends.ts'
 import { ClientEvents, type Audience } from './events.ts'
 import { RESUME, Sessions, withoutWords, type SessionSummary } from './sessions.ts'
-import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
+import { deviceListener, loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { promised, promisesKept } from './connect-machine.ts'
 import { generalOf } from './kimaki-general.ts'
 import { machineGuilds, machineTrust } from './machine-trust.ts'
@@ -874,6 +874,18 @@ export class Hub {
   async refreshGuilds() {
     await this.syncGuilds()
     this.access.invalidate()
+  }
+
+  async signedInDevices(userId: string) {
+    return (await this.store.listDevices()).filter((d) => !d.revokedAt && this.userOf(d) === userId)
+  }
+
+  /** How another device gets in with this code, as Add a device shows it: the hub's name for the app, and the address of
+   *  its setup page, which the app's camera and any browser take. null: no other device reaches the hub this way. */
+  codeWays(code: string): { hub: { name: string; short: string }; link: string } | null {
+    const listener = deviceListener(this.options.config) ? this.privateListener : null
+    const link = listener?.pairingLinks(code).setup
+    return listener && link ? { hub: { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName }, link } : null
   }
 
   // The person a device belongs to (devices from before several people: the owner).

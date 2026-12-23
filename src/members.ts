@@ -16,6 +16,13 @@ import type { Viewer } from './client-api.ts'
 import { deviceListener } from './config.ts'
 import type { Overwrite } from './store.ts'
 
+/** A name typed for someone new is that of someone who was here: the owner takes them back by their id, or picks another name. */
+export class KnownPerson extends HttpError {
+  readonly reason = 'known'
+  constructor(readonly user: { id: string; name: string }) {
+    super(409, 'That username is taken')
+  }
+}
 const INVITE_TTL_MS = 24 * 3600_000
 // Kimaki gives agent (shell) access to members with a role of this name, and
 // takes it away with the other: only the hub owner may create or name them.
@@ -112,18 +119,37 @@ export class Members {
     if (guildId === this.hub.options.config.adminGuildId) throw new HttpError(400, 'The Admin server is only for you and your admin agent')
     if (typeof body['user_id'] === 'string') {
       const user = await this.prisma.user.findUnique({ where: { id: body['user_id'] } })
-      if (!user || user.bot || !(await this.hub.access.peers(v.userId)).has(user.id)) throw new HttpError(404, 'Unknown user')
+      // Who is in no server any more (an ended friend) is known to the owner alone.
+      if (!user || user.bot || this.hub.guests.is(user.id) || !(this.hub.access.isHubOwner(v.userId) || (await this.hub.access.peers(v.userId)).has(user.id))) throw new HttpError(404, 'Unknown user')
+      const owner = this.hub.access.isHubOwner(v.userId) && user.id !== v.userId
+      // Out of every server, and invited again: as new, so no device of before is signed in either.
+      if (owner && !(await this.hub.community.inAServer(user.id))) await this.hub.fullAccess.signOut(user.id)
       await this.hub.community.letIn(guildId, user.id)
-      return { user: await this.hub.settings.profile(user.id), code: null, expires_at: null }
+      // Signed in nowhere: with the code that brings him in, where the owner adds him.
+      const out = owner && !(await this.hub.signedInDevices(user.id)).length
+      const code = out ? await this.hub.community.welcome(v, user.id) : { code: null, expires_at: null }
+      return { user: await this.hub.settings.profile(user.id), ...code }
     }
     const username = typeof body['username'] === 'string' ? body['username'].trim().toLowerCase() : ''
     if (!/^[a-z0-9_.]{2,32}$/.test(username)) throw new HttpError(400, 'username must be 2 to 32 letters, digits, dots or underscores')
-    if (await this.prisma.user.findFirst({ where: { username } })) throw new HttpError(409, 'That username is taken')
+    const known = await this.prisma.user.findFirst({ where: { username } })
+    if (known) throw (await this.comesBack(v, known)) ? new KnownPerson({ id: known.id, name: known.globalName || known.username }) : new HttpError(409, 'That username is taken')
     const globalName = typeof body['global_name'] === 'string' && body['global_name'].trim() ? body['global_name'].trim().slice(0, 32) : null
     const userId = await this.hub.twin.createUser({ username, globalName })
     await this.hub.community.letIn(guildId, userId)
     const code = await this.hub.store.createPairing(`${username}'s first device`, { userId, ttlMs: INVITE_TTL_MS })
-    return { user: await this.hub.settings.profile(userId), code, expires_at: Date.now() + INVITE_TTL_MS }
+    return { user: await this.hub.settings.profile(userId), code, expires_at: Date.now() + INVITE_TTL_MS, ways: this.hub.codeWays(code) }
+  }
+
+  // The name is somebody's: one who is in no server any more (ended or removed), or whose code ran out before he used it.
+  // The hub owner alone hears it. A member who is signed in, or has a code that still works, only has the name; one copied
+  // from Discord who was never here is not meant by a name typed in. It is asked first: his code is a sign-in as him, with all he wrote and read, and
+  // the name may have been typed for someone new.
+  private async comesBack(v: Viewer, user: { id: string; bot: boolean }) {
+    const { hub } = this
+    return hub.access.isHubOwner(v.userId) && !user.bot && !hub.access.isHubOwner(user.id) && !hub.guests.is(user.id)
+      && (!(await hub.community.inAServer(user.id)) || (!(await hub.signedInDevices(user.id)).length && !(await hub.store.openCode(user.id))))
+      && !(await hub.community.onDiscord(await hub.community.pending())).has(user.id)
   }
 
   // Kick (Manage Server, and only people below you), or leave (yourself).

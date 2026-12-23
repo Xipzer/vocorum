@@ -236,7 +236,7 @@ function Login({ again, onBack, onDone }: { again?: boolean; onBack?: () => void
           </button>
         ) : (
           <>
-            <p className="login-help">No code? On a device that is signed in, open Settings, Devices, Add a device.</p>
+            <p className="login-help">No code? Ask who invited you, or on a device that is signed in open Settings, Devices, Add a device.</p>
             {named === null && (
               <button className="link-button login-help" onClick={() => setNamed('')}>
                 Advanced setup

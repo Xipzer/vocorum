@@ -25,6 +25,14 @@ const WELCOME_TTL_MS = 24 * 3600_000
 // A guest's code: he signs in on one device, the day he is told (guests.ts).
 const GUEST_TTL_MS = 24 * 60 * 60_000
 
+/** Someone who is signed in somewhere gets a new code only in exchange for those devices. */
+export class StillSignedIn extends HttpError {
+  readonly reason = 'signed-in'
+  constructor(readonly devices: number) {
+    super(409, 'They are signed in on a device. A new code signs it out.')
+  }
+}
+
 type Role = { id: string; name: string; color?: number; hoist?: boolean; position?: number; permissions?: string; managed?: boolean; mentionable?: boolean; flags?: number }
 type Member = { user: { id: string; username?: string; global_name?: string | null; avatar?: string | null; bot?: boolean }; nick?: string | null; roles?: string[]; joined_at?: string }
 type Overwrite = { id: string; type: number; allow: string; deny: string }
@@ -112,8 +120,19 @@ export class Community {
     await this.mark('member', [`${guildId}:${userId}`])
   }
 
+  // Let in by an invite: with nothing of a time before. The roles went with the membership; rights given to them alone, and
+  // private threads they were in, go here (an Undo of End access puts all of it back by itself: comesBack).
   async letIn(guildId: string, userId: string) {
     await this.init()
+    if (!(await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId } } }))) {
+      const channels = await this.prisma.channel.findMany({ where: { guildId }, select: { id: true, type: true } })
+      const here = new Set(channels.map((c) => c.id))
+      for (const [channel, list] of await this.hub.store.overwrites()) {
+        if (here.has(channel) && list.some((o) => o.type === 1 && o.id === userId)) await this.hub.store.setOverwrite(channel, { id: userId, remove: true })
+      }
+      await this.prisma.threadMember.deleteMany({ where: { userId, channelId: { in: channels.filter((c) => c.type === 12).map((c) => c.id) } } })
+      this.hub.access.invalidate()
+    }
     await this.mark('invited', [`${guildId}:${userId}`])
     await this.comesBack(guildId, userId)
   }
@@ -326,18 +345,30 @@ export class Community {
     return new Set(members.map((m) => m.userId))
   }
 
-  // A code for someone who has not joined yet, from the owner's own device (never the CLI's
-  // admin API, so an agent cannot get one). Earlier unused codes of theirs stop working.
-  async welcome(v: Viewer, userId: string) {
+  async inAServer(userId: string) {
+    return (await this.prisma.guildMember.count({ where: { userId, guildId: { in: [...this.hub.guildIds] } } })) > 0
+  }
+
+  // A code for someone's next device, from the owner's own device (never the CLI's admin API, so an agent cannot get
+  // one): not joined yet, signed out everywhere, or the only phone is lost. Earlier unused codes of theirs stop working,
+  // and `again`, asked of him where they are still signed in, signs those devices out: a code never makes a second hand on
+  // an account that its owner does not see.
+  async welcome(v: Viewer, userId: string, again = false) {
     if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner can welcome people')
     const user = await this.prisma.user.findUnique({ where: { id: userId } })
     if (!user || user.bot) throw new HttpError(404, 'Unknown person')
-    if (!(await this.pending()).has(userId)) throw new HttpError(409, 'They have already joined. To add a device, they make a code from a device they have.')
+    if (userId === this.hub.options.config.ownerUserId) throw new HttpError(409, 'A device of your own is added with Add a device')
+    const guest = this.hub.guests.is(userId)
+    if (guest && !(this.hub.guests.on && this.hub.guests.here(userId))) throw new HttpError(404, 'Unknown person')
+    // Ended: he is let into a server first (an invite), or the code would open an empty hub. A guest is in none.
+    if (!guest && !(await this.inAServer(userId)) && !(await this.pending()).has(userId)) throw new HttpError(409, 'They are in no server. Invite them to one.')
+    const signedIn = (await this.hub.signedInDevices(userId)).length
+    if (signedIn && !again) throw new StillSignedIn(signedIn)
+    if (signedIn) await this.hub.fullAccess.signOut(userId)
     await this.db.execute({ sql: 'DELETE FROM pairings WHERE user_id = ? AND used_at IS NULL', args: [userId] })
-    if (this.hub.guests.is(userId) && !(this.hub.guests.on && this.hub.guests.here(userId))) throw new HttpError(404, 'Unknown person')
-    const ttlMs = this.hub.guests.is(userId) ? GUEST_TTL_MS : WELCOME_TTL_MS
+    const ttlMs = guest ? GUEST_TTL_MS : WELCOME_TTL_MS
     const code = await this.hub.store.createPairing(`${user.username}'s first device`, { userId, ttlMs })
-    return { code, expires_at: Date.now() + ttlMs }
+    return { code, expires_at: Date.now() + ttlMs, ways: this.hub.codeWays(code) }
   }
 
   async emojiOf(guildId: string) {

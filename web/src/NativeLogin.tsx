@@ -42,7 +42,7 @@ export const FAILURES: Record<string, { text: string; then?: 'hub' | 'advanced' 
   NO_NETWORK: { text: 'This device is offline. Connect to Wi-Fi or mobile data, then try again.' },
   NO_CAMERA: { text: 'This device has no camera here. Enter the code instead.', then: 'code' },
   CAMERA_DENIED: { text: 'Vocorum may not use the camera. Allow it in Settings, Vocorum, Camera, or enter the code instead.', then: 'code' },
-  NOT_VOCORUM: { text: 'That QR code is not from Vocorum. Scan the one under Settings, Devices, Add a device.' },
+  NOT_VOCORUM: { text: 'That QR code is not from Vocorum. Scan the one you were sent, or the one under Settings, Devices, Add a device.' },
   CERT_MISMATCH: { text: "The hub's certificate does not match, so nothing was sent. Someone may be in between: scan the QR code instead, which checks it, or compare the fingerprint in Advanced setup.", then: 'advanced' },
   HUB_TOO_OLD: { text: 'Your hub is too old for codes. Scan the QR code instead, or update the hub first.' },
 }
@@ -153,7 +153,7 @@ export function NativeLogin({ again, onBack, onDone }: { again?: boolean; onBack
       <div className="login-card">
         <div className="login-head">
           <h1>{paired !== null && step === 'start' ? called || 'Vocorum' : step === 'advanced' ? 'Advanced setup' : further ? ADD_HUB : 'Add this device'}</h1>
-          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? 'On the hub’s computer, run vocorum pair with a name for this device and --app. Then scan or enter what it shows.' : further ? 'Its owner sends you a link or a code.' : 'On a device that is signed in, open Settings, Devices, Add a device.')}</p>
+          <p>{busy ? <WaitLine>{busy}</WaitLine> : (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? whyOut() ?? new URL(paired).hostname : again ? 'On the hub’s computer, run vocorum pair with a name for this device and --app. Then scan or enter what it shows.' : further ? 'Its owner sends you a link or a code.' : 'Use what you were sent. Or on a device that is signed in, open Settings, Devices, Add a device.')}</p>
         </div>
         {error && (
           <FormError className="login-error" actions={error.then === 'advanced' && step !== 'advanced' ? [{ label: 'Open Advanced setup', run: () => go('advanced') }] : []}>{error.text}</FormError>

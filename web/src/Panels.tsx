@@ -21,7 +21,7 @@ import { StillRows } from './StillRows.tsx'
 import { profileSheet, userMenu, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
-import { api, ApiError, call, type Bookmark, type Channel, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type Schedule, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type SessionLink, type SessionSummary } from './api.ts'
+import { api, ApiError, call, type Bookmark, type Channel, type CodeWays, type Presence, type PresenceStatus, type HubRequest, type HubState, type Reminder, type Schedule, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type SessionLink, type SessionSummary } from './api.ts'
 import { AuthorAvatar, Avatar, GuildPicture, StatusDot } from './Avatar.tsx'
 import { useOffer } from './offer.ts'
 import { usePreviewedMessage } from './Notice.tsx'
@@ -2235,7 +2235,7 @@ const expiry = (ms: number) => {
 
 // An approved "invite a person": the new person's first pairing code, for the owner to send.
 // The hub gives the code only to the owner's own devices, and only while it can be used.
-type InviteResult = { user?: { username: string; global_name?: string | null }; code?: string | null; expires_at?: number; pairing?: 'ready' | 'used' | 'expired' }
+type InviteResult = { user?: { username: string; global_name?: string | null }; code?: string | null; expires_at?: number; ways?: CodeWays | null; pairing?: 'ready' | 'used' | 'expired' }
 function inviteOf(request: HubRequest) {
   if (request.status !== 'approved' || !/^\/client\/guilds\/\d+\/invites$/.test(request.route ?? '')) return null
   return (request.result as InviteResult | null) ?? null
@@ -2245,7 +2245,7 @@ function InviteOutcome({ request, invite }: { request: HubRequest; invite: Invit
   const guilds = useStore((d) => d.state?.guilds)
   const name = invite.user ? (invite.user.global_name ?? invite.user.username) : 'They'
   const guild = guilds?.find((g) => request.route?.includes(`/guilds/${g.id}/`))?.name ?? 'the server'
-  if (invite.code && invite.expires_at) return <CodeCard code={invite.code} expires={invite.expires_at} qr note={`Send it to ${name}. They open Vocorum on their device and enter it under New device, or scan the code.`} />
+  if (invite.code && invite.expires_at) return <CodeCard code={invite.code} expires={invite.expires_at} ways={invite.ways} to={name} />
   return (
     <div className="request-outcome">
       {invite.pairing === 'used' ? `${name} has joined.` : invite.pairing === 'expired' ? 'This code expired. Make a new one in Members.' : `${name} was added to ${guild}. Nothing to send.`}
