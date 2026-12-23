@@ -344,6 +344,21 @@ test.skipIf(!ready)('it is ended after his last word, before the note is stored:
   } finally { await context.close() }
 }, 60_000)
 
+// The page could not read those pieces before the process ended; the device has them.
+for (const [more, what] of [[0, 'nothing'], [2, 'only its end']] as const) test.skipIf(!ready)(`it is ended and the page has ${what} of the recording: the note goes whole from its pieces`, async () => {
+  const { context, p, end, run } = await start()
+  try {
+    await run('read')
+    await run('blind', 1_500)
+    expect(await run('record')).toBe('locked')
+    await p.waitForTimeout(1_500)
+    await end()
+    if (more) await run('speak', more)
+    expect(await run('send')).toEqual({ ends: ['sent'], took: [`voice-message.m4a ${15_000 + more * 5_000}`] })
+    expect((await run('read')).notes).toEqual([])
+  } finally { await context.close() }
+}, 60_000)
+
 test.skipIf(!ready)('it is ended as a recording is cut short, before that is stored: the box keeps all of it', async () => {
   const { context, end, run } = await start()
   try {

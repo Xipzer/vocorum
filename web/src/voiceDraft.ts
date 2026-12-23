@@ -149,17 +149,21 @@ export async function readable(d: VoiceDraft): Promise<VoiceDraft> {
 }
 /**
  * A take as it left the microphone, before its pieces on this device go with its first write. Where the page cannot
- * read it any more (onBytesLost) it is put together from those. Throws where they are not there either: the take is
- * not written then, so what the device has of it stays and comes back at the next start.
+ * read it any more, or has less of it than was recorded (onBytesLost), it is put together from those. Throws where
+ * they cannot be read either: the take is not written then, so what the device has of it stays and comes back at the
+ * next start.
  */
 export async function wholeTake(d: VoiceDraft): Promise<VoiceDraft> {
   const reads = async (blob: Blob) => blob.size > 0 && (await blob.arrayBuffer().catch(() => null))?.byteLength === blob.size
-  if (await reads(d.blob)) return d
+  const here = await reads(d.blob), size = Math.max(d.blob.size, d.nonce && recorded.get(d.nonce) || 0)
+  if (here && d.blob.size === size) return d
   const blob = d.nonce && await onceRead(async () => {
     const pieces = new Blob(await piecesOf(await database(), voiceBox(d.key), d.nonce!), { type: d.blob.type })
-    if (!pieces.size || pieces.size < d.blob.size) return null
+    // A piece the device could not take either: the more of the two goes.
+    if (!pieces.size || pieces.size < (here ? d.blob.size + 1 : size)) return null
     return await reads(pieces) ? whole(pieces) : undefined
   })
+  if (blob === null && here) return d
   if (!blob) throw damagedHere('voice note')
   return { ...d, blob }
 }
@@ -276,7 +280,10 @@ export async function saveVoice(key: string, d?: VoiceDraft, from?: string, frag
     tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error)
   }))
   if (!applied) return false
-  if (fragments) appLetGo(fragments, !d)
+  if (fragments) {
+    recorded.delete(fragments)
+    appLetGo(fragments, !d)
+  }
   if (d && next?.revision) d.revision = next.revision
   if (from) memory.delete(from)
   if (d) memory.set(key,d); else memory.delete(key)
@@ -292,6 +299,8 @@ const piecesOf = (db: IDBDatabase, box: string, nonce: string) => new Promise<Bl
 const lockName = (box: string, nonce: string) => `vocorum-recording:${box}:${nonce}`
 let generation = 0
 const active = new Set<string>()
+/** By a take's nonce, for as long as its pieces are kept: how many bytes the microphone gave. */
+const recorded = new Map<string, number>()
 export function recordVoice(box: string, nonce: string, warn: () => void) {
   const session = generation, name = lockName(box, nonce)
   active.add(name)
@@ -318,6 +327,7 @@ export function recordVoice(box: string, nonce: string, warn: () => void) {
     nonce,
     box,
     append(chunk: Blob) {
+      recorded.set(nonce, (recorded.get(nonce) ?? 0) + chunk.size)
       // Its bytes and not the Blob, which goes with storage's process (device-db.ts). The piece that is being written
       // as that ends is refused; the next connection takes it.
       const bytes = chunk.arrayBuffer().then((bytes) => unpack({ bytes, type: chunk.type }), () => chunk)
@@ -333,6 +343,7 @@ export function recordVoice(box: string, nonce: string, warn: () => void) {
         if (session !== generation) return
         if (save) return void await save()
         await write()
+        recorded.delete(nonce)
         appLetGo(nonce, true)
       } catch { failure() }
       finally { active.delete(name); unlock() }

@@ -78,7 +78,7 @@ type Hold = { id: number; el: Element; at: number; from: Point; last: Point; lin
 // An open microphone, its level meter with it. The app's is open for one take, whose journal it has from the start.
 type Mic = { stream?: MediaStream; audio: AudioContext | null; source: MediaStreamAudioSourceNode | null; level: (() => number) | null; dead: boolean; app?: { rec: AppTake; journal: ReturnType<typeof recordVoice>; take?: Take } }
 type Take = {
-  mic: Mic; mime: string; chunks: BlobPart[]; media?: MediaRecorder; started: number
+  mic: Mic; mime: string; chunks: BlobPart[]; /** Bytes heard, also of a piece that cannot be read any more. */ size: number; media?: MediaRecorder; started: number
   end?: 'send' | 'cancel' | 'lost'; reason?: string; settled?: boolean; wait?: number; whole?: boolean
   journal?: ReturnType<typeof recordVoice>; events: RecorderEvents; going?: Going
   /** Where its sound goes when it is recorded from the sound graph (offGraph). */
@@ -494,7 +494,7 @@ export class Recorder {
     if (take.mic.app && !take.whole) {
       if (take.end === 'send') take.reason = STOPPED
       take.end = 'lost'
-      if (audio.size < 1024) {
+      if (take.size < 1024) {
         void journal!.finish(async () => {})
         events.onEmpty(journal!.nonce)
         return events.onError(STOPPED)
@@ -504,7 +504,7 @@ export class Recorder {
     // recorder that failed says so; a take that only ended before the first sound arrived (a
     // short hold on a microphone slow to open, an interruption) goes without a word, as on
     // Discord: nothing went wrong, and the microphone is not to blame.
-    if (audio.size < 1024 && !(take.end === 'lost' && await hasSamples(audio))) {
+    if (take.size < 1024 && !(take.end === 'lost' && await hasSamples(audio))) {
       void journal?.finish()
       if (take.end === 'lost' && take.reason !== INTERRUPTED) return events.onError(`${take.reason} Nothing was recorded.`)
       return events.onEmpty(journal?.nonce)
@@ -608,7 +608,7 @@ export class Recorder {
     this.attempt = null
     if (this.pressed) timed(this.pressed.cold ? 'mic-live-cold' : 'mic-live-warm', performance.now() - this.pressed.at, 0)
     this.pressed = null
-    const take: Take = (this.take = { mic, mime: mic.app ? 'audio/mp4' : pickMime(), chunks: [], events: this.events(), started: clock(), journal: mic.app?.journal })
+    const take: Take = (this.take = { mic, mime: mic.app ? 'audio/mp4' : pickMime(), chunks: [], size: 0, events: this.events(), started: clock(), journal: mic.app?.journal })
     if (mic.app) mic.app.take = take
     else try {
       if (offGraph(mic)) {
@@ -647,6 +647,7 @@ export class Recorder {
     // Its bytes, as soon as they are read: the page loses every Blob it holds when iOS ends the process that has them
     // (device-db.ts), and a take went without its beginning, or as an empty one, and nothing said so.
     const at = take.chunks.push(sound) - 1, { size } = sound
+    take.size += size
     void sound.arrayBuffer().then((bytes) => { if (bytes.byteLength === size) take.chunks[at] = bytes }, () => {})
     take.journal?.append(sound)
   }
