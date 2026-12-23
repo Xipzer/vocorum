@@ -40,18 +40,21 @@ export function securityHeaders(frames: string[] = []) {
 
 // View as (guest-view.ts) is a load of the page of its own, under /view-as/<person>. What a page draws by its address goes
 // out with the owner's sign-in and cannot carry the pass, so here pictures and films are the page's own files, or bytes
-// it fetched itself. The app's own worker is not started for it either.
+// it fetched itself. What stands on another host goes out without a sign-in of this hub, so it is shown as to the guest.
+// The app's own worker is not started for it either.
 export const VIEW_PAGE = '/view-as/'
 export function viewHeaders(origins: string[]) {
   const own = (...paths: string[]) => origins.flatMap((o) => paths.map((p) => `${o}${p}`)).join(' ')
+  const lines = SECURITY_HEADERS['content-security-policy'].split('; ')
+  const outside = (what: string) => lines.find((line) => line.startsWith(`${what} `))!.split(' ').filter((s) => s.startsWith('https://')).join(' ')
   const only: Record<string, string> = {
-    'img-src': `data: blob: ${own('/assets/', '/emoji/', '/icons/', '/icon.svg', '/favicon.svg', '/icon-192.png', '/icon-512.png')}`,
-    'media-src': `blob: ${own('/assets/')}`,
+    'img-src': `data: blob: ${own('/assets/', '/emoji/', '/icons/', '/icon.svg', '/favicon.svg', '/icon-192.png', '/icon-512.png')} ${outside('img-src')}`,
+    'media-src': `blob: ${own('/assets/')} ${outside('media-src')}`,
     'worker-src': own('/assets/'),
-    'frame-src': "'none'",
+    'frame-src': outside('frame-src'),
     'object-src': "'none'",
   }
-  const kept = SECURITY_HEADERS['content-security-policy'].split('; ').filter((line) => !Object.hasOwn(only, line.split(' ')[0]!))
+  const kept = lines.filter((line) => !Object.hasOwn(only, line.split(' ')[0]!))
   return { ...SECURITY_HEADERS, 'content-security-policy': [...kept, ...Object.entries(only).map(([k, v]) => `${k} ${v}`)].join('; ') }
 }
 

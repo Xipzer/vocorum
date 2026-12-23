@@ -38,7 +38,8 @@ export class GuestViews {
   as(pass: unknown, device: DeviceRow | null): DeviceRow {
     const p = typeof pass === 'string' ? this.passes.get(pass) : undefined
     const stands = p && device && device.id === p.device && this.hub.userOf(device) === p.owner && this.hub.access.isHubOwner(p.owner) && p.until >= performance.now() && this.hub.guests.here(p.guest)
-    if (!stands) throw new HttpError(401, 'This view is over')
+    // 410 and not 401 to a device that is signed in: an app answers a 401 with a new sign-in, which would not help.
+    if (!stands) throw new HttpError(device ? 410 : 401, 'This view is over')
     p.until = performance.now() + VIEW_MS
     return { ...device, id: p.id, userId: p.guest, kind: 'web', viewedBy: { deviceId: p.device, userId: p.owner } }
   }

@@ -42,7 +42,7 @@ import { endJson, match, readBody, readJson, sendJson, TEXT_LIMIT } from './http
 import type { Hub } from './hub.ts'
 import { BOOKMARKS_MAX, sha256, type AttachmentRow, type DeviceRow, type NotificationSetting } from './store.ts'
 import { DEFAULT_LEVEL } from './notifications.ts'
-import { GUESTS_FEATURE } from './shares.ts'
+import { GUESTS_FEATURE } from './guests.ts'
 import { readable, P, THREAD_TYPES } from './access.ts'
 import { SharedReads } from './shared-reads.ts'
 import { StateCheckpoints } from './state-checkpoints.ts'

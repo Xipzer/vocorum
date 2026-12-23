@@ -11,7 +11,6 @@ import type { Hub } from './hub.ts'
 import { match, readJson } from './http.ts'
 import { REDACTED, maskSecrets } from './mask-secrets.ts'
 
-export const GUESTS_FEATURE = 'guests-v1'
 const UNDO_MS = 10_000
 const CODE_MS = 24 * 60 * 60_000
 const PRIVATE: number = ChannelType.PrivateThread

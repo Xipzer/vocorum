@@ -45,9 +45,11 @@ afterAll(() => t?.cleanup())
 
 test('it answers what the guest\'s own device is answered', async () => {
   const his = await sam.json('/client/state'), mine = await (await seen('/client/state')).json() as any
+  expect([mine.device.name, his.device.name]).toEqual(['', expect.stringMatching(/./)])
   for (const s of [his, mine]) for (const key of ['device', 'notifications']) delete s[key]
   expect(mine).toEqual(his)
   expect(mine.guest).toBe(true)
+  expect(mine.features).toEqual(['guests-v1'])
   const messages = `/client/channels/${thread}/messages`
   expect(await (await seen(messages)).json()).toEqual(await sam.json(messages))
   // His own rights are not mixed in: neither a file that was not shared nor anything else of his.
@@ -71,8 +73,8 @@ test('a pass is good for the device that asked, and one that is over is refused 
   expect((await kim.device.fetch(`/client/people/${id}/view`, { method: 'POST' })).status).toBe(404)
   expect((await owner.fetch(`/client/people/${kim.userId}/view`, { method: 'POST' })).status).toBe(404)
   const second = await pairedDevice(t.hub, 'second')
-  for (const d of [kim.device, sam, second]) expect((await seen('/client/state', {}, d)).status).toBe(401)
-  for (const bad of ['', 'x', `${pass}x`]) for (const address of ['/client/state', `/attachments/${file}`]) expect((await seen(address, {}, owner, bad)).status).toBe(401)
+  for (const d of [kim.device, sam, second]) expect((await seen('/client/state', {}, d)).status).toBe(410)
+  for (const bad of ['', 'x', `${pass}x`]) for (const address of ['/client/state', `/attachments/${file}`]) expect((await seen(address, {}, owner, bad)).status).toBe(410)
   const real = performance.now.bind(performance)
   let on = 0
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => real() + on)
@@ -83,7 +85,7 @@ test('a pass is good for the device that asked, and one that is over is refused 
     expect((await seen('/client/state')).status).toBe(200)
   }
   on += VIEW_MS + 1000
-  expect((await seen('/client/state')).status).toBe(401)
+  expect((await seen('/client/state')).status).toBe(410)
   clock.mockRestore()
   pass = await view()
 })
@@ -114,7 +116,7 @@ test('its window hears what he hears after it named the pass, and is nobody\'s p
   await owner.json(`/client/people/${id}/end`, { method: 'POST' })
   await t.hub.events.endExpired()
   expect(await closed).toBe(4001)
-  expect((await seen('/client/state')).status).toBe(401)
+  expect((await seen('/client/state')).status).toBe(410)
   await owner.json(`/client/people/${id}/end/undo`, { method: 'POST' })
   pass = await view()
 })
@@ -140,7 +142,10 @@ test('its page may draw nothing by an address of this hub but the app\'s own fil
   expect(own['img-src']).toContain("'self'")
   for (const what of ['img-src', 'media-src', 'worker-src', 'frame-src']) {
     expect(as[what]).not.toContain("'self'")
-    for (const source of as[what]!.filter((s) => s.startsWith('http'))) expect(new URL(source).pathname).toMatch(/^\/(assets\/|emoji\/|icons\/|icon|favicon)/)
+    // Of this hub only the app's own files; of other hosts what the page may show everywhere, to the letter.
+    const theirs = (own[what] ?? []).filter((s) => s.startsWith('https://'))
+    for (const source of theirs) expect(as[what]).toContain(source)
+    for (const source of as[what]!.filter((s) => s.startsWith('http') && !theirs.includes(s))) expect(new URL(source).pathname).toMatch(/^\/(assets\/|emoji\/|icons\/|icon|favicon)/)
   }
   expect(as['script-src']).toEqual(own['script-src'])
   fs.rmSync(dir, { recursive: true })

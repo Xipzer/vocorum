@@ -22,6 +22,8 @@ import { TooDeep, maskJson, maskSecrets } from './mask-secrets.ts'
 import { DEFAULT_LEVEL, type PushPayload } from './notifications.ts'
 import type { DeviceRow } from './store.ts'
 
+/** What the page asks for before it shows anything of guests, the owner's as well as the guest's. */
+export const GUESTS_FEATURE = 'guests-v1'
 export type ShareKind = 'category' | 'channel' | 'thread'
 // `items`: every channel and thread it opens, each named: one made later is not among them.
 // `refs`: what was pressed: the area, the channel, the threads. `declined`: what stands in it and stays shut.
@@ -483,8 +485,9 @@ export class Guests {
       guest: true,
       me: { id: userId },
       hub_owner: false,
-      device: { id: device.id, name: device.name },
-      features: [],
+      // In a view the device is the owner's, and none of the guest's.
+      device: { id: device.id, name: device.viewedBy ? '' : device.name },
+      features: [GUESTS_FEATURE],
       agent: 'connected',
       bot: { id: config.botUserId },
       input_guild_id: config.guildId,
