@@ -117,8 +117,9 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
                 </div>
               </div>
             )}
-            {canPost && !composing && (
-              <button className="button success" onClick={() => setComposing(true)}>
+            {/* Its place stays while a post is written: the tags beside it do not move. */}
+            {canPost && (!composing || tags.length > 0) && (
+              <button className="button success" style={composing ? { visibility: 'hidden' } : undefined} onClick={() => setComposing(true)}>
                 <Icon name="plus" size={16} />
                 New post
               </button>

@@ -423,6 +423,15 @@ button.sheet-way-out:focus-visible {
 .sheet-layer.phone :where(.sheet-item > svg:first-child) {
   stroke-width: 2;
 }
+/* A person to pick: their picture, as large as in the list of conversations; smaller in a computer's menu. */
+.sheet-item > .avatar.panel {
+  width: 24px;
+  height: 24px;
+}
+.sheet-layer.phone .sheet-item > .avatar.panel {
+  width: 32px;
+  height: 32px;
+}
 /* His status, 16 across in a glyph's 26, as Discord's Change Online Status. */
 .sheet-layer.phone .sheet-item > .status-icon {
   width: 16px;

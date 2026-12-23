@@ -2717,7 +2717,7 @@ function newDmSheet(state: HubState, at: SheetAt, onOpen: (id: string) => void):
     title: 'New message',
     groups: [
       people.length
-        ? people.map((u) => ({ label: displayName(u), sub: `@${u.username}`, icon: 'at' as const, run: () => open({ recipient_id: u.id }) }))
+        ? people.map((u) => ({ label: displayName(u), sub: `@${u.username}`, art: <Avatar id={u.id} name={displayName(u)} size="panel" version={u.avatar} immediate />, run: () => open({ recipient_id: u.id }) }))
         : [{ label: W.inviteToServer, sub: 'No one else is on this hub yet', icon: 'invite' as const, run: () => sessionActions.settings?.('invite') }],
     ],
   }
