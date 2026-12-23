@@ -4,6 +4,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { openHearing } from '../src/talk/hearing.ts'
 import { loadFrom } from '../src/talk/libs.ts'
@@ -64,22 +66,25 @@ test('what was said before is forgotten by the voice detector after a second of 
   expect(turn.speaking).toBe(true)
 })
 
-test('while the hearing works, the sound of the reply is not held up', async () => {
-  // A slow computer: every model holds up its thread for a while.
-  const programs = path.join(dir, 'slow')
-  const at = path.join(programs, 'node_modules/onnxruntime-node')
-  fs.mkdirSync(at, { recursive: true })
-  fs.writeFileSync(path.join(at, 'index.js'), `
+// The runtime of the models: each holds up its thread for a while.
+const standIn = (heldUp: number) => `
     class Tensor { constructor(type, data, dims) { this.data = data; this.dims = dims } }
     const zeros = (...dims) => new Tensor('', new Float32Array(dims.reduce((a, b) => a * b)), dims)
     const run = async (feeds) => {
-      const until = Date.now() + (feeds.audio_signal ? 400 : 1)
+      const until = Date.now() + (feeds.audio_signal ? ${heldUp} : 1)
       while (Date.now() < until);
       if (feeds.audio_signal) return { outputs: zeros(1, 1024, 1), cache_last_channel_next: zeros(1), cache_last_time_next: zeros(1), cache_last_channel_len_next: zeros(1) }
       if (feeds.input) return { output: new Tensor('', Float32Array.of(Math.abs(feeds.input.data[100]) > 0.1 ? 0.9 : 0.1), [1, 1]), stateN: zeros(2, 1, 128) }
       return { outputs: new Tensor('', Float32Array.of(0, 1), [1, 1, 1, 2]), states: zeros(1), 162: zeros(1) }
     }
-    module.exports = { Tensor, InferenceSession: { create: async () => ({ run }) } }`)
+    module.exports = { Tensor, InferenceSession: { create: async () => ({ run }) } }`
+
+test('while the hearing works, the sound of the reply is not held up', async () => {
+  // A slow computer.
+  const programs = path.join(dir, 'slow')
+  const at = path.join(programs, 'node_modules/onnxruntime-node')
+  fs.mkdirSync(at, { recursive: true })
+  fs.writeFileSync(path.join(at, 'index.js'), standIn(400))
   const tokens = path.join(programs, 'tokens')
   fs.writeFileSync(tokens, '\u2581No 0\n<blk> 1\n')
   const hearing = await openHearing(programs, { encoder: '', decoder: '', joiner: '', tokens, vad: '', turn: '' }, (error) => { throw error })
@@ -97,6 +102,25 @@ test('while the hearing works, the sound of the reply is not held up', async () 
   expect(longest).toBeGreaterThan(300)
   expect(late).toBeLessThan(250)
 })
+
+test('the built program, one file for all of it, starts its hearing too, and one that stops says so', async () => {
+  const root = path.resolve(import.meta.dirname, '..'), file = path.join(root, `tests/.talk-built-${process.pid}.mjs`)
+  const programs = path.join(dir, 'built'), at = path.join(programs, 'node_modules/onnxruntime-node')
+  fs.mkdirSync(at, { recursive: true })
+  fs.writeFileSync(path.join(at, 'index.js'), standIn(1))
+  fs.writeFileSync(path.join(programs, 'tokens'), '\u2581No 0\n<blk> 1\n')
+  const files = { encoder: '', decoder: '', joiner: '', tokens: path.join(programs, 'tokens'), vad: '', turn: '' }
+  try {
+    // As scripts/build.mjs does it.
+    await build({ entryPoints: [path.join(root, 'src/cli.ts')], outfile: file, bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'error', nodePaths: [path.join(root, 'vendor/discord-digital-twin/node_modules')],
+      plugins: [{ name: 'external-packages', setup: (b) => b.onResolve({ filter: /^[^./]/ }, (args) => (args.path.startsWith('discord-digital-twin') || path.isAbsolute(args.path) ? undefined : { path: args.path, external: true })) }] })
+    expect(await openHearing(programs, files, () => {}, pathToFileURL(file))).toBeTypeOf('function')
+    fs.writeFileSync(file, 'process.exit(0)')
+    await expect(openHearing(programs, files, () => {}, pathToFileURL(file))).rejects.toThrow('it stopped with code 0')
+  } finally {
+    fs.rmSync(file, { force: true })
+  }
+}, 30_000)
 
 test('the spectrum is the Fourier transform', () => {
   const n = 64

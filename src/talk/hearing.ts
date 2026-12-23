@@ -15,11 +15,13 @@ export type EarsLike = Pick<Ears, 'push' | 'close'>
 export type Hearing = (on: EarsEvents) => EarsLike
 
 /** `ended`: the hearing broke off, and nothing more is heard. */
-export async function openHearing(programs: string, files: Files, ended: (error: Error) => void): Promise<Hearing> {
-  const worker = new Worker(new URL(import.meta.url), { workerData: { talkHearing: true, programs, files } })
+export async function openHearing(programs: string, files: Files, ended: (error: Error) => void, program = new URL(import.meta.url)): Promise<Hearing> {
+  const worker = new Worker(program, { workerData: { talkHearing: true, programs, files } })
   const talks = new Map<number, EarsEvents>()
   await new Promise<void>((resolve, reject) => {
-    worker.on('error', (error) => (reject(error), ended(error as Error)))
+    const over = (error: Error) => (reject(error), ended(error))
+    worker.on('error', over)
+    worker.on('exit', (code) => over(new Error(`it stopped with code ${code}`)))
     worker.on('message', (news: News) => ('ready' in news ? resolve() : talks.get(news.talk)?.[news.on](news.what)))
   })
   let last = 0

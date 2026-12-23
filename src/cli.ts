@@ -29,6 +29,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { isMainThread, workerData } from 'node:worker_threads'
 import { botEnv, deviceListener, hubPaths, initHub, loadConfig, readSecret, saveConfig, snowflake, type HubConfig } from './config.ts'
 import { checkMachineGuilds, machineGuilds, machineTrust } from './machine-trust.ts'
 import { HubStore, outsideStore } from './store.ts'
@@ -754,7 +755,9 @@ async function main() {
   }
 }
 
-main().catch((error: Error) => {
+// The built program is one file, and Talk's hearing starts that file anew in a thread of its own (talk/hearing.ts).
+if (!isMainThread && workerData?.talkHearing) await import('./talk/hearing.ts')
+else main().catch((error: Error) => {
   console.error(error.message)
   process.exit(1)
 })
