@@ -190,13 +190,15 @@ On a new address only the name has to point there (Tailscale: give this machine
 the old one's name), and desktop or iPhone apps need a new link: vocorum pair <name> --app.
 The backup holds the CA's key, which stays valid: once the restored hub works, wipe
 the old machine's hub folder and any copy of the backup, or keep them offline.`,
-  update: `vocorum update [--check] [--yes] [--json]
+  update: `vocorum update [--check] [--signed-commit] [--unsigned COMMIT] [--yes] [--json]
 
 Shows what is new where this hub was cloned from, with each version's notes, and
 installs it: a backup first, then the new code, its packages and a build, then a
 restart. If any step fails, the version you had is put back and started again.
   --check   only say what is available; change nothing
   --yes     install without asking
+  --signed-commit   print the commit to merge into a copy you changed (docs/update-with-an-agent.md)
+  --unsigned COMMIT  install this one version without a signature; asks twice, for emergencies only
 The hub also checks by itself every six hours (one tiny request) and tells the
 owner in the app. vocorum config set updates auto installs new versions when no
 agent is working; updates off stops the checks.`,
@@ -261,7 +263,7 @@ function help(key: string) {
   console.log(HELP[key] ?? Object.values(HELP).map((h) => h.split('\n')[0]).join('\n'))
 }
 
-const BOOLEAN = new Set(['help', 'download', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'no-service', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep'])
+const BOOLEAN = new Set(['help', 'download', 'open', 'again', 'check', 'replace', 'delete-data', 'app', 'here', 'signed-commit', 'no-service', 'remove', 'json', 'yes', 'dry-run', 'no-service', 'detach', 'no-files', 'no-private-threads', 'private-threads', 'threads', 'kimaki-keep'])
 
 const str = (v: string | true | undefined) => (typeof v === 'string' ? v : undefined)
 
@@ -593,6 +595,27 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
         console.log(`\n${when(r.date)}  ${r.title}`)
         for (const note of r.notes) console.log(`  - ${note}`)
       }
+    }
+    if (flags['signed-commit'] === true) {
+      const next = await updates.toMerge(repo)
+      await emit(next, () => {
+        if (next && !next.checked) console.error('Not checked: nothing here is signed yet, so this is the newest version on the page it came from.')
+        console.log(next ? next.commit : 'nothing newer')
+      })
+      return true
+    }
+    if (flags['unsigned'] !== undefined) {
+      const commit = str(flags['unsigned']) ?? ''
+      if (!process.stdin.isTTY) throw new Error('This is done by a person at the hub\'s own computer, in a terminal.')
+      console.log('Nobody has checked this version. Whoever made it can do anything on this computer that you can.\nDo this only when somebody you trust gave you this id, by voice or in person, and told you why.')
+      const { typed } = await import('./ask.ts')
+      if ((await typed('Type the id again to install it: ')) !== commit) {
+        console.log('Nothing changed.')
+        return true
+      }
+      const result = await updates.apply(paths, repo, { unsigned: commit, log: (line) => console.log(line) })
+      if (result?.status === 'failed') process.exitCode = 1
+      return true
     }
     const checked = await updates.check(paths, repo)
     if (!checked.supported) {

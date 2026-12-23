@@ -1,4 +1,4 @@
-// A yes/no question on the terminal, for every question the CLI asks.
+// A question on the terminal, for every one the CLI asks.
 
 import readline from 'node:readline/promises'
 import type { Readable, Writable } from 'node:stream'
@@ -7,13 +7,19 @@ import type { Readable, Writable } from 'node:stream'
 // on, and readline would take its markers for typed text; the shell turns it on again for itself.
 export const PASTE_OFF = '\x1b[?2004l'
 
-export async function ask(question: string, { defaultYes = false, input = process.stdin, output = process.stdout }: { defaultYes?: boolean; input?: Readable; output?: Writable & { isTTY?: boolean } } = {}): Promise<boolean> {
+type Terminal = { input?: Readable; output?: Writable & { isTTY?: boolean } }
+
+export async function typed(question: string, { input = process.stdin, output = process.stdout }: Terminal = {}): Promise<string> {
   if (output.isTTY) output.write(PASTE_OFF)
   const rl = readline.createInterface({ input, output })
   try {
-    const answer = (await rl.question(question)).trim().toLowerCase()
-    return answer === '' ? defaultYes : answer === 'y' || answer === 'yes'
+    return (await rl.question(question)).trim()
   } finally {
     rl.close()
   }
+}
+
+export async function ask(question: string, { defaultYes = false, ...terminal }: { defaultYes?: boolean } & Terminal = {}): Promise<boolean> {
+  const answer = (await typed(question, terminal)).toLowerCase()
+  return answer === '' ? defaultYes : answer === 'y' || answer === 'yes'
 }

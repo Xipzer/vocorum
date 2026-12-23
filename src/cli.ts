@@ -307,7 +307,10 @@ async function main() {
     }
     case 'start': {
       const { foreignData, portTaken, quietEnvironment, rehearsal } = await import('./rehearsal.ts')
-      if (rehearsal()) quietEnvironment(paths.root)
+      if (rehearsal()) {
+        quietEnvironment(paths.root)
+        await (await import('./update-trust.ts')).provesItself()
+      }
       const { source } = await import('./updates.ts')
       const version = path.resolve(import.meta.dirname, '..')
       const owner = source(version).dataOf?.(version)

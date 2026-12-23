@@ -12,9 +12,8 @@ It asks you before the restart, and when the new version and your change want di
 Copy this to your agent. If your copy is not in `~/vocorum`, change the first line.
 
 ```text
-Update my Vocorum hub in ~/vocorum to the newest main and keep my own changes.
-Follow docs/update-with-an-agent.md in that folder, step by step. If the file is not there
-yet, read it with: git fetch origin && git show origin/main:docs/update-with-an-agent.md
+Update my Vocorum hub in ~/vocorum to the newest published version and keep my own changes.
+Follow docs/update-with-an-agent.md in that folder, step by step.
 Ask me before you restart the hub, and before you drop or rewrite any change of mine.
 ```
 
@@ -33,13 +32,19 @@ export PATH="$(node -e "import('./bin/pnpm.mjs').then((m) => console.log(m.pnpmP
 ```bash
 git status --short
 git branch --show-current
-git fetch origin
-git log --oneline origin/main..HEAD     # the person's own commits
-git log --oneline HEAD..origin/main     # what is new
+NEW=$(vocorum update --signed-commit) && echo "$NEW"
+git log --oneline "$NEW"..HEAD          # the person's own commits
+git log --oneline HEAD.."$NEW"          # what is new
 ```
 
-Nothing in the first and third list: there is nothing to keep, so run `vocorum update` and
-stop here. Nothing in the last list: it is up to date, so say so and stop.
+`--signed-commit` fetches, checks the publisher's signature and prints the one commit to work with.
+Read, merge and run nothing else from the page Vocorum came from. If it says "nothing newer", say so
+and stop. If it refuses, tell the person its sentence and stop: that is not yours to work around.
+If it says "Not checked", nothing is signed there yet; tell the person that too, and go on.
+A version from before this command does not know it: then `git fetch origin` once and use
+`NEW=$(git rev-parse origin/main)`. Say that nobody has checked that one.
+
+Nothing in the first and third list: there is nothing to keep, so run `vocorum update` and stop here.
 
 **2. Save the changes that are not in a commit.** Say in the message what they do. Leave out
 files with keys or passwords, and tell the person about them.
@@ -54,7 +59,7 @@ git commit -m "My changes: <what they do>"
 ```bash
 git worktree add -b with-newest ../vocorum-next HEAD
 cd ../vocorum-next
-git merge origin/main
+git merge "$NEW"
 ```
 
 On a conflict, read both sides and keep what each was for. If they cannot both stay, ask the
@@ -69,8 +74,8 @@ pnpm test <the test files that belong to the changed files>
 pnpm build
 ```
 
-If the merge touched `pnpm-lock.yaml`, take the lock file of `origin/main` and run
-`pnpm install` once. A test that fails: run it on `origin/main` alone too. If it passes there,
+If the merge touched `pnpm-lock.yaml`, take the lock file of `$NEW` and run
+`pnpm install` once. A test that fails: run it on `$NEW` alone too. If it passes there,
 the person's change needs work. Fix that, or stop and say what is wrong.
 
 **5. Say what you found, and ask.** What is new, which changes were kept and how, what the

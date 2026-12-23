@@ -27,13 +27,15 @@ import { backstage, CommandError, git, history, run, type Release } from './git.
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { forgetCompressed } from './static.ts'
+import { handOver, SIGNED_BRANCH, signedVersion, trust } from './update-trust.ts'
 import { writeWhole } from './whole-file.ts'
 
 // pid and beat_at: the updater process and its last heartbeat, so a run whose updater died reads as ended.
 export type Run = { from: string; to: string; started_at: number; finished_at: number | null; status: 'running' | 'done' | 'failed'; step: string; error: string | null; pid?: number; beat_at?: number }
 export type UpdateMode = 'off' | 'notify' | 'auto'
 // current: what runs. target and available: what is newer. blocked: why it cannot be installed.
-export type Found = { current: Release; source: string; target: string | null; available: Release[]; blocked: string | null }
+// signed: when the publisher last signed a version this hub can read; absent where nothing was signed.
+export type Found = { current: Release; source: string; target: string | null; available: Release[]; blocked: string | null; signed?: string }
 export type Checked = { supported: false; reason: string } | ({ supported: true; checked_at: number } & Found)
 
 const stateFile = (paths: HubPaths) => path.join(paths.root, 'update.json')
@@ -151,6 +153,31 @@ function sameProgram(a: string, b: string) {
   return one.includes(PROGRAM[0]!) && one.join('\n') === two.join('\n') && one.every((file) => fs.readFileSync(path.join(a, file)).equals(fs.readFileSync(path.join(b, file))))
 }
 
+// What there is to install: the newest version the publisher signed. Of anything else not a word is shown.
+async function publishedVersion(repo: string, from: { remote: string; branch: string }): Promise<{ commit: string; signed?: string } | { blocked: string }> {
+  const heads = [`refs/heads/${from.branch}`, ...(trust.keys ? [`refs/heads/${SIGNED_BRANCH}`] : [])]
+  const listed = new Map((await git(repo, ['ls-remote', from.remote, ...heads], 30_000)).split('\n').map((line) => line.split(/\s+/)).map(([commit = '', ref = '']) => [ref, commit]))
+  const tip = listed.get(heads[0]!) ?? ''
+  if (!/^[0-9a-f]{40,64}$/.test(tip)) throw new Error(`${from.remote} has no branch ${from.branch}`)
+  if (!trust.keys) return { commit: tip }
+  const signed = await signedVersion(repo, from.remote, listed.has(heads[1]!), trust.keys)
+  if (signed === 'wrong') return { blocked: `The signature on what ${from.remote} publishes is not from Vocorum, so nothing is installed. The hub looks again by itself.` }
+  if (signed !== 'missing') return { commit: signed.commit, signed: signed.at }
+  return trust.required ? { blocked: `What ${from.remote} publishes is not signed, so nothing is installed. The hub looks again by itself.` } : { commit: tip }
+}
+
+async function fetchVersion(repo: string, from: { remote: string; branch: string }, commit: string) {
+  const here = () => git(repo, ['cat-file', '-e', `${commit}^{commit}`]).then(() => true, () => false)
+  if (!(await here())) await git(repo, ['fetch', '--quiet', '--no-tags', from.remote, from.branch], 300_000)
+  // Signed or named, and no longer in the branch: asked for by its id.
+  if (!(await here())) await git(repo, ['fetch', '--quiet', '--no-tags', from.remote, commit], 300_000)
+}
+
+async function changedByHand(repo: string): Promise<string | null> {
+  const changed = (await git(repo, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean).map((l) => l.trim().replace(/^\S+\s+/, ''))
+  return changed.length ? `Files in this checkout were changed by hand (${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ', …' : ''}). Undo those changes, or give your agent the task in docs/update-with-an-agent.md: it keeps them.` : null
+}
+
 const gitCheckout: UpdateSource = {
   runs: () => true,
   commit: (repo) => git(repo, ['rev-parse', 'HEAD']),
@@ -164,7 +191,7 @@ const gitCheckout: UpdateSource = {
     if (typeof from === 'string') return from
     const [current] = await history(repo, '-1')
     if (!current) return 'This checkout has no commits.'
-    const found = { current, source: `${from.remote}/${from.branch}`, target: null, available: [], blocked: null }
+    const found: Found = { current, source: `${from.remote}/${from.branch}`, target: null, available: [], blocked: null }
     const ancestor = (a: string, b: string) => git(repo, ['merge-base', '--is-ancestor', a, b]).then(() => true, () => false)
     // A checkout with commits of its own is someone's fork: they update it by hand and are not
     // nagged. Known from what was last fetched or installed, so such a hub never contacts its remote at all.
@@ -175,19 +202,18 @@ const gitCheckout: UpdateSource = {
     if (inBranch) await noteInstalled(repo, current.commit)
     const published = inBranch || (await ancestor('HEAD', INSTALLED))
     if (!published && (await has(tracking))) return own
-    const listed = await git(repo, ['ls-remote', from.remote, `refs/heads/${from.branch}`], 30_000)
-    const target = listed.split(/\s+/)[0] ?? ''
-    if (!/^[0-9a-f]{40,64}$/.test(target)) throw new Error(`${from.remote} has no branch ${from.branch}`)
+    const newest = await publishedVersion(repo, from)
+    if ('blocked' in newest) return { ...found, blocked: newest.blocked }
+    const target = newest.commit
+    if (newest.signed) found.signed = newest.signed
     if (target === current.commit) return found
-    if (!(await git(repo, ['cat-file', '-e', `${target}^{commit}`]).then(() => true, () => false))) await git(repo, ['fetch', '--quiet', '--no-tags', from.remote, from.branch], 300_000)
+    await fetchVersion(repo, from, target)
     // The remote is behind this checkout: nothing to install.
     if (await ancestor(target, 'HEAD')) return found
     // The remote's branch was written over. Asked again at every look: it may be put right.
     if (!(await ancestor('HEAD', target))) return published ? { ...found, blocked: `What ${from.remote} publishes now does not continue from the version this hub runs, so nothing is installed. The hub looks again by itself.` } : own
     if (!published) await noteInstalled(repo, current.commit)
-    const changed = (await git(repo, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean).map((l) => l.trim().replace(/^\S+\s+/, ''))
-    const blocked = changed.length ? `Files in this checkout were changed by hand (${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ', …' : ''}). Undo those changes, or give your agent the task in docs/update-with-an-agent.md: it keeps them.` : null
-    return { ...found, target, available: await history(repo, `HEAD..${target}`), blocked }
+    return { ...found, target, available: await history(repo, `HEAD..${target}`), blocked: await changedByHand(repo) }
   },
 
   // Builds the new version beside the running one and tries it on a copy of the data; only then
@@ -222,7 +248,12 @@ const gitCheckout: UpdateSource = {
       await build(stage)
       if (sameProgram(repo, stage) && (await newApp(paths, repo, stage, found, step))) return void (await noteInstalled(repo, found.target))
       step('check', 'Starting the new version on a copy of the hub\'s data')
-      await rehearse(paths, stage, backup)
+      const signatures = path.join(stageRoot(paths), 'signed')
+      try {
+        await rehearse(paths, stage, backup, undefined, found.signed ? await handOver(repo, signatures, found.target) : {})
+      } finally {
+        fs.rmSync(signatures, { recursive: true, force: true })
+      }
       step('restart', 'Switching the hub to it')
       // The running hub's build is kept until the new one answers.
       fs.rmSync(kept, { recursive: true, force: true })
@@ -310,6 +341,26 @@ export async function check(paths: HubPaths, repo: string): Promise<Checked> {
   return checked
 }
 
+const SILENT = 30 * 86_400_000
+// The publisher signs the newest version anew every week, also when nothing is new. So a long silence says
+// something: a line in the health check, and nothing is refused for it (this computer's clock may be wrong).
+export function publisherSilent(paths: HubPaths, now = Date.now()): boolean {
+  const checked = load(paths).checked
+  return !!trust.keys && checked?.supported === true && !!checked.signed && now - Date.parse(checked.signed) > SILENT
+}
+
+// The commit an agent merges into a checkout with changes of its own: the one the publisher signed. null: it
+// has that already. `checked` false: this source has no keys, or nothing is signed yet, and it is the branch's.
+export async function toMerge(repo: string): Promise<{ commit: string; checked: boolean } | null> {
+  const from = await upstream(repo)
+  if (typeof from === 'string') throw new Error(from)
+  const target = await publishedVersion(repo, from)
+  if ('blocked' in target) throw new Error(target.blocked)
+  await fetchVersion(repo, from, target.commit)
+  if (await git(repo, ['merge-base', '--is-ancestor', target.commit, 'HEAD']).then(() => true, () => false)) return null
+  return { commit: target.commit, checked: target.signed !== undefined }
+}
+
 // The checkout moved to another commit after its last build (pulled by hand without building),
 // so the hub would run old code. A folder without git, or not built at all, is not "stale".
 export async function staleBuild(repo: string): Promise<boolean> {
@@ -392,13 +443,28 @@ export async function build(repo: string) {
   await run('pnpm', ['build'], repo, 900_000, searchPath)
 }
 
-// Installs what check() found. Returns what happened (null: nothing to install); throws only
+// One commit, named in full by whoever sits at the hub's own computer, with no signature asked for: the way
+// out when signatures themselves are what is broken. So nothing of update-trust.ts is asked here.
+async function named(repo: string, commit: string): Promise<Found & { target: string }> {
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('Name the version by its full commit id (40 characters).')
+  const from = await upstream(repo)
+  if (typeof from === 'string') throw new Error(from)
+  await fetchVersion(repo, from, commit)
+  const [current] = await history(repo, '-1')
+  if (!current) throw new Error('This checkout has no commits.')
+  if (commit === current.commit) throw new Error('This hub runs that version already.')
+  if (!(await git(repo, ['merge-base', '--is-ancestor', 'HEAD', commit]).then(() => true, () => false))) throw new Error('That version does not continue from the one this hub runs, so it cannot be put in this way.')
+  return { current, source: `${from.remote}/${from.branch}`, target: commit, available: await history(repo, `HEAD..${commit}`), blocked: await changedByHand(repo) }
+}
+
+// Installs what check() found, or the version named in `unsigned`. Returns what happened (null: nothing to install); throws only
 // before anything was started.
-export async function apply(paths: HubPaths, repo: string, { log = () => {} }: { log?: (line: string) => void } = {}): Promise<Run | null> {
-  const checked = await check(paths, repo)
+export async function apply(paths: HubPaths, repo: string, { log = () => {}, unsigned }: { log?: (line: string) => void; unsigned?: string } = {}): Promise<Run | null> {
+  if (unsigned !== undefined && source(repo) !== gitCheckout) throw new Error('This hub is not updated with git.')
+  const checked: Checked = unsigned === undefined ? await check(paths, repo) : { supported: true, checked_at: Date.now(), ...(await named(repo, unsigned)) }
   if (!checked.supported) throw new Error(checked.reason)
-  if (!checked.target || checked.available.length === 0) return null
   if (checked.blocked) throw new Error(checked.blocked)
+  if (!checked.target || (unsigned === undefined && checked.available.length === 0)) return null
   if (running(load(paths).run)) throw new Error('An update is already running.')
   const release = lock(paths)
   try {

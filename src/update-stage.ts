@@ -46,7 +46,7 @@ const freePort = () =>
 // The trial start is asked what the real one will be asked: to copy the databases before it opens
 // them. A version that starts without having made that copy, whole, is not switched to: the
 // switch would have nothing to go back to.
-export async function rehearse(paths: HubPaths, tree: string, data: string, seconds = 60): Promise<void> {
+export async function rehearse(paths: HubPaths, tree: string, data: string, seconds = 60, more: Record<string, string> = {}): Promise<void> {
   fs.mkdirSync(stageRoot(paths), { recursive: true, mode: 0o700 })
   const dir = fs.mkdtempSync(path.join(stageRoot(paths), 'rehearse-'))
   fs.chmodSync(dir, 0o700)
@@ -78,7 +78,7 @@ export async function rehearse(paths: HubPaths, tree: string, data: string, seco
       cwd: tree,
       stdio: ['ignore', log, log],
       windowsHide: true,
-      env: { ...process.env, VOCORUM_DIR: dir, VOCORUM_KIMAKI_DIRS: path.join(dir, 'none'), VOCORUM_SYSTEMCTL: process.platform === 'win32' ? 'false' : '/bin/false', VOCORUM_UI_BUNDLES: '', VOCORUM_REHEARSAL: '1' },
+      env: { ...process.env, VOCORUM_DIR: dir, VOCORUM_KIMAKI_DIRS: path.join(dir, 'none'), VOCORUM_SYSTEMCTL: process.platform === 'win32' ? 'false' : '/bin/false', VOCORUM_UI_BUNDLES: '', VOCORUM_REHEARSAL: '1', ...more },
     })
     fs.closeSync(log)
     let exited = false
