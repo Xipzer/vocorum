@@ -60,6 +60,8 @@ import { forgetMessages } from './message-cache.ts'
 import { IncomingCalls } from './friends/DmCall.tsx'
 import { missed } from './friends/call-words.ts'
 import { FullAccessLine } from './friends/FullAccess.tsx'
+import { shareAction } from './guests/share-action.ts'
+import { ShareHost } from './guests/ShareWith.tsx'
 import { byChannelOrder, byId, DM_GUILD, dmName, dmUser, grantGuard, isDm, machineNamed, machineOf, nameOfChannel, nameOfUser, nameVersion, sameButCounts, sameThing, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useDmPreview, useGrant, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, userById } from './store.ts'
 import { alertActions, bellSheet, effective, serverMuteAction, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { appCan, appPlatform, native, shareOrigin, signInApp } from './native.ts'
@@ -930,7 +932,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       // purpose, and Stop is with the agent, away from Delete. It has no Ctrl or Shift, so Select starts
       // picking, then taps add and remove.
       groups: byFinger() ? [
-        [readAction(thread.id), ...favouriteActions(thread, pin), { label: 'Select', icon: 'todo', run: () => selection.start('threads', thread.id) }],
+        [readAction(thread.id), ...favouriteActions(thread, pin), ...shareAction('thread', thread), { label: 'Select', icon: 'todo', run: () => selection.start('threads', thread.id) }],
         [...models, ...stop],
         alerts ?? [],
         [...rename, edit, link, ...view, ...ids],
@@ -941,7 +943,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
         models,
         view,
         alerts ?? [],
-        [...rename, link, edit, ...ids, ...close],
+        [...rename, ...shareAction('thread', thread), link, edit, ...ids, ...close],
         membership ?? [],
         remove,
         stop,
@@ -1210,6 +1212,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
     const share: SheetAction[] = [
       ...(canInvite(channel.guild_id) ? [{ label: W.inviteToServer, icon: 'invite' as const, run: () => sessionActions.settings?.('invite') }] : []),
       ...favouriteActions(channel, pin),
+      ...shareAction('channel', channel),
       { label: W.copyLink, icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
     ]
     const alerts = store.data.state ? alertActions(store.data.state, channel, at, onSheet) : []
@@ -2417,6 +2420,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                           { label: hidden ? W.expandCategory : W.collapseCategory, icon: 'down', run: () => toggle(category.id) },
                           { label: W.collapseAllCategories, icon: 'down', run: () => fold(Object.fromEntries(categories.map((c) => [c.id, true]))) },
                         ],
+                        shareAction('category', category),
                         alertActions(state, category, at, show),
                         can(P.MANAGE_CHANNELS, category) ? [{ label: W.deleteCategory, icon: 'trash' as const, red: true, run: () => sessionActions.channelSettings?.(category.id, 'delete') }] : [],
                         idItems({ label: W.copyCategoryId, icon: 'copyId' as const, run: () => void copyText(category.id) }),
@@ -3851,6 +3855,7 @@ function Main() {
       <PairLinkHost />
       <NameNewHub />
       <OtherCallHost />
+      <ShareHost />
       <DeleteNotices />
       <OpenHereNotice />
       <ConfirmHereNotice />

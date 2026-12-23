@@ -3,7 +3,7 @@
 
 import { keptTab, useKeepTab } from './tab-memory.ts'
 import { keepFrom, keepPlace, placeFor, restorePlace, takePlace, usePlaceBack, type ListPlace } from './list-place.ts'
-import { BotTag } from './BotTag.tsx'
+import { BotTag, GuestTag } from './BotTag.tsx'
 import { usePins, usePinNews } from './pin-news.ts'
 import { isMac } from './columns.ts'
 import { extensions } from './extensions.tsx'
@@ -3011,6 +3011,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
           <span className="member-line">
             <b style={{ color: nameColor(state, here, u.id) }}><E>{u.global_name ?? u.username}</E></b>
             {u.bot && <BotTag />}
+            {u.guest && <GuestTag />}
             {u.id === owner && (
               <span className="owner-crown" role="img" aria-label="Server Owner" title="Server Owner">
                 <Icon name="crown" size={14} />

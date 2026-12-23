@@ -14,6 +14,7 @@ import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
 import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './perms.ts'
+import { ReadersRows } from './guests/ReadersMark.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { isPhone } from './viewport.ts'
 import { store, THREAD_TYPES, usePresence, useStore } from './store.ts'
@@ -892,6 +893,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
             {member.nick ?? nameOf(user)}
             {isOwner && <span className="settings-tag">Owner</span>}
             {user?.bot && <span className="settings-tag">Bot</span>}
+            {user?.guest && <span className="settings-tag">Guest</span>}
             {me && <span className="settings-tag">You</span>}
           </div>
           <div className="settings-item-note">{user?.pending ? `${user.username} · Not yet on Vocorum` : user?.username}</div>
@@ -1113,6 +1115,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
     const parent = store.channel(channel.parent_id ?? '')
     return (
       <Page title="Permissions">
+        <ReadersRows id={channel.id} />
         <Group note={`Threads follow the permissions of ${parent ? `#${parent.name}` : 'their channel'}.`}>
           {parent && (
             <button className="button medium" onClick={() => sessionActions.channelSettings?.(parent.id, 'permissions')}>
@@ -1266,6 +1269,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
   }
   return (
     <Page title="Permissions">
+      <ReadersRows id={channel.id} />
       {canSync && <Group title="Category permissions" note={matches ? `Permissions match ${category.name}. Future changes are separate.` : `Copy permissions from ${category.name} to #${channel.name} once. Future changes are separate.`}>
         {!matches && (review && review.current() && editable ? <>
           {changes()}

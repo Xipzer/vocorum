@@ -87,6 +87,7 @@ import { haptic } from './haptics.ts'
 
 const NO_REQUESTS: HubRequest[] = []
 import { NoticeSlot } from './notices.tsx'
+import { ReadersMark } from './guests/ReadersMark.tsx'
 import { bellSheet, effective, threadActions } from './notify.ts'
 import { HoldsLayers, below, belowInChat, beside, nameMenu, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, canSend, isHubOwner, P } from './perms.ts'
@@ -3943,6 +3944,7 @@ export function Chat({
           {!selection.picked && <CollapseHere pane={scroller} content={content} follow={follow} />}
           {split ? (
           <span className="chat-actions">
+            <ReadersMark id={channel.id} onSheet={setSheet} />
             <button className={`icon-button${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setSheet, 'header'))} aria-label="Notification settings" title="Notification settings">
               <Icon name="bell" />
             </button>
@@ -3960,6 +3962,7 @@ export function Chat({
         <span className="chat-actions">
             {isThread && <TalkButton channel={channel} />}
             {dm && <CallButton channel={channel} state={state} />}
+            <ReadersMark id={channel.id} onSheet={setSheet} />
             <button className="icon-button phone-only-button" onClick={onSearch} aria-label="Search messages">
               <Icon name="search" />
             </button>

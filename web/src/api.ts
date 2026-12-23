@@ -19,7 +19,7 @@ import { PARTS_FROM, sendParts } from './upload-parts.ts'
 import { DROPPED } from './upload-stop.ts'
 
 // pending: on the hub (imported from Discord) but no device paired yet.
-export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; /** What they say of themselves (src/bio.ts). */ bio?: string | null; pending?: boolean; /** Pending, and brought from Discord by a mirror: their presence is not known here. */ discord?: boolean }
+export type User = { /** To the owner: a guest, who reads only what he shares (guests/). */ guest?: boolean; id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; /** What they say of themselves (src/bio.ts). */ bio?: string | null; pending?: boolean; /** Pending, and brought from Discord by a mirror: their presence is not known here. */ discord?: boolean }
 export type Attachment = { id: string; filename: string; size: number; /** Its colours (16 px, base64 WebP), drawn until it is there; never on a spoiler. */ tint?: string; url: string; proxy_url?: string; content_type?: string; duration_secs?: number; waveform?: string; width?: number | null; height?: number | null; flags?: number; description?: string; spoiler?: boolean; missing?: boolean }
 export type EmbedMedia = { url: string; proxy_url?: string; width?: number; height?: number }
 export type Embed = {

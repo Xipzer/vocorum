@@ -3,6 +3,8 @@
 import { api, type Channel } from './api.ts'
 import { registerBulk, selection } from './bulk.ts'
 import { because } from './failure.ts'
+import { mayShare, openShare } from './guests/guests.ts'
+import { SHARE_WITH } from './guests/share-action.ts'
 import { openBulkModel } from './ModelMenus.tsx'
 import { switchesDirect } from './models.ts'
 import { can, P } from './perms.ts'
@@ -51,6 +53,7 @@ registerBulk('threads', [
     // One at a time: each adds to the list the last one saved.
     run: (ids) => void ids.filter((id) => !store.data.favourites.includes(id)).reduce((p, id) => p.then(() => store.toggleFavourite(id)), Promise.resolve()).catch(store.failed),
   },
+  { id: 'share', label: SHARE_WITH, icon: 'share', when: mayShare, run: (ids) => { openShare({ kind: 'thread', ids, name: threadsOf(ids.length) }); selection.clear() } },
   {
     id: 'archive',
     label: 'Archive',

@@ -1,0 +1,194 @@
+// Share with… (R170): one dialog for a thread, several picked ones, a channel and a whole category. Who, from when,
+// files. It starts with the careful choice, and what cannot be taken back is said beside the button. The hub counts and
+// decides everything; the page adds up what he has ticked.
+
+import { useEffect, useRef, useState } from 'react'
+import { Avatar } from '../Avatar.tsx'
+import { Dialog } from '../Dialog.tsx'
+import { FormError } from '../ErrorNote.tsx'
+import { haptic } from '../haptics.ts'
+import { Icon } from '../icons.tsx'
+import { LoadingMark } from '../LoadingRows.tsx'
+import { isPrivate } from '../perms.ts'
+import { store } from '../store.ts'
+import { Switch } from '../Switch.tsx'
+import { Waits } from '../WaitRing.tsx'
+import { mayShare, shareApi, shareHost, type Found, type ShareLook, type SharePerson, type ShareTarget } from './guests.ts'
+
+const count = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`
+const both = (parts: Array<string | false>, last = 'and') => {
+  const said = parts.filter(Boolean)
+  return said.length < 2 ? said.join('') : `${said.slice(0, -1).join(', ')} ${last} ${said.at(-1)}`
+}
+const sum = <T,>(rows: T[], of: (row: T) => number) => rows.reduce((n, row) => n + of(row), 0)
+const total = (found: Found[]) => ({ keys: sum(found, (f) => f.keys), places: sum(found, (f) => f.places), friends: sum(found, (f) => f.friends), names: [...new Set(found.flatMap((f) => f.names))] })
+
+/** Mounted once. */
+export function ShareHost() {
+  const [asked, setAsked] = useState<{ target: ShareTarget; userId?: string } | null>(null)
+  useEffect(() => (shareHost((target, userId) => { if (mayShare()) setAsked({ target, userId }) }), () => shareHost(null)), [])
+  return asked && <ShareWith {...asked} onClose={() => setAsked(null)} />
+}
+
+/** An answer of the hub for as long as this is open: null while it is on its way, false when none came. */
+function useAnswer<T>(ask: ((signal: AbortSignal) => Promise<T>) | null) {
+  const [answer, setAnswer] = useState<T | null | false>(null)
+  const [turn, setTurn] = useState(0)
+  const on = ask !== null
+  useEffect(() => {
+    if (!ask) return
+    const stop = new AbortController()
+    setAnswer(null)
+    ask(stop.signal).then((a) => { if (!stop.signal.aborted) setAnswer(() => a) }, () => { if (!stop.signal.aborted) setAnswer(false) })
+    return () => stop.abort()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, turn])
+  return [answer, () => setTurn((n) => n + 1)] as const
+}
+
+function ShareWith({ target, userId, onClose }: { target: ShareTarget; userId?: string; onClose: () => void }) {
+  const [look, again] = useAnswer((signal) => shareApi.look(target, signal))
+  const title = `Share ${target.kind === 'thread' && target.ids.length > 1 ? target.name : `“${target.name}”`}`
+  if (look && look.items.length) return <Choices key={target.ids.join()} target={target} title={title} look={look} userId={userId} onClose={onClose} />
+  return (
+    <Dialog title={title} className="share-with" onClose={onClose} footer={(close) => <>
+      <button type="button" className="button medium" onClick={close}>Close</button>
+      {look === false && <button type="button" className="button medium primary" onClick={again}>Try again</button>}
+    </>}>
+      {look === null ? <LoadingMark /> : look === false ? <FormError>The hub did not answer.</FormError>
+        : <p>{look.refused.length ? `${look.refused.length > 1 ? 'Private threads' : 'A private thread'} cannot be shared.` : 'There is nothing in it to share.'}</p>}
+    </Dialog>
+  )
+}
+
+function Choices({ target, title, look, userId, onClose }: { target: ShareTarget; title: string; look: ShareLook; userId?: string; onClose: () => void }) {
+  // The hub names the guest he shared with last first: with him it is two presses.
+  const [who, setWho] = useState<string | null>(() => look.people.find((p) => p.id === userId)?.id ?? look.people.find((p) => p.guest)?.id ?? (look.people.length === 1 ? look.people[0]!.id : null))
+  // Not ticked at first: what is private among the channels of a category.
+  const [left, setLeft] = useState<ReadonlySet<string>>(() => new Set(target.kind !== 'category' ? [] : look.items.filter((i) => { const c = store.channel(i.id); return c && isPrivate(c) }).map((i) => i.id)))
+  const [from, setFrom] = useState<'now' | 'start'>('now')
+  const [files, setFiles] = useState(false)
+  const [looking, setLooking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  // Searched once, the first time he picks it.
+  const past = useRef(false)
+  past.current ||= from === 'start'
+  const [found, search] = useAnswer(past.current ? (signal) => shareApi.found(target, signal) : null)
+  const person = look.people.find((p) => p.id === who)
+  const items = look.items.filter((i) => !left.has(i.id))
+  const messages = sum(items, (i) => i.messages), attached = sum(items, (i) => i.files)
+  const inIt = found && total(found.items.filter((f) => !left.has(f.id)))
+  const sees = person?.sees === true
+  const ready = Boolean(person) && !sees && items.length > 0 && !busy && (from === 'now' || found !== null)
+  const share = async (close: () => void) => {
+    if (!person || !ready) return
+    setBusy(true)
+    setError(null)
+    const done = await shareApi.share({
+      user_id: person.id, kind: target.kind === 'category' ? 'channel' : target.kind, ids: items.map((i) => i.id), from, files,
+      ...(target.kind === 'category' && { category_id: target.ids[0]! }),
+    }).then(() => true, () => false)
+    setBusy(false)
+    if (!done) return setError('Not shared. Try again.')
+    store.notice(`Shared with ${person.name}`)
+    close()
+  }
+  const things = target.kind === 'category' ? count(items.length, 'channel') : null
+  return (
+    <>
+      <Dialog title={title} className="share-with" onClose={onClose} onSubmit={(close) => void share(close)} footer={(close) => <>
+        <button type="button" className="button medium" onClick={close}>Cancel</button>
+        <button type="submit" className="button medium primary" disabled={!ready}><Waits on={busy} failed={!!error}>{things ? `Share ${things}` : person ? `Share with ${person.name}` : 'Share'}</Waits></button>
+      </>}>
+        <People people={look.people} who={who} onPick={setWho} />
+        {look.refused.length > 0 && <p>{count(look.refused.length, 'private thread')} left out: {look.refused.length > 1 ? 'they cannot' : 'it cannot'} be shared.</p>}
+        {!person ? !look.people.length && <p>Nobody else is on this Vocorum yet.</p> : sees ? <p>{person.name} sees {things ? 'these' : 'this'} already.</p> : <>
+          {target.kind === 'category' && (
+            <div className="share-part" role="group" aria-label={`Channels in ${target.name}`}>
+              <h3>Channels in {target.name}</h3>
+              {look.items.map((i) => {
+                const keys = from === 'start' && found ? found.items.find((f) => f.id === i.id)?.keys : 0
+                return <Tick key={i.id} label={`# ${i.name}`} note={[count(i.threads ?? 0, 'thread'), keys ? `${count(keys, 'key')} found` : ''].filter(Boolean).join(' · ')} on={!left.has(i.id)}
+                  onChange={(on) => setLeft((was) => { const now = new Set(was); if (on) now.delete(i.id); else now.add(i.id); return now })} />
+              })}
+            </div>
+          )}
+          <div className="share-part">
+            <h3>Starting</h3>
+            <div className="segmented share-from" role="radiogroup" aria-label="Starting">
+              {([['now', 'From now on'], ['start', 'Everything so far']] as const).map(([id, label]) => (
+                <label key={id} className="segment">
+                  <input type="radio" name="share-from" value={id} checked={from === id} onChange={() => { haptic('selection'); setFrom(id) }} />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            {from === 'start' && <InIt found={inIt} who={person.name} messages={messages} onLook={() => setLooking(true)} onAgain={search} />}
+          </div>
+          <div className="share-row">
+            <span><b>Files and pictures</b><small>{files ? `${person.name} sees them whole` : from === 'now' || !attached ? `${person.name} does not get them` : `The ${count(attached, 'file')} stay hidden, new ones too`}</small></span>
+            <Switch label="Files and pictures" checked={files} onChange={setFiles} />
+          </div>
+          {target.kind !== 'thread' && <p>{target.kind === 'category' ? 'Channels and threads' : 'Threads'} added later stay hidden until you say yes.</p>}
+          <p>What {person.name} has read cannot be taken back.</p>
+        </>}
+        <FormError>{error}</FormError>
+      </Dialog>
+      {looking && inIt && person && <Look name={target.name} who={person.name} found={inIt} messages={messages} attached={attached} files={files} onClose={() => setLooking(false)} />}
+    </>
+  )
+}
+
+function People({ people, who, onPick }: { people: SharePerson[]; who: string | null; onPick: (id: string) => void }) {
+  return (
+    <div className="share-people" role="radiogroup" aria-label="Share with">
+      {people.map((p) => (
+        <label key={p.id} className="share-person">
+          <input type="radio" name="share-who" value={p.id} checked={who === p.id} onChange={() => { haptic('selection'); onPick(p.id) }} />
+          <Avatar id={p.id} name={p.name} size="inline" />
+          <span>{p.name}</span>
+        </label>
+      ))}
+    </div>
+  )
+}
+
+function Tick({ label, note, on, onChange }: { label: string; note: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className={`share-row settings-radio modal-check${on ? ' on' : ''}`}>
+      <input type="checkbox" checked={on} onChange={(e) => { haptic('selection'); onChange(e.target.checked) }} />
+      <span><b>{label}</b><small>{note}</small></span>
+      <i className="settings-dot" aria-hidden="true">{on && <Icon name="tick" size={14} />}</i>
+    </label>
+  )
+}
+
+type Total = ReturnType<typeof total>
+function InIt({ found, who, messages, onLook, onAgain }: { found: Total | null | false; who: string; messages: number; onLook: () => void; onAgain: () => void }) {
+  if (found === null) return <p role="status">Looking through {count(messages, 'message')}…</p>
+  const said = found && both([found.keys > 0 && count(found.keys, 'key'), found.places > 0 && `${found.places} address${found.places === 1 ? '' : 'es'}`, found.names.length > 0 && `${count(found.names.length, 'friend')} by name`])
+  return (
+    <div className="share-found" role="status">
+      <span>{found === false ? 'It could not be looked through.' : said ? `${who} gets all ${count(messages, 'message')}: ${said} in ${messages === 1 ? 'it' : 'them'}.` : `${who} gets all ${count(messages, 'message')}. No keys, addresses or friends’ names found.`}</span>
+      {found === false ? <button type="button" className="button small" onClick={onAgain}>Try again</button> : said && <button type="button" className="button small" onClick={onLook}>Look</button>}
+    </div>
+  )
+}
+
+/** What the search found, by kind. Nothing is chosen here. */
+function Look({ name, who, found, messages, attached, files, onClose }: { name: string; who: string; found: Total; messages: number; attached: number; files: boolean; onClose: () => void }) {
+  const seen = `${who} will see these`
+  const rows: Array<[string, string, string] | false> = [
+    found.keys > 0 && ['Keys and passwords', count(found.keys, 'place'), 'Covered'],
+    found.places > 0 && ['Addresses, phone and email', count(found.places, 'place'), seen],
+    found.friends > 0 && ['Friends by name', `${count(found.friends, 'place')} · ${found.names.join(', ')}`, seen],
+    attached > 0 && ['Files and pictures', count(attached, 'file'), files ? seen : 'Hidden'],
+  ]
+  return (
+    <Dialog title={`What is in ${name}`} sub={`Found in ${count(messages, 'message')}.`} className="share-with" onClose={onClose} footer={(close) => <button type="button" className="button medium primary" onClick={close}>Done</button>}>
+      {rows.map((row) => row && <div key={row[0]} className="share-row"><span><b>{row[0]}</b><small>{row[1]}</small></span><small>{row[2]}</small></div>)}
+      <p>This finds the usual shapes, not everything. Files are not looked into.</p>
+    </Dialog>
+  )
+}
