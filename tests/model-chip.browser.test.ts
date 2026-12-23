@@ -21,6 +21,7 @@ const FOOTER = '-# *studio ⋅ main ⋅ 12s ⋅ 17% ⋅ claude-opus-5-5#high*'
 // How the bot answers /model-variant: one menu; a disabled menu then two; or one, only once released.
 let variantReply: 'one' | 'many' | 'late' = 'one'
 let release = () => {}
+let waits = false
 const menu = (id: string, placeholder: string, disabled = false) => ({ type: 1, components: [{ type: 3, custom_id: id, placeholder, disabled, options: ['low', 'medium', 'high', 'max'].map((v) => ({ label: v, value: v })) }] })
 
 async function view(options: BrowserContextOptions = {}): Promise<Page> {
@@ -67,7 +68,7 @@ beforeAll(async () => {
       if (variantReply === 'many') return void await i.reply({ flags: MessageFlags.Ephemeral, content, components: [menu('locked', 'Locked level', true), menu('level', 'First level'), menu('other', 'Second level')] as never })
       if (variantReply === 'late') {
         await i.deferReply({ flags: MessageFlags.Ephemeral })
-        await new Promise<void>((resolve) => { release = resolve })
+        await new Promise<void>((resolve) => { release = resolve; waits = true })
         return void await i.editReply({ content, components: [menu('level', 'Late level')] as never })
       }
       await i.reply({ flags: MessageFlags.Ephemeral, content, components: [menu('level', 'Select a thinking level')] as never })
@@ -187,6 +188,8 @@ check('the reply opens only its first usable menu, once, and not when it comes a
     await effort.click()
     const row = p.locator('.message', { has: p.locator('.used-command', { hasText: /^model-variant$/ }) }).last()
     await expect.poll(() => row.innerText()).toMatch(/thinking|Waiting|Kimaki|desktop/i)
+    // The bot holds its reply: let go before that, it would never come.
+    await expect.poll(() => waits).toBe(true)
     // Past Discord's 15 minutes for the interaction, as the page counts them.
     await p.clock.setSystemTime(Date.now() + 16 * 60_000)
     release()
