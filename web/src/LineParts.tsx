@@ -4,7 +4,8 @@
 
 import { useEffect, useLayoutEffect, useReducer, useRef, type ReactNode, type RefObject } from 'react'
 import { isMark, nextLine, type LineState, type Now, type Says } from './line-state.ts'
-import { motionAt, moved, reducedMotion } from './motion.ts'
+import { moved, reducedMotion } from './motion.ts'
+import { TAP_GLIDE } from './text.ts'
 
 /** What the line says now, and which thing on it that is: a run and the mark it ends in are one, two runs are two. */
 export function useLineState(now: Now): { says: Says; thing: string | null } {
@@ -28,9 +29,13 @@ export function useLineState(now: Now): { says: Says; thing: string | null } {
   return { says, thing: says === 'work' || says === 'ending' || isMark(says) ? `run ${state.current.run}` : says }
 }
 
-const RISE_PX = 12, HOP_PX = 9, HOP_MS = 460
-// The next thing comes when the one before is all but gone; a mark, which crosses all of its place, is gone.
-const AFTER_OUT = 0.6
+// A thing comes all the way from behind the box and goes all the way back, on the clock the chat glides by when a message
+// comes: often both go up together. On a curve that is quick at its start it stood there within 60 ms, and he saw no move
+// at all (23 Dec, his iPhone): from its first tenth to its last, what the eye is to follow takes 100 ms or more.
+const MOVE = { duration: TAP_GLIDE.ms, easing: 'ease-in-out' }
+const HOP_PX = 9, HOP_MS = 520
+// The next thing sets out as the one before goes behind the edge, and is not to be seen until that is gone.
+const EARLY_MS = 80
 
 // Dots drawn anew go on where the ones before them were.
 const inStep = (el: Element) => {
@@ -48,18 +53,17 @@ export function useLineMotion(slot: RefObject<HTMLElement | null>, thing: string
     if (before?.thing === thing || document.hidden || reducedMotion()) return
     if (el) inStep(el)
     if (!before) return
-    const { ms: out, ease } = motionAt(root, '--fast', '--ease-out'), { ms: rise } = motionAt(root, '--move', '--ease-out')
     let after = 0
     // How far it had come when it was told to go: not at all, and there is nothing to take away.
     const shown = before.come && before.come.playState !== 'finished' ? before.come.effect!.getComputedTiming().progress ?? 0 : 1
     if (before.el && shown > 0) {
       const hops = isMark(before.says) && says !== 'work'
-      goes(root, before.el, hops, shown, out)
-      after = hops ? HOP_MS : out * AFTER_OUT
+      goes(root, before.el, hops, shown)
+      after = (hops ? HOP_MS : MOVE.duration) - EARLY_MS
     }
     if (!el) return
     const undo = cut(el, root)
-    const come = (el.firstElementChild as HTMLElement).animate([{ opacity: 0, transform: `translateY(${RISE_PX}px)` }, { opacity: 1, transform: 'none' }], { duration: rise, delay: after, easing: ease, fill: 'backwards' })
+    const come = (el.firstElementChild as HTMLElement).animate([{ transform: `translateY(${behind(el, root)}px)` }, { transform: 'none' }], { ...MOVE, delay: after, fill: 'backwards' })
     come.onfinish = come.oncancel = undo
     last.current.come = come
   }, [slot, thing, says])
@@ -74,8 +78,11 @@ function cut(el: HTMLElement, root: HTMLElement) {
   return () => { el.style.clipPath = '' }
 }
 
+// How far down it is wholly behind the box.
+const behind = (el: HTMLElement, root: HTMLElement) => root.getBoundingClientRect().bottom - el.getBoundingClientRect().top
+
 // Its last look, over the place it had: nothing in it can be pressed or read out, and it takes no room.
-function goes(root: HTMLElement, el: HTMLElement, hops: boolean, shown: number, ms: number) {
+function goes(root: HTMLElement, el: HTMLElement, hops: boolean, shown: number) {
   const tail = document.createElement('div')
   tail.className = 'footer-line activity-out'
   tail.inert = true
@@ -87,17 +94,17 @@ function goes(root: HTMLElement, el: HTMLElement, hops: boolean, shown: number, 
   root.append(tail)
   inStep(tail)
   cut(look, root)
-  const drop = look.getBoundingClientRect().height + root.getBoundingClientRect().bottom - look.getBoundingClientRect().bottom
+  const drop = behind(look, root)
   const go = hops
     ? mover.animate([
       { transform: 'none', easing: 'cubic-bezier(0.2, 0.8, 0.4, 1)' },
-      { transform: `translateY(${-HOP_PX}px)`, offset: 0.42, easing: 'cubic-bezier(0.6, 0, 0.9, 0.4)' },
+      { transform: `translateY(${-HOP_PX}px)`, offset: 0.42, easing: 'ease-in' },
       { transform: `translateY(${drop}px)` },
     ], { duration: HOP_MS, fill: 'forwards' })
     : mover.animate([
-      { opacity: shown, transform: `translateY(${(1 - shown) * RISE_PX}px)` },
-      { opacity: 0, transform: `translateY(${RISE_PX}px)` },
-    ], { duration: ms, easing: 'ease-in', fill: 'forwards' })
+      { transform: `translateY(${(1 - shown) * drop}px)` },
+      { transform: `translateY(${drop}px)` },
+    ], { ...MOVE, fill: 'forwards' })
   go.onfinish = go.oncancel = () => tail.remove()
 }
 

@@ -21,11 +21,11 @@
 /* A run's dots draw into its mark where they stand; its words go, or come back when it goes on after all. */
 .run-mark { position: relative; flex: none; display: flex; }
 .run-mark > .run-end { position: absolute; }
-.line-part :is(.working-dots, .num) { transition: opacity var(--fast); }
+.line-part :is(.working-dots, .num) { transition: opacity var(--move) ease-in-out; }
 /* The mark takes the dots and the words at once, or, where no end is told, both go down together. */
 .line-part:is([data-says='done'], [data-says='failed']) :is(.working-dots, .num) { opacity: 0; }
 /* What comes to stand beside something else, and goes again (useFades). */
-.fades { transition: opacity var(--fast); }
+.fades { transition: opacity var(--move) ease-in-out; }
 @starting-style { .fades { opacity: 0; } }
 .fades[data-gone] { opacity: 0; pointer-events: none; }
 /* What goes is drawn as it stood, not drawn in again. */

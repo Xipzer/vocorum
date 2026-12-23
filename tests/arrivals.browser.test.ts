@@ -140,7 +140,7 @@ test.skipIf(!behaviour)('a run that ends draws its dots into a tick or a cross; 
     const marks = () => p.evaluate(() => (window as unknown as { marks: string[] }).marks)
     const say = (working: boolean, state: string) => emit('SESSION_STATE', { id, state, activity: { source: 'agent', working, workers: false } })
     const run = async () => { say(true, 'busy'); await slot.locator('.working-for').waitFor() }
-    const gone = async () => { await slot.locator('.footer-line:not([inert])').waitFor({ state: 'detached' }); await tail.waitFor({ state: 'detached' }) }
+    const gone = async () => { await slot.locator('.footer-line:not([inert])').waitFor({ state: 'detached' }); await expect.poll(() => tail.count()).toBe(0) }
 
     await run()
     // Where they stand once the line itself has come in.

@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, startFold, type Fold } from './fold-kit.ts'
+import { behaviour, IOS_APP_FEATURES, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 let alex: string
@@ -54,7 +54,7 @@ const watch = (slow: number) => {
   const slot = document.querySelector('.footer .status-line')!
   const slowed = new WeakSet<Animation>()
   type Seen = Record<string, number>
-  const line = { snaps: [] as string[], now: {} as Seen, marks: [] as { mark: string; ms: number }[] }
+  const line = { snaps: [] as string[], now: {} as Seen, marks: [] as { mark: string; ms: number }[], blinks: [] as string[] }
   Object.assign(window, { line })
   let marked: { mark: string; from: number } | null = null
   const deepest = (says: RegExp) => [...slot.querySelectorAll('*')].filter((el) => says.test(el.textContent!) && ![...el.children].some((c) => says.test(c.textContent!)))
@@ -79,21 +79,41 @@ const watch = (slow: number) => {
     const box = el.getBoundingClientRect(), edge = slot.getBoundingClientRect().bottom
     return v * Math.max(0, Math.min(1, (edge + 2 - box.top) / (box.height || 1)))
   }
+  // How much of its way from behind the box it has made, and how strongly it is drawn.
+  const along = (el: Element) => {
+    const part = el.closest('.line-part')
+    if (!part) return seen(el)
+    let v = 1
+    for (let at: Element | null = el; at && at !== slot; at = at.parentElement) v *= Number(getComputedStyle(at).opacity)
+    const top = part.getBoundingClientRect().top, way = slot.getBoundingClientRect().bottom - top
+    return v * (1 - Math.min(1, Math.abs(part.firstElementChild!.getBoundingClientRect().top - top) / way))
+  }
   // A move that waits for its first frame stands at its start until that has been drawn, and is then as far as it has got.
   const waits = (el: Element) => { for (let at: Element | null = el; at && at !== slot; at = at.parentElement) if (at.getAnimations().some((a) => a.pending)) return true; return false }
   let waited = new Set<string>()
-  // A frame a very busy computer held back this long says nothing of how a thing moved.
-  const HELD_MS = 120
-  let looked = clock()
+  const EYE_MS = 100, MOVES = ['work', 'typing', 'sleep', 'scheduled'], way: Record<string, { up: boolean; out: number }> = {}
+  // A frame a very busy computer held back this long says nothing of how a thing moved: by the clock, or by the page's own
+  // time, which stands during a long task and makes it up in one step after it.
+  const HELD_MS = 120, drawn = () => Number(document.timeline.currentTime)
+  let looked = clock(), at = drawn()
   const look = () => {
-    const judged = clock() - looked < HELD_MS
+    const judged = clock() - looked < HELD_MS && drawn() - at < HELD_MS
     looked = clock()
+    at = drawn()
     for (const a of slot.getAnimations({ subtree: true })) if (!slowed.has(a) && Number.isFinite(a.effect?.getComputedTiming().endTime)) { slowed.add(a); a.playbackRate = 1 / slow }
     const now: Seen = {}
     for (const [name, all] of Object.entries(PARTS)) now[name] = Math.max(0, ...all().map(seen))
     for (const name of Object.keys(PARTS)) {
       const was = line.now[name] ?? 0, is = now[name]!
       if (judged && Math.abs(is - was) > 0.6 && !(waited.has(name) && is > 0)) line.snaps.push(`${name} ${was.toFixed(2)} to ${is.toFixed(2)}`)
+    }
+    // From a tenth of its way to nine tenths, coming or going: shorter than this the eye sees no move, only that it is there.
+    const t = performance.now()
+    for (const name of MOVES) {
+      const v = Math.max(0, ...PARTS[name]!().map(along)), w = way[name] ??= { up: v > 0.5, out: t }
+      const rest = w.up ? v >= 0.9 : v <= 0.1, there = w.up ? v <= 0.1 : v >= 0.9
+      if (rest) w.out = t
+      else if (there) { if (judged && t - w.out < EYE_MS) line.blinks.push(`${name} ${w.up ? 'went' : 'came'} in ${Math.round(t - w.out)} ms`); w.up = !w.up; w.out = t }
     }
     const mark = slot.querySelector('.run-end')?.classList[1]
     if (mark && now['tick']! > 0.9) marked ??= { mark, from: performance.now() }
@@ -107,7 +127,7 @@ const watch = (slow: number) => {
   const frame = () => { look(); requestAnimationFrame(frame) }
   requestAnimationFrame(frame)
 }
-type Line = { snaps: string[]; now: Record<string, number>; marks: { mark: string; ms: number }[] }
+type Line = { blinks: string[]; snaps: string[]; now: Record<string, number>; marks: { mark: string; ms: number }[] }
 
 async function lineOf(p: Page) {
   const id = f.demo.website.id
@@ -135,8 +155,8 @@ async function lineOf(p: Page) {
       type()
     },
     emit,
-    read: () => p.evaluate(() => { const { snaps, now, marks } = (window as unknown as { line: Line }).line; return { snaps: [...snaps], marks: [...marks], shows: Object.keys(now).filter((k) => now[k]! > 0.98).sort(), gone: Object.values(now).every((v) => v > 0.98 || v < 0.02) } }),
-    clear: () => p.evaluate(() => { const l = (window as unknown as { line: Line }).line; l.snaps = []; l.marks = [] }),
+    read: () => p.evaluate(() => { const { snaps, now, marks, blinks } = (window as unknown as { line: Line }).line; return { snaps: [...snaps, ...blinks], marks: [...marks], shows: Object.keys(now).filter((k) => now[k]! > 0.98).sort(), gone: Object.values(now).every((v) => v > 0.98 || v < 0.02) } }),
+    clear: () => p.evaluate(() => { const l = (window as unknown as { line: Line }).line; l.snaps = []; l.blinks = []; l.marks = [] }),
     stop: () => clearInterval(beat),
   }
 }
@@ -156,13 +176,35 @@ const pairs = (size: string): (readonly [string, string])[] => {
     .filter(([from, to]) => from !== to && !(ended(to) && !STATES[from]!.working))
 }
 
-for (const size of ['phone', 'desktop'] as const) {
-  test.skipIf(!behaviour)(`every change of the line is a move: ${size}`, async () => {
-    const p = await f.page(size, {}, { ios: size === 'phone' })
+// The app's own microphone, as far as a recording that is never sent asks for it.
+const APP_MIC = `(() => {
+  const tauri = window.__TAURI_INTERNALS__
+  if (!tauri) return
+  const invoke = tauri.invoke, transform = tauri.transformCallback, told = new Map()
+  let level
+  tauri.transformCallback = (cb, once) => { const id = transform(cb, once); told.set(id, cb); return id }
+  tauri.invoke = async (cmd, args) => {
+    if (!cmd.startsWith('mic_')) return invoke(cmd, args)
+    if (cmd === 'mic_left') return { takes: [] }
+    if (cmd !== 'mic_start') return void clearInterval(level)
+    let i = 0
+    const say = (message) => told.get(args.news.id)?.({ index: i++, message })
+    setTimeout(() => { say({ t: 'live' }); level = setInterval(() => say({ t: 'level', v: 0.2 }), 100) }, 60)
+  }
+})()`
+
+for (const [size, recording] of [['phone', false], ['phone', true], ['desktop', false]] as const) {
+  test.skipIf(!behaviour)(`every change of the line is a move: ${size}${recording ? ', while he records a voice note' : ''}`, async () => {
+    const p = await f.page(size, {}, { ios: size === 'phone' && [...IOS_APP_FEATURES, 'mic'] })
     await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.addInitScript(APP_MIC)
     const line = await lineOf(p)
     const faults: string[] = []
     try {
+      if (recording) {
+        await p.locator('.composer .mic').press('Enter')
+        await p.locator('.recording-label[aria-busy="false"]').waitFor()
+      }
       await p.evaluate(watch, SLOW)
       const settled = (name: string) => expect.poll(async () => { const r = await line.read(); return r.gone ? r.shows.join() : 'moving' }, { timeout: 30_000, message: `at ${name}` }).toBe(SHOWS[name]!.join())
       for (const [from, to] of pairs(size)) {
@@ -184,6 +226,7 @@ for (const size of ['phone', 'desktop'] as const) {
         if (!mark && marks.length) faults.push(`${from} > ${to}: a mark nobody told of`)
       }
       expect(faults).toEqual([])
+      expect(await p.locator('.recording-label').count()).toBe(recording ? 1 : 0)
     } finally { line.stop(); await p.context().close() }
   }, 2_400_000)
 }
@@ -277,12 +320,12 @@ test.skipIf(!behaviour)('in a chat opened during a run the line stands there; on
     const moves = () => p.evaluate(() => (window as unknown as { moves: string[] }).moves)
     line.say({ working: true })
     await p.locator('.status-line .working-for').waitFor()
-    expect(await moves()).toEqual(['opacity,transform'])
+    expect(await moves()).toEqual(['transform'])
     await p.evaluate((other) => { location.hash = `#/c/${other}` }, f.demo.kimaki.id)
     await expect.poll(() => p.locator('.status-line .working-for').count()).toBe(0)
     await p.evaluate((id) => { location.hash = `#/c/${id}` }, f.demo.website.id)
     await p.locator('.status-line .working-for').waitFor()
-    expect(await moves()).toEqual(['opacity,transform'])
+    expect(await moves()).toEqual(['transform'])
   } finally { line.stop(); await p.context().close() }
 }, 60_000)
 
