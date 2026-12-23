@@ -1,6 +1,10 @@
 /* Offline: a pill at the top of the window, over the header, never moving the layout. */
-.chat-history { scrollbar-gutter: stable; --scroll-thumb: transparent; }
-.chat-history:is([data-scrolling], :focus-visible) { --scroll-thumb: var(--scrollbar-active); }
+.chat-history { scrollbar-gutter: stable; }
+/* Not where the system has a bar of its own (iPhone, iPad), which shows it only as the list moves. */
+@supports not (-webkit-touch-callout: none) {
+  .chat-history { --scroll-thumb: transparent; }
+  .chat-history:is([data-scrolling], :focus-visible) { --scroll-thumb: var(--scrollbar-active); }
+}
 .chat-history:is([data-prepending], [data-held]) { overflow-anchor: none; }
 /* Bottom-anchored, as in Discord: a history shorter than the pane stacks up from the message
    box, the empty room above its start. */

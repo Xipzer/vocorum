@@ -135,10 +135,12 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     return follow.beforePrepend(el)
   }), [channel, scroller, follow])
 
+  // An iPhone or iPad shows and hides its own bar, and glides on by itself after a short stroke: nothing about the
+  // list is changed under it, as for any other list there.
   const reveal = () => {
     const el = scroller.current
-    if (!el) return
-    el.dataset.scrolling = 'true'
+    if (!el || SYSTEM_GLIDE) return
+    if (!el.dataset.scrolling) el.dataset.scrolling = 'true'
     clearTimeout(fade.current)
     fade.current = window.setTimeout(() => { delete el.dataset.scrolling }, 700)
   }
