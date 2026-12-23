@@ -212,12 +212,14 @@ export class Guests {
     })
   }
 
-  /** A share as it was before, but for what was shared anew since. */
-  async restore(was: Share) {
+  /** Opens again what one stop closed, `gone` of the share `was`, and nothing else he stopped since; but for what was shared anew since. */
+  async restore(was: Share, gone: string[]) {
     return this.turn(async () => {
       if (!this.here(was.userId)) throw new HttpError(410, 'It is too late to undo this')
-      const others = this.of(was.userId).filter((s) => s.id !== was.id)
-      await this.put(was.userId, [...others, ...this.without([was], others)])
+      const others = this.of(was.userId).filter((s) => s.id !== was.id), now = this.shares.get(was.id)
+      const items = [...new Set([...was.items.filter((id) => gone.includes(id) || now?.items.includes(id)), ...(now?.items ?? [])])]
+      const share = { ...was, items, declined: [...new Set([...was.declined, ...was.items, ...(now?.declined ?? [])])].filter((id) => !items.includes(id)) }
+      await this.put(was.userId, [...others, ...this.without([share], others)])
     })
   }
 

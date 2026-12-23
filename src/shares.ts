@@ -34,7 +34,7 @@ const count = (text: string, what: RegExp) => [...text.matchAll(what)].length
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export class Shares {
-  private undos = new Map<string, { until: number; was: Share }>()
+  private undos = new Map<string, { until: number; was: Share; gone: string[] }>()
 
   constructor(private readonly hub: Hub) {}
 
@@ -213,14 +213,14 @@ export class Shares {
     const now = Date.now()
     for (const [key, u] of this.undos) if (u.until < now) this.undos.delete(key)
     const undo = randomUUID()
-    this.undos.set(undo, { until: now + UNDO_MS, was })
+    this.undos.set(undo, { until: now + UNDO_MS, was, gone: inside ? was.items.filter((x) => inside.has(x)) : was.items })
     return { undo, undo_ms: UNDO_MS }
   }
 
   async undo(undo: string) {
     const kept = this.undos.get(undo)
     if (!kept || kept.until < Date.now()) throw new HttpError(410, 'It is too late to undo this')
-    await this.hub.guests.restore(kept.was)
+    await this.hub.guests.restore(kept.was, kept.gone)
     this.undos.delete(undo)
     return null
   }
@@ -258,7 +258,8 @@ export class Shares {
     const nameOf = (x: string | null | undefined) => (x ? byId.get(x)?.name ?? null : null)
     const devices = (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && d.userId === id)
     const code = devices.length ? null : await this.hub.store.openCode(id)
-    const shares = this.hub.guests.of(id)
+    // In the order he shared them: one that comes back by Undo stands where it stood.
+    const shares = this.hub.guests.of(id).sort((a, b) => a.madeAt - b.madeAt)
     const shown = shares.flatMap((s) => {
       const open = s.items.filter((x) => byId.has(x))
       if (!open.length) return []
@@ -269,7 +270,7 @@ export class Shares {
         name: threads ? (open.length > 1 ? `${open.length} threads` : first.name ?? '') : nameOf(s.refs[0]) ?? '',
         in: threads ? nameOf(first.parentId) : s.kind === 'channel' ? nameOf(byId.get(s.refs[0]!)?.parentId) : null,
         count: s.kind === 'category' ? channels.length : null, of: s.kind === 'category' ? this.inArea(all, s.refs[0]!).length : null,
-        ...(threads && open.length > 1 && { items: open.map((x) => ({ id: x, name: nameOf(x) ?? '' })) }),
+        ...(threads && { items: open.map((x) => ({ id: x, name: nameOf(x) ?? '' })) }),
       }]
     })
     return {

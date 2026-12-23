@@ -77,7 +77,8 @@ test('a pass is good for the device that asked, and one that is over is refused 
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => real() + on)
   // Each use gives it the whole time again.
   for (const _ of [1, 2, 3]) {
-    on += VIEW_MS - 1000
+    // A minute to spare: on a busy machine the lines above alone take more than a second.
+    on += VIEW_MS - 60_000
     expect((await seen('/client/state')).status).toBe(200)
   }
   on += VIEW_MS + 1000

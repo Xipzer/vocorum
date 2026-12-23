@@ -146,6 +146,27 @@ test('one of several goes alone, its Undo brings it back as it was, and after te
   expect(await reads(his)).not.toContain('b')
 })
 
+test('Undo opens what that one press closed, not what he stopped beside it, and the line stands where it stood', async () => {
+  const ids = [await thread(notes, 'u1'), await thread(notes, 'u2'), await thread(notes, 'u3')]
+  const { shares: [id] } = await c('/client/shares', 'POST', { user_id: toni.id, kind: 'thread', ids, from: 'start', files: false })
+  const mine = async () => (await reads(his)).filter((name: string) => /^u\d$/.test(name)).sort()
+  const lines = async () => (await c(`/client/people/${toni.id}/shares`, 'GET')).shares.map((s: any) => s.id)
+  const before = await lines()
+  const first = await c(`/client/shares/${id}?only=${ids[0]}`, 'DELETE'), second = await c(`/client/shares/${id}?only=${ids[1]}`, 'DELETE')
+  // One thread is left: the page still has the line it stands in, for the Undo of the others.
+  expect((await c(`/client/people/${toni.id}/shares`, 'GET')).shares.find((s: any) => s.id === id)).toMatchObject({ items: [{ id: ids[2], name: 'u3' }] })
+  await c(`/client/shares/undo/${first.undo}`)
+  expect(await mine()).toEqual(['u1', 'u3'])
+  const all = await c(`/client/shares/${id}`, 'DELETE')
+  expect(await mine()).toEqual([])
+  await c(`/client/shares/undo/${second.undo}`)
+  expect(await mine()).toEqual(['u2'])
+  await c(`/client/shares/undo/${all.undo}`)
+  expect(await mine()).toEqual(['u1', 'u2', 'u3'])
+  expect(await lines()).toEqual(before)
+  await c(`/client/shares/${id}`, 'DELETE')
+})
+
 test('two guests are apart: one learns nothing of the other, not even that there is one', async () => {
   const { person } = await c('/client/shares', 'POST', { new_name: 'Sam Smith', kind: 'channel', ids: [notes], from: 'start', files: false })
   const sam = await signIn(person, 'sam@example.org')
