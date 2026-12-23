@@ -20,7 +20,7 @@ import { usePicture } from './picture.ts'
 import { leave as leaveLayer } from './text.ts'
 import { talkView, type TalkView } from './talk-view.ts'
 import { Tail, VoiceFigure } from './VoiceFigure.tsx'
-import { endedTalk, holdTalk, join, leave, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
+import { endedTalk, holdTalk, join, leave, retryMicrophone, setDeaf, setMute, useVoice, type VoiceUi } from './voice.ts'
 import { focusHome } from './live-rows.ts'
 import { FormError } from './ErrorNote.tsx'
 import { WaitLine } from './WaitRing.tsx'
@@ -101,8 +101,9 @@ function useTalkCall(state: HubState) {
 type Call = NonNullable<ReturnType<typeof useTalkCall>> & { face: string; faceFailed: () => void }
 
 function micAction(voice: VoiceUi): CallBubbleAction {
-  const off = voice.mute || voice.listenOnly
-  return { label: off ? 'Unmute (hold to talk)' : 'Mute', icon: off ? 'mic-off' : 'mic', tone: off ? 'off' : undefined, disabled: voice.listenOnly, run: () => setMute(!voice.mute), hold: holdToTalk }
+  if (voice.listenOnly) return { label: 'Retry microphone', icon: 'mic-off', tone: 'off', run: () => void retryMicrophone() }
+  const off = voice.mute
+  return { label: off ? 'Unmute (hold to talk)' : 'Mute', icon: off ? 'mic-off' : 'mic', tone: off ? 'off' : undefined, run: () => setMute(!voice.mute), hold: holdToTalk }
 }
 function speakerAction(voice: VoiceUi): CallBubbleAction {
   return { label: voice.deaf ? 'Turn the speaker on' : 'Turn the speaker off', icon: voice.deaf ? 'headphones-off' : 'speaker', tone: voice.deaf ? 'off' : undefined, run: () => setDeaf(!voice.deaf) }
@@ -226,6 +227,11 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
   useModal(root, onClose, { hold: true })
   useBackEntry(true, onClose)
   useLayoutEffect(() => first.current?.focus({ preventScroll: true }), [])
+  const [trying, setTrying] = useState(false)
+  const retry = () => {
+    setTrying(true)
+    void retryMicrophone().finally(() => setTrying(false))
+  }
   const mic = micAction(voice)
   const speaker = speakerAction(voice)
   return createPortal(
@@ -245,7 +251,7 @@ function TalkScreen({ call, ended, circle, onClose: closed, onThread }: { call: 
           <b>{view.label}</b>
           {view.sub && <span>{view.sub}</span>}
         </div>
-        <FormError className="talk-error">{voice.error}</FormError>
+        <FormError className="talk-error" busy={trying} {...(voice.listenOnly && { retry })}>{voice.error}</FormError>
         <Words view={view} agent={call.agentName} />
         <Spoken view={view} agent={call.agentName} />
       </div>

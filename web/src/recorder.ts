@@ -32,7 +32,7 @@ import type { Packed } from './idb-blobs.ts'
 import { appRecords, appTake, type AppTake, type Ended } from './app-mic.ts'
 import { layerOpen } from './layers.ts'
 import { listen, mark, timed } from './perf.ts'
-import { chosenInput, holdsMicrophone } from './voice.ts'
+import { chosenInput, holdsMicrophone, noMicrophone } from './voice.ts'
 import type { Going } from './busy-contract.ts'
 import type { recordVoice } from './voiceDraft.ts'
 
@@ -98,15 +98,6 @@ export const HOLD_MS = 300
 const clock = () => performance.now()
 const STOPPED = 'The microphone stopped.'
 
-/** Why no microphone opened, in words he can act on. */
-function trouble(e: unknown) {
-  if (!navigator.mediaDevices) return 'recording needs the app, or an https address.'
-  const name = e instanceof Error || e instanceof DOMException ? e.name : ''
-  if (name === 'NotAllowedError' || name === 'SecurityError') return 'access is off. Allow it for Vocorum in this device’s settings.'
-  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'none was found on this device.'
-  if (name === 'NotReadableError' || name === 'AbortError') return 'it did not start. Another app may be using it.'
-  return 'it did not start.'
-}
 const INTERRUPTED = 'Recording was interrupted.'
 const FAILED = 'The recording failed.'
 const endedBy = (why: Ended) => (why === 'call' || why === 'background' ? INTERRUPTED : why === 'failed' ? FAILED : STOPPED)
@@ -689,7 +680,7 @@ export class Recorder {
   }
 
   private unavailable(e: unknown) {
-    this.events().onError(`Microphone unavailable: ${trouble(e)}`)
+    this.events().onError(`Microphone unavailable: ${noMicrophone(e)}`)
   }
 
   // Where the finger is: from moves, since some browsers report 0,0 on release.

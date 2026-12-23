@@ -91,7 +91,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('a microphone chosen before a c
     // One that will not open leaves the call listening, and says so.
     await p.evaluate(() => { (Reflect.get(window, 'mics') as { refuse: boolean }).refuse = true })
     await pick(p, 'Wireless headset')
-    await p.getByText(/No microphone access/).first().waitFor()
+    await p.getByText(/Microphone unavailable: access is off.*You can still listen. Retry in Voice settings/).first().waitFor()
     expect((await mics(p)).open).toEqual([])
     await controls.getByRole('button', { name: 'Leave voice' }).click()
   } finally { await p.context().close() }

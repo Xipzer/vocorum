@@ -460,6 +460,38 @@ test.skipIf(!ready)('a talk opens with the mic live though the bar rests muted, 
   await context.close()
 }, 60_000)
 
+for (const view of ['phone', 'desktop'] as const) test.skipIf(!ready)(`${view}: a talk without a microphone says why, and Retry there opens it, live`, async () => {
+  const { context, page } = await open(view)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
+  const refuse = (why: string) => page.evaluate((why) => { Reflect.set(window, 'refuse', why) }, why)
+  await refuse('NotAllowedError')
+  await page.evaluate(() => {
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      const why = Reflect.get(window, 'refuse') as string
+      if (why) throw new DOMException('no', why)
+      return real(c)
+    }
+  })
+  await page.getByRole('button', { name: `Talk to ${demo.thread.name}` }).click()
+  await page.locator('.call-bubble-face').click()
+  await page.getByRole('button', { name: 'Retry microphone' }).waitFor()
+  await page.locator('.call-bubble-face').click()
+  const screen = page.locator('.talk-screen')
+  await screen.getByRole('alert').getByText('Microphone unavailable: access is off. Allow it for Vocorum in this device’s settings. You can still listen.', { exact: true }).waitFor()
+  const retry = screen.getByRole('button', { name: 'Retry', exact: true })
+  await refuse('NotFoundError')
+  await retry.click()
+  await screen.getByText('Microphone unavailable: none was found on this device. You can still listen.', { exact: true }).waitFor()
+  if (shots) await page.screenshot({ path: path.join(shots, `${view}-no-mic.png`) })
+  await refuse('')
+  await retry.click()
+  await screen.getByRole('button', { name: 'Mute', exact: true }).waitFor()
+  expect(await screen.getByRole('alert').count()).toBe(0)
+  await screen.getByRole('button', { name: 'Stop' }).click()
+  await context.close()
+}, 60_000)
+
 test.skipIf(!ready)('the word for what the call is doing reads on every theme', async () => {
   const { context, page } = await open('phone')
   const { bubble, face } = await talkTo(page)

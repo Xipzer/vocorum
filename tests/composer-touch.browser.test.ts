@@ -43,7 +43,7 @@ for (const [device, size] of [['phone', 'phone'], ['iPad', { width: 1366, height
 }, 60_000)
 
 for (const [why, name, says] of [
-  ['a page that may not record', null, 'Microphone unavailable: recording needs the app, or an https address.'],
+  ['a page that may not record', null, 'Microphone unavailable: it needs the app, or an https address.'],
   ['access refused', 'NotAllowedError', 'Microphone unavailable: access is off. Allow it for Vocorum in this device’s settings.'],
   ['no microphone', 'NotFoundError', 'Microphone unavailable: none was found on this device.'],
   ['a microphone in use', 'NotReadableError', 'Microphone unavailable: it did not start. Another app may be using it.'],

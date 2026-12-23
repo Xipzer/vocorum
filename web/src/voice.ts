@@ -237,7 +237,7 @@ function stopCapture(s: Session) {
 function captureFailed(s: Session) {
   if (session !== s || !s.stream) return
   stopCapture(s)
-  set({ listenOnly: true, error: 'Microphone capture is unavailable. You can still listen. Retry in Voice settings.', speaking: { ...ui.speaking, [s.meId]: false } })
+  set({ listenOnly: true, error: listening('Microphone capture is unavailable.'), speaking: { ...ui.speaking, [s.meId]: false } })
   sendState() // If still connecting, onopen sends the same effective mute.
 }
 
@@ -315,7 +315,18 @@ const openInput = (id?: string) => navigator.mediaDevices.getUserMedia({ audio: 
   ...(id ? { deviceId: { exact: id } } : chosenInput()), noiseSuppression: ui.noise === 'standard', echoCancellation: true, autoGainControl: true, channelCount: 1,
 } })
 
-const denied = 'No microphone access. You can still listen. Allow microphone access, then retry in Voice settings.'
+/** Why no microphone opened, in words he can act on. */
+export function noMicrophone(e: unknown) {
+  if (!navigator.mediaDevices) return 'it needs the app, or an https address.'
+  const name = e instanceof Error || e instanceof DOMException ? e.name : ''
+  if (name === 'NotAllowedError' || name === 'SecurityError') return 'access is off. Allow it for Vocorum in this device’s settings.'
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'none was found on this device.'
+  if (name === 'NotReadableError' || name === 'AbortError') return 'it did not start. Another app may be using it.'
+  return 'it did not start.'
+}
+// A talk has its Retry beside the words (Talk.tsx).
+const listening = (why: string) => `${why} You can still listen.${ui.talk ? '' : ' Retry in Voice settings.'}`
+const denied = (e: unknown) => listening(`Microphone unavailable: ${noMicrophone(e)}`)
 
 // Bind the choices to the call that opened the menu. Even a new call in
 // the same room cannot receive a late permission result or menu action.
@@ -331,6 +342,9 @@ export async function inputRetries() {
   ]
 }
 
+/** Once more the microphone he chose, after it did not open. */
+export const retryMicrophone = async () => { if (session) await retryInput(session) }
+
 async function retryInput(s: Session, id?: string) {
   if (session !== s || !ui.listenOnly || s.retrying || s.stream) return
   s.retrying = true
@@ -345,12 +359,13 @@ async function retryInput(s: Session, id?: string) {
     if (session !== s || s.stream !== stream) return
     // Selecting an input restores capture, not consent to transmit. Keep
     // the mute already seen by the other participants until explicit Unmute.
-    set({ listenOnly: false, mute: true, error: null })
+    // In a talk nobody else listens, and speaking is what it is for.
+    set({ listenOnly: false, mute: ui.talk ? ui.mute : true, error: null })
     sendState()
-  } catch {
+  } catch (e) {
     if (session !== s) return
     if (s.stream) captureFailed(s)
-    else set({ error: denied })
+    else set({ error: denied(e) })
   } finally { s.retrying = false }
 }
 
@@ -376,10 +391,10 @@ export async function setInput(id: string) {
       s.stream = stream
       if (opened === ui.input) await startCapture(s, stream)
     } while (session === s && opened !== ui.input)
-  } catch {
+  } catch (e) {
     if (session !== s) return
     stopCapture(s)
-    set({ listenOnly: true, error: denied })
+    set({ listenOnly: true, error: denied(e) })
     sendState()
   } finally { s.retrying = false }
 }
@@ -411,8 +426,8 @@ export async function join(channelId: string, meId: string, live?: { title: stri
   let stream: MediaStream | null = null
   try {
     stream = await openInput()
-  } catch {
-    if (pending === attempt) set({ listenOnly: true, error: denied })
+  } catch (e) {
+    if (pending === attempt) set({ listenOnly: true, error: denied(e) })
   }
   if (pending !== attempt) {
     stream?.getTracks().forEach((t) => t.stop())
