@@ -59,6 +59,9 @@ let program = installed
 const ours = `Get-Process vocorum-app -ErrorAction SilentlyContinue | ? { $_.Path -like ${quote(`${work}\\*`)}${occupied ? '' : ` -or $_.Path -eq ${quote(installed)}`} }`
 const stopOurs = () => ps(`${ours} | Stop-Process -Force; exit 0`)
 
+// The test's folder on Windows, as WSL sees it.
+export const folder = () => toWsl(work)
+
 export function prepareWindows() {
   const exe = process.env['VOCORUM_E2E_EXE']
   if (occupied && !exe) throw new Error(`Vocorum is installed on this PC (${installed}). Set VOCORUM_E2E_EXE to the release's built vocorum-app.exe to test beside it.`)
@@ -95,18 +98,25 @@ export function cleanWindows() {
   fs.rmSync(toWsl(work), { recursive: true, force: true })
 }
 
-function start(link: string, env: Record<string, string>, dataDir: string, extra: string[] = []) {
+function start(link: string | null, env: Record<string, string>, dataDir: string, extra: string[] = []) {
   const vars = Object.entries({ VOCORUM_DATA_DIR: dataDir, VOCORUM_NO_APPROVAL_KEY: '1', ...env })
     .map(([k, v]) => `$env:${k}=${quote(v)}`)
     .join('; ')
-  const args = [...extra, '--pair', `"${link}"`].map(quote).join(',')
-  return Number(ps(`${vars}; (Start-Process ${quote(program)} -ArgumentList ${args} -PassThru).Id`))
+  const args = [...extra, ...(link ? ['--pair', `"${link}"`] : [])].map(quote).join(',')
+  return Number(ps(`${vars}; (Start-Process ${quote(program)} ${args && `-ArgumentList ${args}`} -PassThru).Id`))
 }
 
-export async function launchWindows({ link, env = {} }: { link: string; env?: Record<string, string> }): Promise<AppRun> {
+// The test's app in front of all windows, or the desktop. False: Windows did not allow it.
+export const inFront = (app: boolean) => ps(`Add-Type -Name U -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern IntPtr GetShellWindow(); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); public delegate bool F(IntPtr h, IntPtr l); [DllImport("user32.dll")] public static extern bool EnumWindows(F f, IntPtr l); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder b, int n); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr x);'
+$p = (${ours}).Id; $w = [W.U]::GetShellWindow()
+if (${app ? '$true' : '$false'}) { [W.U]::EnumWindows({ param($h, $l) $q = 0; [void][W.U]::GetWindowThreadProcessId($h, [ref]$q); $b = New-Object Text.StringBuilder 64; [void][W.U]::GetClassName($h, $b, 64); if ($q -eq $p -and [W.U]::IsWindowVisible($h) -and "$b" -eq 'Tauri Window') { $script:w = $h }; $true }, [IntPtr]::Zero) | Out-Null }
+# Only a program that has just had a key pressed may do this: one that means nothing.
+[W.U]::keybd_event(0xFC, 0, 0, [IntPtr]::Zero); [void][W.U]::SetForegroundWindow($w); [W.U]::keybd_event(0xFC, 0, 2, [IntPtr]::Zero); Start-Sleep -Milliseconds 400; [W.U]::GetForegroundWindow() -eq $w`) === 'True'
+
+export async function launchWindows({ link, env = {}, profile }: { link: string; env?: Record<string, string>; profile?: string }): Promise<AppRun> {
   const port = 9300 + Math.floor(Math.random() * 500)
-  const dataDir = `${work}\\profile-${port}`
-  const pid = start(link, { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, ...env }, dataDir)
+  const dataDir = profile ? execFileSync('wslpath', ['-w', profile], { encoding: 'utf8' }).trim() : `${work}\\profile-${port}`
+  const pid = start(profile ? null : link, { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`, ...env }, dataDir)
   const bridge: ChildProcessWithoutNullStreams = spawn(toWsl(node), [`${work}\\windows-bridge.mjs`, String(port)], { cwd: '/mnt/c' })
   const answers = new Map<number, (m: { value?: unknown; error?: string }) => void>()
   readline.createInterface({ input: bridge.stdout }).on('line', (line) => {
@@ -117,6 +127,7 @@ export async function launchWindows({ link, env = {} }: { link: string; env?: Re
   let id = 0
   return {
     dir: toWsl(work),
+    profile: `${toWsl(work)}/${dataDir.split('\\').at(-1)}`,
     async eval<T>(expression: string): Promise<T> {
       const n = ++id
       const answer = new Promise<{ value?: unknown; error?: string }>((resolve) => answers.set(n, resolve))

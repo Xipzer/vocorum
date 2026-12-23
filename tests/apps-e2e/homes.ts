@@ -1,0 +1,420 @@
+// Two hubs in one app (R158, two-hubs-contract.md): the second one is a copy of the first, with a certificate of its own, so
+// every id of a server, chat, person and message is the same at both. His own hub stays signed in and as it was
+// whatever happens with the other; nothing of one shows, is stored or alerts at the other; a page he left draws nothing.
+// The app is a debug build with `--features two-hubs`: the pages are asked through e2e.rs, which only such a build has.
+//
+//   node --import tsx tests/apps-e2e/homes.ts --platform linux|windows|mac|ios --app <the app's program; for the Mac and iOS its .app on that Mac>
+
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { X509Certificate } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { hubPaths, initHub, loadConfig, type HubPaths } from '../../src/config.ts'
+import { OWNER_FILE } from '../../src/folder-owner.ts'
+import { Hub } from '../../src/hub.ts'
+import { appPairLink } from '../../src/private-listener.ts'
+import { startTestHub } from '../helpers.ts'
+import type { AppRun } from './types.ts'
+
+const arg = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? undefined : process.argv[i + 1] }
+const platform = arg('platform')!, app = arg('app')!
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+if (platform === 'windows') process.env['VOCORUM_E2E_EXE'] = app
+const linux = platform === 'linux' ? await import('./linux.ts') : null
+const win = platform === 'windows' ? await import('./windows.ts') : null
+const mac = platform === 'mac' ? await import('./mac.ts') : null
+const ios = platform === 'ios' ? await import('./ios.ts') : null
+
+type Side = Awaited<ReturnType<typeof serve>>
+async function serve(paths: HubPaths, token: string) {
+  const hub = new Hub({ paths, config: loadConfig(paths)!, port: 0, webDir: path.join(paths.root, 'web') })
+  await hub.start()
+  const listener = hub.privateListener!
+  return {
+    hub,
+    cert: listener.files.cert,
+    // Its name in a link (lib.rs open_link).
+    short: new X509Certificate(fs.readFileSync(listener.files.caCert)).fingerprint256.replaceAll(':', '').toLowerCase().slice(0, 16),
+    ports: [listener.port, listener.httpPort!],
+    async link(device: string) { return appPairLink({ ...listener.config, port: listener.port, httpPort: listener.httpPort }, listener.files.caCert, await hub.store.createPairing(device))! },
+    async post(channel: string, content: string) {
+      const r = await fetch(`${hub.localUrl}/api/v10/channels/${channel}/messages`, { method: 'POST', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ content }) })
+      assert.equal(r.status, 200)
+      return ((await r.json()) as { id: string }).id
+    },
+    devices: async () => (await hub.store.listDevices()).filter((d) => !d.revokedAt),
+  }
+}
+
+const t = await startTestHub()
+await t.hub.stop()
+initHub(t.paths, { privateListener: { address: '127.0.0.1', port: 0, httpPort: 0, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.0/8'] } })
+const made = new Hub({ paths: t.paths, config: loadConfig(t.paths)!, port: 0, webDir: path.join(t.paths.root, 'web') })
+await made.start()
+const bot = await made.store.addBot('desk')
+await made.reload()
+const { guildId, ownerUserId } = loadConfig(t.paths)!
+const work = (await made.twin.simulateChannelCreate({ guildId, name: 'work', type: 0 })).id
+const room = (await made.twin.simulateChannelCreate({ guildId, name: 'room', type: 2 })).id
+const caDir = path.dirname(made.privateListener!.files.caCert)
+await made.stop()
+const second = `${t.paths.root}-second`
+fs.cpSync(t.paths.root, second, { recursive: true })
+fs.rmSync(path.join(second, OWNER_FILE), { force: true })
+fs.rmSync(path.join(second, path.relative(t.paths.root, caDir)), { recursive: true })
+const token = `${bot.clientId}:${bot.secret}`
+const A = await serve(t.paths, token), B = await serve(hubPaths(second), token)
+
+// What a page is asked with (e2e.rs): `door` is that folder.
+// The page says it is hidden when it is not the one in front (web/src/hubs): `seen` is what the web view says.
+const KIT = `window.__t ??= (() => { const t = { born: Date.now(), frames: 0 }; const beat = () => { t.frames++; requestAnimationFrame(beat) }; beat(); return t })()`
+type Page = 'own' | 'further'
+type Seen = { born: number; frames: number; size: [number, number]; seen: string; text: string }
+let run!: Pick<AppRun, 'stop' | 'notified'> & { ask(n: number, script: string): Promise<string | null>; sh(script: string): string }
+let asked = 0
+async function on<T>(page: Page | 'app' | 'link' | 'rested', expression: string): Promise<T | null> {
+  const n = ++asked
+  const answer = await run.ask(n, page === 'link' ? `link\n${expression}` : `${page}\n${KIT}; (async () => (${expression}))().then((v) => ({ v }), (e) => ({ e: String(e) })).then((out) => fetch('/app/e2e/answer/${n}', { method: 'POST', body: JSON.stringify(out) }))`)
+  if (answer === null) throw new Error(`the ${page} page did not answer: ${expression.slice(0, 120)}`)
+  const { v, e, none } = JSON.parse(answer) as { v?: T; e?: string; none?: boolean }
+  if (e) throw new Error(e)
+  return none ? null : (v ?? null)
+}
+const state = (page: Page) => on<Seen>(page, `({ ...window.__t, size: [innerWidth, innerHeight], seen: Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState').get.call(document), text: document.body.innerText.replace(/\\s+/g, ' ') })`)
+async function until<T>(what: string, is: () => Promise<T | false | null | undefined> | T | false | null | undefined, seconds = 25): Promise<T> {
+  let last = ''
+  for (const end = Date.now() + seconds * 1000; ; await sleep(200)) {
+    const got = await Promise.resolve().then(is).catch((e) => ((last = String(e)), null))
+    if (got) return got as T
+    if (Date.now() > end) throw new Error(`${what}: not within ${seconds} s. ${last}. ${(await Promise.all((['own', 'further'] as const).map((p) => state(p).then((x) => `${p}: ${JSON.stringify(x)?.slice(0, 1200)}`, String)))).join('; ')}`)
+  }
+}
+type Said = { v?: unknown; e?: string }
+const invoke = (page: Page, cmd: string, args: object = {}) => on<Said>(page, `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)}).then((v) => ({ v }), (e) => ({ e: String(e) }))`)
+const get = async (page: Page, at: string) => (await on<{ status: number; text: string }>(page, `fetch(${JSON.stringify(at)}).then(async (r) => ({ status: r.status, text: (await r.text()).slice(0, 4000) }))`))!
+const logOut = (page: Page) => on(page, `fetch('/client/auth/logout', { method: 'POST' }).then(() => 1, () => 1)`).catch(() => null)
+const join = (page: Page, query: string, leaveOther?: boolean) => on<Said>(page, `window.__TAURI_INTERNALS__.invoke('voice_open', { query: ${JSON.stringify(query)}, leaveOther: ${leaveOther}, channel: '__CHANNEL__:' + window.__TAURI_INTERNALS__.transformCallback((m) => { if (JSON.stringify(m).includes('another hub')) window.__t.why = true }) }).then((v) => ({ v }), (e) => ({ e: String(e) }))`)
+type Row = { id: string; name: string; own: boolean; here: boolean; front: boolean; unread: number; call: boolean }
+const list = async () => (await invoke('own', 'hubs'))!.v as Row[]
+const mine = (page: Page) => on<string>(page, `localStorage.getItem('mine')`)
+const seen = async (page: Page) => (await state(page))?.seen
+
+const doorOf = (dir: string) => ({
+  async ask(n: number, script: string) {
+    const file = path.join(dir, `ask-${n}.js`), answer = path.join(dir, `answer-${n}.json`)
+    fs.writeFileSync(`${file}.new`, script); fs.renameSync(`${file}.new`, file)
+    for (let i = 0; i < 160; i++) { if (fs.existsSync(answer)) return fs.readFileSync(answer, 'utf8'); await sleep(50) }
+    return null
+  },
+})
+let profile: string | undefined
+async function open(again = false) {
+  const link = again ? '' : await A.link('of A')
+  if (mac) { run = { ...(await mac.launchMac({ app, link, ports: [A, B].flatMap((side) => side.ports) })), notified: async () => false }; return }
+  if (ios) { run = { ...(await ios.launchIos({ app, link, ports: [A, B].flatMap((side) => side.ports) })), notified: async () => false }; return }
+  if (win && !again) await win.waitForEnrolment(link, A.cert)
+  const dir = fs.mkdtempSync(path.join(win ? win.folder() : os.tmpdir(), 'door-'))
+  const env = { VOCORUM_E2E_DOOR: win ? execFileSync('wslpath', ['-w', dir], { encoding: 'utf8' }).trim() : dir }
+  const app_ = linux ? await linux.launchLinux({ app, link, env, profile, ...(again ? { args: [] } : {}) }) : await win!.launchWindows({ link, env, profile })
+  profile = app_.profile!
+  run = { ...app_, ...doorOf(dir), sh: (script) => execFileSync('sh', ['-c', script], { cwd: profile, encoding: 'utf8' }).trim() }
+}
+const signedIn = () => until('his own hub signed in', async () => (await state('own'))?.text.includes('work'), 60)
+
+let failed = 0
+async function check(what: string, does: () => Promise<unknown>) {
+  try { const said = await does(); console.log(`pass  ${what}${typeof said === 'string' ? `: ${said}` : ''}`) } catch (e) { failed++; console.log(`FAIL  ${what}: ${(e as Error).message.slice(0, 1200)}`) }
+}
+
+win?.prepareWindows()
+let id = ''
+try {
+  await open()
+  await signedIn()
+  await on('own', `(localStorage.setItem('mine', 'of A'), location.hash = '#/c/${work}', 1)`)
+  await check('one hub: the page is told of no other', async () => assert.deepEqual((await list()).map((h) => [h.id, h.own, h.front]), [['own', true, true]]))
+  const device = (await A.devices())[0]!.id
+
+  await check('a link whose code is wrong: his own hub stays signed in, and the begun one goes again', async () => {
+    const link = (await B.link('wrong')).replace(/([?&]c(?:ode)?=)[^&]+/, '$1AAAAAAAA')
+    assert.deepEqual(await invoke('own', 'hub_add', { link, name: 'Bob' }), { v: null })
+    await until('the further page', () => state('further'))
+    await sleep(3000)
+    assert.equal((await B.devices()).length, 0)
+    assert.deepEqual(await invoke('further', 'hub_add_cancel').catch(() => ({ v: null })), { v: null })
+    await until('his own page in front', async () => (await seen('own')) === 'visible' && (await list()).length === 1)
+    assert.match((await get('own', '/client/auth/status')).text, new RegExp(device))
+  })
+
+  await check('a second hub is added', async () => {
+    const link = await B.link('of B')
+    assert.deepEqual(await invoke('own', 'hub_known', { link }), { v: null })
+    assert.deepEqual(await invoke('own', 'hub_add', { link, name: 'Bob' }), { v: null })
+    await until('the further hub signed in', async () => (await state('further'))?.text.includes('work'), 60)
+    const rows = await list()
+    assert.deepEqual(rows.map((h) => [h.name, h.own, h.front]), [['hub', true, false], ['Bob', false, true]])
+    // The page asks him for his own hub's name now ("Name this Vocorum"); he gives the one it has.
+    assert.deepEqual(await invoke('own', 'hub_name', { name: 'hub' }), { v: null })
+    id = rows[1]!.id
+    assert.equal((await B.devices()).length, 1)
+    assert.equal((await A.devices()).length, 1)
+    assert.deepEqual(await invoke('own', 'hub_known', { link: await B.link('x') }), { v: { id, name: 'Bob', changed: false } })
+    assert.deepEqual(await invoke('further', 'hub_add', { link: await B.link('x') }), { e: 'ALREADY: Bob' })
+    assert.deepEqual(await invoke('further', 'hub_name', { name: ' HUB ' }), { e: 'NAME_TAKEN' })
+  })
+
+  await check('a page behind another has no say in the window, and its hub counts him as not looking', async () => {
+    assert.deepEqual(await invoke('own', 'hub_show', { id: 'own' }), { e: 'NOT_IN_FRONT' })
+    if (!ios) assert.deepEqual(await invoke('own', 'window_control', { action: 'close' }), { e: 'no window' })
+    assert.equal(await seen('own'), 'hidden')
+  })
+
+  await check('the same chat at both: each page shows its own', async () => {
+    await on('further', `(location.hash = '#/c/${work}', 1)`)
+    await A.post(work, 'WRITTEN AT A'); await B.post(work, 'WRITTEN AT B')
+    await until('the message at the further one', async () => (await state('further'))?.text.includes('WRITTEN AT B'))
+    assert.ok(!(await state('further'))!.text.includes('WRITTEN AT A'))
+    assert.equal(await mine('further'), null)
+    await on('further', `(localStorage.setItem('mine', 'of B'), 1)`)
+    assert.equal(await mine('own'), 'of A')
+    for (const at of [`/client/channels/${work}/messages`, `/client/channels/${work}/messages?limit=50`]) {
+      const got = await get('further', at)
+      assert.ok(!got.text.includes('WRITTEN AT A'), at)
+    }
+  })
+
+  await check('asked across: every address and command of the further page answers for its own hub', async () => {
+    const mine = (await B.devices())[0]!.id
+    const status = await get('further', '/client/auth/status')
+    assert.match(status.text, new RegExp(mine)); assert.doesNotMatch(status.text, new RegExp(device))
+    const info = JSON.parse((await get('further', '/app/info')).text) as { place: { id: string; name: string } }
+    assert.deepEqual([info.place.id, info.place.name], [id, 'Bob'])
+    // What only A has.
+    const file = await A.post(work, 'ONLY AT A')
+    const got = await get('further', `/client/channels/${work}/messages/${file}`)
+    assert.ok(!got.text.includes('ONLY AT A'))
+    const both = (await invoke('further', 'workspace_origin')) as { v?: string }, its = (await invoke('own', 'workspace_origin')) as { v?: string }
+    if (both.v && its.v) assert.notEqual(both.v, its.v)
+  })
+
+  // Voice notes the app recorded and no page took yet (only an app that records by itself has them).
+  if (ios && (await get('own', '/app/info')).text.includes('"mic"')) await check('a voice note kept by the app is given to a page of its own hub only', async () => {
+    const id = (await list())[1]!.id, dir = 'config/../voice-takes'
+    run.sh(`mkdir -p "${dir}"; for n in note-of-his "${id}-note-of-hers"; do echo sound > "${dir}/$n.mp4"; echo "box of $n" > "${dir}/$n.box"; done`)
+    const left = async (page: Page) => ((await invoke(page, 'mic_left'))!.v as { takes: { nonce: string }[] }).takes.map((x) => x.nonce)
+    assert.deepEqual([await left('own'), await left('further')], [['note-of-his'], ['note-of-hers']])
+    const bytes = { v: { bytes: Buffer.from('sound\n').toString('base64') } }
+    assert.deepEqual(await invoke('further', 'mic_read', { nonce: 'note-of-hers' }), bytes)
+    assert.ok((await invoke('further', 'mic_read', { nonce: 'note-of-his' }))!.e)
+    assert.ok((await invoke('own', 'mic_read', { nonce: `${id}-note-of-hers` }))!.e)
+    assert.deepEqual(await invoke('further', 'mic_forget'), { v: null })
+    assert.deepEqual([await left('own'), await left('further')], [['note-of-his'], []])
+    assert.match((await invoke('own', 'mic_start', { nonce: 'note-behind', news: '__CHANNEL__:1' }))!.e!, /behind/)
+    assert.deepEqual(await invoke('own', 'mic_forget'), { v: null })
+    assert.deepEqual(await left('own'), [])
+  })
+  await check('an alert says whose it is, and is counted at its hub', async () => {
+    await sleep(1500)
+    await A.post(work, `<@${ownerUserId}> NEWS OF A`)
+    // On iPhone and iPad his own hub leaves it to Apple, since he does not look at its page.
+    if (!ios) await until('the count', async () => (await list())[0]!.unread > 0)
+    assert.equal((await list())[1]!.unread, 0)
+    await B.post(work, `<@${ownerUserId}> SEEN AT B`)
+    if (linux) {
+      await sleep(1000)
+      await until('the alert', () => run.notified('NEWS OF A'))
+      assert.ok(await run.notified('(hub)'))
+      assert.ok(!(await run.notified('SEEN AT B')), 'he was reading that chat')
+    }
+  })
+
+  // On a computer the window grows meanwhile.
+  await check('a page he left draws nothing; back again it has the size of the window', async () => {
+    const small = (await state('further'))!.size, grow = (page: Page) => ios ? null : invoke(page, 'window_control', { action: 'toggle_maximize' })
+    await grow('further')
+    const before = await until('a larger page', async () => { const r = await state('further'); return r && (ios || r.size[0] > small[0]) ? r.size : null })
+    assert.deepEqual(await invoke('further', 'hub_show', { id: 'own' }), { v: null })
+    await until('his own page seen, at that size', async () => { const o = await state('own'); return o?.seen === 'visible' && String(o.size) === String(before) })
+    await until('the further one hidden', async () => (await seen('further')) === 'hidden')
+    const { frames } = (await state('further'))!; await sleep(3000)
+    assert.equal((await state('further'))!.frames, frames)
+    await grow('own')
+    await until('the window as before', async () => (await state('own'))!.size[0] === small[0])
+    assert.equal((await state('further'))!.frames, frames)
+    await invoke('own', 'hub_show', { id })
+    await until('the further one at the size of now', async () => { const r = await state('further'); return r?.seen === 'visible' && String(r.size) === String(small) })
+  })
+
+  // What the app tells a page natively (Page.swift): each page has its own.
+  if (ios) await check('each page is told its size and the keyboard, and of the way back to the app', async () => {
+    const told = (page: Page) => on<string[]>(page, `[...['--app-width', '--app-height', '--kb-height'].map((n) => document.documentElement.style.getPropertyValue(n)), document.documentElement.dataset.kb]`)
+    for (const page of ['own', 'further'] as const) {
+      await invoke('further', 'hub_show', { id: 'own' }).catch(() => null)
+      if (page === 'further') await invoke('own', 'hub_show', { id })
+      const { size } = await until(`the ${page} page`, async () => { const p = await state(page); return p?.seen === 'visible' ? p : null })
+      await until(`the ${page} page is told`, async () => String(await told(page)) === String([`${size[0]}px`, `${size[1]}px`, '0px', 'closed']), 5)
+      const kb = async () => { const [, , height, open] = (await told(page))!; return [open, parseInt(height!)] as const }
+      await on(page, `(document.querySelector('[contenteditable=true], textarea').focus(), 1)`)
+      await until(`the keyboard at the ${page} page`, async () => (await kb())[0] === 'open' && (await kb())[1] > 200, 8)
+      const other = page === 'own' ? 'further' : 'own'
+      assert.equal((await told(other))![3], 'closed', 'the page behind hears nothing of it')
+      // To the other with the keyboard up, and back: it is down at both.
+      await invoke(page, 'hub_show', { id: other === 'own' ? 'own' : id })
+      await until('the other one', async () => (await seen(other)) === 'visible' && (await told(other))![3] === 'closed', 8)
+      await invoke(other, 'hub_show', { id: page === 'own' ? 'own' : id })
+      await until('back, the keyboard down', async () => (await seen(page)) === 'visible' && (await kb())[0] === 'closed', 8)
+    }
+  })
+
+  // Takes the PC's front window for a moment: only when asked for.
+  if (win && process.env['VOCORUM_E2E_FRONT']) await check('back from another window, the page he sees has the keyboard', async () => {
+    const has = async (own: boolean, further: boolean) => (await on('own', 'document.hasFocus()')) === own && (await on('further', 'document.hasFocus()')) === further
+    // In front first: a window that never was has nothing to leave.
+    for (const front of [true, false, true, false, true]) {
+      if (!win.inFront(front)) return `left out, Windows did not let the ${front ? 'app' : 'desktop'} come to the front`
+      await until(front ? 'the page he sees has it' : 'neither has it', () => has(false, front), 5)
+    }
+  })
+
+  await check('one that runs something goes on behind his own page, and its hub still alerts for the open chat', async () => {
+    await invoke('further', 'hub_stays', { as: 'runs' })
+    await invoke('further', 'hub_show', { id: 'own' })
+    await until('his own page seen', async () => (await seen('own')) === 'visible')
+    await sleep(1000)
+    const { frames } = (await state('further'))!; await sleep(2000)
+    assert.ok((await state('further'))!.frames > frames + 20, 'it goes on')
+    await B.post(work, `<@${ownerUserId}> NEWS OF B`)
+    await until('the count', async () => (await list())[1]!.unread > 0)
+    if (linux) await until('the alert', () => run.notified('NEWS OF B'))
+    await invoke('further', 'hub_stays', { as: null })
+    await until('it rests', async () => (await seen('further')) === 'hidden')
+  })
+
+  await check('a page that only rests is let go, never with something unsent, and comes back as it was', async () => {
+    await invoke('further', 'hub_stays', { as: 'kept' })
+    await on('rested', '')
+    await sleep(1000)
+    assert.ok(await state('further'), 'something unsent stands in it')
+    await invoke('further', 'hub_stays', { as: null })
+    await on('rested', '')
+    await until('it is gone', async () => (await state('further')) === null)
+    assert.equal(await seen('own'), 'visible')
+    // The hub alerts once for a chat in three seconds.
+    await sleep(3200)
+    const before = (await list())[1]!.unread
+    await B.post(work, `<@${ownerUserId}> WITH NO PAGE`)
+    await until('its alert all the same', async () => (await list())[1]!.unread > before)
+    await invoke('own', 'hub_show', { id })
+    await until('it is there again', async () => { const r = await state('further'); return r?.seen === 'visible' && r.text.includes('work') }, 40)
+    assert.equal(await mine('further'), 'of B')
+    await invoke('further', 'hub_show', { id: 'own' })
+    await until('his own', async () => (await seen('own')) === 'visible')
+  })
+
+  await check('a link opens at the hub it names, one without a name at his own', async () => {
+    const at = (page: Page) => on<string>(page, 'location.hash')
+    await on('link', `vocorum://open/h/${B.short}/c/${room}`)
+    await until('the further one there', async () => (await seen('further')) === 'visible' && (await at('further')) === `#/c/${room}`)
+    assert.equal(await at('own'), `#/c/${work}`)
+    await on('link', `vocorum://open/h/${'0'.repeat(16)}/c/${work}`)
+    await sleep(500)
+    assert.equal(await at('further'), `#/c/${room}`)
+    await on('link', `vocorum://open/c/${work}`)
+    await until('his own', async () => (await seen('own')) === 'visible')
+    assert.equal(await at('further'), `#/c/${room}`)
+  })
+
+  await check('one call at a time, over both', async () => {
+    const query = `channel=${room}`
+    assert.deepEqual(await join('own', query), { v: null })
+    await until('the call', async () => (await list())[0]!.call)
+    assert.deepEqual(await join('further', query), { e: 'OTHER_CALL: hub' })
+    await invoke('own', 'hub_show', { id })
+    await until('the further one', async () => (await seen('further')) === 'visible')
+    assert.equal(await seen('own'), 'visible', 'the page with the call stays in the window')
+    assert.deepEqual(await join('further', query, true), { v: null })
+    await until('the call at the other', async () => { const [a, b] = await list(); return !a!.call && b!.call })
+    assert.equal(await on('own', 'window.__t.why'), true, 'his own page hears why')
+    await until('his own page rests', async () => (await seen('own')) === 'hidden')
+    await invoke('further', 'voice_close')
+    await until('no call', async () => (await list()).every((h) => !h.call))
+  })
+
+  if (!ios) await check('closed to the tray with the other in front: it opens on his own, and the other loads anew', async () => {
+    assert.equal(await seen('further'), 'visible')
+    await invoke('further', 'window_control', { action: 'close' }).catch(() => null)
+    await until('no page', async () => (await state('own')) === null && (await state('further')) === null)
+    // Opened within half a minute of an alert, the app goes to that alert's hub: here his own.
+    await A.post(work, `<@${ownerUserId}> WHILE CLOSED`); await sleep(1500)
+    await on('app', '')
+    // A Mac with its lid closed says of a window opened anew that it is not seen, with one hub too.
+    const there = (p: Seen | null) => (mac || p?.seen === 'visible') && p?.text.includes('work')
+    await until('his own page', async () => there(await state('own')), 40)
+    assert.deepEqual((await list()).map((h) => h.front), [true, false])
+    await invoke('own', 'hub_show', { id })
+    await until('the other', async () => there(await state('further')), 40)
+    assert.deepEqual([await mine('own'), await mine('further')], ['of A', 'of B'])
+  })
+
+  await check('started again: his own hub first, the other signed in, its page only when he opens it', async () => {
+    await run.stop(); await open(true); await signedIn()
+    const rows = await until('both', async () => { const l = await list(); return l.length === 2 ? l : null })
+    assert.deepEqual(rows.map((h) => [h.id, h.name, h.front]), [['own', 'hub', true], [id, 'Bob', false]])
+    await sleep(2000)
+    assert.equal(await state('further'), null)
+    await B.post(work, `<@${ownerUserId}> WHILE NOT LOADED`)
+    await until('its alert', async () => (await list())[1]!.unread > 0)
+    // Pressed, as an alert is: its page is loaded, at that chat.
+    await on('link', `vocorum://open/h/${B.short}/c/${work}`)
+    await until('its page', async () => (await state('further'))?.text.includes('WHILE NOT LOADED'), 40)
+    assert.equal(await mine('further'), 'of B')
+    assert.equal(await mine('own'), 'of A')
+    assert.equal((await A.devices()).length + (await B.devices()).length, 2)
+  })
+
+  // Its folder beside his own hub's record, as `sh` finds it from the profile.
+  const its = `config/hubs/${id}`
+  await check('the further hub removes this device: his own stays signed in', async () => {
+    assert.equal(run.sh(`ls ${its}/hub.json`), `${its}/hub.json`)
+    await B.hub.store.revokeDevice((await B.devices())[0]!.id)
+    B.hub.disconnectDevice?.((await B.hub.store.listDevices())[0]!.id)
+    await sleep(4000)
+    assert.match((await get('own', '/client/auth/status')).text, new RegExp(device))
+    assert.equal((await A.devices()).length, 1)
+  })
+  await check('logged out there: his own page shows, and at the next start nothing of the other is left', async () => {
+    await logOut('further')
+    await until('one hub', async () => (await list()).length === 1 && (await seen('own')) === 'visible')
+    assert.match((await get('own', '/client/auth/status')).text, new RegExp(device))
+    assert.equal(run.sh(`ls ${its} | grep -E 'hub.json|device-key' || true`), '')
+    await run.stop(); await open(true); await signedIn()
+    await until('its folder gone', () => run.sh(`ls -d ${its} 2>/dev/null || true`) === '')
+    assert.equal(await mine('own'), 'of A')
+  })
+
+  await check('his own hub left, the other stays: it shows, also at the next start, and gives no app update', async () => {
+    assert.deepEqual(await invoke('own', 'hub_add', { link: await B.link('again'), name: 'Bob' }), { v: null })
+    await until('the further hub signed in', async () => (await state('further'))?.text.includes('work'), 60)
+    await invoke('further', 'hub_show', { id: 'own' })
+    await until('his own page seen', async () => (await seen('own')) === 'visible')
+    await logOut('own')
+    await until('the other one shows', async () => (await seen('further')) === 'visible')
+    assert.equal((await A.devices()).length, 0)
+    await run.stop(); await open(true)
+    await until('the other one shows', async () => { const r = await state('further'); return r?.seen === 'visible' && r.text.includes('work') }, 60)
+    const { v, e } = (await invoke('further', 'check_app_update'))!
+    assert.ok(e || !v, JSON.stringify(v))
+  })
+} catch (e) {
+  failed++
+  console.log(`FAIL  ${(e as Error).stack}`)
+} finally {
+  await run?.stop().catch(() => {})
+  win?.cleanWindows(); mac?.cleanMac(); ios?.cleanIos()
+  await A.hub.stop(); await B.hub.stop()
+  for (const root of [t.paths.root, second]) fs.rmSync(root, { recursive: true, force: true })
+}
+console.log(failed ? `${failed} failed` : 'Two hubs in one app: all checks passed')
+process.exit(failed ? 1 : 0)

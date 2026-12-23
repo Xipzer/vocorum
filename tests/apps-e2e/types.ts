@@ -5,7 +5,7 @@ export type Launch = { app: string; link: string; env?: Record<string, string>; 
 // One running app under test, driven through its own page.
 export type AppRun = {
   dir: string
-  // The app's own data folder (Linux), kept after stop() for the next start.
+  // The app's own data folder (Linux, Windows), kept after stop() for the next start.
   profile?: string
   // Evaluates an expression in the app's page (awaited if it is a promise).
   eval<T = unknown>(expression: string): Promise<T>
