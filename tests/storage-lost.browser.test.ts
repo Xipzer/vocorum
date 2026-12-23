@@ -21,12 +21,13 @@ beforeAll(async () => {
       import { store } from './store.ts'
       import { api, ApiError } from './api.ts'
       import { bindInput, draftOf, inputHub } from './input-owner.ts'
-      import { deliverVoice } from './voice-outbox.ts'
+      import { deliverVoice, keepVoice } from './voice-outbox.ts'
       import { draftFiles } from './uploads.ts'
       import { waitsTurn } from './turns.ts'
       import { nonceNow } from './outbox.ts'
       import { unsentActions } from './unsent.ts'
-      import { voiceKey, sentKey, listVoice, saveVoice, saveFiles, loadFiles, forgetVoice } from './voiceDraft.ts'
+      import { voiceKey, sentKey, listVoice, saveVoice, saveFiles, loadFiles, forgetVoice, recordVoice, heldKey } from './voiceDraft.ts'
+      import { Recorder } from './recorder.ts'
       import { openMessages, keepPage, flushKept, keptRead, keptPage, forgetMessages } from './message-cache.ts'
       const me = { id: '31', username: 'Reader' }, state = { me, users: [me], bot: { id: '20' }, input_guild_id: '12', channels: [{ id: '71', type: 0 }], threads: [], features: ['message-nonce'] }
       bindInput(state); store.data.state = state
@@ -103,6 +104,38 @@ beforeAll(async () => {
           return (async () => { while (!took.length) await new Promise((done) => setTimeout(done, 20)); return 'begun' })()
         },
         finish: () => window.finish(),
+        // A recording under way: a microphone that gives a piece at each call.
+        async record() {
+          away = false
+          const track = Object.assign(new EventTarget(), { readyState: 'live', muted: false, stop() {}, getSettings: () => ({}) })
+          Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => ({ getAudioTracks: () => [track], getTracks: () => [track] }) } })
+          window.MediaRecorder = class { static isTypeSupported = () => true; state = 'recording'; mimeType = 'audio/mp4'; start() { window.mic = this }; stop() { this.state = 'inactive'; setTimeout(() => this.onstop()) } }
+          const note = (audio, nonce) => ({ key: heldKey(box, nonce), nonce, blob: audio, name: 'voice-message.m4a', meta: { durationSecs: 4, waveform: '' } })
+          window.ends = []
+          const recorder = window.recorder = new Recorder(() => ({ journal: () => recordVoice(box, '902', () => window.ends.push('warned')), going: () => ({}), bin: () => undefined, onDiscard() {}, onTap() {},
+            onNote: async (audio, nonce) => { if (window.beforeNote) await window.beforeNote(); window.ends.push(await deliverVoice(note(audio, nonce))) }, onLost: async (audio, reason, nonce) => { if (window.beforeNote) await window.beforeNote(); await keepVoice({ ...note(audio, nonce), reason }); window.ends.push('kept') },
+            onEmpty: () => window.ends.push('empty'), onError: (e) => window.ends.push(e) }))
+          recorder.start()
+          while (!window.mic) await new Promise((go) => setTimeout(go, 20))
+          await this.speak(3)
+          return recorder.read().phase
+        },
+        async speak(n) {
+          while (n--) window.mic.ondataavailable({ data: new Blob([new Uint8Array(5_000)], { type: 'audio/mp4' }) })
+          await new Promise((go) => setTimeout(go, 300))
+        },
+        // held: what it recorded is not stored before told(true). 'lost': the microphone goes, he sends nothing.
+        async send(held) {
+          if (held) window.beforeNote = () => new Promise((go) => { window.go = go })
+          if (held === 'lost') window.recorder.leave()
+          else window.recorder.send()
+          while (held ? !window.go : !window.ends.length) await new Promise((go) => setTimeout(go, 20))
+          return this.told()
+        },
+        async told(go) {
+          if (go) { window.go(); while (!window.ends.length) await new Promise((go) => setTimeout(go, 20)) }
+          return { ends: window.ends, took }
+        },
         posts: async () => posts,
         uploads: async () => took.length,
         // He takes the waiting note out at once: what is kept then, and what he is told.
@@ -122,7 +155,7 @@ beforeAll(async () => {
 afterAll(() => { fs.rmSync(profile, { recursive: true, force: true }) })
 
 type Held = { note: number | string; failed: string | null; picture: number | string; error: string | null }
-type Phone = { phone: { blind: () => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
+type Phone = { phone: { blind: () => Promise<void>; holds: () => Promise<boolean>; begin: () => Promise<string>; record: () => Promise<string>; speak: (n: number) => Promise<void>; send: (held?: boolean | 'lost') => Promise<{ ends: string[]; took: string[] }>; told: (go?: boolean) => Promise<{ ends: string[]; took: string[] }>; posts: () => Promise<string[]>; uploads: () => Promise<number>; discard: () => Promise<{ kept: number; said: string | null }>; finish: () => Promise<{ end: string; failed: string | null }>; wait: () => Promise<Held>; held: () => Promise<Held>; full: (on: boolean | 'late') => void; back: () => Promise<string[]>; keep: () => Promise<boolean>; read: () => Promise<{ notes: string[]; files: string[] }>; messages: () => Promise<string[] | undefined>; out: () => Promise<string> } }
 // The processes this test's browser started, so no other browser on the machine is touched.
 const below = (pid: number): number[] => {
   let kids: number[] = []
@@ -147,7 +180,7 @@ async function start() {
     for (const pid of pids) process.kill(pid, 'SIGKILL')
     await p.waitForTimeout(500)
   }
-  const run = <K extends Exclude<keyof Phone['phone'], 'full'>>(what: K) => p.evaluate((what) => (window as unknown as Phone).phone[what]() as Promise<unknown>, what) as ReturnType<Phone['phone'][K]>
+  const run = <K extends Exclude<keyof Phone['phone'], 'full'>>(what: K, how?: unknown) => p.evaluate(([what, how]) => ((window as unknown as Phone).phone[what as K] as (how?: unknown) => Promise<unknown>)(how), [what, how]) as ReturnType<Phone['phone'][K]>
   return { context, p, open, end, run }
 }
 
@@ -273,5 +306,41 @@ test.skipIf(!ready)('a device that stays full does not send the recording again 
     await p.evaluate(() => (window as unknown as Phone).phone.full(false))
     await expect.poll(async () => (await run('read')).notes, { timeout: 20_000 }).toEqual([])
     expect([await run('uploads'), await run('posts')]).toEqual([1, ['901']])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('the storage process is ended while he records: the note goes whole, with what he said before', async () => {
+  const { context, end, run } = await start()
+  try {
+    await run('read') // Not his first recording ever: the database is there.
+    expect(await run('record')).toBe('locked')
+    await end()
+    await run('speak', 2)
+    expect(await run('send')).toEqual({ ends: ['sent'], took: ['voice-message.m4a 25000'] })
+    expect((await run('read')).notes).toEqual([])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('it is ended after his last word, before the note is stored: the note goes from its pieces', async () => {
+  const { context, end, run } = await start()
+  try {
+    await run('read') // Not his first recording ever: the database is there.
+    expect(await run('record')).toBe('locked')
+    await run('send', true)
+    await end()
+    expect(await run('told', true)).toEqual({ ends: ['sent'], took: ['voice-message.m4a 15000'] })
+    expect((await run('read')).notes).toEqual([])
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('it is ended as a recording is cut short, before that is stored: the box keeps all of it', async () => {
+  const { context, end, run } = await start()
+  try {
+    await run('read')
+    expect(await run('record')).toBe('locked')
+    await run('send', 'lost')
+    await end()
+    expect(await run('told', true)).toEqual({ ends: ['kept'], took: [] })
+    expect((await run('read')).notes.map((words) => words.length)).toEqual([15_000])
   } finally { await context.close() }
 }, 60_000)

@@ -78,7 +78,7 @@ type Hold = { id: number; el: Element; at: number; from: Point; last: Point; lin
 // An open microphone, its level meter with it. The app's is open for one take, whose journal it has from the start.
 type Mic = { stream?: MediaStream; audio: AudioContext | null; source: MediaStreamAudioSourceNode | null; level: (() => number) | null; dead: boolean; app?: { rec: AppTake; journal: ReturnType<typeof recordVoice>; take?: Take } }
 type Take = {
-  mic: Mic; mime: string; chunks: Blob[]; media?: MediaRecorder; started: number
+  mic: Mic; mime: string; chunks: BlobPart[]; media?: MediaRecorder; started: number
   end?: 'send' | 'cancel' | 'lost'; reason?: string; settled?: boolean; wait?: number; whole?: boolean
   journal?: ReturnType<typeof recordVoice>; events: RecorderEvents; going?: Going
   /** Where its sound goes when it is recorded from the sound graph (offGraph). */
@@ -644,7 +644,10 @@ export class Recorder {
   // A piece of the sound. Anything after the end belongs to nobody.
   private heard(take: Take, sound: Blob) {
     if (!sound.size || take.end === 'cancel' || take.settled) return
-    take.chunks.push(sound)
+    // Its bytes, as soon as they are read: the page loses every Blob it holds when iOS ends the process that has them
+    // (device-db.ts), and a take went without its beginning, or as an empty one, and nothing said so.
+    const at = take.chunks.push(sound) - 1, { size } = sound
+    void sound.arrayBuffer().then((bytes) => { if (bytes.byteLength === size) take.chunks[at] = bytes }, () => {})
     take.journal?.append(sound)
   }
 

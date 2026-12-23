@@ -27,7 +27,7 @@ import { HOLD_AFTER, heldChanged, holdsSends, holdsUnsent, ownsUnsent } from './
 import { onTurns, takesTurns, turnsMoved, waitsTurn } from './turns.ts'
 import { damagedHere, UnreadableFile } from './unreadable-file.ts'
 import { onBytesLost } from './device-db.ts'
-import { fromApp, heldKey, listVoice, loadVoice, readable, recoverVoice, saveVoice, sentKey, upgradeVoice, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
+import { fromApp, heldKey, listVoice, loadVoice, readable, recoverVoice, saveVoice, sentKey, upgradeVoice, wholeTake, voiceBox, voiceChannel, voiceKey, voiceOwner, type VoiceDraft } from './voiceDraft.ts'
 import { waveformOf } from './waveform.ts'
 
 /** A kept recording and whether it is on its way now. */
@@ -103,7 +103,9 @@ export function retireSending(key: string, nonce: string) {
 /** Kept in the box, not sent: one the microphone cut short waits for him to send, save or discard. */
 export async function keepVoice(d: VoiceDraft) {
   set(d.key, { ...NONE, draft: d })
-  await saveVoice(d.key, d, undefined, ownFragments(d))
+  const take = await wholeTake(await readable(d))
+  if (take !== d && notes.get(d.key)?.draft === d) set(d.key, { ...NONE, draft: take })
+  await saveVoice(d.key, take, undefined, ownFragments(d))
 }
 export async function discardVoice(key: string, reviewed?: () => boolean) {
   const d = notes.get(key)?.draft
@@ -375,6 +377,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       if (seen.has(key)) return done()
       try {
         // The first write of a new take carries its own encoder fragments with it.
+        if (!retry) d = { ...d, blob: (await wholeTake(d)).blob }
         if (!await persist(retry ? undefined : nonce)) return superseded()
         durable = true
         if (!quiet) sendFeedback(nonce, 'sending')

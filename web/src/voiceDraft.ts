@@ -5,6 +5,7 @@ import type { KeptFile } from './draft.ts'
 import { keptDb, onBytesLost, onceRead, opens } from './device-db.ts'
 import { currentInput, inputGeneration, writer } from './input-owner.ts'
 import { storable, unpack, withBlobs } from './idb-blobs.ts'
+import { damagedHere } from './unreadable-file.ts'
 
 /** `reason`: the microphone cut the recording short, so it was never sent. `delivery`: queue or fork, as chosen when it was recorded; none is an interrupt or a plain send.
  *  `nonce`: the recording's own, given when it is made and sent with its message, so sending it again makes one message.
@@ -146,6 +147,22 @@ export async function readable(d: VoiceDraft): Promise<VoiceDraft> {
   })
   return kept ? { ...d, blob: kept.blob } : d
 }
+/**
+ * A take as it left the microphone, before its pieces on this device go with its first write. Where the page cannot
+ * read it any more (onBytesLost) it is put together from those. Throws where they are not there either: the take is
+ * not written then, so what the device has of it stays and comes back at the next start.
+ */
+export async function wholeTake(d: VoiceDraft): Promise<VoiceDraft> {
+  const reads = async (blob: Blob) => blob.size > 0 && (await blob.arrayBuffer().catch(() => null))?.byteLength === blob.size
+  if (await reads(d.blob)) return d
+  const blob = d.nonce && await onceRead(async () => {
+    const pieces = new Blob(await piecesOf(await database(), voiceBox(d.key), d.nonce!), { type: d.blob.type })
+    if (!pieces.size || pieces.size < d.blob.size) return null
+    return await reads(pieces) ? whole(pieces) : undefined
+  })
+  if (!blob) throw damagedHere('voice note')
+  return { ...d, blob }
+}
 // A revision names the bytes it was stamped for, so an older writer copying the revision but
 // replacing the Blob is caught. Chromium gives back one Blob for a Blob stored twice in a record;
 // WebKit (the iPhone and Mac apps) gives back two, so there the bytes are known by size and type.
@@ -268,6 +285,10 @@ export async function saveVoice(key: string, d?: VoiceDraft, from?: string, frag
 
 // Compound keys keep the original encoder order without rewriting earlier audio.
 const parts = (box: string, nonce: string) => IDBKeyRange.bound([box, nonce], [box, nonce, Infinity])
+const piecesOf = (db: IDBDatabase, box: string, nonce: string) => new Promise<Blob[]>((resolve, reject) => {
+  const r = db.transaction('audio').objectStore('audio').getAll(parts(box, nonce))
+  r.onsuccess = () => resolve((r.result as unknown[]).map(unpack).filter((b): b is Blob => Boolean(b))); r.onerror = () => reject(r.error)
+})
 const lockName = (box: string, nonce: string) => `vocorum-recording:${box}:${nonce}`
 let generation = 0
 const active = new Set<string>()
@@ -281,14 +302,13 @@ export function recordVoice(box: string, nonce: string, warn: () => void) {
   let failed = false, index = 0
   const failure = () => { if (!failed && session === generation) warn(); failed = true }
   if (navigator.locks) void navigator.locks.request(name, () => closed).catch(failure)
-  const write = async (chunk?: Blob) => {
+  const write = async (chunk?: Blob, at = 0, again = false) => {
     if (session !== generation) return
     const db = await forBytes()
     if (session !== generation) return
-    const at = chunk && index++
     await withBlobs(() => [chunk], () => new Promise<void>((resolve, reject) => {
       const tx = db.transaction('audio', 'readwrite'), store = tx.objectStore('audio')
-      if (chunk) store.add(storable(chunk), [box, nonce, at as number])
+      if (chunk) store[again ? 'put' : 'add'](storable(chunk), [box, nonce, at])
       else store.delete(parts(box, nonce))
       tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error)
     }))
@@ -298,7 +318,14 @@ export function recordVoice(box: string, nonce: string, warn: () => void) {
     nonce,
     box,
     append(chunk: Blob) {
-      pending = pending.then(() => failed ? undefined : write(chunk)).catch(failure)
+      // Its bytes and not the Blob, which goes with storage's process (device-db.ts). The piece that is being written
+      // as that ends is refused; the next connection takes it.
+      const bytes = chunk.arrayBuffer().then((bytes) => unpack({ bytes, type: chunk.type }), () => chunk)
+      pending = pending.then(async () => {
+        if (failed) return
+        const piece = await bytes, at = index++
+        await write(piece, at).catch(() => new Promise((go) => setTimeout(go, 300)).then(() => write(piece, at, true)))
+      }).catch(failure)
     },
     async finish(save?: () => Promise<unknown>) {
       try {
@@ -380,10 +407,7 @@ export async function recoverVoice(box: string) {
     const name = lockName(box, nonce)
     if (active.has(name)) continue
     const recover = async () => {
-      const chunks = await new Promise<Blob[]>((resolve, reject) => {
-        const r = db.transaction('audio').objectStore('audio').getAll(parts(box, nonce))
-        r.onsuccess = () => resolve((r.result as unknown[]).map(unpack).filter((b): b is Blob => Boolean(b))); r.onerror = () => reject(r.error)
-      })
+      const chunks = await piecesOf(db, box, nonce)
       if (!chunks.length || session !== generation || !current()) return
       // Read whole (own): the pieces go as the recording is saved.
       const blob = await whole(new Blob(chunks, { type: chunks[0]!.type || 'audio/webm' }))
