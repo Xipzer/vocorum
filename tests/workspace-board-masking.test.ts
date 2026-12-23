@@ -262,6 +262,12 @@ const hostile: Record<string, Shape> = {
   'symbols of Ruby': fill(':password => a.b, '),
   'names that could be cut into fields': fill('name: tokenabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde'),
   'fields with nothing between them': fill('x-api-key:AA'),
+  'names beside words': fill('password is '),
+  'names beside a quote that never closes': fill('password "a '),
+  'long names beside words': fill('a_password '),
+  'tags of a secret': fill('<password>'),
+  'one tag of many attributes': fill(' name="a"', '<property'),
+  'open brackets of tags': fill('<a '),
   'pairs without a value': fill('name: token\n'),
   'pairs on one line': fill('{"name":"token","value":'),
   'a pair and one long name': fill('a', 'name: '),
@@ -644,6 +650,14 @@ test.each(ways)('a name in brackets, a tool written as a list, a setting and a v
     for (const secret of ['hunter2hunter2', 'hunter']) { const text = line.replaceAll('@', () => secret); if (masked(`## Now\n${text}\n`).includes('hunter')) shown.push(text) }
   expect(shown).toEqual([])
   for (const line of ['login --key-id ab12', 'x --key-name abc-1', 'gen --password-length 32', 'x --token-type jwt2', 'x --session-token-ttl 3600s', 'os.environ["TOKEN"]', 'if (row["token"] === "Jane-Doe-12") x', 'env["TOKEN"] = env.OTHER', 'os.environ["USER"] = "Jane-Doe-12"', '[["name", "Jane-Doe-12"]]', '["token", "tokens"]', "['password', 'text', 'email']", 'git config user.name Jane-Doe-12', 'git config user.email a1@b.test', 'aws configure set region eu-west-2', 'setenv EDITOR vim-9', '7z a x.7z y', 'zip -r a-1.zip b-2', 'sudo -S ls', 'echo hello-12 | cat', 'grep -w Jane-Doe-12 x', 'npm config set registry https://r.example-1.test', 'cat <<< Jane-Doe-12', 'curl -b jar-1.txt x', "row['token'] = await read()", 'git config --get user.token', 'The token of a user is long', "for (const k of ['name-12', 'token']: ['Jane-Doe-12'])", "const kinds = a ? ['open-1', 'token'] : ['Jane-Doe-12']"]) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
+})
+
+test.each(ways)('a literal beside a sure name goes also without = or :, in a sentence, a comparison, SQL and markup: %s', (_, masked) => {
+  const shown: string[] = []
+  for (const line of ['password `@`', 'The password is @2x.', 'user `me`, password "@"', 'Password - @2x', "ALTER ROLE me WITH PASSWORD '@'", "CREATE USER me IDENTIFIED BY '@'", '#define WIFI_PASSWORD "@"', 'requirepass @2x', 'machine x login me password @2x', 'if (password === "@") x', 'assert db_password == "@"', 'process.env.TOKEN || "@2x"', 'f(opts.secret ?? "@")', '<password>@</password>', '<property name="password">@</property>', '<input type="password" value="@">', '<add key="DbPassword" value="@" />'])
+    for (const secret of ['hunter2hunter2', 'hunter']) { const text = line.replace('@', () => secret); if (masked(`## Now\n${text}\n`).includes('hunter')) shown.push(text) }
+  expect(shown).toEqual([])
+  for (const line of ['the token "PEPE-2"', 'token 0x12ab34cd56ef', 'a password is needed', 'password or passkey', 'pass `--dry-run-2` first', "if (e.key === 'ArrowUp-2') x", "typeof client_secret === 'string'", 'The password was changed on 12-Dec-2026', '<key>Label-2</key>', '<token>', '<input type="password" placeholder="Your-word-1">', 'tokens "abc-12"', 'password is required', '<password>${PW}</password>']) expect(masked(`## Now\n${line}\n`)).toBe(`## Now\n${line}\n`)
 })
 
 test.each(ways)('a pair of a name and a value loses the value when the name is a secret\'s: %s', (_, masked) => {

@@ -787,6 +787,38 @@ function argued(text: string, page: boolean, reads: Reads): Span[] {
   return spans
 }
 
+// A literal beside a secret's name with neither "=" nor ":" between them: password == "x", token || "x", IDENTIFIED BY 'x',
+// #define WIFI_PASSWORD "x"; also without quotes when it has letters and digits: password is x1y2z3w4.
+const BESIDE = /(?<![A-Za-z0-9_-])([A-Za-z_][A-Za-z0-9_]{0,159})(?:["'`]\]?)?[ \t]{0,8}(?:(?:[!=]==?|\|\||\?\?|-|is|was|BY)[ \t]{1,8}|(?<=[ \t]))(?:(["'`])(?=\S)|(?=[^\s"'`]{0,40}\d)(?=[^\s"'`]{0,40}[A-Za-z])(?=[A-Za-z0-9_!@#$%^&*+/-]{8,256}(?:[\s,;.)]|$)))/g
+// <password>x</password>, <property name="password">x<, <input type="password" value="x">.
+const MARKUP = /<(?:([A-Za-z_][\w.:-]{0,80})(?=>)|[A-Za-z][\w.:-]{0,40}(?=[ \t])[^<>\n]{0,200}?[ \t](?:name|key|id|type)=["']([A-Za-z_][\w.:-]{0,80})["'])(?:[^<>\n]{0,200}?[ \t]value=(["'])(?=[^"'\s])|[^<>\n]{0,200}>(?=[^<\s]))/g
+function besides(text: string): Span[] {
+  const spans: Span[] = []
+  BESIDE.lastIndex = 0
+  for (let m = BESIDE.exec(text); m; m = BESIDE.exec(text)) {
+    const strength = /^(?:identified|requirepass)$/i.test(m[1]!) ? STRONG : nameStrength(m[1]!), at = BESIDE.lastIndex
+    // The next name may begin right behind this one.
+    // In a sentence a key, a token (the coin too) and to pass something are common words: only behind || or ?? they count.
+    if (!strength || ((strength !== STRONG || /^(?:\w*[a-z])?token/i.test(m[1]!)) && !/[|?]{2}[ \t]*["'`]?$/.test(m[0]))) { BESIDE.lastIndex = m.index + m[1]!.length; continue }
+    const [start, end] = m[2] ? [at, at + upTo(text, at, m[2])] : [at, at + /^\S*/.exec(text.slice(at, at + 260))![0].replace(/[,;.)]+$/, '').length], value = text.slice(start, end)
+    if (value && !value.startsWith(REDACTED) && !STAND_IN.test(value) && !nameStrength(value.replace(/-/g, '_')) && !/^(?:string|number|undefined|object|boolean|function)$/.test(value) && secretLike(value, strength, true)) spans.push([start, end])
+    BESIDE.lastIndex = Math.max(end, m.index + m[1]!.length)
+  }
+  MARKUP.lastIndex = 0
+  for (let m = MARKUP.exec(text); m; m = MARKUP.exec(text)) {
+    const strength = nameStrength((m[1] ?? m[2]!).replace(/\W+/g, '_')), at = MARKUP.lastIndex
+    if (strength !== STRONG) { MARKUP.lastIndex = m.index + 1; continue }
+    const end = at + upTo(text, at, m[3] ?? '<'), value = text.slice(at, end).trimEnd()
+    if (!value.startsWith(REDACTED) && !STAND_IN.test(value) && !/^[{$]/.test(value) && secretLike(value, strength, false)) spans.push([at, at + value.length])
+  }
+  return spans
+}
+// How far a value goes to the mark that ends it, on its line.
+function upTo(text: string, at: number, mark: string) {
+  const near = text.slice(at, at + 4096), line = near.indexOf('\n'), end = near.indexOf(mark)
+  return end < 0 || (line >= 0 && line < end) ? 0 : end
+}
+
 // Encoded data: a data: URL's base64, or any unbroken base64 run of 1 KB or more with a + or /
 // in it (an inlined picture, a font). In a megabyte of it the key and token shapes match by
 // chance, and no one reads a secret out of it, so it is not scanned. A web token's parts are
@@ -819,7 +851,7 @@ function maskPlain(text: string, at = 0, blocks?: Span[], page = false) {
   // From where to where each statement was read that is longer than its line.
   const read: Span[] = [], reads: Reads = (start, end) => { read.push([start, end]) }
   // Both read the same text and what either hides is hidden: a mark of the one, put in first, would change what the other finds.
-  const spans = [...argued(safe, page, reads), ...assigned(safe, page, reads)], start = blocks ? stillOpen(safe, read) : -1
+  const spans = [...argued(safe, page, reads), ...assigned(safe, page, reads), ...besides(safe)], start = blocks ? stillOpen(safe, read) : -1
   // A value that goes on below is not over at the end of the text. The same line in the text as it came: only a key
   // block takes lines away, and with one in it the whole part is read again.
   if (blocks && start >= 0) {
