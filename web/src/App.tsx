@@ -505,10 +505,13 @@ function UserPanel({ state }: { state: HubState }) {
   })
   const [statusOpen, setStatusOpen] = useState(false)
   const statusSheet: SheetSpec | null = statusOpen ? {
-    title: 'Set Status',
+    title: 'Change Online Status',
+    // From the bottom on an iPad too, as Discord's: not a menu loose over the chat (R167).
+    tablet: true,
+    headings: ['Online Status'],
     groups: [[
-      ...(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => ({ label: STATUS_TEXT[s], radio: true, checked: (state.user_status?.status ?? 'online') === s, run: () => void store.setUserStatus({ status: s }).catch(store.failed) })),
-    ], [{ label: liveCustom(state.user_status?.custom_status)?.text ?? 'Set Custom Status', icon: 'smile' as const, run: () => setCustomOpen(true) }]],
+      ...(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => ({ label: STATUS_TEXT[s], art: <i className={`status-icon ${s}`} aria-hidden="true" />, radio: true, checked: (state.user_status?.status ?? 'online') === s, run: () => void store.setUserStatus({ status: s }).catch(store.failed) })),
+    ], [{ label: liveCustom(state.user_status?.custom_status)?.text ?? 'Set a custom status', art: <Icon name="smile" touch className="status-own" />, run: () => setCustomOpen(true) }]],
   } : null
   const alertsTarget = useAlertsTarget()
   const alerts = !phone && alertsTarget

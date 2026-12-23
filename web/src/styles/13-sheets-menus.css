@@ -421,6 +421,14 @@ button.sheet-way-out:focus-visible {
 .sheet-layer.phone :where(.sheet-item > svg:first-child) {
   stroke-width: 2;
 }
+/* His status, 16 across in a glyph's 26, as Discord's Change Online Status. */
+.sheet-layer.phone .sheet-item > .status-icon {
+  width: 16px;
+  height: 16px;
+}
+.sheet-layer.phone .sheet-item > .status-own {
+  color: var(--text-muted);
+}
 @media (pointer: coarse) {
   .sheet-layer:not(.phone) .sheet[role='menu'] .sheet-item {
     min-height: 44px;
@@ -431,7 +439,7 @@ button.sheet-way-out:focus-visible {
     outline-offset: -2px;
   }
 }
-.sheet-layer.phone .sheet-item:not(:has(> svg)) {
+.sheet-layer.phone .sheet-item:not(:has(> svg, > .status-icon)) {
   padding-left: 12px;
 }
 .sheet-layer.phone .sheet-item + .sheet-item::before {
@@ -443,7 +451,7 @@ button.sheet-way-out:focus-visible {
   height: 1px;
   background: var(--group-line);
 }
-.sheet-layer.phone .sheet-item + .sheet-item:not(:has(> svg))::before {
+.sheet-layer.phone .sheet-item + .sheet-item:not(:has(> svg, > .status-icon))::before {
   left: 12px;
 }
 .sheet-layer.phone .sheet-item .sheet-sub-label {

@@ -13,7 +13,7 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
-test.skipIf(!behaviour)('phone: a long press on himself opens Set Status; a tap still opens his card', async () => {
+test.skipIf(!behaviour)('phone: a long press on himself opens Change Online Status; a tap still opens his card', async () => {
   const p = await f.page('phone')
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.getByRole('button', { name: 'Channels' }).first().tap()

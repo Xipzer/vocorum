@@ -60,14 +60,17 @@
 }
 /* The shapes cut out of the dot, Discord's own status masks: see-through, like the cut around it. */
 .presence.idle,
+.sheet-item > .status-icon.idle,
 .system-light.green.idle > i {
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Cmask id='m'%3E%3Ccircle cx='.5' cy='.5' r='.5' fill='white'/%3E%3Ccircle cx='.25' cy='.25' r='.375' fill='black'/%3E%3C/mask%3E%3Crect width='1' height='1' mask='url(%23m)'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 .presence.dnd,
+.sheet-item > .status-icon.dnd,
 .system-light.green.dnd > i {
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Cmask id='m'%3E%3Ccircle cx='.5' cy='.5' r='.5' fill='white'/%3E%3Crect x='.125' y='.375' width='.75' height='.25' rx='.125' fill='black'/%3E%3C/mask%3E%3Crect width='1' height='1' mask='url(%23m)'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 .presence:is(.offline, .invisible),
+.sheet-item > .status-icon.invisible,
 .system-light.green.invisible > i {
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'%3E%3Cmask id='m'%3E%3Ccircle cx='.5' cy='.5' r='.5' fill='white'/%3E%3Ccircle cx='.5' cy='.5' r='.25' fill='black'/%3E%3C/mask%3E%3Crect width='1' height='1' mask='url(%23m)'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
